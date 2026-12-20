@@ -613,29 +613,20 @@ def decode? (w : UInt32) : Option Instr :=
     if (bitMaskImm? n immr imms).isSome then
       some (.vFp (.misc (.sveDupM n immr imms (regField w 0))))
     else none
-  else if (w &&& 0xFF20E000) = 0x0400A000
-      && (field w 16 5) >= 16 && (field w 16 5) <= 21 then
-    let op := field w 16 5
-    let srcBits? : Option UInt32 :=
-      if op == 16 || op == 17 then some 8
-      else if op == 18 || op == 19 then some 16
-      else if op == 20 || op == 21 then some 32
-      else none
-    let sz := field w 22 2
-    let bits : UInt32 :=
-      if sz == 0 then 0 else if sz == 1 then 16 else if sz == 2 then 32 else 64
-    match srcBits? with
-    | none => none
-    | some srcBits =>
-        if srcBits < bits then
-          let unsigned := (op &&& 1) != 0
-          some (.vFp (.misc (.sveExtend unsigned srcBits bits (field w 10 3)
-            (regField w 0) (regField w 5))))
-        else none
   else if (w &&& 0xFF20E000) = 0x0400A000 then
     let op := field w 16 5
     let sz := field w 22 2
-    if (op == 0x1C || op == 0x1D) && sz >= 2 then
+    if op == 16 || op == 17 || op == 18 || op == 19 || op == 20 || op == 21 then
+      let srcBits : UInt32 :=
+        if op <= 17 then 8 else if op <= 19 then 16 else 32
+      let bits : UInt32 :=
+        if sz == 0 then 0 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      if srcBits < bits then
+        let unsigned := (op &&& 1) != 0
+        some (.vFp (.misc (.sveExtend unsigned srcBits bits (field w 10 3)
+          (regField w 0) (regField w 5))))
+      else none
+    else if (op == 0x1C || op == 0x1D) && sz >= 2 then
       let kind : VecFpUnaryKind := if op == 0x1C then .fabs else .fneg
       let vs : VecSize := if sz == 3 then .d2 else .s4
       some (.vFp (.misc (.sveFpUnary kind vs (field w 10 3)
