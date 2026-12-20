@@ -13154,3 +13154,141 @@ theorem sve_inc_dec_p_vec_sat_vl256_semantics :
     r.getLane 16 9 = 0x8003 ∧ r.getLane 16 15 = 0x0001 ∧
     r.getLane 16 1 = 0x0003 := by
   native_decide
+
+/-! SVE2 narrowing/widening FP conversions FCVTNT/FCVTLT/FCVTX. -/
+
+theorem sve_fcvtnt_h_encodes :
+    encode (.vFp (.misc (.sveFpCvtNt 16 0 (x 0) (x 1)))) = 0x6488A020 ∧
+    encode (.vFp (.misc (.sveFpCvtNt 16 3 (x 5) (x 7)))) = 0x6488ACE5 ∧
+    encode (.vFp (.misc (.sveFpCvtNt 16 7 (x 31) (x 30)))) = 0x6488BFDF := by
+  decide +kernel
+
+theorem sve_fcvtnt_s_encodes :
+    encode (.vFp (.misc (.sveFpCvtNt 32 0 (x 0) (x 1)))) = 0x64CAA020 ∧
+    encode (.vFp (.misc (.sveFpCvtNt 32 3 (x 5) (x 7)))) = 0x64CAACE5 ∧
+    encode (.vFp (.misc (.sveFpCvtNt 32 7 (x 31) (x 30)))) = 0x64CABFDF := by
+  decide +kernel
+
+theorem sve_fcvtlt_s_encodes :
+    encode (.vFp (.misc (.sveFpCvtLt 32 0 (x 0) (x 1)))) = 0x6489A020 ∧
+    encode (.vFp (.misc (.sveFpCvtLt 32 3 (x 5) (x 7)))) = 0x6489ACE5 ∧
+    encode (.vFp (.misc (.sveFpCvtLt 32 7 (x 31) (x 30)))) = 0x6489BFDF := by
+  decide +kernel
+
+theorem sve_fcvtlt_d_encodes :
+    encode (.vFp (.misc (.sveFpCvtLt 64 0 (x 0) (x 1)))) = 0x64CBA020 ∧
+    encode (.vFp (.misc (.sveFpCvtLt 64 3 (x 5) (x 7)))) = 0x64CBACE5 ∧
+    encode (.vFp (.misc (.sveFpCvtLt 64 7 (x 31) (x 30)))) = 0x64CBBFDF := by
+  decide +kernel
+
+theorem sve_fcvtx_encodes :
+    encode (.vFp (.misc (.sveFpCvtX 0 (x 0) (x 1)))) = 0x650AA020 ∧
+    encode (.vFp (.misc (.sveFpCvtX 3 (x 5) (x 7)))) = 0x650AACE5 ∧
+    encode (.vFp (.misc (.sveFpCvtX 7 (x 31) (x 30)))) = 0x650ABFDF := by
+  decide +kernel
+
+theorem sve_fp_cvt_top_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCvtNt 16 3 (x 5) (x 7))))) =
+      some (.vFp (.misc (.sveFpCvtNt 16 3 (x 5) (x 7)))) ∧
+    decode? (encode (.vFp (.misc (.sveFpCvtNt 32 7 (x 31) (x 30))))) =
+      some (.vFp (.misc (.sveFpCvtNt 32 7 (x 31) (x 30)))) ∧
+    decode? (encode (.vFp (.misc (.sveFpCvtLt 32 3 (x 5) (x 7))))) =
+      some (.vFp (.misc (.sveFpCvtLt 32 3 (x 5) (x 7)))) ∧
+    decode? (encode (.vFp (.misc (.sveFpCvtLt 64 7 (x 31) (x 30))))) =
+      some (.vFp (.misc (.sveFpCvtLt 64 7 (x 31) (x 30)))) ∧
+    decode? (encode (.vFp (.misc (.sveFpCvtX 3 (x 5) (x 7))))) =
+      some (.vFp (.misc (.sveFpCvtX 3 (x 5) (x 7)))) := by
+  decide +kernel
+
+theorem sve_fcvtx_round_odd_semantics :
+    f64ToF32RoundOddBits 0x3FF0000000000000 = 0x3F800000 ∧
+    f64ToF32RoundOddBits 0x3FF0000008000000 = 0x3F800001 ∧
+    f64ToF32RoundOddBits 0x3FF0000004000000 = 0x3F800001 ∧
+    f64ToF32RoundOddBits 0x3FF0000010000000 = 0x3F800001 ∧
+    f64ToF32RoundOddBits 0xBFEFFFFFFFFFFFFF = 0xBF7FFFFF ∧
+    f64ToF32RoundOddBits 0x7FEFFFFFFFFFFFFF = 0x7F7FFFFF ∧
+    f64ToF32RoundOddBits 0x7FF0000000000000 = 0x7F800000 ∧
+    f64ToF32RoundOddBits 0x7FF8000000000000 = 0x7FC00000 ∧
+    f64ToF32RoundOddBits 0x0000000000000001 = 0x00000001 ∧
+    f64ToF32RoundOddBits 0x8000000000000000 = 0x80000000 ∧
+    f64ToF32RoundOddBits 0x0000000000000000 = 0x00000000 ∧
+    f64ToF32RoundOddBits 0x3FF0000000000001 = 0x3F800001 ∧
+    f64ToF32RoundOddBits 0x3FE0000000000001 = 0x3F000001 := by
+  decide +kernel
+
+def sveFpCvtSrcS : ZReg :=
+  (((ZReg.zero.setLane 32 0 0x3F800000).setLane 32 1 0x40000000)
+    |>.setLane 32 2 0xBF800000).setLane 32 3 0x3F000000
+
+def sveFpCvtDstH : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x1111).setLane 16 1 0x2222)
+    |>.setLane 16 2 0x3333).setLane 16 3 0x4444)
+    |>.setLane 16 4 0x5555).setLane 16 5 0x6666)
+    |>.setLane 16 6 0x7777).setLane 16 7 0x8888
+
+def sveFpCvtDstS : ZReg :=
+  (((ZReg.zero.setLane 32 0 0x11111111).setLane 32 1 0x22222222)
+    |>.setLane 32 2 0x33333333).setLane 32 3 0x44444444
+
+def sveFpCvtSrcH : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x3C00).setLane 16 1 0x4000)
+    |>.setLane 16 2 0xBC00).setLane 16 3 0x3800)
+    |>.setLane 16 4 0x4200).setLane 16 5 0xC100)
+    |>.setLane 16 6 0x3E00).setLane 16 7 0x3400
+
+def sveFpCvtSrcD : ZReg :=
+  (ZReg.zero.setLane 64 0 0x3FF8000000000000).setLane 64 1 0xC004000000000000
+
+def sveFpCvtDstD : ZReg :=
+  (ZReg.zero.setLane 64 0 0x1111111122222222).setLane 64 1 0x3333333344444444
+
+theorem sve_fp_cvt_nt_semantics :
+    let p := svePtrueMask 31 8 128
+    let r := sveFpCvtNtZ 16 128 p sveFpCvtDstH sveFpCvtSrcS
+    let q := svePtrueMask 2 32 128
+    let rp := sveFpCvtNtZ 16 128 q sveFpCvtDstH sveFpCvtSrcS
+    r.getLane 16 0 = 0x1111 ∧ r.getLane 16 1 = 0x3C00 ∧
+    r.getLane 16 2 = 0x3333 ∧ r.getLane 16 3 = 0x4000 ∧
+    r.getLane 16 4 = 0x5555 ∧ r.getLane 16 5 = 0xBC00 ∧
+    r.getLane 16 6 = 0x7777 ∧ r.getLane 16 7 = 0x3800 ∧
+    rp.getLane 16 1 = 0x3C00 ∧ rp.getLane 16 3 = 0x4000 ∧
+    rp.getLane 16 5 = 0x6666 ∧ rp.getLane 16 7 = 0x8888 := by
+  native_decide
+
+theorem sve_fp_cvt_nt_d_semantics :
+    let p := svePtrueMask 31 8 128
+    let r := sveFpCvtNtZ 32 128 p sveFpCvtDstS sveFpCvtSrcD
+    r.getLane 32 0 = 0x11111111 ∧ r.getLane 32 1 = 0x3FC00000 ∧
+    r.getLane 32 2 = 0x33333333 ∧ r.getLane 32 3 = 0xC0200000 := by
+  native_decide
+
+theorem sve_fp_cvt_lt_semantics :
+    let p := svePtrueMask 31 8 128
+    let r := sveFpCvtLtZ 32 128 p sveFpCvtDstS sveFpCvtSrcH
+    let q := svePtrueMask 2 32 128
+    let rp := sveFpCvtLtZ 32 128 q sveFpCvtDstS sveFpCvtSrcH
+    r.getLane 32 0 = 0x40000000 ∧ r.getLane 32 1 = 0x3F000000 ∧
+    r.getLane 32 2 = 0xC0200000 ∧ r.getLane 32 3 = 0x3E800000 ∧
+    rp.getLane 32 0 = 0x40000000 ∧ rp.getLane 32 1 = 0x3F000000 ∧
+    rp.getLane 32 2 = 0x33333333 ∧ rp.getLane 32 3 = 0x44444444 := by
+  native_decide
+
+theorem sve_fp_cvt_lt_d_semantics :
+    let p := svePtrueMask 31 8 128
+    let r := sveFpCvtLtZ 64 128 p sveFpCvtDstD sveFpCvtSrcS
+    r.getLane 64 0 = 0x4000000000000000 ∧
+    r.getLane 64 1 = 0x3FE0000000000000 := by
+  native_decide
+
+theorem sve_fp_cvt_x_semantics :
+    let p := svePtrueMask 31 8 128
+    let src := (ZReg.zero.setLane 64 0 0x3FF0000000000000)
+      |>.setLane 64 1 0x3FF0000008000000
+    let r := sveFpCvtXZ 128 p sveFpCvtDstS src
+    let q := svePtrueMask 1 64 128
+    let rp := sveFpCvtXZ 128 q sveFpCvtDstS src
+    r.getLane 32 0 = 0x3F800000 ∧ r.getLane 32 1 = 0x00000000 ∧
+    r.getLane 32 2 = 0x3F800001 ∧ r.getLane 32 3 = 0x00000000 ∧
+    rp.getLane 32 0 = 0x3F800000 ∧ rp.getLane 32 1 = 0x00000000 ∧
+    rp.getLane 32 2 = 0x33333333 ∧ rp.getLane 32 3 = 0x44444444 := by
+  native_decide

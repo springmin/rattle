@@ -906,6 +906,21 @@ def decode? (w : UInt32) : Option Instr :=
     let nt := ((w >>> 24) &&& (1 : UInt32)) == 0
     some (.vFp (.misc (.sveBfCvt nt (field w 10 3)
       (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFE000) = 0x6488A000 then
+    some (.vFp (.misc (.sveFpCvtNt 16 (field w 10 3)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFE000) = 0x64CAA000 then
+    some (.vFp (.misc (.sveFpCvtNt 32 (field w 10 3)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFE000) = 0x6489A000 then
+    some (.vFp (.misc (.sveFpCvtLt 32 (field w 10 3)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFE000) = 0x64CBA000 then
+    some (.vFp (.misc (.sveFpCvtLt 64 (field w 10 3)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFE000) = 0x650AA000 then
+    some (.vFp (.misc (.sveFpCvtX (field w 10 3)
+      (regField w 0) (regField w 5))))
   else if (w &&& 0xFF20E000) = 0x6500A000 then
     let op := field w 16 5
     let sz := field w 22 2

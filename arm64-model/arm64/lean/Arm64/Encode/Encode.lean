@@ -2016,6 +2016,15 @@ def encode (i : Instr) : UInt32 :=
                 (if nt then (0 : UInt32) else (1 : UInt32) <<< 24) |||
                 (pg <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                 zd.val.toUInt32
+          | .sveFpCvtNt narrowBits pg zd zn =>
+              let base : UInt32 := if narrowBits == 16 then 0x6488A000 else 0x64CAA000
+              base ||| (pg <<< 10) ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveFpCvtLt wideBits pg zd zn =>
+              let base : UInt32 := if wideBits == 32 then 0x6489A000 else 0x64CBA000
+              base ||| (pg <<< 10) ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveFpCvtX pg zd zn =>
+              (0x650AA000 : UInt32) ||| (pg <<< 10) |||
+                (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
           | .sveComplexMla saturate bits rot zd zn zm =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1

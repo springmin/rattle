@@ -1272,6 +1272,18 @@ set +e; "$runner" --vl 256 "$tmp/sve142"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve142 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve142: exit=$rc"
 
+# sve145: SVE2 FCVTNT/FCVTLT/FCVTX narrowing/widening FP conversions at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve145.S" "$tmp/sve145"
+set +e; "$runner" "$tmp/sve145"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve145 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve145: exit=$rc"
+
+# sve146: SVE2 FCVTNT/FCVTLT/FCVTX narrowing/widening FP conversions at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve146.S" "$tmp/sve146"
+set +e; "$runner" --vl 256 "$tmp/sve146"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve146 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve146: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

@@ -459,6 +459,9 @@ pub data Instr : Type 0 where
   sveBfDot : Reg → Reg → Reg → Instr
   sveBfMmla : Reg → Reg → Reg → Instr
   sveBfCvt : Bool → ℕ → Reg → Reg → Instr
+  sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
+  sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
+  sveFpCvtX : ℕ → Reg → Reg → Instr
   sveComplexMla : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePfalse : ℕ → Instr
   sveLoadReplicate : ℕ → Reg → Reg → ℕ → ℕ → Instr
@@ -1025,6 +1028,20 @@ abbrev pub sveBfCvtMask : ℕ
 sveBfCvtMask = 0xFEFFE000
 abbrev pub sveBfCvtKindBit : ℕ
 sveBfCvtKindBit = 24
+abbrev pub sveFpCvtNtBaseH : ℕ
+sveFpCvtNtBaseH = 0x6488A000
+abbrev pub sveFpCvtNtBaseS : ℕ
+sveFpCvtNtBaseS = 0x64CAA000
+abbrev pub sveFpCvtLtBaseS : ℕ
+sveFpCvtLtBaseS = 0x6489A000
+abbrev pub sveFpCvtLtBaseD : ℕ
+sveFpCvtLtBaseD = 0x64CBA000
+abbrev pub sveFpCvtXBase : ℕ
+sveFpCvtXBase = 0x650AA000
+abbrev pub sveFpCvtTopMask : ℕ
+sveFpCvtTopMask = 0xFFFFE000
+abbrev pub sveFpCvtPgShift : ℕ
+sveFpCvtPgShift = 10
 abbrev pub sveComplexMlaBase : ℕ
 sveComplexMlaBase = 0x44002000
 abbrev pub sveComplexMlaMask : ℕ

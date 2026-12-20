@@ -482,6 +482,110 @@ def sveBfCvtZ (nt : Bool) (vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
 def bf16ToFloat32Bits (x : UInt32) : UInt32 :=
   (x &&& 0xFFFF) <<< 16
 
+/-- Convert binary64 bits to binary32 bits using round-to-odd (FCVTX). -/
+def f64ToF32RoundOddBits (x : UInt64) : UInt32 :=
+  let sign : UInt32 := (((x >>> 63) &&& 1).toUInt32) <<< 31
+  let exp64 : Nat := ((x >>> 52) &&& 0x7FF).toNat
+  let frac64 : UInt64 := x &&& 0xFFFFFFFFFFFFF
+  if exp64 == 0x7FF then
+    if frac64 == 0 then sign ||| 0x7F800000 else sign ||| 0x7FC00000
+  else if exp64 == 0 && frac64 == 0 then sign
+  else
+    let m2 : UInt64 :=
+      if exp64 == 0 then frac64 else ((1 : UInt64) <<< 52) ||| frac64
+    let e2 : Int := if exp64 == 0 then -1074 else (exp64 : Int) - 1075
+    let k : Nat := 63 - (clz64 m2).toNat
+    let eVal : Int := (k : Int) + e2
+    if eVal > 127 then
+      sign ||| 0x7F7FFFFF
+    else if eVal >= -126 then
+      let sigRaw : UInt64 :=
+        if k >= 23 then
+          let sh := k - 23
+          let base := m2 >>> UInt64.ofNat sh
+          let remMask : UInt64 :=
+            if sh >= 64 then 0xFFFFFFFFFFFFFFFF
+            else ((1 : UInt64) <<< UInt64.ofNat sh) - 1
+          let rem := m2 &&& remMask
+          if rem != 0 then base ||| 1 else base
+        else
+          m2 <<< UInt64.ofNat (23 - k)
+      let expField : UInt32 := UInt32.ofNat (eVal + 127).toNat
+      sign ||| (expField <<< 23) ||| (sigRaw.toUInt32 &&& 0x7FFFFF)
+    else
+      let shiftInt : Int := e2 + 149
+      let q : UInt64 :=
+        if shiftInt >= 0 then
+          m2 <<< UInt64.ofNat shiftInt.toNat
+        else
+          let sh := (-shiftInt).toNat
+          if sh >= 64 then 0 else m2 >>> UInt64.ofNat sh
+      let remNZ : Bool :=
+        if shiftInt >= 0 then false
+        else
+          let sh := (-shiftInt).toNat
+          let remMask : UInt64 :=
+            if sh >= 64 then 0xFFFFFFFFFFFFFFFF
+            else ((1 : UInt64) <<< UInt64.ofNat sh) - 1
+          (m2 &&& remMask) != 0
+      let q1 := if remNZ then q ||| 1 else q
+      sign ||| q1.toUInt32
+
+/-- SVE2 narrowing FP conversion writing the upper (odd) narrow lane. -/
+def sveFpCvtNtZ (narrowBits vl : Nat) (pred : PReg)
+    (zd zn : ZReg) : ZReg :=
+  let srcBits := narrowBits * 2
+  let lanes := vl / srcBits
+  let eb := srcBits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if pred.getBit (i * eb) then
+          if narrowBits == 16 then
+            let src := zn.getLane 32 i
+            let c := (f32ToFp16Bits src.toUInt32).toUInt64 &&& 0xFFFF
+            go fuel (i + 1) (acc.setLane 16 (2 * i + 1) c)
+          else
+            let src := zn.getLane 64 i
+            let c := (bitsFloat32 (Float.toFloat32 (floatBits src))).toUInt64 &&& 0xFFFFFFFF
+            go fuel (i + 1) (acc.setLane 32 (2 * i + 1) c)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+/-- SVE2 widening FP conversion reading the upper (odd) narrow lane. -/
+def sveFpCvtLtZ (wideBits vl : Nat) (pred : PReg)
+    (zd zn : ZReg) : ZReg :=
+  let srcBits := wideBits / 2
+  let lanes := vl / wideBits
+  let eb := wideBits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if pred.getBit (i * eb) then
+          if wideBits == 32 then
+            let src := (zn.getLane 16 (2 * i + 1)).toUInt32
+            let c := (fp16ToFloat32Bits src).toUInt64 &&& 0xFFFFFFFF
+            go fuel (i + 1) (acc.setLane 32 i c)
+          else
+            let src := (zn.getLane 32 (2 * i + 1)).toUInt32
+            let c := bitsFloat (Float32.toFloat (float32Bits src))
+            go fuel (i + 1) (acc.setLane 64 i c)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+/-- SVE2 FCVTX: binary64 to binary32 round-to-odd, zero-extending each 64-bit lane. -/
+def sveFpCvtXZ (vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
+  let lanes := vl / 64
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if pred.getBit (i * 8) then
+          let src := zn.getLane 64 i
+          let c := (f64ToF32RoundOddBits src).toUInt64
+          go fuel (i + 1) (acc.setLane 64 i c)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
 def sveFcaddZ (rot270 : Bool) (bits vl : Nat) (pred : PReg)
     (zd zm : ZReg) : ZReg :=
   let mask := laneMaskN bits
@@ -5547,6 +5651,21 @@ def exec (s : State) (i : Instr) : Outcome :=
           | .sveBfCvt nt pg zd zn =>
               let pred := s.sve.getP pg.toNat
               let z := sveBfCvtZ nt s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFpCvtNt narrowBits pg zd zn =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFpCvtNtZ narrowBits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFpCvtLt wideBits pg zd zn =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFpCvtLtZ wideBits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFpCvtX pg zd zn =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFpCvtXZ s.sve.vl pred
                 (s.sve.getZ zd) (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd z }
           | .sveComplexMla saturate bits rot zd zn zm =>

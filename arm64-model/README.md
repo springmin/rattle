@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1640 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1654 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (215 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -219,7 +219,9 @@ Implemented in `arm64/lean`:
   MOV (immediate) with optional LSL #8 and integer SMAX/SMIN/UMAX/UMIN
   immediate forms, SVE2 saturating predicate-count scalar and vector
   increments/decrements SQINCP/UQINCP/SQDECP/UQDECP with 8/16/32/64-bit
-  scalar saturation and 16/32/64-bit vector lane saturation, and SVE2 DUPM 32/64-bit logical bitmask-immediate
+  scalar saturation and 16/32/64-bit vector lane saturation, SVE2
+  FCVTNT/FCVTLT top-half narrowing/widening FP conversions and FCVTX
+  double-to-single round-to-odd conversion, and SVE2 DUPM 32/64-bit logical bitmask-immediate
   replication (including DecodeBitMasks validation), GICv3 ICC_HPPIR1_EL1
   highest-priority-pending, ICC_RPR_EL1 running-priority, and ICC_DIR_EL1
   deactivation registers with guest vGIC list-register support,
