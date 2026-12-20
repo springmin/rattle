@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1078 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1219 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (189 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -118,7 +118,10 @@ Implemented in `arm64/lean`:
   (with LT/LE/LO/LS alias decoding), predicated SDIV/UDIV with merge predication,
   SVE DUP lane, MLA/MLS, SMULH/UMULH, EXT byte extract, EOR3, predicated
   SMAX/SMIN/UMAX/UMIN, SVE/SVE2 ZIP1/ZIP2/UZP1/UZP2/TRN1/TRN2 permutes, REV,
-  SVE2 BSL/BSL1N/BSL2N/NBSL/BCAX bitwise-select instructions, SVE LD1RB/H/W/D
+  SVE2 BSL/BSL1N/BSL2N/NBSL/BCAX bitwise-select instructions, SVE2
+  EORBT/EORTB cross-element exclusive-OR with destination half merging, SVE2
+  widening absolute differences SABDLB/T and UABDLB/T, widening add/sub long
+  SADDLB/T/UADDLB/T/SSUBLB/T/USUBLB/T and SADDLBT/SSUBLBT, SVE LD1RB/H/W/D
   replicate loads with zeroing predicates and scaled immediate offsets, PFALSE
   predicate clear, MOVPRFX predicated zeroing/merging prefix copy, and SME2
   ZERO {ZT0} (clearing the 64-byte ZT0 lookup table), SVE predicated
@@ -192,7 +195,16 @@ Implemented in `arm64/lean`:
   doubling multiply long SQDMULLB/SQDMULLT, non-temporal contiguous
   loads/stores LDNT1B/H/W/D and STNT1B/H/W/D with base/immediate/scalar
   addressing, table lookup extend TBX preserving out-of-range destination
-  elements, and SVE
+  elements, predicated sign/zero extend SXTB/SXTH/SXTW/UXTB/UXTH/UXTW,
+  predicate break BRKA/BRKB with Pg/Z and Pn scanning, predicate permutation
+  ZIP1/ZIP2/UZP1/UZP2/TRN1/TRN2 and REV preserving element-width predicate
+  bit groups, predicated immediate
+  shifts LSL/LSR/ASR, saturating left shifts SQSHL/UQSHL/SQSHLU, variable
+  saturating shifts SQSHL/UQSHL and rounding saturating shifts
+  SQRSHL/UQRSHL with signed shift counts, saturating narrow right shifts
+  SQSHRNB/T/SQRSHRNB/T/UQSHRNB/T/UQRSHRNB/T for B/H/S destinations,
+  SQSHRUNB/T and SQRSHRUNB/T signed-to-unsigned saturating narrow right
+  shifts, non-saturating SHRNB/T and RSHRNB/T with H<-S destination support, and SVE
   floating-point reductions
   FADDV/FMAXV/FMINV/FMAXNMV/FMINNMV for S/D elements, and integer reductions
   SMAXV/SMINV/UMAXV/UMINV for B/H/S/D elements, and bitwise reductions

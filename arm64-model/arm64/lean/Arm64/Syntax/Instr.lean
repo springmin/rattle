@@ -115,6 +115,10 @@ inductive SveShiftKind where
   | lsl | lsr | asr
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveImmShiftKind where
+  | lsl | lsr | asr | sqshl | uqshl | sqshlu
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveCmpKind where
   | eq | ne | gt | ge | hi | hs
 deriving DecidableEq, Repr, Inhabited
@@ -282,13 +286,20 @@ inductive MiscOp where
   | sveMovPredImm (bits : UInt32) (zd : Reg) (imm8 : UInt32) (shift8 : Bool) (pg : UInt32)
   | sveMovPredGpr (bits : UInt32) (zd rm : Reg) (pg : UInt32)
   | svePredLogic (op : SvePredLogicKind) (pd pg pn pm : UInt32)
+  | svePredPerm (kind : SvePermKind) (bits : UInt32) (pd pn pm : UInt32)
+  | svePredRev (bits : UInt32) (pd pn : UInt32)
+  | sveBrk (isAfter : Bool) (pd pg pn : UInt32)
   | sveReduceAdd (unsigned : Bool) (bits : UInt32) (dd : Reg) (pg : UInt32)
       (zn : Reg)
   | sveShift (kind : SveShiftKind) (bits : UInt32) (zd zn : Reg) (amount : UInt32)
   | sveVarShift (kind : SveShiftKind) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | svePredShift (kind : SveImmShiftKind) (bits : UInt32) (pg : UInt32) (zd : Reg)
+      (amount : UInt32)
   | sveRoundShift (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd : Reg)
       (amount : UInt32)
   | sveRshl (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveQshl (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveQrshl (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveAbd (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | svePmul (zd zn zm : Reg)
   | sveTbl (numTables : UInt32) (zd zn zm : Reg)
@@ -303,6 +314,9 @@ inductive MiscOp where
   | sveDot (signed : Bool) (zd zn zm : Reg)
   | sveMatch (negate : Bool) (pd pg : UInt32) (zn zm : Reg)
   | sveNarrowShift (round top : Bool) (bits : UInt32) (zd zn : Reg) (amount : UInt32)
+  | sveSatNarrowShift (unsigned round top : Bool) (bits : UInt32) (zd zn : Reg)
+      (amount : UInt32)
+  | sveSqshrun (round top : Bool) (bits : UInt32) (zd zn : Reg) (amount : UInt32)
   | sveSqxtn (kind : SveSqxtnKind) (top : Bool) (bits : UInt32) (zd zn : Reg)
   | sveAddhn (round top : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveSubhn (round top : Bool) (bits : UInt32) (zd zn zm : Reg)
@@ -315,6 +329,9 @@ inductive MiscOp where
   | svePmull (top : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveAba (unsigned : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveAbal (unsigned top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveAbdl (unsigned top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveAddSubLong (unsigned subtract top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveAddSubLongBT (subtract : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveSqdmulh (rounding : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveSqrdml (isSub : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveMlal (unsigned subtract top : Bool) (bits : UInt32) (zd zn zm : Reg)
@@ -325,6 +342,7 @@ inductive MiscOp where
   | sveExt (zd zm : Reg) (index : UInt32)
   | sveEor3 (zd zm zk : Reg)
   | sveBitwise (kind : SveBitwiseKind) (zd zm zk : Reg)
+  | sveEorBT (top : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveMovprfx (bits : UInt32) (pg : UInt32) (merge : Bool) (zd zn : Reg)
   | svePerm (kind : SvePermKind) (bits : UInt32) (zd zn zm : Reg)
   | sveRev (bits : UInt32) (zd zn : Reg)

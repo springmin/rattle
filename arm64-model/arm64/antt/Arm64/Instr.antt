@@ -93,6 +93,14 @@ pub data SveShiftKind : Type 0 where
   lsr : SveShiftKind
   asr : SveShiftKind
 
+pub data SveImmShiftKind : Type 0 where
+  lsl : SveImmShiftKind
+  lsr : SveImmShiftKind
+  asr : SveImmShiftKind
+  sqshl : SveImmShiftKind
+  uqshl : SveImmShiftKind
+  sqshlu : SveImmShiftKind
+
 pub data SveCmpKind : Type 0 where
   eq : SveCmpKind
   ne : SveCmpKind
@@ -318,13 +326,17 @@ pub data Instr : Type 0 where
   sveMovImm : ℕ → Reg → ℕ → Bool → Instr
   sveDupM : ℕ → ℕ → ℕ → Reg → Instr
   sveUnaryInt : SveUnaryKind → ℕ → ℕ → Reg → Reg → Instr
+  sveExtend : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
   sveFpUnary : VecFpUnaryKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCross : SveFpCrossOp → Bool → ℕ → Reg → Reg → Instr
   sveVarShift : SveShiftKind → ℕ → ℕ → Reg → Reg → Instr
+  svePredShift : SveImmShiftKind → ℕ → ℕ → Reg → ℕ → Instr
   sveRoundShift : Bool → ℕ → ℕ → Reg → ℕ → Instr
   sveRshl : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveQshl : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveQrshl : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveAbd : Bool → ℕ → ℕ → Reg → Reg → Instr
   svePmul : Reg → Reg → Reg → Instr
   sveTbl : ℕ → Reg → Reg → Reg → Instr
@@ -341,6 +353,9 @@ pub data Instr : Type 0 where
   sveMovPredImm : ℕ → Reg → ℕ → Bool → ℕ → Instr
   sveMovPredGpr : ℕ → Reg → Reg → ℕ → Instr
   svePredLogic : SvePredLogicKind → ℕ → ℕ → ℕ → ℕ → Instr
+  svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
+  svePredRev : ℕ → ℕ → ℕ → Instr
+  sveBrk : Bool → ℕ → ℕ → ℕ → Instr
   sveReduceAdd : Bool → ℕ → Reg → ℕ → Reg → Instr
   sveShift : SveShiftKind → ℕ → Reg → Reg → ℕ → Instr
   sveMul : ℕ → Reg → Reg → Reg → Instr
@@ -353,6 +368,8 @@ pub data Instr : Type 0 where
   sveDot : Bool → Reg → Reg → Reg → Instr
   sveMatch : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveNarrowShift : Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
+  sveSatNarrowShift : Bool → Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
+  sveSqshrun : Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
   sveSqxtn : SveSqxtnKind → Bool → ℕ → Reg → Reg → Instr
   sveAddhn : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveSubhn : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
@@ -365,6 +382,9 @@ pub data Instr : Type 0 where
   svePmull : Bool → ℕ → Reg → Reg → Reg → Instr
   sveAba : Bool → ℕ → Reg → Reg → Reg → Instr
   sveAbal : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  sveAbdl : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  sveAddSubLong : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  sveAddSubLongBT : Bool → ℕ → Reg → Reg → Reg → Instr
   sveSqdmulh : Bool → ℕ → Reg → Reg → Reg → Instr
   sveSqrdml : Bool → ℕ → Reg → Reg → Reg → Instr
   sveMlal : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
@@ -375,6 +395,7 @@ pub data Instr : Type 0 where
   sveExt : Reg → Reg → ℕ → Instr
   sveEor3 : Reg → Reg → Reg → Instr
   sveBitwise : SveBitwiseKind → Reg → Reg → Reg → Instr
+  sveEorBT : Bool → ℕ → Reg → Reg → Reg → Instr
   svePfalse : ℕ → Instr
   sveLoadReplicate : ℕ → Reg → Reg → ℕ → ℕ → Instr
   sveMovprfx : ℕ → ℕ → Bool → Reg → Reg → Instr
@@ -480,6 +501,42 @@ abbrev pub sveNarrowShiftTopBit : ℕ
 sveNarrowShiftTopBit = 10
 abbrev pub sveNarrowShiftRoundBit : ℕ
 sveNarrowShiftRoundBit = 11
+abbrev pub sveNarrowShiftHFlagBit : ℕ
+sveNarrowShiftHFlagBit = 20
+abbrev pub sveNarrowShiftSFlagBit : ℕ
+sveNarrowShiftSFlagBit = 22
+abbrev pub sveSatNarrowShiftBase : ℕ
+sveSatNarrowShiftBase = 0x45202000
+abbrev pub sveSatNarrowShiftMask : ℕ
+sveSatNarrowShiftMask = 0xFFA0E000
+abbrev pub sveSatNarrowShiftSqshrnbOp : ℕ
+sveSatNarrowShiftSqshrnbOp = 0
+abbrev pub sveSatNarrowShiftSqshrntOp : ℕ
+sveSatNarrowShiftSqshrntOp = 1
+abbrev pub sveSatNarrowShiftSqrshrnbOp : ℕ
+sveSatNarrowShiftSqrshrnbOp = 2
+abbrev pub sveSatNarrowShiftSqrshrntOp : ℕ
+sveSatNarrowShiftSqrshrntOp = 3
+abbrev pub sveSatNarrowShiftUqshrnbOp : ℕ
+sveSatNarrowShiftUqshrnbOp = 4
+abbrev pub sveSatNarrowShiftUqshrntOp : ℕ
+sveSatNarrowShiftUqshrntOp = 5
+abbrev pub sveSatNarrowShiftUqrshrnbOp : ℕ
+sveSatNarrowShiftUqrshrnbOp = 6
+abbrev pub sveSatNarrowShiftUqrshrntOp : ℕ
+sveSatNarrowShiftUqrshrntOp = 7
+abbrev pub sveSqshrunBase : ℕ
+sveSqshrunBase = 0x45200000
+abbrev pub sveSqshrunMask : ℕ
+sveSqshrunMask = 0xFFA0F000
+abbrev pub sveSqshrunSqshrunbOp : ℕ
+sveSqshrunSqshrunbOp = 0
+abbrev pub sveSqshrunSqshruntOp : ℕ
+sveSqshrunSqshruntOp = 1
+abbrev pub sveSqshrunSqrshrunbOp : ℕ
+sveSqshrunSqrshrunbOp = 2
+abbrev pub sveSqshrunSqrshruntOp : ℕ
+sveSqshrunSqrshruntOp = 3
 abbrev pub sveSqxtnBase : ℕ
 sveSqxtnBase = 0x45204000
 abbrev pub sveSqxtnMask : ℕ
@@ -596,6 +653,30 @@ abbrev pub sveAbalTopBit : ℕ
 sveAbalTopBit = 10
 abbrev pub sveAbalUnsignedBit : ℕ
 sveAbalUnsignedBit = 11
+abbrev pub sveAbdlBase : ℕ
+sveAbdlBase = 0x45003000
+abbrev pub sveAbdlMask : ℕ
+sveAbdlMask = 0xFF20F000
+abbrev pub sveAbdlTopBit : ℕ
+sveAbdlTopBit = 10
+abbrev pub sveAbdlUnsignedBit : ℕ
+sveAbdlUnsignedBit = 11
+abbrev pub sveAddSubLongBase : ℕ
+sveAddSubLongBase = 0x45000000
+abbrev pub sveAddSubLongMask : ℕ
+sveAddSubLongMask = 0xFF20E000
+abbrev pub sveAddSubLongTopBit : ℕ
+sveAddSubLongTopBit = 10
+abbrev pub sveAddSubLongUnsignedBit : ℕ
+sveAddSubLongUnsignedBit = 11
+abbrev pub sveAddSubLongSubtractBit : ℕ
+sveAddSubLongSubtractBit = 12
+abbrev pub sveAddSubLongBTBase : ℕ
+sveAddSubLongBTBase = 0x45008000
+abbrev pub sveAddSubLongBTMask : ℕ
+sveAddSubLongBTMask = 0xFF20FC00
+abbrev pub sveAddSubLongBTSubtractBit : ℕ
+sveAddSubLongBTSubtractBit = 11
 abbrev pub sveSqdmulhBase : ℕ
 sveSqdmulhBase = 0x04207000
 abbrev pub sveSqdmulhMask : ℕ
@@ -656,6 +737,12 @@ abbrev pub sveBitwiseNbslBase : ℕ
 sveBitwiseNbslBase = 0x04E03C00
 abbrev pub sveBitwiseBcaxBase : ℕ
 sveBitwiseBcaxBase = 0x04603800
+abbrev pub sveEorBTBase : ℕ
+sveEorBTBase = 0x45009000
+abbrev pub sveEorBTMask : ℕ
+sveEorBTMask = 0xFF20F800
+abbrev pub sveEorBTTopBit : ℕ
+sveEorBTTopBit = 10
 abbrev pub svePfalseBase : ℕ
 svePfalseBase = 0x2518E400
 abbrev pub sveLoadReplicateBase : ℕ
@@ -700,6 +787,22 @@ abbrev pub sveUnaryCntOp : ℕ
 sveUnaryCntOp = 0x1A
 abbrev pub sveUnaryNotOp : ℕ
 sveUnaryNotOp = 0x1E
+abbrev pub sveExtendBase : ℕ
+sveExtendBase = 0x0400A000
+abbrev pub sveExtendMask : ℕ
+sveExtendMask = 0xFF20E000
+abbrev pub sveExtendSxtbOp : ℕ
+sveExtendSxtbOp = 16
+abbrev pub sveExtendUxtbOp : ℕ
+sveExtendUxtbOp = 17
+abbrev pub sveExtendSxthOp : ℕ
+sveExtendSxthOp = 18
+abbrev pub sveExtendUxthOp : ℕ
+sveExtendUxthOp = 19
+abbrev pub sveExtendSxtwOp : ℕ
+sveExtendSxtwOp = 20
+abbrev pub sveExtendUxtwOp : ℕ
+sveExtendUxtwOp = 21
 abbrev pub sveRbitBase : ℕ
 sveRbitBase = 0x05278000
 abbrev pub sveFpUnaryFabsBase : ℕ
@@ -770,12 +873,44 @@ abbrev pub sveRoundShiftSrshrOp : ℕ
 sveRoundShiftSrshrOp = 0x0C
 abbrev pub sveRoundShiftUrshrOp : ℕ
 sveRoundShiftUrshrOp = 0x0D
+abbrev pub svePredShiftBase : ℕ
+svePredShiftBase = 0x04008000
+abbrev pub svePredShiftMask : ℕ
+svePredShiftMask = 0xFF20E000
+abbrev pub svePredShiftAsrOp : ℕ
+svePredShiftAsrOp = 0
+abbrev pub svePredShiftLsrOp : ℕ
+svePredShiftLsrOp = 1
+abbrev pub svePredShiftLslOp : ℕ
+svePredShiftLslOp = 3
+abbrev pub svePredShiftSqshlOp : ℕ
+svePredShiftSqshlOp = 6
+abbrev pub svePredShiftUqshlOp : ℕ
+svePredShiftUqshlOp = 7
+abbrev pub svePredShiftSqshluOp : ℕ
+svePredShiftSqshluOp = 15
 abbrev pub sveRshlBase : ℕ
 sveRshlBase = 0x44008000
 abbrev pub sveRshlSrshlOp : ℕ
 sveRshlSrshlOp = 2
 abbrev pub sveRshlUrshlOp : ℕ
 sveRshlUrshlOp = 3
+abbrev pub sveQshlBase : ℕ
+sveQshlBase = 0x44008000
+abbrev pub sveQshlMask : ℕ
+sveQshlMask = 0xFF20E000
+abbrev pub sveQshlSqshlOp : ℕ
+sveQshlSqshlOp = 8
+abbrev pub sveQshlUqshlOp : ℕ
+sveQshlUqshlOp = 9
+abbrev pub sveQrshlBase : ℕ
+sveQrshlBase = 0x44008000
+abbrev pub sveQrshlMask : ℕ
+sveQrshlMask = 0xFF20E000
+abbrev pub sveQrshlSqrshlOp : ℕ
+sveQrshlSqrshlOp = 10
+abbrev pub sveQrshlUqrshlOp : ℕ
+sveQrshlUqrshlOp = 11
 abbrev pub sveAbdBase : ℕ
 sveAbdBase = 0x04000000
 abbrev pub sveAbdSAbdOp : ℕ
@@ -860,6 +995,26 @@ abbrev pub sveMovPredImmShiftBit : ℕ
 sveMovPredImmShiftBit = 13
 abbrev pub sveMovPredGprBase : ℕ
 sveMovPredGprBase = 0x0528A000
+abbrev pub svePredPermBase : ℕ
+svePredPermBase = 0x05204000
+abbrev pub svePredPermMask : ℕ
+svePredPermMask = 0xFF30E210
+abbrev pub svePredPermZip1Op : ℕ
+svePredPermZip1Op = 0
+abbrev pub svePredPermZip2Op : ℕ
+svePredPermZip2Op = 1
+abbrev pub svePredPermUzp1Op : ℕ
+svePredPermUzp1Op = 2
+abbrev pub svePredPermUzp2Op : ℕ
+svePredPermUzp2Op = 3
+abbrev pub svePredPermTrn1Op : ℕ
+svePredPermTrn1Op = 4
+abbrev pub svePredPermTrn2Op : ℕ
+svePredPermTrn2Op = 5
+abbrev pub svePredRevBase : ℕ
+svePredRevBase = 0x05344000
+abbrev pub svePredRevMask : ℕ
+svePredRevMask = 0xFF3FFE10
 abbrev pub svePermZip1Base : ℕ
 svePermZip1Base = 0x05206000
 abbrev pub svePermZip2Base : ℕ
@@ -1040,6 +1195,12 @@ abbrev pub vshllBase : ℕ
 vshllBase = 0x2E213800
 abbrev pub vBitwiseQ0Base : ℕ
 vBitwiseQ0Base = 0x0E201C00
+abbrev pub sveBrkBase : ℕ
+sveBrkBase = 0x25104000
+abbrev pub sveBrkMask : ℕ
+sveBrkMask = 0xFF7FC210
+abbrev pub sveBrkBeforeBit : ℕ
+sveBrkBeforeBit = 23
 abbrev pub hvcBase : ℕ
 hvcBase = 0xD4000002
 abbrev pub smcBase : ℕ

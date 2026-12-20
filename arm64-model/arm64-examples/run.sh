@@ -738,6 +738,72 @@ set +e; "$runner" "$tmp/sve54"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve54 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve54: exit=$rc"
 
+# sve55: SVE predicate break BRKA/BRKB
+build_arch armv8.5-a+sve2 "$here/sve/sve55.S" "$tmp/sve55"
+set +e; "$runner" "$tmp/sve55"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve55 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve55: exit=$rc"
+
+# sve56: SVE2 predicated immediate shifts LSL/LSR/ASR and saturating SQSHL/UQSHL/SQSHLU
+build_arch armv8.5-a+sve2 "$here/sve/sve56.S" "$tmp/sve56"
+set +e; "$runner" "$tmp/sve56"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve56 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve56: exit=$rc"
+
+# sve57: SVE2 predicated variable saturating shifts SQSHL/UQSHL
+build_arch armv8.5-a+sve2 "$here/sve/sve57.S" "$tmp/sve57"
+set +e; "$runner" "$tmp/sve57"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve57 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve57: exit=$rc"
+
+# sve58: SVE2 predicated variable rounding saturating shifts SQRSHL/UQRSHL
+build_arch armv8.5-a+sve2 "$here/sve/sve58.S" "$tmp/sve58"
+set +e; "$runner" "$tmp/sve58"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve58 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve58: exit=$rc"
+
+# sve59: SVE2 saturating narrow right shifts SQSHRN*/SQRSHRN*/UQSHRN*/UQRSHRN*
+build_arch armv8.5-a+sve2 "$here/sve/sve59.S" "$tmp/sve59"
+set +e; "$runner" "$tmp/sve59"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve59 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve59: exit=$rc"
+
+# sve60: SVE2 non-saturating narrowing shifts SHRNB/T and RSHRNB/T for H<-S
+build_arch armv8.5-a+sve2 "$here/sve/sve60.S" "$tmp/sve60"
+set +e; "$runner" "$tmp/sve60"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve60 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve60: exit=$rc"
+
+# sve61: SVE2 signed-to-unsigned saturating narrow right shifts SQSHRUN*/SQRSHRUN*
+build_arch armv8.5-a+sve2 "$here/sve/sve61.S" "$tmp/sve61"
+set +e; "$runner" "$tmp/sve61"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve61 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve61: exit=$rc"
+
+# sve62: SVE predicate permutation ZIP1/2, UZP1/2, TRN1/2 and REV
+build_arch armv8.5-a+sve2 "$here/sve/sve62.S" "$tmp/sve62"
+set +e; "$runner" "$tmp/sve62"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve62 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve62: exit=$rc"
+
+# sve63: SVE2 EORBT/EORTB cross-element XOR with destination merge
+build_arch armv8.5-a+sve2 "$here/sve/sve63.S" "$tmp/sve63"
+set +e; "$runner" "$tmp/sve63"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve63 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve63: exit=$rc"
+
+# sve64: SVE2 widening absolute difference SABDLB/T and UABDLB/T
+build_arch armv8.5-a+sve2 "$here/sve/sve64.S" "$tmp/sve64"
+set +e; "$runner" "$tmp/sve64"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve64 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve64: exit=$rc"
+
+# sve65: SVE2 widening add/sub long bottom/top and bottom-to-top variants
+build_arch armv8.5-a+sve2 "$here/sve/sve65.S" "$tmp/sve65"
+set +e; "$runner" "$tmp/sve65"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve65 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve65: exit=$rc"
+
 # sme1: SME SMSTART/SMSTOP control and ZERO {ZA}
 build_arch armv9-a+sme "$here/sve/sme1.S" "$tmp/sme1"
 set +e; "$runner" "$tmp/sme1"; rc=$?; set -e

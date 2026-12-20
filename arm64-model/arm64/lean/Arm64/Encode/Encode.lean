@@ -900,6 +900,32 @@ def encode (i : Instr) : UInt32 :=
                 | .bic => 0x25004010
               base ||| ((pm &&& 0xF) <<< 16) ||| ((pg &&& 0xF) <<< 10)
                 ||| ((pn &&& 0xF) <<< 5) ||| (pd &&& 0xF)
+          | .svePredPerm kind bits pd pn pm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 :=
+                match kind with
+                | .zip1 => 0
+                | .zip2 => 1
+                | .uzp1 => 2
+                | .uzp2 => 3
+                | .trn1 => 4
+                | .trn2 => 5
+              (0x05204000 : UInt32) ||| (sz <<< 22) ||| (op <<< 10)
+                ||| ((pm &&& 0xF) <<< 16) ||| ((pn &&& 0xF) <<< 5)
+                ||| (pd &&& 0xF)
+          | .svePredRev bits pd pn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x05344000 : UInt32) ||| (sz <<< 22)
+                ||| ((pn &&& 0xF) <<< 5) ||| (pd &&& 0xF)
+          | .sveBrk isAfter pd pg pn =>
+              (0x25104000 : UInt32) |||
+                (if isAfter then (0 : UInt32) else ((1 : UInt32) <<< 23)) |||
+                ((pg &&& 0xF) <<< 10) ||| ((pn &&& 0xF) <<< 5) |||
+                (pd &&& 0xF)
           | .sveReduceAdd unsigned bits dd pg zn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
@@ -965,6 +991,22 @@ def encode (i : Instr) : UInt32 :=
               (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
                 ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
                 ||| zd.val.toUInt32
+          | .sveQshl unsigned bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := if unsigned then 9 else 8
+              (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveQrshl unsigned bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := if unsigned then 11 else 10
+              (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
           | .sveRoundShift unsigned bits pg zd amount =>
               let enc : UInt32 :=
                 if bits == 8 || bits == 16 then 16 - amount
@@ -993,6 +1035,30 @@ def encode (i : Instr) : UInt32 :=
               (0x04008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
                 ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
                 ||| zd.val.toUInt32
+          | .svePredShift kind bits pg zd amount =>
+              let opCode : UInt32 :=
+                match kind with
+                | .asr => 0
+                | .lsr => 1
+                | .lsl => 3
+                | .sqshl => 6
+                | .uqshl => 7
+                | .sqshlu => 15
+              let sizeTag : UInt32 :=
+                if bits == 8 then (1 : UInt32) <<< 8
+                else if bits == 16 then (1 : UInt32) <<< 9
+                else if bits == 32 then (1 : UInt32) <<< 22
+                else (1 : UInt32) <<< 23
+              let encAmount : UInt32 :=
+                match kind with
+                | .lsr | .asr => bits - amount
+                | _ => amount
+              let amtLow : UInt32 := (encAmount &&& (0x1F : UInt32)) <<< 5
+              let amtHigh : UInt32 :=
+                if bits == 64 then ((encAmount >>> 5) &&& (1 : UInt32)) <<< 22 else 0
+              (0x04008000 : UInt32) ||| (opCode <<< 16) ||| sizeTag |||
+                amtLow ||| amtHigh ||| ((pg &&& 7) <<< 10) |||
+                zd.val.toUInt32
           | .sveIntReduce signed isMax bits pd pg zn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
@@ -1287,13 +1353,39 @@ def encode (i : Instr) : UInt32 :=
                 (pd &&& (0xF : UInt32)) ||| (zn.val.toUInt32 <<< 5) |||
                 ((pg &&& (0xF : UInt32)) <<< 10) ||| (zm.val.toUInt32 <<< 16)
           | .sveNarrowShift round top bits zd zn amount =>
-              let sz : UInt32 := if bits == 8 then 0 else 1
-              let baseShift : UInt32 := if sz == 0 then 16 else 32
+              let szBit : UInt32 :=
+                if bits == 32 then (1 : UInt32) <<< 22 else 0
+              let baseShift : UInt32 := if bits == 8 then 16 else 32
               let enc : UInt32 := baseShift - amount
               let op : UInt32 := (if round then (2 : UInt32) else 0) |||
                 (if top then (1 : UInt32) else 0)
-              (0x45201000 : UInt32) ||| (sz <<< 22) ||| (enc <<< 16) |||
+              (0x45201000 : UInt32) ||| szBit |||
+                ((enc &&& (0x1F : UInt32)) <<< 16) |||
                 (op <<< 10) ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveSatNarrowShift unsigned round top bits zd zn amount =>
+              let op : UInt32 := (if unsigned then (4 : UInt32) else 0) |||
+                (if round then (2 : UInt32) else 0) |||
+                (if top then (1 : UInt32) else 0)
+              let enc : UInt32 :=
+                if bits == 8 then (16 : UInt32) - amount
+                else (32 : UInt32) - amount
+              let sizeBit : UInt32 :=
+                if bits == 32 then (1 : UInt32) <<< 22 else 0
+              (0x45202000 : UInt32) ||| sizeBit |||
+                ((enc &&& (0x1F : UInt32)) <<< 16) ||| (op <<< 10) |||
+                (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveSqshrun round top bits zd zn amount =>
+              let op : UInt32 :=
+                (if round then (2 : UInt32) else 0) |||
+                (if top then (1 : UInt32) else 0)
+              let enc : UInt32 :=
+                if bits == 8 then (16 : UInt32) - amount
+                else (32 : UInt32) - amount
+              let sizeBit : UInt32 :=
+                if bits == 32 then (1 : UInt32) <<< 22 else 0
+              (0x45200000 : UInt32) ||| sizeBit |||
+                ((enc &&& (0x1F : UInt32)) <<< 16) ||| (op <<< 10) |||
+                (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
           | .sveAddhn round top bits zd zn zm =>
               let sz : UInt32 :=
                 if bits == 8 then 1 else if bits == 16 then 2 else 3
@@ -1391,6 +1483,30 @@ def encode (i : Instr) : UInt32 :=
                 (if unsigned then (1 : UInt32) <<< 11 else 0) |||
                 (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
                 zd.val.toUInt32
+          | .sveAbdl unsigned top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x45003000 : UInt32) ||| (sz <<< 22) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (if unsigned then (1 : UInt32) <<< 11 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveAddSubLong unsigned subtract top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x45000000 : UInt32) ||| (sz <<< 22) |||
+                (if subtract then (1 : UInt32) <<< 12 else 0) |||
+                (if unsigned then (1 : UInt32) <<< 11 else 0) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveAddSubLongBT subtract bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x45008000 : UInt32) ||| (sz <<< 22) |||
+                (if subtract then (1 : UInt32) <<< 11 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
           | .sveSqxtn kind top bits zd zn =>
               let sizeBits : UInt32 :=
                 if bits == 8 then (1 : UInt32) <<< 19
@@ -1485,6 +1601,14 @@ def encode (i : Instr) : UInt32 :=
                 | .nbsl => 0x04E03C00
                 | .bcax => 0x04603800
               base ||| (zm.val.toUInt32 <<< 16) ||| (zk.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveEorBT top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x45009000 : UInt32) ||| (sz <<< 22)
+                ||| (if top then (0x400 : UInt32) else 0)
+                ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
                 ||| zd.val.toUInt32
           | .sveMovprfx bits pg merge zd zn =>
               let sz : UInt32 :=
