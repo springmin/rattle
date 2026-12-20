@@ -1303,6 +1303,13 @@ def encode (i : Instr) : UInt32 :=
                 | .fsqrt => 0x650DA000
               base ||| (sz <<< 22) ||| ((pg &&& 7) <<< 10)
                 ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveFrecpx size pg zd zn =>
+              let sz : UInt32 :=
+                if size == .h8 || size == .h4 then 1
+                else if size == .d2 then 3 else 2
+              (0x650CA000 : UInt32) ||| (sz <<< 22)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
           | .sveUnaryInt op bits pg zd zn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1

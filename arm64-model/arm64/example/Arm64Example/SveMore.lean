@@ -13292,3 +13292,88 @@ theorem sve_fp_cvt_x_semantics :
     rp.getLane 32 0 = 0x3F800000 ∧ rp.getLane 32 1 = 0x00000000 ∧
     rp.getLane 32 2 = 0x33333333 ∧ rp.getLane 32 3 = 0x44444444 := by
   native_decide
+
+/-! SVE2 FRECPX reciprocal-exponent instruction. -/
+
+theorem sve_frecpx_encodes :
+    encode (.vFp (.misc (.sveFrecpx .h8 0 (x 0) (x 1)))) = 0x654CA020 ∧
+    encode (.vFp (.misc (.sveFrecpx .s4 0 (x 0) (x 1)))) = 0x658CA020 ∧
+    encode (.vFp (.misc (.sveFrecpx .d2 0 (x 0) (x 1)))) = 0x65CCA020 ∧
+    encode (.vFp (.misc (.sveFrecpx .h8 3 (x 5) (x 7)))) = 0x654CACE5 ∧
+    encode (.vFp (.misc (.sveFrecpx .s4 7 (x 31) (x 30)))) = 0x658CBFDF ∧
+    encode (.vFp (.misc (.sveFrecpx .d2 7 (x 31) (x 30)))) = 0x65CCBFDF := by
+  decide +kernel
+
+theorem sve_frecpx_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFrecpx .h8 3 (x 5) (x 7))))) =
+      some (.vFp (.misc (.sveFrecpx .h8 3 (x 5) (x 7)))) ∧
+    decode? (encode (.vFp (.misc (.sveFrecpx .s4 7 (x 31) (x 30))))) =
+      some (.vFp (.misc (.sveFrecpx .s4 7 (x 31) (x 30)))) ∧
+    decode? (encode (.vFp (.misc (.sveFrecpx .d2 5 (x 7) (x 9))))) =
+      some (.vFp (.misc (.sveFrecpx .d2 5 (x 7) (x 9)))) := by
+  decide +kernel
+
+theorem sve_frecpx_scalar_semantics :
+    frecpxBits 16 0x3C00 = 0x4000 ∧
+    frecpxBits 16 0x4000 = 0x3C00 ∧
+    frecpxBits 16 0x3800 = 0x4400 ∧
+    frecpxBits 16 0xBC00 = 0xC000 ∧
+    frecpxBits 16 0x4400 = 0x3800 ∧
+    frecpxBits 16 0x0000 = 0x7800 ∧
+    frecpxBits 16 0x8000 = 0xF800 ∧
+    frecpxBits 16 0x7C00 = 0x0000 ∧
+    frecpxBits 16 0xFC00 = 0x8000 ∧
+    frecpxBits 16 0x7E00 = 0x7E00 ∧
+    frecpxBits 16 0x7C01 = 0x7E01 ∧
+    frecpxBits 16 0x0400 = 0x7800 ∧
+    frecpxBits 16 0x0001 = 0x7800 ∧
+    frecpxBits 32 0x3F800000 = 0x40000000 ∧
+    frecpxBits 32 0x40000000 = 0x3F800000 ∧
+    frecpxBits 32 0x3F000000 = 0x40800000 ∧
+    frecpxBits 32 0x40400000 = 0x3F800000 ∧
+    frecpxBits 32 0xBF800000 = 0xC0000000 ∧
+    frecpxBits 32 0x40800000 = 0x3F000000 ∧
+    frecpxBits 32 0x3FC00000 = 0x40000000 ∧
+    frecpxBits 32 0x3E800000 = 0x41000000 ∧
+    frecpxBits 32 0x00000000 = 0x7F000000 ∧
+    frecpxBits 32 0x80000000 = 0xFF000000 ∧
+    frecpxBits 32 0x7F800000 = 0x00000000 ∧
+    frecpxBits 32 0xFF800000 = 0x80000000 ∧
+    frecpxBits 32 0x7FC00000 = 0x7FC00000 ∧
+    frecpxBits 32 0x7F800001 = 0x7FC00001 ∧
+    frecpxBits 32 0x00800000 = 0x7F000000 ∧
+    frecpxBits 32 0x00400000 = 0x7F000000 ∧
+    frecpxBits 64 0x3FF0000000000000 = 0x4000000000000000 ∧
+    frecpxBits 64 0x4000000000000000 = 0x3FF0000000000000 ∧
+    frecpxBits 64 0x3FE0000000000000 = 0x4010000000000000 ∧
+    frecpxBits 64 0x3FD0000000000000 = 0x4020000000000000 ∧
+    frecpxBits 64 0x7FF8000000000000 = 0x7FF8000000000000 ∧
+    frecpxBits 64 0x0010000000000000 = 0x7FE0000000000000 := by
+  decide +kernel
+
+def sveFrecpxSrcS : ZReg :=
+  (((ZReg.zero.setLane 32 0 0x3F800000).setLane 32 1 0x40000000)
+    |>.setLane 32 2 0x3F000000).setLane 32 3 0x40400000
+
+def sveFrecpxDstS : ZReg :=
+  (((ZReg.zero.setLane 32 0 0x11111111).setLane 32 1 0x22222222)
+    |>.setLane 32 2 0x33333333).setLane 32 3 0x44444444
+
+theorem sve_frecpx_vector_semantics :
+    let p := svePtrueMask 31 8 128
+    let r := sveFrecpxZ 32 128 p sveFrecpxDstS sveFrecpxSrcS
+    let q := svePtrueMask 2 32 128
+    let rp := sveFrecpxZ 32 128 q sveFrecpxDstS sveFrecpxSrcS
+    r.getLane 32 0 = 0x40000000 ∧ r.getLane 32 1 = 0x3F800000 ∧
+    r.getLane 32 2 = 0x40800000 ∧ r.getLane 32 3 = 0x3F800000 ∧
+    rp.getLane 32 0 = 0x40000000 ∧ rp.getLane 32 1 = 0x3F800000 ∧
+    rp.getLane 32 2 = 0x33333333 ∧ rp.getLane 32 3 = 0x44444444 := by
+  native_decide
+
+theorem sve_frecpx_vector_vl256_semantics :
+    let src := ((ZReg.zero.setLane 32 0 0x3F800000)
+      |>.setLane 32 7 0x40800000)
+    let r := sveFrecpxZ 32 256 (svePtrueMask 31 8 256) ZReg.zero src
+    r.getLane 32 0 = 0x40000000 ∧ r.getLane 32 1 = 0x7F000000 ∧
+    r.getLane 32 7 = 0x3F000000 := by
+  native_decide

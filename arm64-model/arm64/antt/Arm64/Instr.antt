@@ -355,6 +355,7 @@ pub data Instr : Type 0 where
   sveUnaryInt : SveUnaryKind → ℕ → ℕ → Reg → Reg → Instr
   sveExtend : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
   sveFpUnary : VecFpUnaryKind → VecSize → ℕ → Reg → Reg → Instr
+  sveFrecpx : VecSize → ℕ → Reg → Reg → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCross : SveFpCrossOp → Bool → ℕ → Reg → Reg → Instr
@@ -1160,6 +1161,10 @@ abbrev pub sveFpUnaryFnegBase : ℕ
 sveFpUnaryFnegBase = 0x041DA000
 abbrev pub sveFpUnaryFsqrtBase : ℕ
 sveFpUnaryFsqrtBase = 0x650DA000
+abbrev pub sveFrecpxBase : ℕ
+sveFrecpxBase = 0x650CA000
+abbrev pub sveFrecpxMask : ℕ
+sveFrecpxMask = 0xFF3FE000
 abbrev pub sveFpCvtBase : ℕ
 sveFpCvtBase = 0x6500A000
 abbrev pub sveFpRintNOp : ℕ

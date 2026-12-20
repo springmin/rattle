@@ -697,6 +697,28 @@ def sveFpWideningFmsZ (bf16 top : Bool) (vl : Nat)
         go fuel (i + 1) (acc.setLane 32 i (bitsFloat32 r).toUInt64)
   go lanes 0 zd
 
+def frecpxBits (bits : Nat) (x : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let x := x &&& mask
+  let expBits : Nat := if bits == 16 then 5 else if bits == 32 then 8 else 11
+  let fracBits : Nat := bits - 1 - expBits
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let expMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let sign := x &&& signBit
+  let exp := (x >>> UInt64.ofNat fracBits) &&& expMask
+  let frac := x &&& fracMask
+  let maxExp : UInt64 := expMask - 1
+  let quietBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (fracBits - 1)
+  if exp == expMask then
+    if frac == 0 then sign
+    else sign ||| (expMask <<< UInt64.ofNat fracBits) ||| frac ||| quietBit
+  else if exp == 0 then
+    sign ||| (maxExp <<< UInt64.ofNat fracBits)
+  else
+    let outExp : UInt64 := expMask - exp
+    sign ||| (outExp <<< UInt64.ofNat fracBits)
+
 def vecFpUnaryLane (size : VecSize) (op : VecFpUnaryKind) (x : UInt64) : UInt64 :=
   match size, op with
   | .s4, .fabs | .s2, .fabs => x &&& 0x7FFFFFFF
@@ -1592,6 +1614,20 @@ def sveFpUnaryZ (bits vl : Nat) (op : VecFpUnaryKind) (pred : PReg)
         if svePredLane pred eb i then
           let a := zn.getLane bits i &&& mask
           let r := (vecFpUnaryLane size op a) &&& mask
+          go fuel (i + 1) (acc.setLane bits i r)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+def sveFrecpxZ (bits vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zn.getLane bits i &&& mask
+          let r := frecpxBits bits a &&& mask
           go fuel (i + 1) (acc.setLane bits i r)
         else go fuel (i + 1) acc
   go lanes 0 zd
@@ -5869,6 +5905,11 @@ def exec (s : State) (i : Instr) : Outcome :=
               let r := sveExtendZ unsigned srcBits.toNat bits.toNat s.sve.vl pred
                 (s.sve.getZ zd) (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd r }
+          | .sveFrecpx size pg zd zn =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFrecpxZ (vecSizeBits size) s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
           | .sveFpUnary op size pg zd zn =>
               let pred := s.sve.getP pg.toNat
               let z := sveFpUnaryZ (vecSizeBits size) s.sve.vl op pred

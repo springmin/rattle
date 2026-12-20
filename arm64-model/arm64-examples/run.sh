@@ -1284,6 +1284,18 @@ set +e; "$runner" --vl 256 "$tmp/sve146"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve146 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve146: exit=$rc"
 
+# sve147: SVE2 FRECPX reciprocal exponent at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve147.S" "$tmp/sve147"
+set +e; "$runner" "$tmp/sve147"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve147 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve147: exit=$rc"
+
+# sve148: SVE2 FRECPX reciprocal exponent at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve148.S" "$tmp/sve148"
+set +e; "$runner" --vl 256 "$tmp/sve148"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve148 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve148: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e
