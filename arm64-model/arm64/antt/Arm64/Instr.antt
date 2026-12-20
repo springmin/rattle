@@ -108,6 +108,10 @@ pub data SveCmpKind : Type 0 where
   ge : SveCmpKind
   hi : SveCmpKind
   hs : SveCmpKind
+  lt : SveCmpKind
+  le : SveCmpKind
+  lo : SveCmpKind
+  ls : SveCmpKind
 
 pub data SveUnaryKind : Type 0 where
   sabs : SveUnaryKind
@@ -126,6 +130,16 @@ pub data SvePermKind : Type 0 where
   trn1 : SvePermKind
   trn2 : SvePermKind
 
+pub data SveMmlaKind : Type 0 where
+  smmla : SveMmlaKind
+  ummla : SveMmlaKind
+  usmmla : SveMmlaKind
+
+pub data SveBitpermKind : Type 0 where
+  bext : SveBitpermKind
+  bdep : SveBitpermKind
+  bgrp : SveBitpermKind
+
 pub data SveFpFmaKind : Type 0 where
   fmla : SveFpFmaKind
   fmls : SveFpFmaKind
@@ -137,6 +151,9 @@ pub data SveFpCmpKind : Type 0 where
   ne : SveFpCmpKind
   ge : SveFpCmpKind
   gt : SveFpCmpKind
+  lt : SveFpCmpKind
+  le : SveFpCmpKind
+  uo : SveFpCmpKind
   acge : SveFpCmpKind
   acgt : SveFpCmpKind
 
@@ -282,6 +299,9 @@ pub data Instr : Type 0 where
   svc : ℕ → Instr
   hvc : ℕ → Instr
   smc : ℕ → Instr
+  tlbi : Bool → Bool → Reg → Instr
+  tlbiOp : ℕ → Bool → Reg → Instr
+  dcZva : Reg → Instr
   ret : Reg → Instr
   addCarry : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   bitsOp : Bool → BitOpKind → Reg → Reg → Instr
@@ -317,6 +337,7 @@ pub data Instr : Type 0 where
   sveContigOff : Bool → ℕ → Reg → Reg → ℕ → ℕ → Instr
   sveContigNt : Bool → ℕ → Reg → Reg → ℕ → Instr
   sveContigNtOff : Bool → ℕ → Reg → Reg → ℕ → ℕ → Instr
+  sveContigMulti : ℕ → ℕ → ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
   svePtest : ℕ → ℕ → Instr
   sveWhile : Bool → Bool → ℕ → ℕ → Reg → Reg → Instr
   sveIndex : ℕ → Reg → Reg → Reg → Instr
@@ -334,6 +355,8 @@ pub data Instr : Type 0 where
   sveVarShift : SveShiftKind → ℕ → ℕ → Reg → Reg → Instr
   svePredShift : SveImmShiftKind → ℕ → ℕ → Reg → ℕ → Instr
   sveRoundShift : Bool → ℕ → ℕ → Reg → ℕ → Instr
+  sveShiftAcc : Bool → ℕ → Reg → Reg → ℕ → Instr
+  sveShiftInsert : Bool → ℕ → Reg → Reg → ℕ → Instr
   sveRshl : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveQshl : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveQrshl : Bool → ℕ → ℕ → Reg → Reg → Instr
@@ -362,8 +385,14 @@ pub data Instr : Type 0 where
   sveFpBin : VecSize → VecFpBinKind → Reg → Reg → Reg → Instr
   sveFpPredBin : VecSize → VecFpBinKind → ℕ → Reg → Reg → Instr
   sveCmp : SveCmpKind → ℕ → ℕ → ℕ → Reg → Reg → Instr
+  sveCmpImm : SveCmpKind → Bool → ℕ → ℕ → ℕ → Reg → ℕ → Instr
+  sveCmpWide : SveCmpKind → ℕ → ℕ → ℕ → Reg → Reg → Instr
   sveDiv : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveDupLane : ℕ → Reg → Reg → ℕ → Instr
+  sveInsr : ℕ → Reg → Reg → Instr
+  sveFabd : ℕ → ℕ → Reg → Reg → Instr
+  sveFmulx : ℕ → ℕ → Reg → Reg → Instr
+  sveFdivr : ℕ → ℕ → Reg → Reg → Instr
   sveMla : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   sveDot : Bool → Reg → Reg → Reg → Instr
   sveMatch : Bool → ℕ → ℕ → Reg → Reg → Instr
@@ -396,8 +425,39 @@ pub data Instr : Type 0 where
   sveEor3 : Reg → Reg → Reg → Instr
   sveBitwise : SveBitwiseKind → Reg → Reg → Reg → Instr
   sveEorBT : Bool → ℕ → Reg → Reg → Reg → Instr
+  sveXar : ℕ → Reg → Reg → ℕ → Instr
+  sveHistcnt : ℕ → ℕ → Reg → Reg → Reg → Instr
+  sveHistseg : Reg → Reg → Reg → Instr
+  sveCompact : ℕ → ℕ → Reg → Reg → Instr
+  sveSplice : ℕ → ℕ → Reg → Reg → Instr
+  sveClast : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveIncDecP : Bool → ℕ → Reg → ℕ → Instr
+  sveFexpa : ℕ → Reg → Reg → Instr
+  sveAesRound : Bool → Reg → Reg → Instr
+  sveAesMix : Bool → Reg → Instr
+  sveSm4e : Reg → Reg → Instr
+  sveSm4ekey : Reg → Reg → Reg → Instr
+  sveRax1 : Reg → Reg → Reg → Instr
+  sveMmla : SveMmlaKind → Reg → Reg → Reg → Instr
+  sveFmmla : Bool → Reg → Reg → Reg → Instr
+  sveBitperm : SveBitpermKind → ℕ → Reg → Reg → Reg → Instr
+  sveComplexAdd : Bool → Bool → ℕ → Reg → Reg → Instr
+  sveAdcl : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  sveFpDupImm : Bool → ℕ → ℕ → Reg → ℕ → Instr
+  sveFcadd : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveFpWideningFma : Bool → Bool → Reg → Reg → Reg → Instr
+  sveFpWideningFms : Bool → Bool → Reg → Reg → Reg → Instr
+  sveBfDot : Reg → Reg → Reg → Instr
+  sveBfMmla : Reg → Reg → Reg → Instr
+  sveBfCvt : Bool → ℕ → Reg → Reg → Instr
+  sveComplexMla : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePfalse : ℕ → Instr
   sveLoadReplicate : ℕ → Reg → Reg → ℕ → ℕ → Instr
+  sveLoadReplicateExt : Bool → ℕ → ℕ → Reg → Reg → ℕ → ℕ → Instr
+  sveLoadExtend : Bool → ℕ → ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
+  sveStoreExtend : ℕ → ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
+  sveLoadReplicateQuad : ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
+  sveLoadReplicateOcta : ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
   sveMovprfx : ℕ → ℕ → Bool → Reg → Reg → Instr
   smeZeroZt0 : Instr
   svePerm : SvePermKind → ℕ → Reg → Reg → Reg → Instr
@@ -412,6 +472,7 @@ pub data Instr : Type 0 where
   sveContigNtScalar : Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
   sveFpFma : SveFpFmaKind → ℕ → ℕ → Reg → Reg → Reg → Instr
   sveFpCmp : SveFpCmpKind → ℕ → ℕ → ℕ → Reg → Reg → Instr
+  sveFpCmpZero : SveFpCmpKind → ℕ → ℕ → ℕ → Reg → Instr
   sveCount : Bool → Bool → ℕ → Reg → ℕ → ℕ → Instr
   fpRegOffset : ℕ → Bool → Reg → Reg → Reg → ℕ → Bool → Instr
   smeControl : Bool → Bool → Bool → Instr
@@ -449,14 +510,24 @@ abbrev pub sveShiftBaseD : ℕ
 sveShiftBaseD = 0x04A09000
 abbrev pub sveMulBase : ℕ
 sveMulBase = 0x04206000
+abbrev pub sveFpAddBaseH : ℕ
+sveFpAddBaseH = 0x65400000
 abbrev pub sveFpAddBaseS : ℕ
 sveFpAddBaseS = 0x65800000
 abbrev pub sveFpAddBaseD : ℕ
 sveFpAddBaseD = 0x65C00000
+abbrev pub sveFpPredBaseH : ℕ
+sveFpPredBaseH = 0x65408000
 abbrev pub sveFpPredBaseS : ℕ
 sveFpPredBaseS = 0x65808000
 abbrev pub sveFpPredBaseD : ℕ
 sveFpPredBaseD = 0x65C08000
+abbrev pub sveFpPredAddOp : ℕ
+sveFpPredAddOp = 0
+abbrev pub sveFpPredSubOp : ℕ
+sveFpPredSubOp = 1
+abbrev pub sveFpPredMulOp : ℕ
+sveFpPredMulOp = 2
 abbrev pub sveFpPredDivOp : ℕ
 sveFpPredDivOp = 13
 abbrev pub sveFpPredMaxOp : ℕ
@@ -475,6 +546,24 @@ abbrev pub sveCmpGtBase : ℕ
 sveCmpGtBase = 0x24008010
 abbrev pub sveCmpHiBase : ℕ
 sveCmpHiBase = 0x24000010
+abbrev pub sveCmpImmSignedBase : ℕ
+sveCmpImmSignedBase = 0x25000000
+abbrev pub sveCmpImmUnsignedBase : ℕ
+sveCmpImmUnsignedBase = 0x24200000
+abbrev pub sveCmpImmMask : ℕ
+sveCmpImmMask = 0xFF200000
+abbrev pub sveCmpImmSignedImmShift : ℕ
+sveCmpImmSignedImmShift = 16
+abbrev pub sveCmpImmUnsignedImmShift : ℕ
+sveCmpImmUnsignedImmShift = 14
+abbrev pub sveCmpImmOpShift : ℕ
+sveCmpImmOpShift = 13
+abbrev pub sveCmpImmStrictBit : ℕ
+sveCmpImmStrictBit = 4
+abbrev pub sveCmpWideBase : ℕ
+sveCmpWideBase = 0x24000000
+abbrev pub sveCmpWideMask : ℕ
+sveCmpWideMask = 0xFF200000
 abbrev pub sveDivBase : ℕ
 sveDivBase = 0x04140000
 abbrev pub sveDupLaneBase : ℕ
@@ -743,6 +832,172 @@ abbrev pub sveEorBTMask : ℕ
 sveEorBTMask = 0xFF20F800
 abbrev pub sveEorBTTopBit : ℕ
 sveEorBTTopBit = 10
+abbrev pub sveXarBase : ℕ
+sveXarBase = 0x04203400
+abbrev pub sveXarMask : ℕ
+sveXarMask = 0xFF20FC00
+abbrev pub sveHistcntBase : ℕ
+sveHistcntBase = 0x4520C000
+abbrev pub sveHistcntMask : ℕ
+sveHistcntMask = 0xFF20E000
+abbrev pub sveHistcntPgShift : ℕ
+sveHistcntPgShift = 10
+abbrev pub sveHistcntSizeS : ℕ
+sveHistcntSizeS = 2
+abbrev pub sveHistcntSizeD : ℕ
+sveHistcntSizeD = 3
+abbrev pub sveHistsegBase : ℕ
+sveHistsegBase = 0x4520A000
+abbrev pub sveHistsegMask : ℕ
+sveHistsegMask = 0xFF20FC00
+abbrev pub sveCompactBase : ℕ
+sveCompactBase = 0x05218000
+abbrev pub sveSpliceBase : ℕ
+sveSpliceBase = 0x052C8000
+abbrev pub sveClastAfterBase : ℕ
+sveClastAfterBase = 0x05288000
+abbrev pub sveClastBeforeBase : ℕ
+sveClastBeforeBase = 0x05298000
+abbrev pub svePredSelectMask : ℕ
+svePredSelectMask = 0xFF3FE000
+abbrev pub svePredSelectPgShift : ℕ
+svePredSelectPgShift = 10
+abbrev pub sveIncDecPBase : ℕ
+sveIncDecPBase = 0x252C8800
+abbrev pub sveIncDecPMask : ℕ
+sveIncDecPMask = 0xFF3EFF00
+abbrev pub sveIncDecPDecBit : ℕ
+sveIncDecPDecBit = 16
+abbrev pub sveIncDecPPgShift : ℕ
+sveIncDecPPgShift = 5
+abbrev pub sveFexpaBase : ℕ
+sveFexpaBase = 0x04A0B800
+abbrev pub sveFexpaMask : ℕ
+sveFexpaMask = 0xFFBFFC00
+abbrev pub sveFexpaSizeDBit : ℕ
+sveFexpaSizeDBit = 22
+abbrev pub sveAesRoundBase : ℕ
+sveAesRoundBase = 0x4522E000
+abbrev pub sveAesRoundMask : ℕ
+sveAesRoundMask = 0xFFFFFC00
+abbrev pub sveAesRoundDecryptBit : ℕ
+sveAesRoundDecryptBit = 10
+abbrev pub sveAesMixBase : ℕ
+sveAesMixBase = 0x4520E000
+abbrev pub sveAesMixMask : ℕ
+sveAesMixMask = 0xFFFFFFE0
+abbrev pub sveAesMixInverseBit : ℕ
+sveAesMixInverseBit = 10
+abbrev pub sveSm4eBase : ℕ
+sveSm4eBase = 0x4523E000
+abbrev pub sveSm4eMask : ℕ
+sveSm4eMask = 0xFFFFFC00
+abbrev pub sveSm4ekeyBase : ℕ
+sveSm4ekeyBase = 0x4520F000
+abbrev pub sveSm4ekeyMask : ℕ
+sveSm4ekeyMask = 0xFFE0FC00
+abbrev pub sveRax1Base : ℕ
+sveRax1Base = 0x4520F400
+abbrev pub sveRax1Mask : ℕ
+sveRax1Mask = 0xFFE0FC00
+abbrev pub sveMmlaBase : ℕ
+sveMmlaBase = 0x45009800
+abbrev pub sveMmlaMask : ℕ
+sveMmlaMask = 0xFF20F800
+abbrev pub sveMmlaSmmlaOp : ℕ
+sveMmlaSmmlaOp = 0
+abbrev pub sveMmlaUsmmlaOp : ℕ
+sveMmlaUsmmlaOp = 2
+abbrev pub sveFmmlaBase : ℕ
+sveFmmlaBase = 0x64A0E400
+abbrev pub sveFmmlaMask : ℕ
+sveFmmlaMask = 0xFFA0FC00
+abbrev pub sveFmmlaDoubleBit : ℕ
+sveFmmlaDoubleBit = 22
+abbrev pub sveMmlaUmmlaOp : ℕ
+sveMmlaUmmlaOp = 3
+abbrev pub sveBitpermBase : ℕ
+sveBitpermBase = 0x4500B000
+abbrev pub sveBitpermMask : ℕ
+sveBitpermMask = 0xFF20F000
+abbrev pub sveBitpermBextOp : ℕ
+sveBitpermBextOp = 0
+abbrev pub sveBitpermBdepOp : ℕ
+sveBitpermBdepOp = 1
+abbrev pub sveBitpermBgrpOp : ℕ
+sveBitpermBgrpOp = 2
+abbrev pub sveComplexAddBase : ℕ
+sveComplexAddBase = 0x4500D800
+abbrev pub sveComplexAddMask : ℕ
+sveComplexAddMask = 0xFF3EF800
+abbrev pub sveComplexAddSatBit : ℕ
+sveComplexAddSatBit = 16
+abbrev pub sveComplexAddRotBit : ℕ
+sveComplexAddRotBit = 10
+abbrev pub sveAdclBase : ℕ
+sveAdclBase = 0x4500D000
+abbrev pub sveAdclMask : ℕ
+sveAdclMask = 0xFF20F800
+abbrev pub sveAdclTopBit : ℕ
+sveAdclTopBit = 10
+abbrev pub sveAdclSizeBit : ℕ
+sveAdclSizeBit = 22
+abbrev pub sveAdclSubtractBit : ℕ
+sveAdclSubtractBit = 23
+abbrev pub sveFcpyBase : ℕ
+sveFcpyBase = 0x0510C000
+abbrev pub sveFcpyMask : ℕ
+sveFcpyMask = 0xFF38E000
+abbrev pub sveFdupBase : ℕ
+sveFdupBase = 0x2539C000
+abbrev pub sveFdupMask : ℕ
+sveFdupMask = 0xFF3FE000
+abbrev pub sveFpImm8Shift : ℕ
+sveFpImm8Shift = 5
+abbrev pub sveFpPgShift : ℕ
+sveFpPgShift = 16
+abbrev pub sveFpSizeShift : ℕ
+sveFpSizeShift = 22
+abbrev pub sveFcaddBase : ℕ
+sveFcaddBase = 0x64008000
+abbrev pub sveFcaddMask : ℕ
+sveFcaddMask = 0xFF3EE000
+abbrev pub sveFcaddRotBit : ℕ
+sveFcaddRotBit = 16
+abbrev pub sveFpWideningFmaBase : ℕ
+sveFpWideningFmaBase = 0x64A08000
+abbrev pub sveFpWideningFmaMask : ℕ
+sveFpWideningFmaMask = 0xFFA0F800
+abbrev pub sveFpWideningFmaBfBit : ℕ
+sveFpWideningFmaBfBit = 22
+abbrev pub sveFpWideningFmaTopBit : ℕ
+sveFpWideningFmaTopBit = 10
+abbrev pub sveFpWideningFmsBase : ℕ
+sveFpWideningFmsBase = 0x64A0A000
+abbrev pub sveFpWideningFmsMask : ℕ
+sveFpWideningFmsMask = 0xFFA0F800
+abbrev pub sveFpWideningFmsSubBit : ℕ
+sveFpWideningFmsSubBit = 13
+abbrev pub sveBfDotBase : ℕ
+sveBfDotBase = 0x64608000
+abbrev pub sveBfMmlaBase : ℕ
+sveBfMmlaBase = 0x6460E400
+abbrev pub sveBfMask : ℕ
+sveBfMask = 0xFFE0FC00
+abbrev pub sveBfCvtBase : ℕ
+sveBfCvtBase = 0x648AA000
+abbrev pub sveBfCvtMask : ℕ
+sveBfCvtMask = 0xFEFFE000
+abbrev pub sveBfCvtKindBit : ℕ
+sveBfCvtKindBit = 24
+abbrev pub sveComplexMlaBase : ℕ
+sveComplexMlaBase = 0x44002000
+abbrev pub sveComplexMlaMask : ℕ
+sveComplexMlaMask = 0xFF20E000
+abbrev pub sveComplexMlaSatBit : ℕ
+sveComplexMlaSatBit = 12
+abbrev pub sveComplexMlaRotShift : ℕ
+sveComplexMlaRotShift = 10
 abbrev pub svePfalseBase : ℕ
 svePfalseBase = 0x2518E400
 abbrev pub sveLoadReplicateBase : ℕ
@@ -751,6 +1006,48 @@ abbrev pub sveLoadReplicateSizeLowBit : ℕ
 sveLoadReplicateSizeLowBit = 13
 abbrev pub sveLoadReplicateSizeHighBit : ℕ
 sveLoadReplicateSizeHighBit = 23
+abbrev pub sveLoadReplicateMask : ℕ
+sveLoadReplicateMask = 0xFE408000
+abbrev pub sveLoadExtendBase : ℕ
+sveLoadExtendBase = 0xA4000000
+abbrev pub sveLoadExtendMask : ℕ
+sveLoadExtendMask = 0xFE000000
+abbrev pub sveLoadExtendCodeShift : ℕ
+sveLoadExtendCodeShift = 21
+abbrev pub sveLoadExtendModeShift : ℕ
+sveLoadExtendModeShift = 13
+abbrev pub sveLoadExtendImmMode : ℕ
+sveLoadExtendImmMode = 5
+abbrev pub sveLoadExtendRegMode : ℕ
+sveLoadExtendRegMode = 2
+abbrev pub sveStoreExtendBase : ℕ
+sveStoreExtendBase = 0xE4000000
+abbrev pub sveStoreExtendMask : ℕ
+sveStoreExtendMask = 0xFE000000
+abbrev pub sveStoreExtendCodeShift : ℕ
+sveStoreExtendCodeShift = 21
+abbrev pub sveStoreExtendModeShift : ℕ
+sveStoreExtendModeShift = 13
+abbrev pub sveStoreExtendImmMode : ℕ
+sveStoreExtendImmMode = 7
+abbrev pub sveStoreExtendRegMode : ℕ
+sveStoreExtendRegMode = 2
+abbrev pub sveLoadReplicateQuadBase : ℕ
+sveLoadReplicateQuadBase = 0xA4000000
+abbrev pub sveLoadReplicateQuadMask : ℕ
+sveLoadReplicateQuadMask = 0xFE60C000
+abbrev pub sveLoadReplicateQuadSizeLowBit : ℕ
+sveLoadReplicateQuadSizeLowBit = 23
+abbrev pub sveLoadReplicateQuadSizeHighBit : ℕ
+sveLoadReplicateQuadSizeHighBit = 24
+abbrev pub sveLoadReplicateOctaBase : ℕ
+sveLoadReplicateOctaBase = 0xA4200000
+abbrev pub sveLoadReplicateOctaMask : ℕ
+sveLoadReplicateOctaMask = 0xFE60C000
+abbrev pub sveLoadReplicateOctaSizeLowBit : ℕ
+sveLoadReplicateOctaSizeLowBit = 23
+abbrev pub sveLoadReplicateOctaSizeHighBit : ℕ
+sveLoadReplicateOctaSizeHighBit = 24
 abbrev pub sveMovprfxBase : ℕ
 sveMovprfxBase = 0x04102000
 abbrev pub sveMovprfxMergeBit : ℕ
@@ -873,6 +1170,20 @@ abbrev pub sveRoundShiftSrshrOp : ℕ
 sveRoundShiftSrshrOp = 0x0C
 abbrev pub sveRoundShiftUrshrOp : ℕ
 sveRoundShiftUrshrOp = 0x0D
+abbrev pub sveImmShiftBase : ℕ
+sveImmShiftBase = 0x4500E000
+abbrev pub sveImmShiftMask : ℕ
+sveImmShiftMask = 0xFF20E000
+abbrev pub sveImmShiftOpShift : ℕ
+sveImmShiftOpShift = 10
+abbrev pub sveShiftAccSrsraOp : ℕ
+sveShiftAccSrsraOp = 2
+abbrev pub sveShiftAccUrsraOp : ℕ
+sveShiftAccUrsraOp = 3
+abbrev pub sveShiftInsertSriOp : ℕ
+sveShiftInsertSriOp = 4
+abbrev pub sveShiftInsertSliOp : ℕ
+sveShiftInsertSliOp = 5
 abbrev pub svePredShiftBase : ℕ
 svePredShiftBase = 0x04008000
 abbrev pub svePredShiftMask : ℕ
@@ -1043,6 +1354,26 @@ abbrev pub sveUnpkBase : ℕ
 sveUnpkBase = 0x05203800
 abbrev pub sveUnpkOpBase : ℕ
 sveUnpkOpBase = 16
+abbrev pub sveContigMultiLoadImmBase : ℕ
+sveContigMultiLoadImmBase = 0xA400E000
+abbrev pub sveContigMultiLoadRegBase : ℕ
+sveContigMultiLoadRegBase = 0xA400C000
+abbrev pub sveContigMultiStoreImmBase : ℕ
+sveContigMultiStoreImmBase = 0xE410E000
+abbrev pub sveContigMultiStoreRegBase : ℕ
+sveContigMultiStoreRegBase = 0xE4006000
+abbrev pub sveContigMultiRegMask : ℕ
+sveContigMultiRegMask = 0xFE00E000
+abbrev pub sveContigMultiImmMask : ℕ
+sveContigMultiImmMask = 0xFE10E000
+abbrev pub sveContigMultiNregShift : ℕ
+sveContigMultiNregShift = 21
+abbrev pub sveContigMultiSizeLowBit : ℕ
+sveContigMultiSizeLowBit = 23
+abbrev pub sveContigMultiSizeHighBit : ℕ
+sveContigMultiSizeHighBit = 24
+abbrev pub sveContigMultiImm4Shift : ℕ
+sveContigMultiImm4Shift = 16
 abbrev pub sveContigScalarLoadB : ℕ
 sveContigScalarLoadB = 0xA4004000
 abbrev pub sveContigScalarLoadH : ℕ
@@ -1105,6 +1436,28 @@ abbrev pub sveFpCmpOpEq : ℕ
 sveFpCmpOpEq = 2
 abbrev pub sveFpCmpOpAcge : ℕ
 sveFpCmpOpAcge = 5
+abbrev pub sveFpCmpOpUo : ℕ
+sveFpCmpOpUo = 4
+abbrev pub sveFpCmpZeroBase : ℕ
+sveFpCmpZeroBase = 0x65102000
+abbrev pub sveFpCmpZeroMask : ℕ
+sveFpCmpZeroMask = 0xFF3CE000
+abbrev pub sveInsrBase : ℕ
+sveInsrBase = 0x05243800
+abbrev pub sveInsrMask : ℕ
+sveInsrMask = 0xFF3FFC00
+abbrev pub sveFabdBase : ℕ
+sveFabdBase = 0x65088000
+abbrev pub sveFabdMask : ℕ
+sveFabdMask = 0xFF3FE000
+abbrev pub sveFmulxBase : ℕ
+sveFmulxBase = 0x650A8000
+abbrev pub sveFmulxMask : ℕ
+sveFmulxMask = 0xFF3FE000
+abbrev pub sveFdivrBase : ℕ
+sveFdivrBase = 0x650C8000
+abbrev pub sveFdivrMask : ℕ
+sveFdivrMask = 0xFF3FE000
 abbrev pub sveAddShiftKindShift : ℕ
 sveAddShiftKindShift = 8
 abbrev pub sveAddShiftTypeBit : ℕ
@@ -1201,6 +1554,32 @@ abbrev pub sveBrkMask : ℕ
 sveBrkMask = 0xFF7FC210
 abbrev pub sveBrkBeforeBit : ℕ
 sveBrkBeforeBit = 23
+abbrev pub tlbiBase : ℕ
+tlbiBase = 0xD5088300
+abbrev pub tlbiMask : ℕ
+tlbiMask = 0xFFFFFB00
+abbrev pub tlbiVaOp : ℕ
+tlbiVaOp = 1
+abbrev pub tlbiIsBit : ℕ
+tlbiIsBit = 10
+abbrev pub tlbiEsrBase : ℕ
+tlbiEsrBase = 0x62000000
+abbrev pub tlbiOp2Aside1 : ℕ
+tlbiOp2Aside1 = 2
+abbrev pub tlbiOp2Vaae1 : ℕ
+tlbiOp2Vaae1 = 3
+abbrev pub tlbiOp2Vale1 : ℕ
+tlbiOp2Vale1 = 5
+abbrev pub tlbiOp2Vaale1 : ℕ
+tlbiOp2Vaale1 = 7
+abbrev pub tlbiAsidShift : ℕ
+tlbiAsidShift = 48
+abbrev pub dcZvaBase : ℕ
+dcZvaBase = 0xD50B7420
+abbrev pub dcZvaMask : ℕ
+dcZvaMask = 0xFFFFFFE0
+abbrev pub dcZvaBlockBytes : ℕ
+dcZvaBlockBytes = 64
 abbrev pub hvcBase : ℕ
 hvcBase = 0xD4000002
 abbrev pub smcBase : ℕ

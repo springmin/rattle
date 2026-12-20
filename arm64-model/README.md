@@ -9,9 +9,9 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1219 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1587 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (189 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (201 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -107,7 +107,9 @@ Implemented in `arm64/lean`:
   CNTVOFF_EL2/CNTHCTL_EL2/SCTLR_EL2/TTBR0_EL2/TCR_EL2/MAIR_EL2/VPIDR_EL2,
   EL3 SCR_EL3/VBAR_EL3/ELR_EL3/SPSR_EL3/ESR_EL3/FAR_EL3/SCTLR_EL3/TTBR0_EL3/TCR_EL3/MAIR_EL3,
   HVC #imm16 (EC=0x16 entering EL2), SMC #imm16 (EC=0x17 entering EL3), EL3-only system-register
-  access traps from lower ELs with ESR_EL3 EC=0x18 ISS, and vGIC
+  access traps from lower ELs with ESR_EL3 EC=0x18 ISS, EL2-only/EL1-only system-register
+  privilege traps with ESR_EL2/EL1 EC=0x18 ISS, CNTKCTL_EL1 EL0 timer/counter access
+  control bits (EL0PCTEN/EL0VCTEN/EL0PTEN/EL0VTEN) and CNTHCTL_EL2 timer trap matrix, and vGIC
   virtualization registers ICH_HCR_EL2/ICH_VMCR_EL2/ICH_LR0-3_EL2 (list registers mapped to
   GicState listRegs), SVE predicate logical AND/ORR/EOR/BIC (NOT alias) with /Z zeroing,
   SVE UADDV/SADDV reductions, CNTVOFF_EL2 virtual-counter offset adjustment and
@@ -121,11 +123,94 @@ Implemented in `arm64/lean`:
   SVE2 BSL/BSL1N/BSL2N/NBSL/BCAX bitwise-select instructions, SVE2
   EORBT/EORTB cross-element exclusive-OR with destination half merging, SVE2
   widening absolute differences SABDLB/T and UABDLB/T, widening add/sub long
-  SADDLB/T/UADDLB/T/SSUBLB/T/USUBLB/T and SADDLBT/SSUBLBT, SVE LD1RB/H/W/D
-  replicate loads with zeroing predicates and scaled immediate offsets, PFALSE
+  SADDLB/T/UADDLB/T/SSUBLB/T/USUBLB/T and SADDLBT/SSUBLBT, SVE2 histogram
+  count HISTCNT with predicate-prefix counting for S/D elements and 16-byte
+  segment histogram HISTSEG, SVE2 rounding-shift accumulate SRSRA/URSRA and
+  shift-insert SLI/SRI for B/H/S/D elements, SVE2 predicate-driven vector
+  COMPACT/SPLICE and CLASTA/CLASTB selection, SVE INCP/DECP scalar
+  predicate-count increments/decrements, SVE FEXPA floating-point
+  exponential accelerator table lookup for S/D, SVE AES round/mix
+  AESE/AESD/AESMC/AESIMC with 128-bit block transforms and 64-entry S-box
+  tables, SVE2 SM4E/SM4EKEY four-round encryption/key-schedule transforms
+  with SM4 S-box and L/L' linear layers, SVE2 SHA3 RAX1 64-bit
+  rotate-left-by-1 and XOR, SVE2 i8mm SMMLA/UMMLA/USMMLA matrix
+  multiply-accumulate with 4-byte dot products and 32-bit wrapping
+  accumulators, SVE F32MM/F64MM FMMLA 2x2 FP32/FP64 matrix
+  multiply-accumulate with VL-dependent 128/256-bit matrix groups and
+  accumulator preservation below the FP64 matrix group size, SVE2 bitperm
+  BEXT/BDEP/BGRP bit extraction, bit deposit and
+  mask-based bit grouping for B/H/S/D elements, SVE2 complex add
+  CADD/SQCADD with 90/270-degree rotation and signed saturating variants,
+  SVE2 FP16/BF16 widening multiply-add FMLALB/FMLALT and
+  BFMLALB/BFMLALT with exact half/bfloat16-to-FP32 conversion,
+  SVE2 BF16 dot product BFDOT and 2x2 matrix multiply-accumulate BFMMLA,
+  SVE2 BFCVT/BFCVTNT FP32-to-BF16 rounding narrow conversion with merge
+  predicates and even/odd 16-bit destination placement, SVE2 complex integer
+  multiply-add CMLA and signed saturating rounding doubling complex
+  multiply-add high-half SQRDCMLAH with 0/90/180/270-degree rotations across
+  B/H/S/D elements, SVE2p1/SME2 FP16/BF16 widening multiply-subtract
+  FMLSLB/FMLSLT and BFMLSLB/BFMLSLT, SVE2 LD1RQB/H/W/D 128-bit
+  load-and-replicate quadword with immediate/register offsets and predicate
+  zeroing, SVE extending contiguous loads LD1B/H/W zero-extension and
+  LD1SB/SH/SW sign-extension for 32/64-bit destinations with base,
+  signed imm4*mul-VL and scaled scalar-register addressing, SVE narrowing
+  contiguous stores ST1B/ST1H/ST1W for 32/64-bit source lanes with base,
+  signed imm4*mul-VL and scaled scalar-register addressing, SVE floating-point
+  complex add FCADD H/S/D with 90/270-degree rotations and predicate masking,
+  SVE2 carry-long arithmetic ADCLB/ADCLT/SBCLB/SBCLT for 32/64-bit elements
+  with bottom/top source selection, carry input from odd-lane bit 0 and carry
+  output in the odd/high lane, SVE predicated FCPY and unpredicated FDUP
+  floating-point immediate splat/merge for H/S/D elements, SVE structured
+  contiguous loads/stores LD2B/H/W/D, LD3B/H/W/D, LD4B/H/W/D and
+  ST2B/H/W/D, ST3B/H/W/D, ST4B/H/W/D with register groups modulo 32,
+  base/register/immediate addressing, predicate zeroing/partial stores and
+  element interleaving, SVE F64MM LD1ROB/H/W/D 256-bit load-and-replicate with base, signed imm4*32
+  and scaled scalar-register addressing and tail zeroing for non-256-bit VL,
+  HCR_EL2 IMO/FMO/AMO
+  asynchronous exception routing to EL2 with SCR_EL3-over-EL2 precedence
+  and EL2 exception entry/return, HCR_EL2.TVM/TRVM traps for EL1 virtual
+  memory control registers SCTLR_EL1/TTBR0_EL1/TTBR1_EL1/TCR_EL1/MAIR_EL1
+  with ESR_EL2 and EL2 exception entry, ACTLR_EL1 MRS/MSR state and
+  HCR_EL2.TACR trapping EL1 ACTLR_EL1 reads/writes to EL2 with ESR_EL2,
+  HCR_EL2.TSC trapping EL1 SMC to EL2
+  with ESR_EL2 and HCR_EL2.TTLB EL1 TLB-maintenance trap predicate plus
+  executable TLBI VMALLE1/VMALLE1IS/VAE1/VAE1IS decoding, EL1 TLB invalidation
+  and TTLB EL2 trap with ESR_EL2, DC ZVA block zeroing with DCZID_EL0.BS
+  configurable block size (default BS=4, 64 bytes), SCTLR_EL1.DZE controlling
+  EL0 DC ZVA undefined-instruction exceptions, HCR_EL2.TDZ trapping EL0/EL1
+  DC ZVA to EL2 with SYS ESR_EL2 syndrome, and MMU-aware DC ZVA translation/
+  permission data aborts,
+  HCR_EL2.TWI/TWE trapping EL1 WFI/WFE
+  to EL2 with ESR_EL2, SCR_EL3.TWI/TWE trapping WFI/WFE from EL2/EL1/EL0
+  to EL3 with SCTLR_EL1.nTWI/nTWE EL0-to-EL1 precedence and HCR_EL2-to-EL3
+  precedence, HCR_EL2.TGE routing all EL0 synchronous/asynchronous
+  exceptions to EL2 with SCR_EL3 routing precedence and ERET back to EL0,
+  additional TLBI VAAE1/VALE1/VAALE1 and IS variants with TTLB traps,
+  ASID-tagged TLB entries and TLBI ASIDE1/ASIDE1IS ASID invalidation,
+  HCR_EL2.VSE virtual SError injection to guests with PSTATE.A masking,
+  SVE LD1RB/H/W/D
+  replicate loads with zeroing predicates and scaled immediate offsets,
+  mixed-width zero/sign-extending LD1RB/H/W/D and LD1RSB/RSH/RSW
+  replicate loads into wider B/H/S/D elements with 16-entry SVE dtype
+  decode and source-scaled immediate offsets, PFALSE
   predicate clear, MOVPRFX predicated zeroing/merging prefix copy, and SME2
   ZERO {ZT0} (clearing the 64-byte ZT0 lookup table), SVE predicated
+  SVE integer compare-immediate CMPEQ/CMPNE/CMPGT/CMPGE/CMPLT/CMPLE
+  signed imm5 and CMPHS/CMPHI/CMPLO/CMPLS unsigned imm7 forms across
+  B/H/S/D elements with governing predicates, plus vector compare
+  LT/LE/LO/LS alias encodings, SVE compare-with-wide-elements B/H/S vs
+  64-bit D elements for signed/unsigned compare kinds, SVE floating-point
+  compare-with-zero FCMEQ/FCMNE/FCMGE/FCMGT/FCMLT/FCMLE for H/S/D and
+  vector FCMLE/FCMLT/FCMUO support, SVE INSR scalar insert with element
+  shift and low-width masking, SVE FABD floating-point absolute difference
+  for H/S/D with merge predicates, SVE2 XAR per-element XOR-and-rotate
+  with 7-bit tszimm decoding for B/H/S/D, SVE FMULX floating-point multiply
+  with signed 0*Inf to ±2.0 handling for H/S/D, SVE FDIVR reversed
+  floating-point divide Zm/Zdn for H/S/D with merge predicates, and SVE predicated
   floating-point FDIV/FMAX/FMIN/FMAXNM/FMINNM preserving inactive lanes, SVE
+  predicated and unpredicated FP16 binary FADD/FSUB/FMUL/FDIV/FMAX/FMIN/
+  FMAXNM/FMINNM with merge predicates, NaN-propagating FMAX/FMIN and
+  number-selecting FMAXNM/FMINNM, SVE
   MOV (immediate) with optional LSL #8 and integer SMAX/SMIN/UMAX/UMIN
   immediate forms, and SVE2 DUPM 32/64-bit logical bitmask-immediate
   replication (including DecodeBitMasks validation), GICv3 ICC_HPPIR1_EL1
@@ -141,9 +226,13 @@ Implemented in `arm64/lean`:
   memory-backed LPI config/pending tables (PROPBASER/PENDBASER base alignment
   and bit-per-LPI pending addressing), and a 32-byte memory-backed ITS command
   queue read/decoded from CBASER memory,
-  SVE predicated floating-point unary FABS/FNEG/FSQRT for S/D elements, and
-  predicated FP rounding (FRINTN/P/M/Z/A/X/I) plus signed/unsigned
-  int-to-FP/FP-to-int conversions for S/D elements, and cross-size S<->D
+  SVE predicated floating-point unary FABS/FNEG/FSQRT for H/S/D elements
+  (including FP16 sign-bit operations and IEEE half-precision square root), and
+  predicated FP rounding (FRINTN/P/M/Z/A/X/I, including FP16 half-precision
+  rounding with sign-preserving zero results) plus signed/unsigned
+  int-to-FP/FP-to-int conversions for H/S/D elements, including FP16
+  SCVTF/UCVTF and saturating truncating FCVTZS/FCVTZU (NaN to zero,
+  signed/unsigned saturation bounds), and cross-size S<->D
   conversions/FCVTZS/FCVTZU/SCVTF/UCVTF with 64-bit slot striding and merge
   predicate semantics, and guest vGIC LPI/ITS integration: memory-backed guest
   ITS command submission/doorbell, LPI config/pending table load/writeback,
@@ -299,7 +388,13 @@ Implemented in `arm64/lean`:
   (`Arm64User/Machine/Scheduler.lean`, `Arm64Example/UserThreads.lean`,
   `Arm64Example/SchedulerFutex.lean`), and
   AArch64 asm-generic syscall numbers, syscall argument decoding, errno encoding, and initial
-  process brk/mmap/syscall state
+  process brk/mmap/syscall state, wait4 child reaping with wait-status encoding and
+  WNOHANG/ECHILD handling, parent tracking for fork/clone child processes,
+  thread-group exit semantics where exit marks main-thread exit and
+  exit_group terminates all threads before the process becomes a zombie,
+  blocking wait4 wait queues completed by child/thread-group exit, WNOHANG
+  nonblocking polling, ECHILD, and unblocked-signal EINTR interruption with
+  masked-signal deferral
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2

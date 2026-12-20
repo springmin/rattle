@@ -263,6 +263,8 @@ private def precheckMemFault? (regions : List MemRegion) (st : State) :
           let base := st.getReg rn true
           let addr := if mode == .post then base else base + UInt64.ofInt (imm9off imm9)
           faultCheck regions addr (if isDouble then 8 else 4) true
+      | .vFp (.misc (.dcZva rt)) =>
+          faultCheck regions (st.getReg rt &&& ~~~(0x3F : UInt64)) 64 true
       | _ => none
 
 private def saveSignalFrame (mem : Memory) (base : UInt64) (st : State)
@@ -723,6 +725,35 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         | .smc _ _ =>
             IO.eprintln "arm64-run: SMC is not supported by the user-mode runner"
             return 1
+        | .tlbi _ _ _ _ =>
+            IO.eprintln "arm64-run: TLBI is not supported by the user-mode runner"
+            return 1
+        | .tlbiOp _ _ _ _ =>
+            IO.eprintln "arm64-run: TLBI is not supported by the user-mode runner"
+            return 1
+        | .dcZva s' rt =>
+            let s'' := dcZvaState s' rt
+            sharedMem := s''.mem
+            threads := threads.set! idx { threads[idx]! with
+              cpu := s''
+              signals := threadSignals
+              sigMeta := threadSigMeta
+              sigQueue := threadSigQueue
+              altStack := threadAlt
+              waitingFutex := threadWaiting
+              restartPc := threadRestartPc }
+            current := (idx + 1) % threads.size
+        | .wait s' _ =>
+            sharedMem := s'.mem
+            threads := threads.set! idx { threads[idx]! with
+              cpu := s'
+              signals := threadSignals
+              sigMeta := threadSigMeta
+              sigQueue := threadSigQueue
+              altStack := threadAlt
+              waitingFutex := threadWaiting
+              restartPc := threadRestartPc }
+            current := (idx + 1) % threads.size
         | .svc s' _ =>
             let mut doExitThread := false
             let mut waitOn : Option (UInt64 × UInt64) := none

@@ -78,7 +78,7 @@ def vtimerGuestMem : Memory :=
 def vtimerStart : VirtMachineState :=
   { host :=
       { cpu := { pc := 0x400000, sp := 0x7FFF_F000, mem := vtimerGuestMem }
-        sys := { currentEl := .el0, pstate := { el := .el0, i := true },
+        sys := { currentEl := .el2, pstate := { el := .el2, i := true },
                  vbarEl1 := 0x500000, sctlrEl1 := 0 } }
     el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
     vgic := {}
@@ -114,8 +114,9 @@ theorem vtimer_sysregs_program :
   native_decide
 
 def vtimerIrqStart : VirtMachineState :=
-  { vt6 with host := { vt6.host with
-      sys := { vt6.host.sys with pstate := { el := .el0, i := false } } } }
+  { vt6 with
+      host := { vt6.host with sys := { vt6.host.sys with currentEl := .el0, pstate := { el := .el0, i := false } } },
+      el2 := { vt6.el2 with inGuest := true } }
 
 def vtimerIrqDelivered := vtimerIrqStart.deliverPendingIrq
 
@@ -130,7 +131,7 @@ theorem vtimer_pending_irq_delivers_to_guest :
 def vttbrWriteStart : VirtMachineState :=
   { host :=
       { cpu := { pc := 0x400030, sp := 0x7FFF_F000, mem := vtimerGuestMem }
-        sys := { currentEl := .el1, pstate := { el := .el1, i := true },
+        sys := { currentEl := .el2, pstate := { el := .el2, i := true },
                  vbarEl1 := 0x500000, sctlrEl1 := 0 } }
     el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true, vttbrEl2 := 0x30000 }
     vgic := {}

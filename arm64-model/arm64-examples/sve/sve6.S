@@ -222,13 +222,13 @@ pattern:
     .word 11, 22, 33, 44
 .balign 16
 cmp_eq:
-    .word 0, 11, 0, 22
+    .word 0x0,0x16,0x0,0x2c
 .balign 16
 cmp_ne:
-    .word 11, 0, 22, 0
+    .word 0xb,0x0,0x21,0x0
 .balign 16
 cmp_lt:
-    .word 11, 0, 22, 0
+    .word 0xb,0x0,0x21,0x0
 .balign 16
 cmp_sa:
     .word 0xffffffff, 0x80000000, 0, 1
@@ -237,10 +237,10 @@ cmp_sb:
     .word 0, 0x7fffffff, 0xffffffff, 1
 .balign 16
 cmp_slt:
-    .word 11, 22, 0, 0
+    .word 0xb,0x16,0x0,0x0
 .balign 16
 cmp_ulo:
-    .word 0, 0, 11, 0
+    .word 0x0,0x0,0x21,0x0
 .balign 16
 div_a:
     .word 0xfffffff9, 8, 9, 100

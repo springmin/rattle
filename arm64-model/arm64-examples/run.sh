@@ -360,6 +360,12 @@ set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "memops2 failed: exit=$rc" >&2; exit 1; }
 echo "ok memops2: exit=$rc"
 
+# dc_zva: DC ZVA clears the aligned 64-byte block containing Xt
+build "$here/memops/dc_zva.S" "$tmp/dc_zva"
+set +e; "$runner" "$tmp/dc_zva"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "dc_zva failed: exit=$rc" >&2; exit 1; }
+echo "ok dc_zva: exit=$rc"
+
 # ccmp: CCMP/CCMN X/W register and immediate forms
 build "$here/arith/ccmp.S" "$tmp/ccmp"
 set +e; "$runner" "$tmp/ccmp"; rc=$?; set -e
@@ -803,6 +809,420 @@ build_arch armv8.5-a+sve2 "$here/sve/sve65.S" "$tmp/sve65"
 set +e; "$runner" "$tmp/sve65"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve65 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve65: exit=$rc"
+
+# sve66: SVE2 HISTCNT (S/D predicate-prefix) and HISTSEG (16-byte segments)
+build_arch armv8.5-a+sve2 "$here/sve/sve66.S" "$tmp/sve66"
+set +e; "$runner" "$tmp/sve66"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve66 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve66: exit=$rc"
+
+# sve67: SVE2 HISTCNT/HISTSEG at VL=256 with two 16-byte segments
+build_arch armv8.5-a+sve2 "$here/sve/sve67.S" "$tmp/sve67"
+set +e; "$runner" --vl 256 "$tmp/sve67"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve67 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve67: exit=$rc"
+
+# sve68: SVE2 SRSRA/URSRA rounding-shift accumulate and SLI/SRI shift insert
+build_arch armv8.5-a+sve2 "$here/sve/sve68.S" "$tmp/sve68"
+set +e; "$runner" "$tmp/sve68"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve68 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve68: exit=$rc"
+
+# sve69: SVE2 COMPACT/SPLICE and CLASTA/CLASTB predicate-driven selection
+build_arch armv8.5-a+sve2 "$here/sve/sve69.S" "$tmp/sve69"
+set +e; "$runner" "$tmp/sve69"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve69 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve69: exit=$rc"
+
+# sve70: SVE INCP/DECP scalar increment/decrement by predicate active count
+build_arch armv8.5-a+sve2 "$here/sve/sve70.S" "$tmp/sve70"
+set +e; "$runner" "$tmp/sve70"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve70 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve70: exit=$rc"
+
+# sve71: SVE FEXPA floating-point exponential accelerator S/D table lookup
+build_arch armv8.5-a+sve2 "$here/sve/sve71.S" "$tmp/sve71"
+set +e; "$runner" "$tmp/sve71"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve71 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve71: exit=$rc"
+
+# sve72: SVE AES round/mix instructions AESE/AESD/AESMC/AESIMC
+build_arch armv8.5-a+sve2 "$here/sve/sve72.S" "$tmp/sve72"
+set +e; "$runner" "$tmp/sve72"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve72 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve72: exit=$rc"
+
+# sve73: SVE AES on VL=256 two independent 128-bit blocks
+build_arch armv8.5-a+sve2 "$here/sve/sve73.S" "$tmp/sve73"
+set +e; "$runner" --vl 256 "$tmp/sve73"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve73 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve73: exit=$rc"
+
+# sve74: SVE SM4E/SM4EKEY four-round transforms
+build_arch armv8.5-a+sve2 "$here/sve/sve74.S" "$tmp/sve74"
+set +e; "$runner" "$tmp/sve74"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve74 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve74: exit=$rc"
+
+# sve75: SVE SM4E/SM4EKEY on VL=256 two independent 128-bit blocks
+build_arch armv8.5-a+sve2 "$here/sve/sve75.S" "$tmp/sve75"
+set +e; "$runner" --vl 256 "$tmp/sve75"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve75 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve75: exit=$rc"
+
+# sve76: SVE2 SHA3 RAX1 rotate-and-XOR for 64-bit lanes
+build_arch armv8.5-a+sve2 "$here/sve/sve76.S" "$tmp/sve76"
+set +e; "$runner" "$tmp/sve76"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve76 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve76: exit=$rc"
+
+# sve77: SVE2 i8mm SMMLA/UMMLA/USMMLA matrix multiply-accumulate
+build_arch armv8.5-a+sve2 "$here/sve/sve77.S" "$tmp/sve77"
+set +e; "$runner" "$tmp/sve77"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve77 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve77: exit=$rc"
+
+# sve78: SVE2 i8mm matrix multiply-accumulate on VL=256 two blocks
+build_arch armv8.5-a+sve2 "$here/sve/sve78.S" "$tmp/sve78"
+set +e; "$runner" --vl 256 "$tmp/sve78"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve78 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve78: exit=$rc"
+
+# sve79: SVE2 bitperm BEXT/BDEP/BGRP across B/H/S/D elements
+build_arch armv8.5-a+sve2 "$here/sve/sve79.S" "$tmp/sve79"
+set +e; "$runner" "$tmp/sve79"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve79 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve79: exit=$rc"
+
+# sve80: SVE2 complex add CADD/SQCADD across B/H/S/D at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve80.S" "$tmp/sve80"
+set +e; "$runner" "$tmp/sve80"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve80 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve80: exit=$rc"
+
+# sve81: SVE2 complex add CADD/SQCADD across B/H/S/D at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve81.S" "$tmp/sve81"
+set +e; "$runner" --vl 256 "$tmp/sve81"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve81 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve81: exit=$rc"
+
+# sve82: SVE2 FP16/BF16 widening multiply-add FMLALB/FMLALT/BFMLALB/BFMLALT at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve82.S" "$tmp/sve82"
+set +e; "$runner" "$tmp/sve82"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve82 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve82: exit=$rc"
+
+# sve83: SVE2 FP16/BF16 widening multiply-add across both 128-bit blocks at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve83.S" "$tmp/sve83"
+set +e; "$runner" --vl 256 "$tmp/sve83"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve83 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve83: exit=$rc"
+
+# sve84: SVE2 BF16 dot product BFDOT and matrix multiply-accumulate BFMMLA at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve84.S" "$tmp/sve84"
+set +e; "$runner" "$tmp/sve84"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve84 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve84: exit=$rc"
+
+# sve85: SVE2 BF16 dot/matrix multiply-accumulate across two 128-bit blocks at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve85.S" "$tmp/sve85"
+set +e; "$runner" --vl 256 "$tmp/sve85"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve85 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve85: exit=$rc"
+
+# sve86: SVE2 BFCVT/BFCVTNT FP32-to-BF16 conversion and merge predicates at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve86.S" "$tmp/sve86"
+set +e; "$runner" "$tmp/sve86"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve86 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve86: exit=$rc"
+
+# sve87: SVE2 BFCVT/BFCVTNT FP32-to-BF16 conversion across VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve87.S" "$tmp/sve87"
+set +e; "$runner" --vl 256 "$tmp/sve87"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve87 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve87: exit=$rc"
+
+# sve88: SVE2 complex multiply-add CMLA/SQRDCMLAH across B/H/S/D and rotations at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve88.S" "$tmp/sve88"
+set +e; "$runner" "$tmp/sve88"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve88 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve88: exit=$rc"
+
+# sve89: SVE2 complex multiply-add CMLA/SQRDCMLAH across B/H/S/D and rotations at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve89.S" "$tmp/sve89"
+set +e; "$runner" --vl 256 "$tmp/sve89"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve89 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve89: exit=$rc"
+
+# sve90: SVE2p1/SME2 widening multiply-subtract FMLSLB/FMLSLT/BFMLSLB/BFMLSLT at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve90.S" "$tmp/sve90"
+set +e; "$runner" "$tmp/sve90"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve90 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve90: exit=$rc"
+
+# sve91: SVE2p1/SME2 widening multiply-subtract across two 128-bit blocks at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve91.S" "$tmp/sve91"
+set +e; "$runner" --vl 256 "$tmp/sve91"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve91 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve91: exit=$rc"
+
+# sve92: SVE2 LD1RQB/H/W/D quadword load-and-replicate with predicates/addressing at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve92.S" "$tmp/sve92"
+set +e; "$runner" "$tmp/sve92"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve92 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve92: exit=$rc"
+
+# sve93: SVE2 LD1RQB/H/W/D quadword load-and-replicate replicated across VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve93.S" "$tmp/sve93"
+set +e; "$runner" --vl 256 "$tmp/sve93"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve93 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve93: exit=$rc"
+
+# sve94: SVE extending contiguous loads LD1B/H/W/SB/SH/SW at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve94.S" "$tmp/sve94"
+set +e; "$runner" "$tmp/sve94"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve94 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve94: exit=$rc"
+
+# sve95: SVE extending contiguous loads across VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve95.S" "$tmp/sve95"
+set +e; "$runner" --vl 256 "$tmp/sve95"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve95 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve95: exit=$rc"
+
+# sve96: SVE narrowing contiguous stores ST1B/ST1H/ST1W at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve96.S" "$tmp/sve96"
+set +e; "$runner" "$tmp/sve96"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve96 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve96: exit=$rc"
+
+# sve97: SVE narrowing contiguous stores across VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve97.S" "$tmp/sve97"
+set +e; "$runner" --vl 256 "$tmp/sve97"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve97 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve97: exit=$rc"
+
+# sve98: SVE floating-point complex add FCADD H/S/D rotations at VL=128
+build_arch armv9-a+sve2 "$here/sve/sve98.S" "$tmp/sve98"
+set +e; "$runner" "$tmp/sve98"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve98 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve98: exit=$rc"
+
+# sve99: SVE floating-point complex add FCADD H/S/D rotations at VL=256
+build_arch armv9-a+sve2 "$here/sve/sve99.S" "$tmp/sve99"
+set +e; "$runner" --vl 256 "$tmp/sve99"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve99 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve99: exit=$rc"
+
+# sve100: SVE F64MM LD1ROB/H/W/D 256-bit load-and-replicate at VL=256
+build_arch armv9-a+sve2+f64mm "$here/sve/sve100.S" "$tmp/sve100"
+set +e; "$runner" --vl 256 "$tmp/sve100"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve100 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve100: exit=$rc"
+
+# sve101: SVE F64MM LD1ROB/H/W/D with VL=384 zeroing tail beyond 256-bit block
+build_arch armv9-a+sve2+f64mm "$here/sve/sve101.S" "$tmp/sve101"
+set +e; "$runner" --vl 384 "$tmp/sve101"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve101 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve101: exit=$rc"
+
+# sve102: SVE F64MM LD1ROB/H/W/D replicated across VL=512
+build_arch armv9-a+sve2+f64mm "$here/sve/sve102.S" "$tmp/sve102"
+set +e; "$runner" --vl 512 "$tmp/sve102"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve102 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve102: exit=$rc"
+
+# sve103: SVE2 ADCLB/ADCLT/SBCLB/SBCLT 32/64-bit carry-long arithmetic at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve103.S" "$tmp/sve103"
+set +e; "$runner" "$tmp/sve103"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve103 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve103: exit=$rc"
+
+# sve104: SVE2 ADCLB/ADCLT/SBCLB/SBCLT 32/64-bit carry-long arithmetic at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve104.S" "$tmp/sve104"
+set +e; "$runner" --vl 256 "$tmp/sve104"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve104 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve104: exit=$rc"
+
+# sve105: SVE FCPY/FDUP floating-point immediate at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve105.S" "$tmp/sve105"
+set +e; "$runner" "$tmp/sve105"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve105 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve105: exit=$rc"
+
+# sve106: SVE FCPY/FDUP floating-point immediate at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve106.S" "$tmp/sve106"
+set +e; "$runner" --vl 256 "$tmp/sve106"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve106 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve106: exit=$rc"
+
+# sve107: SVE structured LD2/3/4 loads with offsets, predicates and wrapping groups at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve107.S" "$tmp/sve107"
+set +e; "$runner" "$tmp/sve107"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve107 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve107: exit=$rc"
+
+# sve108: SVE structured ST2/3/4 stores with offsets, predicates and wrapping groups at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve108.S" "$tmp/sve108"
+set +e; "$runner" --vl 256 "$tmp/sve108"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve108 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve108: exit=$rc"
+
+# sve109: SVE F32MM/F64MM FMMLA matrix multiply-accumulate at VL=128
+build_arch armv9-a+sve2+f32mm+f64mm "$here/sve/sve109.S" "$tmp/sve109"
+set +e; "$runner" "$tmp/sve109"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve109 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve109: exit=$rc"
+
+# sve110: SVE F32MM/F64MM FMMLA matrix multiply-accumulate at VL=256
+build_arch armv9-a+sve2+f32mm+f64mm "$here/sve/sve110.S" "$tmp/sve110"
+set +e; "$runner" --vl 256 "$tmp/sve110"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve110 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve110: exit=$rc"
+
+# sve111: SVE integer compare immediate signed/unsigned at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve111.S" "$tmp/sve111"
+set +e; "$runner" "$tmp/sve111"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve111 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve111: exit=$rc"
+
+# sve112: SVE integer compare immediate signed/unsigned at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve112.S" "$tmp/sve112"
+set +e; "$runner" --vl 256 "$tmp/sve112"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve112 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve112: exit=$rc"
+
+# sve113: SVE integer compare with wide elements at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve113.S" "$tmp/sve113"
+set +e; "$runner" "$tmp/sve113"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve113 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve113: exit=$rc"
+
+# sve114: SVE integer compare with wide elements at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve114.S" "$tmp/sve114"
+set +e; "$runner" --vl 256 "$tmp/sve114"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve114 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve114: exit=$rc"
+
+# sve115: SVE floating-point compare with zero immediate at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve115.S" "$tmp/sve115"
+set +e; "$runner" "$tmp/sve115"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve115 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve115: exit=$rc"
+
+# sve116: SVE floating-point compare with zero immediate at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve116.S" "$tmp/sve116"
+set +e; "$runner" --vl 256 "$tmp/sve116"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve116 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve116: exit=$rc"
+
+# sve117: SVE INSR and FABD instructions at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve117.S" "$tmp/sve117"
+set +e; "$runner" "$tmp/sve117"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve117 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve117: exit=$rc"
+
+# sve118: SVE INSR and FABD instructions at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve118.S" "$tmp/sve118"
+set +e; "$runner" --vl 256 "$tmp/sve118"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve118 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve118: exit=$rc"
+
+# sve119: SVE2 XAR XOR-and-rotate at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve119.S" "$tmp/sve119"
+set +e; "$runner" "$tmp/sve119"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve119 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve119: exit=$rc"
+
+# sve120: SVE2 XAR XOR-and-rotate at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve120.S" "$tmp/sve120"
+set +e; "$runner" --vl 256 "$tmp/sve120"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve120 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve120: exit=$rc"
+
+# sve121: SVE FMULX floating-point multiply at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve121.S" "$tmp/sve121"
+set +e; "$runner" "$tmp/sve121"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve121 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve121: exit=$rc"
+
+# sve122: SVE FMULX floating-point multiply at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve122.S" "$tmp/sve122"
+set +e; "$runner" --vl 256 "$tmp/sve122"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve122 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve122: exit=$rc"
+
+# sve123: SVE FDIVR floating-point reverse divide at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve123.S" "$tmp/sve123"
+set +e; "$runner" "$tmp/sve123"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve123 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve123: exit=$rc"
+
+# sve124: SVE FDIVR floating-point reverse divide at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve124.S" "$tmp/sve124"
+set +e; "$runner" --vl 256 "$tmp/sve124"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve124 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve124: exit=$rc"
+
+# sve125: SVE mixed-width/sign-extending LD1R replicate loads at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve125.S" "$tmp/sve125"
+set +e; "$runner" "$tmp/sve125"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve125 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve125: exit=$rc"
+
+# sve126: SVE mixed-width/sign-extending LD1R replicate loads at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve126.S" "$tmp/sve126"
+set +e; "$runner" --vl 256 "$tmp/sve126"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve126 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve126: exit=$rc"
+
+# sve127: SVE FP16 FABS/FNEG/FSQRT full and partial predicates at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve127.S" "$tmp/sve127"
+set +e; "$runner" "$tmp/sve127"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve127 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve127: exit=$rc"
+
+# sve128: SVE FP16 FABS/FNEG/FSQRT full and partial predicates at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve128.S" "$tmp/sve128"
+set +e; "$runner" --vl 256 "$tmp/sve128"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve128 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve128: exit=$rc"
+
+# sve129: SVE FP16 FRINTN/P/M/Z/A/X/I full and partial predicates at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve129.S" "$tmp/sve129"
+set +e; "$runner" "$tmp/sve129"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve129 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve129: exit=$rc"
+
+# sve130: SVE FP16 FRINTN/P/M/Z/A/X/I full and partial predicates at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve130.S" "$tmp/sve130"
+set +e; "$runner" --vl 256 "$tmp/sve130"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve130 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve130: exit=$rc"
+
+# sve131: SVE FP16 SCVTF/UCVTF/FCVTZS/FCVTZU full and partial predicates at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve131.S" "$tmp/sve131"
+set +e; "$runner" "$tmp/sve131"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve131 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve131: exit=$rc"
+
+# sve132: SVE FP16 SCVTF/UCVTF/FCVTZS/FCVTZU full and partial predicates at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve132.S" "$tmp/sve132"
+set +e; "$runner" --vl 256 "$tmp/sve132"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve132 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve132: exit=$rc"
+
+# sve133: SVE FP16 binary FADD/FSUB/FMUL/FDIV/FMAX/FMIN/FMAXNM/FMINNM at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve133.S" "$tmp/sve133"
+set +e; "$runner" "$tmp/sve133"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve133 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve133: exit=$rc"
+
+# sve134: SVE FP16 binary FADD/FSUB/FMUL/FDIV/FMAX/FMIN/FMAXNM/FMINNM at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve134.S" "$tmp/sve134"
+set +e; "$runner" --vl 256 "$tmp/sve134"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve134 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve134: exit=$rc"
 
 # sme1: SME SMSTART/SMSTOP control and ZERO {ZA}
 build_arch armv9-a+sme "$here/sve/sme1.S" "$tmp/sme1"

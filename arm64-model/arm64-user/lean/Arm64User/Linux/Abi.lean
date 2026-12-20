@@ -20,6 +20,8 @@ abbrev sysWritev : UInt64 := 66
 abbrev sysNewfstatat : UInt64 := 79
 abbrev sysExit : UInt64 := 93
 abbrev sysExitGroup : UInt64 := 94
+abbrev sysWaitid : UInt64 := 95
+abbrev sysWait4 : UInt64 := 260
 abbrev sysSetTidAddress : UInt64 := 96
 abbrev sysFutex : UInt64 := 98
 abbrev sysSetRobustList : UInt64 := 99
@@ -59,6 +61,10 @@ abbrev sysGettid : UInt64 := 178
 abbrev sysClone : UInt64 := 220
 abbrev sysTgkill : UInt64 := 131
 abbrev sysTkill : UInt64 := 130
+
+/-- wait4 option flags. -/
+abbrev waitNohang : UInt64 := 1
+abbrev waitUntraced : UInt64 := 2
 
 /-- Linux futex operations and flags. -/
 abbrev futexWait : UInt64 := 0
@@ -100,6 +106,7 @@ abbrev esrch : UInt64 := 3
 abbrev eintr : UInt64 := 4
 abbrev eagain : UInt64 := 11
 abbrev ebadf : UInt64 := 9
+abbrev echild : UInt64 := 10
 abbrev enomem : UInt64 := 12
 abbrev efault : UInt64 := 14
 abbrev einval : UInt64 := 22

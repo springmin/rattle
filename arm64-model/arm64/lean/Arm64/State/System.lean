@@ -69,6 +69,8 @@ structure SystemRegs where
   farEl1 : UInt64 := 0
   vbarEl1 : UInt64 := 0
   sctlrEl1 : UInt64 := 0
+  dczidEl0 : UInt64 := 0x4
+  actlrEl1 : UInt64 := 0
   ttbr0El1 : UInt64 := 0
   ttbr1El1 : UInt64 := 0
   mairEl1 : UInt64 := 0
@@ -113,6 +115,72 @@ def scrNsBit : UInt64 := 1
 def scrIrqBit : UInt64 := 2
 def scrFiqBit : UInt64 := 4
 def scrEaBit : UInt64 := 8
+def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
+def scrTweBit : UInt64 := (1 : UInt64) <<< 13
+
+/-- SCTLR_EL1 WFx trap-disable bits (0 traps EL0 WFx to EL1). -/
+def sctlrNtwiBit : UInt64 := (1 : UInt64) <<< 16
+def sctlrNtweBit : UInt64 := (1 : UInt64) <<< 18
+
+/-- SCTLR_EL1.DZE enables DC ZVA at EL0. -/
+def sctlrDzeBit : UInt64 := (1 : UInt64) <<< 14
+
+/-- HCR_EL2 asynchronous exception routing bits. -/
+def hcrFmoBit : UInt64 := (1 : UInt64) <<< 3
+def hcrImoBit : UInt64 := (1 : UInt64) <<< 4
+def hcrAmoBit : UInt64 := (1 : UInt64) <<< 5
+
+/-- HCR_EL2 virtual-memory control-register trap bits (write/read). -/
+def hcrTvmBit : UInt64 := (1 : UInt64) <<< 26
+def hcrTrvmBit : UInt64 := (1 : UInt64) <<< 30
+
+/-- HCR_EL2 SMC and TLB-maintenance trap bits. -/
+def hcrTscBit : UInt64 := (1 : UInt64) <<< 19
+def hcrTtlbBit : UInt64 := (1 : UInt64) <<< 25
+
+/-- HCR_EL2 WFI/WFE trap bits. -/
+def hcrTacrBit : UInt64 := (1 : UInt64) <<< 21
+
+def hcrTwiBit : UInt64 := (1 : UInt64) <<< 13
+def hcrTweBit : UInt64 := (1 : UInt64) <<< 14
+
+/-- HCR_EL2 Trap General Exceptions bit: route EL0 exceptions to EL2. -/
+def hcrTgeBit : UInt64 := (1 : UInt64) <<< 27
+
+/-- HCR_EL2 DC ZVA trap bit: trap EL0/EL1 DC ZVA to EL2. -/
+def hcrTdzBit : UInt64 := (1 : UInt64) <<< 28
+
+def smcTrapsToEl2 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 && (m.sys.hcrEl2 &&& hcrTscBit) != 0
+
+def ttlbTrapsToEl2 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 && (m.sys.hcrEl2 &&& hcrTtlbBit) != 0
+
+/-- Target EL for WFI/WFE trap resolution following the architectural
+    precedence: EL0 SCTLR_EL1.nTWI/nTWE trap to EL1, then HCR_EL2.TWI/TWE
+    trap EL0/EL1 to EL2, then SCR_EL3.TWI/TWE trap lower ELs to EL3. -/
+inductive WaitTrapTarget where
+  | none | toEl1 | toEl2 | toEl3
+deriving DecidableEq, Repr, Inhabited
+
+def waitTrapTarget (m : MachineState) (isWfe : Bool) : WaitTrapTarget :=
+  let el := m.sys.currentEl
+  let sctlrBit := if isWfe then sctlrNtweBit else sctlrNtwiBit
+  let hcrBit := if isWfe then hcrTweBit else hcrTwiBit
+  let scrBit := if isWfe then scrTweBit else scrTwiBit
+  if el == .el0 && (m.sys.sctlrEl1 &&& sctlrBit) == 0 then .toEl1
+  else if (el == .el0 || el == .el1) && (m.sys.hcrEl2 &&& hcrBit) != 0 then
+    .toEl2
+  else if el != .el3 && (m.sys.scrEl3 &&& scrBit) != 0 then .toEl3
+  else .none
+
+def waitTrapsToEl2 (m : MachineState) (isWfe : Bool) : Bool :=
+  waitTrapTarget m isWfe == .toEl2
+
+/-- EL1 virtual-memory control registers trapped by HCR_EL2.TVM/TRVM. -/
+def isEl1VmControlReg : SysRegId → Bool
+  | .sctlrEl1 | .ttbr0El1 | .ttbr1El1 | .tcrEl1 | .mairEl1 => true
+  | _ => false
 
 def SystemRegs.lowerSecurity (sys : SystemRegs) : SecurityState :=
   if (sys.scrEl3 &&& scrNsBit) != 0 then .nonSecure else .secure
@@ -126,6 +194,19 @@ def exceptionTargetsEl3 (m : MachineState) (kind : ExceptionKind) : Bool :=
   | .fiq => (m.sys.scrEl3 &&& scrFiqBit) != 0
   | .serror => (m.sys.scrEl3 &&& scrEaBit) != 0
   | .synchronous => false
+
+/-- Exceptions routed to EL2: exceptions taken while executing at EL2 (unless
+    routed to EL3), and lower-EL IRQ/FIQ/SError when HCR_EL2.IMO/FMO/AMO is set. -/
+def exceptionTargetsEl2 (m : MachineState) (kind : ExceptionKind) : Bool :=
+  if m.sys.currentEl == .el3 then false
+  else if m.sys.currentEl == .el2 then true
+  else if m.sys.currentEl == .el0 && (m.sys.hcrEl2 &&& hcrTgeBit) != 0 then true
+  else
+    match kind with
+    | .irq => (m.sys.hcrEl2 &&& hcrImoBit) != 0
+    | .fiq => (m.sys.hcrEl2 &&& hcrFmoBit) != 0
+    | .serror => (m.sys.hcrEl2 &&& hcrAmoBit) != 0
+    | .synchronous => false
 
 /-- Vector tables are aligned to 2 KiB; hardware ignores the low 11 bits of VBAR. -/
 def vectorBase (vbar : UInt64) : UInt64 := vbar &&& ~~~(0x7FF : UInt64)
@@ -165,6 +246,19 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
           farEl3 := far
           security := .secure }
     let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl3 kind source }
+    { m with cpu := cpu, sys := sys }
+  else if exceptionTargetsEl2 m kind then
+    let pstate : PState :=
+      { savedPstate with d := true, a := true, i := true, f := true, el := .el2 }
+    let sys :=
+      { m.sys with
+          currentEl := .el2
+          pstate := pstate
+          elrEl2 := m.cpu.pc
+          spsrEl2 := savedPstate
+          esrEl2 := esr
+          farEl2 := far }
+    let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl2 kind source }
     { m with cpu := cpu, sys := sys }
   else
     let pstate : PState :=
@@ -254,11 +348,80 @@ def esrForHvc (imm : UInt32) : UInt32 :=
 def esrForSmc (imm : UInt32) : UInt32 :=
   (0x5E000000 : UInt32) ||| (imm &&& 0xFFFF)
 
-/-- Whether a system register is only accessible from EL3. -/
-def isEl3OnlySysReg : SysRegId → Bool
+/-- Architectural privilege/access class of a modeled system register. -/
+inductive SysRegClass where
+  | el0 | el0Timer | el1 | el2 | el3
+deriving DecidableEq, Repr, Inhabited
+
+def sysRegClass : SysRegId → SysRegClass
+  | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl | .spsel
+  | .svcr => .el0
+  | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0
+  | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntfrqEl0 => .el0Timer
+  | .dczidEl0 => .el0
+  | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1
+  | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
+  | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
+  | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
+  | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 => .el1
+  | .hcrEl2 | .vttbrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
+  | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
+  | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
+  | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
+  | .ichLr2El2 | .ichLr3El2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
-  | .sctlrEl3 | .ttbr0El3 | .tcrEl3 | .mairEl3 => true
-  | _ => false
+  | .sctlrEl3 | .ttbr0El3 | .tcrEl3 | .mairEl3 => .el3
+
+/-- Whether a system register is only accessible from EL3. -/
+def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
+
+/-- Whether an EL0 access to a timer/counter register is permitted by CNTKCTL_EL1. -/
+def el0TimerAccessAllowed (sys : SystemRegs) (id : SysRegId) (isWrite : Bool) : Bool :=
+  match id with
+  | .cntpctEl0 => (sys.cntkctlEl1 &&& cntkctlEl0PctenBit) != 0
+  | .cntvctEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VctenBit) != 0
+  | .cntpCvalEl0 | .cntpCtlEl0 => (sys.cntkctlEl1 &&& cntkctlEl0PtenBit) != 0
+  | .cntvCvalEl0 | .cntvCtlEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VtenBit) != 0
+  | .cntfrqEl0 => !isWrite
+  | _ => true
+
+/-- Target EL for a trapped system-register access, if any. -/
+inductive SysRegTrapTarget where
+  | none | toEl1 | toEl2 | toEl3
+deriving DecidableEq, Repr, Inhabited
+
+def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  match sysRegClass id with
+  | .el3 => if el == .el3 then .none else .toEl3
+  | .el2 => if el == .el0 || el == .el1 then .toEl2 else .none
+  | .el1 =>
+      if el == .el0 then .toEl1
+      else if el == .el1 && isEl1VmControlReg id then
+        let tvm := (m.sys.hcrEl2 &&& hcrTvmBit) != 0
+        let trvm := (m.sys.hcrEl2 &&& hcrTrvmBit) != 0
+        if (isWrite && tvm) || (!isWrite && trvm) then .toEl2 else .none
+      else if el == .el1 && id == .actlrEl1 &&
+          (m.sys.hcrEl2 &&& hcrTacrBit) != 0 then .toEl2
+      else .none
+  | .el0 => .none
+  | .el0Timer =>
+      let hvm := (m.sys.hcrEl2 &&& hcrVmBit) != 0
+      let el2Trap :=
+        if hvm && (el == .el0 || el == .el1) then
+          match id with
+          | .cntpctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1PctenBit) == 0
+          | .cntpCvalEl0 | .cntpCtlEl0 =>
+              (m.sys.cnthctlEl2 &&& cnthctlEl1PcenBit) == 0
+          | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1TvctBit) != 0
+          | .cntvCvalEl0 | .cntvCtlEl0 =>
+              (m.sys.cnthctlEl2 &&& cnthctlEl1TvtBit) != 0
+          | .cntfrqEl0 => false
+          | _ => false
+        else false
+      if el2Trap then .toEl2
+      else if el == .el0 && !(el0TimerAccessAllowed m.sys id isWrite) then .toEl1
+      else .none
 
 /-- Take the synchronous exception caused by an EL0 `SVC #imm16`. -/
 def svcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=
@@ -270,11 +433,15 @@ def hvcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=
     if m.sys.currentEl == .el2 then svcSource m.sys.pstate else .lowerA64
   takeExceptionToEl2 m .synchronous source (esrForHvc imm)
 
-/-- Take the synchronous exception caused by `SMC #imm16`, entering EL3. -/
+/-- Take the synchronous exception caused by `SMC #imm16`, entering EL2 when
+    HCR_EL2.TSC traps an EL1 SMC, otherwise entering EL3. -/
 def smcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=
-  let source :=
-    if m.sys.currentEl == .el3 then svcSource m.sys.pstate else .lowerA64
-  takeExceptionToEl3 m .synchronous source (esrForSmc imm)
+  if smcTrapsToEl2 m then
+    takeExceptionToEl2 m .synchronous .lowerA64 (esrForSmc imm)
+  else
+    let source :=
+      if m.sys.currentEl == .el3 then svcSource m.sys.pstate else .lowerA64
+    takeExceptionToEl3 m .synchronous source (esrForSmc imm)
 
 theorem vector_offsets :
     vectorOffset .synchronous .lowerA64 = 0x400 ∧
@@ -284,31 +451,37 @@ theorem vector_offsets :
   decide
 
 theorem exception_enters_el1 (m : MachineState)
-    (h : exceptionTargetsEl3 m .synchronous = false) :
+    (h : exceptionTargetsEl3 m .synchronous = false)
+    (h2 : exceptionTargetsEl2 m .synchronous = false) :
     (takeException m .synchronous .lowerA64 0x54000000).sys.currentEl = .el1 := by
-  simp [takeException, h]
+  simp [takeException, h, h2]
 
 theorem exception_saves_pc (m : MachineState)
-    (h : exceptionTargetsEl3 m .synchronous = false) :
+    (h : exceptionTargetsEl3 m .synchronous = false)
+    (h2 : exceptionTargetsEl2 m .synchronous = false) :
     (takeException m .synchronous .lowerA64).sys.elrEl1 = m.cpu.pc := by
-  simp [takeException, h]
+  simp [takeException, h, h2]
 
 theorem exception_masks_daif (m : MachineState) :
     let r := takeException m .synchronous .lowerA64
     r.sys.pstate.d && r.sys.pstate.a && r.sys.pstate.i && r.sys.pstate.f := by
   unfold takeException
-  split <;> rfl
+  split <;> (try split) <;> rfl
 
 theorem eret_restores_pc (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).cpu.pc = m.cpu.pc := by
   by_cases h : exceptionTargetsEl3 m .irq
   · simp [eret, takeException, h]
-  · simp [eret, takeException, h]
+  · by_cases h2 : exceptionTargetsEl2 m .irq
+    · simp [eret, takeException, h, h2]
+    · simp [eret, takeException, h, h2]
 
 theorem eret_restores_el (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).sys.currentEl = m.sys.pstate.el := by
   by_cases h : exceptionTargetsEl3 m .irq
   · simp [eret, takeException, h, PState.ofFlags]
-  · simp [eret, takeException, h, PState.ofFlags]
+  · by_cases h2 : exceptionTargetsEl2 m .irq
+    · simp [eret, takeException, h, h2, PState.ofFlags]
+    · simp [eret, takeException, h, h2, PState.ofFlags]
 
 end Arm64

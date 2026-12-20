@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Arm64.Exec.Step
+import Arm64.Exec.SysReg
 import Arm64.State.System
 
 namespace Arm64
@@ -31,6 +32,102 @@ def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let gic' := if timer'.pendingIrq then m.gic.raiseIrq 30 else m.gic
   deliverPendingIrq { m with timer := timer', gic := gic' }
 
+/-- ESR_EL2 value for a TLBI instruction trapped by HCR_EL2.TTLB (EC=0x18). -/
+def esrForTlbiTrap (isVa isInner : Bool) (rt : Reg) : UInt32 :=
+  let op2 : UInt32 := if isVa then 1 else 0
+  let crm : UInt32 := if isInner then 3 else 7
+  let rtField : UInt32 := if isVa then rt.val.toUInt32 else 31
+  let iss : UInt32 :=
+    (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
+    ((8 : UInt32) <<< 14) ||| (crm <<< 10) ||| (op2 <<< 7) ||| rtField
+  (0x62000000 : UInt32) ||| iss
+
+/-- Execute a TLBI instruction, trapping to EL2 when HCR_EL2.TTLB applies. -/
+def executeTlbi (m : MachineState) (s : State) (isVa isInner : Bool)
+    (rt : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  if m.sys.currentEl == .el0 then
+    takeException m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
+  else if ttlbTrapsToEl2 m' then
+    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
+  else if isVa then tlbiVae1 m' (s.getReg rt)
+  else tlbiVmalle1 m'
+
+/-- ESR_EL2 value for a trapped WFI/WFE instruction (EC=0x01). -/
+def esrForWaitTrap : UInt32 := 0x06000000
+
+/-- Execute a WFI/WFE instruction, applying the EL1/EL2/EL3 trap matrix. -/
+def executeWait (m : MachineState) (s : State) (isWfe : Bool) : MachineState :=
+  let m' := { m with cpu := s }
+  match waitTrapTarget m' isWfe with
+  | .none => m'
+  | .toEl1 => takeException m' .synchronous .lowerA64 esrForWaitTrap
+  | .toEl2 => takeExceptionToEl2 m' .synchronous .lowerA64 esrForWaitTrap
+  | .toEl3 => takeExceptionToEl3 m' .synchronous .lowerA64 esrForWaitTrap
+
+/-- ESR_EL2 value for an extended TLBI operation trapped by HCR_EL2.TTLB. -/
+def esrForTlbiOpTrap (op2 : UInt32) (isInner : Bool) (rt : Reg) : UInt32 :=
+  let crm : UInt32 := if isInner then 3 else 7
+  let iss : UInt32 :=
+    (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
+    ((8 : UInt32) <<< 14) ||| (crm <<< 10) ||| ((op2 &&& 7) <<< 7) |||
+    rt.val.toUInt32
+  (0x62000000 : UInt32) ||| iss
+
+/-- Execute an extended TLBI operation (ASIDE1/VAAE1/VALE1/VAALE1 variants). -/
+def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
+    (isInner : Bool) (rt : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  if m.sys.currentEl == .el0 then
+    takeException m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
+  else if ttlbTrapsToEl2 m' then
+    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
+  else if op2 == 2 then
+    let asid := (s.getReg rt >>> 48) &&& 0xFFFF
+    tlbiAside1 m' asid
+  else tlbiVae1 m' (s.getReg rt)
+
+/-- ESR_EL2 value for a DC ZVA instruction trapped by HCR_EL2.TDZ (EC=0x18).
+    The SYS instruction has Op0=1, Op1=3, CRn=7, CRm=4, Op2=1 and Rt. -/
+def esrForDcZvaTrap (rt : Reg) : UInt32 :=
+  let iss : UInt32 :=
+    (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
+    ((3 : UInt32) <<< 17) ||| ((7 : UInt32) <<< 14) |||
+    ((4 : UInt32) <<< 10) ||| ((1 : UInt32) <<< 7) ||| rt.val.toUInt32
+  (0x62000000 : UInt32) ||| iss
+
+/-- Whether HCR_EL2.TDZ traps DC ZVA from the current exception level. -/
+def dcZvaTrapsToEl2 (m : MachineState) : Bool :=
+  (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+    (m.sys.hcrEl2 &&& hcrTdzBit) != 0
+
+/-- ESR value for an AArch64 undefined instruction exception. -/
+def esrForUndefinedInstruction : UInt32 := 0x02000000
+
+/-- Clear the DC ZVA block through the stage-1 MMU so permissions and
+    translation faults produce data aborts. -/
+def dcZvaMmuZero (m : MachineState) (addr : UInt64) : Nat → MachineState
+  | 0 => m
+  | chunks + 1 =>
+      match mmuStore32Cached m addr 0 with
+      | .ok _ m1 => dcZvaMmuZero m1 (addr + 4) chunks
+      | .fault m1 _ => m1
+
+/-- Execute DC ZVA. At EL0, SCTLR_EL1.DZE=0 makes the instruction UNDEFINED.
+    Otherwise HCR_EL2.TDZ traps EL0/EL1 to EL2; untrapped execution clears the
+    block sized by DCZID_EL0.BS through the MMU-aware store path. -/
+def executeDcZva (m : MachineState) (s : State) (rt : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  if m'.sys.currentEl == .el0 && (m'.sys.sctlrEl1 &&& sctlrDzeBit) == 0 then
+    takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
+  else if dcZvaTrapsToEl2 m' then
+    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcZvaTrap rt)
+  else
+    let blockBytes := dcZvaBlockBytesOf m'.sys.dczidEl0
+    let alignMask : UInt64 := ~~~(UInt64.ofNat (blockBytes - 1))
+    let addr := s.getReg rt &&& alignMask
+    dcZvaMmuZero m' addr (blockBytes / 4)
+
 /-- Execute one instruction in the machine+system-register state. SVC enters EL1,
     ERET returns, and timer/GIC interrupts are serviced after the instruction. -/
 def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
@@ -42,6 +139,14 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | .eret s => .running (advance (eret { m with cpu := s }))
   | .sysRead _ _ _ => .fault "MRS requires the extended system step"
   | .sysWrite _ _ _ => .fault "MSR requires the extended system step"
+  | .tlbi s isVa isInner rt =>
+      .running (advance (executeTlbi m s isVa isInner rt))
+  | .tlbiOp s op2 isInner rt =>
+      .running (advance (executeTlbiOp m s op2 isInner rt))
+  | .dcZva s rt =>
+      .running (advance (executeDcZva m s rt))
+  | .wait s isWfe =>
+      .running (advance (executeWait m s isWfe))
   | .svc s imm =>
       let m' := { m with cpu := s }
       if takeSvc then

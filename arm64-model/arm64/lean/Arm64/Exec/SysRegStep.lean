@@ -33,6 +33,7 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ttbr0El1 => m.sys.ttbr0El1
   | .ttbr1El1 => m.sys.ttbr1El1
   | .sctlrEl1 => m.sys.sctlrEl1
+  | .actlrEl1 => m.sys.actlrEl1
   | .tcrEl1 => m.sys.tcrEl1
   | .mairEl1 => m.sys.mairEl1
   | .vbarEl1 => m.sys.vbarEl1
@@ -47,6 +48,7 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .cntvCvalEl0 => m.vtimer.cntpCval
   | .cntvCtlEl0 => m.vtimer.cntpCtl
   | .cntfrqEl0 => m.timer.cntfrqEl0
+  | .dczidEl0 => m.sys.dczidEl0
   | .hcrEl2 => m.sys.hcrEl2
   | .vttbrEl2 => m.sys.vttbrEl2
   | .vtcrEl2 => m.sys.vtcrEl2
@@ -119,6 +121,7 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
   | .ttbr0El1 => writeTtbr0El1 m v
   | .ttbr1El1 => writeTtbr1El1 m v
   | .sctlrEl1 => writeSctlrEl1 m v
+  | .actlrEl1 => { m with sys := { m.sys with actlrEl1 := v } }
   | .tcrEl1 => writeTcrEl1 m v
   | .mairEl1 => writeMairEl1 m v
   | .vbarEl1 => writeVbarEl1 m v
@@ -152,6 +155,7 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
       let t := { m.vtimer with cntpCtl := v }
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
+  | .dczidEl0 => m
   | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v } }
   | .vttbrEl2 => { m with sys := { m.sys with vttbrEl2 := v }, tlb := m.tlb.invalidateAll }
   | .vtcrEl2 => { m with sys := { m.sys with vtcrEl2 := v }, tlb := m.tlb.invalidateAll }
@@ -257,6 +261,20 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
   | .tcrEl3 => { m with sys := { m.sys with tcrEl3 := v } }
   | .mairEl3 => { m with sys := { m.sys with mairEl3 := v } }
 
+def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
+    (isWrite : Bool) (rt : Reg) : Option MachineState :=
+  match sysRegTrapTarget m id isWrite with
+  | .none => none
+  | .toEl1 =>
+      some (takeException { m with cpu := s } .synchronous .lowerA64
+        (esrForSysRegTrap id isWrite rt) 0)
+  | .toEl2 =>
+      some (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
+        (esrForSysRegTrap id isWrite rt) 0)
+  | .toEl3 =>
+      some (takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
+        (esrForSysRegTrap id isWrite rt) 0)
+
 /-- Extended system step that also executes MRS/MSR system-register instructions. -/
 def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match step m.cpu with
@@ -277,22 +295,27 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       let m' := { m with cpu := s }
       .running (tickAndService (smcException m' imm) 1)
   | .sysRead s rd id =>
-      if isEl3OnlySysReg id && m.sys.currentEl != .el3 then
-        let m' := takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
-          (esrForSysRegTrap id false rd) 0
-        .running (tickAndService m' 1)
-      else if id == .iccIar1El1 then
-        let (irq?, gic') := m.gic.acknowledge
-        let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
-        .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
-      else
-        .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
+      match trapSysRegAccess m s id false rd with
+      | some trapped => .running (tickAndService trapped 1)
+      | none =>
+          if id == .iccIar1El1 then
+            let (irq?, gic') := m.gic.acknowledge
+            let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
+            .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
+          else
+            .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
   | .sysWrite s id rn =>
-      if isEl3OnlySysReg id && m.sys.currentEl != .el3 then
-        let m' := takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
-          (esrForSysRegTrap id true rn) 0
-        .running (tickAndService m' 1)
-      else
-        .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
+      match trapSysRegAccess m s id true rn with
+      | some trapped => .running (tickAndService trapped 1)
+      | none =>
+          .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
+  | .tlbi s isVa isInner rt =>
+      .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
+  | .tlbiOp s op2 isInner rt =>
+      .running (tickAndService (executeTlbiOp m s op2 isInner rt) 1)
+  | .dcZva s rt =>
+      .running (tickAndService (executeDcZva m s rt) 1)
+  | .wait s isWfe =>
+      .running (tickAndService (executeWait m s isWfe) 1)
 
 end Arm64

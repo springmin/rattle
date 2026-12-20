@@ -120,7 +120,7 @@ inductive SveImmShiftKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveCmpKind where
-  | eq | ne | gt | ge | hi | hs
+  | eq | ne | gt | ge | hi | hs | lt | le | lo | ls
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveUnaryKind where
@@ -135,6 +135,14 @@ inductive SvePermKind where
   | zip1 | zip2 | uzp1 | uzp2 | trn1 | trn2
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveMmlaKind where
+  | smmla | ummla | usmmla
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveBitpermKind where
+  | bext | bdep | bgrp
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveSatKind where
   | sqadd | uqadd | sqsub | uqsub
 deriving DecidableEq, Repr, Inhabited
@@ -144,7 +152,7 @@ inductive SveFpFmaKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFpCmpKind where
-  | eq | ne | ge | gt | acge | acgt
+  | eq | ne | ge | gt | lt | le | uo | acge | acgt
 deriving DecidableEq, Repr, Inhabited
 
 inductive SvePairKind where
@@ -247,12 +255,24 @@ inductive MiscOp where
   | svePtrue (bits pattern pd : UInt32)
   | svePfalse (pd : UInt32)
   | sveLoadReplicate (bits : UInt32) (zt rn : Reg) (pg imm6 : UInt32)
+  | sveLoadReplicateExt (signed : Bool) (srcBits bits : UInt32)
+      (zt rn : Reg) (pg imm6 : UInt32)
+  | sveLoadReplicateQuad (bits : UInt32) (zt rn : Reg) (pg : UInt32)
+      (isReg : Bool) (offset : Reg) (imm4 : UInt32)
+  | sveLoadReplicateOcta (bits : UInt32) (zt rn : Reg) (pg : UInt32)
+      (isReg : Bool) (offset : Reg) (imm4 : UInt32)
   | sveMovGpr (bits : UInt32) (zd rs : Reg)
   | sveArith (isSub : Bool) (bits : UInt32) (zd zn zm : Reg)
   | sveLogic (kind : SveLogicKind) (zd zn zm : Reg)
   | sveContig (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
+  | sveContigMulti (isStore nreg bits : UInt32) (zt rn : Reg) (pg : UInt32)
+      (isReg : Bool) (offset : Reg) (imm4 : UInt32)
   | sveContigOff (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
       (imm4 : UInt32)
+  | sveLoadExtend (signed : Bool) (srcBits bits : UInt32) (zt rn : Reg)
+      (pg : UInt32) (isReg : Bool) (offset : Reg) (imm4 : UInt32)
+  | sveStoreExtend (srcBits bits : UInt32) (zt rn : Reg)
+      (pg : UInt32) (isReg : Bool) (offset : Reg) (imm4 : UInt32)
   | sveContigNt (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
   | sveContigNtOff (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
       (imm4 : UInt32)
@@ -297,6 +317,8 @@ inductive MiscOp where
       (amount : UInt32)
   | sveRoundShift (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd : Reg)
       (amount : UInt32)
+  | sveShiftAcc (unsigned : Bool) (bits : UInt32) (zd zn : Reg) (amount : UInt32)
+  | sveShiftInsert (isSli : Bool) (bits : UInt32) (zd zn : Reg) (amount : UInt32)
   | sveRshl (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveQshl (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveQrshl (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
@@ -308,8 +330,15 @@ inductive MiscOp where
   | sveFpBin (size : VecSize) (op : VecFpBinKind) (zd zn zm : Reg)
   | sveFpPredBin (size : VecSize) (op : VecFpBinKind) (pg : UInt32) (zd zm : Reg)
   | sveCmp (kind : SveCmpKind) (bits : UInt32) (pd pg : UInt32) (zn zm : Reg)
+  | sveCmpImm (kind : SveCmpKind) (unsigned : Bool) (bits pd pg : UInt32)
+      (zn : Reg) (imm : UInt32)
+  | sveCmpWide (kind : SveCmpKind) (bits pd pg : UInt32) (zn zm : Reg)
   | sveDiv (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveDupLane (bits : UInt32) (zd zn : Reg) (index : UInt32)
+  | sveInsr (bits : UInt32) (zd rn : Reg)
+  | sveFabd (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveFmulx (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveFdivr (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveMla (isSub : Bool) (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
   | sveDot (signed : Bool) (zd zn zm : Reg)
   | sveMatch (negate : Bool) (pd pg : UInt32) (zn zm : Reg)
@@ -343,6 +372,33 @@ inductive MiscOp where
   | sveEor3 (zd zm zk : Reg)
   | sveBitwise (kind : SveBitwiseKind) (zd zm zk : Reg)
   | sveEorBT (top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveXar (bits : UInt32) (zd zm : Reg) (imm : UInt32)
+  | sveHistcnt (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
+  | sveHistseg (zd zn zm : Reg)
+  | sveCompact (bits : UInt32) (pg : UInt32) (zd zn : Reg)
+  | sveSplice (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveClast (after : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveIncDecP (isDec : Bool) (bits : UInt32) (xd : Reg) (pg : UInt32)
+  | sveFexpa (bits : UInt32) (zd zn : Reg)
+  | sveAesRound (decrypt : Bool) (zd zm : Reg)
+  | sveAesMix (inverse : Bool) (zd : Reg)
+  | sveSm4e (zd zm : Reg)
+  | sveSm4ekey (zd zn zm : Reg)
+  | sveRax1 (zd zn zm : Reg)
+  | sveMmla (kind : SveMmlaKind) (zd zn zm : Reg)
+  | sveFmmla (isDouble : Bool) (zda zn zm : Reg)
+  | sveBitperm (kind : SveBitpermKind) (bits : UInt32) (zd zn zm : Reg)
+  | sveComplexAdd (saturate rot270 : Bool) (bits : UInt32) (zd zm : Reg)
+  | sveAdcl (subtract top : Bool) (bits : UInt32) (zda zn zm : Reg)
+  | sveFpDupImm (predicated : Bool) (bits : UInt32) (pg : UInt32)
+      (zd : Reg) (imm8 : UInt32)
+  | sveFcadd (rot270 : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveFpWideningFma (bf16 top : Bool) (zd zn zm : Reg)
+  | sveFpWideningFms (bf16 top : Bool) (zd zn zm : Reg)
+  | sveBfDot (zd zn zm : Reg)
+  | sveBfMmla (zd zn zm : Reg)
+  | sveBfCvt (nt : Bool) (pg : UInt32) (zd zn : Reg)
+  | sveComplexMla (saturate : Bool) (bits rot : UInt32) (zd zn zm : Reg)
   | sveMovprfx (bits : UInt32) (pg : UInt32) (merge : Bool) (zd zn : Reg)
   | svePerm (kind : SvePermKind) (bits : UInt32) (zd zn zm : Reg)
   | sveRev (bits : UInt32) (zd zn : Reg)
@@ -355,6 +411,7 @@ inductive MiscOp where
   | sveContigScalar (isStore : Bool) (bits : UInt32) (zt rn rm : Reg) (pg : UInt32)
   | sveFpFma (kind : SveFpFmaKind) (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
   | sveFpCmp (kind : SveFpCmpKind) (bits : UInt32) (pd pg : UInt32) (zn zm : Reg)
+  | sveFpCmpZero (kind : SveFpCmpKind) (bits pd pg : UInt32) (zn : Reg)
   | sveCount (isIncDec isDec : Bool) (bits : UInt32) (rd : Reg)
       (pattern mulMinus1 : UInt32)
   | smeControl (start sm za : Bool)
@@ -383,6 +440,9 @@ inductive MiscOp where
   | vxtn (high : Bool) (destBits : UInt32) (rd rn : Reg)
   | vshll (high : Bool) (srcBits : UInt32) (rd rn : Reg)
   | vBitwiseQ0 (kind : UInt32) (rd rn rm : Reg)
+  | tlbi (isVa isInner : Bool) (rt : Reg)
+  | tlbiOp (op2 : UInt32) (isInner : Bool) (rt : Reg)
+  | dcZva (rt : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive VecFpOp where
@@ -397,10 +457,12 @@ inductive VecFpOp where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SysRegId where
+  | actlrEl1
   | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0
   | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntfrqEl0
+  | dczidEl0
   | hcrEl2 | vttbrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2
   | esrEl2 | farEl2 | spEl2
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
@@ -415,6 +477,7 @@ inductive SysRegId where
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
+  | .actlrEl1 => 0xD5381020
   | .ttbr0El1 => 0xD5382000
   | .ttbr1El1 => 0xD5382020
   | .sctlrEl1 => 0xD5381000
@@ -432,6 +495,7 @@ def SysRegId.code : SysRegId → UInt32
   | .cntvCvalEl0 => 0xD53BE340
   | .cntvCtlEl0 => 0xD53BE320
   | .cntfrqEl0 => 0xD53BE000
+  | .dczidEl0 => 0xD53B00E0
   | .hcrEl2 => 0xD53C1100
   | .vttbrEl2 => 0xD53C2100
   | .vtcrEl2 => 0xD53C2140

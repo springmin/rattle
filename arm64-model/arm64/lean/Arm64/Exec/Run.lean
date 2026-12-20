@@ -23,6 +23,10 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .sysWrite _ _ _ => .fault "MSR requires the system-state executor"
     | .hvc _ _ => .fault "HVC requires the system-state executor"
     | .smc _ _ => .fault "SMC requires the system-state executor"
+    | .tlbi _ _ _ _ => .fault "TLBI requires the system-state executor"
+    | .tlbiOp _ _ _ _ => .fault "TLBI requires the system-state executor"
+    | .dcZva s' rt => run? (dcZvaState s' rt) n
+    | .wait s' _ => run? s' n
     | .svc s' _ =>
         let nr := s'.getReg (x 8)
         match nr with

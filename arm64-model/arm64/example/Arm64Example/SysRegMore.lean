@@ -73,7 +73,7 @@ def sysMoreProgram : Memory :=
 def sysMoreStart : MachineState :=
   { cpu := { pc := 0x1000, mem := sysMoreProgram,
              regs := RegFile.zero.set (x 1) sysMoreLrRaw }
-    sys := { currentEl := .el1, pstate := { el := .el1 } } }
+    sys := { currentEl := .el2, pstate := { el := .el2 } } }
 
 def sysMoreStep (m : MachineState) : MachineState :=
   match stepSystemWithSysRegs m with
@@ -91,7 +91,7 @@ theorem sysreg_more_exec_roundtrip :
     sysMoreFinal.cpu.getReg (x 3) = sysMoreLrRaw ∧
     sysMoreFinal.cpu.getReg (x 4) = sysMoreLrRaw ∧
     sysMoreFinal.cpu.getReg (x 5) = sysMoreLrRaw ∧
-    sysMoreFinal.cpu.getReg (x 6) = 4 ∧
+    sysMoreFinal.cpu.getReg (x 6) = 8 ∧
     sysMoreFinal.sys.spEl0 = sysMoreLrRaw ∧
     sysMoreFinal.sys.cntvoffEl2 = sysMoreLrRaw ∧
     sysMoreFinal.sys.ichHcrEl2 = sysMoreLrRaw ∧

@@ -1,9 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 from std.Bool use Bool, true, false, not, beq, ◌&&◌, ◌||◌
 from std.Path use ◌≡◌, refl
-use Arm64.State.{Flags, sysRegCode, spEl0, spEl1, nzcv, daif, currentEl, spsel, cntvoffEl2, cnthctlEl2, sctlrEl2, ttbr0El2, tcrEl2, mairEl2, vpidrEl2, ichHcrEl2, ichVmcrEl2, ichLr0El2, ichLr1El2, ichLr2El2, ichLr3El2, iccRprEl1, iccHppir1El1, iccDirEl1, svcr, scrEl3, vbarEl3, elrEl3, spsrEl3, esrEl3, farEl3, sctlrEl3, ttbr0El3, tcrEl3, mairEl3, scrNsBit, scrIrqBit, scrFiqBit, scrEaBit, cnthctlEl1PctenBit, cnthctlEl1PcenBit, cnthctlEl1TvtBit, cnthctlEl1TvctBit, hcrViBit, hcrVfBit, gicIarSpuriousId, gicMaxIrq, lrStatePendingBit, lrStateActiveBit, ichHcrEnBit, ichHcrUieBit, ichHcrLrEnpieBit, ichHcrNpieBit, gicDefaultPriority, gicGroup1All, gicIgrpenEnableBit, gicSgiLast, gicPpiLast, gicSpiFirst, gicSpiLast, gicSpiCount, gicdCtlrOffset, gicdIgrouprOffset, gicdIsenablerOffset, gicdIpriorityrOffset, gicdIrouterOffset, gicdIrouterStride, gicrWakerOffset, gicrSgiBase, gicrIsenabler0Offset, gicrIpriorityr0Offset, gicRunningPriorityIdle, gicRunningPriorityActiveDefault, gicMaxCpuTargets, iccCtlrEoiModeBit, gicItsCommandStride, gicItsCmdMapdOp, gicItsCmdMapcOp, gicItsCmdMaptiOp, gicItsCmdMoviOp, gicItsCmdInvOp, gicItsCmdDiscardOp, gicItsCmdClearOp, gicItsCmdSyncOp, gicItsCmdVmoviOp, gicItsCmdVmovpOp, gicItsCmdVsgiOp, gicItsCmdVmappOp, gicItsCmdVmaptiOp, gicItsCmdVinvalOp, gicItsCmdIntOp, gicItsCmdInvallOp, gicItsCmdMovallOp, gicItsCmdVmapiOp, gicrVptDirtyBit, gicrVptPendingLastBit, gicrVptIdaiBit, gicLpiTableAlignMask, gicLpiPendingBitsPerByte, gicItsCmdDeviceShift, gicItsBaserOffset, gicItsBaserIndirectBit, gicItsBaserTypeShift, gicItsBaserEntrySizeShift, gicItsBaserPageSizeShift, gicItsBaserDeviceType, gicItsBaserCollectionType, gicItsBaserVpeType, gicItsBaserValidBit, gicItsBaserBaseMask, gicItsBaserCollectionOffset, gicItsBaserVpeOffset, gicItsDteValidBit, gicItsDteEventBitsShift, gicItsDteSizeMask, gicItsDteIttShift, gicItsDteIttMask, gicItsDteIttFieldMask, gicItsCteValidBit, gicItsCteRdbaseShift, gicItsCteRdbaseMask, gicItsVteValidBit, gicItsVteSizeShift, gicItsVteSizeMask, gicItsVteAddrShift, gicItsVteAddrMask, gicItsVteRdbaseShift, gicItsMapdSizeMask, gicItsMapdIttShift, gicItsMapdIttFieldMask, gicItsMapcRdbaseShift, gicItsMapcIcidMask, gicItsIteValidBit, gicItsIteInttypeShift, gicItsItePhysicalInttype, gicItsIteIntidShift, gicItsIteIntidMask, gicItsIteIcidShift, gicItsIteVpeidShift, gicItsIteStride, gicItsIteDoorbellOffset, gicItsIteDoorbellSpurious, gicItsVmappAllocBit, gicItsVmappPtzBit, gicItsVmappVconfShift, gicItsVmappVconfMask, gicItsVmappVpeidShift, gicItsVmappRdbaseShift, gicItsVmappValidBit, gicItsVmappVptSizeMask, gicItsVmappVptAddrShift, gicItsVmaptiVpeidShift, gicItsVmaptiVintidMask, gicItsVmaptiDoorbellShift, gicItsVmoviVpeidShift, gicItsVmoviDbValidBit, gicItsVmoviDoorbellShift, gicItsVmovpSeqnumShift, gicItsVmovpItsListMask, gicItsVmovpVpeidShift, gicItsVmovpDbBit, gicItsVmovpDefaultDoorbellMask, gicItsVinvalVpeidShift, gicItsVsgiSgiShift, gicItsVsgiSgiMask, gicItsVsgiPriorityShift, gicItsVsgiPriorityMask, gicItsVsgiGroupBit, gicItsVsgiClearBit, gicItsVsgiEnableBit, gicItsVsgiVpeidShift, gicLpiFirstIntid, gicLpiConfigEnableBit, gicLpiConfigPriorityMask, gicVirtTimerPpi, gicItsEnableBit, gicItsQuiescentBit, gicItsCtlrOffset, gicItsCbaserOffset, gicItsCwriterOffset, gicItsCreadrOffset, gicItsCreadrStalledBit, gicVsgiDefaultPriority, gicVsgiPriorityNibbleShift, gicrPropbaserOffset, gicrPendbaserOffset, gicrVlpiOffset, gicrVpropbaserOffset, gicrVpendbaserOffset, gicrVpropIdbitsMask, gicrVpropAddrShift, gicrVpropAddrMask, gicrVpendAddrShift, gicrVpendAddrMask, gicrVpendDirtyBit, gicrVpendPendingLastBit, gicrVpendIdaiBit, gicrVpendValidBit}
+use Arm64.State.{Flags, sysRegCode, actlrEl1, dczidEl0, spEl0, spEl1, nzcv, daif, currentEl, spsel, cntvoffEl2, cnthctlEl2, sctlrEl2, ttbr0El2, tcrEl2, mairEl2, vpidrEl2, ichHcrEl2, ichVmcrEl2, ichLr0El2, ichLr1El2, ichLr2El2, ichLr3El2, iccRprEl1, iccHppir1El1, iccDirEl1, svcr, scrEl3, vbarEl3, elrEl3, spsrEl3, esrEl3, farEl3, sctlrEl3, ttbr0El3, tcrEl3, mairEl3, scrNsBit, scrIrqBit, scrFiqBit, scrEaBit, scrTwiBit, scrTweBit, sctlrNtwiBit, sctlrDzeBit, sctlrNtweBit, cnthctlEl1PctenBit, cnthctlEl1PcenBit, cnthctlEl1TvtBit, cnthctlEl1TvctBit, cntkctlEl0PctenBit, cntkctlEl0VctenBit, cntkctlEl0PtenBit, cntkctlEl0VtenBit, hcrVmBit, hcrFmoBit, hcrImoBit, hcrAmoBit, hcrTacrBit, hcrTvmBit, hcrTrvmBit, hcrTscBit, hcrTtlbBit, hcrTdzBit, hcrTwiBit, hcrTweBit, waitEsrBase, hcrTgeBit, hcrViBit, hcrVfBit, hcrVseBit, gicIarSpuriousId, gicMaxIrq, lrStatePendingBit, lrStateActiveBit, ichHcrEnBit, ichHcrUieBit, ichHcrLrEnpieBit, ichHcrNpieBit, gicDefaultPriority, gicGroup1All, gicIgrpenEnableBit, gicSgiLast, gicPpiLast, gicSpiFirst, gicSpiLast, gicSpiCount, gicdCtlrOffset, gicdIgrouprOffset, gicdIsenablerOffset, gicdIpriorityrOffset, gicdIrouterOffset, gicdIrouterStride, gicrWakerOffset, gicrSgiBase, gicrIsenabler0Offset, gicrIpriorityr0Offset, gicRunningPriorityIdle, gicRunningPriorityActiveDefault, gicMaxCpuTargets, iccCtlrEoiModeBit, gicItsCommandStride, gicItsCmdMapdOp, gicItsCmdMapcOp, gicItsCmdMaptiOp, gicItsCmdMoviOp, gicItsCmdInvOp, gicItsCmdDiscardOp, gicItsCmdClearOp, gicItsCmdSyncOp, gicItsCmdVmoviOp, gicItsCmdVmovpOp, gicItsCmdVsgiOp, gicItsCmdVmappOp, gicItsCmdVmaptiOp, gicItsCmdVinvalOp, gicItsCmdIntOp, gicItsCmdInvallOp, gicItsCmdMovallOp, gicItsCmdVmapiOp, gicrVptDirtyBit, gicrVptPendingLastBit, gicrVptIdaiBit, gicLpiTableAlignMask, gicLpiPendingBitsPerByte, gicItsCmdDeviceShift, gicItsBaserOffset, gicItsBaserIndirectBit, gicItsBaserTypeShift, gicItsBaserEntrySizeShift, gicItsBaserPageSizeShift, gicItsBaserDeviceType, gicItsBaserCollectionType, gicItsBaserVpeType, gicItsBaserValidBit, gicItsBaserBaseMask, gicItsBaserCollectionOffset, gicItsBaserVpeOffset, gicItsDteValidBit, gicItsDteEventBitsShift, gicItsDteSizeMask, gicItsDteIttShift, gicItsDteIttMask, gicItsDteIttFieldMask, gicItsCteValidBit, gicItsCteRdbaseShift, gicItsCteRdbaseMask, gicItsVteValidBit, gicItsVteSizeShift, gicItsVteSizeMask, gicItsVteAddrShift, gicItsVteAddrMask, gicItsVteRdbaseShift, gicItsMapdSizeMask, gicItsMapdIttShift, gicItsMapdIttFieldMask, gicItsMapcRdbaseShift, gicItsMapcIcidMask, gicItsIteValidBit, gicItsIteInttypeShift, gicItsItePhysicalInttype, gicItsIteIntidShift, gicItsIteIntidMask, gicItsIteIcidShift, gicItsIteVpeidShift, gicItsIteStride, gicItsIteDoorbellOffset, gicItsIteDoorbellSpurious, gicItsVmappAllocBit, gicItsVmappPtzBit, gicItsVmappVconfShift, gicItsVmappVconfMask, gicItsVmappVpeidShift, gicItsVmappRdbaseShift, gicItsVmappValidBit, gicItsVmappVptSizeMask, gicItsVmappVptAddrShift, gicItsVmaptiVpeidShift, gicItsVmaptiVintidMask, gicItsVmaptiDoorbellShift, gicItsVmoviVpeidShift, gicItsVmoviDbValidBit, gicItsVmoviDoorbellShift, gicItsVmovpSeqnumShift, gicItsVmovpItsListMask, gicItsVmovpVpeidShift, gicItsVmovpDbBit, gicItsVmovpDefaultDoorbellMask, gicItsVinvalVpeidShift, gicItsVsgiSgiShift, gicItsVsgiSgiMask, gicItsVsgiPriorityShift, gicItsVsgiPriorityMask, gicItsVsgiGroupBit, gicItsVsgiClearBit, gicItsVsgiEnableBit, gicItsVsgiVpeidShift, gicLpiFirstIntid, gicLpiConfigEnableBit, gicLpiConfigPriorityMask, gicVirtTimerPpi, gicItsEnableBit, gicItsQuiescentBit, gicItsCtlrOffset, gicItsCbaserOffset, gicItsCwriterOffset, gicItsCreadrOffset, gicItsCreadrStalledBit, gicVsgiDefaultPriority, gicVsgiPriorityNibbleShift, gicrPropbaserOffset, gicrPendbaserOffset, gicrVlpiOffset, gicrVpropbaserOffset, gicrVpendbaserOffset, gicrVpropIdbitsMask, gicrVpropAddrShift, gicrVpropAddrMask, gicrVpendAddrShift, gicrVpendAddrMask, gicrVpendDirtyBit, gicrVpendPendingLastBit, gicrVpendIdaiBit, gicrVpendValidBit}
 use Arm64.Exception.{vectorOffset, lowerA64, lowerA32, currentSP0, currentSPx, irq, fiq, synchronous, serror}
-use Arm64.Instr.{Cond, eq, ne, cs, cc, mi, pl, vs, vc, hi, ls, ge, lt, gt, le, al, vecSizeBits, vecSizeIsQ, b16, b8, h8, h4, s2, d2, sveShiftBaseB, sveShiftBaseH, sveShiftBaseS, sveShiftBaseD, sveMulBase, sveFpAddBaseS, sveFpAddBaseD, sveFpPredBaseS, sveFpPredBaseD, sveFpPredDivOp, sveFpPredMaxOp, sveFpPredMinOp, sveFpPredMaxnmOp, sveFpPredMinmOp, sveCmpEqBase, sveCmpNeBase, sveCmpGtBase, sveCmpHiBase, sveDivBase, sveDupLaneBase, sveMlaBase, sveDotBase, sveDotMask, sveDotUnsignedBit, sveMatchBase, sveMatchMask, sveMatchNegateBit, sveNarrowShiftBase, sveNarrowShiftMask, sveNarrowShiftTopBit, sveNarrowShiftRoundBit, sveNarrowShiftHFlagBit, sveNarrowShiftSFlagBit, sveSatNarrowShiftBase, sveSatNarrowShiftMask, sveSatNarrowShiftSqshrnbOp, sveSatNarrowShiftSqshrntOp, sveSatNarrowShiftSqrshrnbOp, sveSatNarrowShiftSqrshrntOp, sveSatNarrowShiftUqshrnbOp, sveSatNarrowShiftUqshrntOp, sveSatNarrowShiftUqrshrnbOp, sveSatNarrowShiftUqrshrntOp, sveSqshrunBase, sveSqshrunMask, sveSqshrunSqshrunbOp, sveSqshrunSqshruntOp, sveSqshrunSqrshrunbOp, sveSqshrunSqrshruntOp, sveSqxtnBase, sveSqxtnMask, sveSqxtnTopBit, sveSqxtnUqBit, sveSqxtnSqxtunBit, sveSqxtnSizeBBit, sveSqxtnSizeHBit, sveSqxtnSizeSBit, sveAddhnBase, sveAddhnMask, sveAddhnTopBit, sveAddhnRoundBit, sveSubhnBase, sveSubhnMask, sveSubhnTopBit, sveSubhnRoundBit, sveSatAccBase, sveSatAccMask, sveSatAccSuqaddOp, sveSatAccUsqaddOp, sveSqUnaryBase, sveSqUnaryMask, sveSqUnaryNegBit, sveHaddBase, sveHaddMask, sveHaddShaddOp, sveHaddUhaddOp, sveHaddSrhaddOp, sveHaddUrhaddOp, sveHsubBase, sveHsubMask, sveHsubShsubOp, sveHsubUhsubOp, sveHsubShsubrOp, sveHsubUhsubrOp, svePairBase, svePairMask, svePairAddOp, svePairSmaxOp, svePairUmaxOp, svePairSminOp, svePairUminOp, sveAddLongPairBase, sveAddLongPairMask, sveAddLongPairSadalpOp, sveAddLongPairUadalpOp, svePmullBase, svePmullMask, svePmullTopBit, svePmullSizeH, svePmullSizeD, sveAbaBase, sveAbaMask, sveAbaUnsignedBit, sveAbalBase, sveAbalMask, sveAbalTopBit, sveAbalUnsignedBit, sveAbdlBase, sveAbdlMask, sveAbdlTopBit, sveAbdlUnsignedBit, sveAddSubLongBase, sveAddSubLongMask, sveAddSubLongTopBit, sveAddSubLongUnsignedBit, sveAddSubLongSubtractBit, sveAddSubLongBTBase, sveAddSubLongBTMask, sveAddSubLongBTSubtractBit, sveSqdmulhBase, sveSqdmulhMask, sveSqdmulhRoundBit, sveSqrdmlBase, sveSqrdmlMask, sveSqrdmlSubBit, sveMlalBase, sveMlalMask, sveMlalTopBit, sveMlalUnsignedBit, sveMlalSubtractBit, sveMullBase, sveMullMask, sveMullTopBit, sveMullUnsignedBit, sveSqdmlalBase, sveSqdmlalMask, sveSqdmlalTopBit, sveSqdmlalSubtractBit, sveSqdmullBase, sveSqdmullMask, sveSqdmullTopBit, sveMulhBase, sveExtBase, sveEor3Base, sveBitwiseBslBase, sveBitwiseBsl1nBase, sveBitwiseBsl2nBase, sveBitwiseNbslBase, sveBitwiseBcaxBase, sveEorBTBase, sveEorBTMask, sveEorBTTopBit, svePfalseBase, sveLoadReplicateBase, sveLoadReplicateSizeLowBit, sveLoadReplicateSizeHighBit, sveMovprfxBase, sveMovprfxMergeBit, sveMovImmBase, sveMovImmShiftBit, sveImmMinMaxBase, sveImmMinMaxUnsignedBit, sveImmMinMaxMinBit, sveDupMBase, sveDupMNBit, sveDupMImmrBit, sveDupMImmsBit, sveUnaryBase, sveUnaryAbsOp, sveUnaryNegOp, sveUnaryClsOp, sveUnaryClzOp, sveUnaryCntOp, sveUnaryNotOp, sveExtendBase, sveExtendMask, sveExtendSxtbOp, sveExtendUxtbOp, sveExtendSxthOp, sveExtendUxthOp, sveExtendSxtwOp, sveExtendUxtwOp, sveBrkBase, sveBrkMask, sveBrkBeforeBit, sveRbitBase, sveFpUnaryFabsBase, sveFpUnaryFnegBase, sveFpUnaryFsqrtBase, sveFpCvtBase, sveFpRintNOp, sveFpRintPOp, sveFpRintMOp, sveFpRintZOp, sveFpRintAOp, sveFpRintXOp, sveFpRintIOp, sveFpCvtScvtfOp, sveFpCvtUcvtfOp, sveFpCvtFcvtzsOp, sveFpCvtFcvtzuOp, sveFpCvtDoubleDelta, sveFpCrossFcvtSFromDOp, sveFpCrossFcvtDFromSOp, sveFpCrossScvtfDFromSOp, sveFpCrossScvtfSFromDOp, sveFpCrossUcvtfDFromSOp, sveFpCrossUcvtfSFromDOp, sveFpCrossFcvtzsSFromDOp, sveFpCrossFcvtzsDFromSOp, sveFpCrossFcvtzuSFromDOp, sveFpCrossFcvtzuDFromSOp, sveVarShiftBase, sveVarShiftAsrOp, sveVarShiftLsrOp, sveVarShiftLslOp, sveRoundShiftBase, sveRoundShiftMask, sveRoundShiftSrshrOp, sveRoundShiftUrshrOp, svePredShiftBase, svePredShiftMask, svePredShiftAsrOp, svePredShiftLsrOp, svePredShiftLslOp, svePredShiftSqshlOp, svePredShiftUqshlOp, svePredShiftSqshluOp, sveRshlBase, sveRshlSrshlOp, sveRshlUrshlOp, sveQshlBase, sveQshlMask, sveQshlSqshlOp, sveQshlUqshlOp, sveQrshlBase, sveQrshlMask, sveQrshlSqrshlOp, sveQrshlUqrshlOp, sveAbdBase, sveAbdSAbdOp, sveAbdUAbdOp, svePmulBase, sveTblBase, sveTblOneOp, sveTblTwoOp, sveTbxBase, sveTbxMask, sveFpReduceBase, sveFpReduceAddOp, sveFpReduceMaxnmOp, sveFpReduceMinmOp, sveFpReduceMaxOp, sveFpReduceMinOp, sveFpAddAccBase, sveIntReduceBase, sveIntReduceSMaxOp, sveIntReduceUMaxOp, sveIntReduceSMinOp, sveIntReduceUMinOp, sveBitReduceBase, sveBitReduceOrrOp, sveBitReduceEorOp, sveBitReduceAndOp, sveLastBase, sveLastAfterOp, sveLastBeforeOp, sveSetffrEncoding, sveWrffrBase, sveRdffrBase, sveRdffrPredBase, sveGatherLd1wBase, sveGatherSt1wBase, sveGatherLd1dBase, sveGatherSt1dBase, sveGatherScaleBit, sveGatherLdSignBit, sveGatherStSignBit, sveMovPredImmBase, sveMovPredImmShiftBit, sveMovPredGprBase, svePredPermBase, svePredPermMask, svePredPermZip1Op, svePredPermZip2Op, svePredPermUzp1Op, svePredPermUzp2Op, svePredPermTrn1Op, svePredPermTrn2Op, svePredRevBase, svePredRevMask, smeZeroZt0Encoding, svePermZip1Base, svePermZip2Base, svePermUzp1Base, svePermUzp2Base, svePermTrn1Base, svePermTrn2Base, sveRevBase, sveSelBase, sveCntpBase, sveRdvlBase, sveAddvlBase, sveSatArithBase, sveUnpkBase, sveUnpkOpBase, sveContigScalarLoadB, sveContigScalarLoadH, sveContigScalarLoadS, sveContigScalarLoadD, sveContigScalarStoreB, sveContigScalarStoreH, sveContigScalarStoreS, sveContigScalarStoreD, sveContigNtLoadB, sveContigNtLoadH, sveContigNtLoadS, sveContigNtLoadD, sveContigNtStoreB, sveContigNtStoreH, sveContigNtStoreS, sveContigNtStoreD, sveContigNtScalarLoadB, sveContigNtScalarLoadH, sveContigNtScalarLoadS, sveContigNtScalarLoadD, sveContigNtScalarStoreB, sveContigNtScalarStoreH, sveContigNtScalarStoreS, sveContigNtScalarStoreD, sveFpFmaBase, sveFpFmaOpFmls, sveFpFmaOpFmad, sveFpFmaOpFmsb, sveFpCmpBase, sveFpCmpOpEq, sveFpCmpOpAcge, sveAddShiftKindShift, sveAddShiftTypeBit, sveCountBase, sveCountIncBit, sveCountDecBit, fpRegOffsetBase, fpRegOffsetLoadBit, fpRegOffsetQBit, fpRegOffsetScaledBit, smeControlBase, smeZeroZaEncoding, smeMovaReadBase, smeMovaWriteBase, smeZaLoadBase, smeZaStoreBit, smeMovazBase, smeZtLoadBase, smeZtStoreBase, smeAddhaBase, smeAddvaBase, smeMopaSSBase, smeMopaSUBase, smeMopaUSBase, smeMopaUUBase, smeMopaHBit, smeFmopaBase, smeFmopaSubBit, smeBfmopaBase, smeBfmopaSubBit, smeLuti2Count1Base, smeLuti2Count2Base, smeLuti2Count4Base, smeLuti4Flip, smeLutiSize16Bit, smeLutiSize32Bit, memRegOffsetBase, qUnscaledLoadBase, qUnscaledStoreBase, byteMemIndexedBase, vdupGprBase, vShiftVecBase, vxtnBase, vshllBase, vBitwiseQ0Base, hvcBase, smcBase, hvcImmShift, smcImmShift, hvcEsrBase, smcEsrBase}
+use Arm64.Instr.{Cond, eq, ne, cs, cc, mi, pl, vs, vc, hi, ls, ge, lt, gt, le, al, vecSizeBits, vecSizeIsQ, b16, b8, h8, h4, s2, d2, sveShiftBaseB, sveShiftBaseH, sveShiftBaseS, sveShiftBaseD, sveMulBase, sveFpAddBaseH, sveFpAddBaseS, sveFpAddBaseD, sveFpPredBaseH, sveFpPredBaseS, sveFpPredBaseD, sveFpPredAddOp, sveFpPredSubOp, sveFpPredMulOp, sveFpPredDivOp, sveFpPredMaxOp, sveFpPredMinOp, sveFpPredMaxnmOp, sveFpPredMinmOp, sveCmpEqBase, sveCmpNeBase, sveCmpGtBase, sveCmpHiBase, sveCmpImmSignedBase, sveCmpImmUnsignedBase, sveCmpImmMask, sveCmpImmSignedImmShift, sveCmpImmUnsignedImmShift, sveCmpImmOpShift, sveCmpImmStrictBit, sveCmpWideBase, sveCmpWideMask, sveDivBase, sveDupLaneBase, sveMlaBase, sveDotBase, sveDotMask, sveDotUnsignedBit, sveMatchBase, sveMatchMask, sveMatchNegateBit, sveNarrowShiftBase, sveNarrowShiftMask, sveNarrowShiftTopBit, sveNarrowShiftRoundBit, sveNarrowShiftHFlagBit, sveNarrowShiftSFlagBit, sveSatNarrowShiftBase, sveSatNarrowShiftMask, sveSatNarrowShiftSqshrnbOp, sveSatNarrowShiftSqshrntOp, sveSatNarrowShiftSqrshrnbOp, sveSatNarrowShiftSqrshrntOp, sveSatNarrowShiftUqshrnbOp, sveSatNarrowShiftUqshrntOp, sveSatNarrowShiftUqrshrnbOp, sveSatNarrowShiftUqrshrntOp, sveSqshrunBase, sveSqshrunMask, sveSqshrunSqshrunbOp, sveSqshrunSqshruntOp, sveSqshrunSqrshrunbOp, sveSqshrunSqrshruntOp, sveSqxtnBase, sveSqxtnMask, sveSqxtnTopBit, sveSqxtnUqBit, sveSqxtnSqxtunBit, sveSqxtnSizeBBit, sveSqxtnSizeHBit, sveSqxtnSizeSBit, sveAddhnBase, sveAddhnMask, sveAddhnTopBit, sveAddhnRoundBit, sveSubhnBase, sveSubhnMask, sveSubhnTopBit, sveSubhnRoundBit, sveSatAccBase, sveSatAccMask, sveSatAccSuqaddOp, sveSatAccUsqaddOp, sveSqUnaryBase, sveSqUnaryMask, sveSqUnaryNegBit, sveHaddBase, sveHaddMask, sveHaddShaddOp, sveHaddUhaddOp, sveHaddSrhaddOp, sveHaddUrhaddOp, sveHsubBase, sveHsubMask, sveHsubShsubOp, sveHsubUhsubOp, sveHsubShsubrOp, sveHsubUhsubrOp, svePairBase, svePairMask, svePairAddOp, svePairSmaxOp, svePairUmaxOp, svePairSminOp, svePairUminOp, sveAddLongPairBase, sveAddLongPairMask, sveAddLongPairSadalpOp, sveAddLongPairUadalpOp, svePmullBase, svePmullMask, svePmullTopBit, svePmullSizeH, svePmullSizeD, sveAbaBase, sveAbaMask, sveAbaUnsignedBit, sveAbalBase, sveAbalMask, sveAbalTopBit, sveAbalUnsignedBit, sveAbdlBase, sveAbdlMask, sveAbdlTopBit, sveAbdlUnsignedBit, sveAddSubLongBase, sveAddSubLongMask, sveAddSubLongTopBit, sveAddSubLongUnsignedBit, sveAddSubLongSubtractBit, sveAddSubLongBTBase, sveAddSubLongBTMask, sveAddSubLongBTSubtractBit, sveSqdmulhBase, sveSqdmulhMask, sveSqdmulhRoundBit, sveSqrdmlBase, sveSqrdmlMask, sveSqrdmlSubBit, sveMlalBase, sveMlalMask, sveMlalTopBit, sveMlalUnsignedBit, sveMlalSubtractBit, sveMullBase, sveMullMask, sveMullTopBit, sveMullUnsignedBit, sveSqdmlalBase, sveSqdmlalMask, sveSqdmlalTopBit, sveSqdmlalSubtractBit, sveSqdmullBase, sveSqdmullMask, sveSqdmullTopBit, sveMulhBase, sveExtBase, sveEor3Base, sveBitwiseBslBase, sveBitwiseBsl1nBase, sveBitwiseBsl2nBase, sveBitwiseNbslBase, sveBitwiseBcaxBase, sveEorBTBase, sveEorBTMask, sveEorBTTopBit, sveHistcntBase, sveHistcntMask, sveHistcntPgShift, sveHistcntSizeS, sveHistcntSizeD, sveHistsegBase, sveHistsegMask, sveCompactBase, sveSpliceBase, sveClastAfterBase, sveClastBeforeBase, svePredSelectMask, svePredSelectPgShift, sveIncDecPBase, sveIncDecPMask, sveIncDecPDecBit, sveIncDecPPgShift, sveFexpaBase, sveFexpaMask, sveFexpaSizeDBit, sveAesRoundBase, sveAesRoundMask, sveAesRoundDecryptBit, sveAesMixBase, sveAesMixMask, sveAesMixInverseBit, sveSm4eBase, sveSm4eMask, sveSm4ekeyBase, sveSm4ekeyMask, sveRax1Base, sveRax1Mask, sveMmlaBase, sveMmlaMask, sveMmlaSmmlaOp, sveMmlaUsmmlaOp, sveMmlaUmmlaOp, sveFmmlaBase, sveFmmlaMask, sveFmmlaDoubleBit, sveBitpermBase, sveBitpermMask, sveBitpermBextOp, sveBitpermBdepOp, sveBitpermBgrpOp, sveComplexAddBase, sveComplexAddMask, sveComplexAddSatBit, sveComplexAddRotBit, sveAdclBase, sveAdclMask, sveAdclTopBit, sveAdclSizeBit, sveAdclSubtractBit, sveFcpyBase, sveFcpyMask, sveFdupBase, sveFdupMask, sveFpImm8Shift, sveFpPgShift, sveFpSizeShift, sveFcaddBase, sveFcaddMask, sveFcaddRotBit, sveFpWideningFmaBase, sveFpWideningFmaMask, sveFpWideningFmaBfBit, sveFpWideningFmaTopBit, sveFpWideningFmsBase, sveFpWideningFmsMask, sveFpWideningFmsSubBit, sveBfDotBase, sveBfMmlaBase, sveBfMask, sveBfCvtBase, sveBfCvtMask, sveBfCvtKindBit, sveComplexMlaBase, sveComplexMlaMask, sveComplexMlaSatBit, sveComplexMlaRotShift, svePfalseBase, sveLoadReplicateBase, sveLoadReplicateSizeLowBit, sveLoadReplicateSizeHighBit, sveLoadReplicateMask, sveLoadExtendBase, sveLoadExtendMask, sveLoadExtendCodeShift, sveLoadExtendModeShift, sveLoadExtendImmMode, sveLoadExtendRegMode, sveStoreExtendBase, sveStoreExtendMask, sveStoreExtendCodeShift, sveStoreExtendModeShift, sveStoreExtendImmMode, sveStoreExtendRegMode, sveLoadReplicateQuadBase, sveLoadReplicateQuadMask, sveLoadReplicateQuadSizeLowBit, sveLoadReplicateQuadSizeHighBit, sveLoadReplicateOctaBase, sveLoadReplicateOctaMask, sveLoadReplicateOctaSizeLowBit, sveLoadReplicateOctaSizeHighBit, sveMovprfxBase, sveMovprfxMergeBit, sveMovImmBase, sveMovImmShiftBit, sveImmMinMaxBase, sveImmMinMaxUnsignedBit, sveImmMinMaxMinBit, sveDupMBase, sveDupMNBit, sveDupMImmrBit, sveDupMImmsBit, sveUnaryBase, sveUnaryAbsOp, sveUnaryNegOp, sveUnaryClsOp, sveUnaryClzOp, sveUnaryCntOp, sveUnaryNotOp, sveExtendBase, sveExtendMask, sveExtendSxtbOp, sveExtendUxtbOp, sveExtendSxthOp, sveExtendUxthOp, sveExtendSxtwOp, sveExtendUxtwOp, sveBrkBase, sveBrkMask, sveBrkBeforeBit, sveRbitBase, sveFpUnaryFabsBase, sveFpUnaryFnegBase, sveFpUnaryFsqrtBase, sveFpCvtBase, sveFpRintNOp, sveFpRintPOp, sveFpRintMOp, sveFpRintZOp, sveFpRintAOp, sveFpRintXOp, sveFpRintIOp, sveFpCvtScvtfOp, sveFpCvtUcvtfOp, sveFpCvtFcvtzsOp, sveFpCvtFcvtzuOp, sveFpCvtDoubleDelta, sveFpCrossFcvtSFromDOp, sveFpCrossFcvtDFromSOp, sveFpCrossScvtfDFromSOp, sveFpCrossScvtfSFromDOp, sveFpCrossUcvtfDFromSOp, sveFpCrossUcvtfSFromDOp, sveFpCrossFcvtzsSFromDOp, sveFpCrossFcvtzsDFromSOp, sveFpCrossFcvtzuSFromDOp, sveFpCrossFcvtzuDFromSOp, sveVarShiftBase, sveVarShiftAsrOp, sveVarShiftLsrOp, sveVarShiftLslOp, sveRoundShiftBase, sveRoundShiftMask, sveRoundShiftSrshrOp, sveRoundShiftUrshrOp, sveImmShiftBase, sveImmShiftMask, sveImmShiftOpShift, sveShiftAccSrsraOp, sveShiftAccUrsraOp, sveShiftInsertSriOp, sveShiftInsertSliOp, svePredShiftBase, svePredShiftMask, svePredShiftAsrOp, svePredShiftLsrOp, svePredShiftLslOp, svePredShiftSqshlOp, svePredShiftUqshlOp, svePredShiftSqshluOp, sveRshlBase, sveRshlSrshlOp, sveRshlUrshlOp, sveQshlBase, sveQshlMask, sveQshlSqshlOp, sveQshlUqshlOp, sveQrshlBase, sveQrshlMask, sveQrshlSqrshlOp, sveQrshlUqrshlOp, sveAbdBase, sveAbdSAbdOp, sveAbdUAbdOp, svePmulBase, sveTblBase, sveTblOneOp, sveTblTwoOp, sveTbxBase, sveTbxMask, sveFpReduceBase, sveFpReduceAddOp, sveFpReduceMaxnmOp, sveFpReduceMinmOp, sveFpReduceMaxOp, sveFpReduceMinOp, sveFpAddAccBase, sveIntReduceBase, sveIntReduceSMaxOp, sveIntReduceUMaxOp, sveIntReduceSMinOp, sveIntReduceUMinOp, sveBitReduceBase, sveBitReduceOrrOp, sveBitReduceEorOp, sveBitReduceAndOp, sveLastBase, sveLastAfterOp, sveLastBeforeOp, sveSetffrEncoding, sveWrffrBase, sveRdffrBase, sveRdffrPredBase, sveGatherLd1wBase, sveGatherSt1wBase, sveGatherLd1dBase, sveGatherSt1dBase, sveGatherScaleBit, sveGatherLdSignBit, sveGatherStSignBit, sveMovPredImmBase, sveMovPredImmShiftBit, sveMovPredGprBase, svePredPermBase, svePredPermMask, svePredPermZip1Op, svePredPermZip2Op, svePredPermUzp1Op, svePredPermUzp2Op, svePredPermTrn1Op, svePredPermTrn2Op, svePredRevBase, svePredRevMask, smeZeroZt0Encoding, svePermZip1Base, svePermZip2Base, svePermUzp1Base, svePermUzp2Base, svePermTrn1Base, svePermTrn2Base, sveRevBase, sveSelBase, sveCntpBase, sveRdvlBase, sveAddvlBase, sveSatArithBase, sveUnpkBase, sveUnpkOpBase, sveContigMultiLoadImmBase, sveContigMultiLoadRegBase, sveContigMultiStoreImmBase, sveContigMultiStoreRegBase, sveContigMultiRegMask, sveContigMultiImmMask, sveContigMultiNregShift, sveContigMultiSizeLowBit, sveContigMultiSizeHighBit, sveContigMultiImm4Shift, sveContigScalarLoadB, sveContigScalarLoadH, sveContigScalarLoadS, sveContigScalarLoadD, sveContigScalarStoreB, sveContigScalarStoreH, sveContigScalarStoreS, sveContigScalarStoreD, sveContigNtLoadB, sveContigNtLoadH, sveContigNtLoadS, sveContigNtLoadD, sveContigNtStoreB, sveContigNtStoreH, sveContigNtStoreS, sveContigNtStoreD, sveContigNtScalarLoadB, sveContigNtScalarLoadH, sveContigNtScalarLoadS, sveContigNtScalarLoadD, sveContigNtScalarStoreB, sveContigNtScalarStoreH, sveContigNtScalarStoreS, sveContigNtScalarStoreD, sveFpFmaBase, sveFpFmaOpFmls, sveFpFmaOpFmad, sveFpFmaOpFmsb, sveFpCmpBase, sveFpCmpOpEq, sveFpCmpOpAcge, sveFpCmpOpUo, sveFpCmpZeroBase, sveFpCmpZeroMask, sveInsrBase, sveInsrMask, sveFabdBase, sveFabdMask, sveFmulxBase, sveFmulxMask, sveFdivrBase, sveFdivrMask, sveAddShiftKindShift, sveAddShiftTypeBit, sveCountBase, sveCountIncBit, sveCountDecBit, fpRegOffsetBase, fpRegOffsetLoadBit, fpRegOffsetQBit, fpRegOffsetScaledBit, smeControlBase, smeZeroZaEncoding, smeMovaReadBase, smeMovaWriteBase, smeZaLoadBase, smeZaStoreBit, smeMovazBase, smeZtLoadBase, smeZtStoreBase, smeAddhaBase, smeAddvaBase, smeMopaSSBase, smeMopaSUBase, smeMopaUSBase, smeMopaUUBase, smeMopaHBit, smeFmopaBase, smeFmopaSubBit, smeBfmopaBase, smeBfmopaSubBit, smeLuti2Count1Base, smeLuti2Count2Base, smeLuti2Count4Base, smeLuti4Flip, smeLutiSize16Bit, smeLutiSize32Bit, memRegOffsetBase, qUnscaledLoadBase, qUnscaledStoreBase, byteMemIndexedBase, vdupGprBase, vShiftVecBase, vxtnBase, vshllBase, vBitwiseQ0Base, hvcBase, smcBase, hvcImmShift, smcImmShift, tlbiBase, tlbiMask, tlbiVaOp, tlbiIsBit, tlbiEsrBase, tlbiOp2Aside1, tlbiOp2Vaae1, tlbiOp2Vale1, tlbiOp2Vaale1, tlbiAsidShift, dcZvaBase, dcZvaMask, dcZvaBlockBytes, hvcEsrBase, smcEsrBase}
 use Arm64.Instr.{s4}
 
 unfoldable pub Cond-holds : (f : Flags) → Cond → Bool
@@ -205,6 +205,60 @@ cnthctl_el1tvt_bit = refl
 cnthctl_el1tvct_bit : cnthctlEl1TvctBit ≡ 16384
 cnthctl_el1tvct_bit = refl
 
+cntkctl_el0pcten_bit : cntkctlEl0PctenBit ≡ 1
+cntkctl_el0pcten_bit = refl
+
+cntkctl_el0vcten_bit : cntkctlEl0VctenBit ≡ 2
+cntkctl_el0vcten_bit = refl
+
+cntkctl_el0pten_bit : cntkctlEl0PtenBit ≡ 256
+cntkctl_el0pten_bit = refl
+
+cntkctl_el0vten_bit : cntkctlEl0VtenBit ≡ 512
+cntkctl_el0vten_bit = refl
+
+hcr_vm_bit : hcrVmBit ≡ 1
+hcr_vm_bit = refl
+
+hcr_fmo_bit : hcrFmoBit ≡ 8
+hcr_fmo_bit = refl
+
+hcr_imo_bit : hcrImoBit ≡ 16
+hcr_imo_bit = refl
+
+hcr_amo_bit : hcrAmoBit ≡ 32
+hcr_amo_bit = refl
+
+hcr_tacr_bit : hcrTacrBit ≡ 0x200000
+hcr_tacr_bit = refl
+
+hcr_tvm_bit : hcrTvmBit ≡ 0x4000000
+hcr_tvm_bit = refl
+
+hcr_trvm_bit : hcrTrvmBit ≡ 0x40000000
+hcr_trvm_bit = refl
+
+hcr_tsc_bit : hcrTscBit ≡ 0x80000
+hcr_tsc_bit = refl
+
+hcr_ttlb_bit : hcrTtlbBit ≡ 0x2000000
+hcr_ttlb_bit = refl
+
+hcr_tdz_bit : hcrTdzBit ≡ 0x10000000
+hcr_tdz_bit = refl
+
+hcr_twi_bit : hcrTwiBit ≡ 0x2000
+hcr_twi_bit = refl
+
+hcr_twe_bit : hcrTweBit ≡ 0x4000
+hcr_twe_bit = refl
+
+wait_esr_base : waitEsrBase ≡ 0x06000000
+wait_esr_base = refl
+
+hcr_tge_bit : hcrTgeBit ≡ 0x8000000
+hcr_tge_bit = refl
+
 sve_shift_base_b : sveShiftBaseB ≡ 0x04289000
 sve_shift_base_b = refl
 
@@ -220,17 +274,32 @@ sve_shift_base_d = refl
 sve_mul_base : sveMulBase ≡ 0x04206000
 sve_mul_base = refl
 
+sve_fp_add_base_h : sveFpAddBaseH ≡ 0x65400000
+sve_fp_add_base_h = refl
+
 sve_fp_add_base_s : sveFpAddBaseS ≡ 0x65800000
 sve_fp_add_base_s = refl
 
 sve_fp_add_base_d : sveFpAddBaseD ≡ 0x65C00000
 sve_fp_add_base_d = refl
 
+sve_fp_pred_base_h : sveFpPredBaseH ≡ 0x65408000
+sve_fp_pred_base_h = refl
+
 sve_fp_pred_base_s : sveFpPredBaseS ≡ 0x65808000
 sve_fp_pred_base_s = refl
 
 sve_fp_pred_base_d : sveFpPredBaseD ≡ 0x65C08000
 sve_fp_pred_base_d = refl
+
+sve_fp_pred_add_op : sveFpPredAddOp ≡ 0
+sve_fp_pred_add_op = refl
+
+sve_fp_pred_sub_op : sveFpPredSubOp ≡ 1
+sve_fp_pred_sub_op = refl
+
+sve_fp_pred_mul_op : sveFpPredMulOp ≡ 2
+sve_fp_pred_mul_op = refl
 
 sve_fp_pred_div_op : sveFpPredDivOp ≡ 13
 sve_fp_pred_div_op = refl
@@ -259,11 +328,44 @@ sve_cmp_gt_base = refl
 sve_cmp_hi_base : sveCmpHiBase ≡ 0x24000010
 sve_cmp_hi_base = refl
 
+sve_cmp_imm_signed_base : sveCmpImmSignedBase ≡ 0x25000000
+sve_cmp_imm_signed_base = refl
+
+sve_cmp_imm_unsigned_base : sveCmpImmUnsignedBase ≡ 0x24200000
+sve_cmp_imm_unsigned_base = refl
+
+sve_cmp_imm_mask : sveCmpImmMask ≡ 0xFF200000
+sve_cmp_imm_mask = refl
+
+sve_cmp_imm_signed_imm_shift : sveCmpImmSignedImmShift ≡ 16
+sve_cmp_imm_signed_imm_shift = refl
+
+sve_cmp_imm_unsigned_imm_shift : sveCmpImmUnsignedImmShift ≡ 14
+sve_cmp_imm_unsigned_imm_shift = refl
+
+sve_cmp_imm_op_shift : sveCmpImmOpShift ≡ 13
+sve_cmp_imm_op_shift = refl
+
+sve_cmp_imm_strict_bit : sveCmpImmStrictBit ≡ 4
+sve_cmp_imm_strict_bit = refl
+
+sve_cmp_wide_base : sveCmpWideBase ≡ 0x24000000
+sve_cmp_wide_base = refl
+
+sve_cmp_wide_mask : sveCmpWideMask ≡ 0xFF200000
+sve_cmp_wide_mask = refl
+
 sve_div_base : sveDivBase ≡ 0x04140000
 sve_div_base = refl
 
 sysreg_svcr_code : sysRegCode svcr ≡ 0xD53B4240
 sysreg_svcr_code = refl
+
+sysreg_actlr_el1_code : sysRegCode actlrEl1 ≡ 0xD5381020
+sysreg_actlr_el1_code = refl
+
+sysreg_dczid_el0_code : sysRegCode dczidEl0 ≡ 0xD53B00E0
+sysreg_dczid_el0_code = refl
 
 sysreg_scr_el3_code : sysRegCode scrEl3 ≡ 0xD53E1100
 sysreg_scr_el3_code = refl
@@ -306,6 +408,21 @@ scr_fiq_bit = refl
 
 scr_ea_bit : scrEaBit ≡ 8
 scr_ea_bit = refl
+
+scr_twi_bit : scrTwiBit ≡ 0x1000
+scr_twi_bit = refl
+
+scr_twe_bit : scrTweBit ≡ 0x2000
+scr_twe_bit = refl
+
+sctlr_ntwi_bit : sctlrNtwiBit ≡ 0x10000
+sctlr_ntwi_bit = refl
+
+sctlr_dze_bit : sctlrDzeBit ≡ 0x4000
+sctlr_dze_bit = refl
+
+sctlr_ntwe_bit : sctlrNtweBit ≡ 0x40000
+sctlr_ntwe_bit = refl
 
 sve_dup_lane_base : sveDupLaneBase ≡ 0x05202000
 sve_dup_lane_base = refl
@@ -706,6 +823,249 @@ sve_eorbt_mask = refl
 sve_eorbt_top_bit : sveEorBTTopBit ≡ 10
 sve_eorbt_top_bit = refl
 
+sve_histcnt_base : sveHistcntBase ≡ 0x4520C000
+sve_histcnt_base = refl
+
+sve_histcnt_mask : sveHistcntMask ≡ 0xFF20E000
+sve_histcnt_mask = refl
+
+sve_histcnt_pg_shift : sveHistcntPgShift ≡ 10
+sve_histcnt_pg_shift = refl
+
+sve_histcnt_size_s : sveHistcntSizeS ≡ 2
+sve_histcnt_size_s = refl
+
+sve_histcnt_size_d : sveHistcntSizeD ≡ 3
+sve_histcnt_size_d = refl
+
+sve_histseg_base : sveHistsegBase ≡ 0x4520A000
+sve_histseg_base = refl
+
+sve_histseg_mask : sveHistsegMask ≡ 0xFF20FC00
+sve_histseg_mask = refl
+
+sve_compact_base : sveCompactBase ≡ 0x05218000
+sve_compact_base = refl
+
+sve_splice_base : sveSpliceBase ≡ 0x052C8000
+sve_splice_base = refl
+
+sve_clast_after_base : sveClastAfterBase ≡ 0x05288000
+sve_clast_after_base = refl
+
+sve_clast_before_base : sveClastBeforeBase ≡ 0x05298000
+sve_clast_before_base = refl
+
+sve_pred_select_mask : svePredSelectMask ≡ 0xFF3FE000
+sve_pred_select_mask = refl
+
+sve_pred_select_pg_shift : svePredSelectPgShift ≡ 10
+sve_pred_select_pg_shift = refl
+
+sve_incdec_p_base : sveIncDecPBase ≡ 0x252C8800
+sve_incdec_p_base = refl
+
+sve_incdec_p_mask : sveIncDecPMask ≡ 0xFF3EFF00
+sve_incdec_p_mask = refl
+
+sve_incdec_p_dec_bit : sveIncDecPDecBit ≡ 16
+sve_incdec_p_dec_bit = refl
+
+sve_incdec_p_pg_shift : sveIncDecPPgShift ≡ 5
+sve_incdec_p_pg_shift = refl
+
+sve_fexpa_base : sveFexpaBase ≡ 0x04A0B800
+sve_fexpa_base = refl
+
+sve_fexpa_mask : sveFexpaMask ≡ 0xFFBFFC00
+sve_fexpa_mask = refl
+
+sve_fexpa_size_d_bit : sveFexpaSizeDBit ≡ 22
+sve_fexpa_size_d_bit = refl
+
+sve_aes_round_base : sveAesRoundBase ≡ 0x4522E000
+sve_aes_round_base = refl
+
+sve_aes_round_mask : sveAesRoundMask ≡ 0xFFFFFC00
+sve_aes_round_mask = refl
+
+sve_aes_round_decrypt_bit : sveAesRoundDecryptBit ≡ 10
+sve_aes_round_decrypt_bit = refl
+
+sve_aes_mix_base : sveAesMixBase ≡ 0x4520E000
+sve_aes_mix_base = refl
+
+sve_aes_mix_mask : sveAesMixMask ≡ 0xFFFFFFE0
+sve_aes_mix_mask = refl
+
+sve_aes_mix_inverse_bit : sveAesMixInverseBit ≡ 10
+sve_aes_mix_inverse_bit = refl
+
+sve_sm4e_base : sveSm4eBase ≡ 0x4523E000
+sve_sm4e_base = refl
+
+sve_sm4e_mask : sveSm4eMask ≡ 0xFFFFFC00
+sve_sm4e_mask = refl
+
+sve_sm4ekey_base : sveSm4ekeyBase ≡ 0x4520F000
+sve_sm4ekey_base = refl
+
+sve_sm4ekey_mask : sveSm4ekeyMask ≡ 0xFFE0FC00
+sve_sm4ekey_mask = refl
+
+sve_rax1_base : sveRax1Base ≡ 0x4520F400
+sve_rax1_base = refl
+
+sve_rax1_mask : sveRax1Mask ≡ 0xFFE0FC00
+sve_rax1_mask = refl
+
+sve_mmla_base : sveMmlaBase ≡ 0x45009800
+sve_mmla_base = refl
+
+sve_mmla_mask : sveMmlaMask ≡ 0xFF20F800
+sve_mmla_mask = refl
+
+sve_mmla_smmla_op : sveMmlaSmmlaOp ≡ 0
+sve_mmla_smmla_op = refl
+
+sve_mmla_usmmla_op : sveMmlaUsmmlaOp ≡ 2
+sve_mmla_usmmla_op = refl
+
+sve_fmmla_base : sveFmmlaBase ≡ 0x64A0E400
+sve_fmmla_base = refl
+
+sve_fmmla_mask : sveFmmlaMask ≡ 0xFFA0FC00
+sve_fmmla_mask = refl
+
+sve_fmmla_double_bit : sveFmmlaDoubleBit ≡ 22
+sve_fmmla_double_bit = refl
+
+sve_mmla_ummla_op : sveMmlaUmmlaOp ≡ 3
+sve_mmla_ummla_op = refl
+
+sve_bitperm_base : sveBitpermBase ≡ 0x4500B000
+sve_bitperm_base = refl
+
+sve_bitperm_mask : sveBitpermMask ≡ 0xFF20F000
+sve_bitperm_mask = refl
+
+sve_bitperm_bext_op : sveBitpermBextOp ≡ 0
+sve_bitperm_bext_op = refl
+
+sve_bitperm_bdep_op : sveBitpermBdepOp ≡ 1
+sve_bitperm_bdep_op = refl
+
+sve_bitperm_bgrp_op : sveBitpermBgrpOp ≡ 2
+sve_bitperm_bgrp_op = refl
+
+sve_complex_add_base : sveComplexAddBase ≡ 0x4500D800
+sve_complex_add_base = refl
+
+sve_complex_add_mask : sveComplexAddMask ≡ 0xFF3EF800
+sve_complex_add_mask = refl
+
+sve_complex_add_sat_bit : sveComplexAddSatBit ≡ 16
+sve_complex_add_sat_bit = refl
+
+sve_complex_add_rot_bit : sveComplexAddRotBit ≡ 10
+sve_complex_add_rot_bit = refl
+
+sve_adcl_base : sveAdclBase ≡ 0x4500D000
+sve_adcl_base = refl
+
+sve_adcl_mask : sveAdclMask ≡ 0xFF20F800
+sve_adcl_mask = refl
+
+sve_adcl_top_bit : sveAdclTopBit ≡ 10
+sve_adcl_top_bit = refl
+
+sve_adcl_size_bit : sveAdclSizeBit ≡ 22
+sve_adcl_size_bit = refl
+
+sve_adcl_subtract_bit : sveAdclSubtractBit ≡ 23
+sve_adcl_subtract_bit = refl
+
+sve_fcpy_base : sveFcpyBase ≡ 0x0510C000
+sve_fcpy_base = refl
+
+sve_fcpy_mask : sveFcpyMask ≡ 0xFF38E000
+sve_fcpy_mask = refl
+
+sve_fdup_base : sveFdupBase ≡ 0x2539C000
+sve_fdup_base = refl
+
+sve_fdup_mask : sveFdupMask ≡ 0xFF3FE000
+sve_fdup_mask = refl
+
+sve_fp_imm8_shift : sveFpImm8Shift ≡ 5
+sve_fp_imm8_shift = refl
+
+sve_fp_pg_shift : sveFpPgShift ≡ 16
+sve_fp_pg_shift = refl
+
+sve_fp_size_shift : sveFpSizeShift ≡ 22
+sve_fp_size_shift = refl
+
+sve_fcadd_base : sveFcaddBase ≡ 0x64008000
+sve_fcadd_base = refl
+
+sve_fcadd_mask : sveFcaddMask ≡ 0xFF3EE000
+sve_fcadd_mask = refl
+
+sve_fcadd_rot_bit : sveFcaddRotBit ≡ 16
+sve_fcadd_rot_bit = refl
+
+sve_fp_widening_fma_base : sveFpWideningFmaBase ≡ 0x64A08000
+sve_fp_widening_fma_base = refl
+
+sve_fp_widening_fma_mask : sveFpWideningFmaMask ≡ 0xFFA0F800
+sve_fp_widening_fma_mask = refl
+
+sve_fp_widening_fma_bf_bit : sveFpWideningFmaBfBit ≡ 22
+sve_fp_widening_fma_bf_bit = refl
+
+sve_fp_widening_fma_top_bit : sveFpWideningFmaTopBit ≡ 10
+sve_fp_widening_fma_top_bit = refl
+
+sve_fp_widening_fms_base : sveFpWideningFmsBase ≡ 0x64A0A000
+sve_fp_widening_fms_base = refl
+
+sve_fp_widening_fms_mask : sveFpWideningFmsMask ≡ 0xFFA0F800
+sve_fp_widening_fms_mask = refl
+
+sve_fp_widening_fms_sub_bit : sveFpWideningFmsSubBit ≡ 13
+sve_fp_widening_fms_sub_bit = refl
+
+sve_bf_dot_base : sveBfDotBase ≡ 0x64608000
+sve_bf_dot_base = refl
+
+sve_bf_mmla_base : sveBfMmlaBase ≡ 0x6460E400
+sve_bf_mmla_base = refl
+
+sve_bf_mask : sveBfMask ≡ 0xFFE0FC00
+sve_bf_mask = refl
+
+sve_bf_cvt_base : sveBfCvtBase ≡ 0x648AA000
+sve_bf_cvt_base = refl
+
+sve_bf_cvt_mask : sveBfCvtMask ≡ 0xFEFFE000
+sve_bf_cvt_mask = refl
+
+sve_bf_cvt_kind_bit : sveBfCvtKindBit ≡ 24
+sve_bf_cvt_kind_bit = refl
+
+sve_complex_mla_base : sveComplexMlaBase ≡ 0x44002000
+sve_complex_mla_base = refl
+
+sve_complex_mla_mask : sveComplexMlaMask ≡ 0xFF20E000
+sve_complex_mla_mask = refl
+
+sve_complex_mla_sat_bit : sveComplexMlaSatBit ≡ 12
+sve_complex_mla_sat_bit = refl
+
+sve_complex_mla_rot_shift : sveComplexMlaRotShift ≡ 10
+sve_complex_mla_rot_shift = refl
+
 sve_pfalse_base : svePfalseBase ≡ 0x2518E400
 sve_pfalse_base = refl
 
@@ -717,6 +1077,69 @@ sve_load_replicate_size_low_bit = refl
 
 sve_load_replicate_size_high_bit : sveLoadReplicateSizeHighBit ≡ 23
 sve_load_replicate_size_high_bit = refl
+
+sve_load_replicate_mask : sveLoadReplicateMask ≡ 0xFE408000
+sve_load_replicate_mask = refl
+
+sve_load_extend_base : sveLoadExtendBase ≡ 0xA4000000
+sve_load_extend_base = refl
+
+sve_load_extend_mask : sveLoadExtendMask ≡ 0xFE000000
+sve_load_extend_mask = refl
+
+sve_load_extend_code_shift : sveLoadExtendCodeShift ≡ 21
+sve_load_extend_code_shift = refl
+
+sve_load_extend_mode_shift : sveLoadExtendModeShift ≡ 13
+sve_load_extend_mode_shift = refl
+
+sve_load_extend_imm_mode : sveLoadExtendImmMode ≡ 5
+sve_load_extend_imm_mode = refl
+
+sve_load_extend_reg_mode : sveLoadExtendRegMode ≡ 2
+sve_load_extend_reg_mode = refl
+
+sve_store_extend_base : sveStoreExtendBase ≡ 0xE4000000
+sve_store_extend_base = refl
+
+sve_store_extend_mask : sveStoreExtendMask ≡ 0xFE000000
+sve_store_extend_mask = refl
+
+sve_store_extend_code_shift : sveStoreExtendCodeShift ≡ 21
+sve_store_extend_code_shift = refl
+
+sve_store_extend_mode_shift : sveStoreExtendModeShift ≡ 13
+sve_store_extend_mode_shift = refl
+
+sve_store_extend_imm_mode : sveStoreExtendImmMode ≡ 7
+sve_store_extend_imm_mode = refl
+
+sve_store_extend_reg_mode : sveStoreExtendRegMode ≡ 2
+sve_store_extend_reg_mode = refl
+
+sve_load_replicate_quad_base : sveLoadReplicateQuadBase ≡ 0xA4000000
+sve_load_replicate_quad_base = refl
+
+sve_load_replicate_quad_mask : sveLoadReplicateQuadMask ≡ 0xFE60C000
+sve_load_replicate_quad_mask = refl
+
+sve_load_replicate_quad_size_low_bit : sveLoadReplicateQuadSizeLowBit ≡ 23
+sve_load_replicate_quad_size_low_bit = refl
+
+sve_load_replicate_quad_size_high_bit : sveLoadReplicateQuadSizeHighBit ≡ 24
+sve_load_replicate_quad_size_high_bit = refl
+
+sve_load_replicate_octa_base : sveLoadReplicateOctaBase ≡ 0xA4200000
+sve_load_replicate_octa_base = refl
+
+sve_load_replicate_octa_mask : sveLoadReplicateOctaMask ≡ 0xFE60C000
+sve_load_replicate_octa_mask = refl
+
+sve_load_replicate_octa_size_low_bit : sveLoadReplicateOctaSizeLowBit ≡ 23
+sve_load_replicate_octa_size_low_bit = refl
+
+sve_load_replicate_octa_size_high_bit : sveLoadReplicateOctaSizeHighBit ≡ 24
+sve_load_replicate_octa_size_high_bit = refl
 
 sve_movprfx_base : sveMovprfxBase ≡ 0x04102000
 sve_movprfx_base = refl
@@ -909,6 +1332,27 @@ sve_round_shift_srshr_op = refl
 
 sve_round_shift_urshr_op : sveRoundShiftUrshrOp ≡ 0x0D
 sve_round_shift_urshr_op = refl
+
+sve_imm_shift_base : sveImmShiftBase ≡ 0x4500E000
+sve_imm_shift_base = refl
+
+sve_imm_shift_mask : sveImmShiftMask ≡ 0xFF20E000
+sve_imm_shift_mask = refl
+
+sve_imm_shift_op_shift : sveImmShiftOpShift ≡ 10
+sve_imm_shift_op_shift = refl
+
+sve_shift_acc_srsra_op : sveShiftAccSrsraOp ≡ 2
+sve_shift_acc_srsra_op = refl
+
+sve_shift_acc_ursra_op : sveShiftAccUrsraOp ≡ 3
+sve_shift_acc_ursra_op = refl
+
+sve_shift_insert_sri_op : sveShiftInsertSriOp ≡ 4
+sve_shift_insert_sri_op = refl
+
+sve_shift_insert_sli_op : sveShiftInsertSliOp ≡ 5
+sve_shift_insert_sli_op = refl
 
 sve_pred_shift_base : svePredShiftBase ≡ 0x04008000
 sve_pred_shift_base = refl
@@ -1165,6 +1609,36 @@ sve_unpk_base = refl
 sve_unpk_op_base : sveUnpkOpBase ≡ 16
 sve_unpk_op_base = refl
 
+sve_contig_multi_load_imm_base : sveContigMultiLoadImmBase ≡ 0xA400E000
+sve_contig_multi_load_imm_base = refl
+
+sve_contig_multi_load_reg_base : sveContigMultiLoadRegBase ≡ 0xA400C000
+sve_contig_multi_load_reg_base = refl
+
+sve_contig_multi_store_imm_base : sveContigMultiStoreImmBase ≡ 0xE410E000
+sve_contig_multi_store_imm_base = refl
+
+sve_contig_multi_store_reg_base : sveContigMultiStoreRegBase ≡ 0xE4006000
+sve_contig_multi_store_reg_base = refl
+
+sve_contig_multi_reg_mask : sveContigMultiRegMask ≡ 0xFE00E000
+sve_contig_multi_reg_mask = refl
+
+sve_contig_multi_imm_mask : sveContigMultiImmMask ≡ 0xFE10E000
+sve_contig_multi_imm_mask = refl
+
+sve_contig_multi_nreg_shift : sveContigMultiNregShift ≡ 21
+sve_contig_multi_nreg_shift = refl
+
+sve_contig_multi_size_low_bit : sveContigMultiSizeLowBit ≡ 23
+sve_contig_multi_size_low_bit = refl
+
+sve_contig_multi_size_high_bit : sveContigMultiSizeHighBit ≡ 24
+sve_contig_multi_size_high_bit = refl
+
+sve_contig_multi_imm4_shift : sveContigMultiImm4Shift ≡ 16
+sve_contig_multi_imm4_shift = refl
+
 sve_contig_scalar_load_b : sveContigScalarLoadB ≡ 0xA4004000
 sve_contig_scalar_load_b = refl
 
@@ -1258,6 +1732,39 @@ sve_fp_cmp_op_eq = refl
 sve_fp_cmp_op_acge : sveFpCmpOpAcge ≡ 5
 sve_fp_cmp_op_acge = refl
 
+sve_fp_cmp_op_uo : sveFpCmpOpUo ≡ 4
+sve_fp_cmp_op_uo = refl
+
+sve_fp_cmp_zero_base : sveFpCmpZeroBase ≡ 0x65102000
+sve_fp_cmp_zero_base = refl
+
+sve_fp_cmp_zero_mask : sveFpCmpZeroMask ≡ 0xFF3CE000
+sve_fp_cmp_zero_mask = refl
+
+sve_insr_base : sveInsrBase ≡ 0x05243800
+sve_insr_base = refl
+
+sve_insr_mask : sveInsrMask ≡ 0xFF3FFC00
+sve_insr_mask = refl
+
+sve_fabd_base : sveFabdBase ≡ 0x65088000
+sve_fabd_base = refl
+
+sve_fabd_mask : sveFabdMask ≡ 0xFF3FE000
+sve_fabd_mask = refl
+
+sve_fmulx_base : sveFmulxBase ≡ 0x650A8000
+sve_fmulx_base = refl
+
+sve_fmulx_mask : sveFmulxMask ≡ 0xFF3FE000
+sve_fmulx_mask = refl
+
+sve_fdivr_base : sveFdivrBase ≡ 0x650C8000
+sve_fdivr_base = refl
+
+sve_fdivr_mask : sveFdivrMask ≡ 0xFF3FE000
+sve_fdivr_mask = refl
+
 sve_add_shift_kind_shift : sveAddShiftKindShift ≡ 8
 sve_add_shift_kind_shift = refl
 
@@ -1326,6 +1833,9 @@ hcr_vi_bit = refl
 
 hcr_vf_bit : hcrVfBit ≡ 64
 hcr_vf_bit = refl
+
+hcr_vse_bit : hcrVseBit ≡ 256
+hcr_vse_bit = refl
 
 gic_iar_spurious_id : gicIarSpuriousId ≡ 1023
 gic_iar_spurious_id = refl
@@ -1857,6 +2367,45 @@ vshll_base = refl
 
 vbitwise_q0_base : vBitwiseQ0Base ≡ 0x0E201C00
 vbitwise_q0_base = refl
+
+tlbi_base : tlbiBase ≡ 0xD5088300
+tlbi_base = refl
+
+tlbi_mask : tlbiMask ≡ 0xFFFFFB00
+tlbi_mask = refl
+
+tlbi_va_op : tlbiVaOp ≡ 1
+tlbi_va_op = refl
+
+tlbi_is_bit : tlbiIsBit ≡ 10
+tlbi_is_bit = refl
+
+tlbi_esr_base : tlbiEsrBase ≡ 0x62000000
+tlbi_esr_base = refl
+
+tlbi_op2_aside1 : tlbiOp2Aside1 ≡ 2
+tlbi_op2_aside1 = refl
+
+tlbi_op2_vaae1 : tlbiOp2Vaae1 ≡ 3
+tlbi_op2_vaae1 = refl
+
+tlbi_op2_vale1 : tlbiOp2Vale1 ≡ 5
+tlbi_op2_vale1 = refl
+
+tlbi_op2_vaale1 : tlbiOp2Vaale1 ≡ 7
+tlbi_op2_vaale1 = refl
+
+tlbi_asid_shift : tlbiAsidShift ≡ 48
+tlbi_asid_shift = refl
+
+dc_zva_base : dcZvaBase ≡ 0xD50B7420
+dc_zva_base = refl
+
+dc_zva_mask : dcZvaMask ≡ 0xFFFFFFE0
+dc_zva_mask = refl
+
+dc_zva_block_bytes : dcZvaBlockBytes ≡ 64
+dc_zva_block_bytes = refl
 
 hvc_base : hvcBase ≡ 0xD4000002
 hvc_base = refl

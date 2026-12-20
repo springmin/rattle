@@ -99,6 +99,11 @@ def write64 (m : Memory) (a : UInt64) (v : UInt64) : Memory :=
   (((((((m.write8 a (b 0)).write8 (a + 1) (b 1)).write8 (a + 2) (b 2)).write8 (a + 3) (b 3)).write8
       (a + 4) (b 4)).write8 (a + 5) (b 5)).write8 (a + 6) (b 6)).write8 (a + 7) (b 7)
 
+/-- Write `n` zero bytes starting at `a`. -/
+def zeroBytes (m : Memory) (a : UInt64) : Nat → Memory
+  | 0 => m
+  | n + 1 => ((m.zeroBytes a n).write8 (a + UInt64.ofNat n) 0)
+
 end Memory
 
 structure State where

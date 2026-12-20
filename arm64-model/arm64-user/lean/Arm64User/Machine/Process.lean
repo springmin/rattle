@@ -42,6 +42,15 @@ structure FutexWaiter where
   bitset : UInt64 := 0xFFFFFFFF
 deriving DecidableEq, Repr, Inhabited
 
+/-- A blocked wait4 waiter (parent pid, child filter, status/rusage user buffers). -/
+structure Wait4Waiter where
+  pid : UInt64 := 0
+  filterPid : UInt64 := 0
+  statusAddr : UInt64 := 0
+  options : UInt64 := 0
+  rusage : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- A single AArch64 Linux user process managed by the initial `UserMachine` model. -/
 structure Process where
   machine : MachineState := {}
@@ -56,7 +65,35 @@ structure Process where
   pid : UInt64 := 1
   tid : UInt64 := 1
   threads : List Thread := []
+  parentPid : UInt64 := 0
+  mainExited : Bool := false
+  mainExitCode : UInt64 := 0
 deriving Inhabited
+
+/-- Linux wait status for a normally-exited process. -/
+def waitStatusOfExit (code : UInt64) : UInt64 :=
+  (code &&& 0xFF) <<< 8
+
+/-- Exit the calling thread; the process becomes a zombie only when no live
+    threads remain in its thread group. -/
+def Process.exitThread (p : Process) (tid code : UInt64) : Process :=
+  if tid == p.tid then
+    if p.threads.isEmpty then
+      { p with exitCode := some code }
+    else
+      { p with mainExited := true, mainExitCode := code }
+  else
+    let ths := p.threads.filter (fun th => th.tid != tid)
+    if ths.length == p.threads.length then p
+    else if p.mainExited && ths.isEmpty then
+      { p with threads := ths, exitCode := some p.mainExitCode }
+    else
+      { p with threads := ths }
+
+/-- `exit_group`: terminate every thread in the process thread group. -/
+def Process.exitGroup (p : Process) (code : UInt64) : Process :=
+  { p with exitCode := some code, threads := [], mainExited := true,
+           mainExitCode := code }
 
 /-- AArch64 Linux signal frame state saved on stack delivery. -/
 structure SignalFrame where
@@ -347,8 +384,11 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         else if how == 2 then mask
         else p.signals.blocked
       ({ p with signals := { p.signals with blocked := blocked } }, 0)
-  | .exit code => ({ p with exitCode := some code }, 0)
-  | .exitGroup code => ({ p with exitCode := some code }, 0)
+  | .exit code =>
+      if p.threads.isEmpty then ({ p with exitCode := some code }, 0)
+      else ({ p with mainExited := true, mainExitCode := code }, 0)
+  | .exitGroup code => (p.exitGroup code, 0)
+  | .wait4 _ _ _ _ => (p, errnoValue enosys)
   | .clockGettime _ ts =>
       let mem := p.machine.cpu.mem.write64 ts (1700000000 : UInt64)
       let mem := mem.write64 (ts + 8) (123 : UInt64)
@@ -367,6 +407,7 @@ structure ProcessTable where
   nextTid : UInt64 := 1
   entries : List (UInt64 × Process) := []
   futexWaiters : List FutexWaiter := []
+  wait4Waiters : List Wait4Waiter := []
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -390,7 +431,11 @@ def ProcessTable.execve (t : ProcessTable) (pid : UInt64)
 def ProcessTable.fork (t : ProcessTable) (pid : UInt64) : Option (ProcessTable × UInt64) :=
   match t.find? pid with
   | none => none
-  | some p => some (t.spawn p)
+  | some p =>
+      let (t', childPid) := t.spawn p
+      let entries' := t'.entries.map (fun e =>
+        if e.1 == childPid then (e.1, { e.2 with parentPid := pid }) else e)
+      some ({ t' with entries := entries' }, childPid)
 
 def ProcessTable.hasPendingSignal (t : ProcessTable) (pid : UInt64) (signo : Nat) : Bool :=
   match t.find? pid with
@@ -417,7 +462,9 @@ def ProcessTable.cloneThread (t : ProcessTable) (pid flags childStack parentTid 
           { p'.machine with cpu := { p'.machine.cpu with
               sp := if childStack != 0 then childStack else p.machine.cpu.sp } }
         let child : Process :=
-          { p' with pid := tid, tid := tid, threads := [], machine := childMachine }
+          { p' with pid := tid, tid := tid, threads := [], parentPid := pid,
+                    mainExited := false, mainExitCode := 0,
+                    exitCode := none, machine := childMachine }
         let entries' :=
           (t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)) ++ [(tid, child)]
         let nextPid := if t.nextPid <= tid then tid + 1 else t.nextPid
@@ -483,7 +530,110 @@ def ProcessTable.applyFutex (t : ProcessTable) (pid uaddr op val timeout uaddr2 
     t.futexWake uaddr bitset val
   else (t, errnoValue einval)
 
-/-- Process-table level Linux syscall dispatcher adding clone/futex/gettid. -/
+/-- Exit one thread in a process entry, updating zombie status when the last
+    thread of the thread group exits. -/
+def ProcessTable.exitThread (t : ProcessTable) (pid tid code : UInt64) : ProcessTable :=
+  { t with entries := t.entries.map (fun e =>
+      if e.1 == pid then (e.1, e.2.exitThread tid code) else e) }
+
+def ProcessTable.exitGroup (t : ProcessTable) (pid code : UInt64) : ProcessTable :=
+  { t with entries := t.entries.map (fun e =>
+      if e.1 == pid then (e.1, e.2.exitGroup code) else e) }
+
+def waitPidMatches (filterPid childPid : UInt64) : Bool :=
+  filterPid == 0 || isError filterPid || filterPid == childPid
+
+private def zeroRusageWords (m : Memory) (addr : UInt64) : Nat → Memory
+  | 0 => m
+  | n + 1 => zeroRusageWords (m.write64 (addr + UInt64.ofNat (n * 8)) 0) addr n
+
+def ProcessTable.findExitedChild? (t : ProcessTable) (parentPid filterPid : UInt64) :
+    Option (UInt64 × Process) :=
+  t.entries.find? (fun e =>
+    e.2.parentPid == parentPid && waitPidMatches filterPid e.1 &&
+    match e.2.exitCode with | some _ => true | none => false)
+
+def ProcessTable.hasMatchingChild (t : ProcessTable) (parentPid filterPid : UInt64) : Bool :=
+  t.entries.any (fun e =>
+    e.2.parentPid == parentPid && waitPidMatches filterPid e.1)
+
+/-- Reap one exited child: encode its wait status into the parent's memory,
+    zero rusage when requested, and remove the child table entry. -/
+def ProcessTable.reapChild (t : ProcessTable) (parentPid childPid : UInt64)
+    (child : Process) (statusAddr rusage : UInt64) : ProcessTable :=
+  let code := match child.exitCode with | some c => c | none => 0
+  let status := waitStatusOfExit code
+  let entries' := t.entries.map (fun e =>
+    if e.1 == parentPid then
+      let p := e.2
+      let mem :=
+        if statusAddr != 0 then
+          p.machine.cpu.mem.write32 statusAddr status.toUInt32
+        else p.machine.cpu.mem
+      let mem := if rusage != 0 then zeroRusageWords mem rusage 18 else mem
+      (e.1, { p with machine := { p.machine with
+        cpu := { p.machine.cpu with mem := mem } } })
+    else e)
+  let entries'' := entries'.filter (fun e => e.1 != childPid)
+  { t with entries := entries'' }
+
+def ProcessTable.setProcessReg (t : ProcessTable) (pid : UInt64) (r : Reg) (v : UInt64) :
+    ProcessTable :=
+  { t with entries := t.entries.map (fun e =>
+      if e.1 == pid then
+        (e.1, { e.2 with machine := { e.2.machine with
+          cpu := e.2.machine.cpu.setReg r v } })
+      else e) }
+
+private def wait4WakeLoop (ws : List Wait4Waiter) (t : ProcessTable)
+    (remaining : List Wait4Waiter) (woken : List UInt64) : ProcessTable × List UInt64 :=
+  match ws with
+  | [] => ({ t with wait4Waiters := remaining }, woken)
+  | w :: rest =>
+      match t.findExitedChild? w.pid w.filterPid with
+      | some (childPid, child) =>
+          let t' := t.reapChild w.pid childPid child w.statusAddr w.rusage
+          let t'' := t'.setProcessReg w.pid (x 0) childPid
+          wait4WakeLoop rest t'' remaining (woken ++ [w.pid])
+      | none =>
+          match t.find? w.pid with
+          | some p =>
+              if p.signals.nextDeliverable?.isSome then
+                let t' := t.setProcessReg w.pid (x 0) (errnoValue eintr)
+                wait4WakeLoop rest t' remaining (woken ++ [w.pid])
+              else wait4WakeLoop rest t (remaining ++ [w]) woken
+          | none => wait4WakeLoop rest t remaining woken
+
+/-- Complete or interrupt blocked wait4 waiters after a child exit or signal. -/
+def ProcessTable.wakeWait4Waiters (t : ProcessTable) : ProcessTable × List UInt64 :=
+  wait4WakeLoop t.wait4Waiters t [] []
+
+/-- Reap an exited child and encode its wait status into the parent's memory.
+    `options` supports WNOHANG; blocking wait4 enqueues a waiter and returns 0
+    until woken by child exit or an unblocked signal (EINTR). -/
+def ProcessTable.wait4 (t : ProcessTable) (parentPid filterPid statusAddr options rusage : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.findExitedChild? parentPid filterPid with
+  | some (childPid, child) =>
+      (t.reapChild parentPid childPid child statusAddr rusage, childPid)
+  | none =>
+      if t.hasMatchingChild parentPid filterPid then
+        if (options &&& waitNohang) != 0 then (t, 0)
+        else
+          match t.find? parentPid with
+          | none => (t, errnoValue esrch)
+          | some p =>
+              if p.signals.nextDeliverable?.isSome then (t, errnoValue eintr)
+              else
+                let waiter : Wait4Waiter :=
+                  { pid := parentPid, filterPid := filterPid, statusAddr := statusAddr,
+                    options := options, rusage := rusage }
+                let waiters :=
+                  (t.wait4Waiters.filter (fun w => w.pid != parentPid)) ++ [waiter]
+                ({ t with wait4Waiters := waiters }, 0)
+      else (t, errnoValue echild)
+
+/-- Process-table level Linux syscall dispatcher adding clone/futex/gettid/wait4. -/
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -497,6 +647,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .futex uaddr op val timeout uaddr2 val3 =>
           t.applyFutex pid uaddr op val timeout uaddr2 val3
       | .gettid => (t, p.tid)
+      | .wait4 filterPid status options rusage =>
+          t.wait4 pid filterPid status options rusage
       | _ =>
           let (p', r) := p.applySyscall sys
           let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)

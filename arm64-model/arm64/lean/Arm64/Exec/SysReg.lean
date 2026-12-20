@@ -29,6 +29,10 @@ def writeElrEl1 (m : MachineState) (v : UInt64) : MachineState :=
 def writeFarEl1 (m : MachineState) (v : UInt64) : MachineState :=
   { m with sys := { m.sys with farEl1 := v } }
 
+/-- Explicit `TLBI ASIDE1`-style ASID invalidation. -/
+def tlbiAside1 (m : MachineState) (asid : UInt64) : MachineState :=
+  { m with tlb := m.tlb.invalidateAsid asid }
+
 /-- Explicit `TLBI VMALLE1`-style invalidation. -/
 def tlbiVmalle1 (m : MachineState) : MachineState :=
   { m with tlb := m.tlb.invalidateAll }

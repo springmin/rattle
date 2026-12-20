@@ -12,6 +12,7 @@ structure Scheduler where
   ready : List UInt64 := []
   current : Option UInt64 := none
   blocked : List UInt64 := []
+  blockedWait4 : List UInt64 := []
   quantumLeft : Nat := 2
 deriving Inhabited
 
@@ -106,6 +107,61 @@ def Scheduler.futexWaitCurrent (s : Scheduler) (addr expected bitset : UInt64) :
             let s' := s.blockTid p.tid
             ({ s' with table := t' }, r)
           else (s, r)
+
+/-- Block a process waiting in wait4. -/
+def Scheduler.blockWait4Pid (s : Scheduler) (pid : UInt64) : Scheduler :=
+  let ready' := s.ready.filter (fun p => p != pid)
+  let current' := if s.current == some pid then none else s.current
+  let bw := if s.blockedWait4.contains pid then s.blockedWait4 else s.blockedWait4 ++ [pid]
+  let s0 := { s with ready := ready', current := current', blockedWait4 := bw }
+  if s0.current.isNone then s0.pickNext else s0
+
+/-- Execute wait4 for the current process, reaping a zombie child or blocking
+    the process in the wait4 queue. -/
+def Scheduler.wait4Current (s : Scheduler) (filterPid status options rusage : UInt64) :
+    Scheduler × UInt64 :=
+  match s.current with
+  | none => (s, errnoValue esrch)
+  | some pid =>
+      match s.table.find? pid with
+      | none => (s, errnoValue esrch)
+      | some _ =>
+          let (t', r) := s.table.wait4 pid filterPid status options rusage
+          let s0 := { s with table := t' }
+          if t'.wait4Waiters.any (fun w => w.pid == pid) then
+            (s0.blockWait4Pid pid, 0)
+          else
+            ({ s with table := t'.setProcessReg pid (x 0) r }, r)
+
+/-- Wake wait4 waiters completed by child exit or interrupted by a deliverable signal. -/
+def Scheduler.wakeWait4 (s : Scheduler) : Scheduler × List UInt64 :=
+  let (t', woken) := s.table.wakeWait4Waiters
+  let s0 := { s with table := t' }
+  let s1 := woken.foldl (fun acc pid =>
+    let bw := acc.blockedWait4.filter (fun p => p != pid)
+    let already := acc.current == some pid || acc.ready.contains pid
+    let ready := if already then acc.ready else acc.ready ++ [pid]
+    { acc with blockedWait4 := bw, ready := ready }) s0
+  (s1, woken)
+
+/-- Exit one thread through the scheduler and wake a wait4 parent when the
+    thread group has fully exited. -/
+def Scheduler.exitThreadPid (s : Scheduler) (pid tid code : UInt64) :
+    Scheduler × List UInt64 :=
+  let t := s.table.exitThread pid tid code
+  ({ s with table := t }).wakeWait4
+
+/-- Exit an entire thread group and wake its wait4 parent. -/
+def Scheduler.exitGroupPid (s : Scheduler) (pid code : UInt64) :
+    Scheduler × List UInt64 :=
+  let t := s.table.exitGroup pid code
+  ({ s with table := t }).wakeWait4
+
+/-- Deliver a signal to a process and wake/interrupt a wait4 blocked on it. -/
+def Scheduler.deliverSignal (s : Scheduler) (pid : UInt64) (signo : Nat) :
+    Scheduler × List UInt64 :=
+  let t := s.table.deliverSignal pid signo
+  ({ s with table := t }).wakeWait4
 
 /-- Execute futex WAKE and re-enqueue all woken threads' processes. -/
 def Scheduler.futexWakeCurrent (s : Scheduler) (addr bitset limit : UInt64) :

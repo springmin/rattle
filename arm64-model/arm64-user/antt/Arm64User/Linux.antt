@@ -10,6 +10,18 @@ abbrev pub sysExit : ℕ
 sysExit = 93
 abbrev pub sysExitGroup : ℕ
 sysExitGroup = 94
+abbrev pub sysWait4 : ℕ
+sysWait4 = 260
+abbrev pub waitNohangFlag : ℕ
+waitNohangFlag = 1
+abbrev pub waitUntracedFlag : ℕ
+waitUntracedFlag = 2
+abbrev pub echildErrno : ℕ
+echildErrno = 10
+abbrev pub eintrErrno : ℕ
+eintrErrno = 4
+abbrev pub waitStatusExitShift : ℕ
+waitStatusExitShift = 8
 abbrev pub sysBrk : ℕ
 sysBrk = 214
 abbrev pub sysMmap : ℕ

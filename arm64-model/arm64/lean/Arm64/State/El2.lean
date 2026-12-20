@@ -34,6 +34,7 @@ def el2VmEnabled (hcr : UInt64) : Bool := (hcr &&& 1) != 0
 
 def hcrViBit : UInt64 := (1 : UInt64) <<< 7
 def hcrVfBit : UInt64 := (1 : UInt64) <<< 6
+def hcrVseBit : UInt64 := (1 : UInt64) <<< 8
 
 def El2State.forceVirtualIrq (e : El2State) : El2State :=
   { e with hcrEl2 := e.hcrEl2 ||| hcrViBit }
@@ -46,6 +47,12 @@ def El2State.hasForcedVirtualIrq (e : El2State) : Bool :=
 
 def El2State.hasForcedVirtualFiq (e : El2State) : Bool :=
   (e.hcrEl2 &&& hcrVfBit) != 0
+
+def El2State.forceVirtualSerror (e : El2State) : El2State :=
+  { e with hcrEl2 := e.hcrEl2 ||| hcrVseBit }
+
+def El2State.hasForcedVirtualSerror (e : El2State) : Bool :=
+  (e.hcrEl2 &&& hcrVseBit) != 0
 
 /-- Set up the guest resume state in ELR_EL2/SPSR_EL2. -/
 def configureGuestEntry (el2 : El2State) (guestPc : UInt64) (guestPstate : PState) : El2State :=

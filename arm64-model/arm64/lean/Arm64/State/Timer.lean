@@ -50,4 +50,18 @@ theorem timer_before_cval :
     let t := (GenericTimer.setTimer {} 100 true false).advance 99
     t.pendingIrq = false := by decide
 
+/-- CNTKCTL_EL1 EL0 timer/counter access enable bits. -/
+def cntkctlEl0PctenBit : UInt64 := 1
+def cntkctlEl0VctenBit : UInt64 := 2
+def cntkctlEl0PtenBit : UInt64 := (1 : UInt64) <<< 8
+def cntkctlEl0VtenBit : UInt64 := (1 : UInt64) <<< 9
+
+/-- CNTHCTL_EL2 trap enable bits mirrored by the virtualization path. -/
+def cnthctlEl1PctenBit : UInt64 := 1
+def cnthctlEl1PcenBit : UInt64 := 2
+def cnthctlEl1TvtBit : UInt64 := (1 : UInt64) <<< 13
+def cnthctlEl1TvctBit : UInt64 := (1 : UInt64) <<< 14
+
+def hcrVmBit : UInt64 := 1
+
 end Arm64

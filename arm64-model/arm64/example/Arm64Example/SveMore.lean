@@ -6310,3 +6310,6251 @@ theorem sve_addsub_long_semantics :
     (sveAddSubLongBTZ true 64 128 sveAddSubLongSrc1 sveAddSubLongSrc2).getWord 1 = 0x00000000146BD63A
  := by
   decide +kernel
+
+/-! SVE2 HISTCNT/HISTSEG histogram instructions. -/
+
+theorem sve_histcnt_s_encodes :
+    encode (.vFp (.misc (.sveHistcnt 32 0 (x 0) (x 1) (x 2)))) = 0x45A2C020 := by
+  decide +kernel
+
+theorem sve_histcnt_d_encodes :
+    encode (.vFp (.misc (.sveHistcnt 64 0 (x 0) (x 1) (x 2)))) = 0x45E2C020 := by
+  decide +kernel
+
+theorem sve_histcnt_p3_encodes :
+    encode (.vFp (.misc (.sveHistcnt 64 3 (x 5) (x 10) (x 20)))) = 0x45F4CD45 := by
+  decide +kernel
+
+theorem sve_histseg_encodes :
+    encode (.vFp (.misc (.sveHistseg (x 0) (x 1) (x 2)))) = 0x4522A020 := by
+  decide +kernel
+
+theorem sve_histseg_z5_encodes :
+    encode (.vFp (.misc (.sveHistseg (x 5) (x 10) (x 20)))) = 0x4534A145 := by
+  decide +kernel
+
+theorem sve_histseg_z31_encodes :
+    encode (.vFp (.misc (.sveHistseg (x 31) (x 31) (x 31)))) = 0x453FA3FF := by
+  decide +kernel
+
+theorem sve_histcnt_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveHistcnt 32 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveHistcnt 32 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_histcnt_d_roundtrip :
+    decode? (encode (.vFp (.misc (.sveHistcnt 64 7 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveHistcnt 64 7 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_histseg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveHistseg (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveHistseg (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveHistcntSrcA : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000200000001
+  z.setLane 64 1 0x0000000400000003
+
+def sveHistcntSrcB : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000200000001
+  z.setLane 64 1 0x0000000100000001
+
+def sveHistcntAll5S : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000500000005
+  z.setLane 64 1 0x0000000500000005
+
+def sveHistcntSrcD1 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x1122334455667788
+  z.setLane 64 1 0x99AABBCCDDEEFF00
+
+def sveHistcntSrcD2 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x1122334455667788
+  z.setLane 64 1 0x1122334455667788
+
+def sveHistsegAltA : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0201020102010201
+  z.setLane 64 1 0x0201020102010201
+
+def sveHistsegAltB : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0101000001010000
+  z.setLane 64 1 0x0101000001010000
+
+def sveHistsegPermA : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0706050403020100
+  z.setLane 64 1 0x0F0E0D0C0B0A0908
+
+def sveHistsegPermB : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0706050403020100
+  z.setLane 64 1 0x0F0E0D0C0B0A0908
+
+def sveHistsegRunA : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0202020201010101
+  z.setLane 64 1 0x0202020201010101
+
+def sveHistsegRunB : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0302010003020100
+  z.setLane 64 1 0x0302010003020100
+
+def sveHistsegVl256A : ZReg :=
+  (((ZReg.zero.setWord 0 0x0101010101010101).setWord 1 0x0101010101010101).setWord 2 0x0202020202020202).setWord 3 0x0202020202020202
+
+def sveHistsegVl256B : ZReg :=
+  (((ZReg.zero.setWord 0 0x0101010101010101).setWord 1 0x0101010101010101).setWord 2 0x0202020202020202).setWord 3 0x0303030303030202
+
+def sveHistcntVl256Src : ZReg :=
+  (((ZReg.zero.setWord 0 0x0000000500000005).setWord 1 0x0000000500000005).setWord 2 0x0000000500000005).setWord 3 0x0000000500000005
+
+def sveHistcntPredFullS : PReg := { PReg.zero with w0 := (0x1111 : UInt64) }
+def sveHistcntPredAltS : PReg := { PReg.zero with w0 := (0x0101 : UInt64) }
+def sveHistcntPredFullD : PReg := { PReg.zero with w0 := (0x0101 : UInt64) }
+def sveHistcntPredVl256 : PReg := { PReg.zero with w0 := (0x11111111 : UInt64) }
+
+theorem sve_hist_semantics :
+    (sveHistcntZ 32 128 sveHistcntPredFullS sveHistcntSrcA sveHistcntSrcB).getWord 0 = 0x0000000100000001 ∧
+    (sveHistcntZ 32 128 sveHistcntPredFullS sveHistcntSrcA sveHistcntSrcB).getWord 1 = 0x0000000000000000 ∧
+    (sveHistcntZ 32 128 sveHistcntPredAltS sveHistcntAll5S sveHistcntAll5S).getWord 0 = 0x0000000000000001 ∧
+    (sveHistcntZ 32 128 sveHistcntPredAltS sveHistcntAll5S sveHistcntAll5S).getWord 1 = 0x0000000000000002 ∧
+    (sveHistcntZ 64 128 sveHistcntPredFullD sveHistcntSrcD1 sveHistcntSrcD2).getWord 0 = 0x0000000000000001 ∧
+    (sveHistcntZ 64 128 sveHistcntPredFullD sveHistcntSrcD1 sveHistcntSrcD2).getWord 1 = 0x0000000000000000 ∧
+    (sveHistcntZ 64 128 sveHistcntPredFullD sveHistcntSrcD2 sveHistcntSrcD2).getWord 0 = 0x0000000000000001 ∧
+    (sveHistcntZ 64 128 sveHistcntPredFullD sveHistcntSrcD2 sveHistcntSrcD2).getWord 1 = 0x0000000000000002 ∧
+    (sveHistsegZ 128 sveHistsegAltA sveHistsegAltB).getWord 0 = 0x0008000800080008 ∧
+    (sveHistsegZ 128 sveHistsegAltA sveHistsegAltB).getWord 1 = 0x0008000800080008 ∧
+    (sveHistsegZ 128 sveHistsegPermA sveHistsegPermB).getWord 0 = 0x0101010101010101 ∧
+    (sveHistsegZ 128 sveHistsegPermA sveHistsegPermB).getWord 1 = 0x0101010101010101 ∧
+    (sveHistsegZ 128 sveHistsegRunA sveHistsegRunB).getWord 0 = 0x0404040404040404 ∧
+    (sveHistsegZ 128 sveHistsegRunA sveHistsegRunB).getWord 1 = 0x0404040404040404 ∧
+    (sveHistcntZ 32 256 sveHistcntPredVl256 sveHistcntVl256Src sveHistcntVl256Src).getWord 0 = 0x0000000200000001 ∧
+    (sveHistcntZ 32 256 sveHistcntPredVl256 sveHistcntVl256Src sveHistcntVl256Src).getWord 1 = 0x0000000400000003 := by
+  decide +kernel
+
+theorem sve_histseg_vl256_semantics :
+    (sveHistsegZ 256 sveHistsegVl256A sveHistsegVl256B).getWord 0 = 0x1010101010101010 ∧
+    (sveHistsegZ 256 sveHistsegVl256A sveHistsegVl256B).getWord 1 = 0x1010101010101010 ∧
+    (sveHistsegZ 256 sveHistsegVl256A sveHistsegVl256B).getWord 2 = 0x0A0A0A0A0A0A0A0A ∧
+    (sveHistsegZ 256 sveHistsegVl256A sveHistsegVl256B).getWord 3 = 0x0A0A0A0A0A0A0A0A := by
+  decide +kernel
+
+/-! SVE2 SRSRA/URSRA rounding-shift accumulate and SLI/SRI shift insert. -/
+
+theorem sve_srsra_b_encodes :
+    encode (.vFp (.misc (.sveShiftAcc false 8 (x 0) (x 1) 3))) =
+      0x450DE820 := by
+  decide +kernel
+
+theorem sve_ursra_b_encodes :
+    encode (.vFp (.misc (.sveShiftAcc true 8 (x 0) (x 1) 3))) =
+      0x450DEC20 := by
+  decide +kernel
+
+theorem sve_sli_b_encodes :
+    encode (.vFp (.misc (.sveShiftInsert true 8 (x 0) (x 1) 4))) =
+      0x450CF420 := by
+  decide +kernel
+
+theorem sve_sri_b_encodes :
+    encode (.vFp (.misc (.sveShiftInsert false 8 (x 0) (x 1) 4))) =
+      0x450CF020 := by
+  decide +kernel
+
+theorem sve_srsra_h_encodes :
+    encode (.vFp (.misc (.sveShiftAcc false 16 (x 0) (x 1) 9))) =
+      0x4517E820 := by
+  decide +kernel
+
+theorem sve_ursra_h_encodes :
+    encode (.vFp (.misc (.sveShiftAcc true 16 (x 0) (x 1) 9))) =
+      0x4517EC20 := by
+  decide +kernel
+
+theorem sve_sli_h_encodes :
+    encode (.vFp (.misc (.sveShiftInsert true 16 (x 0) (x 1) 8))) =
+      0x4518F420 := by
+  decide +kernel
+
+theorem sve_sri_h_encodes :
+    encode (.vFp (.misc (.sveShiftInsert false 16 (x 0) (x 1) 8))) =
+      0x4518F020 := by
+  decide +kernel
+
+theorem sve_srsra_s_encodes :
+    encode (.vFp (.misc (.sveShiftAcc false 32 (x 0) (x 1) 17))) =
+      0x454FE820 := by
+  decide +kernel
+
+theorem sve_ursra_s_encodes :
+    encode (.vFp (.misc (.sveShiftAcc true 32 (x 0) (x 1) 17))) =
+      0x454FEC20 := by
+  decide +kernel
+
+theorem sve_sli_s_encodes :
+    encode (.vFp (.misc (.sveShiftInsert true 32 (x 0) (x 1) 12))) =
+      0x454CF420 := by
+  decide +kernel
+
+theorem sve_sri_s_encodes :
+    encode (.vFp (.misc (.sveShiftInsert false 32 (x 0) (x 1) 12))) =
+      0x4554F020 := by
+  decide +kernel
+
+theorem sve_srsra_d_encodes :
+    encode (.vFp (.misc (.sveShiftAcc false 64 (x 0) (x 1) 33))) =
+      0x459FE820 := by
+  decide +kernel
+
+theorem sve_ursra_d_encodes :
+    encode (.vFp (.misc (.sveShiftAcc true 64 (x 0) (x 1) 33))) =
+      0x459FEC20 := by
+  decide +kernel
+
+theorem sve_sli_d_encodes :
+    encode (.vFp (.misc (.sveShiftInsert true 64 (x 0) (x 1) 31))) =
+      0x459FF420 := by
+  decide +kernel
+
+theorem sve_sri_d_encodes :
+    encode (.vFp (.misc (.sveShiftInsert false 64 (x 0) (x 1) 31))) =
+      0x45C1F020 := by
+  decide +kernel
+
+theorem sve_srsra_z31_s_1_encodes :
+    encode (.vFp (.misc (.sveShiftAcc false 32 (x 31) (x 31) 1))) =
+      0x455FEBFF := by
+  decide +kernel
+
+theorem sve_ursra_z31_s_1_encodes :
+    encode (.vFp (.misc (.sveShiftAcc true 32 (x 31) (x 31) 1))) =
+      0x455FEFFF := by
+  decide +kernel
+
+theorem sve_sli_z31_s_1_encodes :
+    encode (.vFp (.misc (.sveShiftInsert true 32 (x 31) (x 31) 1))) =
+      0x4541F7FF := by
+  decide +kernel
+
+theorem sve_sri_z31_s_1_encodes :
+    encode (.vFp (.misc (.sveShiftInsert false 32 (x 31) (x 31) 1))) =
+      0x455FF3FF := by
+  decide +kernel
+
+theorem sve_sli_d_0_encodes :
+    encode (.vFp (.misc (.sveShiftInsert true 64 (x 0) (x 0) 0))) =
+      0x4580F400 := by
+  decide +kernel
+
+theorem sve_sri_d_64_encodes :
+    encode (.vFp (.misc (.sveShiftInsert false 64 (x 0) (x 0) 64))) =
+      0x4580F000 := by
+  decide +kernel
+
+theorem sve_srsra_roundtrip :
+    decode? (encode (.vFp (.misc (.sveShiftAcc false 8 (x 5) (x 10) 3)))) =
+      some (.vFp (.misc (.sveShiftAcc false 8 (x 5) (x 10) 3))) := by
+  decide +kernel
+
+theorem sve_ursra_roundtrip :
+    decode? (encode (.vFp (.misc (.sveShiftAcc true 16 (x 5) (x 10) 9)))) =
+      some (.vFp (.misc (.sveShiftAcc true 16 (x 5) (x 10) 9))) := by
+  decide +kernel
+
+theorem sve_sli_roundtrip :
+    decode? (encode (.vFp (.misc (.sveShiftInsert true 32 (x 5) (x 10) 12)))) =
+      some (.vFp (.misc (.sveShiftInsert true 32 (x 5) (x 10) 12))) := by
+  decide +kernel
+
+theorem sve_sri_roundtrip :
+    decode? (encode (.vFp (.misc (.sveShiftInsert false 64 (x 5) (x 10) 31)))) =
+      some (.vFp (.misc (.sveShiftInsert false 64 (x 5) (x 10) 31))) := by
+  decide +kernel
+
+def sveShiftAccDest : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x8000000112345678
+  z.setLane 64 1 0x00000000FFFFFFFF
+
+def sveShiftAccSrc : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x7FFFFFFF89ABCDEF
+  z.setLane 64 1 0xF000000F00000011
+
+theorem sve_shift_acc_insert_semantics :
+    (sveRoundShiftAccZ false 8 128 sveShiftAccDest sveShiftAccSrc 3).getWord 0 = 0x9000000103295076 ∧
+    (sveRoundShiftAccZ false 8 128 sveShiftAccDest sveShiftAccSrc 3).getWord 1 = 0xFE000002FFFFFF01 ∧
+    (sveRoundShiftAccZ true 8 128 sveShiftAccDest sveShiftAccSrc 3).getWord 0 = 0x9020202123497096 ∧
+    (sveRoundShiftAccZ true 8 128 sveShiftAccDest sveShiftAccSrc 3).getWord 1 = 0x1E000002FFFFFF01 ∧
+    (sveShiftInsertZ true 8 128 sveShiftAccDest sveShiftAccSrc 4).getWord 0 = 0xF0F0F0F192B4D6F8 ∧
+    (sveShiftInsertZ true 8 128 sveShiftAccDest sveShiftAccSrc 4).getWord 1 = 0x000000F00F0F0F1F ∧
+    (sveShiftInsertZ false 8 128 sveShiftAccDest sveShiftAccSrc 4).getWord 0 = 0x870F0F0F183A5C7E ∧
+    (sveShiftInsertZ false 8 128 sveShiftAccDest sveShiftAccSrc 4).getWord 1 = 0x0F000000F0F0F0F1 ∧
+    (sveRoundShiftAccZ false 16 128 sveShiftAccDest sveShiftAccSrc 9).getWord 0 = 0x8040000111F9565F ∧
+    (sveRoundShiftAccZ false 16 128 sveShiftAccDest sveShiftAccSrc 9).getWord 1 = 0xFFF80000FFFFFFFF ∧
+    (sveRoundShiftAccZ true 16 128 sveShiftAccDest sveShiftAccSrc 9).getWord 0 = 0x80400081127956DF ∧
+    (sveRoundShiftAccZ true 16 128 sveShiftAccDest sveShiftAccSrc 9).getWord 1 = 0x00780000FFFFFFFF ∧
+    (sveShiftInsertZ true 16 128 sveShiftAccDest sveShiftAccSrc 8).getWord 0 = 0xFF00FF01AB34EF78 ∧
+    (sveShiftInsertZ true 16 128 sveShiftAccDest sveShiftAccSrc 8).getWord 1 = 0x00000F0000FF11FF ∧
+    (sveShiftInsertZ false 16 128 sveShiftAccDest sveShiftAccSrc 8).getWord 0 = 0x807F00FF128956CD ∧
+    (sveShiftInsertZ false 16 128 sveShiftAccDest sveShiftAccSrc 8).getWord 1 = 0x00F00000FF00FF00 ∧
+    (sveRoundShiftAccZ false 32 128 sveShiftAccDest sveShiftAccSrc 17).getWord 0 = 0x8000400112341B4E ∧
+    (sveRoundShiftAccZ false 32 128 sveShiftAccDest sveShiftAccSrc 17).getWord 1 = 0xFFFFF800FFFFFFFF ∧
+    (sveRoundShiftAccZ true 32 128 sveShiftAccDest sveShiftAccSrc 17).getWord 0 = 0x8000400112349B4E ∧
+    (sveRoundShiftAccZ true 32 128 sveShiftAccDest sveShiftAccSrc 17).getWord 1 = 0x00007800FFFFFFFF ∧
+    (sveShiftInsertZ true 32 128 sveShiftAccDest sveShiftAccSrc 12).getWord 0 = 0xFFFFF001BCDEF678 ∧
+    (sveShiftInsertZ true 32 128 sveShiftAccDest sveShiftAccSrc 12).getWord 1 = 0x0000F00000011FFF ∧
+    (sveShiftInsertZ false 32 128 sveShiftAccDest sveShiftAccSrc 12).getWord 0 = 0x8007FFFF12389ABC ∧
+    (sveShiftInsertZ false 32 128 sveShiftAccDest sveShiftAccSrc 12).getWord 1 = 0x000F0000FFF00000 ∧
+    (sveRoundShiftAccZ false 64 128 sveShiftAccDest sveShiftAccSrc 33).getWord 0 = 0x8000000152345678 ∧
+    (sveRoundShiftAccZ false 64 128 sveShiftAccDest sveShiftAccSrc 33).getWord 1 = 0x00000000F8000007 ∧
+    (sveRoundShiftAccZ true 64 128 sveShiftAccDest sveShiftAccSrc 33).getWord 0 = 0x8000000152345678 ∧
+    (sveRoundShiftAccZ true 64 128 sveShiftAccDest sveShiftAccSrc 33).getWord 1 = 0x0000000178000007 ∧
+    (sveShiftInsertZ true 64 128 sveShiftAccDest sveShiftAccSrc 31).getWord 0 = 0xC4D5E6F792345678 ∧
+    (sveShiftInsertZ true 64 128 sveShiftAccDest sveShiftAccSrc 31).getWord 1 = 0x80000008FFFFFFFF ∧
+    (sveShiftInsertZ false 64 128 sveShiftAccDest sveShiftAccSrc 31).getWord 0 = 0x80000000FFFFFFFF ∧
+    (sveShiftInsertZ false 64 128 sveShiftAccDest sveShiftAccSrc 31).getWord 1 = 0x00000001E000001E ∧
+    (sveRoundShiftAccZ false 8 128 sveShiftAccDest sveShiftAccSrc 8).getWord 0 = 0x8000000112345678 ∧
+    (sveRoundShiftAccZ false 8 128 sveShiftAccDest sveShiftAccSrc 8).getWord 1 = 0x00000000FFFFFFFF ∧
+    (sveRoundShiftAccZ true 8 128 sveShiftAccDest sveShiftAccSrc 8).getWord 0 = 0x8001010213355779 ∧
+    (sveRoundShiftAccZ true 8 128 sveShiftAccDest sveShiftAccSrc 8).getWord 1 = 0x01000000FFFFFFFF ∧
+    (sveShiftInsertZ false 8 128 sveShiftAccDest sveShiftAccSrc 8).getWord 0 = 0x8000000112345678 ∧
+    (sveShiftInsertZ false 8 128 sveShiftAccDest sveShiftAccSrc 8).getWord 1 = 0x00000000FFFFFFFF ∧
+    (sveShiftInsertZ true 8 128 sveShiftAccDest sveShiftAccSrc 0).getWord 0 = 0x7FFFFFFF89ABCDEF ∧
+    (sveShiftInsertZ true 8 128 sveShiftAccDest sveShiftAccSrc 0).getWord 1 = 0xF000000F00000011 ∧
+    (sveShiftInsertZ true 64 128 sveShiftAccDest sveShiftAccSrc 63).getWord 0 = 0x8000000112345678 ∧
+    (sveShiftInsertZ true 64 128 sveShiftAccDest sveShiftAccSrc 63).getWord 1 = 0x80000000FFFFFFFF ∧
+    (sveShiftInsertZ false 64 128 sveShiftAccDest sveShiftAccSrc 32).getWord 0 = 0x800000017FFFFFFF ∧
+    (sveShiftInsertZ false 64 128 sveShiftAccDest sveShiftAccSrc 32).getWord 1 = 0x00000000F000000F := by
+  decide +kernel
+
+/-! SVE2 COMPACT/SPLICE/CLASTA/CLASTB predicate-driven vector selection. -/
+
+theorem sve_compact_s_encodes :
+    encode (.vFp (.misc (.sveCompact 32 0 (x 0) (x 1)))) =
+      0x05A18020 := by
+  decide +kernel
+
+theorem sve_compact_d_encodes :
+    encode (.vFp (.misc (.sveCompact 64 0 (x 0) (x 1)))) =
+      0x05E18020 := by
+  decide +kernel
+
+theorem sve_splice_b_encodes :
+    encode (.vFp (.misc (.sveSplice 8 0 (x 0) (x 1)))) =
+      0x052C8020 := by
+  decide +kernel
+
+theorem sve_clasta_b_encodes :
+    encode (.vFp (.misc (.sveClast true 8 0 (x 0) (x 1)))) =
+      0x05288020 := by
+  decide +kernel
+
+theorem sve_clastb_b_encodes :
+    encode (.vFp (.misc (.sveClast false 8 0 (x 0) (x 1)))) =
+      0x05298020 := by
+  decide +kernel
+
+theorem sve_splice_h_encodes :
+    encode (.vFp (.misc (.sveSplice 16 0 (x 0) (x 1)))) =
+      0x056C8020 := by
+  decide +kernel
+
+theorem sve_clasta_h_encodes :
+    encode (.vFp (.misc (.sveClast true 16 0 (x 0) (x 1)))) =
+      0x05688020 := by
+  decide +kernel
+
+theorem sve_clastb_h_encodes :
+    encode (.vFp (.misc (.sveClast false 16 0 (x 0) (x 1)))) =
+      0x05698020 := by
+  decide +kernel
+
+theorem sve_splice_s_encodes :
+    encode (.vFp (.misc (.sveSplice 32 0 (x 0) (x 1)))) =
+      0x05AC8020 := by
+  decide +kernel
+
+theorem sve_clasta_s_encodes :
+    encode (.vFp (.misc (.sveClast true 32 0 (x 0) (x 1)))) =
+      0x05A88020 := by
+  decide +kernel
+
+theorem sve_clastb_s_encodes :
+    encode (.vFp (.misc (.sveClast false 32 0 (x 0) (x 1)))) =
+      0x05A98020 := by
+  decide +kernel
+
+theorem sve_splice_d_encodes :
+    encode (.vFp (.misc (.sveSplice 64 0 (x 0) (x 1)))) =
+      0x05EC8020 := by
+  decide +kernel
+
+theorem sve_clasta_d_encodes :
+    encode (.vFp (.misc (.sveClast true 64 0 (x 0) (x 1)))) =
+      0x05E88020 := by
+  decide +kernel
+
+theorem sve_clastb_d_encodes :
+    encode (.vFp (.misc (.sveClast false 64 0 (x 0) (x 1)))) =
+      0x05E98020 := by
+  decide +kernel
+
+theorem sve_compact_z31_d_encodes :
+    encode (.vFp (.misc (.sveCompact 64 7 (x 31) (x 31)))) =
+      0x05E19FFF := by
+  decide +kernel
+
+theorem sve_compact_z5_d_encodes :
+    encode (.vFp (.misc (.sveCompact 64 3 (x 5) (x 10)))) =
+      0x05E18D45 := by
+  decide +kernel
+
+theorem sve_splice_z5_h_encodes :
+    encode (.vFp (.misc (.sveSplice 16 3 (x 5) (x 10)))) =
+      0x056C8D45 := by
+  decide +kernel
+
+theorem sve_clasta_z31_d_encodes :
+    encode (.vFp (.misc (.sveClast true 64 7 (x 31) (x 31)))) =
+      0x05E89FFF := by
+  decide +kernel
+
+theorem sve_clastb_z31_d_encodes :
+    encode (.vFp (.misc (.sveClast false 64 7 (x 31) (x 31)))) =
+      0x05E99FFF := by
+  decide +kernel
+
+theorem sve_compact_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCompact 32 3 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveCompact 32 3 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_splice_roundtrip :
+    decode? (encode (.vFp (.misc (.sveSplice 16 3 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveSplice 16 3 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_clasta_roundtrip :
+    decode? (encode (.vFp (.misc (.sveClast true 64 7 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveClast true 64 7 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_clastb_roundtrip :
+    decode? (encode (.vFp (.misc (.sveClast false 8 3 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveClast false 8 3 (x 5) (x 10)))) := by
+  decide +kernel
+
+def svePredSelectDest : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x000000140000000A
+  z.setLane 64 1 0x000000280000001E
+
+def svePredSelectSrc : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x000000C800000064
+  z.setLane 64 1 0x000001900000012C
+
+def svePredAltP : PReg := { PReg.zero with w0 := (0x0101 : UInt64) }
+
+def svePredLane0 : PReg := { PReg.zero with w0 := (0x0001 : UInt64) }
+
+theorem sve_pred_select_semantics :
+    (sveCompactZ 32 128 (svePtrueMask 31 8 128) svePredSelectSrc).getWord 0 = 0x000000C800000064 ∧
+    (sveCompactZ 32 128 (svePtrueMask 31 8 128) svePredSelectSrc).getWord 1 = 0x000001900000012C ∧
+    (sveCompactZ 32 128 svePredAltP svePredSelectSrc).getWord 0 = 0x0000012C00000064 ∧
+    (sveCompactZ 32 128 svePredAltP svePredSelectSrc).getWord 1 = 0x0000000000000000 ∧
+    (sveCompactZ 64 128 (svePtrueMask 31 8 128) svePredSelectSrc).getWord 0 = 0x000000C800000064 ∧
+    (sveCompactZ 64 128 (svePtrueMask 31 8 128) svePredSelectSrc).getWord 1 = 0x000001900000012C ∧
+    (sveCompactZ 64 128 svePredLane0 svePredSelectSrc).getWord 0 = 0x000000C800000064 ∧
+    (sveCompactZ 64 128 svePredLane0 svePredSelectSrc).getWord 1 = 0x0000000000000000 ∧
+    (sveCompactZ 32 128 PReg.zero svePredSelectSrc).getWord 0 = 0x0000000000000000 ∧
+    (sveCompactZ 32 128 PReg.zero svePredSelectSrc).getWord 1 = 0x0000000000000000 ∧
+    (sveSpliceZ 8 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 8 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000280000001E ∧
+    (sveSpliceZ 8 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 8 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x0000C8000000641E ∧
+    (sveSpliceZ 16 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 16 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000280000001E ∧
+    (sveSpliceZ 16 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 16 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x00C800000064001E ∧
+    (sveSpliceZ 32 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 32 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000280000001E ∧
+    (sveSpliceZ 32 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 32 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000640000001E ∧
+    (sveSpliceZ 64 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 64 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000280000001E ∧
+    (sveSpliceZ 64 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveSpliceZ 64 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000280000001E ∧
+    (sveSpliceZ 32 128 PReg.zero svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000C800000064 ∧
+    (sveSpliceZ 32 128 PReg.zero svePredSelectDest svePredSelectSrc).getWord 1 = 0x000001900000012C ∧
+    (sveClastZ true 8 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x0101010101010101 ∧
+    (sveClastZ true 8 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x0101010101010101 ∧
+    (sveClastZ false 8 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x2C2C2C2C2C2C2C2C ∧
+    (sveClastZ false 8 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x2C2C2C2C2C2C2C2C ∧
+    (sveClastZ true 16 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x0000000000000000 ∧
+    (sveClastZ true 16 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x0000000000000000 ∧
+    (sveClastZ false 16 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x012C012C012C012C ∧
+    (sveClastZ false 16 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x012C012C012C012C ∧
+    (sveClastZ true 32 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x0000019000000190 ∧
+    (sveClastZ true 32 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x0000019000000190 ∧
+    (sveClastZ false 32 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x0000012C0000012C ∧
+    (sveClastZ false 32 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x0000012C0000012C ∧
+    (sveClastZ true 64 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000C800000064 ∧
+    (sveClastZ true 64 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000C800000064 ∧
+    (sveClastZ false 64 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 0 = 0x000001900000012C ∧
+    (sveClastZ false 64 128 svePredAltP svePredSelectDest svePredSelectSrc).getWord 1 = 0x000001900000012C ∧
+    (sveClastZ true 32 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 0 = 0x0000006400000064 ∧
+    (sveClastZ true 32 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 1 = 0x0000006400000064 ∧
+    (sveClastZ true 32 128 PReg.zero svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveClastZ true 32 128 PReg.zero svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000280000001E ∧
+    (sveClastZ false 32 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 0 = 0x0000019000000190 ∧
+    (sveClastZ false 32 128 (svePtrueMask 31 8 128) svePredSelectDest svePredSelectSrc).getWord 1 = 0x0000019000000190 ∧
+    (sveClastZ false 32 128 PReg.zero svePredSelectDest svePredSelectSrc).getWord 0 = 0x000000140000000A ∧
+    (sveClastZ false 32 128 PReg.zero svePredSelectDest svePredSelectSrc).getWord 1 = 0x000000280000001E := by
+  decide +kernel
+
+/-! SVE INCP/DECP scalar predicate-active-element count increments. -/
+
+theorem sve_incp_b_encodes :
+    encode (.vFp (.misc (.sveIncDecP false 8 (x 0) 0))) = 0x252C8800 := by
+  decide +kernel
+
+theorem sve_decp_b_encodes :
+    encode (.vFp (.misc (.sveIncDecP true 8 (x 0) 0))) = 0x252D8800 := by
+  decide +kernel
+
+theorem sve_incp_h_encodes :
+    encode (.vFp (.misc (.sveIncDecP false 16 (x 0) 0))) = 0x256C8800 := by
+  decide +kernel
+
+theorem sve_decp_h_encodes :
+    encode (.vFp (.misc (.sveIncDecP true 16 (x 0) 0))) = 0x256D8800 := by
+  decide +kernel
+
+theorem sve_incp_s_encodes :
+    encode (.vFp (.misc (.sveIncDecP false 32 (x 0) 0))) = 0x25AC8800 := by
+  decide +kernel
+
+theorem sve_decp_s_encodes :
+    encode (.vFp (.misc (.sveIncDecP true 32 (x 0) 0))) = 0x25AD8800 := by
+  decide +kernel
+
+theorem sve_incp_d_encodes :
+    encode (.vFp (.misc (.sveIncDecP false 64 (x 0) 0))) = 0x25EC8800 := by
+  decide +kernel
+
+theorem sve_decp_d_encodes :
+    encode (.vFp (.misc (.sveIncDecP true 64 (x 0) 0))) = 0x25ED8800 := by
+  decide +kernel
+
+theorem sve_incp_z5_p3_d_encodes :
+    encode (.vFp (.misc (.sveIncDecP false 64 (x 5) 3))) = 0x25EC8865 := by
+  decide +kernel
+
+theorem sve_decp_z5_p3_d_encodes :
+    encode (.vFp (.misc (.sveIncDecP true 64 (x 5) 3))) = 0x25ED8865 := by
+  decide +kernel
+
+theorem sve_incp_z31_p7_b_encodes :
+    encode (.vFp (.misc (.sveIncDecP false 8 (x 31) 7))) = 0x252C88FF := by
+  decide +kernel
+
+theorem sve_decp_z31_p7_b_encodes :
+    encode (.vFp (.misc (.sveIncDecP true 8 (x 31) 7))) = 0x252D88FF := by
+  decide +kernel
+
+theorem sve_incp_roundtrip :
+    decode? (encode (.vFp (.misc (.sveIncDecP false 32 (x 5) 3)))) =
+      some (.vFp (.misc (.sveIncDecP false 32 (x 5) 3))) := by
+  decide +kernel
+
+theorem sve_decp_roundtrip :
+    decode? (encode (.vFp (.misc (.sveIncDecP true 64 (x 31) 7)))) =
+      some (.vFp (.misc (.sveIncDecP true 64 (x 31) 7))) := by
+  decide +kernel
+
+theorem sve_inc_dec_semantics :
+    svePredCount 8 128 (svePtrueMask 31 8 128) = 16 ∧
+    svePredCount 16 128 (svePtrueMask 31 8 128) = 8 ∧
+    svePredCount 32 128 (svePtrueMask 31 8 128) = 4 ∧
+    svePredCount 64 128 (svePtrueMask 31 8 128) = 2 ∧
+    svePredCount 8 128 (svePtrueMask 8 8 128) = 8 ∧
+    svePredCount 16 128 (svePtrueMask 8 8 128) = 4 ∧
+    svePredCount 32 128 (svePtrueMask 8 8 128) = 2 ∧
+    svePredCount 64 128 (svePtrueMask 8 8 128) = 1 ∧
+    sveIncDecPVal false 100 4 = 104 ∧
+    sveIncDecPVal true 100 4 = 96 ∧
+    sveIncDecPVal true 0 4 = 0xFFFFFFFFFFFFFFFC ∧
+    sveIncDecPVal false 0xFFFFFFFFFFFFFFFF 4 = 3 := by
+  decide +kernel
+
+/-! SVE FEXPA floating-point exponential accelerator table lookup for S/D. -/
+
+theorem sve_fexpa_s_encodes :
+    encode (.vFp (.misc (.sveFexpa 32 (x 0) (x 1)))) = 0x04A0B820 := by
+  decide +kernel
+
+theorem sve_fexpa_d_encodes :
+    encode (.vFp (.misc (.sveFexpa 64 (x 0) (x 1)))) = 0x04E0B820 := by
+  decide +kernel
+
+theorem sve_fexpa_z5_s_encodes :
+    encode (.vFp (.misc (.sveFexpa 32 (x 5) (x 10)))) = 0x04A0B945 := by
+  decide +kernel
+
+theorem sve_fexpa_z31_d_encodes :
+    encode (.vFp (.misc (.sveFexpa 64 (x 31) (x 31)))) = 0x04E0BBFF := by
+  decide +kernel
+
+theorem sve_fexpa_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFexpa 32 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFexpa 32 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fexpa_d_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFexpa 64 (x 31) (x 31))))) =
+      some (.vFp (.misc (.sveFexpa 64 (x 31) (x 31)))) := by
+  decide +kernel
+
+def sveFexpaSrcS0 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000100000000
+  z.setLane 64 1 0x0000000300000002
+
+def sveFexpaSrcS1 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x000000200000001F
+  z.setLane 64 1 0x0000003F00000021
+
+def sveFexpaSrcS2 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000004100000040
+  z.setLane 64 1 0x00003FC000000060
+
+def sveFexpaSrcS3 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x00007FC000004000
+  z.setLane 64 1 0x00003FC100003FBF
+
+def sveFexpaSrcS4 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0xFFFFFFFF12345600
+  z.setLane 64 1 0x00000040FFFFC000
+
+def sveFexpaSrcD0 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000000000
+  z.setLane 64 1 0x0000000000000001
+
+def sveFexpaSrcD1 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x000000000000001F
+  z.setLane 64 1 0x0000000000000020
+
+def sveFexpaSrcD2 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000000021
+  z.setLane 64 1 0x000000000000003F
+
+def sveFexpaSrcD3 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000000040
+  z.setLane 64 1 0x0000000000000041
+
+def sveFexpaSrcD4 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000000060
+  z.setLane 64 1 0x000000000001FFC0
+
+def sveFexpaSrcD5 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000020000
+  z.setLane 64 1 0x000000000001FFC1
+
+def sveFexpaSrcD6 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x000000000001FFBF
+  z.setLane 64 1 0x000000000003FFC0
+
+def sveFexpaSrcD7 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000012345600
+  z.setLane 64 1 0xFFFFFFFFFFFFFFFF
+
+theorem sve_fexpa_semantics :
+    (sveFexpaZ 32 128 sveFexpaSrcS0).getWord 0 = 0x000164D200000000 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS0).getWord 1 = 0x00043A290002CD87 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS1).getWord 0 = 0x003504F3003311C4 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS1).getWord 1 = 0x007D3E0C0036FD92 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS2).getWord 0 = 0x008164D200800000 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS2).getWord 1 = 0x7F80000000B504F3 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS3).getWord 0 = 0x7F80000000000000 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS3).getWord 1 = 0x7F8164D27F7D3E0C ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS4).getWord 0 = 0x7FFD3E0C2C000000 ∧
+    (sveFexpaZ 32 128 sveFexpaSrcS4).getWord 1 = 0x0080000000000000 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD0).getWord 0 = 0x0000000000000000 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD0).getWord 1 = 0x00002C9A3E778061 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD1).getWord 0 = 0x0006623882552225 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD1).getWord 1 = 0x0006A09E667F3BCD ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD2).getWord 0 = 0x0006DFB23C651A2F ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD2).getWord 1 = 0x000FA7C1819E90D8 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD3).getWord 0 = 0x0010000000000000 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD3).getWord 1 = 0x00102C9A3E778061 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD4).getWord 0 = 0x0016A09E667F3BCD ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD4).getWord 1 = 0x7FF0000000000000 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD5).getWord 0 = 0x0000000000000000 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD5).getWord 1 = 0x7FF02C9A3E778061 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD6).getWord 0 = 0x7FEFA7C1819E90D8 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD6).getWord 1 = 0x7FF0000000000000 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD7).getWord 0 = 0x1580000000000000 ∧
+    (sveFexpaZ 64 128 sveFexpaSrcD7).getWord 1 = 0x7FFFA7C1819E90D8 := by
+  decide +kernel
+
+/-! SVE AES round and mix instructions AESE/AESD/AESMC/AESIMC. -/
+
+theorem sve_aese_encodes :
+    encode (.vFp (.misc (.sveAesRound false (x 0) (x 1)))) = 0x4522E020 := by
+  decide +kernel
+
+theorem sve_aesd_encodes :
+    encode (.vFp (.misc (.sveAesRound true (x 0) (x 1)))) = 0x4522E420 := by
+  decide +kernel
+
+theorem sve_aesmc_encodes :
+    encode (.vFp (.misc (.sveAesMix false (x 0)))) = 0x4520E000 := by
+  decide +kernel
+
+theorem sve_aesimc_encodes :
+    encode (.vFp (.misc (.sveAesMix true (x 0)))) = 0x4520E400 := by
+  decide +kernel
+
+theorem sve_aese_z5_encodes :
+    encode (.vFp (.misc (.sveAesRound false (x 5) (x 10)))) = 0x4522E145 := by
+  decide +kernel
+
+theorem sve_aesd_z5_encodes :
+    encode (.vFp (.misc (.sveAesRound true (x 5) (x 10)))) = 0x4522E545 := by
+  decide +kernel
+
+theorem sve_aesmc_z5_encodes :
+    encode (.vFp (.misc (.sveAesMix false (x 5)))) = 0x4520E005 := by
+  decide +kernel
+
+theorem sve_aesimc_z5_encodes :
+    encode (.vFp (.misc (.sveAesMix true (x 5)))) = 0x4520E405 := by
+  decide +kernel
+
+theorem sve_aese_z31_encodes :
+    encode (.vFp (.misc (.sveAesRound false (x 31) (x 31)))) = 0x4522E3FF := by
+  decide +kernel
+
+theorem sve_aesmc_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAesRound false (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveAesRound false (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_aesd_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAesRound true (x 31) (x 31))))) =
+      some (.vFp (.misc (.sveAesRound true (x 31) (x 31)))) := by
+  decide +kernel
+
+theorem sve_aesmc_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAesMix false (x 5))))) =
+      some (.vFp (.misc (.sveAesMix false (x 5)))) := by
+  decide +kernel
+
+theorem sve_aesimc_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAesMix true (x 31))))) =
+      some (.vFp (.misc (.sveAesMix true (x 31)))) := by
+  decide +kernel
+
+def sveAesSt0 : ZReg :=
+  (ZReg.zero.setWord 0 0x0706050403020100).setWord 1 0x0F0E0D0C0B0A0908
+
+def sveAesKey0 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveAesSt1 : ZReg :=
+  (ZReg.zero.setWord 0 0x7766554433221100).setWord 1 0xFFEEDDCCBBAA9988
+
+def sveAesKey1 : ZReg :=
+  (ZReg.zero.setWord 0 0x1716151413121110).setWord 1 0x1F1E1D1C1B1A1918
+
+def sveAesSt2 : ZReg :=
+  (ZReg.zero.setWord 0 0x67452301EFBEADDE).setWord 1 0x98BADCFEEFCDAB89
+
+def sveAesKey2 : ZReg :=
+  (ZReg.zero.setWord 0 0xA6D2AE2816157E2B).setWord 1 0x3C4FCF098815F7AB
+
+def sveAesSt256 : ZReg :=
+  (((ZReg.zero.setWord 0 0x0706050403020100).setWord 1 0x0F0E0D0C0B0A0908).setWord 2 0x7766554433221100).setWord 3 0xFFEEDDCCBBAA9988
+
+def sveAesKey256 : ZReg :=
+  (((ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000).setWord 2 0x1716151413121110).setWord 3 0x1F1E1D1C1B1A1918
+
+theorem sve_aes_semantics :
+    (sveAesRoundZ false 128 sveAesSt0 sveAesKey0).getWord 0 = 0x7BAB01F276676B63 ∧
+    (sveAesRoundZ false 128 sveAesSt0 sveAesKey0).getWord 1 = 0x2B6F7CFEC577D730 ∧
+    (sveAesRoundZ true 128 sveAesSt0 sveAesKey0).getWord 0 = 0x9ED7093038A3F352 ∧
+    (sveAesRoundZ true 128 sveAesSt0 sveAesKey0).getWord 1 = 0xD5A54081FB6A36BF ∧
+    (sveAesMixZ false 128 sveAesSt0).getWord 0 = 0x0104030605000702 ∧
+    (sveAesMixZ false 128 sveAesSt0).getWord 1 = 0x090C0B0E0D080F0A ∧
+    (sveAesMixZ true 128 sveAesSt0).getWord 0 = 0x090C0B0E0D080F0A ∧
+    (sveAesMixZ true 128 sveAesSt0).getWord 1 = 0x0104030605000702 ∧
+    (sveAesRoundZ false 128 sveAesSt1 sveAesKey1).getWord 0 = 0xB78CCD53E1E709CA ∧
+    (sveAesRoundZ false 128 sveAesSt1 sveAesKey1).getWord 1 = 0xE0516370D004BA60 ∧
+    (sveAesRoundZ true 128 sveAesSt1 sveAesKey1).getWord 0 = 0x4717526C90FC1F7C ∧
+    (sveAesRoundZ true 128 sveAesSt1 sveAesKey1).getWord 1 = 0x54D03A60A0087296 ∧
+    (sveAesMixZ false 128 sveAesSt1).getWord 0 = 0x1144336655007722 ∧
+    (sveAesMixZ false 128 sveAesSt1).getWord 1 = 0x99CCBBEEDD88FFAA ∧
+    (sveAesMixZ true 128 sveAesSt1).getWord 0 = 0x99CCBBEEDD88FFAA ∧
+    (sveAesMixZ true 128 sveAesSt1).getWord 1 = 0x1144336655007722 ∧
+    (sveAesRoundZ false 128 sveAesSt2 sveAesKey2).getWord 0 = 0x99E64AA549615DE6 ∧
+    (sveAesRoundZ false 128 sveAesSt2 sveAesKey2).getWord 1 = 0x8588666878627D93 ∧
+    (sveAesRoundZ true 128 sveAesSt2 sveAesKey2).getWord 0 = 0x0A77A94CDD2D8277 ∧
+    (sveAesRoundZ true 128 sveAesSt2 sveAesKey2).getWord 1 = 0x6985A7261D0EB494 ∧
+    (sveAesMixZ false 128 sveAesSt2).getWord 0 = 0xAB01EF45AF3EA91A ∧
+    (sveAesMixZ false 128 sveAesSt2).getWord 1 = 0x54FE10BA238967CD ∧
+    (sveAesMixZ true 128 sveAesSt2).getWord 0 = 0xA00AE44EB7AEB18A ∧
+    (sveAesMixZ true 128 sveAesSt2).getWord 1 = 0x5FF51BB128826CC6 ∧
+    (sveAesRoundZ false 256 sveAesSt256 sveAesKey256).getWord 0 = 0x7BAB01F276676B63 ∧
+    (sveAesRoundZ false 256 sveAesSt256 sveAesKey256).getWord 1 = 0x2B6F7CFEC577D730 ∧
+    (sveAesRoundZ false 256 sveAesSt256 sveAesKey256).getWord 2 = 0xB78CCD53E1E709CA ∧
+    (sveAesRoundZ false 256 sveAesSt256 sveAesKey256).getWord 3 = 0xE0516370D004BA60 ∧
+    (sveAesRoundZ true 256 sveAesSt256 sveAesKey256).getWord 0 = 0x9ED7093038A3F352 ∧
+    (sveAesRoundZ true 256 sveAesSt256 sveAesKey256).getWord 1 = 0xD5A54081FB6A36BF ∧
+    (sveAesRoundZ true 256 sveAesSt256 sveAesKey256).getWord 2 = 0x4717526C90FC1F7C ∧
+    (sveAesRoundZ true 256 sveAesSt256 sveAesKey256).getWord 3 = 0x54D03A60A0087296 ∧
+    (sveAesMixZ false 256 sveAesSt256).getWord 0 = 0x0104030605000702 ∧
+    (sveAesMixZ false 256 sveAesSt256).getWord 1 = 0x090C0B0E0D080F0A ∧
+    (sveAesMixZ false 256 sveAesSt256).getWord 2 = 0x1144336655007722 ∧
+    (sveAesMixZ false 256 sveAesSt256).getWord 3 = 0x99CCBBEEDD88FFAA ∧
+    (sveAesMixZ true 256 sveAesSt256).getWord 0 = 0x090C0B0E0D080F0A ∧
+    (sveAesMixZ true 256 sveAesSt256).getWord 1 = 0x0104030605000702 ∧
+    (sveAesMixZ true 256 sveAesSt256).getWord 2 = 0x99CCBBEEDD88FFAA ∧
+    (sveAesMixZ true 256 sveAesSt256).getWord 3 = 0x1144336655007722 := by
+  decide +kernel
+
+/-! SVE SM4E/SM4EKEY four-round transforms. -/
+
+theorem sve_sm4e_encodes :
+    encode (.vFp (.misc (.sveSm4e (x 0) (x 1)))) = 0x4523E020 := by
+  decide +kernel
+
+theorem sve_sm4e_z5_encodes :
+    encode (.vFp (.misc (.sveSm4e (x 5) (x 10)))) = 0x4523E145 := by
+  decide +kernel
+
+theorem sve_sm4e_z31_encodes :
+    encode (.vFp (.misc (.sveSm4e (x 31) (x 31)))) = 0x4523E3FF := by
+  decide +kernel
+
+theorem sve_sm4ekey_encodes :
+    encode (.vFp (.misc (.sveSm4ekey (x 0) (x 0) (x 1)))) = 0x4521F000 := by
+  decide +kernel
+
+theorem sve_sm4ekey_z5_z10_z20_encodes :
+    encode (.vFp (.misc (.sveSm4ekey (x 5) (x 10) (x 20)))) = 0x4534F145 := by
+  decide +kernel
+
+theorem sve_sm4ekey_z31_encodes :
+    encode (.vFp (.misc (.sveSm4ekey (x 31) (x 31) (x 31)))) = 0x453FF3FF := by
+  decide +kernel
+
+theorem sve_sm4ekey_z0_z1_z2_encodes :
+    encode (.vFp (.misc (.sveSm4ekey (x 0) (x 1) (x 2)))) = 0x4522F020 := by
+  decide +kernel
+
+theorem sve_sm4e_roundtrip :
+    decode? (encode (.vFp (.misc (.sveSm4e (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveSm4e (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sm4ekey_roundtrip :
+    decode? (encode (.vFp (.misc (.sveSm4ekey (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveSm4ekey (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveSm4St0 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveSm4Key0 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveSm4St1 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveSm4Key1 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveSm4St2 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000200000001).setWord 1 0x0000000400000003
+
+def sveSm4Key2 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveSm4St3 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000200000001).setWord 1 0x0000000400000003
+
+def sveSm4Key3 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveSm4St4 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000200000001).setWord 1 0x0000000400000003
+
+def sveSm4Key4 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000600000005).setWord 1 0x0000000800000007
+
+def sveSm4St5 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000200000001).setWord 1 0x0000000400000003
+
+def sveSm4Key5 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000600000005).setWord 1 0x0000000800000007
+
+def sveSm4St6 : ZReg :=
+  (ZReg.zero.setWord 0 0x89ABCDEF01234567).setWord 1 0x76543210FEDCBA98
+
+def sveSm4Key6 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+def sveSm4St7 : ZReg :=
+  (ZReg.zero.setWord 0 0x89ABCDEF01234567).setWord 1 0x76543210FEDCBA98
+
+def sveSm4Key7 : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000
+
+theorem sve_sm4_semantics :
+    (sveSm4RoundsZ false 128 sveSm4St0 sveSm4Key0).getWord 0 = 0x2D2D2D2D5B5B5B5B ∧
+    (sveSm4RoundsZ false 128 sveSm4St0 sveSm4Key0).getWord 1 = 0xC7C7C7C79C9C9C9C ∧
+    (sveSm4RoundsZ true 128 sveSm4St1 sveSm4Key1).getWord 0 = 0xA7A7A7A767676767 ∧
+    (sveSm4RoundsZ true 128 sveSm4St1 sveSm4Key1).getWord 1 = 0x4C4C4C4CFAFAFAFA ∧
+    (sveSm4RoundsZ false 128 sveSm4St2 sveSm4Key2).getWord 0 = 0x898CE8D16C8787B1 ∧
+    (sveSm4RoundsZ false 128 sveSm4St2 sveSm4Key2).getWord 1 = 0xE78057BAB9CD8D38 ∧
+    (sveSm4RoundsZ true 128 sveSm4St3 sveSm4Key3).getWord 0 = 0x7B82D50F7CE18751 ∧
+    (sveSm4RoundsZ true 128 sveSm4St3 sveSm4Key3).getWord 1 = 0xF71D02DCE0A4D8A7 ∧
+    (sveSm4RoundsZ false 128 sveSm4St4 sveSm4Key4).getWord 0 = 0x2D2D2D2F5B5B5B5A ∧
+    (sveSm4RoundsZ false 128 sveSm4St4 sveSm4Key4).getWord 1 = 0xA05E5E3D9C9C9C9F ∧
+    (sveSm4RoundsZ true 128 sveSm4St5 sveSm4Key5).getWord 0 = 0xA7A7A7A567676766 ∧
+    (sveSm4RoundsZ true 128 sveSm4St5 sveSm4Key5).getWord 1 = 0x085D4CC0FAFAFAF9 ∧
+    (sveSm4RoundsZ false 128 sveSm4St6 sveSm4Key6).getWord 0 = 0xBF93C8556FD2C5AE ∧
+    (sveSm4RoundsZ false 128 sveSm4St6 sveSm4Key6).getWord 1 = 0x17B3893975ED37C0 ∧
+    (sveSm4RoundsZ true 128 sveSm4St7 sveSm4Key7).getWord 0 = 0x63B1FA75CEEB1EE2 ∧
+    (sveSm4RoundsZ true 128 sveSm4St7 sveSm4Key7).getWord 1 = 0x9E704BA4B90F7555 := by
+  decide +kernel
+
+def sveSm4St256_0 : ZReg :=
+  (((ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000).setWord 2 0x0000000200000001).setWord 3 0x0000000400000003
+
+def sveSm4Key256_0 : ZReg :=
+  (((ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000).setWord 2 0x0000000000000000).setWord 3 0x0000000000000000
+
+def sveSm4St256_1 : ZReg :=
+  (((ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000).setWord 2 0x0000000200000001).setWord 3 0x0000000400000003
+
+def sveSm4Key256_1 : ZReg :=
+  (((ZReg.zero.setWord 0 0x0000000000000000).setWord 1 0x0000000000000000).setWord 2 0x0000000000000000).setWord 3 0x0000000000000000
+
+theorem sve_sm4_vl256_semantics :
+    (sveSm4RoundsZ false 256 sveSm4St256_0 sveSm4Key256_0).getWord 0 = 0x2D2D2D2D5B5B5B5B ∧
+    (sveSm4RoundsZ false 256 sveSm4St256_0 sveSm4Key256_0).getWord 1 = 0xC7C7C7C79C9C9C9C ∧
+    (sveSm4RoundsZ false 256 sveSm4St256_0 sveSm4Key256_0).getWord 2 = 0x898CE8D16C8787B1 ∧
+    (sveSm4RoundsZ false 256 sveSm4St256_0 sveSm4Key256_0).getWord 3 = 0xE78057BAB9CD8D38 ∧
+    (sveSm4RoundsZ true 256 sveSm4St256_1 sveSm4Key256_1).getWord 0 = 0xA7A7A7A767676767 ∧
+    (sveSm4RoundsZ true 256 sveSm4St256_1 sveSm4Key256_1).getWord 1 = 0x4C4C4C4CFAFAFAFA ∧
+    (sveSm4RoundsZ true 256 sveSm4St256_1 sveSm4Key256_1).getWord 2 = 0x7B82D50F7CE18751 ∧
+    (sveSm4RoundsZ true 256 sveSm4St256_1 sveSm4Key256_1).getWord 3 = 0xF71D02DCE0A4D8A7 := by
+  decide +kernel
+
+/-! SVE2 SHA3 RAX1 rotate-and-XOR for 64-bit lanes. -/
+
+theorem sve_rax1_encodes :
+    encode (.vFp (.misc (.sveRax1 (x 0) (x 1) (x 2)))) = 0x4522F420 := by
+  decide +kernel
+
+theorem sve_rax1_z5_encodes :
+    encode (.vFp (.misc (.sveRax1 (x 5) (x 5) (x 10)))) = 0x452AF4A5 := by
+  decide +kernel
+
+theorem sve_rax1_z31_encodes :
+    encode (.vFp (.misc (.sveRax1 (x 31) (x 31) (x 31)))) = 0x453FF7FF := by
+  decide +kernel
+
+theorem sve_rax1_roundtrip :
+    decode? (encode (.vFp (.misc (.sveRax1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveRax1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveRax1A0 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0123456789ABCDEF
+  z.setLane 64 1 0xFEDCBA9876543210
+
+def sveRax1B0 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x1111111111111111
+  z.setLane 64 1 0x8000000000000000
+
+def sveRax1A1 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000000000
+  z.setLane 64 1 0x0000000000000000
+
+def sveRax1B1 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000000000
+  z.setLane 64 1 0x0000000000000000
+
+def sveRax1A2 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0xFFFFFFFFFFFFFFFF
+  z.setLane 64 1 0x8000000000000000
+
+def sveRax1B2 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x0000000000000001
+  z.setLane 64 1 0x4000000000000000
+
+def sveRax1A3 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0xDEADBEEFCAFEBABE
+  z.setLane 64 1 0x0011223344556677
+
+def sveRax1B3 : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x8000000000000001
+  z.setLane 64 1 0xFEDCBA9876543210
+
+theorem sve_rax1_semantics :
+    (sveRax1Z 128 sveRax1A0 sveRax1B0).getWord 0 = 0x23016745AB89EFCD ∧
+    (sveRax1Z 128 sveRax1A0 sveRax1B0).getWord 1 = 0xFEDCBA9876543211 ∧
+    (sveRax1Z 128 sveRax1A1 sveRax1B1).getWord 0 = 0x0000000000000000 ∧
+    (sveRax1Z 128 sveRax1A1 sveRax1B1).getWord 1 = 0x0000000000000000 ∧
+    (sveRax1Z 128 sveRax1A2 sveRax1B2).getWord 0 = 0xFFFFFFFFFFFFFFFD ∧
+    (sveRax1Z 128 sveRax1A2 sveRax1B2).getWord 1 = 0x0000000000000000 ∧
+    (sveRax1Z 128 sveRax1A3 sveRax1B3).getWord 0 = 0xDEADBEEFCAFEBABD ∧
+    (sveRax1Z 128 sveRax1A3 sveRax1B3).getWord 1 = 0xFDA85703A8FD0256 := by
+  decide +kernel
+
+/-! SVE2 i8mm matrix multiply-accumulate SMMLA/UMMLA/USMMLA. -/
+
+theorem sve_smmla_encodes :
+    encode (.vFp (.misc (.sveMmla .smmla (x 0) (x 1) (x 2)))) = 0x45029820 := by
+  decide +kernel
+
+theorem sve_ummla_encodes :
+    encode (.vFp (.misc (.sveMmla .ummla (x 0) (x 1) (x 2)))) = 0x45C29820 := by
+  decide +kernel
+
+theorem sve_usmmla_encodes :
+    encode (.vFp (.misc (.sveMmla .usmmla (x 0) (x 1) (x 2)))) = 0x45829820 := by
+  decide +kernel
+
+theorem sve_smmla_z5_encodes :
+    encode (.vFp (.misc (.sveMmla .smmla (x 5) (x 10) (x 20)))) = 0x45149945 := by
+  decide +kernel
+
+theorem sve_ummla_z5_encodes :
+    encode (.vFp (.misc (.sveMmla .ummla (x 5) (x 10) (x 20)))) = 0x45D49945 := by
+  decide +kernel
+
+theorem sve_usmmla_z5_encodes :
+    encode (.vFp (.misc (.sveMmla .usmmla (x 5) (x 10) (x 20)))) = 0x45949945 := by
+  decide +kernel
+
+theorem sve_smmla_z31_encodes :
+    encode (.vFp (.misc (.sveMmla .smmla (x 31) (x 31) (x 31)))) = 0x451F9BFF := by
+  decide +kernel
+
+theorem sve_smmla_roundtrip :
+    decode? (encode (.vFp (.misc (.sveMmla .smmla (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveMmla .smmla (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_ummla_roundtrip :
+    decode? (encode (.vFp (.misc (.sveMmla .ummla (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveMmla .ummla (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_usmmla_roundtrip :
+    decode? (encode (.vFp (.misc (.sveMmla .usmmla (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveMmla .usmmla (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveMmlaA0 : ZReg :=
+  (ZReg.zero.setWord 0 0x2C3447727D8C0C39).setWord 1 0x650D776F2F0F10D8
+
+def sveMmlaB0 : ZReg :=
+  (ZReg.zero.setWord 0 0xAED851038EE570D6).setWord 1 0x31C22F34AC6E4F8E
+
+def sveMmlaAcc0 : ZReg :=
+  (ZReg.zero.setWord 0 0x11CE5DD2EC1B8CA1).setWord 1 0xC5E7CE8AA9488D99
+
+def sveMmlaA1 : ZReg :=
+  (ZReg.zero.setWord 0 0x53BAE88EC2337728).setWord 1 0x537D5724886BB5BD
+
+def sveMmlaB1 : ZReg :=
+  (ZReg.zero.setWord 0 0x10751CA6708AC2EC).setWord 1 0xFF6CA16C2189CDA1
+
+def sveMmlaAcc1 : ZReg :=
+  (ZReg.zero.setWord 0 0x43CF2FDE757750A9).setWord 1 0x663F1C9795A76D79
+
+def sveMmlaA2 : ZReg :=
+  (ZReg.zero.setWord 0 0x514E38182EFC4670).setWord 1 0x3A0580EFC3C520D8
+
+def sveMmlaB2 : ZReg :=
+  (ZReg.zero.setWord 0 0x01E850DE9639AE88).setWord 1 0x52BF4E6598365B86
+
+def sveMmlaAcc2 : ZReg :=
+  (ZReg.zero.setWord 0 0x04FC6D8252FBE43B).setWord 1 0x4EB93EFFEDD96831
+
+def sveMmlaA3 : ZReg :=
+  (ZReg.zero.setWord 0 0x414023F82B287B1D).setWord 1 0xCC9F666CD88754F3
+
+def sveMmlaB3 : ZReg :=
+  (ZReg.zero.setWord 0 0xAD20737E3DE7E0BF).setWord 1 0x22751E240370750A
+
+def sveMmlaAcc3 : ZReg :=
+  (ZReg.zero.setWord 0 0xDC1110C1E7C99B26).setWord 1 0xAB4220A73CEDDF2D
+
+def sveMmlaA4 : ZReg :=
+  (ZReg.zero.setWord 0 0x3061D0F27CF2436D).setWord 1 0x321BEFD2D8B5DC31
+
+def sveMmlaB4 : ZReg :=
+  (ZReg.zero.setWord 0 0xE561627F37ADCE1F).setWord 1 0xE2267FEC8E5DD847
+
+def sveMmlaAcc4 : ZReg :=
+  (ZReg.zero.setWord 0 0x3C835DC019108BE5).setWord 1 0x7B3A4E3E680AC07A
+
+def sveMmlaA5 : ZReg :=
+  (ZReg.zero.setWord 0 0xE887C701C2541ECD).setWord 1 0x1D6F97614FF9D892
+
+def sveMmlaB5 : ZReg :=
+  (ZReg.zero.setWord 0 0x291D50F4191DA01F).setWord 1 0x147E3DCE7822235F
+
+def sveMmlaAcc5 : ZReg :=
+  (ZReg.zero.setWord 0 0x85D516959E8FC965).setWord 1 0xB758588DEF48E8D5
+
+def sveMmlaA6 : ZReg :=
+  (ZReg.zero.setWord 0 0x25A1EA9943CA877A).setWord 1 0xB243876D2533EA04
+
+def sveMmlaB6 : ZReg :=
+  (ZReg.zero.setWord 0 0x049AE05091BD7D23).setWord 1 0x8B4F363B87443599
+
+def sveMmlaAcc6 : ZReg :=
+  (ZReg.zero.setWord 0 0xDA587E8A57C700AA).setWord 1 0x0D01280F81627CF1
+
+def sveMmlaA7 : ZReg :=
+  (ZReg.zero.setWord 0 0x528642AA01168DD8).setWord 1 0xBD124C263904DAE2
+
+def sveMmlaB7 : ZReg :=
+  (ZReg.zero.setWord 0 0xB714BA9D1541DC4B).setWord 1 0x53794FD0B5347F6B
+
+def sveMmlaAcc7 : ZReg :=
+  (ZReg.zero.setWord 0 0xE1A47E10CF8EBC5A).setWord 1 0xEE49F3290658663A
+
+def sveMmlaA8 : ZReg :=
+  (ZReg.zero.setWord 0 0x71F013C33751887F).setWord 1 0x620C72749CB3EB66
+
+def sveMmlaB8 : ZReg :=
+  (ZReg.zero.setWord 0 0xA9CCB38E238EA8CC).setWord 1 0xDE3713875B853B0E
+
+def sveMmlaAcc8 : ZReg :=
+  (ZReg.zero.setWord 0 0x1D9AF659C9535B63).setWord 1 0x6FA1773530A900AD
+
+theorem sve_mmla_semantics :
+    (sveMmlaZ .smmla 128 sveMmlaAcc0 sveMmlaA0 sveMmlaB0).getWord 0 = 0x11CE0D4DEC1B5EAE ∧
+    (sveMmlaZ .smmla 128 sveMmlaAcc0 sveMmlaA0 sveMmlaB0).getWord 1 = 0xC5E818E4A9488938 ∧
+    (sveMmlaZ .smmla 128 sveMmlaAcc1 sveMmlaA1 sveMmlaB1).getWord 0 = 0x43CEA493757708BB ∧
+    (sveMmlaZ .smmla 128 sveMmlaAcc1 sveMmlaA1 sveMmlaB1).getWord 1 = 0x663F268095A75A3A ∧
+    (sveMmlaZ .smmla 128 sveMmlaAcc2 sveMmlaA2 sveMmlaB2).getWord 0 = 0x04FC5E2852FB8CB0 ∧
+    (sveMmlaZ .smmla 128 sveMmlaAcc2 sveMmlaA2 sveMmlaB2).getWord 1 = 0x4EB94D5FEDD956D4 ∧
+    (sveMmlaZ .ummla 128 sveMmlaAcc3 sveMmlaA3 sveMmlaB3).getWord 0 = 0xDC11A8F7E7CB0876 ∧
+    (sveMmlaZ .ummla 128 sveMmlaAcc3 sveMmlaA3 sveMmlaB3).getWord 1 = 0xAB430D083CF08BF9 ∧
+    (sveMmlaZ .ummla 128 sveMmlaAcc4 sveMmlaA4 sveMmlaB4).getWord 0 = 0x3C85D0431912A48F ∧
+    (sveMmlaZ .ummla 128 sveMmlaAcc4 sveMmlaA4 sveMmlaB4).getWord 1 = 0x7B3D3755680D1ACB ∧
+    (sveMmlaZ .ummla 128 sveMmlaAcc5 sveMmlaA5 sveMmlaB5).getWord 0 = 0x85D651A59E908505 ∧
+    (sveMmlaZ .ummla 128 sveMmlaAcc5 sveMmlaA5 sveMmlaB5).getWord 1 = 0xB7599D4CEF4A424B ∧
+    (sveMmlaZ .usmmla 128 sveMmlaAcc6 sveMmlaA6 sveMmlaB6).getWord 0 = 0xDA58F4C957C6D456 ∧
+    (sveMmlaZ .usmmla 128 sveMmlaAcc6 sveMmlaA6 sveMmlaB6).getWord 1 = 0x0D014BE08162CBA1 ∧
+    (sveMmlaZ .usmmla 128 sveMmlaAcc7 sveMmlaA7 sveMmlaB7).getWord 0 = 0xE1A570E2CF8E8CC5 ∧
+    (sveMmlaZ .usmmla 128 sveMmlaAcc7 sveMmlaA7 sveMmlaB7).getWord 1 = 0xEE4B03FF06583782 ∧
+    (sveMmlaZ .usmmla 128 sveMmlaAcc8 sveMmlaA8 sveMmlaB8).getWord 0 = 0x1D9AD311C9524296 ∧
+    (sveMmlaZ .usmmla 128 sveMmlaAcc8 sveMmlaA8 sveMmlaB8).getWord 1 = 0x6FA15B9730A7E71B := by
+  decide +kernel
+
+def sveMmlaA256_0 : ZReg :=
+  (((ZReg.zero.setWord 0 0x993FA0A923DCBA64).setWord 1 0xD7624197CEA7D19E).setWord 2 0x6B929B00CF9A59C2).setWord 3 0x56F26DE2E2EEA4DC
+
+def sveMmlaB256_0 : ZReg :=
+  (((ZReg.zero.setWord 0 0x65739E782FAB912B).setWord 1 0xD4E925F37D170C4B).setWord 2 0x36024B7CCCFDC463).setWord 3 0xE93E7F19ED5A70D9
+
+def sveMmlaAcc256_0 : ZReg :=
+  (((ZReg.zero.setWord 0 0x7337C599DC8AEE30).setWord 1 0x3D3F3799C074718E).setWord 2 0xB6AAE05B709B7D97).setWord 3 0x55FA1AB83C07C574
+
+def sveMmlaA256_1 : ZReg :=
+  (((ZReg.zero.setWord 0 0x206D4EC4764D4629).setWord 1 0xD7691FD4EEA9D0D4).setWord 2 0xC798B403F4C20AC7).setWord 3 0x0EF8DF8B70F970D6
+
+def sveMmlaB256_1 : ZReg :=
+  (((ZReg.zero.setWord 0 0xC90D41EF54CFACC7).setWord 1 0x85195DEC45DB2A0D).setWord 2 0x8EC2ACA7E86CA7C2).setWord 3 0x72B31A09F02981D7
+
+def sveMmlaAcc256_1 : ZReg :=
+  (((ZReg.zero.setWord 0 0xA6D964A3A66FD7F7).setWord 1 0xF319C125C1156D6D).setWord 2 0x205004942702878B).setWord 3 0x37CC863BAB61A7B1
+
+def sveMmlaA256_2 : ZReg :=
+  (((ZReg.zero.setWord 0 0x0D379F533A55BC83).setWord 1 0x9A347C2665CBC09F).setWord 2 0x06AE23BDDBB1153D).setWord 3 0xDE4EEBB9DD36FAD7
+
+def sveMmlaB256_2 : ZReg :=
+  (((ZReg.zero.setWord 0 0x7DA589DFEEF78A5A).setWord 1 0x0EACC2ED7CE68E2C).setWord 2 0xAE84B56CF95DA6FD).setWord 3 0xFAD07B2B61058D8F
+
+def sveMmlaAcc256_2 : ZReg :=
+  (((ZReg.zero.setWord 0 0x046A0DF5B63B4DC3).setWord 1 0x3E493F434B5305E5).setWord 2 0x58007C025E781FD7).setWord 3 0x7428A6568CE6424D
+
+theorem sve_mmla_vl256_semantics :
+    (sveMmlaZ .smmla 256 sveMmlaAcc256_0 sveMmlaA256_0 sveMmlaB256_0).getWord 0 = 0x7337F00EDC8B1F59 ∧
+    (sveMmlaZ .smmla 256 sveMmlaAcc256_0 sveMmlaA256_0 sveMmlaB256_0).getWord 1 = 0x3D3F053EC0745B97 ∧
+    (sveMmlaZ .smmla 256 sveMmlaAcc256_0 sveMmlaA256_0 sveMmlaB256_0).getWord 2 = 0xB6AA9A28709B5406 ∧
+    (sveMmlaZ .smmla 256 sveMmlaAcc256_0 sveMmlaA256_0 sveMmlaB256_0).getWord 3 = 0x55FA1BE13C07F6D5 ∧
+    (sveMmlaZ .ummla 256 sveMmlaAcc256_1 sveMmlaA256_1 sveMmlaB256_1).getWord 0 = 0xA6DAC02CA671754C ∧
+    (sveMmlaZ .ummla 256 sveMmlaAcc256_1 sveMmlaA256_1 sveMmlaB256_1).getWord 1 = 0xF31C0769C118F0A7 ∧
+    (sveMmlaZ .ummla 256 sveMmlaAcc256_1 sveMmlaA256_1 sveMmlaB256_1).getWord 2 = 0x205289DA2705B04E ∧
+    (sveMmlaZ .ummla 256 sveMmlaAcc256_1 sveMmlaA256_1 sveMmlaB256_1).getWord 3 = 0x37CED273AB6515AE ∧
+    (sveMmlaZ .usmmla 256 sveMmlaAcc256_2 sveMmlaA256_2 sveMmlaB256_2).getWord 0 = 0x0469A636B63ABC48 ∧
+    (sveMmlaZ .usmmla 256 sveMmlaAcc256_2 sveMmlaA256_2 sveMmlaB256_2).getWord 1 = 0x3E48F7E74B52D13A ∧
+    (sveMmlaZ .usmmla 256 sveMmlaAcc256_2 sveMmlaA256_2 sveMmlaB256_2).getWord 2 = 0x5800BDE25E784155 ∧
+    (sveMmlaZ .usmmla 256 sveMmlaAcc256_2 sveMmlaA256_2 sveMmlaB256_2).getWord 3 = 0x7428A8148CE591C6 := by
+  decide +kernel
+
+/-! SVE2 bitperm BEXT/BDEP/BGRP bit extraction, deposit and grouping. -/
+
+theorem sve_bext_b_encodes :
+    encode (.vFp (.misc (.sveBitperm .bext 8 (x 0) (x 1) (x 2)))) =
+      0x4502B020 := by
+  decide +kernel
+
+theorem sve_bdep_b_encodes :
+    encode (.vFp (.misc (.sveBitperm .bdep 8 (x 0) (x 1) (x 2)))) =
+      0x4502B420 := by
+  decide +kernel
+
+theorem sve_bgrp_b_encodes :
+    encode (.vFp (.misc (.sveBitperm .bgrp 8 (x 0) (x 1) (x 2)))) =
+      0x4502B820 := by
+  decide +kernel
+
+theorem sve_bext_h_encodes :
+    encode (.vFp (.misc (.sveBitperm .bext 16 (x 0) (x 1) (x 2)))) =
+      0x4542B020 := by
+  decide +kernel
+
+theorem sve_bdep_h_encodes :
+    encode (.vFp (.misc (.sveBitperm .bdep 16 (x 0) (x 1) (x 2)))) =
+      0x4542B420 := by
+  decide +kernel
+
+theorem sve_bgrp_h_encodes :
+    encode (.vFp (.misc (.sveBitperm .bgrp 16 (x 0) (x 1) (x 2)))) =
+      0x4542B820 := by
+  decide +kernel
+
+theorem sve_bext_s_encodes :
+    encode (.vFp (.misc (.sveBitperm .bext 32 (x 0) (x 1) (x 2)))) =
+      0x4582B020 := by
+  decide +kernel
+
+theorem sve_bdep_s_encodes :
+    encode (.vFp (.misc (.sveBitperm .bdep 32 (x 0) (x 1) (x 2)))) =
+      0x4582B420 := by
+  decide +kernel
+
+theorem sve_bgrp_s_encodes :
+    encode (.vFp (.misc (.sveBitperm .bgrp 32 (x 0) (x 1) (x 2)))) =
+      0x4582B820 := by
+  decide +kernel
+
+theorem sve_bext_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bext 64 (x 0) (x 1) (x 2)))) =
+      0x45C2B020 := by
+  decide +kernel
+
+theorem sve_bdep_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bdep 64 (x 0) (x 1) (x 2)))) =
+      0x45C2B420 := by
+  decide +kernel
+
+theorem sve_bgrp_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bgrp 64 (x 0) (x 1) (x 2)))) =
+      0x45C2B820 := by
+  decide +kernel
+
+theorem sve_bext_z5_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bext 64 (x 5) (x 10) (x 20)))) =
+      0x45D4B145 := by
+  decide +kernel
+
+theorem sve_bdep_z5_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bdep 64 (x 5) (x 10) (x 20)))) =
+      0x45D4B545 := by
+  decide +kernel
+
+theorem sve_bgrp_z5_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bgrp 64 (x 5) (x 10) (x 20)))) =
+      0x45D4B945 := by
+  decide +kernel
+
+theorem sve_bext_z31_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bext 64 (x 31) (x 31) (x 31)))) =
+      0x45DFB3FF := by
+  decide +kernel
+
+theorem sve_bdep_z31_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bdep 64 (x 31) (x 31) (x 31)))) =
+      0x45DFB7FF := by
+  decide +kernel
+
+theorem sve_bgrp_z31_d_encodes :
+    encode (.vFp (.misc (.sveBitperm .bgrp 64 (x 31) (x 31) (x 31)))) =
+      0x45DFBBFF := by
+  decide +kernel
+
+theorem sve_bext_roundtrip :
+    decode? (encode (.vFp (.misc (.sveBitperm .bext 32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveBitperm .bext 32 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_bdep_roundtrip :
+    decode? (encode (.vFp (.misc (.sveBitperm .bdep 32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveBitperm .bdep 32 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_bgrp_roundtrip :
+    decode? (encode (.vFp (.misc (.sveBitperm .bgrp 32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveBitperm .bgrp 32 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveBitpermZn : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x8133CC55F00F96AA
+  z.setLane 64 1 0x9124BD42DBE7187E
+
+def sveBitpermZm : ZReg :=
+  let z := ZReg.zero.setLane 64 0 0x7E8155AAF00FCC5A
+  z.setLane 64 1 0x785634126699C33C
+
+theorem sve_bitperm_semantics :
+    (sveBitpermZ .bext 8 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x00010A000F0F0903 ∧
+    (sveBitpermZ .bext 8 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x020207010909000F ∧
+    (sveBitpermZ .bdep 8 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x02815022000F4848 ∧
+    (sveBitpermZ .bdep 8 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x0810241046198038 ∧
+    (sveBitpermZ .bgrp 8 128 sveBitpermZn sveBitpermZm).getWord 0 = 0xC065AAF00F0F69C3 ∧
+    (sveBitpermZ .bgrp 8 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x9242AF41F9F9606F ∧
+    (sveBitpermZ .bext 16 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x000100A000FF0093 ∧
+    (sveBitpermZ .bext 16 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x0022001D0099000F ∧
+    (sveBitpermZ .bdep 16 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x18811122000F8848 ∧
+    (sveBitpermZ .bdep 16 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x1010001064194338 ∧
+    (sveBitpermZ .bgrp 16 128 sveBitpermZn sveBitpermZm).getWord 0 = 0xD901AFA000FF6C93 ∧
+    (sveBitpermZ .bgrp 16 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x9422AA1DFF99660F ∧
+    (sveBitpermZ .bext 32 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x000001A00000FF93 ∧
+    (sveBitpermZ .bext 32 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x0000045D0000990F ∧
+    (sveBitpermZ .bdep 32 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x6600112290068848 ∧
+    (sveBitpermZ .bdep 32 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x7044001002804338 ∧
+    (sveBitpermZ .bgrp 32 128 sveBitpermZn sveBitpermZm).getWord 0 = 0xD9AF01A0006CFF93 ∧
+    (sveBitpermZ .bgrp 32 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x94AA045DFF66990F ∧
+    (sveBitpermZ .bext 64 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x0000000001A0FF93 ∧
+    (sveBitpermZ .bext 64 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x00000000045D990F ∧
+    (sveBitpermZ .bdep 64 128 sveBitpermZn sveBitpermZm).getWord 0 = 0x780000AA90068848 ∧
+    (sveBitpermZ .bdep 64 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x6856041202804338 ∧
+    (sveBitpermZ .bgrp 64 128 sveBitpermZn sveBitpermZm).getWord 0 = 0xD9AF006C01A0FF93 ∧
+    (sveBitpermZ .bgrp 64 128 sveBitpermZn sveBitpermZm).getWord 1 = 0x94AA1FECC45D990F := by
+  decide +kernel
+
+/-! SVE2 complex add CADD/SQCADD complex addition with 90/270 rotation. -/
+
+theorem sve_cadd_b_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false false 8 (x 0) (x 2)))) =
+      0x4500D840 := by
+  decide +kernel
+
+theorem sve_cadd_b_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false true 8 (x 0) (x 2)))) =
+      0x4500DC40 := by
+  decide +kernel
+
+theorem sve_sqcadd_b_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true false 8 (x 0) (x 2)))) =
+      0x4501D840 := by
+  decide +kernel
+
+theorem sve_sqcadd_b_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true true 8 (x 0) (x 2)))) =
+      0x4501DC40 := by
+  decide +kernel
+
+theorem sve_cadd_h_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false false 16 (x 0) (x 2)))) =
+      0x4540D840 := by
+  decide +kernel
+
+theorem sve_cadd_h_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false true 16 (x 0) (x 2)))) =
+      0x4540DC40 := by
+  decide +kernel
+
+theorem sve_sqcadd_h_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true false 16 (x 0) (x 2)))) =
+      0x4541D840 := by
+  decide +kernel
+
+theorem sve_sqcadd_h_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true true 16 (x 0) (x 2)))) =
+      0x4541DC40 := by
+  decide +kernel
+
+theorem sve_cadd_s_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false false 32 (x 0) (x 2)))) =
+      0x4580D840 := by
+  decide +kernel
+
+theorem sve_cadd_s_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false true 32 (x 0) (x 2)))) =
+      0x4580DC40 := by
+  decide +kernel
+
+theorem sve_sqcadd_s_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true false 32 (x 0) (x 2)))) =
+      0x4581D840 := by
+  decide +kernel
+
+theorem sve_sqcadd_s_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true true 32 (x 0) (x 2)))) =
+      0x4581DC40 := by
+  decide +kernel
+
+theorem sve_cadd_d_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false false 64 (x 0) (x 2)))) =
+      0x45C0D840 := by
+  decide +kernel
+
+theorem sve_cadd_d_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false true 64 (x 0) (x 2)))) =
+      0x45C0DC40 := by
+  decide +kernel
+
+theorem sve_sqcadd_d_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true false 64 (x 0) (x 2)))) =
+      0x45C1D840 := by
+  decide +kernel
+
+theorem sve_sqcadd_d_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true true 64 (x 0) (x 2)))) =
+      0x45C1DC40 := by
+  decide +kernel
+
+theorem sve_cadd_z5_d_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false true 64 (x 5) (x 20)))) =
+      0x45C0DE85 := by
+  decide +kernel
+
+theorem sve_sqcadd_z5_d_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true true 64 (x 5) (x 20)))) =
+      0x45C1DE85 := by
+  decide +kernel
+
+theorem sve_cadd_z31_b_270_encodes :
+    encode (.vFp (.misc (.sveComplexAdd false true 8 (x 31) (x 31)))) =
+      0x4500DFFF := by
+  decide +kernel
+
+theorem sve_sqcadd_z31_d_90_encodes :
+    encode (.vFp (.misc (.sveComplexAdd true false 64 (x 31) (x 31)))) =
+      0x45C1DBFF := by
+  decide +kernel
+
+theorem sve_cadd_b_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false false 8 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false false 8 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_cadd_b_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false true 8 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false true 8 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_b_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true false 8 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true false 8 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_b_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true true 8 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true true 8 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_cadd_h_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false false 16 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false false 16 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_cadd_h_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false true 16 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false true 16 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_h_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true false 16 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true false 16 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_h_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true true 16 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true true 16 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_cadd_s_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false false 32 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false false 32 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_cadd_s_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false true 32 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false true 32 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_s_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true false 32 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true false 32 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_s_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true true 32 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true true 32 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_cadd_d_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false false 64 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false false 64 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_cadd_d_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd false true 64 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd false true 64 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_d_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true false 64 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true false 64 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_sqcadd_d_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexAdd true true 64 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveComplexAdd true true 64 (x 5) (x 10)))) := by
+  decide +kernel
+
+def sveComplexDstB : ZReg :=
+  (ZReg.zero.setWord 0 0xCE329C64807FFE01).setWord 1 0x807F14ECF60AFF00
+
+def sveComplexSrcB : ZReg :=
+  (ZReg.zero.setWord 0 0x7F8078789C64140A).setWord 1 0xFF0128E29C640000
+
+def sveComplexDstH : ZReg :=
+  (ZReg.zero.setWord 0 0x80007FFFFFFE0001).setWord 1 0x00C8FF9C8AD07530
+
+def sveComplexSrcH : ZReg :=
+  (ZReg.zero.setWord 0 0xFF9C00640014000A).setWord 1 0x80007FFF4E204E20
+
+def sveComplexDstS : ZReg :=
+  (ZReg.zero.setWord 0 0xFFFFFFFE00000001).setWord 1 0x800000007FFFFFFF
+
+def sveComplexSrcS : ZReg :=
+  (ZReg.zero.setWord 0 0x000000140000000A).setWord 1 0xFFFFFF9C00000064
+
+def sveComplexDstD : ZReg :=
+  (ZReg.zero.setWord 0 0x7FFFFFFFFFFFFFFF).setWord 1 0x8000000000000000
+
+def sveComplexSrcD : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000064).setWord 1 0xFFFFFFFFFFFFFF9C
+
+theorem sve_complex_add_semantics :
+    (sveComplexAddZ false false 8 128 sveComplexDstB sveComplexSrcB).getWord 0 = 0x4EB314ECE4E308ED ∧
+    (sveComplexAddZ false false 8 128 sveComplexDstB sveComplexSrcB).getWord 1 = 0x8180F6C45A6EFF00 ∧
+    (sveComplexAddZ false true 8 128 sveComplexDstB sveComplexSrcB).getWord 0 = 0x4EB124DC1C1BF415 ∧
+    (sveComplexAddZ false true 8 128 sveComplexDstB sveComplexSrcB).getWord 1 = 0x7F7E321492A6FF00 ∧
+    (sveComplexAddZ true false 8 128 sveComplexDstB sveComplexSrcB).getWord 0 = 0x80B314ECE47F08ED ∧
+    (sveComplexAddZ true false 8 128 sveComplexDstB sveComplexSrcB).getWord 1 = 0x817FF6C45A6EFF00 ∧
+    (sveComplexAddZ true true 8 128 sveComplexDstB sveComplexSrcB).getWord 0 = 0x4E7F807F801BF415 ∧
+    (sveComplexAddZ true true 8 128 sveComplexDstB sveComplexSrcB).getWord 1 = 0x807E321492A6FF00 ∧
+    (sveComplexAddZ false false 16 128 sveComplexDstH sveComplexSrcH).getWord 0 = 0x806480630008FFED ∧
+    (sveComplexAddZ false false 16 128 sveComplexDstH sveComplexSrcH).getWord 1 = 0x80C77F9CD8F02710 ∧
+    (sveComplexAddZ false true 16 128 sveComplexDstH sveComplexSrcH).getWord 0 = 0x7F9C7F9BFFF40015 ∧
+    (sveComplexAddZ false true 16 128 sveComplexDstH sveComplexSrcH).getWord 1 = 0x80C97F9C3CB0C350 ∧
+    (sveComplexAddZ true false 16 128 sveComplexDstH sveComplexSrcH).getWord 0 = 0x80647FFF0008FFED ∧
+    (sveComplexAddZ true false 16 128 sveComplexDstH sveComplexSrcH).getWord 1 = 0x7FFF7F9CD8F02710 ∧
+    (sveComplexAddZ true true 16 128 sveComplexDstH sveComplexSrcH).getWord 0 = 0x80007F9BFFF40015 ∧
+    (sveComplexAddZ true true 16 128 sveComplexDstH sveComplexSrcH).getWord 1 = 0x80C9800080007FFF ∧
+    (sveComplexAddZ false false 32 128 sveComplexDstS sveComplexSrcS).getWord 0 = 0x00000008FFFFFFED ∧
+    (sveComplexAddZ false false 32 128 sveComplexDstS sveComplexSrcS).getWord 1 = 0x8000006480000063 ∧
+    (sveComplexAddZ false true 32 128 sveComplexDstS sveComplexSrcS).getWord 0 = 0xFFFFFFF400000015 ∧
+    (sveComplexAddZ false true 32 128 sveComplexDstS sveComplexSrcS).getWord 1 = 0x7FFFFF9C7FFFFF9B ∧
+    (sveComplexAddZ true false 32 128 sveComplexDstS sveComplexSrcS).getWord 0 = 0x00000008FFFFFFED ∧
+    (sveComplexAddZ true false 32 128 sveComplexDstS sveComplexSrcS).getWord 1 = 0x800000647FFFFFFF ∧
+    (sveComplexAddZ true true 32 128 sveComplexDstS sveComplexSrcS).getWord 0 = 0xFFFFFFF400000015 ∧
+    (sveComplexAddZ true true 32 128 sveComplexDstS sveComplexSrcS).getWord 1 = 0x800000007FFFFF9B ∧
+    (sveComplexAddZ false false 64 128 sveComplexDstD sveComplexSrcD).getWord 0 = 0x8000000000000063 ∧
+    (sveComplexAddZ false false 64 128 sveComplexDstD sveComplexSrcD).getWord 1 = 0x8000000000000064 ∧
+    (sveComplexAddZ false true 64 128 sveComplexDstD sveComplexSrcD).getWord 0 = 0x7FFFFFFFFFFFFF9B ∧
+    (sveComplexAddZ false true 64 128 sveComplexDstD sveComplexSrcD).getWord 1 = 0x7FFFFFFFFFFFFF9C ∧
+    (sveComplexAddZ true false 64 128 sveComplexDstD sveComplexSrcD).getWord 0 = 0x7FFFFFFFFFFFFFFF ∧
+    (sveComplexAddZ true false 64 128 sveComplexDstD sveComplexSrcD).getWord 1 = 0x8000000000000064 ∧
+    (sveComplexAddZ true true 64 128 sveComplexDstD sveComplexSrcD).getWord 0 = 0x7FFFFFFFFFFFFF9B ∧
+    (sveComplexAddZ true true 64 128 sveComplexDstD sveComplexSrcD).getWord 1 = 0x8000000000000000 := by
+  decide +kernel
+
+/-! SVE2 FP16/BF16 widening multiply-add FMLALB/FMLALT and BFMLALB/BFMLALT. -/
+
+theorem fp16_bf16_cvt_cases :
+    fp16ToFloat32Bits 0x3C00 = 0x3F800000 ∧
+    fp16ToFloat32Bits 0xBC00 = 0xBF800000 ∧
+    fp16ToFloat32Bits 0x0000 = 0x00000000 ∧
+    fp16ToFloat32Bits 0x8000 = 0x80000000 ∧
+    fp16ToFloat32Bits 0x0001 = 0x33800000 ∧
+    fp16ToFloat32Bits 0x8001 = 0xB3800000 ∧
+    fp16ToFloat32Bits 0x7C00 = 0x7F800000 ∧
+    fp16ToFloat32Bits 0xFC00 = 0xFF800000 ∧
+    fp16ToFloat32Bits 0x7E00 = 0x7FC00000 ∧
+    bf16ToFloat32Bits 0x3F80 = 0x3F800000 ∧
+    bf16ToFloat32Bits 0xBF80 = 0xBF800000 ∧
+    bf16ToFloat32Bits 0x0001 = 0x00010000 := by
+  decide +kernel
+
+theorem sve_fmlalb_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma false false (x 0) (x 2) (x 3)))) =
+      0x64A38040 := by
+  decide +kernel
+
+theorem sve_fmlalt_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma false true (x 0) (x 2) (x 3)))) =
+      0x64A38440 := by
+  decide +kernel
+
+theorem sve_bfmlalb_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma true false (x 0) (x 2) (x 3)))) =
+      0x64E38040 := by
+  decide +kernel
+
+theorem sve_bfmlalt_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma true true (x 0) (x 2) (x 3)))) =
+      0x64E38440 := by
+  decide +kernel
+
+theorem sve_fmlalb_z5_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma false false (x 5) (x 10) (x 20)))) =
+      0x64B48145 := by
+  decide +kernel
+
+theorem sve_bfmlalt_z5_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma true true (x 5) (x 10) (x 20)))) =
+      0x64F48545 := by
+  decide +kernel
+
+theorem sve_fmlalb_z31_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma false false (x 31) (x 31) (x 31)))) =
+      0x64BF83FF := by
+  decide +kernel
+
+theorem sve_bfmlalt_z31_encodes :
+    encode (.vFp (.misc (.sveFpWideningFma true true (x 31) (x 31) (x 31)))) =
+      0x64FF87FF := by
+  decide +kernel
+
+theorem sve_fmlalb_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFma false false (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFma false false (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fmlalt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFma false true (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFma false true (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_bfmlalb_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFma true false (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFma true false (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_bfmlalt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFma true true (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFma true true (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveWidenFp16Zn : ZReg :=
+  (ZReg.zero.setWord 0 0xBE00380040003C00).setWord 1 0xC000340042000000
+
+def sveWidenFp16Zm : ZReg :=
+  (ZReg.zero.setWord 0 0x380040003C004000).setWord 1 0x400040003C003C00
+
+def sveWidenBf16Zn : ZReg :=
+  (ZReg.zero.setWord 0 0xBFC03F0040003F80).setWord 1 0xC0003E8040400000
+
+def sveWidenBf16Zm : ZReg :=
+  (ZReg.zero.setWord 0 0x3F0040003F804000).setWord 1 0x400040003F803F80
+
+def sveWidenAcc : ZReg :=
+  (ZReg.zero.setWord 0 0x400000003F800000).setWord 1 0x4080000040400000
+
+theorem sve_fp_widening_fma_semantics :
+    (sveFpWideningFmaZ false false 128 sveWidenAcc sveWidenFp16Zn sveWidenFp16Zm).getWord 0 = 0x4040000040400000 ∧
+    (sveFpWideningFmaZ false false 128 sveWidenAcc sveWidenFp16Zn sveWidenFp16Zm).getWord 1 = 0x4090000040400000 ∧
+    (sveFpWideningFmaZ false true 128 sveWidenAcc sveWidenFp16Zn sveWidenFp16Zm).getWord 0 = 0x3FA0000040400000 ∧
+    (sveFpWideningFmaZ false true 128 sveWidenAcc sveWidenFp16Zn sveWidenFp16Zm).getWord 1 = 0x0000000040C00000 ∧
+    (sveFpWideningFmaZ true false 128 sveWidenAcc sveWidenBf16Zn sveWidenBf16Zm).getWord 0 = 0x4040000040400000 ∧
+    (sveFpWideningFmaZ true false 128 sveWidenAcc sveWidenBf16Zn sveWidenBf16Zm).getWord 1 = 0x4090000040400000 ∧
+    (sveFpWideningFmaZ true true 128 sveWidenAcc sveWidenBf16Zn sveWidenBf16Zm).getWord 0 = 0x3FA0000040400000 ∧
+    (sveFpWideningFmaZ true true 128 sveWidenAcc sveWidenBf16Zn sveWidenBf16Zm).getWord 1 = 0x0000000040C00000 := by
+  decide +kernel
+
+/-! SVE2 BF16 dot product BFDOT and matrix multiply-accumulate BFMMLA. -/
+
+theorem sve_bfdot_z0_encodes :
+    encode (.vFp (.misc (.sveBfDot (x 0) (x 2) (x 3)))) =
+      0x64638040 := by
+  decide +kernel
+
+theorem sve_bfdot_z5_encodes :
+    encode (.vFp (.misc (.sveBfDot (x 5) (x 10) (x 20)))) =
+      0x64748145 := by
+  decide +kernel
+
+theorem sve_bfdot_z31_encodes :
+    encode (.vFp (.misc (.sveBfDot (x 31) (x 31) (x 31)))) =
+      0x647F83FF := by
+  decide +kernel
+
+theorem sve_bfmmla_z0_encodes :
+    encode (.vFp (.misc (.sveBfMmla (x 0) (x 2) (x 3)))) =
+      0x6463E440 := by
+  decide +kernel
+
+theorem sve_bfmmla_z5_encodes :
+    encode (.vFp (.misc (.sveBfMmla (x 5) (x 10) (x 20)))) =
+      0x6474E545 := by
+  decide +kernel
+
+theorem sve_bfmmla_z31_encodes :
+    encode (.vFp (.misc (.sveBfMmla (x 31) (x 31) (x 31)))) =
+      0x647FE7FF := by
+  decide +kernel
+
+theorem sve_bfdot_roundtrip :
+    decode? (encode (.vFp (.misc (.sveBfDot (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveBfDot (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_bfmmla_roundtrip :
+    decode? (encode (.vFp (.misc (.sveBfMmla (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveBfMmla (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveBfDotZn : ZReg :=
+  (ZReg.zero.setWord 0 0xBFC03F0040003F80).setWord 1 0xC0003E8040400000
+
+def sveBfDotZm : ZReg :=
+  (ZReg.zero.setWord 0 0x3F0040003F804000).setWord 1 0x400040003F803F80
+
+def sveBfDotAcc : ZReg :=
+  (ZReg.zero.setWord 0 0x400000003F800000).setWord 1 0x4080000040400000
+
+def sveBfMmlaZn : ZReg :=
+  (ZReg.zero.setWord 0 0x4080404040003F80).setWord 1 0x410040E040C040A0
+
+def sveBfMmlaZm : ZReg :=
+  (ZReg.zero.setWord 0 0x40A040C040E04100).setWord 1 0x3F80400040404080
+
+def sveBfMmlaAcc : ZReg :=
+  (ZReg.zero.setWord 0 0x41A0000041200000).setWord 1 0x4220000041F00000
+
+theorem sve_bfdot_semantics :
+    (sveBfDotZ 128 sveBfDotAcc sveBfDotZn sveBfDotZm).getWord 0 = 0x4010000040A00000 ∧
+    (sveBfDotZ 128 sveBfDotAcc sveBfDotZn sveBfDotZm).getWord 1 = 0x3F00000040C00000 := by
+  native_decide
+
+theorem sve_bfmmla_semantics :
+    (sveBfMmlaZ 128 sveBfMmlaAcc sveBfMmlaZn sveBfMmlaZm).getWord 0 = 0x42200000428C0000 ∧
+    (sveBfMmlaZ 128 sveBfMmlaAcc sveBfMmlaZn sveBfMmlaZm).getWord 1 = 0x42C8000043420000 := by
+  native_decide
+
+/-! SVE2 BFCVT/BFCVTNT FP32-to-BF16 conversion with merge predicates. -/
+
+theorem f32_to_bf16_cvt_cases :
+    f32ToBf16Bits 0x3F800000 = 0x3F80 ∧
+    f32ToBf16Bits 0x3F808000 = 0x3F80 ∧
+    f32ToBf16Bits 0x3F818000 = 0x3F82 ∧
+    f32ToBf16Bits 0xC0200000 = 0xC020 ∧
+    f32ToBf16Bits 0x7F7F8000 = 0x7F80 ∧
+    f32ToBf16Bits 0x7FC00000 = 0x7FC0 ∧
+    f32ToBf16Bits 0x7F800001 = 0x7FC0 ∧
+    f32ToBf16Bits 0x00000001 = 0x0000 ∧
+    f32ToBf16Bits 0x80000000 = 0x8000 := by
+  decide +kernel
+
+theorem sve_bfcvt_z0_p1_encodes :
+    encode (.vFp (.misc (.sveBfCvt false 1 (x 0) (x 2)))) =
+      0x658AA440 := by
+  decide +kernel
+
+theorem sve_bfcvtnt_z0_p1_encodes :
+    encode (.vFp (.misc (.sveBfCvt true 1 (x 0) (x 2)))) =
+      0x648AA440 := by
+  decide +kernel
+
+theorem sve_bfcvt_z5_p6_encodes :
+    encode (.vFp (.misc (.sveBfCvt false 6 (x 5) (x 20)))) =
+      0x658ABA85 := by
+  decide +kernel
+
+theorem sve_bfcvtnt_z5_p6_encodes :
+    encode (.vFp (.misc (.sveBfCvt true 6 (x 5) (x 20)))) =
+      0x648ABA85 := by
+  decide +kernel
+
+theorem sve_bfcvt_z31_p7_encodes :
+    encode (.vFp (.misc (.sveBfCvt false 7 (x 31) (x 31)))) =
+      0x658ABFFF := by
+  decide +kernel
+
+theorem sve_bfcvtnt_z31_p7_encodes :
+    encode (.vFp (.misc (.sveBfCvt true 7 (x 31) (x 31)))) =
+      0x648ABFFF := by
+  decide +kernel
+
+theorem sve_bfcvt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveBfCvt false 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveBfCvt false 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_bfcvtnt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveBfCvt true 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveBfCvt true 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+def sveBfCvtSrc : ZReg :=
+  (ZReg.zero.setWord 0 0x3F8180003F808000).setWord 1 0x3F810000C0200000
+
+def sveBfCvtInit : ZReg :=
+  (ZReg.zero.setWord 0 0xBBBBAAAABBBBAAAA).setWord 1 0xBBBBAAAABBBBAAAA
+
+def sveBfCvtPredAll4 : PReg :=
+  (((PReg.zero.setBit 0).setBit 4).setBit 8).setBit 12
+
+def sveBfCvtPred2 : PReg :=
+  (PReg.zero.setBit 0).setBit 4
+
+theorem sve_bfcvt_semantics :
+    (sveBfCvtZ false 128 sveBfCvtPredAll4 sveBfCvtInit sveBfCvtSrc).getWord 0 = 0x00003F8200003F80 ∧
+    (sveBfCvtZ false 128 sveBfCvtPredAll4 sveBfCvtInit sveBfCvtSrc).getWord 1 = 0x00003F810000C020 ∧
+    (sveBfCvtZ true 128 sveBfCvtPredAll4 sveBfCvtInit sveBfCvtSrc).getWord 0 = 0x3F82AAAA3F80AAAA ∧
+    (sveBfCvtZ true 128 sveBfCvtPredAll4 sveBfCvtInit sveBfCvtSrc).getWord 1 = 0x3F81AAAAC020AAAA ∧
+    (sveBfCvtZ false 128 sveBfCvtPred2 sveBfCvtInit sveBfCvtSrc).getWord 0 = 0x00003F8200003F80 ∧
+    (sveBfCvtZ false 128 sveBfCvtPred2 sveBfCvtInit sveBfCvtSrc).getWord 1 = 0xBBBBAAAABBBBAAAA ∧
+    (sveBfCvtZ true 128 sveBfCvtPred2 sveBfCvtInit sveBfCvtSrc).getWord 0 = 0x3F82AAAA3F80AAAA ∧
+    (sveBfCvtZ true 128 sveBfCvtPred2 sveBfCvtInit sveBfCvtSrc).getWord 1 = 0xBBBBAAAABBBBAAAA := by
+  decide +kernel
+
+/-! SVE2 complex integer multiply-add CMLA/SQRDCMLAH. -/
+
+theorem sve_cmla_b_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 8 0 (x 0) (x 2) (x 3)))) =
+      0x44032040 := by
+  decide +kernel
+
+theorem sve_cmla_b_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 8 1 (x 0) (x 2) (x 3)))) =
+      0x44032440 := by
+  decide +kernel
+
+theorem sve_cmla_b_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 8 2 (x 0) (x 2) (x 3)))) =
+      0x44032840 := by
+  decide +kernel
+
+theorem sve_cmla_b_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 8 3 (x 0) (x 2) (x 3)))) =
+      0x44032C40 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 8 0 (x 0) (x 2) (x 3)))) =
+      0x44033040 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 8 1 (x 0) (x 2) (x 3)))) =
+      0x44033440 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 8 2 (x 0) (x 2) (x 3)))) =
+      0x44033840 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 8 3 (x 0) (x 2) (x 3)))) =
+      0x44033C40 := by
+  decide +kernel
+
+theorem sve_cmla_h_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 16 0 (x 0) (x 2) (x 3)))) =
+      0x44432040 := by
+  decide +kernel
+
+theorem sve_cmla_h_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 16 1 (x 0) (x 2) (x 3)))) =
+      0x44432440 := by
+  decide +kernel
+
+theorem sve_cmla_h_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 16 2 (x 0) (x 2) (x 3)))) =
+      0x44432840 := by
+  decide +kernel
+
+theorem sve_cmla_h_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 16 3 (x 0) (x 2) (x 3)))) =
+      0x44432C40 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 16 0 (x 0) (x 2) (x 3)))) =
+      0x44433040 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 16 1 (x 0) (x 2) (x 3)))) =
+      0x44433440 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 16 2 (x 0) (x 2) (x 3)))) =
+      0x44433840 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 16 3 (x 0) (x 2) (x 3)))) =
+      0x44433C40 := by
+  decide +kernel
+
+theorem sve_cmla_s_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 32 0 (x 0) (x 2) (x 3)))) =
+      0x44832040 := by
+  decide +kernel
+
+theorem sve_cmla_s_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 32 1 (x 0) (x 2) (x 3)))) =
+      0x44832440 := by
+  decide +kernel
+
+theorem sve_cmla_s_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 32 2 (x 0) (x 2) (x 3)))) =
+      0x44832840 := by
+  decide +kernel
+
+theorem sve_cmla_s_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 32 3 (x 0) (x 2) (x 3)))) =
+      0x44832C40 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 32 0 (x 0) (x 2) (x 3)))) =
+      0x44833040 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 32 1 (x 0) (x 2) (x 3)))) =
+      0x44833440 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 32 2 (x 0) (x 2) (x 3)))) =
+      0x44833840 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 32 3 (x 0) (x 2) (x 3)))) =
+      0x44833C40 := by
+  decide +kernel
+
+theorem sve_cmla_d_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 64 0 (x 0) (x 2) (x 3)))) =
+      0x44C32040 := by
+  decide +kernel
+
+theorem sve_cmla_d_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 64 1 (x 0) (x 2) (x 3)))) =
+      0x44C32440 := by
+  decide +kernel
+
+theorem sve_cmla_d_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 64 2 (x 0) (x 2) (x 3)))) =
+      0x44C32840 := by
+  decide +kernel
+
+theorem sve_cmla_d_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 64 3 (x 0) (x 2) (x 3)))) =
+      0x44C32C40 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_0_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 64 0 (x 0) (x 2) (x 3)))) =
+      0x44C33040 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 64 1 (x 0) (x 2) (x 3)))) =
+      0x44C33440 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 64 2 (x 0) (x 2) (x 3)))) =
+      0x44C33840 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 64 3 (x 0) (x 2) (x 3)))) =
+      0x44C33C40 := by
+  decide +kernel
+
+theorem sve_cmla_z31_b_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 8 3 (x 31) (x 31) (x 31)))) =
+      0x441F2FFF := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_z31_d_270_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 64 3 (x 31) (x 31) (x 31)))) =
+      0x44DF3FFF := by
+  decide +kernel
+
+theorem sve_cmla_z5_h_180_encodes :
+    encode (.vFp (.misc (.sveComplexMla false 16 2 (x 5) (x 10) (x 20)))) =
+      0x44542945 := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_z5_s_90_encodes :
+    encode (.vFp (.misc (.sveComplexMla true 32 1 (x 5) (x 10) (x 20)))) =
+      0x44943545 := by
+  decide +kernel
+
+theorem sve_cmla_b_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 8 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 8 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_b_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 8 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 8 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_b_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 8 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 8 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_b_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 8 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 8 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 8 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 8 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 8 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 8 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 8 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 8 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_b_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 8 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 8 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_h_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 16 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 16 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_h_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 16 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 16 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_h_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 16 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 16 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_h_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 16 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 16 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 16 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 16 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 16 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 16 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 16 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 16 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_h_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 16 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 16 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_s_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 32 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 32 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_s_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 32 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 32 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_s_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 32 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 32 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_s_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 32 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 32 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 32 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 32 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 32 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 32 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 32 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 32 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_s_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 32 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 32 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_d_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 64 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 64 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_d_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 64 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 64 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_d_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 64 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 64 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmla_d_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla false 64 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla false 64 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_0_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 64 0 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 64 0 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 64 1 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 64 1 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_180_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 64 2 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 64 2 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_sqrdcmlah_d_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveComplexMla true 64 3 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveComplexMla true 64 3 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveComplexMlaZnB : ZReg :=
+  (ZReg.zero.setWord 0 0x7F809C6407FB140A).setWord 1 0xC04080807F7FFF01
+
+def sveComplexMlaZmB : ZReg :=
+  (ZReg.zero.setWord 0 0x7F809C640504FD02).setWord 1 0x40C00202649C807F
+
+def sveComplexMlaZdB : ZReg :=
+  (ZReg.zero.setWord 0 0x7F80807FD81EFE01).setWord 1 0x02FF7F7F64880605
+
+def sveComplexMlaZnH : ZReg :=
+  (ZReg.zero.setWord 0 0x4E208AD007D003E8).setWord 1 0x162EFB2E80007FFF
+
+def sveComplexMlaZmH : ZReg :=
+  (ZReg.zero.setWord 0 0xB1E02710FE70012C).setWord 1 0x223DEF1F7FFF7FFF
+
+def sveComplexMlaZdH : ZReg :=
+  (ZReg.zero.setWord 0 0xF83003E80014000A).setWord 1 0x7FFF800080007FFF
+
+def sveComplexMlaZnS : ZReg :=
+  (ZReg.zero.setWord 0 0x00030D40000186A0).setWord 1 0x800000007FFFFFFF
+
+def sveComplexMlaZmS : ZReg :=
+  (ZReg.zero.setWord 0 0xFFFFF06000000BB8).setWord 1 0xFFFE7960000186A0
+
+def sveComplexMlaZdS : ZReg :=
+  (ZReg.zero.setWord 0 0x000000140000000A).setWord 1 0xC521974F075BCD15
+
+def sveComplexMlaZnD : ZReg :=
+  (ZReg.zero.setWord 0 0x0004000000000000).setWord 1 0x0002000000000000
+
+def sveComplexMlaZmD : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000040000000).setWord 1 0xFFFFFFFFC0000000
+
+def sveComplexMlaZdD : ZReg :=
+  (ZReg.zero.setWord 0 0x0000010000000000).setWord 1 0xFFFFFF0000000000
+
+theorem sve_complex_mla_semantics :
+    (sveComplexMlaZ false 0 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x7F7F607FDBE70851 ∧
+    (sveComplexMlaZ false 0 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0x02FF7F7F64500704 ∧
+    (sveComplexMlaZ false 1 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x7E80809FA11B4EF7 ∧
+    (sveComplexMlaZ false 1 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0x02FF7F7F2C880504 ∧
+    (sveComplexMlaZ false 2 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x7F81A07FD555F4B1 ∧
+    (sveComplexMlaZ false 2 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0x02FF7F7F64C00506 ∧
+    (sveComplexMlaZ false 3 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x8080805F0F21AE0B ∧
+    (sveComplexMlaZ false 3 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0x02FF7F7F9C880706 ∧
+    (sveComplexMlaZ true 0 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x8182807FD81EFE02 ∧
+    (sveComplexMlaZ true 0 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0x42FF7B7F64800405 ∧
+    (sveComplexMlaZ true 1 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x7F7E807FD81EFF01 ∧
+    (sveComplexMlaZ true 1 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0x02BF7F7F9E880607 ∧
+    (sveComplexMlaZ true 2 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x7F801C7FD81EFE00 ∧
+    (sveComplexMlaZ true 2 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0xC2FF7F7F644E0805 ∧
+    (sveComplexMlaZ true 3 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 0 = 0x7D8080E3D81EFD01 ∧
+    (sveComplexMlaZ true 3 8 128 sveComplexMlaZdB sveComplexMlaZnB sveComplexMlaZmB).getWord 1 = 0x023F7F7B7F880603 ∧
+    (sveComplexMlaZ false 0 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0x0030E4E80D54C8EA ∧
+    (sveComplexMlaZ false 0 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0x1787779C00010000 ∧
+    (sveComplexMlaZ false 1 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0xD930FBE8C8F4F2CA ∧
+    (sveComplexMlaZ false 1 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0x779BE8780001FFFE ∧
+    (sveComplexMlaZ false 2 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0xF03022E8F2D4372A ∧
+    (sveComplexMlaZ false 2 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0xE8778864FFFFFFFE ∧
+    (sveComplexMlaZ false 3 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0x17300BE837340D4A ∧
+    (sveComplexMlaZ false 3 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0x88631788FFFF0000 ∧
+    (sveComplexMlaZ true 0 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0x578E0FD4001A002C ∧
+    (sveComplexMlaZ true 0 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0x7BC8800080007FFF ∧
+    (sveComplexMlaZ true 1 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0x041CA48A00360004 ∧
+    (sveComplexMlaZ true 1 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0x7AB384377FFD7FFF ∧
+    (sveComplexMlaZ true 2 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0x98D2F7FC000EFFE8 ∧
+    (sveComplexMlaZ true 2 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0x7FFF854C80018002 ∧
+    (sveComplexMlaZ true 3 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 0 = 0xEC446346FFF20010 ∧
+    (sveComplexMlaZ true 3 16 128 sveComplexMlaZdH sveComplexMlaZnH sveComplexMlaZmH).getWord 1 = 0x7FFF800080007FFE ∧
+    (sveComplexMlaZ false 0 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0x0BEBC2144190AB0A ∧
+    (sveComplexMlaZ false 0 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC5231DEF075A4675 ∧
+    (sveComplexMlaZ false 1 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0x4190AB14F4143E0A ∧
+    (sveComplexMlaZ false 1 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC52010AF075A4675 ∧
+    (sveComplexMlaZ false 2 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0xF4143E14BE6F550A ∧
+    (sveComplexMlaZ false 2 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC52010AF075D53B5 ∧
+    (sveComplexMlaZ false 3 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0xBE6F55140BEBC20A ∧
+    (sveComplexMlaZ false 3 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC5231DEF075D53B5 ∧
+    (sveComplexMlaZ true 0 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0x000000140000000B ∧
+    (sveComplexMlaZ true 0 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC51E8A0F075BCD15 ∧
+    (sveComplexMlaZ true 1 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0x000000150000000A ∧
+    (sveComplexMlaZ true 1 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC521974F075EDA55 ∧
+    (sveComplexMlaZ true 2 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0x0000001400000009 ∧
+    (sveComplexMlaZ true 2 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC524A48F075BCD15 ∧
+    (sveComplexMlaZ true 3 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 0 = 0x000000130000000A ∧
+    (sveComplexMlaZ true 3 32 128 sveComplexMlaZdS sveComplexMlaZnS sveComplexMlaZmS).getWord 1 = 0xC521974F0758BFD5 ∧
+    (sveComplexMlaZ false 0 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x0000010000000000 ∧
+    (sveComplexMlaZ false 0 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFF0000000000 ∧
+    (sveComplexMlaZ false 1 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x0000010000000000 ∧
+    (sveComplexMlaZ false 1 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFF0000000000 ∧
+    (sveComplexMlaZ false 2 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x0000010000000000 ∧
+    (sveComplexMlaZ false 2 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFF0000000000 ∧
+    (sveComplexMlaZ false 3 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x0000010000000000 ∧
+    (sveComplexMlaZ false 3 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFF0000000000 ∧
+    (sveComplexMlaZ true 0 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x0000010000030000 ∧
+    (sveComplexMlaZ true 0 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFEFFFFFF0000 ∧
+    (sveComplexMlaZ true 1 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x0000010000010000 ∧
+    (sveComplexMlaZ true 1 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFF0000030000 ∧
+    (sveComplexMlaZ true 2 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x000000FFFFFD0000 ∧
+    (sveComplexMlaZ true 2 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFF0000010000 ∧
+    (sveComplexMlaZ true 3 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 0 = 0x000000FFFFFF0000 ∧
+    (sveComplexMlaZ true 3 64 128 sveComplexMlaZdD sveComplexMlaZnD sveComplexMlaZmD).getWord 1 = 0xFFFFFEFFFFFD0000 := by
+  decide +kernel
+
+/-! SVE2p1/SME2 widening multiply-subtract FMLSLB/FMLSLT and BFMLSLB/BFMLSLT. -/
+
+theorem sve_fmlslb_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms false false (x 0) (x 2) (x 3)))) =
+      0x64A3A040 := by
+  decide +kernel
+
+theorem sve_fmlslt_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms false true (x 0) (x 2) (x 3)))) =
+      0x64A3A440 := by
+  decide +kernel
+
+theorem sve_bfmlslb_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms true false (x 0) (x 2) (x 3)))) =
+      0x64E3A040 := by
+  decide +kernel
+
+theorem sve_bfmlslt_z0_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms true true (x 0) (x 2) (x 3)))) =
+      0x64E3A440 := by
+  decide +kernel
+
+theorem sve_fmlslb_z5_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms false false (x 5) (x 10) (x 20)))) =
+      0x64B4A145 := by
+  decide +kernel
+
+theorem sve_bfmlslt_z5_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms true true (x 5) (x 10) (x 20)))) =
+      0x64F4A545 := by
+  decide +kernel
+
+theorem sve_fmlslt_z31_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms false true (x 31) (x 31) (x 31)))) =
+      0x64BFA7FF := by
+  decide +kernel
+
+theorem sve_bfmlslt_z31_encodes :
+    encode (.vFp (.misc (.sveFpWideningFms true true (x 31) (x 31) (x 31)))) =
+      0x64FFA7FF := by
+  decide +kernel
+
+theorem sve_fmlslb_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFms false false (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFms false false (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fmlslt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFms false true (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFms false true (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_bfmlslb_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFms true false (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFms true false (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_bfmlslt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpWideningFms true true (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFpWideningFms true true (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveWidenSubFp16Zn : ZReg :=
+  (ZReg.zero.setWord 0 0xBE00380040003C00).setWord 1 0xC000340042000000
+
+def sveWidenSubFp16Zm : ZReg :=
+  (ZReg.zero.setWord 0 0x380040003C004000).setWord 1 0x400040003C003C00
+
+def sveWidenSubBf16Zn : ZReg :=
+  (ZReg.zero.setWord 0 0xBFC03F0040003F80).setWord 1 0xC0003E8040400000
+
+def sveWidenSubBf16Zm : ZReg :=
+  (ZReg.zero.setWord 0 0x3F0040003F804000).setWord 1 0x400040003F803F80
+
+def sveWidenSubAcc : ZReg :=
+  (ZReg.zero.setWord 0 0x400000003F800000).setWord 1 0x4080000040400000
+
+theorem sve_fp_widening_fms_semantics :
+    (sveFpWideningFmsZ false false 128 sveWidenSubAcc sveWidenSubFp16Zn sveWidenSubFp16Zm).getWord 0 = 0x3F800000BF800000 ∧
+    (sveFpWideningFmsZ false false 128 sveWidenSubAcc sveWidenSubFp16Zn sveWidenSubFp16Zm).getWord 1 = 0x4060000040400000 ∧
+    (sveFpWideningFmsZ false true 128 sveWidenSubAcc sveWidenSubFp16Zn sveWidenSubFp16Zm).getWord 0 = 0x40300000BF800000 ∧
+    (sveFpWideningFmsZ false true 128 sveWidenSubAcc sveWidenSubFp16Zn sveWidenSubFp16Zm).getWord 1 = 0x4100000000000000 ∧
+    (sveFpWideningFmsZ true false 128 sveWidenSubAcc sveWidenSubBf16Zn sveWidenSubBf16Zm).getWord 0 = 0x3F800000BF800000 ∧
+    (sveFpWideningFmsZ true false 128 sveWidenSubAcc sveWidenSubBf16Zn sveWidenSubBf16Zm).getWord 1 = 0x4060000040400000 ∧
+    (sveFpWideningFmsZ true true 128 sveWidenSubAcc sveWidenSubBf16Zn sveWidenSubBf16Zm).getWord 0 = 0x40300000BF800000 ∧
+    (sveFpWideningFmsZ true true 128 sveWidenSubAcc sveWidenSubBf16Zn sveWidenSubBf16Zm).getWord 1 = 0x4100000000000000 := by
+  native_decide
+
+/-! SVE2 LD1RQB/H/W/D 128-bit load-and-replicate quadword. -/
+
+theorem sve_ld1rqb_base_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 8 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA4002020 := by
+  decide +kernel
+
+theorem sve_ld1rqh_base_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 16 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA4802020 := by
+  decide +kernel
+
+theorem sve_ld1rqw_base_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA5002020 := by
+  decide +kernel
+
+theorem sve_ld1rqd_base_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA5802020 := by
+  decide +kernel
+
+theorem sve_ld1rqb_imm_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 8 (x 0) (x 1) 0 false (x 0) 1))) =
+      0xA4012020 := by
+  decide +kernel
+
+theorem sve_ld1rqh_imm_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 16 (x 0) (x 1) 0 false (x 0) 2))) =
+      0xA4822020 := by
+  decide +kernel
+
+theorem sve_ld1rqw_imm_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 32 (x 0) (x 1) 0 false (x 0) 3))) =
+      0xA5032020 := by
+  decide +kernel
+
+theorem sve_ld1rqd_imm_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 64 (x 0) (x 1) 0 false (x 0) 4))) =
+      0xA5842020 := by
+  decide +kernel
+
+theorem sve_ld1rqb_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 8 (x 5) (x 10) 6 true (x 20) 0))) =
+      0xA4141945 := by
+  decide +kernel
+
+theorem sve_ld1rqh_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 16 (x 5) (x 10) 6 true (x 20) 0))) =
+      0xA4941945 := by
+  decide +kernel
+
+theorem sve_ld1rqw_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 32 (x 5) (x 10) 6 true (x 20) 0))) =
+      0xA5141945 := by
+  decide +kernel
+
+theorem sve_ld1rqd_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 64 (x 5) (x 10) 6 true (x 20) 0))) =
+      0xA5941945 := by
+  decide +kernel
+
+theorem sve_ld1rqb_z31_p7_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 8 (x 31) (x 1) 7 false (x 0) 0))) =
+      0xA4003C3F := by
+  decide +kernel
+
+theorem sve_ld1rqd_z31_p7_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateQuad 64 (x 31) (x 1) 7 false (x 0) 0))) =
+      0xA5803C3F := by
+  decide +kernel
+
+theorem sve_ld1rqb_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateQuad 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateQuad 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1rqh_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateQuad 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateQuad 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1rqw_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateQuad 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateQuad 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1rqd_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateQuad 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateQuad 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1rqb_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateQuad 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveLoadReplicateQuad 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld1rqd_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateQuad 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveLoadReplicateQuad 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+def sveLd1rqMem : Memory :=
+  let m := Memory.zero.write64 0x1000 0x0706050403020100
+  let m := m.write64 0x1008 0x0F0E0D0C0B0A0908
+  let m := m.write64 0x1010 0x1716151413121110
+  m.write64 0x1018 0x1F1E1D1C1B1A1918
+
+def sveLd1rqPredAll : PReg := PReg.zero.setWord 0 0xFFFF
+def sveLd1rqPredB5 : PReg := PReg.zero.setWord 0 0x1F
+def sveLd1rqPredH3 : PReg := PReg.zero.setWord 0 0x15
+def sveLd1rqPredW3 : PReg := PReg.zero.setWord 0 0x111
+def sveLd1rqPredD1 : PReg := PReg.zero.setWord 0 0x1
+def sveLd1rqPredP7 : PReg := PReg.zero.setWord 0 0xF
+
+theorem sve_ld1rqb_semantics :
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredB5 8 128).getWord 0 = 0x0000001413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredB5 8 128).getWord 1 = 0x0000000000000000 := by
+  decide +kernel
+
+theorem sve_ld1rqh_semantics :
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredH3 16 128).getWord 0 = 0x0000151413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredH3 16 128).getWord 1 = 0x0000000000000000 := by
+  decide +kernel
+
+theorem sve_ld1rqw_semantics :
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredW3 32 128).getWord 0 = 0x1716151413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredW3 32 128).getWord 1 = 0x000000001B1A1918 := by
+  decide +kernel
+
+theorem sve_ld1rqd_semantics :
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredD1 64 128).getWord 0 = 0x1716151413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredD1 64 128).getWord 1 = 0x0000000000000000 := by
+  decide +kernel
+
+theorem sve_ld1rqb_full_semantics :
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1000 sveLd1rqPredAll 8 128).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1000 sveLd1rqPredAll 8 128).getWord 1 = 0x0F0E0D0C0B0A0908 := by
+  decide +kernel
+
+theorem sve_ld1rqb_vl256_semantics :
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredB5 8 256).getWord 0 = 0x0000001413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredB5 8 256).getWord 1 = 0x0000000000000000 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredB5 8 256).getWord 2 = 0x0000001413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredB5 8 256).getWord 3 = 0x0000000000000000 := by
+  decide +kernel
+
+theorem sve_ld1rqh_vl256_semantics :
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredH3 16 256).getWord 0 = 0x0000151413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredH3 16 256).getWord 1 = 0x0000000000000000 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredH3 16 256).getWord 2 = 0x0000151413121110 ∧
+    (sveLoadReplicateQuadZ sveLd1rqMem 0x1010 sveLd1rqPredH3 16 256).getWord 3 = 0x0000000000000000 := by
+  decide +kernel
+
+/-! SVE extending contiguous loads LD1B/H/W and LD1SB/SH/SW. -/
+
+theorem sve_ld1_u8_32_encodes :
+    encode (.vFp (.misc (.sveLoadExtend false 8 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA440A020 := by
+  decide +kernel
+
+theorem sve_ld1_u8_64_encodes :
+    encode (.vFp (.misc (.sveLoadExtend false 8 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA460A020 := by
+  decide +kernel
+
+theorem sve_ld1_u16_32_encodes :
+    encode (.vFp (.misc (.sveLoadExtend false 16 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA4C0A020 := by
+  decide +kernel
+
+theorem sve_ld1_u16_64_encodes :
+    encode (.vFp (.misc (.sveLoadExtend false 16 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA4E0A020 := by
+  decide +kernel
+
+theorem sve_ld1_u32_64_encodes :
+    encode (.vFp (.misc (.sveLoadExtend false 32 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA560A020 := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 8 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA5A0A020 := by
+  decide +kernel
+
+theorem sve_ld1_s8_64_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 8 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA580A020 := by
+  decide +kernel
+
+theorem sve_ld1_s16_32_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 16 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA520A020 := by
+  decide +kernel
+
+theorem sve_ld1_s16_64_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 16 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA500A020 := by
+  decide +kernel
+
+theorem sve_ld1_s32_64_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 32 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA480A020 := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_imm_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 8 32 (x 0) (x 1) 0 false (x 0) 1))) =
+      0xA5A1A020 := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_reg_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 8 32 (x 0) (x 1) 0 true (x 2) 0))) =
+      0xA5A24020 := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_z31_p7_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 8 32 (x 31) (x 1) 7 false (x 0) 0))) =
+      0xA5A0BC3F := by
+  decide +kernel
+
+theorem sve_ld1_s32_64_z31_p7_encodes :
+    encode (.vFp (.misc (.sveLoadExtend true 32 64 (x 31) (x 1) 7 false (x 0) 0))) =
+      0xA480BC3F := by
+  decide +kernel
+
+theorem sve_ld1_u8_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend false 8 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend false 8 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_u8_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend false 8 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend false 8 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_u16_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend false 16 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend false 16 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_u16_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend false 16 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend false 16 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_u32_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend false 32 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend false 32 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend true 8 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend true 8 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_s8_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend true 8 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend true 8 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_s16_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend true 16 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend true 16 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_s16_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend true 16 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend true 16 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_s32_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend true 32 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadExtend true 32 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend true 8 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveLoadExtend true 8 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld1_u16_64_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadExtend false 16 64 (x 5) (x 10) 6 false (x 0) 7)))) =
+      some (.vFp (.misc (.sveLoadExtend false 16 64 (x 5) (x 10) 6 false (x 0) 7))) := by
+  decide +kernel
+
+def sveLoadExtMem : Memory :=
+  let m := Memory.zero.write64 0x1000 0x8786858483828180
+  let m := m.write64 0x1008 0x8F8E8D8C8B8A8988
+  let m := m.write64 0x1010 0x9796959493929190
+  m.write64 0x1018 0x9F9E9D9C9B9A9998
+
+def sveLoadExtPredAll : PReg := PReg.zero.setWord 0 0x11111111
+def sveLoadExtPredS2 : PReg := PReg.zero.setWord 0 0x11
+
+theorem sve_ld1_u8_32_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 128 false).getWord 0 = 0x0000008100000080 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 128 false).getWord 1 = 0x0000008300000082 := by
+  decide +kernel
+
+theorem sve_ld1_u8_64_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 64 128 false).getWord 0 = 0x0000000000000080 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 64 128 false).getWord 1 = 0x0000000000000081 := by
+  decide +kernel
+
+theorem sve_ld1_u16_32_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 32 128 false).getWord 0 = 0x0000838200008180 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 32 128 false).getWord 1 = 0x0000878600008584 := by
+  decide +kernel
+
+theorem sve_ld1_u16_64_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 64 128 false).getWord 0 = 0x0000000000008180 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 64 128 false).getWord 1 = 0x0000000000008382 := by
+  decide +kernel
+
+theorem sve_ld1_u32_64_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 32 64 128 false).getWord 0 = 0x0000000083828180 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 32 64 128 false).getWord 1 = 0x0000000087868584 := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 128 true).getWord 0 = 0xFFFFFF81FFFFFF80 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 128 true).getWord 1 = 0xFFFFFF83FFFFFF82 := by
+  decide +kernel
+
+theorem sve_ld1_s8_64_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 64 128 true).getWord 0 = 0xFFFFFFFFFFFFFF80 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 64 128 true).getWord 1 = 0xFFFFFFFFFFFFFF81 := by
+  decide +kernel
+
+theorem sve_ld1_s16_32_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 32 128 true).getWord 0 = 0xFFFF8382FFFF8180 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 32 128 true).getWord 1 = 0xFFFF8786FFFF8584 := by
+  decide +kernel
+
+theorem sve_ld1_s16_64_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 64 128 true).getWord 0 = 0xFFFFFFFFFFFF8180 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 16 64 128 true).getWord 1 = 0xFFFFFFFFFFFF8382 := by
+  decide +kernel
+
+theorem sve_ld1_s32_64_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 32 64 128 true).getWord 0 = 0xFFFFFFFF83828180 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 32 64 128 true).getWord 1 = 0xFFFFFFFF87868584 := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_partial_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredS2 8 32 128 true).getWord 0 = 0xFFFFFF81FFFFFF80 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredS2 8 32 128 true).getWord 1 = 0x0000000000000000 := by
+  decide +kernel
+
+theorem sve_ld1_s8_32_vl256_semantics :
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 256 true).getWord 0 = 0xFFFFFF81FFFFFF80 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 256 true).getWord 1 = 0xFFFFFF83FFFFFF82 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 256 true).getWord 2 = 0xFFFFFF85FFFFFF84 ∧
+    (sveLoadExtendZ sveLoadExtMem 0x1000 sveLoadExtPredAll 8 32 256 true).getWord 3 = 0xFFFFFF87FFFFFF86 := by
+  decide +kernel
+
+/-! SVE narrowing contiguous stores ST1B/ST1H/ST1W. -/
+
+theorem sve_st1b_s_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 8 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xE440E020 := by
+  decide +kernel
+
+theorem sve_st1b_d_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 8 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xE460E020 := by
+  decide +kernel
+
+theorem sve_st1h_s_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 16 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xE4C0E020 := by
+  decide +kernel
+
+theorem sve_st1h_d_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 16 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xE4E0E020 := by
+  decide +kernel
+
+theorem sve_st1w_d_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 32 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xE560E020 := by
+  decide +kernel
+
+theorem sve_st1b_s_imm_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 8 32 (x 0) (x 1) 0 false (x 0) 1))) =
+      0xE441E020 := by
+  decide +kernel
+
+theorem sve_st1b_s_reg_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 8 32 (x 0) (x 1) 0 true (x 2) 0))) =
+      0xE4424020 := by
+  decide +kernel
+
+theorem sve_st1b_z31_p7_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 8 32 (x 31) (x 1) 7 false (x 0) 0))) =
+      0xE440FC3F := by
+  decide +kernel
+
+theorem sve_st1w_z31_p7_encodes :
+    encode (.vFp (.misc (.sveStoreExtend 32 64 (x 31) (x 1) 7 false (x 0) 0))) =
+      0xE560FC3F := by
+  decide +kernel
+
+theorem sve_st1_u8_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveStoreExtend 8 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveStoreExtend 8 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st1_u8_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveStoreExtend 8 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveStoreExtend 8 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st1_u16_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveStoreExtend 16 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveStoreExtend 16 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st1_u16_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveStoreExtend 16 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveStoreExtend 16 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st1_u32_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveStoreExtend 32 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveStoreExtend 32 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st1b_s_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveStoreExtend 8 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveStoreExtend 8 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st1h_d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveStoreExtend 16 64 (x 5) (x 10) 6 false (x 0) 7)))) =
+      some (.vFp (.misc (.sveStoreExtend 16 64 (x 5) (x 10) 6 false (x 0) 7))) := by
+  decide +kernel
+
+def sveStoreExtZ : ZReg :=
+  let z := ZReg.zero.setWord 0 0x5566778811223344
+  let z := z.setWord 1 0xDDEEFF1199AABBCC
+  let z := z.setWord 2 0x0506070801020304
+  z.setWord 3 0x0D0E0F10090A0B0C
+
+def sveStoreExtPredAll : PReg := PReg.zero.setWord 0 0x11111111
+def sveStoreExtPredS2 : PReg := PReg.zero.setWord 0 0x11
+
+theorem sve_store_ext_st1b_s_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1000 sveStoreExtPredAll 8 32 128).read64 0x1000 = 0x0000000011CC8844 := by
+  decide
+
+theorem sve_store_ext_st1b_d_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1000 sveStoreExtPredAll 8 64 128).read64 0x1000 = 0x000000000000CC44 := by
+  decide
+
+theorem sve_store_ext_st1h_s_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1000 sveStoreExtPredAll 16 32 128).read64 0x1000 = 0xFF11BBCC77883344 := by
+  decide
+
+theorem sve_store_ext_st1h_d_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1000 sveStoreExtPredAll 16 64 128).read64 0x1000 = 0x00000000BBCC3344 := by
+  decide
+
+theorem sve_store_ext_st1w_d_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1000 sveStoreExtPredAll 32 64 128).read64 0x1000 = 0x99AABBCC11223344 := by
+  decide
+
+theorem sve_store_ext_st1b_s_imm_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1004 sveStoreExtPredAll 8 32 128).read64 0x1000 = 0x11CC884400000000 := by
+  decide
+
+theorem sve_store_ext_st1b_s_partial_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1000 sveStoreExtPredS2 8 32 128).read64 0x1000 = 0x0000000000008844 := by
+  decide
+
+theorem sve_store_ext_st1b_s_vl256_semantics :
+    (sveStoreExtendMem sveStoreExtZ Memory.zero 0x1000 sveStoreExtPredAll 8 32 256).read64 0x1000 = 0x100C080411CC8844 := by
+  decide
+
+/-! SVE floating-point complex add FCADD with 90/270-degree rotations. -/
+
+theorem sve_fcadd_h_90_encodes :
+    encode (.vFp (.misc (.sveFcadd false 16 1 (x 0) (x 2)))) =
+      0x64408440 := by
+  decide +kernel
+
+theorem sve_fcadd_h_270_encodes :
+    encode (.vFp (.misc (.sveFcadd true 16 1 (x 0) (x 2)))) =
+      0x64418440 := by
+  decide +kernel
+
+theorem sve_fcadd_s_90_encodes :
+    encode (.vFp (.misc (.sveFcadd false 32 1 (x 0) (x 2)))) =
+      0x64808440 := by
+  decide +kernel
+
+theorem sve_fcadd_s_270_encodes :
+    encode (.vFp (.misc (.sveFcadd true 32 1 (x 0) (x 2)))) =
+      0x64818440 := by
+  decide +kernel
+
+theorem sve_fcadd_d_90_encodes :
+    encode (.vFp (.misc (.sveFcadd false 64 1 (x 0) (x 2)))) =
+      0x64C08440 := by
+  decide +kernel
+
+theorem sve_fcadd_d_270_encodes :
+    encode (.vFp (.misc (.sveFcadd true 64 1 (x 0) (x 2)))) =
+      0x64C18440 := by
+  decide +kernel
+
+theorem sve_fcadd_z5_h_encodes :
+    encode (.vFp (.misc (.sveFcadd false 16 6 (x 5) (x 20)))) =
+      0x64409A85 := by
+  decide +kernel
+
+theorem sve_fcadd_z31_d_270_encodes :
+    encode (.vFp (.misc (.sveFcadd true 64 7 (x 31) (x 20)))) =
+      0x64C19E9F := by
+  decide +kernel
+
+theorem sve_fcadd_h_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFcadd false 16 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFcadd false 16 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fcadd_h_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFcadd true 16 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFcadd true 16 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fcadd_s_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFcadd false 32 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFcadd false 32 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fcadd_s_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFcadd true 32 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFcadd true 32 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fcadd_d_90_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFcadd false 64 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFcadd false 64 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fcadd_d_270_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFcadd true 64 5 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFcadd true 64 5 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem f32_to_fp16_cvt_cases :
+    f32ToFp16Bits 0x3F800000 = 0x3C00 ∧
+    f32ToFp16Bits 0xC0000000 = 0xC000 ∧
+    f32ToFp16Bits 0x3E000000 = 0x3000 ∧
+    f32ToFp16Bits 0x00000000 = 0x0000 ∧
+    f32ToFp16Bits 0x80000000 = 0x8000 ∧
+    f32ToFp16Bits 0x7F800000 = 0x7C00 ∧
+    f32ToFp16Bits 0xFF800000 = 0xFC00 ∧
+    f32ToFp16Bits 0x7FC00000 = 0x7E00 ∧
+    f32ToFp16Bits 0x33800000 = 0x0001 ∧
+    f32ToFp16Bits 0x33000000 = 0x0000 ∧
+    f32ToFp16Bits 0x33400000 = 0x0001 := by
+  decide +kernel
+
+def sveFcaddHa : ZReg :=
+  (ZReg.zero.setWord 0 0x4400420040003C00).setWord 1 0x4800470046004500
+
+def sveFcaddHb : ZReg :=
+  (ZReg.zero.setWord 0 0x51004F804D004900).setWord 1 0x5500546053805240
+
+def sveFcaddSa : ZReg :=
+  (ZReg.zero.setWord 0 0x400000003F800000).setWord 1 0x4080000040400000
+
+def sveFcaddSb : ZReg :=
+  (ZReg.zero.setWord 0 0x41A0000041200000).setWord 1 0x4220000041F00000
+
+def sveFcaddDa : ZReg :=
+  (ZReg.zero.setWord 0 0x3FF0000000000000).setWord 1 0x4000000000000000
+
+def sveFcaddDb : ZReg :=
+  (ZReg.zero.setWord 0 0x4024000000000000).setWord 1 0x4034000000000000
+
+def sveFcaddPredH : PReg := PReg.zero.setWord 0 0x5555
+def sveFcaddPredS : PReg := PReg.zero.setWord 0 0x1111
+def sveFcaddPredD : PReg := PReg.zero.setWord 0 0x0101
+def sveFcaddPredH2 : PReg := PReg.zero.setWord 0 0x0011
+
+theorem sve_fcadd_h_90_semantics :
+    (sveFcaddZ false 16 128 sveFcaddPredH sveFcaddHa sveFcaddHb).getWord 0 = 0x5040D0A04A00CCC0 ∧
+    (sveFcaddZ false 16 128 sveFcaddPredH sveFcaddHa sveFcaddHb).getWord 1 = 0x54E0D4905300D2E0 := by
+  native_decide
+
+theorem sve_fcadd_h_270_semantics :
+    (sveFcaddZ true 16 128 sveFcaddPredH sveFcaddHa sveFcaddHb).getWord 0 = 0xCE805160C8004D40 ∧
+    (sveFcaddZ true 16 128 sveFcaddPredH sveFcaddHa sveFcaddHb).getWord 1 = 0xD3C05570D1805410 := by
+  native_decide
+
+theorem sve_fcadd_s_90_semantics :
+    (sveFcaddZ false 32 128 sveFcaddPredS sveFcaddSa sveFcaddSb).getWord 0 = 0x41400000C1980000 ∧
+    (sveFcaddZ false 32 128 sveFcaddPredS sveFcaddSa sveFcaddSb).getWord 1 = 0x42080000C2140000 := by
+  native_decide
+
+theorem sve_fcadd_s_270_semantics :
+    (sveFcaddZ true 32 128 sveFcaddPredS sveFcaddSa sveFcaddSb).getWord 0 = 0xC100000041A80000 ∧
+    (sveFcaddZ true 32 128 sveFcaddPredS sveFcaddSa sveFcaddSb).getWord 1 = 0xC1D00000422C0000 := by
+  native_decide
+
+theorem sve_fcadd_d_90_semantics :
+    (sveFcaddZ false 64 128 sveFcaddPredD sveFcaddDa sveFcaddDb).getWord 0 = 0xC033000000000000 ∧
+    (sveFcaddZ false 64 128 sveFcaddPredD sveFcaddDa sveFcaddDb).getWord 1 = 0x4028000000000000 := by
+  native_decide
+
+theorem sve_fcadd_d_270_semantics :
+    (sveFcaddZ true 64 128 sveFcaddPredD sveFcaddDa sveFcaddDb).getWord 0 = 0x4035000000000000 ∧
+    (sveFcaddZ true 64 128 sveFcaddPredD sveFcaddDa sveFcaddDb).getWord 1 = 0xC020000000000000 := by
+  native_decide
+
+theorem sve_fcadd_h_90_partial_semantics :
+    (sveFcaddZ false 16 128 sveFcaddPredH2 sveFcaddHa sveFcaddHb).getWord 0 = 0x4400D0A04000CCC0 ∧
+    (sveFcaddZ false 16 128 sveFcaddPredH2 sveFcaddHa sveFcaddHb).getWord 1 = 0x4800470046004500 := by
+  native_decide
+
+/-! SVE F64MM LD1ROB/H/W/D 256-bit load-and-replicate. -/
+
+theorem sve_ld1rob_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA4202020 := by
+  decide +kernel
+
+theorem sve_ld1roh_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 16 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA4A02020 := by
+  decide +kernel
+
+theorem sve_ld1row_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 32 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA5202020 := by
+  decide +kernel
+
+theorem sve_ld1rod_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 64 (x 0) (x 1) 0 false (x 0) 0))) =
+      0xA5A02020 := by
+  decide +kernel
+
+theorem sve_ld1rob_imm32_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 0) (x 1) 0 false (x 0) 1))) =
+      0xA4212020 := by
+  decide +kernel
+
+theorem sve_ld1rob_immneg32_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 0) (x 1) 0 false (x 0) 15))) =
+      0xA42F2020 := by
+  decide +kernel
+
+theorem sve_ld1rob_immneg256_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 0) (x 1) 0 false (x 0) 8))) =
+      0xA4282020 := by
+  decide +kernel
+
+theorem sve_ld1rob_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 0) (x 1) 0 true (x 2) 0))) =
+      0xA4220020 := by
+  decide +kernel
+
+theorem sve_ld1roh_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 16 (x 0) (x 1) 0 true (x 2) 0))) =
+      0xA4A20020 := by
+  decide +kernel
+
+theorem sve_ld1row_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 32 (x 0) (x 1) 0 true (x 2) 0))) =
+      0xA5220020 := by
+  decide +kernel
+
+theorem sve_ld1rod_reg_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 64 (x 0) (x 1) 0 true (x 2) 0))) =
+      0xA5A20020 := by
+  decide +kernel
+
+theorem sve_ld1rob_z31_p7_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 31) (x 1) 7 false (x 0) 0))) =
+      0xA4203C3F := by
+  decide +kernel
+
+theorem sve_ld1ro_b_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1ro_b_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld1ro_h_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1ro_h_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 16 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 16 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld1ro_w_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1ro_w_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld1ro_d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld1ro_d_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld1ro_neg_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 16 (x 5) (x 10) 6 false (x 0) 8)))) =
+      some (.vFp (.misc (.sveLoadReplicateOcta 16 (x 5) (x 10) 6 false (x 0) 8))) := by
+  decide +kernel
+
+theorem sve_ld1ro_reg_x31_invalid :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateOcta 8 (x 5) (x 10) 6 true (x 31) 0)))) = none := by
+  decide +kernel
+
+def sveOctaMem : Memory :=
+  let m := Memory.zero.write64 0x1000 0x0706050403020100
+  let m := m.write64 0x1008 0x0F0E0D0C0B0A0908
+  let m := m.write64 0x1010 0x1716151413121110
+  m.write64 0x1018 0x1F1E1D1C1B1A1918
+
+def sveOctaPredAll : PReg := PReg.zero.setWord 0 0xFFFFFFFF
+def sveOctaPredFirst16 : PReg := PReg.zero.setWord 0 0x0000FFFF
+def sveOctaPredH4 : PReg := PReg.zero.setWord 0 0x00000055
+def sveOctaPredW4 : PReg := PReg.zero.setWord 0 0x00001111
+def sveOctaPredD2 : PReg := PReg.zero.setWord 0 0x00000101
+
+theorem sve_ld1ro_b_vl256_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 256).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 256).getWord 2 = 0x1716151413121110 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 256).getWord 3 = 0x1F1E1D1C1B1A1918 := by
+  native_decide
+
+theorem sve_ld1ro_h_vl256_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 16 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 16 256).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 16 256).getWord 2 = 0x1716151413121110 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 16 256).getWord 3 = 0x1F1E1D1C1B1A1918 := by
+  native_decide
+
+theorem sve_ld1ro_w_vl256_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 32 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 32 256).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 32 256).getWord 2 = 0x1716151413121110 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 32 256).getWord 3 = 0x1F1E1D1C1B1A1918 := by
+  native_decide
+
+theorem sve_ld1ro_d_vl256_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 256).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 256).getWord 2 = 0x1716151413121110 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 256).getWord 3 = 0x1F1E1D1C1B1A1918 := by
+  native_decide
+
+theorem sve_ld1ro_b_first16_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredFirst16 8 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredFirst16 8 256).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredFirst16 8 256).getWord 2 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredFirst16 8 256).getWord 3 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_ld1ro_h_first4_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredH4 16 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredH4 16 256).getWord 1 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredH4 16 256).getWord 2 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredH4 16 256).getWord 3 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_ld1ro_w_first4_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 256).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 256).getWord 2 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 256).getWord 3 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_ld1ro_d_first2_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredD2 64 256).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredD2 64 256).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredD2 64 256).getWord 2 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredD2 64 256).getWord 3 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_ld1ro_b_vl512_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 2 = 0x1716151413121110 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 3 = 0x1F1E1D1C1B1A1918 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 4 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 5 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 6 = 0x1716151413121110 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 512).getWord 7 = 0x1F1E1D1C1B1A1918 := by
+  native_decide
+
+theorem sve_ld1ro_w_vl512_partial_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 2 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 3 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 4 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 5 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 6 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredW4 32 512).getWord 7 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_ld1ro_d_vl384_semantics :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 384).getWord 0 = 0x0706050403020100 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 384).getWord 1 = 0x0F0E0D0C0B0A0908 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 384).getWord 2 = 0x1716151413121110 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 384).getWord 3 = 0x1F1E1D1C1B1A1918 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 384).getWord 4 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 64 384).getWord 5 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_ld1ro_b_vl128_undefined_zero :
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 128).getWord 0 = 0x0000000000000000 ∧
+    (sveLoadReplicateOctaZ sveOctaMem 0x1000 sveOctaPredAll 8 128).getWord 1 = 0x0000000000000000 := by
+  native_decide
+
+/-! SVE2 ADCLB/ADCLT/SBCLB/SBCLT carry-long arithmetic. -/
+
+theorem sve_adclb_s_encodes :
+    encode (.vFp (.misc (.sveAdcl false false 32 (x 0) (x 2) (x 3)))) =
+      0x4503D040 := by
+  decide +kernel
+
+theorem sve_adclt_s_encodes :
+    encode (.vFp (.misc (.sveAdcl false true 32 (x 0) (x 2) (x 3)))) =
+      0x4503D440 := by
+  decide +kernel
+
+theorem sve_adclb_d_encodes :
+    encode (.vFp (.misc (.sveAdcl false false 64 (x 0) (x 2) (x 3)))) =
+      0x4543D040 := by
+  decide +kernel
+
+theorem sve_adclt_d_encodes :
+    encode (.vFp (.misc (.sveAdcl false true 64 (x 0) (x 2) (x 3)))) =
+      0x4543D440 := by
+  decide +kernel
+
+theorem sve_sbclb_s_encodes :
+    encode (.vFp (.misc (.sveAdcl true false 32 (x 0) (x 2) (x 3)))) =
+      0x4583D040 := by
+  decide +kernel
+
+theorem sve_sbclt_s_encodes :
+    encode (.vFp (.misc (.sveAdcl true true 32 (x 0) (x 2) (x 3)))) =
+      0x4583D440 := by
+  decide +kernel
+
+theorem sve_sbclb_d_encodes :
+    encode (.vFp (.misc (.sveAdcl true false 64 (x 0) (x 2) (x 3)))) =
+      0x45C3D040 := by
+  decide +kernel
+
+theorem sve_sbclt_d_encodes :
+    encode (.vFp (.misc (.sveAdcl true true 64 (x 0) (x 2) (x 3)))) =
+      0x45C3D440 := by
+  decide +kernel
+
+theorem sve_adclb_s_z31_encodes :
+    encode (.vFp (.misc (.sveAdcl false false 32 (x 31) (x 31) (x 31)))) =
+      0x451FD3FF := by
+  decide +kernel
+
+theorem sve_adclb_d_z5_encodes :
+    encode (.vFp (.misc (.sveAdcl false false 64 (x 5) (x 10) (x 20)))) =
+      0x4554D145 := by
+  decide +kernel
+
+theorem sve_adcl_32_ad_b_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl false false 32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl false false 32 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_adcl_32_ad_t_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl false true 32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl false true 32 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_adcl_32_sb_b_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl true false 32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl true false 32 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_adcl_32_sb_t_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl true true 32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl true true 32 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_adcl_64_ad_b_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl false false 64 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl false false 64 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_adcl_64_ad_t_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl false true 64 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl false true 64 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_adcl_64_sb_b_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl true false 64 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl true false 64 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_adcl_64_sb_t_roundtrip :
+    decode? (encode (.vFp (.misc (.sveAdcl true true 64 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveAdcl true true 64 (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveAdclSda : ZReg :=
+  (ZReg.zero.setWord 0 0x11111111FFFFFFF0).setWord 1 0x3333333300000020
+def sveAdclSzn : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000700000030).setWord 1 0x00000009FFFFFFFF
+def sveAdclSzm : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000112345678).setWord 1 0x00000000ABCDEF01
+def sveAdclDda : ZReg :=
+  (ZReg.zero.setWord 0 0xFFFFFFFFFFFFFFF0).setWord 1 0x1111111111111111
+def sveAdclDzn : ZReg :=
+  (ZReg.zero.setWord 0 0x0000000000000020).setWord 1 0x0000000000000007
+def sveAdclDzm : ZReg :=
+  (ZReg.zero.setWord 0 0x123456789ABCDEF0).setWord 1 0x0000000000000001
+theorem sve_adcl_ad_b_s_semantics :
+    (sveAdclZ false false 32 128 sveAdclSda sveAdclSzn sveAdclSzm).getWord 0 = 0x0000000100000021
+ := by
+  native_decide
+
+theorem sve_adcl_ad_b_d_semantics :
+    (sveAdclZ false false 64 128 sveAdclDda sveAdclDzn sveAdclDzm).getWord 0 = 0x0000000000000011
+ := by
+  native_decide
+
+theorem sve_adcl_ad_t_s_semantics :
+    (sveAdclZ false true 32 128 sveAdclSda sveAdclSzn sveAdclSzm).getWord 0 = 0x00000000FFFFFFF8
+ := by
+  native_decide
+
+theorem sve_adcl_ad_t_d_semantics :
+    (sveAdclZ false true 64 128 sveAdclDda sveAdclDzn sveAdclDzm).getWord 0 = 0xFFFFFFFFFFFFFFF8
+ := by
+  native_decide
+
+theorem sve_adcl_sb_b_s_semantics :
+    (sveAdclZ true false 32 128 sveAdclSda sveAdclSzn sveAdclSzm).getWord 0 = 0x00000001FFFFFFC0
+ := by
+  native_decide
+
+theorem sve_adcl_sb_b_d_semantics :
+    (sveAdclZ true false 64 128 sveAdclDda sveAdclDzn sveAdclDzm).getWord 0 = 0xFFFFFFFFFFFFFFD0
+ := by
+  native_decide
+
+theorem sve_adcl_sb_t_s_semantics :
+    (sveAdclZ true true 32 128 sveAdclSda sveAdclSzn sveAdclSzm).getWord 0 = 0x00000001FFFFFFE9
+ := by
+  native_decide
+
+theorem sve_adcl_sb_t_d_semantics :
+    (sveAdclZ true true 64 128 sveAdclDda sveAdclDzn sveAdclDzm).getWord 0 = 0xFFFFFFFFFFFFFFE9
+ := by
+  native_decide
+
+def sveAdclSda256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x11111111FFFFFFF0
+  let z := z.setWord 1 0x3333333300000020
+  let z := z.setWord 2 0x4444444400000010
+  let z := z.setWord 3 0x55555555FFFFFF80
+  z
+def sveAdclSzn256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0000000700000030
+  let z := z.setWord 1 0x00000009FFFFFFFF
+  let z := z.setWord 2 0x0000000200000001
+  let z := z.setWord 3 0x0000000300000080
+  z
+def sveAdclSzm256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0000000112345678
+  let z := z.setWord 1 0x00000000ABCDEF01
+  let z := z.setWord 2 0x0000000111111111
+  let z := z.setWord 3 0x0000000122222222
+  z
+def sveAdclDda256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFFFFFFFFFFFFFFF0
+  let z := z.setWord 1 0x1111111111111111
+  let z := z.setWord 2 0x0000000000000010
+  let z := z.setWord 3 0x2222222222222222
+  z
+def sveAdclDzn256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0000000000000020
+  let z := z.setWord 1 0x0000000000000007
+  let z := z.setWord 2 0x0000000000000001
+  let z := z.setWord 3 0x0000000000000002
+  z
+def sveAdclDzm256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x123456789ABCDEF0
+  let z := z.setWord 1 0x0000000000000001
+  let z := z.setWord 2 0x1111111111111111
+  let z := z.setWord 3 0x0000000000000001
+  z
+theorem sve_adclb_s_vl256_semantics :
+    (sveAdclZ false false 32 256 sveAdclSda256 sveAdclSzn256 sveAdclSzm256).getWord 0 = 0x0000000100000021 ∧
+    (sveAdclZ false false 32 256 sveAdclSda256 sveAdclSzn256 sveAdclSzm256).getWord 1 = 0x000000010000001F ∧
+    (sveAdclZ false false 32 256 sveAdclSda256 sveAdclSzn256 sveAdclSzm256).getWord 2 = 0x0000000000000012
+ := by
+  native_decide
+
+theorem sve_sbclt_d_vl256_semantics :
+    (sveAdclZ true true 64 256 sveAdclDda256 sveAdclDzn256 sveAdclDzm256).getWord 0 = 0xFFFFFFFFFFFFFFE9 ∧
+    (sveAdclZ true true 64 256 sveAdclDda256 sveAdclDzn256 sveAdclDzm256).getWord 1 = 0x0000000000000001 ∧
+    (sveAdclZ true true 64 256 sveAdclDda256 sveAdclDzn256 sveAdclDzm256).getWord 2 = 0x000000000000000E
+ := by
+  native_decide
+
+/-! SVE FCPY/FDUP floating-point immediate instructions. -/
+
+theorem sve_fcpy_h_encodes :
+    encode (.vFp (.misc (.sveFpDupImm true 16 0 (x 0) 0x70))) =
+      0x0550CE00 := by
+  decide +kernel
+
+theorem sve_fcpy_s_encodes :
+    encode (.vFp (.misc (.sveFpDupImm true 32 0 (x 0) 0x70))) =
+      0x0590CE00 := by
+  decide +kernel
+
+theorem sve_fcpy_d_encodes :
+    encode (.vFp (.misc (.sveFpDupImm true 64 0 (x 0) 0x70))) =
+      0x05D0CE00 := by
+  decide +kernel
+
+theorem sve_fdup_h_encodes :
+    encode (.vFp (.misc (.sveFpDupImm false 16 0 (x 0) 0x70))) =
+      0x2579CE00 := by
+  decide +kernel
+
+theorem sve_fdup_s_encodes :
+    encode (.vFp (.misc (.sveFpDupImm false 32 0 (x 0) 0x70))) =
+      0x25B9CE00 := by
+  decide +kernel
+
+theorem sve_fdup_d_encodes :
+    encode (.vFp (.misc (.sveFpDupImm false 64 0 (x 0) 0x70))) =
+      0x25F9CE00 := by
+  decide +kernel
+
+theorem sve_fcpy_h_z31_p7_neg1_encodes :
+    encode (.vFp (.misc (.sveFpDupImm true 16 7 (x 31) 0xF0))) =
+      0x0557DE1F := by
+  decide +kernel
+
+theorem sve_fcpy_s_z5_p6_encodes :
+    encode (.vFp (.misc (.sveFpDupImm true 32 6 (x 5) 0x70))) =
+      0x0596CE05 := by
+  decide +kernel
+
+theorem sve_fdup_d_z5_neg0p25_encodes :
+    encode (.vFp (.misc (.sveFpDupImm false 64 0 (x 5) 0xD0))) =
+      0x25F9DA05 := by
+  decide +kernel
+
+theorem sve_fcpy_16_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpDupImm true 16 6 (x 5) 0x5A)))) =
+      some (.vFp (.misc (.sveFpDupImm true 16 6 (x 5) 0x5A))) := by
+  decide +kernel
+
+theorem sve_fcpy_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpDupImm true 32 6 (x 5) 0x5A)))) =
+      some (.vFp (.misc (.sveFpDupImm true 32 6 (x 5) 0x5A))) := by
+  decide +kernel
+
+theorem sve_fcpy_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpDupImm true 64 6 (x 5) 0x5A)))) =
+      some (.vFp (.misc (.sveFpDupImm true 64 6 (x 5) 0x5A))) := by
+  decide +kernel
+
+theorem sve_fdup_16_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpDupImm false 16 0 (x 5) 0x5A)))) =
+      some (.vFp (.misc (.sveFpDupImm false 16 0 (x 5) 0x5A))) := by
+  decide +kernel
+
+theorem sve_fdup_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpDupImm false 32 0 (x 5) 0x5A)))) =
+      some (.vFp (.misc (.sveFpDupImm false 32 0 (x 5) 0x5A))) := by
+  decide +kernel
+
+theorem sve_fdup_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpDupImm false 64 0 (x 5) 0x5A)))) =
+      some (.vFp (.misc (.sveFpDupImm false 64 0 (x 5) 0x5A))) := by
+  decide +kernel
+
+theorem fp_imm16_bits_cases :
+    fpImmBits16 0x70 = 0x3C00 ∧
+    fpImmBits16 0xF0 = 0xBC00 ∧
+    fpImmBits16 0x60 = 0x3800 ∧
+    fpImmBits16 0x00 = 0x4000 ∧
+    fpImmBits16 0x50 = 0x3400 ∧
+    fpImmBits16 0x78 = 0x3E00 ∧
+    fpImmBits16 0x08 = 0x4200 ∧
+    fpImmBits16 0xD0 = 0xB400 ∧
+    fpImmBits16 0x71 = 0x3C40 := by
+  decide +kernel
+
+def sveFpDupInit : ZReg :=
+  let z := ZReg.zero.setWord 0 0x1122334455667788
+  let z := z.setWord 1 0x99AABBCCDDEEFF00
+  let z := z.setWord 2 0x0123456789ABCDEF
+  z.setWord 3 0xFEDCBA9876543210
+
+def sveFpDupPredAll : PReg := PReg.zero.setWord 0 0xFFFFFFFF
+def sveFpDupPredFirst9 : PReg := PReg.zero.setWord 0 0x1FF
+def sveFpDupPredFirst4 : PReg := PReg.zero.setWord 0 0xF
+
+theorem sve_fcpy_h_1p0_vl128_semantics :
+    (sveFpDupImmZ true 16 128 sveFpDupPredAll sveFpDupInit 0x70).getWord 0 = 0x3C003C003C003C00
+ := by
+  native_decide
+
+theorem sve_fcpy_s_1p5_vl128_semantics :
+    (sveFpDupImmZ true 32 128 sveFpDupPredAll sveFpDupInit 0x78).getWord 0 = 0x3FC000003FC00000
+ := by
+  native_decide
+
+theorem sve_fcpy_d_0p5_vl128_semantics :
+    (sveFpDupImmZ true 64 128 sveFpDupPredAll sveFpDupInit 0x60).getWord 0 = 0x3FE0000000000000
+ := by
+  native_decide
+
+theorem sve_fdup_h_neg1_vl128_semantics :
+    (sveFpDupImmZ false 16 128 sveFpDupPredAll sveFpDupInit 0xF0).getWord 0 = 0xBC00BC00BC00BC00
+ := by
+  native_decide
+
+theorem sve_fdup_s_1p0625_vl128_semantics :
+    (sveFpDupImmZ false 32 128 sveFpDupPredAll sveFpDupInit 0x71).getWord 0 = 0x3F8800003F880000
+ := by
+  native_decide
+
+theorem sve_fdup_d_3p0_vl128_semantics :
+    (sveFpDupImmZ false 64 128 sveFpDupPredAll sveFpDupInit 0x08).getWord 0 = 0x4008000000000000
+ := by
+  native_decide
+
+theorem sve_fcpy_h_partial_neg0p25_vl128_semantics :
+    (sveFpDupImmZ true 16 128 sveFpDupPredFirst9 sveFpDupInit 0xD0).getWord 0 = 0xB400B400B400B400
+ := by
+  native_decide
+
+theorem sve_fcpy_s_partial_2p0_vl128_semantics :
+    (sveFpDupImmZ true 32 128 sveFpDupPredFirst9 sveFpDupInit 0x00).getWord 0 = 0x4000000040000000
+ := by
+  native_decide
+
+theorem sve_fcpy_d_partial_0p5_vl128_semantics :
+    (sveFpDupImmZ true 64 128 sveFpDupPredFirst4 sveFpDupInit 0x60).getWord 0 = 0x3FE0000000000000
+ := by
+  native_decide
+
+theorem sve_fcpy_h_partial_neg0p25_vl256_semantics :
+    (sveFpDupImmZ true 16 256 sveFpDupPredFirst9 sveFpDupInit 0xD0).getWord 0 = 0xB400B400B400B400 ∧
+    (sveFpDupImmZ true 16 256 sveFpDupPredFirst9 sveFpDupInit 0xD0).getWord 1 = 0x99AABBCCDDEEB400 ∧
+    (sveFpDupImmZ true 16 256 sveFpDupPredFirst9 sveFpDupInit 0xD0).getWord 2 = 0x0123456789ABCDEF
+ := by
+  native_decide
+
+theorem sve_fcpy_s_partial_2p0_vl256_semantics :
+    (sveFpDupImmZ true 32 256 sveFpDupPredFirst9 sveFpDupInit 0x00).getWord 0 = 0x4000000040000000 ∧
+    (sveFpDupImmZ true 32 256 sveFpDupPredFirst9 sveFpDupInit 0x00).getWord 1 = 0x99AABBCC40000000 ∧
+    (sveFpDupImmZ true 32 256 sveFpDupPredFirst9 sveFpDupInit 0x00).getWord 2 = 0x0123456789ABCDEF
+ := by
+  native_decide
+
+theorem sve_fcpy_d_partial_0p5_vl256_semantics :
+    (sveFpDupImmZ true 64 256 sveFpDupPredFirst9 sveFpDupInit 0x60).getWord 0 = 0x3FE0000000000000 ∧
+    (sveFpDupImmZ true 64 256 sveFpDupPredFirst9 sveFpDupInit 0x60).getWord 1 = 0x3FE0000000000000 ∧
+    (sveFpDupImmZ true 64 256 sveFpDupPredFirst9 sveFpDupInit 0x60).getWord 2 = 0x0123456789ABCDEF
+ := by
+  native_decide
+
+theorem sve_fdup_d_0p25_vl256_semantics :
+    (sveFpDupImmZ false 64 256 sveFpDupPredAll sveFpDupInit 0x50).getWord 0 = 0x3FD0000000000000 ∧
+    (sveFpDupImmZ false 64 256 sveFpDupPredAll sveFpDupInit 0x50).getWord 1 = 0x3FD0000000000000 ∧
+    (sveFpDupImmZ false 64 256 sveFpDupPredAll sveFpDupInit 0x50).getWord 2 = 0x3FD0000000000000
+ := by
+  native_decide
+
+/-! SVE structured contiguous loads/stores LD2/3/4 and ST2/3/4. -/
+
+theorem sve_ld2b_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 2 8 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA420E040 := by
+  decide +kernel
+
+theorem sve_ld2b_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld2h_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 2 16 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA4A0E040 := by
+  decide +kernel
+
+theorem sve_ld2h_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld2w_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 2 32 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA520E040 := by
+  decide +kernel
+
+theorem sve_ld2w_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld2d_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 2 64 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA5A0E040 := by
+  decide +kernel
+
+theorem sve_ld2d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld3b_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 3 8 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA440E040 := by
+  decide +kernel
+
+theorem sve_ld3b_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld3h_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 3 16 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA4C0E040 := by
+  decide +kernel
+
+theorem sve_ld3h_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld3w_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 3 32 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA540E040 := by
+  decide +kernel
+
+theorem sve_ld3w_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld3d_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 3 64 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA5C0E040 := by
+  decide +kernel
+
+theorem sve_ld3d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld4b_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 4 8 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA460E040 := by
+  decide +kernel
+
+theorem sve_ld4b_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld4h_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 4 16 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA4E0E040 := by
+  decide +kernel
+
+theorem sve_ld4h_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld4w_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 4 32 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA560E040 := by
+  decide +kernel
+
+theorem sve_ld4w_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld4d_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 4 64 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xA5E0E040 := by
+  decide +kernel
+
+theorem sve_ld4d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st2b_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 2 8 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE430E040 := by
+  decide +kernel
+
+theorem sve_st2b_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st2h_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 2 16 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE4B0E040 := by
+  decide +kernel
+
+theorem sve_st2h_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st2w_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 2 32 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE530E040 := by
+  decide +kernel
+
+theorem sve_st2w_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st2d_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 2 64 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE5B0E040 := by
+  decide +kernel
+
+theorem sve_st2d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st3b_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 3 8 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE450E040 := by
+  decide +kernel
+
+theorem sve_st3b_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st3h_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 3 16 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE4D0E040 := by
+  decide +kernel
+
+theorem sve_st3h_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st3w_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 3 32 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE550E040 := by
+  decide +kernel
+
+theorem sve_st3w_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st3d_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 3 64 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE5D0E040 := by
+  decide +kernel
+
+theorem sve_st3d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st4b_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 4 8 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE470E040 := by
+  decide +kernel
+
+theorem sve_st4b_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 8 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 8 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st4h_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 4 16 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE4F0E040 := by
+  decide +kernel
+
+theorem sve_st4h_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 16 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 16 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st4w_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 4 32 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE570E040 := by
+  decide +kernel
+
+theorem sve_st4w_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 32 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 32 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_st4d_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 4 64 (x 0) (x 2) 0 false (x 0) 0))) =
+      0xE5F0E040 := by
+  decide +kernel
+
+theorem sve_st4d_imm_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 64 (x 5) (x 10) 6 false (x 0) 3)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 64 (x 5) (x 10) 6 false (x 0) 3))) := by
+  decide +kernel
+
+theorem sve_ld2b_imm_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 2 8 (x 0) (x 2) 0 false (x 0) 1))) =
+      0xA421E040 := by
+  decide +kernel
+
+theorem sve_ld4w_reg_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 4 32 (x 0) (x 2) 0 true (x 3) 0))) =
+      0xA563C040 := by
+  decide +kernel
+
+theorem sve_st3h_negimm_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 3 16 (x 0) (x 2) 0 false (x 0) 15))) =
+      0xE4DFE040 := by
+  decide +kernel
+
+theorem sve_st4w_reg_encodes :
+    encode (.vFp (.misc (.sveContigMulti 1 4 32 (x 0) (x 2) 0 true (x 3) 0))) =
+      0xE5636040 := by
+  decide +kernel
+
+theorem sve_ld4w_wrap_encodes :
+    encode (.vFp (.misc (.sveContigMulti 0 4 32 (x 30) (x 1) 7 false (x 0) 0))) =
+      0xA560FC3E := by
+  decide +kernel
+
+theorem sve_ld2b_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld2h_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 16 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 16 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld2w_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld2d_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 2 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 2 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld3b_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld3h_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 16 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 16 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld3w_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld3d_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 3 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 3 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld4b_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld4h_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 16 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 16 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld4w_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_ld4d_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 0 4 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 0 4 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st2b_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st2h_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 16 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 16 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st2w_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st2d_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 2 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 2 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st3b_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st3h_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 16 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 16 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st3w_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st3d_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 3 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 3 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st4b_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 8 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 8 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st4h_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 16 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 16 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st4w_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 32 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 32 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+theorem sve_st4d_reg_roundtrip :
+    decode? (encode (.vFp (.misc (.sveContigMulti 1 4 64 (x 5) (x 10) 6 true (x 20) 0)))) =
+      some (.vFp (.misc (.sveContigMulti 1 4 64 (x 5) (x 10) 6 true (x 20) 0))) := by
+  decide +kernel
+
+def sveMultiMem : Memory :=
+  let m := Memory.zero.write64 0x1000 0x0706050403020100
+  let m := m.write64 0x1008 0x0F0E0D0C0B0A0908
+  let m := m.write64 0x1010 0x1716151413121110
+  let m := m.write64 0x1018 0x1F1E1D1C1B1A1918
+  let m := m.write64 0x1020 0x2726252423222120
+  let m := m.write64 0x1028 0x2F2E2D2C2B2A2928
+  let m := m.write64 0x1030 0x3736353433323130
+  let m := m.write64 0x1038 0x3F3E3D3C3B3A3938
+  let m := m.write64 0x1040 0x4746454443424140
+  let m := m.write64 0x1048 0x4F4E4D4C4B4A4948
+  let m := m.write64 0x1050 0x5756555453525150
+  let m := m.write64 0x1058 0x5F5E5D5C5B5A5958
+  let m := m.write64 0x1060 0x6766656463626160
+  let m := m.write64 0x1068 0x6F6E6D6C6B6A6968
+  let m := m.write64 0x1070 0x7776757473727170
+  let m := m.write64 0x1078 0x7F7E7D7C7B7A7978
+  m
+
+def sveMultiPredAll : PReg := PReg.zero.setWord 0 0xFFFFFFFF
+def sveMultiPredFirst9 : PReg := PReg.zero.setWord 0 0x1FF
+def sveMultiPredFirst4 : PReg := PReg.zero.setWord 0 0xF
+
+theorem sve_ld2b_semantics :
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 8 2 128 0).getWord 0 = 0x0E0C0A0806040200 ∧
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 8 2 128 0).getWord 1 = 0x1E1C1A1816141210 := by
+  native_decide
+
+theorem sve_ld2b_r1_semantics :
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 8 2 128 1).getWord 0 = 0x0F0D0B0907050301 ∧
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 8 2 128 1).getWord 1 = 0x1F1D1B1917151311 := by
+  native_decide
+
+theorem sve_ld3h_partial_semantics :
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredFirst9 16 3 128 0).getWord 0 = 0x13120D0C07060100 ∧
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredFirst9 16 3 128 0).getWord 1 = 0x0000000000001918 := by
+  native_decide
+
+theorem sve_ld4w_semantics :
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 32 4 128 2).getWord 0 = 0x1B1A19180B0A0908 ∧
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 32 4 128 2).getWord 1 = 0x3B3A39382B2A2928 := by
+  native_decide
+
+theorem sve_ld4d_vl256_semantics :
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 64 4 256 0).getWord 0 = 0x0706050403020100 ∧
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 64 4 256 0).getWord 1 = 0x2726252423222120 ∧
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 64 4 256 0).getWord 2 = 0x4746454443424140 ∧
+    (sveContigMultiLoadRegZ sveMultiMem 0x1000 sveMultiPredAll 64 4 256 0).getWord 3 = 0x6766656463626160 := by
+  native_decide
+
+theorem sve_ld2b_wrap_state_semantics :
+    ((sveContigMultiLoadState sveMultiMem 0x1000 sveMultiPredAll 8 2 128 31 (({ vl := 128 } : SveState))).getZ (x 31)).getWord 0 = 0x0E0C0A0806040200 ∧
+    ((sveContigMultiLoadState sveMultiMem 0x1000 sveMultiPredAll 8 2 128 31 (({ vl := 128 } : SveState))).getZ (x 31)).getWord 1 = 0x1E1C1A1816141210 ∧
+    ((sveContigMultiLoadState sveMultiMem 0x1000 sveMultiPredAll 8 2 128 31 (({ vl := 128 } : SveState))).getZ (x 0)).getWord 0 = 0x0F0D0B0907050301 ∧
+    ((sveContigMultiLoadState sveMultiMem 0x1000 sveMultiPredAll 8 2 128 31 (({ vl := 128 } : SveState))).getZ (x 0)).getWord 1 = 0x1F1D1B1917151311 := by
+  native_decide
+
+def sveMultiZ8 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xA7A6A5A4A3A2A1A0
+  let z := z.setWord 1 0xAFAEADACABAAA9A8
+  let z := z.setWord 2 0xB7B6B5B4B3B2B1B0
+  let z := z.setWord 3 0xBFBEBDBCBBBAB9B8
+  z
+
+def sveMultiZ16 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x1103110211011100
+  let z := z.setWord 1 0x1107110611051104
+  let z := z.setWord 2 0x110B110A11091108
+  let z := z.setWord 3 0x110F110E110D110C
+  z
+
+def sveMultiZ64 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x1111111111111111
+  let z := z.setWord 1 0x2222222222222222
+  let z := z.setWord 2 0x3333333333333333
+  let z := z.setWord 3 0x4444444444444444
+  z
+
+theorem sve_st2b_r0_semantics :
+    (sveContigMultiStoreMem sveMultiZ8 Memory.zero 0x2000 sveMultiPredAll 8 2 128 0).read64 0x2000 = 0x00A300A200A100A0 ∧
+    (sveContigMultiStoreMem sveMultiZ8 Memory.zero 0x2000 sveMultiPredAll 8 2 128 0).read64 0x2008 = 0x00A700A600A500A4 := by
+  native_decide
+
+theorem sve_st2b_r1_semantics :
+    (sveContigMultiStoreMem sveMultiZ8 Memory.zero 0x2000 sveMultiPredAll 8 2 128 1).read64 0x2000 = 0xA300A200A100A000 ∧
+    (sveContigMultiStoreMem sveMultiZ8 Memory.zero 0x2000 sveMultiPredAll 8 2 128 1).read64 0x2008 = 0xA700A600A500A400 := by
+  native_decide
+
+theorem sve_st2b_partial_semantics :
+    (sveContigMultiStoreMem sveMultiZ8 Memory.zero 0x2000 sveMultiPredFirst9 8 2 128 1).read64 0x2000 = 0xA300A200A100A000 ∧
+    (sveContigMultiStoreMem sveMultiZ8 Memory.zero 0x2000 sveMultiPredFirst9 8 2 128 1).read64 0x2008 = 0xA700A600A500A400 := by
+  native_decide
+
+theorem sve_st3h_semantics :
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2000 = 0x0000110000000000 ∧
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2008 = 0x0000000011010000 ∧
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2010 = 0x1103000000001102 ∧
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2018 = 0x0000110400000000 ∧
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2020 = 0x0000000011050000 ∧
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2028 = 0x1107000000001106 ∧
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2030 = 0x0000000000000000 ∧
+    (sveContigMultiStoreMem sveMultiZ16 Memory.zero 0x2000 sveMultiPredAll 16 3 128 2).read64 0x2038 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_st4d_vl256_semantics :
+    (sveContigMultiStoreMem sveMultiZ64 Memory.zero 0x2000 sveMultiPredAll 64 4 256 3).read64 0x2018 = 0x1111111111111111 ∧
+    (sveContigMultiStoreMem sveMultiZ64 Memory.zero 0x2000 sveMultiPredAll 64 4 256 3).read64 0x2038 = 0x2222222222222222 ∧
+    (sveContigMultiStoreMem sveMultiZ64 Memory.zero 0x2000 sveMultiPredAll 64 4 256 3).read64 0x2058 = 0x3333333333333333 ∧
+    (sveContigMultiStoreMem sveMultiZ64 Memory.zero 0x2000 sveMultiPredAll 64 4 256 3).read64 0x2078 = 0x4444444444444444 := by
+  native_decide
+
+def sveMultiWrapState : SveState :=
+  let s := ({ vl := 128 } : SveState)
+  let s := s.setZ (x 30) (ZReg.zero.setWord 0 0x1111111111111111)
+  let s := s.setZ (x 31) (ZReg.zero.setWord 0 0x2222222222222222)
+  let s := s.setZ (x 0) (ZReg.zero.setWord 0 0x3333333333333333)
+  s.setZ (x 1) (ZReg.zero.setWord 0 0x4444444444444444)
+
+theorem sve_st4b_wrap_state_semantics :
+    (sveContigMultiStoreState sveMultiWrapState Memory.zero 0x2000 sveMultiPredAll
+      8 4 128 30).read64 0x2000 = 0x4433221144332211 ∧
+    (sveContigMultiStoreState sveMultiWrapState Memory.zero 0x2000 sveMultiPredAll
+      8 4 128 30).read64 0x2008 = 0x4433221144332211 := by
+  native_decide
+
+/-! SVE F32MM/F64MM FMMLA matrix multiply-accumulate. -/
+
+theorem sve_fmmla_s_encodes :
+    encode (.vFp (.misc (.sveFmmla false (x 0) (x 2) (x 3)))) =
+      0x64A3E440 := by
+  decide +kernel
+
+theorem sve_fmmla_d_encodes :
+    encode (.vFp (.misc (.sveFmmla true (x 0) (x 2) (x 3)))) =
+      0x64E3E440 := by
+  decide +kernel
+
+theorem sve_fmmla_d_z31_encodes :
+    encode (.vFp (.misc (.sveFmmla true (x 31) (x 10) (x 20)))) =
+      0x64F4E55F := by
+  decide +kernel
+
+theorem sve_fmmla_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFmmla false (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFmmla false (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fmmla_d_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFmmla true (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFmmla true (x 5) (x 10) (x 20)))) := by
+  decide +kernel
+
+def sveFmmlaSa : ZReg :=
+  let z := ZReg.zero.setWord 0 0x400000003F800000
+  let z := z.setWord 1 0x4080000040400000
+  z
+
+def sveFmmlaSn : ZReg :=
+  let z := ZReg.zero.setWord 0 0x400000003F800000
+  let z := z.setWord 1 0x4080000040400000
+  z
+
+def sveFmmlaSm : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4040000040000000
+  let z := z.setWord 1 0x40A0000040800000
+  z
+
+def sveFmmlaSa1 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xC01000003FC00000
+  let z := z.setWord 1 0x408000003F000000
+  z
+
+def sveFmmlaSn1 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x400000003E800000
+  let z := z.setWord 1 0x40400000BFC00000
+  z
+
+def sveFmmlaSm1 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3F800000C0000000
+  let z := z.setWord 1 0x402000003F000000
+  z
+
+def sveFmmlaSa256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x400000003F800000
+  let z := z.setWord 1 0x4080000040400000
+  let z := z.setWord 2 0x40C0000040A00000
+  let z := z.setWord 3 0x4100000040E00000
+  z
+
+def sveFmmlaSn256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3F8000003F000000
+  let z := z.setWord 1 0x400000003FC00000
+  let z := z.setWord 2 0x4040000040200000
+  let z := z.setWord 3 0x4080000040600000
+  z
+
+def sveFmmlaSm256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3F80000040000000
+  let z := z.setWord 1 0x3E8000003F000000
+  let z := z.setWord 2 0x4000000040800000
+  let z := z.setWord 3 0x3F0000003F800000
+  z
+
+def sveFmmlaDa : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FF0000000000000
+  let z := z.setWord 1 0x4000000000000000
+  let z := z.setWord 2 0x4008000000000000
+  let z := z.setWord 3 0x4010000000000000
+  z
+
+def sveFmmlaDn : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FF0000000000000
+  let z := z.setWord 1 0x4000000000000000
+  let z := z.setWord 2 0x4008000000000000
+  let z := z.setWord 3 0x4010000000000000
+  z
+
+def sveFmmlaDm : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4000000000000000
+  let z := z.setWord 1 0x4008000000000000
+  let z := z.setWord 2 0x4010000000000000
+  let z := z.setWord 3 0x4014000000000000
+  z
+
+def sveFmmlaDa1 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FF8000000000000
+  let z := z.setWord 1 0xC002000000000000
+  let z := z.setWord 2 0x3FE0000000000000
+  let z := z.setWord 3 0x4010000000000000
+  z
+
+def sveFmmlaDn1 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FD0000000000000
+  let z := z.setWord 1 0x4000000000000000
+  let z := z.setWord 2 0xBFF8000000000000
+  let z := z.setWord 3 0x4008000000000000
+  z
+
+def sveFmmlaDm1 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xC000000000000000
+  let z := z.setWord 1 0x3FF0000000000000
+  let z := z.setWord 2 0x3FE0000000000000
+  let z := z.setWord 3 0x4004000000000000
+  z
+
+def sveFmmlaD2a : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FF4000000000000
+  let z := z.setWord 1 0xC004000000000000
+  z
+
+def sveFmmlaD2n : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4008000000000000
+  let z := z.setWord 1 0x4010000000000000
+  z
+
+def sveFmmlaD2m : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FE0000000000000
+  let z := z.setWord 1 0x4000000000000000
+  z
+
+theorem sve_fmmla_s_semantics :
+    (sveFmmlaZ false 128 sveFmmlaSa sveFmmlaSn sveFmmlaSm).getWord 0 = 0x4180000041100000 ∧
+    (sveFmmlaZ false 128 sveFmmlaSa sveFmmlaSn sveFmmlaSm).getWord 1 = 0x4210000041A80000 := by
+  native_decide
+
+theorem sve_fmmla_s_frac_semantics :
+    (sveFmmlaZ false 128 sveFmmlaSa1 sveFmmlaSn1 sveFmmlaSm1).getWord 0 = 0x4038000040400000 ∧
+    (sveFmmlaZ false 128 sveFmmlaSa1 sveFmmlaSn1 sveFmmlaSm1).getWord 1 = 0x412C000040D00000 := by
+  native_decide
+
+theorem sve_fmmla_s_vl256_semantics :
+    (sveFmmlaZ false 256 sveFmmlaSa256 sveFmmlaSn256 sveFmmlaSm256).getWord 0 = 0x4020000040400000 ∧
+    (sveFmmlaZ false 256 sveFmmlaSa256 sveFmmlaSn256 sveFmmlaSm256).getWord 1 = 0x40A8000041000000 ∧
+    (sveFmmlaZ false 256 sveFmmlaSa256 sveFmmlaSn256 sveFmmlaSm256).getWord 2 = 0x4120000041A80000 ∧
+    (sveFmmlaZ false 256 sveFmmlaSa256 sveFmmlaSn256 sveFmmlaSm256).getWord 3 = 0x4158000041E80000 := by
+  native_decide
+
+theorem sve_fmmla_d_vl256_semantics :
+    (sveFmmlaZ true 256 sveFmmlaDa sveFmmlaDn sveFmmlaDm).getWord 0 = 0x4022000000000000 ∧
+    (sveFmmlaZ true 256 sveFmmlaDa sveFmmlaDn sveFmmlaDm).getWord 1 = 0x4030000000000000 ∧
+    (sveFmmlaZ true 256 sveFmmlaDa sveFmmlaDn sveFmmlaDm).getWord 2 = 0x4035000000000000 ∧
+    (sveFmmlaZ true 256 sveFmmlaDa sveFmmlaDn sveFmmlaDm).getWord 3 = 0x4042000000000000 := by
+  native_decide
+
+theorem sve_fmmla_d_frac_semantics :
+    (sveFmmlaZ true 256 sveFmmlaDa1 sveFmmlaDn1 sveFmmlaDm1).getWord 0 = 0x4008000000000000 ∧
+    (sveFmmlaZ true 256 sveFmmlaDa1 sveFmmlaDn1 sveFmmlaDm1).getWord 1 = 0x4007000000000000 ∧
+    (sveFmmlaZ true 256 sveFmmlaDa1 sveFmmlaDn1 sveFmmlaDm1).getWord 2 = 0x401A000000000000 ∧
+    (sveFmmlaZ true 256 sveFmmlaDa1 sveFmmlaDn1 sveFmmlaDm1).getWord 3 = 0x4025800000000000 := by
+  native_decide
+
+theorem sve_fmmla_d_vl128_noop_semantics :
+    (sveFmmlaZ true 128 sveFmmlaD2a sveFmmlaD2n sveFmmlaD2m).getWord 0 = 0x3FF4000000000000 ∧
+    (sveFmmlaZ true 128 sveFmmlaD2a sveFmmlaD2n sveFmmlaD2m).getWord 1 = 0xC004000000000000 := by
+  native_decide
+
+def sveFmmlaDa512 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FF0000000000000
+  let z := z.setWord 1 0x4000000000000000
+  let z := z.setWord 2 0x4008000000000000
+  let z := z.setWord 3 0x4010000000000000
+  let z := z.setWord 4 0x4014000000000000
+  let z := z.setWord 5 0x4018000000000000
+  let z := z.setWord 6 0x401C000000000000
+  let z := z.setWord 7 0x4020000000000000
+  z
+
+def sveFmmlaDn512 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FE0000000000000
+  let z := z.setWord 1 0x3FF0000000000000
+  let z := z.setWord 2 0x3FF8000000000000
+  let z := z.setWord 3 0x4000000000000000
+  let z := z.setWord 4 0x4004000000000000
+  let z := z.setWord 5 0x4008000000000000
+  let z := z.setWord 6 0x400C000000000000
+  let z := z.setWord 7 0x4010000000000000
+  z
+
+def sveFmmlaDm512 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4000000000000000
+  let z := z.setWord 1 0x3FF0000000000000
+  let z := z.setWord 2 0x3FE0000000000000
+  let z := z.setWord 3 0x3FD0000000000000
+  let z := z.setWord 4 0x3FF0000000000000
+  let z := z.setWord 5 0x3FE0000000000000
+  let z := z.setWord 6 0x4000000000000000
+  let z := z.setWord 7 0x3FF8000000000000
+  z
+
+theorem sve_fmmla_d_vl512_semantics :
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 0 = 0x4008000000000000 ∧
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 1 = 0x4004000000000000 ∧
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 2 = 0x4020000000000000 ∧
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 3 = 0x4015000000000000 ∧
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 4 = 0x4022000000000000 ∧
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 5 = 0x402F000000000000 ∧
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 6 = 0x4029000000000000 ∧
+    (sveFmmlaZ true 512 sveFmmlaDa512 sveFmmlaDn512 sveFmmlaDm512).getWord 7 = 0x4035000000000000 := by
+  native_decide
+
+/-! SVE integer compare immediate with signed/unsigned immediates. -/
+
+theorem sve_cmpimm_cmpeq_s_encodes :
+    encode (.vFp (.misc (.sveCmpImm .eq false 32 0 1 (x 2) 0))) =
+      0x25808440 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmpgt_s_encodes :
+    encode (.vFp (.misc (.sveCmpImm .gt false 32 0 1 (x 2) 5))) =
+      0x25850450 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmplt_b_encodes :
+    encode (.vFp (.misc (.sveCmpImm .lt false 8 0 1 (x 2) 15))) =
+      0x250F2440 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmple_b_encodes :
+    encode (.vFp (.misc (.sveCmpImm .le false 8 0 1 (x 2) 16))) =
+      0x25102450 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmpne_s_neg_encodes :
+    encode (.vFp (.misc (.sveCmpImm .ne false 32 0 1 (x 2) 31))) =
+      0x259F8450 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmphi_b_encodes :
+    encode (.vFp (.misc (.sveCmpImm .hi true 8 0 1 (x 2) 5))) =
+      0x24214450 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmphs_b_encodes :
+    encode (.vFp (.misc (.sveCmpImm .hs true 8 0 1 (x 2) 127))) =
+      0x243FC440 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmplo_b_encodes :
+    encode (.vFp (.misc (.sveCmpImm .lo true 8 0 1 (x 2) 1))) =
+      0x24206440 := by
+  decide +kernel
+
+theorem sve_cmpimm_cmpls_b_encodes :
+    encode (.vFp (.misc (.sveCmpImm .ls true 8 0 1 (x 2) 31))) =
+      0x2427E450 := by
+  decide +kernel
+
+theorem sve_cmplt_alias_encodes :
+    encode (.vFp (.misc (.sveCmp .lt 32 0 1 (x 2) (x 3)))) =
+      0x24828470 := by
+  decide +kernel
+
+theorem sve_cmple_alias_encodes :
+    encode (.vFp (.misc (.sveCmp .le 32 0 1 (x 2) (x 3)))) =
+      0x24828460 := by
+  decide +kernel
+
+theorem sve_cmplo_alias_encodes :
+    encode (.vFp (.misc (.sveCmp .lo 32 0 1 (x 2) (x 3)))) =
+      0x24820470 := by
+  decide +kernel
+
+theorem sve_cmpls_alias_encodes :
+    encode (.vFp (.misc (.sveCmp .ls 32 0 1 (x 2) (x 3)))) =
+      0x24820460 := by
+  decide +kernel
+
+theorem sve_cmpimm_gt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .gt false 32 3 6 (x 5) 31)))) =
+      some (.vFp (.misc (.sveCmpImm .gt false 32 3 6 (x 5) 31))) := by
+  decide +kernel
+
+theorem sve_cmpimm_ge_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .ge false 32 3 6 (x 5) 16)))) =
+      some (.vFp (.misc (.sveCmpImm .ge false 32 3 6 (x 5) 16))) := by
+  decide +kernel
+
+theorem sve_cmpimm_lt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .lt false 32 3 6 (x 5) 16)))) =
+      some (.vFp (.misc (.sveCmpImm .lt false 32 3 6 (x 5) 16))) := by
+  decide +kernel
+
+theorem sve_cmpimm_le_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .le false 32 3 6 (x 5) 16)))) =
+      some (.vFp (.misc (.sveCmpImm .le false 32 3 6 (x 5) 16))) := by
+  decide +kernel
+
+theorem sve_cmpimm_eq_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .eq false 32 3 6 (x 5) 16)))) =
+      some (.vFp (.misc (.sveCmpImm .eq false 32 3 6 (x 5) 16))) := by
+  decide +kernel
+
+theorem sve_cmpimm_ne_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .ne false 32 3 6 (x 5) 31)))) =
+      some (.vFp (.misc (.sveCmpImm .ne false 32 3 6 (x 5) 31))) := by
+  decide +kernel
+
+theorem sve_cmpimm_hi_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .hi true 64 3 6 (x 5) 127)))) =
+      some (.vFp (.misc (.sveCmpImm .hi true 64 3 6 (x 5) 127))) := by
+  decide +kernel
+
+theorem sve_cmpimm_hs_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .hs true 64 3 6 (x 5) 5)))) =
+      some (.vFp (.misc (.sveCmpImm .hs true 64 3 6 (x 5) 5))) := by
+  decide +kernel
+
+theorem sve_cmpimm_lo_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .lo true 64 3 6 (x 5) 5)))) =
+      some (.vFp (.misc (.sveCmpImm .lo true 64 3 6 (x 5) 5))) := by
+  decide +kernel
+
+theorem sve_cmpimm_ls_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpImm .ls true 64 3 6 (x 5) 127)))) =
+      some (.vFp (.misc (.sveCmpImm .ls true 64 3 6 (x 5) 127))) := by
+  decide +kernel
+
+def sveCmpImmZb : ZReg :=
+  let z := ZReg.zero.setWord 0 0x03807F0002FF0100
+  let z := z.setWord 1 0x81060005FF04FE00
+  z
+
+def sveCmpImmZh : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFFF0000FFFFF0000
+  let z := z.setWord 1 0x00020001FF80007F
+  z
+
+def sveCmpImmZs : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFFFFFFFF00000000
+  let z := z.setWord 1 0xFFFFFFF00000000F
+  z
+
+def sveCmpImmZd : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFFFFFFFFFFFFFFFF
+  let z := z.setWord 1 0x0000000000000000
+  z
+
+def sveCmpImmZb256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x03807F0002FF0100
+  let z := z.setWord 1 0x81060005FF04FE00
+  let z := z.setWord 2 0x03807F0002FF0100
+  let z := z.setWord 3 0x81060005FF04FE00
+  z
+
+def sveCmpImmPredAll : PReg := PReg.zero.setWord 0 0xFFFFFFFF
+def sveCmpImmPredPartial : PReg := PReg.zero.setWord 0 0x11
+
+theorem sve_cmpimm_signed_eq_b_semantics :
+    (sveCmpImmMask .eq false 8 128 sveCmpImmPredAll sveCmpImmZb 0).getWord 0 = 0x0000000000002111 := by
+  native_decide
+
+theorem sve_cmpimm_signed_ne_b_neg16_semantics :
+    (sveCmpImmMask .ne false 8 128 sveCmpImmPredAll sveCmpImmZb 16).getWord 0 = 0x000000000000FFFF := by
+  native_decide
+
+theorem sve_cmpimm_signed_gt_s_semantics :
+    (sveCmpImmMask .gt false 32 128 sveCmpImmPredAll sveCmpImmZs 31).getWord 0 = 0x0000000000000101 := by
+  native_decide
+
+theorem sve_cmpimm_signed_ge_h_semantics :
+    (sveCmpImmMask .ge false 16 128 sveCmpImmPredAll sveCmpImmZh 15).getWord 0 = 0x0000000000000110 := by
+  native_decide
+
+theorem sve_cmpimm_signed_lt_h_semantics :
+    (sveCmpImmMask .lt false 16 128 sveCmpImmPredAll sveCmpImmZh 0).getWord 0 = 0x0000000000000444 := by
+  native_decide
+
+theorem sve_cmpimm_signed_le_d_semantics :
+    (sveCmpImmMask .le false 64 128 sveCmpImmPredAll sveCmpImmZd 0).getWord 0 = 0x0000000000000101 := by
+  native_decide
+
+theorem sve_cmpimm_unsigned_hi_b_semantics :
+    (sveCmpImmMask .hi true 8 128 sveCmpImmPredAll sveCmpImmZb 100).getWord 0 = 0x0000000000008A64 := by
+  native_decide
+
+theorem sve_cmpimm_unsigned_hs_h_semantics :
+    (sveCmpImmMask .hs true 16 128 sveCmpImmPredAll sveCmpImmZh 15).getWord 0 = 0x0000000000000554 := by
+  native_decide
+
+theorem sve_cmpimm_unsigned_lo_s_semantics :
+    (sveCmpImmMask .lo true 32 128 sveCmpImmPredAll sveCmpImmZs 16).getWord 0 = 0x0000000000000101 := by
+  native_decide
+
+theorem sve_cmpimm_unsigned_ls_d_semantics :
+    (sveCmpImmMask .ls true 64 128 sveCmpImmPredAll sveCmpImmZd 127).getWord 0 = 0x0000000000000100 := by
+  native_decide
+
+theorem sve_cmpimm_partial_pred_b_semantics :
+    (sveCmpImmMask .eq false 8 128 sveCmpImmPredPartial sveCmpImmZb 0).getWord 0 = 0x0000000000000011 := by
+  native_decide
+
+theorem sve_cmpimm_signed_eq_b_vl256_semantics :
+    (sveCmpImmMask .eq false 8 256 sveCmpImmPredAll sveCmpImmZb256 0).getWord 0 = 0x0000000021112111 := by
+  native_decide
+
+/-! SVE integer compare with wide (64-bit) elements. -/
+
+theorem sve_cmpwide_eq_8_encodes :
+    encode (.vFp (.misc (.sveCmpWide .eq 8 0 1 (x 2) (x 3)))) =
+      0x24032440 := by
+  decide +kernel
+
+theorem sve_cmpwide_ne_16_encodes :
+    encode (.vFp (.misc (.sveCmpWide .ne 16 0 1 (x 2) (x 3)))) =
+      0x24432450 := by
+  decide +kernel
+
+theorem sve_cmpwide_ge_32_encodes :
+    encode (.vFp (.misc (.sveCmpWide .ge 32 0 1 (x 2) (x 3)))) =
+      0x24834440 := by
+  decide +kernel
+
+theorem sve_cmpwide_gt_8_encodes :
+    encode (.vFp (.misc (.sveCmpWide .gt 8 0 1 (x 2) (x 3)))) =
+      0x24034450 := by
+  decide +kernel
+
+theorem sve_cmpwide_lt_16_encodes :
+    encode (.vFp (.misc (.sveCmpWide .lt 16 0 1 (x 2) (x 3)))) =
+      0x24436440 := by
+  decide +kernel
+
+theorem sve_cmpwide_le_32_encodes :
+    encode (.vFp (.misc (.sveCmpWide .le 32 0 1 (x 2) (x 3)))) =
+      0x24836450 := by
+  decide +kernel
+
+theorem sve_cmpwide_hs_8_encodes :
+    encode (.vFp (.misc (.sveCmpWide .hs 8 0 1 (x 2) (x 3)))) =
+      0x2403C440 := by
+  decide +kernel
+
+theorem sve_cmpwide_hi_16_encodes :
+    encode (.vFp (.misc (.sveCmpWide .hi 16 0 1 (x 2) (x 3)))) =
+      0x2443C450 := by
+  decide +kernel
+
+theorem sve_cmpwide_lo_32_encodes :
+    encode (.vFp (.misc (.sveCmpWide .lo 32 0 1 (x 2) (x 3)))) =
+      0x2483E440 := by
+  decide +kernel
+
+theorem sve_cmpwide_ls_8_encodes :
+    encode (.vFp (.misc (.sveCmpWide .ls 8 0 1 (x 2) (x 3)))) =
+      0x2403E450 := by
+  decide +kernel
+
+theorem sve_cmpwide_eq_boundary_encodes :
+    encode (.vFp (.misc (.sveCmpWide .eq 8 5 7 (x 10) (x 20)))) =
+      0x24143D45 := by
+  decide +kernel
+
+theorem sve_cmpwide_ls_boundary_encodes :
+    encode (.vFp (.misc (.sveCmpWide .ls 32 5 7 (x 10) (x 20)))) =
+      0x2494FD55 := by
+  decide +kernel
+
+theorem sve_cmpwide_eq_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .eq 8 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .eq 8 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_ne_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .ne 16 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .ne 16 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_gt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .gt 32 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .gt 32 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_ge_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .ge 32 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .ge 32 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_lt_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .lt 32 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .lt 32 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_le_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .le 16 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .le 16 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_hi_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .hi 8 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .hi 8 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_hs_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .hs 32 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .hs 32 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_lo_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .lo 32 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .lo 32 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_cmpwide_ls_roundtrip :
+    decode? (encode (.vFp (.misc (.sveCmpWide .ls 32 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveCmpWide .ls 32 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+def sveCmpWideZb : ZReg :=
+  let z := ZReg.zero.setWord 0 0x05FE0280FF7F0100
+  let z := z.setWord 1 0xF907D62AC040F60A
+  z
+
+def sveCmpWideZh : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFFFF7FFF00010000
+  let z := z.setWord 1 0x0005FFFE00028000
+  z
+
+def sveCmpWideZs : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0000000100000000
+  let z := z.setWord 1 0xFFFFFFFF7FFFFFFF
+  z
+
+def sveCmpWideWd1 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFFFFFFFFFFFFFFFF
+  let z := z.setWord 1 0x000000000000000A
+  z
+
+def sveCmpWideWd2 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0000000000000000
+  let z := z.setWord 1 0xFFFFFFFFFFFFFFFF
+  z
+
+def sveCmpWideWd3 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0000000000000001
+  let z := z.setWord 1 0xFFFFFFFFFFFFFFFF
+  z
+
+def sveCmpWidePredAll : PReg := PReg.zero.setWord 0 0xFFFFFFFF
+def sveCmpWidePredPartial : PReg := PReg.zero.setWord 0 0xFF
+
+theorem sve_cmpwide_signed_eq_b_semantics :
+    (sveCmpWideMask .eq 8 128 sveCmpWidePredAll sveCmpWideZb sveCmpWideWd1).getWord 0 = 0x0000000000000108 := by
+  native_decide
+
+theorem sve_cmpwide_signed_ne_b_semantics :
+    (sveCmpWideMask .ne 8 128 sveCmpWidePredAll sveCmpWideZb sveCmpWideWd1).getWord 0 = 0x000000000000FEF7 := by
+  native_decide
+
+theorem sve_cmpwide_signed_gt_h_semantics :
+    (sveCmpWideMask .gt 16 128 sveCmpWidePredAll sveCmpWideZh sveCmpWideWd2).getWord 0 = 0x0000000000004414 := by
+  native_decide
+
+theorem sve_cmpwide_signed_ge_h_semantics :
+    (sveCmpWideMask .ge 16 128 sveCmpWidePredAll sveCmpWideZh sveCmpWideWd2).getWord 0 = 0x0000000000004415 := by
+  native_decide
+
+theorem sve_cmpwide_signed_lt_s_semantics :
+    (sveCmpWideMask .lt 32 128 sveCmpWidePredAll sveCmpWideZs sveCmpWideWd3).getWord 0 = 0x0000000000000001 := by
+  native_decide
+
+theorem sve_cmpwide_signed_le_s_semantics :
+    (sveCmpWideMask .le 32 128 sveCmpWidePredAll sveCmpWideZs sveCmpWideWd3).getWord 0 = 0x0000000000001011 := by
+  native_decide
+
+theorem sve_cmpwide_unsigned_hi_b_semantics :
+    (sveCmpWideMask .hi 8 128 sveCmpWidePredAll sveCmpWideZb sveCmpWideWd1).getWord 0 = 0x000000000000BE00 := by
+  native_decide
+
+theorem sve_cmpwide_unsigned_hs_h_semantics :
+    (sveCmpWideMask .hs 16 128 sveCmpWidePredAll sveCmpWideZh sveCmpWideWd2).getWord 0 = 0x0000000000000055 := by
+  native_decide
+
+theorem sve_cmpwide_unsigned_lo_s_semantics :
+    (sveCmpWideMask .lo 32 128 sveCmpWidePredAll sveCmpWideZs sveCmpWideWd3).getWord 0 = 0x0000000000001101 := by
+  native_decide
+
+theorem sve_cmpwide_unsigned_ls_b_semantics :
+    (sveCmpWideMask .ls 8 128 sveCmpWidePredAll sveCmpWideZb sveCmpWideWd1).getWord 0 = 0x00000000000041FF := by
+  native_decide
+
+theorem sve_cmpwide_partial_pred_h_semantics :
+    (sveCmpWideMask .eq 16 128 sveCmpWidePredPartial sveCmpWideZh sveCmpWideWd2).getWord 0 = 0x0000000000000001 := by
+  native_decide
+
+def sveCmpWideZb256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x05FE0280FF7F0100
+  let z := z.setWord 1 0xF907D62AC040F60A
+  let z := z.setWord 2 0x05FE0280FF7F0100
+  let z := z.setWord 3 0xF907D62AC040F60A
+  z
+
+def sveCmpWideWd256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFFFFFFFFFFFFFFFF
+  let z := z.setWord 1 0x000000000000000A
+  let z := z.setWord 2 0x000000000000000A
+  let z := z.setWord 3 0xFFFFFFFFFFFFFF80
+  z
+
+theorem sve_cmpwide_eq_b_vl256_semantics :
+    (sveCmpWideMask .eq 8 256 sveCmpWidePredAll sveCmpWideZb256 sveCmpWideWd256).getWord 0 = 0x0000000000000108 := by
+  native_decide
+
+/-! SVE floating-point compare with zero immediate and FCMUO/LT/LE. -/
+
+theorem sve_fpcmpeqzero_eq_16_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .eq 16 0 1 (x 2)))) =
+      0x65522440 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_eq_32_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .eq 32 0 1 (x 2)))) =
+      0x65922440 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_eq_64_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .eq 64 0 1 (x 2)))) =
+      0x65D22440 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_ne_32_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .ne 32 0 1 (x 2)))) =
+      0x65932440 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_ge_16_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .ge 16 0 1 (x 2)))) =
+      0x65502440 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_gt_32_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .gt 32 0 1 (x 2)))) =
+      0x65902450 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_lt_16_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .lt 16 0 1 (x 2)))) =
+      0x65512440 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_le_64_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .le 64 0 1 (x 2)))) =
+      0x65D12450 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_eq_64_boundary_encodes :
+    encode (.vFp (.misc (.sveFpCmpZero .eq 64 5 7 (x 31)))) =
+      0x65D23FE5 := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_eq_16_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCmpZero .eq 16 3 6 (x 5))))) =
+      some (.vFp (.misc (.sveFpCmpZero .eq 16 3 6 (x 5)))) := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_ne_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCmpZero .ne 32 3 6 (x 5))))) =
+      some (.vFp (.misc (.sveFpCmpZero .ne 32 3 6 (x 5)))) := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_ge_16_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCmpZero .ge 16 3 6 (x 5))))) =
+      some (.vFp (.misc (.sveFpCmpZero .ge 16 3 6 (x 5)))) := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_gt_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCmpZero .gt 32 3 6 (x 5))))) =
+      some (.vFp (.misc (.sveFpCmpZero .gt 32 3 6 (x 5)))) := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_lt_16_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCmpZero .lt 16 3 6 (x 5))))) =
+      some (.vFp (.misc (.sveFpCmpZero .lt 16 3 6 (x 5)))) := by
+  decide +kernel
+
+theorem sve_fpcmpeqzero_le_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCmpZero .le 64 3 6 (x 5))))) =
+      some (.vFp (.misc (.sveFpCmpZero .le 64 3 6 (x 5)))) := by
+  decide +kernel
+
+theorem sve_fcmuo_s_encodes :
+    encode (.vFp (.misc (.sveFpCmp .uo 32 0 1 (x 2) (x 3)))) =
+      0x6583C440 := by
+  decide +kernel
+
+theorem sve_fcmlt_s_alias_encodes :
+    encode (.vFp (.misc (.sveFpCmp .lt 32 0 1 (x 2) (x 3)))) =
+      0x65824470 := by
+  decide +kernel
+
+theorem sve_fcmle_s_alias_encodes :
+    encode (.vFp (.misc (.sveFpCmp .le 32 0 1 (x 2) (x 3)))) =
+      0x65824460 := by
+  decide +kernel
+
+theorem sve_fcmuo_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCmp .uo 32 3 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFpCmp .uo 32 3 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+def sveFpZeroZh : ZReg :=
+  let z := ZReg.zero.setWord 0 0xBC003C0080000000
+  let z := z.setWord 1 0x4000FC007C007E00
+  z
+
+def sveFpZeroZs : ZReg :=
+  let z := ZReg.zero.setWord 0 0x8000000000000000
+  let z := z.setWord 1 0xBF8000007FC00000
+  z
+
+def sveFpZeroZd : ZReg :=
+  let z := ZReg.zero.setWord 0 0x7FF8000000000000
+  let z := z.setWord 1 0xBFF0000000000000
+  z
+
+def sveFpZeroPredAll : PReg := PReg.zero.setWord 0 0xFFFFFFFF
+def sveFpZeroPredFirst2S : PReg := PReg.zero.setWord 0 0x11
+
+theorem sve_fpcmpeqzero_eq_h_semantics :
+    (sveFpCmpZeroMask .eq 16 128 sveFpZeroPredAll sveFpZeroZh).getWord 0 = 0x0000000000000005 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_ne_h_semantics :
+    (sveFpCmpZeroMask .ne 16 128 sveFpZeroPredAll sveFpZeroZh).getWord 0 = 0x0000000000005550 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_ge_h_semantics :
+    (sveFpCmpZeroMask .ge 16 128 sveFpZeroPredAll sveFpZeroZh).getWord 0 = 0x0000000000004415 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_eq_s_semantics :
+    (sveFpCmpZeroMask .eq 32 128 sveFpZeroPredAll sveFpZeroZs).getWord 0 = 0x0000000000000011 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_gt_s_semantics :
+    (sveFpCmpZeroMask .gt 32 128 sveFpZeroPredAll sveFpZeroZs).getWord 0 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_lt_s_semantics :
+    (sveFpCmpZeroMask .lt 32 128 sveFpZeroPredAll sveFpZeroZs).getWord 0 = 0x0000000000001000 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_le_s_semantics :
+    (sveFpCmpZeroMask .le 32 128 sveFpZeroPredAll sveFpZeroZs).getWord 0 = 0x0000000000001011 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_ne_d_semantics :
+    (sveFpCmpZeroMask .ne 64 128 sveFpZeroPredAll sveFpZeroZd).getWord 0 = 0x0000000000000101 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_lt_d_semantics :
+    (sveFpCmpZeroMask .lt 64 128 sveFpZeroPredAll sveFpZeroZd).getWord 0 = 0x0000000000000100 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_le_d_semantics :
+    (sveFpCmpZeroMask .le 64 128 sveFpZeroPredAll sveFpZeroZd).getWord 0 = 0x0000000000000100 := by
+  native_decide
+
+theorem sve_fpcmpeqzero_partial_eq_s_semantics :
+    (sveFpCmpZeroMask .eq 32 128 sveFpZeroPredFirst2S sveFpZeroZs).getWord 0 = 0x0000000000000011 := by
+  native_decide
+
+def sveFpUoZ : ZReg :=
+  let z := ZReg.zero.setWord 0 0x8000000000000000
+  let z := z.setWord 1 0xBF8000007FC00000
+  z
+
+def sveFpUoZeroZ : ZReg :=
+  let z := ZReg.zero.setWord 0 0x8000000000000000
+  let z := z.setWord 1 0xBF8000003F800000
+  z
+
+theorem sve_fcmuo_s_semantics :
+    (sveFpCmpMask .uo 32 128 sveFpZeroPredAll sveFpUoZ sveFpUoZeroZ).getWord 0 = 0x100 := by
+  native_decide
+
+def sveFpZeroZs256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x8000000000000000
+  let z := z.setWord 1 0xBF8000007FC00000
+  let z := z.setWord 2 0x8000000000000000
+  let z := z.setWord 3 0xBF8000007FC00000
+  z
+
+theorem sve_fpcmpeqzero_eq_s_vl256_semantics :
+    (sveFpCmpZeroMask .eq 32 256 sveFpZeroPredAll sveFpZeroZs256).getWord 0 = 0x0000000000110011 := by
+  native_decide
+
+/-! SVE INSR scalar insert and FABD floating-point absolute difference. -/
+
+theorem sve_insr_b_encodes :
+    encode (.vFp (.misc (.sveInsr 8 (x 0) (x 1)))) =
+      0x05243820 := by
+  decide +kernel
+
+theorem sve_insr_h_encodes :
+    encode (.vFp (.misc (.sveInsr 16 (x 0) (x 1)))) =
+      0x05643820 := by
+  decide +kernel
+
+theorem sve_insr_s_encodes :
+    encode (.vFp (.misc (.sveInsr 32 (x 0) (x 1)))) =
+      0x05A43820 := by
+  decide +kernel
+
+theorem sve_insr_d_encodes :
+    encode (.vFp (.misc (.sveInsr 64 (x 0) (x 1)))) =
+      0x05E43820 := by
+  decide +kernel
+
+theorem sve_insr_z5_w10_encodes :
+    encode (.vFp (.misc (.sveInsr 32 (x 5) (x 10)))) =
+      0x05A43945 := by
+  decide +kernel
+
+theorem sve_insr_z31_x30_encodes :
+    encode (.vFp (.misc (.sveInsr 64 (x 31) (x 30)))) =
+      0x05E43BDF := by
+  decide +kernel
+
+theorem sve_fabd_h_encodes :
+    encode (.vFp (.misc (.sveFabd 16 0 (x 0) (x 1)))) =
+      0x65488020 := by
+  decide +kernel
+
+theorem sve_fabd_s_encodes :
+    encode (.vFp (.misc (.sveFabd 32 0 (x 0) (x 1)))) =
+      0x65888020 := by
+  decide +kernel
+
+theorem sve_fabd_d_encodes :
+    encode (.vFp (.misc (.sveFabd 64 0 (x 0) (x 1)))) =
+      0x65C88020 := by
+  decide +kernel
+
+theorem sve_fabd_z5_z10_p6_encodes :
+    encode (.vFp (.misc (.sveFabd 32 6 (x 5) (x 10)))) =
+      0x65889945 := by
+  decide +kernel
+
+theorem sve_insr_b_roundtrip :
+    decode? (encode (.vFp (.misc (.sveInsr 8 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveInsr 8 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_insr_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveInsr 16 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveInsr 16 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_insr_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveInsr 32 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveInsr 32 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_insr_d_roundtrip :
+    decode? (encode (.vFp (.misc (.sveInsr 64 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveInsr 64 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fabd_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFabd 16 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFabd 16 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fabd_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFabd 32 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFabd 32 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fabd_d_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFabd 64 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFabd 64 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+def sveInsrZb : ZReg :=
+  let z := ZReg.zero.setWord 0 0x1716151413121110
+  let z := z.setWord 1 0x1F1E1D1C1B1A1918
+  z
+
+def sveInsrZh : ZReg :=
+  let z := ZReg.zero.setWord 0 0x1003100210011000
+  let z := z.setWord 1 0x1007100610051004
+  z
+
+def sveInsrZs : ZReg :=
+  let z := ZReg.zero.setWord 0 0x5566778811223344
+  let z := z.setWord 1 0xDDEEFF0099AABBCC
+  z
+
+def sveInsrZd : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0123456789ABCDEF
+  let z := z.setWord 1 0xFEDCBA9876543210
+  z
+
+theorem sve_insr_b_semantics :
+    (sveInsrZ 8 128 sveInsrZb 0x1AB).getWord 0 = 0x16151413121110AB ∧
+    (sveInsrZ 8 128 sveInsrZb 0x1AB).getWord 1 = 0x1E1D1C1B1A191817 := by
+  native_decide
+
+theorem sve_insr_h_semantics :
+    (sveInsrZ 16 128 sveInsrZh 0x2CDEF).getWord 0 = 0x100210011000CDEF ∧
+    (sveInsrZ 16 128 sveInsrZh 0x2CDEF).getWord 1 = 0x1006100510041003 := by
+  native_decide
+
+theorem sve_insr_s_semantics :
+    (sveInsrZ 32 128 sveInsrZs 0x89ABCDEF).getWord 0 = 0x1122334489ABCDEF ∧
+    (sveInsrZ 32 128 sveInsrZs 0x89ABCDEF).getWord 1 = 0x99AABBCC55667788 := by
+  native_decide
+
+theorem sve_insr_d_semantics :
+    (sveInsrZ 64 128 sveInsrZd 0xFEDCBA9876543210).getWord 0 = 0xFEDCBA9876543210 ∧
+    (sveInsrZ 64 128 sveInsrZd 0xFEDCBA9876543210).getWord 1 = 0x0123456789ABCDEF := by
+  native_decide
+
+def sveFabdA16 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xB8000000C0803E00
+  let z := z.setWord 1 0x3400C40040004200
+  z
+
+def sveFabdB16 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4080C2003800BC00
+  let z := z.setWord 1 0xC1003C003A00BE00
+  z
+
+theorem sve_fabd_h_semantics :
+    (sveFabdZ 16 128 sveFpZeroPredAll sveFabdA16 sveFabdB16).getWord 0 = 0x4180420041804100 ∧
+    (sveFabdZ 16 128 sveFpZeroPredAll sveFabdA16 sveFabdB16).getWord 1 = 0x418045003D004480 := by
+  native_decide
+
+def sveFabdA32 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xC01000003FC00000
+  let z := z.setWord 1 0xBF00000000000000
+  z
+
+def sveFabdB32 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3F000000BF800000
+  let z := z.setWord 1 0x40100000C0400000
+  z
+
+theorem sve_fabd_s_semantics :
+    (sveFabdZ 32 128 sveFpZeroPredAll sveFabdA32 sveFabdB32).getWord 0 = 0x4030000040200000 ∧
+    (sveFabdZ 32 128 sveFpZeroPredAll sveFabdA32 sveFabdB32).getWord 1 = 0x4030000040400000 := by
+  native_decide
+
+def sveFabdA64 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3FF8000000000000
+  let z := z.setWord 1 0xC002000000000000
+  z
+
+def sveFabdB64 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xBFF0000000000000
+  let z := z.setWord 1 0x3FE0000000000000
+  z
+
+theorem sve_fabd_d_semantics :
+    (sveFabdZ 64 128 sveFpZeroPredAll sveFabdA64 sveFabdB64).getWord 0 = 0x4004000000000000 ∧
+    (sveFabdZ 64 128 sveFpZeroPredAll sveFabdA64 sveFabdB64).getWord 1 = 0x4006000000000000 := by
+  native_decide
+
+theorem sve_fabd_s_partial_semantics :
+    (sveFabdZ 32 128 sveFpZeroPredFirst2S sveFabdA32 sveFabdB32).getWord 0 = 0x4030000040200000 ∧
+    (sveFabdZ 32 128 sveFpZeroPredFirst2S sveFabdA32 sveFabdB32).getWord 1 = 0xBF00000000000000 := by
+  native_decide
+
+def sveFabdA32_256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xC01000003FC00000
+  let z := z.setWord 1 0xBF00000000000000
+  let z := z.setWord 2 0x4000000040400000
+  let z := z.setWord 3 0x3E800000C0800000
+  z
+
+def sveFabdB32_256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x3F000000BF800000
+  let z := z.setWord 1 0x40100000C0400000
+  let z := z.setWord 2 0x3F400000BFC00000
+  let z := z.setWord 3 0xC02000003F800000
+  z
+
+theorem sve_fabd_s_vl256_semantics :
+    (sveFabdZ 32 256 sveFpZeroPredAll sveFabdA32_256 sveFabdB32_256).getWord 0 = 0x4030000040200000 ∧
+    (sveFabdZ 32 256 sveFpZeroPredAll sveFabdA32_256 sveFabdB32_256).getWord 1 = 0x4030000040400000 ∧
+    (sveFabdZ 32 256 sveFpZeroPredAll sveFabdA32_256 sveFabdB32_256).getWord 2 = 0x3FA0000040900000 ∧
+    (sveFabdZ 32 256 sveFpZeroPredAll sveFabdA32_256 sveFabdB32_256).getWord 3 = 0x4030000040A00000 := by
+  native_decide
+
+/-! SVE2 XAR XOR-and-rotate. -/
+
+theorem sve_xar_b_3_encodes :
+    encode (.vFp (.misc (.sveXar 8 (x 0) (x 1) 3))) =
+      0x042D3420 := by
+  decide +kernel
+
+theorem sve_xar_h_5_encodes :
+    encode (.vFp (.misc (.sveXar 16 (x 0) (x 1) 5))) =
+      0x043B3420 := by
+  decide +kernel
+
+theorem sve_xar_s_9_encodes :
+    encode (.vFp (.misc (.sveXar 32 (x 0) (x 1) 9))) =
+      0x04773420 := by
+  decide +kernel
+
+theorem sve_xar_d_17_encodes :
+    encode (.vFp (.misc (.sveXar 64 (x 0) (x 1) 17))) =
+      0x04EF3420 := by
+  decide +kernel
+
+theorem sve_xar_b_7_z5_encodes :
+    encode (.vFp (.misc (.sveXar 8 (x 5) (x 10) 7))) =
+      0x04293545 := by
+  decide +kernel
+
+theorem sve_xar_d_63_z31_encodes :
+    encode (.vFp (.misc (.sveXar 64 (x 31) (x 20) 63))) =
+      0x04A1369F := by
+  decide +kernel
+
+theorem sve_xar_b_8_encodes :
+    encode (.vFp (.misc (.sveXar 8 (x 0) (x 1) 8))) =
+      0x04283420 := by
+  decide +kernel
+
+theorem sve_xar_b_3_roundtrip :
+    decode? (encode (.vFp (.misc (.sveXar 8 (x 5) (x 20) 3)))) =
+      some (.vFp (.misc (.sveXar 8 (x 5) (x 20) 3))) := by
+  decide +kernel
+
+theorem sve_xar_h_5_roundtrip :
+    decode? (encode (.vFp (.misc (.sveXar 16 (x 5) (x 20) 5)))) =
+      some (.vFp (.misc (.sveXar 16 (x 5) (x 20) 5))) := by
+  decide +kernel
+
+theorem sve_xar_s_9_roundtrip :
+    decode? (encode (.vFp (.misc (.sveXar 32 (x 5) (x 20) 9)))) =
+      some (.vFp (.misc (.sveXar 32 (x 5) (x 20) 9))) := by
+  decide +kernel
+
+theorem sve_xar_d_17_roundtrip :
+    decode? (encode (.vFp (.misc (.sveXar 64 (x 5) (x 20) 17)))) =
+      some (.vFp (.misc (.sveXar 64 (x 5) (x 20) 17))) := by
+  decide +kernel
+
+theorem sve_xar_b_8_roundtrip :
+    decode? (encode (.vFp (.misc (.sveXar 8 (x 5) (x 20) 8)))) =
+      some (.vFp (.misc (.sveXar 8 (x 5) (x 20) 8))) := by
+  decide +kernel
+
+theorem sve_xar_d_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveXar 64 (x 5) (x 20) 64)))) =
+      some (.vFp (.misc (.sveXar 64 (x 5) (x 20) 64))) := by
+  decide +kernel
+
+def sveXarBa : ZReg :=
+  let z := ZReg.zero.setWord 0 0xF0DEBC9A78563412
+  let z := z.setWord 1 0xF0DEBC9A78563412
+  z
+
+def sveXarBb : ZReg :=
+  let z := ZReg.zero.setWord 0 0xEECCAA884422110F
+  let z := z.setWord 1 0xEECCAA884422110F
+  z
+
+theorem sve_xar_b_1_semantics :
+    (sveXarZ 8 128 sveXarBa sveXarBb 1).getWord 0 = 0x0F090B091E3A928E ∧
+    (sveXarZ 8 128 sveXarBa sveXarBb 1).getWord 1 = 0x0F090B091E3A928E := by
+  native_decide
+
+theorem sve_xar_b_3_semantics :
+    (sveXarZ 8 128 sveXarBa sveXarBb 3).getWord 0 = 0xC342C242878EA4A3 ∧
+    (sveXarZ 8 128 sveXarBa sveXarBb 3).getWord 1 = 0xC342C242878EA4A3 := by
+  native_decide
+
+theorem sve_xar_b_7_semantics :
+    (sveXarZ 8 128 sveXarBa sveXarBb 7).getWord 0 = 0x3C242C2478E84A3A ∧
+    (sveXarZ 8 128 sveXarBa sveXarBb 7).getWord 1 = 0x3C242C2478E84A3A := by
+  native_decide
+
+theorem sve_xar_b_8_semantics :
+    (sveXarZ 8 128 sveXarBa sveXarBb 8).getWord 0 = 0x1E1216123C74251D ∧
+    (sveXarZ 8 128 sveXarBa sveXarBb 8).getWord 1 = 0x1E1216123C74251D := by
+  native_decide
+
+def sveXarHa : ZReg :=
+  let z := ZReg.zero.setWord 0 0xDEF09ABC56781234
+  let z := z.setWord 1 0x69784B5A2D3C0F1E
+  z
+
+def sveXarHb : ZReg :=
+  let z := ZReg.zero.setWord 0 0x44442222111100FF
+  let z := z.setWord 1 0xEEEECCCCAAAA8888
+  z
+
+theorem sve_xar_h_5_semantics :
+    (sveXarZ 16 128 sveXarHa sveXarHb 5).getWord 0 = 0xA4D5F5C44A3B5896 ∧
+    (sveXarZ 16 128 sveXarHa sveXarHb 5).getWord 1 = 0xB43CB43CB43CB43C := by
+  native_decide
+
+def sveXarSa : ZReg :=
+  let z := ZReg.zero.setWord 0 0x9ABCDEF012345678
+  let z := z.setWord 1 0x4B5A69780F1E2D3C
+  z
+
+def sveXarSb : ZReg :=
+  let z := ZReg.zero.setWord 0 0xF0F0F0F00F0F0F0F
+  let z := z.setWord 1 0x55555555AAAAAAAA
+  z
+
+theorem sve_xar_s_9_semantics :
+    (sveXarZ 32 128 sveXarSa sveXarSb 9).getWord 0 = 0x00352617BB8E9DAC ∧
+    (sveXarZ 32 128 sveXarSa sveXarSb 9).getWord 1 = 0x168F079ECB52DA43 := by
+  native_decide
+
+def sveXarDa : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0123456789ABCDEF
+  let z := z.setWord 1 0xFEDCBA9876543210
+  z
+
+def sveXarDb : ZReg :=
+  let z := ZReg.zero.setWord 0 0x1111111111111111
+  let z := z.setWord 1 0xAAAAAAAAAAAAAAAA
+  z
+
+theorem sve_xar_d_17_semantics :
+    (sveXarZ 64 128 sveXarDa sveXarDb 17).getWord 0 = 0x6E7F08192A3B4C5D ∧
+    (sveXarZ 64 128 sveXarDa sveXarDb 17).getWord 1 = 0x4C5D2A3B08196E7F := by
+  native_decide
+
+theorem sve_xar_d_64_xor_semantics :
+    (sveXarZ 64 128 sveXarDa sveXarDb 64).getWord 0 = 0x1032547698BADCFE ∧
+    (sveXarZ 64 128 sveXarDa sveXarDb 64).getWord 1 = 0x54761032DCFE98BA := by
+  native_decide
+
+/-! SVE FMULX floating-point multiply with 0*Inf handling. -/
+
+theorem sve_fmulx_h_encodes :
+    encode (.vFp (.misc (.sveFmulx 16 0 (x 0) (x 1)))) =
+      0x654A8020 := by
+  decide +kernel
+
+theorem sve_fmulx_s_encodes :
+    encode (.vFp (.misc (.sveFmulx 32 0 (x 0) (x 1)))) =
+      0x658A8020 := by
+  decide +kernel
+
+theorem sve_fmulx_d_encodes :
+    encode (.vFp (.misc (.sveFmulx 64 0 (x 0) (x 1)))) =
+      0x65CA8020 := by
+  decide +kernel
+
+theorem sve_fmulx_z5_p6_z20_encodes :
+    encode (.vFp (.misc (.sveFmulx 32 6 (x 5) (x 20)))) =
+      0x658A9A85 := by
+  decide +kernel
+
+theorem sve_fmulx_z31_p7_z20_encodes :
+    encode (.vFp (.misc (.sveFmulx 64 7 (x 31) (x 20)))) =
+      0x65CA9E9F := by
+  decide +kernel
+
+theorem sve_fmulx_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFmulx 16 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFmulx 16 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fmulx_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFmulx 32 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFmulx 32 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fmulx_d_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFmulx 64 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFmulx 64 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+def sveFmulxA16 : ZReg :=
+  let z := ZReg.zero.setWord 0 0xFC007C0080000000
+  let z := z.setWord 1 0xB8004200C0803E00
+  z
+
+def sveFmulxB16 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x000080007C007C00
+  let z := z.setWord 1 0x400044003800BC00
+  z
+
+theorem sve_fmulx_h_semantics :
+    (sveFmulxZ 16 128 sveFpZeroPredAll sveFmulxA16 sveFmulxB16).getWord 0 = 0xC000C000C0004000 ∧
+    (sveFmulxZ 16 128 sveFpZeroPredAll sveFmulxA16 sveFmulxB16).getWord 1 = 0xBC004A00BC80BE00 := by
+  native_decide
+
+def sveFmulxA32 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x8000000000000000
+  let z := z.setWord 1 0xFF8000007F800000
+  z
+
+def sveFmulxB32 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x7F8000007F800000
+  let z := z.setWord 1 0x0000000080000000
+  z
+
+theorem sve_fmulx_s_semantics :
+    (sveFmulxZ 32 128 sveFpZeroPredAll sveFmulxA32 sveFmulxB32).getWord 0 = 0xC000000040000000 ∧
+    (sveFmulxZ 32 128 sveFpZeroPredAll sveFmulxA32 sveFmulxB32).getWord 1 = 0xC0000000C0000000 := by
+  native_decide
+
+def sveFmulxA64 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x0000000000000000
+  let z := z.setWord 1 0x8000000000000000
+  z
+
+def sveFmulxB64 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x7FF0000000000000
+  let z := z.setWord 1 0x7FF0000000000000
+  z
+
+theorem sve_fmulx_d_semantics :
+    (sveFmulxZ 64 128 sveFpZeroPredAll sveFmulxA64 sveFmulxB64).getWord 0 = 0x4000000000000000 ∧
+    (sveFmulxZ 64 128 sveFpZeroPredAll sveFmulxA64 sveFmulxB64).getWord 1 = 0xC000000000000000 := by
+  native_decide
+
+theorem sve_fmulx_s_partial_semantics :
+    (sveFmulxZ 32 128 sveFpZeroPredFirst2S sveFmulxA32 sveFmulxB32).getWord 0 = 0xC000000040000000 ∧
+    (sveFmulxZ 32 128 sveFpZeroPredFirst2S sveFmulxA32 sveFmulxB32).getWord 1 = 0xFF8000007F800000 := by
+  native_decide
+
+def sveFmulxA32_256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x8000000000000000
+  let z := z.setWord 1 0xFF8000007F800000
+  let z := z.setWord 2 0xC01000003FC00000
+  let z := z.setWord 3 0xBF00000040400000
+  z
+
+def sveFmulxB32_256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x7F8000007F800000
+  let z := z.setWord 1 0x0000000080000000
+  let z := z.setWord 2 0x3F000000BF800000
+  let z := z.setWord 3 0x4000000040800000
+  z
+
+theorem sve_fmulx_s_vl256_semantics :
+    (sveFmulxZ 32 256 sveFpZeroPredAll sveFmulxA32_256 sveFmulxB32_256).getWord 0 = 0xC000000040000000 ∧
+    (sveFmulxZ 32 256 sveFpZeroPredAll sveFmulxA32_256 sveFmulxB32_256).getWord 1 = 0xC0000000C0000000 ∧
+    (sveFmulxZ 32 256 sveFpZeroPredAll sveFmulxA32_256 sveFmulxB32_256).getWord 2 = 0xBF900000BFC00000 ∧
+    (sveFmulxZ 32 256 sveFpZeroPredAll sveFmulxA32_256 sveFmulxB32_256).getWord 3 = 0xBF80000041400000 := by
+  native_decide
+
+/-! SVE FDIVR floating-point reverse divide. -/
+
+theorem sve_fdivr_h_encodes :
+    encode (.vFp (.misc (.sveFdivr 16 0 (x 0) (x 1)))) =
+      0x654C8020 := by
+  decide +kernel
+
+theorem sve_fdivr_s_encodes :
+    encode (.vFp (.misc (.sveFdivr 32 0 (x 0) (x 1)))) =
+      0x658C8020 := by
+  decide +kernel
+
+theorem sve_fdivr_d_encodes :
+    encode (.vFp (.misc (.sveFdivr 64 0 (x 0) (x 1)))) =
+      0x65CC8020 := by
+  decide +kernel
+
+theorem sve_fdivr_z5_p6_z20_encodes :
+    encode (.vFp (.misc (.sveFdivr 32 6 (x 5) (x 20)))) =
+      0x658C9A85 := by
+  decide +kernel
+
+theorem sve_fdivr_z31_p7_z20_encodes :
+    encode (.vFp (.misc (.sveFdivr 64 7 (x 31) (x 20)))) =
+      0x65CC9E9F := by
+  decide +kernel
+
+theorem sve_fdivr_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFdivr 16 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFdivr 16 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fdivr_s_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFdivr 32 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFdivr 32 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fdivr_d_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFdivr 64 6 (x 5) (x 20))))) =
+      some (.vFp (.misc (.sveFdivr 64 6 (x 5) (x 20)))) := by
+  decide +kernel
+
+def sveFdivrA16 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4500440042004000
+  let z := z.setWord 1 0x3E004600BC003C00
+  z
+
+def sveFdivrB16 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4000420046004800
+  let z := z.setWord 1 0xC10000003C003C00
+  z
+
+theorem sve_fdivr_h_semantics :
+    (sveFdivrZ 16 128 sveFpZeroPredAll sveFdivrA16 sveFdivrB16).getWord 0 = 0x36663A0040004400 ∧
+    (sveFdivrZ 16 128 sveFpZeroPredAll sveFdivrA16 sveFdivrB16).getWord 1 = 0xBEAB0000BC003C00 := by
+  native_decide
+
+def sveFdivrA32 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4040000040000000
+  let z := z.setWord 1 0x40A0000040800000
+  z
+
+def sveFdivrB32 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x40C0000041000000
+  let z := z.setWord 1 0x4000000040400000
+  z
+
+theorem sve_fdivr_s_semantics :
+    (sveFdivrZ 32 128 sveFpZeroPredAll sveFdivrA32 sveFdivrB32).getWord 0 = 0x4000000040800000 ∧
+    (sveFdivrZ 32 128 sveFpZeroPredAll sveFdivrA32 sveFdivrB32).getWord 1 = 0x3ECCCCCD3F400000 := by
+  native_decide
+
+def sveFdivrA64 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4000000000000000
+  let z := z.setWord 1 0x4008000000000000
+  z
+
+def sveFdivrB64 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4020000000000000
+  let z := z.setWord 1 0x4018000000000000
+  z
+
+theorem sve_fdivr_d_semantics :
+    (sveFdivrZ 64 128 sveFpZeroPredAll sveFdivrA64 sveFdivrB64).getWord 0 = 0x4010000000000000 ∧
+    (sveFdivrZ 64 128 sveFpZeroPredAll sveFdivrA64 sveFdivrB64).getWord 1 = 0x4000000000000000 := by
+  native_decide
+
+theorem sve_fdivr_s_partial_semantics :
+    (sveFdivrZ 32 128 sveFpZeroPredFirst2S sveFdivrA32 sveFdivrB32).getWord 0 = 0x4000000040800000 ∧
+    (sveFdivrZ 32 128 sveFpZeroPredFirst2S sveFdivrA32 sveFdivrB32).getWord 1 = 0x40A0000040800000 := by
+  native_decide
+
+def sveFdivrA32_256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x4040000040000000
+  let z := z.setWord 1 0x40A0000040800000
+  let z := z.setWord 2 0xBF8000003F800000
+  let z := z.setWord 3 0x3FC0000040C00000
+  z
+
+def sveFdivrB32_256 : ZReg :=
+  let z := ZReg.zero.setWord 0 0x40C0000041000000
+  let z := z.setWord 1 0x4000000040400000
+  let z := z.setWord 2 0x3F8000003F800000
+  let z := z.setWord 3 0xC020000000000000
+  z
+
+theorem sve_fdivr_s_vl256_semantics :
+    (sveFdivrZ 32 256 sveFpZeroPredAll sveFdivrA32_256 sveFdivrB32_256).getWord 0 = 0x4000000040800000 ∧
+    (sveFdivrZ 32 256 sveFpZeroPredAll sveFdivrA32_256 sveFdivrB32_256).getWord 1 = 0x3ECCCCCD3F400000 ∧
+    (sveFdivrZ 32 256 sveFpZeroPredAll sveFdivrA32_256 sveFdivrB32_256).getWord 2 = 0xBF8000003F800000 ∧
+    (sveFdivrZ 32 256 sveFpZeroPredAll sveFdivrA32_256 sveFdivrB32_256).getWord 3 = 0xBFD5555500000000 := by
+  native_decide
+
+/-! SVE mixed-width and sign-extending LD1R replicate loads. -/
+
+theorem sve_ld1r_uext_8_16_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt false 8 16 (x 0) (x 1) 0 0))) =
+      0x8440A020 := by
+  decide +kernel
+
+theorem sve_ld1r_uext_8_32_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt false 8 32 (x 0) (x 1) 0 0))) =
+      0x8440C020 := by
+  decide +kernel
+
+theorem sve_ld1r_uext_8_64_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt false 8 64 (x 0) (x 1) 0 0))) =
+      0x8440E020 := by
+  decide +kernel
+
+theorem sve_ld1r_uext_16_32_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt false 16 32 (x 0) (x 1) 0 0))) =
+      0x84C0C020 := by
+  decide +kernel
+
+theorem sve_ld1r_uext_16_64_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt false 16 64 (x 0) (x 1) 0 0))) =
+      0x84C0E020 := by
+  decide +kernel
+
+theorem sve_ld1r_uext_32_64_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt false 32 64 (x 0) (x 1) 0 0))) =
+      0x8540E020 := by
+  decide +kernel
+
+theorem sve_ld1r_sext_8_16_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt true 8 16 (x 0) (x 1) 0 0))) =
+      0x85C0C020 := by
+  decide +kernel
+
+theorem sve_ld1r_sext_8_32_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt true 8 32 (x 0) (x 1) 0 0))) =
+      0x85C0A020 := by
+  decide +kernel
+
+theorem sve_ld1r_sext_8_64_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt true 8 64 (x 0) (x 1) 0 0))) =
+      0x85C08020 := by
+  decide +kernel
+
+theorem sve_ld1r_sext_16_32_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt true 16 32 (x 0) (x 1) 0 0))) =
+      0x8540A020 := by
+  decide +kernel
+
+theorem sve_ld1r_sext_16_64_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt true 16 64 (x 0) (x 1) 0 0))) =
+      0x85408020 := by
+  decide +kernel
+
+theorem sve_ld1r_sext_32_64_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt true 32 64 (x 0) (x 1) 0 0))) =
+      0x84C08020 := by
+  decide +kernel
+
+theorem sve_ld1rsb_8_32_boundary_encodes :
+    encode (.vFp (.misc (.sveLoadReplicateExt true 8 32 (x 5) (x 10) 2 2))) =
+      0x85C2A945 := by
+  decide +kernel
+
+theorem sve_ld1r_uext_8_16_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt false 8 16 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt false 8 16 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_uext_8_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt false 8 32 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt false 8 32 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_uext_8_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt false 8 64 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt false 8 64 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_uext_16_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt false 16 32 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt false 16 32 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_uext_16_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt false 16 64 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt false 16 64 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_uext_32_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt false 32 64 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt false 32 64 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_sext_8_16_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt true 8 16 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt true 8 16 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_sext_8_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt true 8 32 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt true 8 32 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_sext_8_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt true 8 64 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt true 8 64 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_sext_16_32_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt true 16 32 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt true 16 32 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_sext_16_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt true 16 64 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt true 16 64 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+theorem sve_ld1r_sext_32_64_roundtrip :
+    decode? (encode (.vFp (.misc (.sveLoadReplicateExt true 32 64 (x 5) (x 10) 2 3)))) =
+      some (.vFp (.misc (.sveLoadReplicateExt true 32 64 (x 5) (x 10) 2 3))) := by
+  decide +kernel
+
+def sveLdReplMem : Memory :=
+  let m := Memory.zero.write64 0x1000 0xCD
+  let m := m.write64 0x1008 0xABCD
+  let m := m.write64 0x1010 0x89ABCDEF
+  m.write64 0x1018 0xFEDCBA9876543210
+
+def sveLdReplPredAll : PReg := PReg.zero.setWord 0 0xFFFFFFFF
+def sveLdReplPredFirst2S : PReg := PReg.zero.setWord 0 0x11
+
+theorem sve_ld1r_uext_8_16_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 128 false).getWord 0 = 0x00CD00CD00CD00CD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 128 false).getWord 1 = 0x00CD00CD00CD00CD := by
+  native_decide
+
+theorem sve_ld1r_uext_8_32_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 32 128 false).getWord 0 = 0x000000CD000000CD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 32 128 false).getWord 1 = 0x000000CD000000CD := by
+  native_decide
+
+theorem sve_ld1r_uext_8_64_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 64 128 false).getWord 0 = 0x00000000000000CD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 64 128 false).getWord 1 = 0x00000000000000CD := by
+  native_decide
+
+theorem sve_ld1r_uext_16_32_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 32 128 false).getWord 0 = 0x0000ABCD0000ABCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 32 128 false).getWord 1 = 0x0000ABCD0000ABCD := by
+  native_decide
+
+theorem sve_ld1r_uext_16_64_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 64 128 false).getWord 0 = 0x000000000000ABCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 64 128 false).getWord 1 = 0x000000000000ABCD := by
+  native_decide
+
+theorem sve_ld1r_uext_32_64_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1010 sveLdReplPredAll 32 64 128 false).getWord 0 = 0x0000000089ABCDEF ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1010 sveLdReplPredAll 32 64 128 false).getWord 1 = 0x0000000089ABCDEF := by
+  native_decide
+
+theorem sve_ld1r_sext_8_16_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 128 true).getWord 0 = 0xFFCDFFCDFFCDFFCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 128 true).getWord 1 = 0xFFCDFFCDFFCDFFCD := by
+  native_decide
+
+theorem sve_ld1r_sext_8_32_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 32 128 true).getWord 0 = 0xFFFFFFCDFFFFFFCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 32 128 true).getWord 1 = 0xFFFFFFCDFFFFFFCD := by
+  native_decide
+
+theorem sve_ld1r_sext_8_64_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 64 128 true).getWord 0 = 0xFFFFFFFFFFFFFFCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 64 128 true).getWord 1 = 0xFFFFFFFFFFFFFFCD := by
+  native_decide
+
+theorem sve_ld1r_sext_16_32_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 32 128 true).getWord 0 = 0xFFFFABCDFFFFABCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 32 128 true).getWord 1 = 0xFFFFABCDFFFFABCD := by
+  native_decide
+
+theorem sve_ld1r_sext_16_64_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 64 128 true).getWord 0 = 0xFFFFFFFFFFFFABCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1008 sveLdReplPredAll 16 64 128 true).getWord 1 = 0xFFFFFFFFFFFFABCD := by
+  native_decide
+
+theorem sve_ld1r_sext_32_64_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1010 sveLdReplPredAll 32 64 128 true).getWord 0 = 0xFFFFFFFF89ABCDEF ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1010 sveLdReplPredAll 32 64 128 true).getWord 1 = 0xFFFFFFFF89ABCDEF := by
+  native_decide
+
+theorem sve_ld1r_sext_8_32_partial_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredFirst2S 8 32 128 true).getWord 0 = 0xFFFFFFCDFFFFFFCD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredFirst2S 8 32 128 true).getWord 1 = 0x0000000000000000 := by
+  native_decide
+
+theorem sve_ld1r_uext_8_16_vl256_semantics :
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 256 false).getWord 0 = 0x00CD00CD00CD00CD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 256 false).getWord 1 = 0x00CD00CD00CD00CD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 256 false).getWord 2 = 0x00CD00CD00CD00CD ∧
+    (sveLoadReplicateExtZ sveLdReplMem 0x1000 sveLdReplPredAll 8 16 256 false).getWord 3 = 0x00CD00CD00CD00CD := by
+  native_decide
+
+/-! SVE FP16 predicated floating-point unary FABS/FNEG/FSQRT. -/
+
+theorem sve_fabs_h_encodes :
+    encode (.vFp (.misc (.sveFpUnary .fabs .h8 0 (x 0) (x 1)))) = 0x045CA020 := by
+  decide +kernel
+
+theorem sve_fneg_h_encodes :
+    encode (.vFp (.misc (.sveFpUnary .fneg .h8 0 (x 0) (x 1)))) = 0x045DA020 := by
+  decide +kernel
+
+theorem sve_fsqrt_h_encodes :
+    encode (.vFp (.misc (.sveFpUnary .fsqrt .h8 0 (x 0) (x 1)))) = 0x654DA020 := by
+  decide +kernel
+
+theorem sve_fabs_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpUnary .fabs .h8 3 (x 5) (x 10)))) = 0x045CAD45 := by
+  decide +kernel
+
+theorem sve_fsqrt_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpUnary .fsqrt .h8 3 (x 5) (x 10)))) = 0x654DAD45 := by
+  decide +kernel
+
+theorem sve_fneg_h_z31_encodes :
+    encode (.vFp (.misc (.sveFpUnary .fneg .h8 7 (x 31) (x 31)))) = 0x045DBFFF := by
+  decide +kernel
+
+theorem sve_fabs_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpUnary .fabs .h8 2 (x 4) (x 9))))) =
+      some (.vFp (.misc (.sveFpUnary .fabs .h8 2 (x 4) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fneg_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpUnary .fneg .h8 5 (x 7) (x 9))))) =
+      some (.vFp (.misc (.sveFpUnary .fneg .h8 5 (x 7) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fsqrt_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpUnary .fsqrt .h8 3 (x 2) (x 11))))) =
+      some (.vFp (.misc (.sveFpUnary .fsqrt .h8 3 (x 2) (x 11)))) := by
+  decide +kernel
+
+theorem sve_fp_unary_h_semantics :
+    let src := (((((((ZReg.zero.setLane 16 0 0xBC00).setLane 16 1 0x3C00)
+      |>.setLane 16 2 0x8000).setLane 16 3 0x0000)
+      |>.setLane 16 4 0x4400).setLane 16 5 0x4C00)
+      |>.setLane 16 6 0x4880).setLane 16 7 0x7C00
+    let sq := (((((((ZReg.zero.setLane 16 0 0x0000).setLane 16 1 0x3400)
+      |>.setLane 16 2 0x3C00).setLane 16 3 0x4400)
+      |>.setLane 16 4 0x4C00).setLane 16 5 0x4880)
+      |>.setLane 16 6 0x4000).setLane 16 7 0x5000
+    let pred := svePtrueMask 31 16 128
+    let a := sveFpUnaryZ 16 128 .fabs pred ZReg.zero src
+    let n := sveFpUnaryZ 16 128 .fneg pred ZReg.zero src
+    let s := sveFpUnaryZ 16 128 .fsqrt pred ZReg.zero sq
+    a.getLane 16 0 = 0x3C00 ∧ a.getLane 16 2 = 0x0000 ∧
+    a.getLane 16 5 = 0x4C00 ∧ a.getLane 16 7 = 0x7C00 ∧
+    n.getLane 16 0 = 0x3C00 ∧ n.getLane 16 1 = 0xBC00 ∧
+    n.getLane 16 2 = 0x0000 ∧ n.getLane 16 3 = 0x8000 ∧
+    n.getLane 16 5 = 0xCC00 ∧ n.getLane 16 7 = 0xFC00 ∧
+    s.getLane 16 0 = 0x0000 ∧ s.getLane 16 1 = 0x3800 ∧
+    s.getLane 16 2 = 0x3C00 ∧ s.getLane 16 3 = 0x4000 ∧
+    s.getLane 16 4 = 0x4400 ∧ s.getLane 16 5 = 0x4200 ∧
+    s.getLane 16 6 = 0x3DA8 ∧ s.getLane 16 7 = 0x45A8 := by
+  decide +kernel
+
+theorem sve_fp_unary_h_partial_semantics :
+    let src := (((((((ZReg.zero.setLane 16 0 0x4400).setLane 16 1 0x4C00)
+      |>.setLane 16 2 0x4880).setLane 16 3 0x5000)
+      |>.setLane 16 4 0x6400).setLane 16 5 0x3C00)
+      |>.setLane 16 6 0x3400).setLane 16 7 0x0000
+    let dst := (((((((ZReg.zero.setLane 16 0 0x1111).setLane 16 1 0x2222)
+      |>.setLane 16 2 0x3333).setLane 16 3 0x4444)
+      |>.setLane 16 4 0x5555).setLane 16 5 0x6666)
+      |>.setLane 16 6 0x7777).setLane 16 7 0x8888
+    let pred := svePtrueMask 3 16 128
+    let s := sveFpUnaryZ 16 128 .fsqrt pred dst src
+    let a := sveFpUnaryZ 16 128 .fabs pred dst src
+    let n := sveFpUnaryZ 16 128 .fneg pred dst src
+    s.getLane 16 0 = 0x4000 ∧ s.getLane 16 1 = 0x4400 ∧
+    s.getLane 16 2 = 0x4200 ∧ s.getLane 16 3 = 0x4444 ∧
+    s.getLane 16 7 = 0x8888 ∧
+    a.getLane 16 0 = 0x4400 ∧ a.getLane 16 1 = 0x4C00 ∧
+    a.getLane 16 2 = 0x4880 ∧ a.getLane 16 3 = 0x4444 ∧
+    a.getLane 16 4 = 0x5555 ∧ a.getLane 16 7 = 0x8888 ∧
+    n.getLane 16 0 = 0xC400 ∧ n.getLane 16 1 = 0xCC00 ∧
+    n.getLane 16 2 = 0xC880 ∧ n.getLane 16 3 = 0x4444 ∧
+    n.getLane 16 7 = 0x8888 := by
+  decide +kernel
+
+theorem sve_fp_unary_h_vl256_semantics :
+    let src := (((ZReg.zero.setLane 16 8 0x4400).setLane 16 9 0x4880)
+      |>.setLane 16 10 0x4C00).setLane 16 15 0x3400
+    let pred := svePtrueMask 31 16 256
+    let s := sveFpUnaryZ 16 256 .fsqrt pred ZReg.zero src
+    let a := sveFpUnaryZ 16 256 .fabs pred ZReg.zero
+      ((ZReg.zero.setLane 16 8 0xBC00).setLane 16 9 0xFC00)
+    s.getLane 16 8 = 0x4000 ∧ s.getLane 16 9 = 0x4200 ∧
+    s.getLane 16 10 = 0x4400 ∧ s.getLane 16 15 = 0x3800 ∧
+    a.getLane 16 8 = 0x3C00 ∧ a.getLane 16 9 = 0x7C00 ∧
+    a.getLane 16 0 = 0x0000 ∧ a.getLane 16 15 = 0x0000 := by
+  decide +kernel
+
+/-! SVE FP16 predicated floating-point rounding FRINTN/P/M/Z/A/X/I. -/
+
+theorem sve_frintn_h_encodes :
+    encode (.vFp (.misc (.sveFpRint .n .h8 0 (x 0) (x 1)))) = 0x6540A020 := by
+  decide +kernel
+
+theorem sve_frintp_h_encodes :
+    encode (.vFp (.misc (.sveFpRint .p .h8 0 (x 0) (x 1)))) = 0x6541A020 := by
+  decide +kernel
+
+theorem sve_frintm_h_encodes :
+    encode (.vFp (.misc (.sveFpRint .m .h8 0 (x 0) (x 1)))) = 0x6542A020 := by
+  decide +kernel
+
+theorem sve_frintz_h_encodes :
+    encode (.vFp (.misc (.sveFpRint .z .h8 0 (x 0) (x 1)))) = 0x6543A020 := by
+  decide +kernel
+
+theorem sve_frinta_h_encodes :
+    encode (.vFp (.misc (.sveFpRint .a .h8 0 (x 0) (x 1)))) = 0x6544A020 := by
+  decide +kernel
+
+theorem sve_frintx_h_encodes :
+    encode (.vFp (.misc (.sveFpRint .x .h8 0 (x 0) (x 1)))) = 0x6546A020 := by
+  decide +kernel
+
+theorem sve_frinti_h_encodes :
+    encode (.vFp (.misc (.sveFpRint .i .h8 0 (x 0) (x 1)))) = 0x6547A020 := by
+  decide +kernel
+
+theorem sve_frintn_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpRint .n .h8 3 (x 5) (x 10)))) = 0x6540AD45 := by
+  decide +kernel
+
+theorem sve_frintm_h_z31_encodes :
+    encode (.vFp (.misc (.sveFpRint .m .h8 7 (x 31) (x 31)))) = 0x6542BFFF := by
+  decide +kernel
+
+theorem sve_frintn_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpRint .n .h8 2 (x 4) (x 9))))) =
+      some (.vFp (.misc (.sveFpRint .n .h8 2 (x 4) (x 9)))) := by
+  decide +kernel
+
+theorem sve_frintp_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpRint .p .h8 5 (x 7) (x 9))))) =
+      some (.vFp (.misc (.sveFpRint .p .h8 5 (x 7) (x 9)))) := by
+  decide +kernel
+
+theorem sve_frintm_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpRint .m .h8 2 (x 4) (x 9))))) =
+      some (.vFp (.misc (.sveFpRint .m .h8 2 (x 4) (x 9)))) := by
+  decide +kernel
+
+theorem sve_frintz_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpRint .z .h8 3 (x 2) (x 11))))) =
+      some (.vFp (.misc (.sveFpRint .z .h8 3 (x 2) (x 11)))) := by
+  decide +kernel
+
+theorem sve_frinta_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpRint .a .h8 4 (x 6) (x 12))))) =
+      some (.vFp (.misc (.sveFpRint .a .h8 4 (x 6) (x 12)))) := by
+  decide +kernel
+
+theorem sve_frintx_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpRint .x .h8 6 (x 8) (x 10))))) =
+      some (.vFp (.misc (.sveFpRint .x .h8 6 (x 8) (x 10)))) := by
+  decide +kernel
+
+theorem sve_frinti_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpRint .i .h8 7 (x 31) (x 31))))) =
+      some (.vFp (.misc (.sveFpRint .i .h8 7 (x 31) (x 31)))) := by
+  decide +kernel
+
+theorem sve_fp_rint_h_semantics :
+    let full := svePtrueMask 31 16 128
+    let src := (((((((ZReg.zero.setLane 16 0 0x3E00).setLane 16 1 0xBE00)
+      |>.setLane 16 2 0x3800).setLane 16 3 0xB800)
+      |>.setLane 16 4 0x4100).setLane 16 5 0xC100)
+      |>.setLane 16 6 0x4080).setLane 16 7 0xC180
+    let n := sveFpRintZ 16 128 .n full ZReg.zero src
+    let p := sveFpRintZ 16 128 .p full ZReg.zero src
+    let m := sveFpRintZ 16 128 .m full ZReg.zero src
+    let z := sveFpRintZ 16 128 .z full ZReg.zero src
+    let a := sveFpRintZ 16 128 .a full ZReg.zero src
+    let x := sveFpRintZ 16 128 .x full ZReg.zero src
+    let i := sveFpRintZ 16 128 .i full ZReg.zero src
+    n.getLane 16 0 = 0x4000 ∧ n.getLane 16 1 = 0xC000 ∧
+    n.getLane 16 2 = 0x0000 ∧ n.getLane 16 3 = 0x8000 ∧
+    n.getLane 16 4 = 0x4000 ∧ n.getLane 16 5 = 0xC000 ∧
+    n.getLane 16 6 = 0x4000 ∧ n.getLane 16 7 = 0xC200 ∧
+    p.getLane 16 0 = 0x4000 ∧ p.getLane 16 1 = 0xBC00 ∧
+    p.getLane 16 2 = 0x3C00 ∧ p.getLane 16 3 = 0x8000 ∧
+    p.getLane 16 4 = 0x4200 ∧ p.getLane 16 5 = 0xC000 ∧
+    p.getLane 16 6 = 0x4200 ∧ p.getLane 16 7 = 0xC000 ∧
+    m.getLane 16 0 = 0x3C00 ∧ m.getLane 16 1 = 0xC000 ∧
+    m.getLane 16 2 = 0x0000 ∧ m.getLane 16 3 = 0xBC00 ∧
+    m.getLane 16 4 = 0x4000 ∧ m.getLane 16 5 = 0xC200 ∧
+    m.getLane 16 6 = 0x4000 ∧ m.getLane 16 7 = 0xC200 ∧
+    z.getLane 16 0 = 0x3C00 ∧ z.getLane 16 1 = 0xBC00 ∧
+    z.getLane 16 2 = 0x0000 ∧ z.getLane 16 3 = 0x8000 ∧
+    z.getLane 16 4 = 0x4000 ∧ z.getLane 16 5 = 0xC000 ∧
+    z.getLane 16 6 = 0x4000 ∧ z.getLane 16 7 = 0xC000 ∧
+    a.getLane 16 0 = 0x4000 ∧ a.getLane 16 1 = 0xC000 ∧
+    a.getLane 16 2 = 0x3C00 ∧ a.getLane 16 3 = 0xBC00 ∧
+    a.getLane 16 4 = 0x4200 ∧ a.getLane 16 5 = 0xC200 ∧
+    a.getLane 16 6 = 0x4000 ∧ a.getLane 16 7 = 0xC200 ∧
+    x.getLane 16 0 = 0x4000 ∧ x.getLane 16 1 = 0xC000 ∧
+    x.getLane 16 2 = 0x0000 ∧ x.getLane 16 3 = 0x8000 ∧
+    x.getLane 16 4 = 0x4000 ∧ x.getLane 16 5 = 0xC000 ∧
+    x.getLane 16 6 = 0x4000 ∧ x.getLane 16 7 = 0xC200 ∧
+    i.getLane 16 0 = 0x4000 ∧ i.getLane 16 1 = 0xC000 ∧
+    i.getLane 16 2 = 0x0000 ∧ i.getLane 16 3 = 0x8000 ∧
+    i.getLane 16 4 = 0x4000 ∧ i.getLane 16 5 = 0xC000 ∧
+    i.getLane 16 6 = 0x4000 ∧ i.getLane 16 7 = 0xC200 := by
+  native_decide
+
+theorem sve_fp_rint_h_partial_semantics :
+    let part := svePtrueMask 3 16 128
+    let src := (((((((ZReg.zero.setLane 16 0 0x3E00).setLane 16 1 0xBE00)
+      |>.setLane 16 2 0x3800).setLane 16 3 0xB800)
+      |>.setLane 16 4 0x4000).setLane 16 5 0xBC00)
+      |>.setLane 16 6 0x3C00).setLane 16 7 0x0000
+    let dst := (((((((ZReg.zero.setLane 16 0 0x1111).setLane 16 1 0x2222)
+      |>.setLane 16 2 0x3333).setLane 16 3 0x4444)
+      |>.setLane 16 4 0x5555).setLane 16 5 0x6666)
+      |>.setLane 16 6 0x7777).setLane 16 7 0x8888
+    let n := sveFpRintZ 16 128 .n part dst src
+    let z := sveFpRintZ 16 128 .z part dst src
+    let a := sveFpRintZ 16 128 .a part dst src
+    n.getLane 16 0 = 0x4000 ∧ n.getLane 16 1 = 0xC000 ∧
+    n.getLane 16 2 = 0x0000 ∧ n.getLane 16 3 = 0x4444 ∧
+    n.getLane 16 7 = 0x8888 ∧
+    z.getLane 16 0 = 0x3C00 ∧ z.getLane 16 1 = 0xBC00 ∧
+    z.getLane 16 2 = 0x0000 ∧ z.getLane 16 3 = 0x4444 ∧
+    z.getLane 16 4 = 0x5555 ∧ z.getLane 16 7 = 0x8888 ∧
+    a.getLane 16 0 = 0x4000 ∧ a.getLane 16 1 = 0xC000 ∧
+    a.getLane 16 2 = 0x3C00 ∧ a.getLane 16 3 = 0x4444 ∧
+    a.getLane 16 6 = 0x7777 ∧ a.getLane 16 7 = 0x8888 := by
+  native_decide
+
+theorem sve_fp_rint_h_vl256_semantics :
+    let full := svePtrueMask 31 16 256
+    let src := (((ZReg.zero.setLane 16 8 0x3E00).setLane 16 9 0xBE00)
+      |>.setLane 16 10 0x3E80).setLane 16 15 0xBE80
+    let n := sveFpRintZ 16 256 .n full ZReg.zero src
+    let a := sveFpRintZ 16 256 .a full ZReg.zero
+      ((ZReg.zero.setLane 16 8 0x3800).setLane 16 15 0xB800)
+    n.getLane 16 8 = 0x4000 ∧ n.getLane 16 9 = 0xC000 ∧
+    n.getLane 16 10 = 0x4000 ∧ n.getLane 16 15 = 0xC000 ∧
+    a.getLane 16 8 = 0x3C00 ∧ a.getLane 16 15 = 0xBC00 ∧
+    a.getLane 16 0 = 0x0000 := by
+  native_decide
+
+/-! SVE FP16 predicated integer<->FP conversions SCVTF/UCVTF/FCVTZS/FCVTZU. -/
+
+theorem sve_scvtf_h_encodes :
+    encode (.vFp (.misc (.sveFpCvt .scvtf .h8 0 (x 0) (x 1)))) = 0x6552A020 := by
+  decide +kernel
+
+theorem sve_ucvtf_h_encodes :
+    encode (.vFp (.misc (.sveFpCvt .ucvtf .h8 0 (x 0) (x 1)))) = 0x6553A020 := by
+  decide +kernel
+
+theorem sve_fcvtzs_h_encodes :
+    encode (.vFp (.misc (.sveFpCvt .fcvtzs .h8 0 (x 0) (x 1)))) = 0x655AA020 := by
+  decide +kernel
+
+theorem sve_fcvtzu_h_encodes :
+    encode (.vFp (.misc (.sveFpCvt .fcvtzu .h8 0 (x 0) (x 1)))) = 0x655BA020 := by
+  decide +kernel
+
+theorem sve_scvtf_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpCvt .scvtf .h8 3 (x 5) (x 10)))) = 0x6552AD45 := by
+  decide +kernel
+
+theorem sve_ucvtf_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpCvt .ucvtf .h8 3 (x 5) (x 10)))) = 0x6553AD45 := by
+  decide +kernel
+
+theorem sve_fcvtzs_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpCvt .fcvtzs .h8 3 (x 5) (x 10)))) = 0x655AAD45 := by
+  decide +kernel
+
+theorem sve_fcvtzu_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpCvt .fcvtzu .h8 3 (x 5) (x 10)))) = 0x655BAD45 := by
+  decide +kernel
+
+theorem sve_fcvtzu_h_z31_encodes :
+    encode (.vFp (.misc (.sveFpCvt .fcvtzu .h8 7 (x 31) (x 31)))) = 0x655BBFFF := by
+  decide +kernel
+
+theorem sve_scvtf_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCvt .scvtf .h8 2 (x 4) (x 9))))) =
+      some (.vFp (.misc (.sveFpCvt .scvtf .h8 2 (x 4) (x 9)))) := by
+  decide +kernel
+
+theorem sve_ucvtf_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCvt .ucvtf .h8 5 (x 7) (x 9))))) =
+      some (.vFp (.misc (.sveFpCvt .ucvtf .h8 5 (x 7) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fcvtzs_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCvt .fcvtzs .h8 3 (x 2) (x 11))))) =
+      some (.vFp (.misc (.sveFpCvt .fcvtzs .h8 3 (x 2) (x 11)))) := by
+  decide +kernel
+
+theorem sve_fcvtzu_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpCvt .fcvtzu .h8 6 (x 8) (x 10))))) =
+      some (.vFp (.misc (.sveFpCvt .fcvtzu .h8 6 (x 8) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fp_cvt_h_int_semantics :
+    let full := svePtrueMask 31 16 128
+    let ints := (((((((ZReg.zero.setLane 16 0 0x0000).setLane 16 1 0x0001)
+      |>.setLane 16 2 0xFFFF).setLane 16 3 0x7FFF)
+      |>.setLane 16 4 0x8000).setLane 16 5 0x0801)
+      |>.setLane 16 6 0x7BFF).setLane 16 7 0x8001
+    let sc := sveFpCvtZ 16 128 .scvtf full ZReg.zero ints
+    let uc := sveFpCvtZ 16 128 .ucvtf full ZReg.zero ints
+    sc.getLane 16 0 = 0x0000 ∧ sc.getLane 16 1 = 0x3C00 ∧
+    sc.getLane 16 2 = 0xBC00 ∧ sc.getLane 16 3 = 0x7800 ∧
+    sc.getLane 16 4 = 0xF800 ∧ sc.getLane 16 5 = 0x6800 ∧
+    sc.getLane 16 6 = 0x77C0 ∧ sc.getLane 16 7 = 0xF800 ∧
+    uc.getLane 16 0 = 0x0000 ∧ uc.getLane 16 1 = 0x3C00 ∧
+    uc.getLane 16 2 = 0x7C00 ∧ uc.getLane 16 3 = 0x7800 ∧
+    uc.getLane 16 4 = 0x7800 ∧ uc.getLane 16 5 = 0x6800 ∧
+    uc.getLane 16 6 = 0x77C0 ∧ uc.getLane 16 7 = 0x7800 := by
+  native_decide
+
+theorem sve_fp_cvt_h_float_semantics :
+    let full := svePtrueMask 31 16 128
+    let floats := (((((((ZReg.zero.setLane 16 0 0x3E00).setLane 16 1 0xBE00)
+      |>.setLane 16 2 0x3C00).setLane 16 3 0x7BFF)
+      |>.setLane 16 4 0xFBFF).setLane 16 5 0x7C00)
+      |>.setLane 16 6 0xFC00).setLane 16 7 0x7E00
+    let sz := sveFpCvtZ 16 128 .fcvtzs full ZReg.zero floats
+    let uz := sveFpCvtZ 16 128 .fcvtzu full ZReg.zero floats
+    sz.getLane 16 0 = 0x0001 ∧ sz.getLane 16 1 = 0xFFFF ∧
+    sz.getLane 16 2 = 0x0001 ∧ sz.getLane 16 3 = 0x7FFF ∧
+    sz.getLane 16 4 = 0x8000 ∧ sz.getLane 16 5 = 0x7FFF ∧
+    sz.getLane 16 6 = 0x8000 ∧ sz.getLane 16 7 = 0x0000 ∧
+    uz.getLane 16 0 = 0x0001 ∧ uz.getLane 16 1 = 0x0000 ∧
+    uz.getLane 16 2 = 0x0001 ∧ uz.getLane 16 3 = 0xFFE0 ∧
+    uz.getLane 16 4 = 0x0000 ∧ uz.getLane 16 5 = 0xFFFF ∧
+    uz.getLane 16 6 = 0x0000 ∧ uz.getLane 16 7 = 0x0000 := by
+  native_decide
+
+theorem sve_fp_cvt_h_partial_semantics :
+    let part := svePtrueMask 3 16 128
+    let ints := (((((((ZReg.zero.setLane 16 0 0x0001).setLane 16 1 0xFFFF)
+      |>.setLane 16 2 0x7FFF).setLane 16 3 0x8000)
+      |>.setLane 16 4 0x0000).setLane 16 5 0x0801)
+      |>.setLane 16 6 0x7BFF).setLane 16 7 0x8001
+    let floats := (((((((ZReg.zero.setLane 16 0 0x3E00).setLane 16 1 0xBE00)
+      |>.setLane 16 2 0x3C00).setLane 16 3 0x7BFF)
+      |>.setLane 16 4 0xFBFF).setLane 16 5 0x7C00)
+      |>.setLane 16 6 0xFC00).setLane 16 7 0x7E00
+    let dst := (((((((ZReg.zero.setLane 16 0 0x1111).setLane 16 1 0x2222)
+      |>.setLane 16 2 0x3333).setLane 16 3 0x4444)
+      |>.setLane 16 4 0x5555).setLane 16 5 0x6666)
+      |>.setLane 16 6 0x7777).setLane 16 7 0x8888
+    let sc := sveFpCvtZ 16 128 .scvtf part dst ints
+    let uc := sveFpCvtZ 16 128 .ucvtf part dst ints
+    let sz := sveFpCvtZ 16 128 .fcvtzs part dst floats
+    let uz := sveFpCvtZ 16 128 .fcvtzu part dst floats
+    sc.getLane 16 0 = 0x3C00 ∧ sc.getLane 16 1 = 0xBC00 ∧
+    sc.getLane 16 2 = 0x7800 ∧ sc.getLane 16 3 = 0x4444 ∧
+    sc.getLane 16 7 = 0x8888 ∧
+    uc.getLane 16 0 = 0x3C00 ∧ uc.getLane 16 1 = 0x7C00 ∧
+    uc.getLane 16 2 = 0x7800 ∧ uc.getLane 16 3 = 0x4444 ∧
+    uc.getLane 16 4 = 0x5555 ∧ uc.getLane 16 7 = 0x8888 ∧
+    sz.getLane 16 0 = 0x0001 ∧ sz.getLane 16 1 = 0xFFFF ∧
+    sz.getLane 16 2 = 0x0001 ∧ sz.getLane 16 3 = 0x4444 ∧
+    sz.getLane 16 7 = 0x8888 ∧
+    uz.getLane 16 0 = 0x0001 ∧ uz.getLane 16 1 = 0x0000 ∧
+    uz.getLane 16 2 = 0x0001 ∧ uz.getLane 16 3 = 0x4444 ∧
+    uz.getLane 16 6 = 0x7777 ∧ uz.getLane 16 7 = 0x8888 := by
+  native_decide
+
+theorem sve_fp_cvt_h_vl256_semantics :
+    let full := svePtrueMask 31 16 256
+    let floats := (((ZReg.zero.setLane 16 8 0x7800).setLane 16 9 0xF800)
+      |>.setLane 16 10 0xC000).setLane 16 15 0x8000
+    let ints := (((ZReg.zero.setLane 16 8 0xFFFF).setLane 16 9 0x8000)
+      |>.setLane 16 10 0x7FFF).setLane 16 15 0xFE00
+    let sz := sveFpCvtZ 16 256 .fcvtzs full ZReg.zero floats
+    let uz := sveFpCvtZ 16 256 .fcvtzu full ZReg.zero floats
+    let sc := sveFpCvtZ 16 256 .scvtf full ZReg.zero ints
+    let uc := sveFpCvtZ 16 256 .ucvtf full ZReg.zero ints
+    sz.getLane 16 8 = 0x7FFF ∧ sz.getLane 16 9 = 0x8000 ∧
+    sz.getLane 16 10 = 0xFFFE ∧ sz.getLane 16 15 = 0x0000 ∧
+    uz.getLane 16 8 = 0x8000 ∧ uz.getLane 16 9 = 0x0000 ∧
+    uz.getLane 16 10 = 0x0000 ∧ uz.getLane 16 15 = 0x0000 ∧
+    sc.getLane 16 8 = 0xBC00 ∧ sc.getLane 16 9 = 0xF800 ∧
+    sc.getLane 16 10 = 0x7800 ∧ sc.getLane 16 15 = 0xE000 ∧
+    uc.getLane 16 8 = 0x7C00 ∧ uc.getLane 16 9 = 0x7800 ∧
+    uc.getLane 16 15 = 0x7BF0 ∧ sc.getLane 16 0 = 0x0000 := by
+  native_decide
+
+/-! SVE FP16 binary FADD/FSUB/FMUL/FDIV/FMAX/FMIN/FMAXNM/FMINNM. -/
+
+theorem sve_fadd_h_unpred_encodes :
+    encode (.vFp (.misc (.sveFpBin .h8 .fadd (x 0) (x 1) (x 2)))) = 0x65420020 := by
+  decide +kernel
+
+theorem sve_fsub_h_unpred_encodes :
+    encode (.vFp (.misc (.sveFpBin .h8 .fsub (x 0) (x 1) (x 2)))) = 0x65420420 := by
+  decide +kernel
+
+theorem sve_fmul_h_unpred_encodes :
+    encode (.vFp (.misc (.sveFpBin .h8 .fmul (x 0) (x 1) (x 2)))) = 0x65420820 := by
+  decide +kernel
+
+theorem sve_fadd_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fadd 0 (x 0) (x 1)))) = 0x65408020 := by
+  decide +kernel
+
+theorem sve_fsub_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fsub 0 (x 0) (x 1)))) = 0x65418020 := by
+  decide +kernel
+
+theorem sve_fmul_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fmul 0 (x 0) (x 1)))) = 0x65428020 := by
+  decide +kernel
+
+theorem sve_fdiv_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fdiv 0 (x 0) (x 1)))) = 0x654D8020 := by
+  decide +kernel
+
+theorem sve_fmax_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fmax 0 (x 0) (x 1)))) = 0x65468020 := by
+  decide +kernel
+
+theorem sve_fmin_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fmin 0 (x 0) (x 1)))) = 0x65478020 := by
+  decide +kernel
+
+theorem sve_fmaxnm_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fmaxnm 0 (x 0) (x 1)))) = 0x65448020 := by
+  decide +kernel
+
+theorem sve_fminnm_h_pred_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fminnm 0 (x 0) (x 1)))) = 0x65458020 := by
+  decide +kernel
+
+theorem sve_fdiv_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fdiv 3 (x 5) (x 10)))) = 0x654D8D45 := by
+  decide +kernel
+
+theorem sve_fmaxnm_h_z31_encodes :
+    encode (.vFp (.misc (.sveFpPredBin .h8 .fmaxnm 7 (x 31) (x 31)))) = 0x65449FFF := by
+  decide +kernel
+
+theorem sve_fadd_h_unpred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpBin .h8 .fadd (x 5) (x 10) (x 16))))) =
+      some (.vFp (.misc (.sveFpBin .h8 .fadd (x 5) (x 10) (x 16)))) := by
+  decide +kernel
+
+theorem sve_fsub_h_unpred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpBin .h8 .fsub (x 3) (x 7) (x 11))))) =
+      some (.vFp (.misc (.sveFpBin .h8 .fsub (x 3) (x 7) (x 11)))) := by
+  decide +kernel
+
+theorem sve_fmul_h_unpred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpBin .h8 .fmul (x 9) (x 2) (x 20))))) =
+      some (.vFp (.misc (.sveFpBin .h8 .fmul (x 9) (x 2) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fadd_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fadd 2 (x 4) (x 9))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fadd 2 (x 4) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fsub_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fsub 5 (x 7) (x 9))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fsub 5 (x 7) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fmul_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fmul 3 (x 2) (x 11))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fmul 3 (x 2) (x 11)))) := by
+  decide +kernel
+
+theorem sve_fdiv_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fdiv 0 (x 0) (x 1))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fdiv 0 (x 0) (x 1)))) := by
+  decide +kernel
+
+theorem sve_fmax_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fmax 3 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fmax 3 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fmin_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fmin 2 (x 4) (x 9))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fmin 2 (x 4) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fmaxnm_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fmaxnm 4 (x 6) (x 12))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fmaxnm 4 (x 6) (x 12)))) := by
+  decide +kernel
+
+theorem sve_fminnm_h_pred_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPredBin .h8 .fminnm 6 (x 8) (x 10))))) =
+      some (.vFp (.misc (.sveFpPredBin .h8 .fminnm 6 (x 8) (x 10)))) := by
+  decide +kernel
+
+def sveFpBinHLeft : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x3E00).setLane 16 1 0xC000)
+    |>.setLane 16 2 0x3800).setLane 16 3 0xB400)
+    |>.setLane 16 4 0x4400).setLane 16 5 0xC600)
+    |>.setLane 16 6 0x0000).setLane 16 7 0x7E00
+
+def sveFpBinHRight : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x4000).setLane 16 1 0xC400)
+    |>.setLane 16 2 0x3800).setLane 16 3 0x3400)
+    |>.setLane 16 4 0x4400).setLane 16 5 0xC000)
+    |>.setLane 16 6 0x3C00).setLane 16 7 0x4000
+
+theorem sve_fp_bin_h_semantics :
+    let full := svePtrueMask 31 16 128
+    let a := sveFpPredBinZ 16 128 .fadd full sveFpBinHLeft sveFpBinHRight
+    let s := sveFpPredBinZ 16 128 .fsub full sveFpBinHLeft sveFpBinHRight
+    let m := sveFpPredBinZ 16 128 .fmul full sveFpBinHLeft sveFpBinHRight
+    let d := sveFpPredBinZ 16 128 .fdiv full sveFpBinHLeft sveFpBinHRight
+    let mx := sveFpPredBinZ 16 128 .fmax full sveFpBinHLeft sveFpBinHRight
+    let mn := sveFpPredBinZ 16 128 .fmin full sveFpBinHLeft sveFpBinHRight
+    let mxn := sveFpPredBinZ 16 128 .fmaxnm full sveFpBinHLeft sveFpBinHRight
+    let mnn := sveFpPredBinZ 16 128 .fminnm full sveFpBinHLeft sveFpBinHRight
+    a.getLane 16 0 = 0x4300 ∧ a.getLane 16 1 = 0xC600 ∧
+    a.getLane 16 2 = 0x3C00 ∧ a.getLane 16 7 = 0x7E00 ∧
+    s.getLane 16 0 = 0xB800 ∧ s.getLane 16 1 = 0x4000 ∧
+    s.getLane 16 2 = 0x0000 ∧
+    m.getLane 16 0 = 0x4200 ∧ m.getLane 16 1 = 0x4800 ∧
+    m.getLane 16 2 = 0x3400 ∧
+    d.getLane 16 0 = 0x3A00 ∧ d.getLane 16 1 = 0x3800 ∧
+    d.getLane 16 2 = 0x3C00 ∧ d.getLane 16 3 = 0xBC00 ∧
+    mx.getLane 16 0 = 0x4000 ∧ mx.getLane 16 1 = 0xC000 ∧
+    mx.getLane 16 7 = 0x7E00 ∧
+    mn.getLane 16 0 = 0x3E00 ∧ mn.getLane 16 1 = 0xC400 ∧
+    mn.getLane 16 7 = 0x7E00 ∧
+    mxn.getLane 16 0 = 0x4000 ∧ mxn.getLane 16 1 = 0xC000 ∧
+    mxn.getLane 16 7 = 0x4000 ∧
+    mnn.getLane 16 0 = 0x3E00 ∧ mnn.getLane 16 1 = 0xC400 ∧
+    mnn.getLane 16 7 = 0x4000 := by
+  native_decide
+
+theorem sve_fp_bin_h_partial_semantics :
+    let part := svePtrueMask 3 16 128
+    let a := sveFpPredBinZ 16 128 .fadd part sveFpBinHLeft sveFpBinHRight
+    let d := sveFpPredBinZ 16 128 .fdiv part sveFpBinHLeft sveFpBinHRight
+    a.getLane 16 0 = 0x4300 ∧ a.getLane 16 1 = 0xC600 ∧
+    a.getLane 16 2 = 0x3C00 ∧ a.getLane 16 3 = 0xB400 ∧
+    a.getLane 16 7 = 0x7E00 ∧
+    d.getLane 16 0 = 0x3A00 ∧ d.getLane 16 1 = 0x3800 ∧
+    d.getLane 16 2 = 0x3C00 ∧ d.getLane 16 3 = 0xB400 ∧
+    d.getLane 16 5 = 0xC600 := by
+  native_decide
+
+theorem sve_fp_bin_h_unpred_semantics :
+    let a := sveFpBinZ 16 128 .fadd sveFpBinHLeft sveFpBinHRight
+    let s := sveFpBinZ 16 128 .fsub sveFpBinHLeft sveFpBinHRight
+    let m := sveFpBinZ 16 128 .fmul sveFpBinHLeft sveFpBinHRight
+    a.getLane 16 0 = 0x4300 ∧ a.getLane 16 1 = 0xC600 ∧
+    a.getLane 16 7 = 0x7E00 ∧
+    s.getLane 16 0 = 0xB800 ∧ s.getLane 16 1 = 0x4000 ∧
+    m.getLane 16 0 = 0x4200 ∧ m.getLane 16 1 = 0x4800 := by
+  native_decide
+
+theorem sve_fp_bin_h_vl256_semantics :
+    let full := svePtrueMask 31 16 256
+    let lhs := (((ZReg.zero.setLane 16 8 0x4100).setLane 16 9 0xBD00)
+      |>.setLane 16 10 0x4800).setLane 16 15 0xFC00
+    let rhs := (((ZReg.zero.setLane 16 8 0x4100).setLane 16 9 0xC100)
+      |>.setLane 16 10 0x4000).setLane 16 15 0x4000
+    let a := sveFpPredBinZ 16 256 .fadd full lhs rhs
+    let s := sveFpPredBinZ 16 256 .fsub full lhs rhs
+    let m := sveFpPredBinZ 16 256 .fmul full lhs rhs
+    let d := sveFpPredBinZ 16 256 .fdiv full lhs rhs
+    let mx := sveFpPredBinZ 16 256 .fmax full lhs rhs
+    let mn := sveFpPredBinZ 16 256 .fmin full lhs rhs
+    let ua := sveFpBinZ 16 256 .fadd lhs rhs
+    a.getLane 16 8 = 0x4500 ∧ a.getLane 16 9 = 0xC380 ∧
+    a.getLane 16 10 = 0x4900 ∧ a.getLane 16 15 = 0xFC00 ∧
+    s.getLane 16 8 = 0x0000 ∧ s.getLane 16 9 = 0x3D00 ∧
+    s.getLane 16 10 = 0x4600 ∧ s.getLane 16 15 = 0xFC00 ∧
+    m.getLane 16 8 = 0x4640 ∧ m.getLane 16 9 = 0x4240 ∧
+    m.getLane 16 10 = 0x4C00 ∧
+    d.getLane 16 8 = 0x3C00 ∧ d.getLane 16 9 = 0x3800 ∧
+    d.getLane 16 10 = 0x4400 ∧
+    mx.getLane 16 8 = 0x4100 ∧ mx.getLane 16 9 = 0xBD00 ∧
+    mn.getLane 16 8 = 0x4100 ∧ mn.getLane 16 15 = 0xFC00 ∧
+    ua.getLane 16 8 = 0x4500 ∧ ua.getLane 16 9 = 0xC380 ∧
+    a.getLane 16 0 = 0x0000 := by
+  native_decide

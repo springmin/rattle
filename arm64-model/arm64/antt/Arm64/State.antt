@@ -50,6 +50,8 @@ pub record SystemRegs : Type 0 where
   farEl1 : ℕ
   vbarEl1 : ℕ
   sctlrEl1 : ℕ
+  dczidEl0 : ℕ
+  actlrEl1 : ℕ
   ttbr0El1 : ℕ
   ttbr1El1 : ℕ
   mairEl1 : ℕ
@@ -95,6 +97,8 @@ pub data SysRegId : Type 0 where
   ichLr1El2 : SysRegId
   ichLr2El2 : SysRegId
   ichLr3El2 : SysRegId
+  actlrEl1 : SysRegId
+  dczidEl0 : SysRegId
   iccRprEl1 : SysRegId
   iccHppir1El1 : SysRegId
   iccDirEl1 : SysRegId
@@ -111,6 +115,8 @@ pub data SysRegId : Type 0 where
   mairEl3 : SysRegId
 
 abbrev pub sysRegCode : SysRegId → ℕ
+sysRegCode actlrEl1 = 0xD5381020
+sysRegCode dczidEl0 = 0xD53B00E0
 sysRegCode spEl0 = 0xD5384100
 sysRegCode spEl1 = 0xD53C4100
 sysRegCode nzcv = 0xD53B4200
@@ -154,6 +160,16 @@ abbrev pub scrFiqBit : ℕ
 scrFiqBit = 4
 abbrev pub scrEaBit : ℕ
 scrEaBit = 8
+abbrev pub scrTwiBit : ℕ
+scrTwiBit = 0x1000
+abbrev pub scrTweBit : ℕ
+scrTweBit = 0x2000
+abbrev pub sctlrNtwiBit : ℕ
+sctlrNtwiBit = 0x10000
+abbrev pub sctlrDzeBit : ℕ
+sctlrDzeBit = 0x4000
+abbrev pub sctlrNtweBit : ℕ
+sctlrNtweBit = 0x40000
 
 -- CNTHCTL_EL2 trap enable bits for physical/virtual timer and counter.
 abbrev pub cnthctlEl1PctenBit : ℕ
@@ -165,11 +181,65 @@ cnthctlEl1TvtBit = 8192
 abbrev pub cnthctlEl1TvctBit : ℕ
 cnthctlEl1TvctBit = 16384
 
+-- CNTKCTL_EL1 EL0 timer/counter access enable bits.
+abbrev pub cntkctlEl0PctenBit : ℕ
+cntkctlEl0PctenBit = 1
+abbrev pub cntkctlEl0VctenBit : ℕ
+cntkctlEl0VctenBit = 2
+abbrev pub cntkctlEl0PtenBit : ℕ
+cntkctlEl0PtenBit = 256
+abbrev pub cntkctlEl0VtenBit : ℕ
+cntkctlEl0VtenBit = 512
+
+-- HCR_EL2 virtualization enable bit.
+abbrev pub hcrVmBit : ℕ
+hcrVmBit = 1
+
+-- HCR_EL2 asynchronous exception routing bits to EL2.
+abbrev pub hcrFmoBit : ℕ
+hcrFmoBit = 8
+abbrev pub hcrImoBit : ℕ
+hcrImoBit = 16
+abbrev pub hcrAmoBit : ℕ
+hcrAmoBit = 32
+
+-- HCR_EL2 virtual-memory control-register trap bits.
+abbrev pub hcrTacrBit : ℕ
+hcrTacrBit = 0x200000
+abbrev pub hcrTvmBit : ℕ
+hcrTvmBit = 0x4000000
+abbrev pub hcrTrvmBit : ℕ
+hcrTrvmBit = 0x40000000
+
+-- HCR_EL2 SMC and TLB-maintenance trap bits.
+abbrev pub hcrTscBit : ℕ
+hcrTscBit = 0x80000
+abbrev pub hcrTtlbBit : ℕ
+hcrTtlbBit = 0x2000000
+
+-- HCR_EL2 DC ZVA trap bit.
+abbrev pub hcrTdzBit : ℕ
+hcrTdzBit = 0x10000000
+
+-- HCR_EL2 WFI/WFE trap bits and trapped wait ESR base.
+abbrev pub hcrTwiBit : ℕ
+hcrTwiBit = 0x2000
+abbrev pub hcrTweBit : ℕ
+hcrTweBit = 0x4000
+abbrev pub waitEsrBase : ℕ
+waitEsrBase = 0x06000000
+
+-- HCR_EL2 Trap General Exceptions bit.
+abbrev pub hcrTgeBit : ℕ
+hcrTgeBit = 0x8000000
+
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
 hcrViBit = 128
 abbrev pub hcrVfBit : ℕ
 hcrVfBit = 64
+abbrev pub hcrVseBit : ℕ
+hcrVseBit = 256
 abbrev pub gicIarSpuriousId : ℕ
 gicIarSpuriousId = 1023
 abbrev pub gicMaxIrq : ℕ

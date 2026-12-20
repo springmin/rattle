@@ -6,6 +6,7 @@ structure TlbEntry where
   vaPage : UInt64
   paPage : UInt64
   attrs : UInt64 := 0
+  asid : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 structure TlbState where
@@ -23,10 +24,20 @@ def TlbState.insert (t : TlbState) (vaPa : UInt64) (pa : UInt64) (attrs : UInt64
   let e : TlbEntry := { vaPage := tag, paPage := pageTag4k pa, attrs := attrs }
   { entries := e :: t.entries.filter (fun x => x.vaPage != tag) }
 
+def TlbState.insertAsid (t : TlbState) (vaPa : UInt64) (pa : UInt64)
+    (attrs asid : UInt64) : TlbState :=
+  let tag := pageTag4k vaPa
+  let e : TlbEntry :=
+    { vaPage := tag, paPage := pageTag4k pa, attrs := attrs, asid := asid }
+  { entries := e :: t.entries.filter (fun x => x.vaPage != tag) }
+
 def TlbState.invalidateAll (_t : TlbState) : TlbState := { entries := [] }
 
 def TlbState.invalidatePage (t : TlbState) (va : UInt64) : TlbState :=
   { entries := t.entries.filter (fun x => x.vaPage != pageTag4k va) }
+
+def TlbState.invalidateAsid (t : TlbState) (asid : UInt64) : TlbState :=
+  { entries := t.entries.filter (fun x => x.asid != asid) }
 
 theorem tlb_lookup_same_page :
     let t := ({} : TlbState).insert 0x1234 0x8000 0x403

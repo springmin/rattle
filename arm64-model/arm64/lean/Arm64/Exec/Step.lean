@@ -2,6 +2,8 @@
 import Arm64.Base.Bits
 import Arm64.State.State
 import Arm64.Decode.Decode
+import Arm64.Crypto.Aes
+import Arm64.Crypto.Sm4
 
 namespace Arm64
 
@@ -15,6 +17,27 @@ inductive Outcome where
   | eret (s : State)
   | sysRead (s : State) (rd : Reg) (id : SysRegId)
   | sysWrite (s : State) (id : SysRegId) (rn : Reg)
+  | tlbi (s : State) (isVa isInner : Bool) (rt : Reg)
+  | tlbiOp (s : State) (op2 : UInt32) (isInner : Bool) (rt : Reg)
+  | dcZva (s : State) (rt : Reg)
+  | wait (s : State) (isWfe : Bool)
+
+/-- Default DC ZVA block size (DCZID_EL0.BS = 4 gives 64 bytes). -/
+def dcZvaBlockBytes : Nat := 64
+
+/-- Translate DCZID_EL0.BS into the DC ZVA block size in bytes. -/
+def dcZvaBlockBytesOf (dczid : UInt64) : Nat :=
+  4 <<< ((dczid &&& 0xF).toNat)
+
+/-- Apply DC ZVA with an explicit block size to a CPU state. -/
+def dcZvaStateWith (blockBytes : Nat) (s : State) (rt : Reg) : State :=
+  let alignMask : UInt64 := ~~~(UInt64.ofNat (blockBytes - 1))
+  let addr := s.getReg rt &&& alignMask
+  { s with mem := Memory.zeroBytes s.mem addr blockBytes }
+
+/-- Apply DC ZVA to a user CPU state using the default 64-byte block. -/
+def dcZvaState (s : State) (rt : Reg) : State :=
+  dcZvaStateWith dcZvaBlockBytes s rt
 
 def lsl64 (x : UInt64) (n : Nat) : UInt64 := x <<< UInt64.ofNat n
 
@@ -202,12 +225,15 @@ def smulh64 (a b : UInt64) : UInt64 :=
 
 
 def fpRoundEven (x : Float) : Float :=
+  let neg := (bitsFloat x >>> 63) != 0
   let r := Float.round x
-  if Float.abs (x - r) == 0.5 then
-    let ri := (Float.toInt64 r).toInt
-    if (ri % 2) == 0 then r
-    else if x >= 0.0 then r - 1.0 else r + 1.0
-  else r
+  let r :=
+    if Float.abs (x - r) == 0.5 then
+      let ri := (Float.toInt64 r).toInt
+      if (ri % 2) == 0 then r
+      else if x >= 0.0 then r - 1.0 else r + 1.0
+    else r
+  if neg && r == 0.0 then -0.0 else r
 
 def fpTruncZero (x : Float) : Float :=
   if x >= 0.0 then Float.floor x else Float.ceil x
@@ -283,6 +309,70 @@ def sbfmValue32 (src : UInt32) (immr imms : UInt32) : UInt32 :=
 
 
 
+def f32ToFp16Bits (x : UInt32) : UInt32 :=
+  let sign := (x >>> 16) &&& 0x8000
+  let exp32 := ((x >>> 23) &&& 0xFF).toNat
+  let frac32 := (x &&& 0x7FFFFF).toNat
+  if exp32 == 0xFF then
+    if frac32 == 0 then sign ||| 0x7C00 else sign ||| 0x7E00
+  else if exp32 == 0 then sign
+  else
+    let e : Int := (exp32 : Int) - 127
+    let mant : Nat := ((1 : Nat) <<< 23) + frac32
+    if e > 15 then sign ||| 0x7C00
+    else if e >= -14 then
+      let lsb := (mant >>> 13) &&& 1
+      let rounded := (mant + 0xFFF + lsb) >>> 13
+      if rounded == 0x800 then
+        if e + 1 > 15 then sign ||| 0x7C00
+        else
+          let biased : UInt32 := UInt32.ofNat ((e + 1) + 15).toNat
+          sign ||| (biased <<< 10)
+      else
+        let biased : UInt32 := UInt32.ofNat (e + 15).toNat
+        sign ||| (biased <<< 10) ||| UInt32.ofNat (rounded - 0x400)
+    else
+      let shift := (-(e + 1)).toNat
+      let q : Nat :=
+        if shift >= 25 then 0
+        else
+          let denom := (1 : Nat) <<< shift
+          let qv := mant / denom
+          let rem := mant % denom
+          let half := denom / 2
+          if rem > half || (rem == half && qv % 2 == 1) then qv + 1 else qv
+      if q >= 0x400 then sign ||| 0x0400
+      else sign ||| UInt32.ofNat q
+
+def fp16ToFloat32Bits (x : UInt32) : UInt32 :=
+  let sign := (x &&& 0x8000) <<< 16
+  let exp := (x >>> 10) &&& 0x1F
+  let frac := x &&& 0x3FF
+  if exp == 0 then
+    if frac == 0 then sign
+    else
+      let k : Nat :=
+        if frac >= 0x200 then 9
+        else if frac >= 0x100 then 8
+        else if frac >= 0x80 then 7
+        else if frac >= 0x40 then 6
+        else if frac >= 0x20 then 5
+        else if frac >= 0x10 then 4
+        else if frac >= 0x8 then 3
+        else if frac >= 0x4 then 2
+        else if frac >= 0x2 then 1
+        else 0
+      let e32 := UInt32.ofNat (k + 103)
+      let m32 := (frac <<< UInt32.ofNat (23 - k)) &&& 0x7FFFFF
+      sign ||| (e32 <<< 23) ||| m32
+  else if exp == 0x1F then
+    if frac == 0 then sign ||| 0x7F800000
+    else sign ||| 0x7FC00000
+  else
+    let e32 := (exp - 15 + 127) &&& 0xFF
+    sign ||| (e32 <<< 23) ||| (frac <<< 13)
+
+
 def vecFpBinLane (size : VecSize) (op : VecFpBinKind) (x y : UInt64) : UInt64 :=
   match size with
   | .s4 | .s2 =>
@@ -295,25 +385,21 @@ def vecFpBinLane (size : VecSize) (op : VecFpBinKind) (x y : UInt64) : UInt64 :=
         | .fmul => fx * fy
         | .fdiv => fx / fy
         | .fmax =>
-            let a := Float32.toFloat fx
-            let b := Float32.toFloat fy
-            let v := if Float32.isNaN fx then b else if Float32.isNaN fy then a else max a b
-            Float.toFloat32 v
+            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
+            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
         | .fmin =>
-            let a := Float32.toFloat fx
-            let b := Float32.toFloat fy
-            let v := if Float32.isNaN fx then b else if Float32.isNaN fy then a else min a b
-            Float.toFloat32 v
+            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
+            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
         | .fmaxnm =>
-            let a := Float32.toFloat fx
-            let b := Float32.toFloat fy
-            let v := if Float32.isNaN fx then b else if Float32.isNaN fy then a else max a b
-            Float.toFloat32 v
+            if Float32.isNaN fx then
+              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
+            else if Float32.isNaN fy then fx
+            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
         | .fminnm =>
-            let a := Float32.toFloat fx
-            let b := Float32.toFloat fy
-            let v := if Float32.isNaN fx then b else if Float32.isNaN fy then a else min a b
-            Float.toFloat32 v
+            if Float32.isNaN fx then
+              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
+            else if Float32.isNaN fy then fx
+            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
       (bitsFloat32 r).toUInt64
   | .d2 =>
       let fx := floatBits x
@@ -324,12 +410,188 @@ def vecFpBinLane (size : VecSize) (op : VecFpBinKind) (x y : UInt64) : UInt64 :=
         | .fsub => fx - fy
         | .fmul => fx * fy
         | .fdiv => fx / fy
-        | .fmax => if Float.isNaN fx then fy else if Float.isNaN fy then fx else max fx fy
-        | .fmin => if Float.isNaN fx then fy else if Float.isNaN fy then fx else min fx fy
-        | .fmaxnm => if Float.isNaN fx then fy else if Float.isNaN fy then fx else max fx fy
-        | .fminnm => if Float.isNaN fx then fy else if Float.isNaN fy then fx else min fx fy
+        | .fmax =>
+            if Float.isNaN fx || Float.isNaN fy then floatBits 0x7FF8000000000000
+            else max fx fy
+        | .fmin =>
+            if Float.isNaN fx || Float.isNaN fy then floatBits 0x7FF8000000000000
+            else min fx fy
+        | .fmaxnm =>
+            if Float.isNaN fx then
+              if Float.isNaN fy then floatBits 0x7FF8000000000000 else fy
+            else if Float.isNaN fy then fx else max fx fy
+        | .fminnm =>
+            if Float.isNaN fx then
+              if Float.isNaN fy then floatBits 0x7FF8000000000000 else fy
+            else if Float.isNaN fy then fx else min fx fy
       bitsFloat r
+  | .h8 | .h4 =>
+      let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+      let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+      let r : Float32 :=
+        match op with
+        | .fadd => fx + fy
+        | .fsub => fx - fy
+        | .fmul => fx * fy
+        | .fdiv => fx / fy
+        | .fmax =>
+            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
+            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
+        | .fmin =>
+            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
+            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
+        | .fmaxnm =>
+            if Float32.isNaN fx then
+              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
+            else if Float32.isNaN fy then fx
+            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
+        | .fminnm =>
+            if Float32.isNaN fx then
+              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
+            else if Float32.isNaN fy then fx
+            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
+      (f32ToFp16Bits (bitsFloat32 r)).toUInt64
   | _ => 0
+
+def f32ToBf16Bits (x : UInt32) : UInt32 :=
+  let sign := (x >>> 16) &&& 0x8000
+  let exp := (x >>> 23) &&& 0xFF
+  let frac := x &&& 0x7FFFFF
+  if exp == 0xFF then
+    if frac == 0 then sign ||| 0x7F80
+    else sign ||| 0x7FC0
+  else
+    let lsb := (x >>> 16) &&& 1
+    ((x + 0x7FFF + lsb) >>> 16) &&& 0xFFFF
+
+def sveBfCvtZ (nt : Bool) (vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if pred.getBit (i * 4) then
+          let src := (zn.getLane 32 i).toUInt32
+          let c := (f32ToBf16Bits src).toUInt64 &&& (0xFFFF : UInt64)
+          let old := acc.getLane 32 i
+          let v : UInt64 :=
+            if nt then (old &&& (0xFFFF : UInt64)) ||| (c <<< 16) else c
+          go fuel (i + 1) (acc.setLane 32 i v)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+def bf16ToFloat32Bits (x : UInt32) : UInt32 :=
+  (x &&& 0xFFFF) <<< 16
+
+def sveFcaddZ (rot270 : Bool) (bits vl : Nat) (pred : PReg)
+    (zd zm : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if pred.getBit (i * eb) then
+          let aRaw := zd.getLane bits i
+          let neighbor := if i % 2 == 0 then i + 1 else i - 1
+          let bRaw := zm.getLane bits neighbor
+          let isAdd := if i % 2 == 0 then rot270 else !rot270
+          let r : UInt64 :=
+            if bits == 16 then
+              let aF := float32Bits (fp16ToFloat32Bits aRaw.toUInt32)
+              let bF := float32Bits (fp16ToFloat32Bits bRaw.toUInt32)
+              let v : Float32 := if isAdd then aF + bF else aF - bF
+              (f32ToFp16Bits (bitsFloat32 v)).toUInt64 &&& mask
+            else if bits == 32 then
+              let aF := float32Bits aRaw.toUInt32
+              let bF := float32Bits bRaw.toUInt32
+              let v : Float32 := if isAdd then aF + bF else aF - bF
+              (bitsFloat32 v).toUInt64 &&& mask
+            else
+              let aF := floatBits aRaw
+              let bF := floatBits bRaw
+              let v : Float := if isAdd then aF + bF else aF - bF
+              bitsFloat v
+          go fuel (i + 1) (acc.setLane bits i r)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+
+def bf16LaneF32 (z : ZReg) (i : Nat) : Float32 :=
+  float32Bits (bf16ToFloat32Bits (z.getLane 16 i &&& 0xFFFF).toUInt32)
+
+def sveBfDotZ (vl : Nat) (zd zn zm : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let idx := 2 * i
+        let a0 := bf16LaneF32 zn idx
+        let a1 := bf16LaneF32 zn (idx + 1)
+        let b0 := bf16LaneF32 zm idx
+        let b1 := bf16LaneF32 zm (idx + 1)
+        let d := float32Bits (acc.getLane 32 i).toUInt32
+        let r : Float32 := d + ((a0 * b0) + (a1 * b1))
+        go fuel (i + 1) (acc.setLane 32 i (bitsFloat32 r).toUInt64)
+  go lanes 0 zd
+
+def sveBfMmlaZ (vl : Nat) (zd zn zm : ZReg) : ZReg :=
+  let blocks := vl / 128
+  let rec goBlock : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, b, acc =>
+        let base : Nat := b * 8
+        let rec goLane : Nat → Nat → ZReg → ZReg
+          | 0, _, a => a
+          | f + 1, lane, a =>
+              let row := lane / 2
+              let col := lane % 2
+              let nBase := base + row * 4
+              let mBase := base + col * 4
+              let p0 := bf16LaneF32 zn nBase * bf16LaneF32 zm mBase
+              let p1 := bf16LaneF32 zn (nBase + 1) * bf16LaneF32 zm (mBase + 1)
+              let p2 := bf16LaneF32 zn (nBase + 2) * bf16LaneF32 zm (mBase + 2)
+              let p3 := bf16LaneF32 zn (nBase + 3) * bf16LaneF32 zm (mBase + 3)
+              let d := float32Bits (a.getLane 32 (b * 4 + lane)).toUInt32
+              let r : Float32 := d + (((p0 + p1) + p2) + p3)
+              goLane f (lane + 1) (a.setLane 32 (b * 4 + lane) (bitsFloat32 r).toUInt64)
+        goBlock fuel (b + 1) (goLane 4 0 acc)
+  goBlock blocks 0 zd
+
+def sveFpWideningFmaZ (bf16 top : Bool) (vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let idx := 2 * i + (if top then 1 else 0)
+        let a16 := (zn.getLane 16 idx &&& 0xFFFF).toUInt32
+        let b16 := (zm.getLane 16 idx &&& 0xFFFF).toUInt32
+        let faBits := if bf16 then bf16ToFloat32Bits a16
+          else fp16ToFloat32Bits a16
+        let fbBits := if bf16 then bf16ToFloat32Bits b16
+          else fp16ToFloat32Bits b16
+        let fd := float32Bits (acc.getLane 32 i).toUInt32
+        let r : Float32 := (float32Bits faBits) * (float32Bits fbBits) + fd
+        go fuel (i + 1) (acc.setLane 32 i (bitsFloat32 r).toUInt64)
+  go lanes 0 zd
+
+def sveFpWideningFmsZ (bf16 top : Bool) (vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let idx := 2 * i + (if top then 1 else 0)
+        let a16 := (zn.getLane 16 idx &&& 0xFFFF).toUInt32
+        let b16 := (zm.getLane 16 idx &&& 0xFFFF).toUInt32
+        let faBits := if bf16 then bf16ToFloat32Bits a16
+          else fp16ToFloat32Bits a16
+        let fbBits := if bf16 then bf16ToFloat32Bits b16
+          else fp16ToFloat32Bits b16
+        let fd := float32Bits (acc.getLane 32 i).toUInt32
+        let r : Float32 := fd - ((float32Bits faBits) * (float32Bits fbBits))
+        go fuel (i + 1) (acc.setLane 32 i (bitsFloat32 r).toUInt64)
+  go lanes 0 zd
 
 def vecFpUnaryLane (size : VecSize) (op : VecFpUnaryKind) (x : UInt64) : UInt64 :=
   match size, op with
@@ -340,6 +602,11 @@ def vecFpUnaryLane (size : VecSize) (op : VecFpUnaryKind) (x : UInt64) : UInt64 
   | .d2, .fabs => x &&& 0x7FFFFFFFFFFFFFFF
   | .d2, .fneg => x ^^^ 0x8000000000000000
   | .d2, .fsqrt => bitsFloat (Float.sqrt (floatBits x))
+  | .h8, .fabs | .h4, .fabs => x &&& 0x7FFF
+  | .h8, .fneg | .h4, .fneg => x ^^^ 0x8000
+  | .h8, .fsqrt | .h4, .fsqrt =>
+      (f32ToFp16Bits (bitsFloat32 (Float32.sqrt
+        (float32Bits (fp16ToFloat32Bits x.toUInt32))))).toUInt64
   | _, _ => 0
 
 def vecFpCvtLane (size : VecSize) (op : VecFpCvtKind) (x : UInt64) : UInt64 :=
@@ -362,6 +629,30 @@ def vecFpCvtLane (size : VecSize) (op : VecFpCvtKind) (x : UInt64) : UInt64 :=
       | .ucvtf => bitsFloat (Float.ofInt (x.toNat : Int))
       | .fcvtzs => fpToSignedBits (floatBits x)
       | .fcvtzu => Float.toUInt64 (floatBits x)
+  | .h8 | .h4 =>
+      match op with
+      | .scvtf =>
+          let i := laneSignedN x 16
+          (f32ToFp16Bits (bitsFloat32 (Float.toFloat32 (Float.ofInt i)))).toUInt64
+      | .ucvtf =>
+          let i : Int := ((x &&& 0xFFFF).toNat : Int)
+          (f32ToFp16Bits (bitsFloat32 (Float.toFloat32 (Float.ofInt i)))).toUInt64
+      | .fcvtzs =>
+          let f := Float32.toFloat (float32Bits (fp16ToFloat32Bits x.toUInt32))
+          if Float.isNaN f then 0
+          else if f >= 32767.0 then 0x7FFF
+          else if f <= -32768.0 then 0x8000
+          else
+            let r := fpTruncZero f
+            UInt64.ofInt (Float.toInt64 r).toInt &&& 0xFFFF
+      | .fcvtzu =>
+          let f := Float32.toFloat (float32Bits (fp16ToFloat32Bits x.toUInt32))
+          if Float.isNaN f then 0
+          else if f <= 0.0 then 0
+          else if f >= 65535.0 then 0xFFFF
+          else
+            let r := fpTruncZero f
+            Float.toUInt64 r &&& 0xFFFF
   | _ => 0
 
 def vecFpRintLane (size : VecSize) (mode : FRintSKind) (x : UInt64) : UInt64 :=
@@ -390,6 +681,18 @@ def vecFpRintLane (size : VecSize) (mode : FRintSKind) (x : UInt64) : UInt64 :=
         | .x => fpRoundEven a
         | .i => fpRoundEven a
       bitsFloat v
+  | .h8 | .h4 =>
+      let a := float32Bits (fp16ToFloat32Bits x.toUInt32)
+      let v : Float32 :=
+        match mode with
+        | .n => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+        | .p => Float32.ceil a
+        | .m => Float32.floor a
+        | .z => if Float32.toFloat a >= 0.0 then Float32.floor a else Float32.ceil a
+        | .a => Float32.round a
+        | .x => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+        | .i => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+      (f32ToFp16Bits (bitsFloat32 v)).toUInt64
   | _ => 0
 
 def vecFpCvtIntLane (size : VecSize) (mode : FCvtIntSKind) (x : UInt64) : UInt64 :=
@@ -442,6 +745,13 @@ def fpImmUnbiasedExp (imm8 : UInt32) : Int :=
   let e := ((imm8 >>> 4) &&& 7).toNat
   let signed : Int := if e >= 4 then (e : Int) - 8 else (e : Int)
   signed + 1
+
+def fpImmBits16 (imm8 : UInt32) : UInt32 :=
+  let imm := imm8 &&& 0xFF
+  let sign := (imm &&& 0x80) <<< 8
+  let frac := (imm &&& 0xF) <<< 6
+  let biased := (fpImmUnbiasedExp imm + 15).toNat.toUInt32
+  sign ||| (biased <<< 10) ||| frac
 
 def fpImmBits32 (imm8 : UInt32) : UInt32 :=
   let imm := imm8 &&& 0xFF
@@ -813,6 +1123,150 @@ def sveLogicZ (kind : SveLogicKind) (a b : ZReg) : ZReg :=
     | .orr => a.words i ||| b.words i
     | .eor => a.words i ^^^ b.words i⟩
 
+def sveStoreExtendMem (z : ZReg) (mem : Memory) (addr : UInt64) (pred : PReg)
+    (srcBits bits vl : Nat) : Memory :=
+  let srcBytes := srcBits / 8
+  let destBytes := bits / 8
+  let lanes := vl / bits
+  let mask := laneMaskN srcBits
+  let rec go : Nat → Nat → Memory → Memory
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred destBytes i then
+          let v := z.getLane bits i &&& mask
+          let a := addr + UInt64.ofNat (i * srcBytes)
+          go fuel (i + 1) (writeLeAux acc a v srcBytes 0)
+        else go fuel (i + 1) acc
+  go lanes 0 mem
+
+def sveLoadExtendZ (mem : Memory) (addr : UInt64) (pred : PReg)
+    (srcBits bits vl : Nat) (signed : Bool) : ZReg :=
+  let srcBytes := srcBits / 8
+  let destBytes := bits / 8
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred destBytes i then
+          let raw := readLeAux mem (addr + UInt64.ofNat (i * srcBytes)) srcBytes 0
+          let v := if signed then signExtendN raw srcBits else raw &&& mask
+          go fuel (i + 1) (acc.setLane bits i (v &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 ZReg.zero
+
+def sveFpDupImmZ (predicated : Bool) (bits vl : Nat) (pred : PReg)
+    (zd : ZReg) (imm8 : UInt32) : ZReg :=
+  let v : UInt64 :=
+    if bits == 16 then (fpImmBits16 imm8).toUInt64
+    else if bits == 32 then (fpImmBits32 imm8).toUInt64
+    else fpImmBits64 imm8
+  let eb := bits / 8
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if !predicated || pred.getBit (i * eb) then
+          go fuel (i + 1) (acc.setLane bits i v)
+        else go fuel (i + 1) acc
+  go lanes 0 (if predicated then zd else ZReg.zero)
+
+def sveAdclZ (subtract top : Bool) (bits vl : Nat)
+    (zda zn zm : ZReg) : ZReg :=
+  if bits == 32 then
+    let pairs := vl / 64
+    let rec go : Nat → Nat → ZReg → ZReg
+      | 0, _, acc => acc
+      | fuel + 1, k, acc =>
+          let i0 := 2 * k
+          let i1 := i0 + 1
+          let a := zda.getLane 32 i0
+          let b := zn.getLane 32 (i0 + if top then 1 else 0)
+          let c := (zm.getLane 32 i1) &&& 1
+          let e2 := if subtract then (b ^^^ 0xFFFFFFFF) &&& 0xFFFFFFFF else b
+          let sum := c + a + e2
+          let acc := acc.setLane 32 i0 (sum &&& 0xFFFFFFFF)
+          let acc := acc.setLane 32 i1 ((sum >>> 32) &&& 0xFFFFFFFF)
+          go fuel (k + 1) acc
+    go pairs 0 ZReg.zero
+  else
+    let pairs := vl / 128
+    let rec go64 : Nat → Nat → ZReg → ZReg
+      | 0, _, acc => acc
+      | fuel + 1, k, acc =>
+          let i0 := 2 * k
+          let i1 := i0 + 1
+          let a := zda.getLane 64 i0
+          let b := zn.getLane 64 (i0 + if top then 1 else 0)
+          let c := (zm.getLane 64 i1) &&& 1
+          let e2 := if subtract then ~~~b else b
+          let lo1 := a + e2
+          let carryA : UInt64 := if lo1 < a then 1 else 0
+          let lo2 := lo1 + c
+          let carryB : UInt64 := if lo2 < lo1 then 1 else 0
+          let acc := acc.setLane 64 i0 lo2
+          let acc := acc.setLane 64 i1 (carryA + carryB)
+          go64 fuel (k + 1) acc
+    go64 pairs 0 ZReg.zero
+
+def sveLoadReplicateQuadZ (mem : Memory) (addr : UInt64) (pred : PReg)
+    (bits vl : Nat) : ZReg :=
+  let lo := readLeAux mem addr 8 0
+  let hi := readLeAux mem (addr + 8) 8 0
+  let eb := bits / 8
+  let perBlock := 16 / eb
+  let blocks := vl / 128
+  let mask := laneMaskN bits
+  let rec goBlock : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, b, acc =>
+        let rec goLane : Nat → Nat → ZReg → ZReg
+          | 0, _, a => a
+          | f + 1, j, a =>
+              let bitOff := j * bits
+              let word := if bitOff < 64 then lo else hi
+              let raw := (word >>> UInt64.ofNat (bitOff % 64)) &&& mask
+              let v := if svePredLane pred eb j then raw else 0
+              goLane f (j + 1) (a.setLane bits (b * perBlock + j) v)
+        goBlock fuel (b + 1) (goLane perBlock 0 acc)
+  goBlock blocks 0 ZReg.zero
+
+def sveLoadReplicateOctaZ (mem : Memory) (addr : UInt64) (pred : PReg)
+    (bits vl : Nat) : ZReg :=
+  if vl < 256 then ZReg.zero else
+  let eb := bits / 8
+  let perBlock := 256 / bits
+  let lanes := vl / bits
+  let liveLanes := (vl / 256) * perBlock
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v :=
+          if i >= liveLanes then 0
+          else
+            let j := i % perBlock
+            let raw := readLeAux mem (addr + UInt64.ofNat (j * eb)) eb 0
+            if svePredLane pred eb j then raw &&& mask else 0
+        go fuel (i + 1) (acc.setLane bits i v)
+  go lanes 0 ZReg.zero
+
+def sveLoadReplicateExtZ (mem : Memory) (addr : UInt64) (pred : PReg)
+    (srcBits bits vl : Nat) (signed : Bool) : ZReg :=
+  let srcBytes := srcBits / 8
+  let destBytes := bits / 8
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let raw := readLeAux mem addr srcBytes 0
+  let v := if signed then signExtendN raw srcBits else raw &&& mask
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred destBytes i then
+          go fuel (i + 1) (acc.setLane bits i (v &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 ZReg.zero
+
 def sveLoadReplicateZ (mem : Memory) (addr : UInt64) (pred : PReg)
     (bits vl : Nat) : ZReg :=
   let eb := bits / 8
@@ -830,27 +1284,76 @@ def sveLoadContigZ (mem : Memory) (addr : UInt64) (pred : PReg)
     (bits vl : Nat) : ZReg :=
   let eb := bits / 8
   let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let v := readLeAux mem (addr + UInt64.ofNat (i * eb)) eb 0
+          go fuel (i + 1) (acc.setLane bits i v)
+        else go fuel (i + 1) acc
+  go lanes 0 ZReg.zero
+
+def sveContigMultiLoadRegZ (mem : Memory) (addr : UInt64) (pred : PReg)
+    (bits nreg vl r : Nat) : ZReg :=
+  let eb := bits / 8
+  let lanes := vl / bits
+  let mask := laneMaskN bits
   let rec go : Nat → Nat → UInt64 → ZReg → ZReg
     | 0, _, _, acc => acc
     | fuel + 1, i, cur, acc =>
+        let nextCur := cur + UInt64.ofNat (nreg * eb)
         if svePredLane pred eb i then
-          let v := readLeAux mem cur eb 0
-          go fuel (i + 1) (cur + UInt64.ofNat eb) (acc.setLane bits i v)
-        else go fuel (i + 1) cur acc
+          let v := readLeAux mem (cur + UInt64.ofNat (r * eb)) eb 0
+          go fuel (i + 1) nextCur (acc.setLane bits i (v &&& mask))
+        else go fuel (i + 1) nextCur acc
   go lanes 0 addr ZReg.zero
 
-def sveStoreContigMem (z : ZReg) (mem : Memory) (addr : UInt64) (pred : PReg)
-    (bits vl : Nat) : Memory :=
+def sveContigMultiStoreMem (z : ZReg) (mem : Memory) (addr : UInt64) (pred : PReg)
+    (bits nreg vl r : Nat) : Memory :=
   let eb := bits / 8
   let lanes := vl / bits
   let rec go : Nat → Nat → UInt64 → Memory → Memory
     | 0, _, _, acc => acc
     | fuel + 1, i, cur, acc =>
+        let nextCur := cur + UInt64.ofNat (nreg * eb)
         if svePredLane pred eb i then
           let v := z.getLane bits i
-          go fuel (i + 1) (cur + UInt64.ofNat eb) (writeLeAux acc cur v eb 0)
-        else go fuel (i + 1) cur acc
+          go fuel (i + 1) nextCur
+            (writeLeAux acc (cur + UInt64.ofNat (r * eb)) v eb 0)
+        else go fuel (i + 1) nextCur acc
   go lanes 0 addr mem
+
+def sveContigMultiLoadState (mem : Memory) (addr : UInt64) (pred : PReg)
+    (bits nreg vl zt : Nat) (st : SveState) : SveState :=
+  let rec go : Nat → Nat → SveState → SveState
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let z := sveContigMultiLoadRegZ mem addr pred bits nreg vl r
+        go fuel (r + 1) (acc.setZ (x (zt + r)) z)
+  go nreg 0 st
+
+def sveContigMultiStoreState (st : SveState) (mem : Memory) (addr : UInt64)
+    (pred : PReg) (bits nreg vl zt : Nat) : Memory :=
+  let rec go : Nat → Nat → Memory → Memory
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let z := st.getZ (x (zt + r))
+        go fuel (r + 1) (sveContigMultiStoreMem z acc addr pred bits nreg vl r)
+  go nreg 0 mem
+
+def sveStoreContigMem (z : ZReg) (mem : Memory) (addr : UInt64) (pred : PReg)
+    (bits vl : Nat) : Memory :=
+  let eb := bits / 8
+  let lanes := vl / bits
+  let rec go : Nat → Nat → Memory → Memory
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let v := z.getLane bits i
+          let a := addr + UInt64.ofNat (i * eb)
+          go fuel (i + 1) (writeLeAux acc a v eb 0)
+        else go fuel (i + 1) acc
+  go lanes 0 mem
 
 def svePredBinZ (bits vl : Nat) (op : SvePredBinKind)
     (pred : PReg) (zd zm : ZReg) : ZReg :=
@@ -977,7 +1480,8 @@ def sveFpUnaryZ (bits vl : Nat) (op : VecFpUnaryKind) (pred : PReg)
   let mask := laneMaskN bits
   let lanes := vl / bits
   let eb := bits / 8
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let rec go : Nat → Nat → ZReg → ZReg
     | 0, _, acc => acc
     | fuel + 1, i, acc =>
@@ -993,7 +1497,8 @@ def sveFpRintZ (bits vl : Nat) (mode : FRintSKind) (pred : PReg)
   let mask := laneMaskN bits
   let lanes := vl / bits
   let eb := bits / 8
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let rec go : Nat → Nat → ZReg → ZReg
     | 0, _, acc => acc
     | fuel + 1, i, acc =>
@@ -1009,7 +1514,8 @@ def sveFpCvtZ (bits vl : Nat) (kind : VecFpCvtKind) (pred : PReg)
   let mask := laneMaskN bits
   let lanes := vl / bits
   let eb := bits / 8
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let rec go : Nat → Nat → ZReg → ZReg
     | 0, _, acc => acc
     | fuel + 1, i, acc =>
@@ -1461,6 +1967,50 @@ def sveRoundShiftZ (unsigned : Bool) (bits vl : Nat) (pred : PReg)
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+def sveRoundShiftAccZ (unsigned : Bool) (bits vl : Nat)
+    (zd zn : ZReg) (amount : Nat) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let half : Nat := if amount == 0 then 0 else (1 : Nat) <<< (amount - 1)
+  let denom : Nat := (1 : Nat) <<< amount
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let d := zd.getLane bits i &&& mask
+        let a := zn.getLane bits i &&& mask
+        let shifted : UInt64 :=
+          if unsigned then
+            UInt64.ofNat ((a.toNat + half) / denom) &&& mask
+          else
+            let sa := laneSignedN a bits
+            signedLaneToBits (floorDivIntNat (sa + (half : Int)) denom) bits &&& mask
+        let r := (d + shifted) &&& mask
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 zd
+
+def sveShiftInsertZ (isSli : Bool) (bits vl : Nat)
+    (zd zn : ZReg) (amount : Nat) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let d := zd.getLane bits i &&& mask
+        let s := zn.getLane bits i &&& mask
+        let r : UInt64 :=
+          if isSli then
+            let lowMask := laneMaskN amount
+            ((d &&& lowMask) ||| ((s <<< UInt64.ofNat amount) &&& mask)) &&& mask
+          else
+            let keepBits := bits - amount
+            let replaceMask := laneMaskN keepBits
+            let keepMask := mask &&& ~~~replaceMask
+            let shifted :=
+              if amount >= bits then 0 else (s >>> UInt64.ofNat amount) &&& replaceMask
+            ((d &&& keepMask) ||| shifted) &&& mask
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 zd
+
 def sveRshlZ (unsigned : Bool) (bits vl : Nat) (pred : PReg)
     (zd zm : ZReg) : ZReg :=
   let mask := laneMaskN bits
@@ -1545,7 +2095,8 @@ def sveMulZ (bits vl : Nat) (zn zm : ZReg) : ZReg :=
 def sveFpBinZ (bits vl : Nat) (op : VecFpBinKind) (zn zm : ZReg) : ZReg :=
   let mask := laneMaskN bits
   let lanes := vl / bits
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let rec go : Nat → Nat → ZReg → ZReg
     | 0, _, acc => acc
     | fuel + 1, i, acc =>
@@ -1574,6 +2125,120 @@ def sveCmpMask (kind : SveCmpKind) (bits vl : Nat) (pred : PReg)
             | .ge => laneSignedN a bits >= laneSignedN b bits
             | .hi => a > b
             | .hs => a >= b
+            | .lt => laneSignedN a bits < laneSignedN b bits
+            | .le => laneSignedN a bits <= laneSignedN b bits
+            | .lo => a < b
+            | .ls => a <= b
+          go fuel (i + 1) (if cond then acc.setBit (i * eb) else acc)
+        else go fuel (i + 1) acc
+  go lanes 0 PReg.zero
+
+def sveCmpImmMask (kind : SveCmpKind) (unsigned : Bool) (bits vl : Nat)
+    (pred : PReg) (zn : ZReg) (imm : UInt32) : PReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let uimm : UInt64 := UInt64.ofNat ((imm &&& 0x7F).toNat)
+  let simm : Int := sextBits (imm &&& 0x1F) 5
+  let rec go : Nat → Nat → PReg → PReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zn.getLane bits i &&& mask
+          let cond :=
+            if unsigned then
+              match kind with
+              | .eq => a == uimm
+              | .ne => a != uimm
+              | .ge => a >= uimm
+              | .gt => a > uimm
+              | .lt => a < uimm
+              | .le => a <= uimm
+              | .hi => a > uimm
+              | .hs => a >= uimm
+              | .lo => a < uimm
+              | .ls => a <= uimm
+            else
+              let s := laneSignedN a bits
+              match kind with
+              | .eq => s == simm
+              | .ne => s != simm
+              | .ge => s >= simm
+              | .gt => s > simm
+              | .lt => s < simm
+              | .le => s <= simm
+              | .hi => s > simm
+              | .hs => s >= simm
+              | .lo => s < simm
+              | .ls => s <= simm
+          go fuel (i + 1) (if cond then acc.setBit (i * eb) else acc)
+        else go fuel (i + 1) acc
+  go lanes 0 PReg.zero
+
+def sveCmpWideMask (kind : SveCmpKind) (bits vl : Nat)
+    (pred : PReg) (zn zm : ZReg) : PReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let perWide := 64 / bits
+  let rec go : Nat → Nat → PReg → PReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zn.getLane bits i &&& mask
+          let wide := zm.getLane 64 (i / perWide)
+          let cond :=
+            match kind with
+            | .eq => signExtendN a bits == wide
+            | .ne => signExtendN a bits != wide
+            | .ge => laneSignedN a bits >= laneSignedN wide 64
+            | .gt => laneSignedN a bits > laneSignedN wide 64
+            | .lt => laneSignedN a bits < laneSignedN wide 64
+            | .le => laneSignedN a bits <= laneSignedN wide 64
+            | .hi => a > wide
+            | .hs => a >= wide
+            | .lo => a < wide
+            | .ls => a <= wide
+          go fuel (i + 1) (if cond then acc.setBit (i * eb) else acc)
+        else go fuel (i + 1) acc
+  go lanes 0 PReg.zero
+
+def sveFpCmpZeroMask (kind : SveFpCmpKind) (bits vl : Nat)
+    (pred : PReg) (zn : ZReg) : PReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → PReg → PReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zn.getLane bits i
+          let cond :=
+            if bits == 64 then
+              let fa := floatBits a
+              let nan := Float.isNaN fa
+              match kind with
+              | .eq => !nan && fa == 0
+              | .ne => nan || fa != 0
+              | .ge => !nan && fa >= 0
+              | .gt => !nan && fa > 0
+              | .lt => !nan && fa < 0
+              | .le => !nan && fa <= 0
+              | .uo => nan
+              | _ => false
+            else
+              let fbits := if bits == 16 then fp16ToFloat32Bits a.toUInt32 else a.toUInt32
+              let fa := float32Bits fbits
+              let nan := Float32.isNaN fa
+              let x := Float32.toFloat fa
+              match kind with
+              | .eq => !nan && x == 0
+              | .ne => nan || x != 0
+              | .ge => !nan && x >= 0
+              | .gt => !nan && x > 0
+              | .lt => !nan && x < 0
+              | .le => !nan && x <= 0
+              | .uo => nan
+              | _ => false
           go fuel (i + 1) (if cond then acc.setBit (i * eb) else acc)
         else go fuel (i + 1) acc
   go lanes 0 PReg.zero
@@ -2404,6 +3069,467 @@ def sveEorBTZ (top : Bool) (bits vl : Nat) (zd zn zm : ZReg) : ZReg :=
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+def sveHistcntCount (bits eb : Nat) (pred : PReg) (zn zm : ZReg) (i : Nat) : UInt64 :=
+  let mask := laneMaskN bits
+  let needle := zn.getLane bits i &&& mask
+  let rec go : Nat → Nat → UInt64 → UInt64
+    | 0, _, acc => acc
+    | fuel + 1, j, acc =>
+        let acc' :=
+          if svePredLane pred eb j && ((zm.getLane bits j &&& mask) == needle) then
+            acc + 1
+          else acc
+        go fuel (j + 1) acc'
+  go (i + 1) 0 0
+
+def sveHistcntZ (bits vl : Nat) (pred : PReg) (zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let c := sveHistcntCount bits eb pred zn zm i
+          go fuel (i + 1) (acc.setLane bits i c)
+        else go fuel (i + 1) acc
+  go lanes 0 ZReg.zero
+
+def sveHistsegCount (zm : ZReg) (base len : Nat) (needle : UInt64) : UInt64 :=
+  let rec go : Nat → Nat → UInt64 → UInt64
+    | 0, _, acc => acc
+    | fuel + 1, j, acc =>
+        let acc' := if zm.getLane 8 j == needle then acc + 1 else acc
+        go fuel (j + 1) acc'
+  go len base 0
+
+def sveHistsegZ (vl : Nat) (zn zm : ZReg) : ZReg :=
+  let lanes := vl / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let base := (i / 16) * 16
+        let len := min 16 (lanes - base)
+        let c := sveHistsegCount zm base len (zn.getLane 8 i)
+        go fuel (i + 1) (acc.setLane 8 i c)
+  go lanes 0 ZReg.zero
+
+def sveFexpaTableS : Nat → UInt64
+  | 0 => 0x0
+  | 1 => 0x164D2
+  | 2 => 0x2CD87
+  | 3 => 0x43A29
+  | 4 => 0x5AAC3
+  | 5 => 0x71F62
+  | 6 => 0x8980F
+  | 7 => 0xA14D5
+  | 8 => 0xB95C2
+  | 9 => 0xD1ADF
+  | 10 => 0xEA43A
+  | 11 => 0x1031DC
+  | 12 => 0x11C3D3
+  | 13 => 0x135A2B
+  | 14 => 0x14F4F0
+  | 15 => 0x16942D
+  | 16 => 0x1837F0
+  | 17 => 0x19E046
+  | 18 => 0x1B8D3A
+  | 19 => 0x1D3EDA
+  | 20 => 0x1EF532
+  | 21 => 0x20B051
+  | 22 => 0x227043
+  | 23 => 0x243516
+  | 24 => 0x25FED7
+  | 25 => 0x27CD94
+  | 26 => 0x29A15B
+  | 27 => 0x2B7A3A
+  | 28 => 0x2D583F
+  | 29 => 0x2F3B79
+  | 30 => 0x3123F6
+  | 31 => 0x3311C4
+  | 32 => 0x3504F3
+  | 33 => 0x36FD92
+  | 34 => 0x38FBAF
+  | 35 => 0x3AFF5B
+  | 36 => 0x3D08A4
+  | 37 => 0x3F179A
+  | 38 => 0x412C4D
+  | 39 => 0x4346CD
+  | 40 => 0x45672A
+  | 41 => 0x478D75
+  | 42 => 0x49B9BE
+  | 43 => 0x4BEC15
+  | 44 => 0x4E248C
+  | 45 => 0x506334
+  | 46 => 0x52A81E
+  | 47 => 0x54F35B
+  | 48 => 0x5744FD
+  | 49 => 0x599D16
+  | 50 => 0x5BFBB8
+  | 51 => 0x5E60F5
+  | 52 => 0x60CCDF
+  | 53 => 0x633F89
+  | 54 => 0x65B907
+  | 55 => 0x68396A
+  | 56 => 0x6AC0C7
+  | 57 => 0x6D4F30
+  | 58 => 0x6FE4BA
+  | 59 => 0x728177
+  | 60 => 0x75257D
+  | 61 => 0x77D0DF
+  | 62 => 0x7A83B3
+  | 63 => 0x7D3E0C
+  | _ => 0
+def sveFexpaTableD : Nat → UInt64
+  | 0 => 0x0
+  | 1 => 0x2C9A3E778061
+  | 2 => 0x59B0D3158574
+  | 3 => 0x874518759BC8
+  | 4 => 0xB5586CF9890F
+  | 5 => 0xE3EC32D3D1A2
+  | 6 => 0x11301D0125B51
+  | 7 => 0x1429AAEA92DE0
+  | 8 => 0x172B83C7D517B
+  | 9 => 0x1A35BEB6FCB75
+  | 10 => 0x1D4873168B9AA
+  | 11 => 0x2063B88628CD6
+  | 12 => 0x2387A6E756238
+  | 13 => 0x26B4565E27CDD
+  | 14 => 0x29E9DF51FDEE1
+  | 15 => 0x2D285A6E4030B
+  | 16 => 0x306FE0A31B715
+  | 17 => 0x33C08B26416FF
+  | 18 => 0x371A7373AA9CB
+  | 19 => 0x3A7DB34E59FF7
+  | 20 => 0x3DEA64C123422
+  | 21 => 0x4160A21F72E2A
+  | 22 => 0x44E086061892D
+  | 23 => 0x486A2B5C13CD0
+  | 24 => 0x4BFDAD5362A27
+  | 25 => 0x4F9B2769D2CA7
+  | 26 => 0x5342B569D4F82
+  | 27 => 0x56F4736B527DA
+  | 28 => 0x5AB07DD485429
+  | 29 => 0x5E76F15AD2148
+  | 30 => 0x6247EB03A5585
+  | 31 => 0x6623882552225
+  | 32 => 0x6A09E667F3BCD
+  | 33 => 0x6DFB23C651A2F
+  | 34 => 0x71F75E8EC5F74
+  | 35 => 0x75FEB564267C9
+  | 36 => 0x7A11473EB0187
+  | 37 => 0x7E2F336CF4E62
+  | 38 => 0x82589994CCE13
+  | 39 => 0x868D99B4492ED
+  | 40 => 0x8ACE5422AA0DB
+  | 41 => 0x8F1AE99157736
+  | 42 => 0x93737B0CDC5E5
+  | 43 => 0x97D829FDE4E50
+  | 44 => 0x9C49182A3F090
+  | 45 => 0xA0C667B5DE565
+  | 46 => 0xA5503B23E255D
+  | 47 => 0xA9E6B5579FDBF
+  | 48 => 0xAE89F995AD3AD
+  | 49 => 0xB33A2B84F15FB
+  | 50 => 0xB7F76F2FB5E47
+  | 51 => 0xBCC1E904BC1D2
+  | 52 => 0xC199BDD85529C
+  | 53 => 0xC67F12E57D14B
+  | 54 => 0xCB720DCEF9069
+  | 55 => 0xD072D4A07897C
+  | 56 => 0xD5818DCFBA487
+  | 57 => 0xDA9E603DB3285
+  | 58 => 0xDFC97337B9B5F
+  | 59 => 0xE502EE78B3FF6
+  | 60 => 0xEA4AFA2A490DA
+  | 61 => 0xEFA1BEE615A27
+  | 62 => 0xF50765B6E4540
+  | 63 => 0xFA7C1819E90D8
+  | _ => 0
+
+def sveFexpaZ (bits vl : Nat) (zn : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v := zn.getLane bits i
+        let r : UInt64 :=
+          if bits == 32 then
+            let idx := (v &&& (0x3F : UInt64)).toNat
+            let hi := ((v >>> UInt64.ofNat 6) &&& (0xFF : UInt64)) <<< UInt64.ofNat 23
+            (hi + sveFexpaTableS idx) &&& (0xFFFFFFFF : UInt64)
+          else
+            let idx := (v &&& (0x3F : UInt64)).toNat
+            let hi := ((v >>> UInt64.ofNat 6) &&& (0x7FF : UInt64)) <<< UInt64.ofNat 52
+            hi + sveFexpaTableD idx
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 ZReg.zero
+
+def sveLastActive (pred : PReg) (eb lanes : Nat) : Option Nat :=
+  let rec go : Nat → Nat → Option Nat → Option Nat
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1) (if svePredLane pred eb i then some i else acc)
+  go lanes 0 none
+
+def sveCompactZ (bits vl : Nat) (pred : PReg) (zn : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → Nat → ZReg → ZReg
+    | 0, _, _, acc => acc
+    | fuel + 1, i, outIdx, acc =>
+        if svePredLane pred eb i then
+          go fuel (i + 1) (outIdx + 1) (acc.setLane bits outIdx (zn.getLane bits i))
+        else go fuel (i + 1) outIdx acc
+  go lanes 0 0 ZReg.zero
+
+def sveSpliceZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  match sveLastActive pred eb lanes with
+  | none => zm
+  | some last =>
+      let rec go : Nat → Nat → ZReg → ZReg
+        | 0, _, acc => acc
+        | fuel + 1, i, acc =>
+            let v :=
+              if i <= last then zd.getLane bits i
+              else zm.getLane bits (i - last - 1)
+            go fuel (i + 1) (acc.setLane bits i v)
+      go lanes 0 ZReg.zero
+
+def sveIncDecPVal (isDec : Bool) (old : UInt64) (count : Nat) : UInt64 :=
+  let delta := UInt64.ofNat count
+  if isDec then old - delta else old + delta
+
+def svePredCount (bits vl : Nat) (pred : PReg) : Nat :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → Nat → Nat
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1) (if svePredLane pred eb i then acc + 1 else acc)
+  go lanes 0 0
+
+def sveClastZ (after : Bool) (bits vl : Nat) (pred : PReg)
+    (zd zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  match sveLastActive pred eb lanes with
+  | none => zd
+  | some last =>
+      let idx := if after then (last + 1) % lanes else last
+      let v := zm.getLane bits idx
+      let rec go : Nat → Nat → ZReg → ZReg
+        | 0, _, acc => acc
+        | fuel + 1, i, acc => go fuel (i + 1) (acc.setLane bits i v)
+      go lanes 0 ZReg.zero
+
+def sveBitAt (v : UInt64) (i : Nat) : Bool :=
+  ((v >>> UInt64.ofNat i) &&& (1 : UInt64)) != 0
+
+def sveBitSet (v : UInt64) (i : Nat) : UInt64 :=
+  v ||| ((1 : UInt64) <<< UInt64.ofNat i)
+
+def svePopcountMask (bits : Nat) (mask : UInt64) : Nat :=
+  let rec go : Nat → Nat → Nat → Nat
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1) (if sveBitAt mask i then acc + 1 else acc)
+  go bits 0 0
+
+def sveBextLane (bits : Nat) (zn zm : UInt64) : UInt64 :=
+  let rec go : Nat → Nat → Nat → UInt64 → UInt64
+    | 0, _, _, acc => acc
+    | fuel + 1, i, outPos, acc =>
+        if sveBitAt zm i then
+          let acc' := if sveBitAt zn i then sveBitSet acc outPos else acc
+          go fuel (i + 1) (outPos + 1) acc'
+        else go fuel (i + 1) outPos acc
+  go bits 0 0 0
+
+def sveBdepLane (bits : Nat) (zn zm : UInt64) : UInt64 :=
+  let rec go : Nat → Nat → Nat → UInt64 → UInt64
+    | 0, _, _, acc => acc
+    | fuel + 1, i, inPos, acc =>
+        if sveBitAt zm i then
+          let acc' := if sveBitAt zn inPos then sveBitSet acc i else acc
+          go fuel (i + 1) (inPos + 1) acc'
+        else go fuel (i + 1) inPos acc
+  go bits 0 0 0
+
+def sveBgrpLane (bits : Nat) (zn zm : UInt64) : UInt64 :=
+  let ones := svePopcountMask bits zm
+  let rec go : Nat → Nat → Nat → Nat → UInt64 → UInt64
+    | 0, _, _, _, acc => acc
+    | fuel + 1, i, pos1, pos0, acc =>
+        let b := sveBitAt zn i
+        if sveBitAt zm i then
+          let acc' := if b then sveBitSet acc pos1 else acc
+          go fuel (i + 1) (pos1 + 1) pos0 acc'
+        else
+          let acc' := if b then sveBitSet acc pos0 else acc
+          go fuel (i + 1) pos1 (pos0 + 1) acc'
+  go bits 0 0 ones 0
+
+def sveBitpermZ (kind : SveBitpermKind) (bits vl : Nat)
+    (zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let laneMask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let a := zn.getLane bits i &&& laneMask
+        let m := zm.getLane bits i &&& laneMask
+        let r :=
+          match kind with
+          | .bext => sveBextLane bits a m
+          | .bdep => sveBdepLane bits a m
+          | .bgrp => sveBgrpLane bits a m
+        go fuel (i + 1) (acc.setLane bits i (r &&& laneMask))
+  go lanes 0 ZReg.zero
+
+def sveComplexAddZ (saturate rot270 : Bool) (bits vl : Nat)
+    (zd zm : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let pairs := vl / (bits * 2)
+  let rec go : Nat → Nat → Nat → ZReg → ZReg
+    | 0, _, _, acc => acc
+    | fuel + 1, i, idx, acc =>
+        let ar := laneSignedN (zd.getLane bits idx) bits
+        let ai := laneSignedN (zd.getLane bits (idx + 1)) bits
+        let br := laneSignedN (zm.getLane bits idx) bits
+        let bi := laneSignedN (zm.getLane bits (idx + 1)) bits
+        let rr := if rot270 then ar + bi else ar - bi
+        let ri := if rot270 then ai - br else ai + br
+        let r0 := (if saturate then sveClampSigned rr bits
+          else signedLaneToBits rr bits) &&& mask
+        let r1 := (if saturate then sveClampSigned ri bits
+          else signedLaneToBits ri bits) &&& mask
+        let acc' := (acc.setLane bits idx r0).setLane bits (idx + 1) r1
+        go fuel (i + 1) (idx + 2) acc'
+  go pairs 0 0 zd
+
+def sveWrapIntToBits (v : Int) (bits : Nat) : UInt64 :=
+  let d := 2 ^ bits
+  let q := floorDivIntNat v d
+  UInt64.ofNat ((v - q * ((d : Nat) : Int)).toNat)
+
+def sveComplexMlaZ (saturate : Bool) (rot : UInt32) (bits vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let pairs := vl / (bits * 2)
+  let rec go : Nat → Nat → Nat → ZReg → ZReg
+    | 0, _, _, acc => acc
+    | fuel + 1, i, idx, acc =>
+        let ar := laneSignedN (zn.getLane bits idx) bits
+        let ai := laneSignedN (zn.getLane bits (idx + 1)) bits
+        let br := laneSignedN (zm.getLane bits idx) bits
+        let bi := laneSignedN (zm.getLane bits (idx + 1)) bits
+        let pr := ar * br - ai * bi
+        let pi := ar * bi + ai * br
+        let (rr, ri) :=
+          match rot.toNat % 4 with
+          | 0 => (pr, pi)
+          | 1 => (-pi, pr)
+          | 2 => (-pr, -pi)
+          | _ => (pi, -pr)
+        let dr := laneSignedN (zd.getLane bits idx) bits
+        let di := laneSignedN (zd.getLane bits (idx + 1)) bits
+        let (r0, r1) :=
+          if saturate then
+            let hr := floorDivIntNat (2 * rr + ((2 : Int) ^ (bits - 1))) (2 ^ bits)
+            let hi := floorDivIntNat (2 * ri + ((2 : Int) ^ (bits - 1))) (2 ^ bits)
+            (sveClampSigned (dr + hr) bits, sveClampSigned (di + hi) bits)
+          else
+            (sveWrapIntToBits (dr + rr) bits &&& mask,
+             sveWrapIntToBits (di + ri) bits &&& mask)
+        let acc' := (acc.setLane bits idx r0).setLane bits (idx + 1) r1
+        go fuel (i + 1) (idx + 2) acc'
+  go pairs 0 0 zd
+
+def sveMmlaSignedByte (signed : Bool) (v : UInt64) : Int :=
+  let b := v &&& (0xFF : UInt64)
+  if signed then laneSignedN b 8 else Int.ofNat b.toNat
+
+def sveMmlaDot4 (signedN signedM : Bool) (zn zm : ZReg)
+    (zBase mBase : Nat) : Int :=
+  let rec go : Nat → Nat → Int
+    | 0, _ => 0
+    | fuel + 1, j =>
+        let a := sveMmlaSignedByte signedN (zn.getLane 8 (zBase + j))
+        let b := sveMmlaSignedByte signedM (zm.getLane 8 (mBase + j))
+        a * b + go fuel (j + 1)
+  go 4 0
+
+def sveMmlaZ (kind : SveMmlaKind) (vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  let signedN := kind == .smmla
+  let signedM := kind == .smmla || kind == .usmmla
+  let blocks := vl / 128
+  let rec goBlock : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, b, acc =>
+        let base := b * 16
+        let rec goOut : Nat → Nat → ZReg → ZReg
+          | 0, _, a => a
+          | f + 1, lane, a =>
+              let row := lane / 2
+              let col := lane % 2
+              let zBase := base + 8 * row
+              let mBase := base + 8 * col
+              let old := (zd.getLane 32 (b * 4 + lane)) &&& (0xFFFFFFFF : UInt64)
+              let d0 := sveMmlaDot4 signedN signedM zn zm zBase mBase
+              let d1 := sveMmlaDot4 signedN signedM zn zm (zBase + 4) (mBase + 4)
+              let r := (signedLaneToBits (Int.ofNat old.toNat + d0 + d1) 32) &&&
+                (0xFFFFFFFF : UInt64)
+              goOut f (lane + 1) (a.setLane 32 (b * 4 + lane) r)
+        goBlock fuel (b + 1) (goOut 4 0 acc)
+  goBlock blocks 0 zd
+
+def sveFmmlaZ (isDouble : Bool) (vl : Nat)
+    (zda zn zm : ZReg) : ZReg :=
+  let elemBits := if isDouble then 64 else 32
+  let groupBits := if isDouble then 256 else 128
+  let groups := vl / groupBits
+  let rec goGroup : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, g, acc =>
+        let base := g * 4
+        let compute (i j : Nat) : UInt64 :=
+          let n0 := zn.getLane elemBits (base + i * 2)
+          let n1 := zn.getLane elemBits (base + i * 2 + 1)
+          let m0 := zm.getLane elemBits (base + j * 2)
+          let m1 := zm.getLane elemBits (base + j * 2 + 1)
+          let a := zda.getLane elemBits (base + i * 2 + j)
+          if isDouble then
+            let p0 := floatBits n0 * floatBits m0
+            let p1 := floatBits n1 * floatBits m1
+            let inner := p0 + p1
+            bitsFloat (floatBits a + inner)
+          else
+            let p0 := float32Bits n0.toUInt32 * float32Bits m0.toUInt32
+            let p1 := float32Bits n1.toUInt32 * float32Bits m1.toUInt32
+            let inner := p0 + p1
+            let r : Float32 := float32Bits a.toUInt32 + inner
+            (bitsFloat32 r).toUInt64 &&& (0xFFFFFFFF : UInt64)
+        let acc := acc.setLane elemBits (base + 0) (compute 0 0)
+        let acc := acc.setLane elemBits (base + 1) (compute 0 1)
+        let acc := acc.setLane elemBits (base + 2) (compute 1 0)
+        let acc := acc.setLane elemBits (base + 3) (compute 1 1)
+        goGroup fuel (g + 1) acc
+  goGroup groups 0 zda
+
+def sveRax1Z (vl : Nat) (zn zm : ZReg) : ZReg :=
+  let lanes := vl / 64
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let a := zn.getLane 64 i
+        let b := zm.getLane 64 i
+        let rot := (b <<< UInt64.ofNat 1) ||| (b >>> UInt64.ofNat 63)
+        go fuel (i + 1) (acc.setLane 64 i (a ^^^ rot))
+  go lanes 0 ZReg.zero
+
 def svePermuteZ (kind : SvePermKind) (bits vl : Nat) (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
   let half := lanes / 2
@@ -2530,7 +3656,8 @@ def sveFpPredBinZ (bits vl : Nat) (op : VecFpBinKind) (pred : PReg)
     (zd zm : ZReg) : ZReg :=
   let lanes := vl / bits
   let eb := bits / 8
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let mask := laneMaskN bits
   let rec go : Nat → Nat → ZReg → ZReg
     | 0, _, acc => acc
@@ -2542,6 +3669,119 @@ def sveFpPredBinZ (bits vl : Nat) (op : VecFpBinKind) (pred : PReg)
           go fuel (i + 1) (acc.setLane bits i (r &&& mask))
         else go fuel (i + 1) acc
   go lanes 0 zd
+
+def fpBitsIsZeroInf (bits : Nat) (v : UInt64) : Bool × Bool :=
+  let signInf : UInt64 := if bits == 16 then 0x7C00
+    else if bits == 32 then 0x7F800000 else 0x7FF0000000000000
+  let sign : UInt64 := if bits == 16 then 0x8000
+    else if bits == 32 then 0x80000000 else 0x8000000000000000
+  let mag := v &&& ~~~sign
+  let exp := mag &&& signInf
+  (mag == 0, exp == signInf)
+
+def sveFmulxLane (bits : Nat) (a b : UInt64) : UInt64 :=
+  let maskBits : Nat := bits - 1
+  let (az, ai) := fpBitsIsZeroInf bits a
+  let (bz, bi) := fpBitsIsZeroInf bits b
+  if (az && bi) || (ai && bz) then
+    let sa := (a >>> UInt64.ofNat maskBits) &&& 1
+    let sb := (b >>> UInt64.ofNat maskBits) &&& 1
+    let sign := (sa ^^^ sb) <<< UInt64.ofNat maskBits
+    let two : UInt64 := if bits == 16 then 0x4000
+      else if bits == 32 then 0x40000000 else 0x4000000000000000
+    sign ||| two
+  else if bits == 64 then
+    bitsFloat (floatBits a * floatBits b)
+  else if bits == 32 then
+    (bitsFloat32 (float32Bits a.toUInt32 * float32Bits b.toUInt32)).toUInt64
+  else
+    let fa := float32Bits (fp16ToFloat32Bits a.toUInt32)
+    let fb := float32Bits (fp16ToFloat32Bits b.toUInt32)
+    (f32ToFp16Bits (bitsFloat32 (fa * fb))).toUInt64
+
+def sveFdivrZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zd.getLane bits i
+          let b := zm.getLane bits i
+          let r : UInt64 :=
+            if bits == 64 then
+              bitsFloat (floatBits b / floatBits a)
+            else if bits == 32 then
+              (bitsFloat32 (float32Bits b.toUInt32 / float32Bits a.toUInt32)).toUInt64
+            else
+              let fa := float32Bits (fp16ToFloat32Bits a.toUInt32)
+              let fb := float32Bits (fp16ToFloat32Bits b.toUInt32)
+              (f32ToFp16Bits (bitsFloat32 (fb / fa))).toUInt64
+          go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+def sveFmulxZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let r := sveFmulxLane bits (zd.getLane bits i) (zm.getLane bits i)
+          go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+def sveXarZ (bits vl : Nat) (zd zm : ZReg) (imm : UInt32) : ZReg :=
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let sh := imm.toNat % bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let t := (zd.getLane bits i ^^^ zm.getLane bits i) &&& mask
+        let r :=
+          if sh == 0 then t
+          else ((t >>> UInt64.ofNat sh) |||
+            (t <<< UInt64.ofNat (bits - sh))) &&& mask
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 ZReg.zero
+
+def sveFabdZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zd.getLane bits i
+          let b := zm.getLane bits i
+          let r : UInt64 :=
+            if bits == 64 then
+              bitsFloat (floatBits a - floatBits b) &&& 0x7FFFFFFFFFFFFFFF
+            else if bits == 32 then
+              (bitsFloat32 (float32Bits a.toUInt32 - float32Bits b.toUInt32) &&&
+                (0x7FFFFFFF : UInt32)).toUInt64
+            else
+              let fa := float32Bits (fp16ToFloat32Bits a.toUInt32)
+              let fb := float32Bits (fp16ToFloat32Bits b.toUInt32)
+              let diff := (bitsFloat32 (fa - fb)) &&& (0x7FFFFFFF : UInt32)
+              (f32ToFp16Bits diff).toUInt64
+          go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+def sveInsrZ (bits vl : Nat) (zd : ZReg) (v : UInt64) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1) (acc.setLane bits i (zd.getLane bits (i - 1)))
+  go (lanes - 1) 1 ZReg.zero |>.setLane bits 0 (v &&& laneMaskN bits)
 
 def sveFpCmpMask (kind : SveFpCmpKind) (bits vl : Nat) (pred : PReg)
     (zn zm : ZReg) : PReg :=
@@ -2565,6 +3805,9 @@ def sveFpCmpMask (kind : SveFpCmpKind) (bits vl : Nat) (pred : PReg)
               | .ne => nan || x != y
               | .ge => !nan && x >= y
               | .gt => !nan && x > y
+              | .lt => !nan && x < y
+              | .le => !nan && x <= y
+              | .uo => nan
               | .acge => !nan && Float.abs x >= Float.abs y
               | .acgt => !nan && Float.abs x > Float.abs y
             else
@@ -2576,6 +3819,9 @@ def sveFpCmpMask (kind : SveFpCmpKind) (bits vl : Nat) (pred : PReg)
               | .ne => nan || fa != fb
               | .ge => !nan && fa >= fb
               | .gt => !nan && fa > fb
+              | .lt => !nan && fa < fb
+              | .le => !nan && fa <= fb
+              | .uo => nan
               | .acge => !nan && Float.abs fa >= Float.abs fb
               | .acgt => !nan && Float.abs fa > Float.abs fb
           go fuel (i + 1) (if cond then acc.setBit (i * eb) else acc)
@@ -3790,6 +5036,26 @@ def exec (s : State) (i : Instr) : Outcome :=
               else
                 let z := sveLoadContigZ s.mem addr pred bits.toNat s.sve.vl
                 .running { next with sve := s.sve.setZ zt z }
+          | .sveLoadExtend signed srcBits bits zt rn pg isReg offset imm4 =>
+              let shift := if srcBits == 8 then 0 else if srcBits == 16 then 1 else 2
+              let mulVlBytes := (s.sve.vl / bits.toNat) * (srcBits.toNat / 8)
+              let addr := s.getReg rn true +
+                (if isReg then lsl64 (s.getReg offset) shift
+                 else UInt64.ofInt (sextBits imm4 4 * Int.ofNat mulVlBytes))
+              let pred := s.sve.getP pg.toNat
+              let z := sveLoadExtendZ s.mem addr pred
+                srcBits.toNat bits.toNat s.sve.vl signed
+              .running { next with sve := s.sve.setZ zt z }
+          | .sveStoreExtend srcBits bits zt rn pg isReg offset imm4 =>
+              let shift := if srcBits == 8 then 0 else if srcBits == 16 then 1 else 2
+              let mulVlBytes := (s.sve.vl / bits.toNat) * (srcBits.toNat / 8)
+              let addr := s.getReg rn true +
+                (if isReg then lsl64 (s.getReg offset) shift
+                 else UInt64.ofInt (sextBits imm4 4 * Int.ofNat mulVlBytes))
+              let pred := s.sve.getP pg.toNat
+              let mem' := sveStoreExtendMem (s.sve.getZ zt) s.mem addr pred
+                srcBits.toNat bits.toNat s.sve.vl
+              .running { next with mem := mem' }
           | .sveContigNtOff isStore bits zt rn pg imm4 =>
               let off := sextBits imm4 4 * Int.ofNat (s.sve.vl / 8)
               let addr := s.getReg rn true + UInt64.ofInt off
@@ -3875,6 +5141,14 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveRoundShiftZ unsigned bits.toNat s.sve.vl pred
                 (s.sve.getZ zd) amount.toNat
               .running { next with sve := s.sve.setZ zd z }
+          | .sveShiftAcc unsigned bits zd zn amount =>
+              let z := sveRoundShiftAccZ unsigned bits.toNat s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) amount.toNat
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveShiftInsert isSli bits zd zn amount =>
+              let z := sveShiftInsertZ isSli bits.toNat s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) amount.toNat
+              .running { next with sve := s.sve.setZ zd z }
           | .sveRshl unsigned bits pg zd zm =>
               let pred := s.sve.getP pg.toNat
               let z := sveRshlZ unsigned bits.toNat s.sve.vl pred
@@ -3913,6 +5187,28 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveFpBinZ (vecSizeBits size) s.sve.vl op
                 (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
+          | .sveFdivr bits pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFdivrZ bits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFmulx bits pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFmulxZ bits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveXar bits zd zm imm =>
+              let z := sveXarZ bits.toNat s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zm) imm
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFabd bits pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFabdZ bits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveInsr bits zd rn =>
+              let z := sveInsrZ bits.toNat s.sve.vl (s.sve.getZ zd) (s.getReg rn)
+              .running { next with sve := s.sve.setZ zd z }
           | .sveFpPredBin size op pg zd zm =>
               let pred := s.sve.getP pg.toNat
               let z := sveFpPredBinZ (vecSizeBits size) s.sve.vl op pred
@@ -3921,6 +5217,16 @@ def exec (s : State) (i : Instr) : Outcome :=
           | .sveCmp kind bits pd pg zn zm =>
               let pred := s.sve.getP pg.toNat
               let r := sveCmpMask kind bits.toNat s.sve.vl pred
+                (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setP pd.toNat r }
+          | .sveCmpImm kind unsigned bits pd pg zn imm =>
+              let pred := s.sve.getP pg.toNat
+              let r := sveCmpImmMask kind unsigned bits.toNat s.sve.vl pred
+                (s.sve.getZ zn) imm
+              .running { next with sve := s.sve.setP pd.toNat r }
+          | .sveCmpWide kind bits pd pg zn zm =>
+              let pred := s.sve.getP pg.toNat
+              let r := sveCmpWideMask kind bits.toNat s.sve.vl pred
                 (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setP pd.toNat r }
           | .sveDiv unsigned bits pg zd zm =>
@@ -4063,6 +5369,108 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveEorBTZ top bits.toNat s.sve.vl
                 (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
+          | .sveHistcnt bits pg zd zn zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveHistcntZ bits.toNat s.sve.vl pred
+                (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveHistseg zd zn zm =>
+              let z := sveHistsegZ s.sve.vl (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveCompact bits pg zd zn =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveCompactZ bits.toNat s.sve.vl pred (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveSplice bits pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveSpliceZ bits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveClast after bits pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveClastZ after bits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveIncDecP isDec bits xd pg =>
+              let count := svePredCount bits.toNat s.sve.vl
+                (s.sve.getP pg.toNat)
+              let v := sveIncDecPVal isDec (s.getReg xd) count
+              .running (next.setReg xd v)
+          | .sveFexpa bits zd zn =>
+              let z := sveFexpaZ bits.toNat s.sve.vl (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveAesRound decrypt zd zm =>
+              let z := sveAesRoundZ decrypt s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveAesMix inverse zd =>
+              let z := sveAesMixZ inverse s.sve.vl (s.sve.getZ zd)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveSm4e zd zm =>
+              let z := sveSm4RoundsZ false s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveSm4ekey zd zn zm =>
+              let z := sveSm4RoundsZ true s.sve.vl
+                (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveRax1 zd zn zm =>
+              let z := sveRax1Z s.sve.vl (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveMmla kind zd zn zm =>
+              let z := sveMmlaZ kind s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFmmla isDouble zda zn zm =>
+              let z := sveFmmlaZ isDouble s.sve.vl
+                (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zda z }
+          | .sveBitperm kind bits zd zn zm =>
+              let z := sveBitpermZ kind bits.toNat s.sve.vl
+                (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveComplexAdd saturate rot270 bits zd zm =>
+              let z := sveComplexAddZ saturate rot270 bits.toNat s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFpDupImm predicated bits pg zd imm8 =>
+              let z := sveFpDupImmZ predicated bits.toNat s.sve.vl
+                (s.sve.getP pg.toNat) (s.sve.getZ zd) imm8
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveAdcl subtract top bits zda zn zm =>
+              let z := sveAdclZ subtract top bits.toNat s.sve.vl
+                (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zda z }
+          | .sveFcadd rot270 bits pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFcaddZ rot270 bits.toNat s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFpWideningFma bf16 top zd zn zm =>
+              let z := sveFpWideningFmaZ bf16 top s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFpWideningFms bf16 top zd zn zm =>
+              let z := sveFpWideningFmsZ bf16 top s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveBfDot zd zn zm =>
+              let z := sveBfDotZ s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveBfMmla zd zn zm =>
+              let z := sveBfMmlaZ s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveBfCvt nt pg zd zn =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveBfCvtZ nt s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveComplexMla saturate bits rot zd zn zm =>
+              let z := sveComplexMlaZ saturate rot bits.toNat s.sve.vl
+                (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
           | .sveMovprfx bits pg merge zd zn =>
               let pred := s.sve.getP pg.toNat
               let z := sveMovprfxZ bits.toNat s.sve.vl pred merge
@@ -4147,6 +5555,11 @@ def exec (s : State) (i : Instr) : Outcome :=
               let pred := s.sve.getP pg.toNat
               let r := sveFpCmpMask kind bits.toNat s.sve.vl pred
                 (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setP pd.toNat r }
+          | .sveFpCmpZero kind bits pd pg zn =>
+              let pred := s.sve.getP pg.toNat
+              let r := sveFpCmpZeroMask kind bits.toNat s.sve.vl pred
+                (s.sve.getZ zn)
               .running { next with sve := s.sve.setP pd.toNat r }
           | .smeControl start sm za =>
               let sme := s.sme
@@ -4393,6 +5806,30 @@ def exec (s : State) (i : Instr) : Outcome :=
               let pred := s.sve.getP pg.toNat
               let z := sveLoadReplicateZ s.mem addr pred bits.toNat s.sve.vl
               .running { next with sve := s.sve.setZ zt z }
+          | .sveLoadReplicateExt signed srcBits bits zt rn pg imm6 =>
+              let srcBytes := srcBits.toNat / 8
+              let addr := s.getReg rn true + UInt64.ofNat (imm6.toNat * srcBytes)
+              let pred := s.sve.getP pg.toNat
+              let z := sveLoadReplicateExtZ s.mem addr pred
+                srcBits.toNat bits.toNat s.sve.vl signed
+              .running { next with sve := s.sve.setZ zt z }
+          | .sveLoadReplicateQuad bits zt rn pg isReg offset imm4 =>
+              let eb : Nat := bits.toNat / 8
+              let addr := s.getReg rn true +
+                (if isReg then s.getReg offset true * UInt64.ofNat eb
+                 else UInt64.ofNat (imm4.toNat * 16))
+              let pred := s.sve.getP pg.toNat
+              let z := sveLoadReplicateQuadZ s.mem addr pred bits.toNat s.sve.vl
+              .running { next with sve := s.sve.setZ zt z }
+          | .sveLoadReplicateOcta bits zt rn pg isReg offset imm4 =>
+              let shift := if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let addr := s.getReg rn true +
+                (if isReg then lsl64 (s.getReg offset) shift
+                 else UInt64.ofInt (sextBits imm4 4 * 32))
+              let pred := s.sve.getP pg.toNat
+              let z := sveLoadReplicateOctaZ s.mem addr pred bits.toNat s.sve.vl
+              .running { next with sve := s.sve.setZ zt z }
           | .sveMovGpr bits zd rs =>
               let z := sveReplicateZ bits.toNat s.sve.vl (s.getReg rs)
               .running { next with sve := s.sve.setZ zd z }
@@ -4413,6 +5850,23 @@ def exec (s : State) (i : Instr) : Outcome :=
               else
                 let z := sveLoadContigZ s.mem addr pred bits.toNat s.sve.vl
                 .running { next with sve := s.sve.setZ zt z }
+          | .sveContigMulti isStore nreg bits zt rn pg isReg offset imm4 =>
+              let shift := if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let vlBytes := s.sve.vl / 8
+              let addr := s.getReg rn true +
+                (if isReg then lsl64 (s.getReg offset) shift
+                 else UInt64.ofInt (sextBits imm4 4 *
+                   Int.ofNat (nreg.toNat * vlBytes)))
+              let pred := s.sve.getP pg.toNat
+              if isStore != 0 then
+                let mem' := sveContigMultiStoreState s.sve s.mem addr pred
+                  bits.toNat nreg.toNat s.sve.vl zt.val
+                .running { next with mem := mem' }
+              else
+                let sve' := sveContigMultiLoadState s.mem addr pred
+                  bits.toNat nreg.toNat s.sve.vl zt.val s.sve
+                .running { next with sve := sve' }
           | .sveContigNt isStore bits zt rn pg =>
               let addr := s.getReg rn true
               let pred := s.sve.getP pg.toNat
@@ -4574,7 +6028,10 @@ def exec (s : State) (i : Instr) : Outcome :=
               .running next2
           | .barrierOp _ _ => .running next
           | .clrex _ => .running { next with exclusive := none }
-          | .hint _ => .running next
+          | .hint imm =>
+              if imm == 3 then .wait next false
+              else if imm == 2 then .wait next true
+              else .running next
           | .hvc imm16 => .hvc next imm16
           | .smc imm16 => .smc next imm16
           | .addExt is64 isSub setFlags rd rn rm option shift =>
@@ -4835,6 +6292,12 @@ def exec (s : State) (i : Instr) : Outcome :=
           | .reduce kind size rd rn =>
               let fp' := reduceVecApply s.fp kind size rd rn
               .running { next with fp := fp' }
+          | .tlbi isVa isInner rt =>
+              .tlbi next isVa isInner rt
+          | .tlbiOp op2 isInner rt =>
+              .tlbiOp next op2 isInner rt
+          | .dcZva rt =>
+              .dcZva next rt
           | .fcvtIntW mode srcDouble rd rn =>
               let f : Float :=
                 if srcDouble then floatBits (s.fp.getD rn)

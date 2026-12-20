@@ -67,9 +67,15 @@ def VirtMachineState.deliverPendingIrq (v : VirtMachineState) : VirtMachineState
                         else if v.el2.hasForcedVirtualFiq && !v.host.sys.pstate.f then
                           let host' := takeException v.host .fiq (svcSource v.host.sys.pstate)
                           { v with host := host' }
+                        else if v.el2.hasForcedVirtualSerror && !v.host.sys.pstate.a then
+                          let host' := takeException v.host .serror (svcSource v.host.sys.pstate)
+                          { v with host := host' }
                         else v
   else if v.el2.hasForcedVirtualFiq && !v.host.sys.pstate.f then
     let host' := v.host |> fun m => takeException m .fiq (svcSource m.sys.pstate)
+    { v with host := host' }
+  else if v.el2.hasForcedVirtualSerror && !v.host.sys.pstate.a then
+    let host' := v.host |> fun m => takeException m .serror (svcSource m.sys.pstate)
     { v with host := host' }
   else v
 
@@ -170,6 +176,9 @@ def VirtMachineState.forceVirtualIrq (v : VirtMachineState) : VirtMachineState :
 
 def VirtMachineState.forceVirtualFiq (v : VirtMachineState) : VirtMachineState :=
   { v with el2 := v.el2.forceVirtualFiq }
+
+def VirtMachineState.forceVirtualSerror (v : VirtMachineState) : VirtMachineState :=
+  { v with el2 := v.el2.forceVirtualSerror }
 
 def VirtMachineState.stage2Active (v : VirtMachineState) : Bool :=
   v.el2.inGuest && el2VmEnabled v.el2.hcrEl2 && v.el2.vttbrEl2 != 0

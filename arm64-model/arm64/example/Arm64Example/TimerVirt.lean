@@ -11,7 +11,8 @@ def timerVirtStart (cnthctl : UInt64) : VirtMachineState :=
   { host :=
       { cpu := { pc := 0x400000, sp := 0x7FFF_F000, mem := timerTrapProgram }
         sys := { currentEl := .el0, pstate := { el := .el0, i := true },
-                 vbarEl1 := 0x500000, cnthctlEl2 := cnthctl }
+                 vbarEl1 := 0x500000, cnthctlEl2 := cnthctl,
+                 cntkctlEl1 := 0x303 }
         timer := { cntpct := 0x1234 } }
     el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
     vgic := {}
@@ -50,7 +51,8 @@ def timerCvalStart (cnthctl : UInt64) : VirtMachineState :=
   { host :=
       { cpu := { pc := 0x400000, sp := 0x7FFF_F000, mem := timerCvalProgram }
         sys := { currentEl := .el0, pstate := { el := .el0, i := true },
-                 vbarEl1 := 0x500000, cnthctlEl2 := cnthctl } }
+                 vbarEl1 := 0x500000, cnthctlEl2 := cnthctl,
+                 cntkctlEl1 := 0x303 } }
     el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
     vgic := {}
     vtimer := {} }
