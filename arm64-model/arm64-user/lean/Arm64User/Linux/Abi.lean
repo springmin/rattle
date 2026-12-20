@@ -59,6 +59,10 @@ abbrev mapAnonymous : UInt64 := 0x20
 
 abbrev sysGettid : UInt64 := 178
 abbrev sysClone : UInt64 := 220
+abbrev sysSetpgid : UInt64 := 154
+abbrev sysGetpgid : UInt64 := 155
+abbrev sysGetsid : UInt64 := 156
+abbrev sysSetsid : UInt64 := 157
 abbrev sysTgkill : UInt64 := 131
 abbrev sysTkill : UInt64 := 130
 
@@ -102,6 +106,7 @@ abbrev ssDisable : UInt64 := 2
 
 /-- Linux errno values. -/
 abbrev enoent : UInt64 := 2
+abbrev eperm : UInt64 := 1
 abbrev esrch : UInt64 := 3
 abbrev eintr : UInt64 := 4
 abbrev eagain : UInt64 := 11

@@ -15,6 +15,10 @@ inductive Syscall where
   | openat (dirfd path flags mode : UInt64)
   | fstatat (dirfd path statbuf flags : UInt64)
   | clone (flags childStack parentTid childTid tls : UInt64)
+  | setpgid (pid pgid : UInt64)
+  | getpgid (pid : UInt64)
+  | getsid (pid : UInt64)
+  | setsid
   | futex (uaddr op val timeout uaddr2 val3 : UInt64)
   | gettid
   | brk (addr : UInt64)
@@ -63,6 +67,10 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 226 => .mprotect a0 a1 a2
   | 160 => .uname a0
   | 220 => .clone a0 a1 a2 a3 a4
+  | 154 => .setpgid a0 a1
+  | 155 => .getpgid a0
+  | 156 => .getsid a0
+  | 157 => .setsid
   | 221 => .execve a0 a1 a2
   | 172 => .getpid
   | 178 => .gettid

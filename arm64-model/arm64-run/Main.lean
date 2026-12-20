@@ -512,11 +512,19 @@ private def deliverOneSignal (st : State) (signals : SignalState)
           else handlers
         some (none, st2, sigs'', handlers', queue')
 
+private structure Wait4Request where
+  filterPid : UInt64 := 0
+  statusAddr : UInt64 := 0
+  rusage : UInt64 := 0
+deriving Inhabited
+
 private structure RunnerThread where
   cpu : State := {}
   tid : UInt64 := 1
+  pid : UInt64 := 1
   clearTid : Option UInt64 := none
   waitingFutex : Option (UInt64 × UInt64) := none
+  waitingWait4 : Option Wait4Request := none
   restartPc : Option UInt64 := none
   altStack : SigAltStack := {}
   signals : SignalState := {}
@@ -524,6 +532,95 @@ private structure RunnerThread where
   sigQueue : List (Nat × SigInfo) := []
   exited : Bool := false
 deriving Inhabited
+
+private structure RunnerProcess where
+  pid : UInt64 := 1
+  parentPid : UInt64 := 0
+  pgid : UInt64 := 1
+  sid : UInt64 := 1
+  mem : Memory := fun _ => 0
+  regions : List MemRegion := []
+  brk : UInt64 := 0x10000000
+  mmapNext : UInt64 := 0x20000000
+  handlers : List (Nat × SignalAction) := []
+  groupPending : UInt64 := 0
+  groupMeta : List (Nat × SigInfo) := []
+  groupQueue : List (Nat × SigInfo) := []
+  exitCode : Option UInt32 := none
+deriving Inhabited
+
+private def findProcessIndex? (ps : Array RunnerProcess) (pid : UInt64) : Option Nat :=
+  Id.run do
+    let mut res : Option Nat := none
+    for i in [:ps.size] do
+      if res.isNone && ps[i]!.pid == pid then
+        res := some i
+    return res
+
+private def findProcess? (ps : Array RunnerProcess) (pid : UInt64) : Option RunnerProcess :=
+  (findProcessIndex? ps pid).map (fun i => ps[i]!)
+
+private def updateProcess (ps : Array RunnerProcess) (p : RunnerProcess) : Array RunnerProcess :=
+  match findProcessIndex? ps p.pid with
+  | some i => ps.set! i p
+  | none => ps
+
+private def waitStatusWord (code : UInt32) : UInt32 :=
+  (waitStatusOfExit code.toUInt64).toUInt32
+
+private def zeroMemWords (m : Memory) (addr : UInt64) : Nat → Memory
+  | 0 => m
+  | n + 1 => zeroMemWords (m.write64 addr 0) (addr + 8) n
+
+private def writeWaitResult (mem : Memory) (req : Wait4Request) (code : UInt32) : Memory :=
+  let mem := if req.statusAddr != 0 then mem.write32 req.statusAddr (waitStatusWord code) else mem
+  if req.rusage != 0 then zeroMemWords mem req.rusage 18 else mem
+
+private def findExitedChildIndex? (ps : Array RunnerProcess) (parentPid filterPid : UInt64) :
+    Option Nat :=
+  Id.run do
+    let mut res : Option Nat := none
+    for i in [:ps.size] do
+      let p := ps[i]!
+      if res.isNone && p.parentPid == parentPid && waitPidMatches filterPid p.pid &&
+          p.exitCode.isSome then
+        res := some i
+    return res
+
+private def hasMatchingChild (ps : Array RunnerProcess) (parentPid filterPid : UInt64) : Bool :=
+  ps.any (fun p => p.parentPid == parentPid && waitPidMatches filterPid p.pid)
+
+private def wakeWait4ForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThread)
+    (parentPid childPid : UInt64) : Array RunnerProcess × Array RunnerThread :=
+  Id.run do
+    let mut ps := ps0
+    let mut ts := ts0
+    let mut woken := false
+    for j in [:ts.size] do
+      let t := ts[j]!
+      if !woken && t.pid == parentPid then
+        match t.waitingWait4 with
+        | some req =>
+            if waitPidMatches req.filterPid childPid then
+              match findProcessIndex? ps childPid with
+              | some ci =>
+                  let child := ps[ci]!
+                  match child.exitCode with
+                  | some code =>
+                      match findProcessIndex? ps parentPid with
+                      | some pi =>
+                          let parent := ps[pi]!
+                          let mem' := writeWaitResult parent.mem req code
+                          ps := ps.set! pi { parent with mem := mem' }
+                          ps := ps.filter (fun p => p.pid != childPid)
+                          let cpu' := t.cpu.setReg (x 0) childPid
+                          ts := ts.set! j { t with waitingWait4 := none, cpu := cpu' }
+                          woken := true
+                      | none => pure ()
+                  | none => pure ()
+              | none => pure ()
+        | none => pure ()
+    return (ps, ts)
 
 private def findThreadIndex? (threads : Array RunnerThread) (tid : UInt64) : Option Nat :=
   Id.run do
@@ -557,8 +654,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let initial : State :=
     { regs := RegFile.zero, sp := img.sp, pc := img.entry, mem := restorerMem,
       sve := { vl := vl } }
-  let mut sharedMem : Memory := restorerMem
-  let mut regions : List MemRegion :=
+  let initialRegions : List MemRegion :=
     img.segments.map (fun seg =>
       let pageStart := seg.vaddr &&& ~~~(0xFFF : UInt64)
       let pageEnd := (seg.vaddr + seg.memsz + 0xFFF) &&& ~~~(0xFFF : UInt64)
@@ -568,16 +664,14 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         flags := pfReadBit ||| pfWriteBit },
       { start := restorerAddr &&& ~~~(0xFFF : UInt64), size := 0x1000,
         flags := pfReadBit ||| pfExecBit } ]
-  let mut threads : Array RunnerThread := #[{ cpu := initial, tid := 1 }]
+  let initialProcess : RunnerProcess :=
+    { pid := 1, parentPid := 0, pgid := 1, sid := 1, mem := restorerMem,
+      regions := initialRegions, brk := 0x10000000, mmapNext := 0x20000000 }
+  let mut processes : Array RunnerProcess := #[initialProcess]
+  let mut threads : Array RunnerThread := #[{ cpu := initial, tid := 1, pid := 1 }]
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
-  let mut brk : UInt64 := 0x10000000
-  let mut mmapNext : UInt64 := 0x20000000
-  let mut handlers : List (Nat × SignalAction) := []
-  let mut groupPending : UInt64 := 0
-  let mut groupMeta : List (Nat × SigInfo) := []
-  let mut groupQueue : List (Nat × SigInfo) := []
   let mut fuel := 20_000_000
   while fuel > 0 do
     fuel := fuel - 1
@@ -587,8 +681,10 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
     while k < n && picked.isNone do
       let j := (current + k) % n
       let t := threads[j]!
-      let groupReady := (groupPending &&& ~~~t.signals.blocked) != 0
-      if !t.exited && (t.waitingFutex.isNone || t.signals.nextDeliverable?.isSome || groupReady) then
+      let pending := match findProcess? processes t.pid with | some p => p.groupPending | none => 0
+      let groupReady := (pending &&& ~~~t.signals.blocked) != 0
+      let blocked := t.waitingFutex.isSome || t.waitingWait4.isSome
+      if !t.exited && (!blocked || t.signals.nextDeliverable?.isSome || groupReady) then
         picked := some j
       k := k + 1
     let some idx := picked
@@ -598,31 +694,36 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           return 1
     current := idx
     let t0 := threads[idx]!
-    let mut st : State := { t0.cpu with mem := sharedMem }
+    let some pidx := findProcessIndex? processes t0.pid
+      | IO.eprintln s!"arm64-run: missing process {t0.pid}"
+        return 1
+    let mut proc := processes[pidx]!
+    let mut st : State := { t0.cpu with mem := proc.mem }
     let mut threadSignals := t0.signals
     let mut threadAlt := t0.altStack
     let mut threadWaiting := t0.waitingFutex
+    let mut threadWait4 := t0.waitingWait4
     let mut threadRestartPc := t0.restartPc
     let mut threadSigMeta := t0.sigMeta
     let mut threadSigQueue := t0.sigQueue
 
     -- Deliver a process-directed (thread-group) pending signal to this thread if unblocked.
-    if (groupPending &&& ~~~threadSignals.blocked) != 0 then
-      let temp : SignalState := { pending := groupPending, blocked := threadSignals.blocked }
+    if (proc.groupPending &&& ~~~threadSignals.blocked) != 0 then
+      let temp : SignalState := { pending := proc.groupPending, blocked := threadSignals.blocked }
       let (sigOpt, _) := temp.takeDeliverable
       match sigOpt with
       | some signo =>
-          let baseInfo := lookupSigInfo groupMeta signo
+          let baseInfo := lookupSigInfo proc.groupMeta signo
           let (info, gq', keepPending) :=
             if isRunnerRtSigno signo then
-              match popQueuedSigInfo? groupQueue signo with
+              match popQueuedSigInfo? proc.groupQueue signo with
               | some (i, q') => (i, q', queueHasSigno q' signo)
-              | none => (baseInfo, groupQueue, false)
+              | none => (baseInfo, proc.groupQueue, false)
             else
-              (baseInfo, groupQueue, false)
-          groupQueue := gq'
+              (baseInfo, proc.groupQueue, false)
+          proc := { proc with groupQueue := gq' }
           if !keepPending then
-            groupPending := groupPending &&& ~~~(sigBit signo)
+            proc := { proc with groupPending := proc.groupPending &&& ~~~(sigBit signo) }
           threadSignals := threadSignals.raise signo
           if isRunnerRtSigno signo then
             threadSigQueue := enqueueSigInfo threadSigQueue signo info
@@ -634,7 +735,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
     if threadWaiting.isSome then
       match threadSignals.nextDeliverable? with
       | some signo =>
-          let action := signalActionFor handlers signo
+          let action := signalActionFor proc.handlers signo
           threadWaiting := none
           if action.handler != sigDfl && action.handler != sigIgn &&
               (action.flags &&& saRestart) != 0 then
@@ -646,14 +747,16 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           threadRestartPc := none
       | none => pure ()
 
-    match deliverOneSignal st threadSignals handlers threadSigMeta threadSigQueue
+    match deliverOneSignal st threadSignals proc.handlers threadSigMeta threadSigQueue
         restorerAddr threadAlt with
     | some (some code, _, _, _, _) => return code
     | some (none, st', sigs', handlers', q') =>
-        st := st'; threadSignals := sigs'; handlers := handlers'; threadSigQueue := q'
+        st := st'; threadSignals := sigs'
+        proc := { proc with handlers := handlers' }
+        threadSigQueue := q'
     | none => pure ()
 
-    match precheckMemFault? regions st with
+    match precheckMemFault? proc.regions st with
     | some (far, isWrite, unmapped) =>
         let info : SigInfo := {
           code := if unmapped then 1 else 2
@@ -665,7 +768,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           pending := threadSignals.pending ||| sigBit signo
           blocked := threadSignals.blocked &&& ~~~(sigBit signo) }
         threadSigMeta := installSigInfo threadSigMeta signo info
-        sharedMem := st.mem
+        proc := { proc with mem := st.mem }
+        processes := updateProcess processes proc
         threads := threads.set! idx { threads[idx]! with
           cpu := st
           signals := threadSignals
@@ -673,12 +777,14 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           sigQueue := threadSigQueue
           altStack := threadAlt
           waitingFutex := threadWaiting
+          waitingWait4 := threadWait4
           restartPc := threadRestartPc }
         current := (idx + 1) % threads.size
     | none =>
         match step st with
         | .running s' =>
-            sharedMem := s'.mem
+            proc := { proc with mem := s'.mem }
+            processes := updateProcess processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
               signals := threadSignals
@@ -686,6 +792,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               sigQueue := threadSigQueue
               altStack := threadAlt
               waitingFutex := threadWaiting
+              waitingWait4 := threadWait4
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .halted c => return c.toNat.toUInt32
@@ -700,7 +807,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               pending := threadSignals.pending ||| sigBit signo
               blocked := threadSignals.blocked &&& ~~~(sigBit signo) }
             threadSigMeta := installSigInfo threadSigMeta signo info
-            sharedMem := st.mem
+            proc := { proc with mem := st.mem }
+            processes := updateProcess processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := st
               signals := threadSignals
@@ -708,6 +816,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               sigQueue := threadSigQueue
               altStack := threadAlt
               waitingFutex := threadWaiting
+              waitingWait4 := threadWait4
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .eret _ =>
@@ -733,7 +842,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             return 1
         | .dcZva s' rt =>
             let s'' := dcZvaState s' rt
-            sharedMem := s''.mem
+            proc := { proc with mem := s''.mem }
+            processes := updateProcess processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s''
               signals := threadSignals
@@ -741,10 +851,12 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               sigQueue := threadSigQueue
               altStack := threadAlt
               waitingFutex := threadWaiting
+              waitingWait4 := threadWait4
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .wait s' _ =>
-            sharedMem := s'.mem
+            proc := { proc with mem := s'.mem }
+            processes := updateProcess processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
               signals := threadSignals
@@ -752,11 +864,15 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               sigQueue := threadSigQueue
               altStack := threadAlt
               waitingFutex := threadWaiting
+              waitingWait4 := threadWait4
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .svc s' _ =>
             let mut doExitThread := false
+            let mut doExitGroup := false
+            let mut exitGroupCode : UInt32 := 0
             let mut waitOn : Option (UInt64 × UInt64) := none
+            let mut wait4On : Option Wait4Request := none
             let nr := s'.getReg (x 8)
             if nr == Linux.sysWrite then
               let fd := s'.getReg (x 0)
@@ -767,31 +883,74 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             else if nr == Linux.sysBrk then
               let req := s'.getReg (x 0)
               if req == 0 then
-                st := s'.setReg (x 0) brk
+                st := s'.setReg (x 0) proc.brk
               else if req < 0x10000000 then
-                st := s'.setReg (x 0) brk
+                st := s'.setReg (x 0) proc.brk
               else
                 let heapBase : UInt64 := 0x10000000
-                brk := req
-                regions := regions.filter (fun r => r.start != heapBase) ++
-                  [{ start := heapBase, size := req - heapBase,
-                     flags := pfReadBit ||| pfWriteBit }]
-                st := s'.setReg (x 0) brk
+                proc := { proc with
+                  brk := req,
+                  regions := proc.regions.filter (fun r => r.start != heapBase) ++
+                    [{ start := heapBase, size := req - heapBase,
+                       flags := pfReadBit ||| pfWriteBit }] }
+                st := s'.setReg (x 0) proc.brk
             else if nr == Linux.sysMmap then
               let addr := s'.getReg (x 0)
               let len := s'.getReg (x 1)
               let prot := s'.getReg (x 2)
               let size := ((if len == 0 then 1 else len) + 0xFFF) &&& ~~~(0xFFF : UInt64)
-              let base := if addr != 0 then addr else mmapNext
-              mmapNext := (base + size + 0xFFF) &&& ~~~(0xFFF : UInt64)
-              regions := regions ++ [{ start := base, size := size, flags := regionFlagsOfProt prot }]
+              let base := if addr != 0 then addr else proc.mmapNext
+              proc := { proc with
+                mmapNext := (base + size + 0xFFF) &&& ~~~(0xFFF : UInt64),
+                regions := proc.regions ++
+                  [{ start := base, size := size, flags := regionFlagsOfProt prot }] }
               st := s'.setReg (x 0) base
             else if nr == Linux.sysMunmap || nr == Linux.sysMprotect || nr == Linux.sysClose then
               st := s'.setReg (x 0) 0
             else if nr == Linux.sysGetpid then
-              st := s'.setReg (x 0) 1
+              st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then
-              st := s'.setReg (x 0) 0
+              st := s'.setReg (x 0) proc.parentPid
+            else if nr == 154 then
+              let pidArg := s'.getReg (x 0)
+              let pgidArg := s'.getReg (x 1)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcess? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some target =>
+                  if target.pid == target.sid then
+                    st := s'.setReg (x 0) (errnoValue eperm)
+                  else if target.pid != t0.pid && target.parentPid != t0.pid then
+                    st := s'.setReg (x 0) (errnoValue eperm)
+                  else if target.sid != proc.sid then
+                    st := s'.setReg (x 0) (errnoValue eperm)
+                  else
+                    let newPgid := if pgidArg == 0 then target.pid else pgidArg
+                    let groupExists := newPgid == target.pid || processes.any (fun p => p.sid == target.sid && p.pgid == newPgid)
+                    if !groupExists then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      if targetPid == t0.pid then proc := { proc with pgid := newPgid }
+                      else processes := updateProcess processes { target with pgid := newPgid }
+                      st := s'.setReg (x 0) 0
+            else if nr == 155 then
+              let pidArg := s'.getReg (x 0)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcess? processes targetPid with
+              | some target => st := s'.setReg (x 0) target.pgid
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+            else if nr == 156 then
+              let pidArg := s'.getReg (x 0)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcess? processes targetPid with
+              | some target => st := s'.setReg (x 0) target.sid
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+            else if nr == 157 then
+              if proc.pgid == t0.pid then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                proc := { proc with pgid := t0.pid, sid := t0.pid }
+                st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetuid || nr == Linux.sysGeteuid then
               st := s'.setReg (x 0) 0
             else if nr == Linux.sysGettid then
@@ -801,30 +960,60 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let childStack := s'.getReg (x 1)
               let parentTid := s'.getReg (x 2)
               let childTid := s'.getReg (x 3)
-              let newTid := nextTid
+              let newId := nextTid
               nextTid := nextTid + 1
               let mem := s'.mem
               let mem := if (flags &&& cloneParentSetTid) != 0 && parentTid != 0 then
-                  mem.write32 parentTid newTid.toUInt32
+                  mem.write32 parentTid newId.toUInt32
                 else mem
               let mem := if (flags &&& (cloneChildSetTid ||| cloneChildClearTid)) != 0 && childTid != 0 then
-                  mem.write32 childTid newTid.toUInt32
+                  mem.write32 childTid newId.toUInt32
                 else mem
               let childSp := if childStack != 0 then childStack else s'.sp
-              let childCpu : State := (({ s' with mem := mem, sp := childSp }).setReg (x 0) 0)
               let childClear :=
                 if (flags &&& cloneChildClearTid) != 0 && childTid != 0 then some childTid else none
               let childSignals : SignalState := { pending := 0, blocked := threadSignals.blocked }
-              let childThread : RunnerThread := {
-                cpu := childCpu
-                tid := newTid
-                clearTid := childClear
-                altStack := threadAlt
-                signals := childSignals
-                sigMeta := []
-                sigQueue := [] }
-              threads := threads.push childThread
-              st := { (s'.setReg (x 0) newTid) with mem := mem }
+              let isThread := (flags &&& cloneThread) != 0
+              if isThread then
+                let childCpu : State := (({ s' with mem := mem, sp := childSp }).setReg (x 0) 0)
+                let childThread : RunnerThread := {
+                  cpu := childCpu
+                  tid := newId
+                  pid := t0.pid
+                  clearTid := childClear
+                  altStack := threadAlt
+                  signals := childSignals
+                  sigMeta := []
+                  sigQueue := [] }
+                proc := { proc with mem := mem }
+                processes := updateProcess processes proc
+                threads := threads.push childThread
+                st := { (s'.setReg (x 0) newId) with mem := mem }
+              else
+                let childCpu : State := (({ s' with mem := mem, sp := childSp }).setReg (x 0) 0)
+                let childThread : RunnerThread := {
+                  cpu := childCpu
+                  tid := newId
+                  pid := newId
+                  clearTid := childClear
+                  altStack := threadAlt
+                  signals := childSignals
+                  sigMeta := []
+                  sigQueue := [] }
+                let childProc : RunnerProcess := {
+                  proc with
+                    pid := newId
+                    parentPid := t0.pid
+                    mem := mem
+                    groupPending := 0
+                    groupMeta := []
+                    groupQueue := []
+                    exitCode := none }
+                proc := { proc with mem := mem }
+                processes := updateProcess processes proc
+                processes := processes.push childProc
+                threads := threads.push childThread
+                st := { (s'.setReg (x 0) newId) with mem := mem }
             else if nr == Linux.sysFutex then
               let addr := s'.getReg (x 0)
               let op := futexCmd (s'.getReg (x 1))
@@ -854,21 +1043,28 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             else if nr == 129 then
               let pid := s'.getReg (x 0)
               let signo := s'.getReg (x 1)
-              if pid != 0 && pid != 1 then
-                st := s'.setReg (x 0) (UInt64.ofNat (-3 : Int).toNat)
-              else if signo == 0 then
+              if signo == 0 then
                 st := s'.setReg (x 0) 0
               else if signo >= 64 then
-                st := s'.setReg (x 0) (UInt64.ofNat (-22 : Int).toNat)
+                st := s'.setReg (x 0) (errnoValue einval)
               else
                 let signoNat := signo.toNat
                 let info : SigInfo := {}
-                groupPending := groupPending ||| sigBit signoNat
-                if isRunnerRtSigno signoNat then
-                  groupQueue := enqueueSigInfo groupQueue signoNat info
-                else
-                  groupMeta := installSigInfo groupMeta signoNat info
-                st := s'.setReg (x 0) 0
+                let targetPid := if pid == 0 then t0.pid else pid
+                match findProcess? processes targetPid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some target =>
+                    let pending := target.groupPending ||| sigBit signoNat
+                    let target' :=
+                      if isRunnerRtSigno signoNat then
+                        { target with groupPending := pending,
+                                      groupQueue := enqueueSigInfo target.groupQueue signoNat info }
+                      else
+                        { target with groupPending := pending,
+                                      groupMeta := installSigInfo target.groupMeta signoNat info }
+                    if targetPid == t0.pid then proc := target'
+                    else processes := updateProcess processes target'
+                    st := s'.setReg (x 0) 0
             else if nr == Linux.sysTkill then
               let tid := s'.getReg (x 0)
               let signo := s'.getReg (x 1)
@@ -901,9 +1097,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let tgid := s'.getReg (x 0)
               let tid := s'.getReg (x 1)
               let signo := s'.getReg (x 2)
-              if tgid != 0 && tgid != 1 then
-                st := s'.setReg (x 0) (errnoValue esrch)
-              else if signo >= 64 then
+              if signo >= 64 then
                 st := s'.setReg (x 0) (errnoValue einval)
               else if signo == 0 then
                 st := s'.setReg (x 0) 0
@@ -913,28 +1107,29 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 match findThreadIndex? threads tid with
                 | none => st := s'.setReg (x 0) (errnoValue esrch)
                 | some j =>
-                    if j == idx then
-                      threadSignals := threadSignals.raise signoNat
-                      if isRunnerRtSigno signoNat then
-                        threadSigQueue := enqueueSigInfo threadSigQueue signoNat info
-                      else
-                        threadSigMeta := installSigInfo threadSigMeta signoNat info
+                    let tj := threads[j]!
+                    if tgid != 0 && tgid != tj.pid then
+                      st := s'.setReg (x 0) (errnoValue esrch)
                     else
-                      let tj := threads[j]!
-                      threads := threads.set! j { tj with
-                        signals := tj.signals.raise signoNat
-                        sigMeta := if isRunnerRtSigno signoNat then tj.sigMeta
-                          else installSigInfo tj.sigMeta signoNat info
-                        sigQueue := if isRunnerRtSigno signoNat then
-                            enqueueSigInfo tj.sigQueue signoNat info else tj.sigQueue }
-                    st := s'.setReg (x 0) 0
+                      if j == idx then
+                        threadSignals := threadSignals.raise signoNat
+                        if isRunnerRtSigno signoNat then
+                          threadSigQueue := enqueueSigInfo threadSigQueue signoNat info
+                        else
+                          threadSigMeta := installSigInfo threadSigMeta signoNat info
+                      else
+                        threads := threads.set! j { tj with
+                          signals := tj.signals.raise signoNat
+                          sigMeta := if isRunnerRtSigno signoNat then tj.sigMeta
+                            else installSigInfo tj.sigMeta signoNat info
+                          sigQueue := if isRunnerRtSigno signoNat then
+                              enqueueSigInfo tj.sigQueue signoNat info else tj.sigQueue }
+                      st := s'.setReg (x 0) 0
             else if nr == Linux.sysRtSigqueueinfo then
               let pid := s'.getReg (x 0)
               let signo := s'.getReg (x 1)
               let uinfo := s'.getReg (x 2)
-              if pid != 0 && pid != 1 then
-                st := s'.setReg (x 0) (errnoValue esrch)
-              else if signo >= 64 then
+              if signo >= 64 then
                 st := s'.setReg (x 0) (errnoValue einval)
               else if signo == 0 then
                 st := s'.setReg (x 0) 0
@@ -942,20 +1137,27 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 let signoNat := signo.toNat
                 let payload := readSigInfoPayload s'.mem uinfo
                 let info : SigInfo := { payload := payload }
-                groupPending := groupPending ||| sigBit signoNat
-                if isRunnerRtSigno signoNat then
-                  groupQueue := enqueueSigInfo groupQueue signoNat info
-                else
-                  groupMeta := installSigInfo groupMeta signoNat info
-                st := s'.setReg (x 0) 0
+                let targetPid := if pid == 0 then t0.pid else pid
+                match findProcess? processes targetPid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some target =>
+                    let pending := target.groupPending ||| sigBit signoNat
+                    let target' :=
+                      if isRunnerRtSigno signoNat then
+                        { target with groupPending := pending,
+                                      groupQueue := enqueueSigInfo target.groupQueue signoNat info }
+                      else
+                        { target with groupPending := pending,
+                                      groupMeta := installSigInfo target.groupMeta signoNat info }
+                    if targetPid == t0.pid then proc := target'
+                    else processes := updateProcess processes target'
+                    st := s'.setReg (x 0) 0
             else if nr == Linux.sysRtTgsigqueueinfo then
               let tgid := s'.getReg (x 0)
               let tid := s'.getReg (x 1)
               let signo := s'.getReg (x 2)
               let uinfo := s'.getReg (x 3)
-              if tgid != 0 && tgid != 1 then
-                st := s'.setReg (x 0) (errnoValue esrch)
-              else if signo >= 64 then
+              if signo >= 64 then
                 st := s'.setReg (x 0) (errnoValue einval)
               else if signo == 0 then
                 st := s'.setReg (x 0) 0
@@ -966,21 +1168,24 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 match findThreadIndex? threads tid with
                 | none => st := s'.setReg (x 0) (errnoValue esrch)
                 | some j =>
-                    if j == idx then
-                      threadSignals := threadSignals.raise signoNat
-                      if isRunnerRtSigno signoNat then
-                        threadSigQueue := enqueueSigInfo threadSigQueue signoNat info
-                      else
-                        threadSigMeta := installSigInfo threadSigMeta signoNat info
+                    let tj := threads[j]!
+                    if tgid != 0 && tgid != tj.pid then
+                      st := s'.setReg (x 0) (errnoValue esrch)
                     else
-                      let tj := threads[j]!
-                      threads := threads.set! j { tj with
-                        signals := tj.signals.raise signoNat
-                        sigMeta := if isRunnerRtSigno signoNat then tj.sigMeta
-                          else installSigInfo tj.sigMeta signoNat info
-                        sigQueue := if isRunnerRtSigno signoNat then
-                            enqueueSigInfo tj.sigQueue signoNat info else tj.sigQueue }
-                    st := s'.setReg (x 0) 0
+                      if j == idx then
+                        threadSignals := threadSignals.raise signoNat
+                        if isRunnerRtSigno signoNat then
+                          threadSigQueue := enqueueSigInfo threadSigQueue signoNat info
+                        else
+                          threadSigMeta := installSigInfo threadSigMeta signoNat info
+                      else
+                        threads := threads.set! j { tj with
+                          signals := tj.signals.raise signoNat
+                          sigMeta := if isRunnerRtSigno signoNat then tj.sigMeta
+                            else installSigInfo tj.sigMeta signoNat info
+                          sigQueue := if isRunnerRtSigno signoNat then
+                              enqueueSigInfo tj.sigQueue signoNat info else tj.sigQueue }
+                      st := s'.setReg (x 0) 0
             else if nr == Linux.sysSigaltstack then
               let ss := s'.getReg (x 0)
               let oldss := s'.getReg (x 1)
@@ -1004,7 +1209,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               if signo == 0 || signo >= 64 then
                 st := s'.setReg (x 0) (UInt64.ofNat (-22 : Int).toNat)
               else
-                let oldAct := signalActionFor handlers signo
+                let oldAct := signalActionFor proc.handlers signo
                 let mem := s'.mem
                 let mem := if oldact != 0 then
                     let mem := mem.write64 oldact oldAct.handler
@@ -1018,7 +1223,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                     flags := s'.mem.read64 (act + 8)
                     restorer := s'.mem.read64 (act + 16)
                     mask := s'.mem.read64 (act + 24) }
-                  handlers := installSignalAction handlers signo action
+                  proc := { proc with handlers := installSignalAction proc.handlers signo action }
                 st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysRtSigprocmask then
               let how := (s'.getReg (x 0)).toNat
@@ -1063,17 +1268,53 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                   mem := mem.write8 (buf + UInt64.ofNat i) (bytes.get! i)
                 let st' := (s'.setReg (x 0) (UInt64.ofNat n)).setReg (x 1) buf
                 st := { st' with mem := mem }
+            else if nr == Linux.sysWait4 then
+              let filterPid := s'.getReg (x 0)
+              let statusAddr := s'.getReg (x 1)
+              let options := s'.getReg (x 2)
+              let rusage := s'.getReg (x 3)
+              match findExitedChildIndex? processes t0.pid filterPid with
+              | some ci =>
+                  let child := processes[ci]!
+                  let code := match child.exitCode with | some c => c | none => 0
+                  let req : Wait4Request :=
+                    { filterPid := filterPid, statusAddr := statusAddr, rusage := rusage }
+                  let mem := writeWaitResult s'.mem req code
+                  processes := processes.filter (fun p => p.pid != child.pid)
+                  st := { (s'.setReg (x 0) child.pid) with mem := mem }
+              | none =>
+                  if !hasMatchingChild processes t0.pid filterPid then
+                    st := s'.setReg (x 0) (errnoValue echild)
+                  else if (options &&& waitNohang) != 0 then
+                    st := s'.setReg (x 0) 0
+                  else
+                    wait4On := some { filterPid := filterPid, statusAddr := statusAddr, rusage := rusage }
+                    st := s'
             else if nr == Linux.sysExit then
               doExitThread := true
               st := s'
             else if nr == Linux.sysExitGroup then
-              return (s'.getReg (x 0)).toNat.toUInt32
+              doExitGroup := true
+              exitGroupCode := (s'.getReg (x 0)).toNat.toUInt32
+              st := s'
             else
               IO.eprintln s!"arm64-run: unsupported syscall {nr} at pc=0x{s'.pc}"
               return 1
             let tcur := threads[idx]!
-            if doExitThread then
-              lastExitCode := (st.getReg (x 0)).toNat.toUInt32
+            if doExitGroup then
+              lastExitCode := exitGroupCode
+              proc := { proc with mem := st.mem, exitCode := some exitGroupCode }
+              threads := threads.map (fun t =>
+                if t.pid == tcur.pid then
+                  { t with exited := true, waitingFutex := none, waitingWait4 := none }
+                else t)
+              processes := updateProcess processes proc
+              let (ps', ts') := wakeWait4ForExit processes threads proc.parentPid proc.pid
+              processes := ps'
+              threads := ts'
+            else if doExitThread then
+              let code := (st.getReg (x 0)).toNat.toUInt32
+              lastExitCode := code
               let exitMem :=
                 match tcur.clearTid with
                 | some addr => st.mem.write32 addr 0
@@ -1082,18 +1323,29 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 match tcur.clearTid with
                 | some addr => wakeFutexWaiters threads addr 0xFFFFFFFF 1
                 | none => (threads, 0)
-              sharedMem := exitMem
+              proc := { proc with mem := exitMem }
               threads := threads1.set! idx { tcur with
                 cpu := { st with mem := exitMem }
                 signals := threadSignals
                 sigMeta := threadSigMeta
                 sigQueue := threadSigQueue
                 altStack := threadAlt
+                waitingWait4 := none
                 exited := true }
+              let anyLive := threads.any (fun t => t.pid == tcur.pid && !t.exited)
+              if !anyLive then
+                proc := { proc with exitCode := some code }
+                processes := updateProcess processes proc
+                let (ps', ts') := wakeWait4ForExit processes threads proc.parentPid proc.pid
+                processes := ps'
+                threads := ts'
+              else
+                processes := updateProcess processes proc
             else
+              proc := { proc with mem := st.mem }
+              processes := updateProcess processes proc
               match waitOn with
               | some (addr, bitset) =>
-                  sharedMem := st.mem
                   threads := threads.set! idx { tcur with
                     cpu := st
                     signals := threadSignals
@@ -1101,17 +1353,30 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                     sigQueue := threadSigQueue
                     altStack := threadAlt
                     waitingFutex := some (addr, bitset)
+                    waitingWait4 := threadWait4
                     restartPc := threadRestartPc }
               | none =>
-                  sharedMem := st.mem
-                  threads := threads.set! idx { tcur with
-                    cpu := st
-                    signals := threadSignals
-                    sigMeta := threadSigMeta
-                    sigQueue := threadSigQueue
-                    altStack := threadAlt
-                    waitingFutex := threadWaiting
-                    restartPc := threadRestartPc }
+                  match wait4On with
+                  | some req =>
+                      threads := threads.set! idx { tcur with
+                        cpu := st
+                        signals := threadSignals
+                        sigMeta := threadSigMeta
+                        sigQueue := threadSigQueue
+                        altStack := threadAlt
+                        waitingFutex := threadWaiting
+                        waitingWait4 := some req
+                        restartPc := threadRestartPc }
+                  | none =>
+                      threads := threads.set! idx { tcur with
+                        cpu := st
+                        signals := threadSignals
+                        sigMeta := threadSigMeta
+                        sigQueue := threadSigQueue
+                        altStack := threadAlt
+                        waitingFutex := threadWaiting
+                        waitingWait4 := threadWait4
+                        restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
   IO.eprintln "arm64-run: out of fuel"
   return 1

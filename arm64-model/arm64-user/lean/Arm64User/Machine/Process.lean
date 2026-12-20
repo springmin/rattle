@@ -66,6 +66,8 @@ structure Process where
   tid : UInt64 := 1
   threads : List Thread := []
   parentPid : UInt64 := 0
+  pgid : UInt64 := 0
+  sid : UInt64 := 0
   mainExited : Bool := false
   mainExitCode : UInt64 := 0
 deriving Inhabited
@@ -326,8 +328,12 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .getpid => (p, p.pid)
   | .gettid => (p, p.tid)
   | .clone _ _ _ _ _ => (p, errnoValue enosys)
+  | .setpgid _ _ => (p, errnoValue enosys)
+  | .getpgid _ => (p, p.pgid)
+  | .getsid _ => (p, p.sid)
+  | .setsid => (p, p.sid)
   | .futex _ _ _ _ _ _ => (p, errnoValue enosys)
-  | .getppid => (p, 0)
+  | .getppid => (p, p.parentPid)
   | .getuid => (p, 0)
   | .geteuid => (p, 0)
   | .kill pid signo =>
@@ -412,7 +418,9 @@ deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
   let pid := t.nextPid
-  let p' := { p with pid := pid, tid := pid }
+  let pgid := if p.pgid == 0 then pid else p.pgid
+  let sid := if p.sid == 0 then pid else p.sid
+  let p' := { p with pid := pid, tid := pid, pgid := pgid, sid := sid }
   let nextTid := if t.nextTid <= pid then pid + 1 else t.nextTid
   ({ t with nextPid := pid + 1, nextTid := nextTid,
             entries := t.entries ++ [(pid, p')] }, pid)
@@ -633,6 +641,51 @@ def ProcessTable.wait4 (t : ProcessTable) (parentPid filterPid statusAddr option
                 ({ t with wait4Waiters := waiters }, 0)
       else (t, errnoValue echild)
 
+def ProcessTable.setPgid (t : ProcessTable) (callerPid pidArg pgidArg : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then callerPid else pidArg
+  match t.find? callerPid, t.find? targetPid with
+  | none, _ => (t, errnoValue esrch)
+  | _, none => (t, errnoValue esrch)
+  | some caller, some target =>
+      if target.pid == target.sid then (t, errnoValue eperm)
+      else if target.pid != callerPid && target.parentPid != callerPid then
+        (t, errnoValue eperm)
+      else if target.sid != caller.sid then (t, errnoValue eperm)
+      else
+        let newPgid := if pgidArg == 0 then target.pid else pgidArg
+        let groupExists := newPgid == target.pid ||
+          t.entries.any (fun e => e.2.sid == target.sid && e.2.pgid == newPgid)
+        if !groupExists then (t, errnoValue einval)
+        else
+          let entries' := t.entries.map (fun e =>
+            if e.1 == targetPid then (e.1, { e.2 with pgid := newPgid }) else e)
+          ({ t with entries := entries' }, 0)
+
+def ProcessTable.getPgid (t : ProcessTable) (callerPid pidArg : UInt64) : UInt64 :=
+  let targetPid := if pidArg == 0 then callerPid else pidArg
+  match t.find? targetPid with
+  | some target => target.pgid
+  | none => errnoValue esrch
+
+def ProcessTable.getSid (t : ProcessTable) (callerPid pidArg : UInt64) : UInt64 :=
+  let targetPid := if pidArg == 0 then callerPid else pidArg
+  match t.find? targetPid with
+  | some target => target.sid
+  | none => errnoValue esrch
+
+def ProcessTable.setSid (t : ProcessTable) (callerPid : UInt64) : ProcessTable × UInt64 :=
+  match t.find? callerPid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.pgid == p.pid then (t, errnoValue eperm)
+      else
+        let entries' := t.entries.map (fun e =>
+          if e.1 == callerPid then
+            (e.1, { e.2 with pgid := p.pid, sid := p.pid })
+          else e)
+        ({ t with entries := entries' }, p.pid)
+
 /-- Process-table level Linux syscall dispatcher adding clone/futex/gettid/wait4. -/
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
@@ -647,6 +700,11 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .futex uaddr op val timeout uaddr2 val3 =>
           t.applyFutex pid uaddr op val timeout uaddr2 val3
       | .gettid => (t, p.tid)
+      | .getppid => (t, p.parentPid)
+      | .setpgid pidArg pgidArg => t.setPgid pid pidArg pgidArg
+      | .getpgid pidArg => (t, t.getPgid pid pidArg)
+      | .getsid pidArg => (t, t.getSid pid pidArg)
+      | .setsid => t.setSid pid
       | .wait4 filterPid status options rusage =>
           t.wait4 pid filterPid status options rusage
       | _ =>

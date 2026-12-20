@@ -209,6 +209,7 @@ theorem hvc_smc_esr_values :
 def hvcTrapState : MachineState :=
   { cpu := { pc := 0x3000, flags := { n := true, z := false, c := true, v := false } }
     sys := { currentEl := .el1, pstate := { el := .el1, spSel := true },
+             scrEl3 := scrHceBit,
              vbarEl1 := 0x400000, vbarEl2 := 0x800000 } }
 
 def hvcTrap := hvcException hvcTrapState 0x1234
@@ -271,6 +272,7 @@ def hvcProgram : Memory :=
 def hvcExecStart : MachineState :=
   { cpu := { pc := 0x3000, mem := hvcProgram }
     sys := { currentEl := .el1, pstate := { el := .el1, spSel := true },
+             scrEl3 := scrHceBit,
              vbarEl1 := 0x400000, vbarEl2 := 0x800000 } }
 
 def hvcExecAfter : MachineState :=
@@ -373,6 +375,7 @@ def guestHvcVirt : VirtMachineState :=
                  mem := Memory.zero.write32 0x4000
                    (encode (.vFp (.misc (.hvc 0x55)))) }
         sys := { currentEl := .el1, pstate := { el := .el1, spSel := true },
+                 scrEl3 := scrHceBit,
                  vbarEl2 := 0x800000 } }
     el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true } }
 

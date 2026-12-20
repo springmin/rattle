@@ -60,8 +60,22 @@ abbrev pub sysFutex : ℕ
 sysFutex = 98
 abbrev pub sysGettid : ℕ
 sysGettid = 178
+abbrev pub sysGetpid : ℕ
+sysGetpid = 172
+abbrev pub sysGetppid : ℕ
+sysGetppid = 173
 abbrev pub sysClone : ℕ
 sysClone = 220
+abbrev pub sysSetpgid : ℕ
+sysSetpgid = 154
+abbrev pub sysGetpgid : ℕ
+sysGetpgid = 155
+abbrev pub sysGetsid : ℕ
+sysGetsid = 156
+abbrev pub sysSetsid : ℕ
+sysSetsid = 157
+abbrev pub epermErrno : ℕ
+epermErrno = 1
 abbrev pub sysTgkill : ℕ
 sysTgkill = 131
 abbrev pub sysTkill : ℕ

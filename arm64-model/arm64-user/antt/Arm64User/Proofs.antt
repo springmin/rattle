@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 from std.Path use ◌≡◌, refl
-use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysClone, sysTgkill, sysTkill, futexWaitOp, futexWakeOp, cloneThreadFlag, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024}
+use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysGetpid, sysGetppid, sysClone, sysSetpgid, sysGetpgid, sysGetsid, sysSetsid, epermErrno, sysTgkill, sysTkill, futexWaitOp, futexWakeOp, cloneThreadFlag, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024}
 
 linux_read_nr : sysRead ≡ 63
 linux_read_nr = refl
@@ -77,8 +77,29 @@ linux_futex_nr = refl
 linux_gettid_nr : sysGettid ≡ 178
 linux_gettid_nr = refl
 
+linux_getpid_nr : sysGetpid ≡ 172
+linux_getpid_nr = refl
+
+linux_getppid_nr : sysGetppid ≡ 173
+linux_getppid_nr = refl
+
 linux_clone_nr : sysClone ≡ 220
 linux_clone_nr = refl
+
+linux_setpgid_nr : sysSetpgid ≡ 154
+linux_setpgid_nr = refl
+
+linux_getpgid_nr : sysGetpgid ≡ 155
+linux_getpgid_nr = refl
+
+linux_getsid_nr : sysGetsid ≡ 156
+linux_getsid_nr = refl
+
+linux_setsid_nr : sysSetsid ≡ 157
+linux_setsid_nr = refl
+
+linux_eperm : epermErrno ≡ 1
+linux_eperm = refl
 
 linux_futex_wait_op : futexWaitOp ≡ 0
 linux_futex_wait_op = refl

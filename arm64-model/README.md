@@ -9,9 +9,9 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1587 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1609 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (201 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (215 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -160,7 +160,9 @@ Implemented in `arm64/lean`:
   SVE2 carry-long arithmetic ADCLB/ADCLT/SBCLB/SBCLT for 32/64-bit elements
   with bottom/top source selection, carry input from odd-lane bit 0 and carry
   output in the odd/high lane, SVE predicated FCPY and unpredicated FDUP
-  floating-point immediate splat/merge for H/S/D elements, SVE structured
+  floating-point immediate splat/merge for H/S/D elements, SVE FP16 scalar
+  FMOV W/X<->H and predicated FP16 reductions FADDV/FADDA/FMAXV/FMINV/
+  FMAXNMV/FMINNMV with scalar H accumulators and merge predicates, SVE structured
   contiguous loads/stores LD2B/H/W/D, LD3B/H/W/D, LD4B/H/W/D and
   ST2B/H/W/D, ST3B/H/W/D, ST4B/H/W/D with register groups modulo 32,
   base/register/immediate addressing, predicate zeroing/partial stores and
@@ -183,7 +185,9 @@ Implemented in `arm64/lean`:
   HCR_EL2.TWI/TWE trapping EL1 WFI/WFE
   to EL2 with ESR_EL2, SCR_EL3.TWI/TWE trapping WFI/WFE from EL2/EL1/EL0
   to EL3 with SCTLR_EL1.nTWI/nTWE EL0-to-EL1 precedence and HCR_EL2-to-EL3
-  precedence, HCR_EL2.TGE routing all EL0 synchronous/asynchronous
+  precedence, SCR_EL3.HCE disabling HVC at EL1/EL0 as undefined instructions
+  and SCR_EL3.SMD disabling SMC at EL1/EL0 with precedence over HCR_EL2.TSC,
+  HCR_EL2.TGE routing all EL0 synchronous/asynchronous
   exceptions to EL2 with SCR_EL3 routing precedence and ERET back to EL0,
   additional TLBI VAAE1/VALE1/VAALE1 and IS variants with TTLB traps,
   ASID-tagged TLB entries and TLBI ASIDE1/ASIDE1IS ASID invalidation,
@@ -312,7 +316,9 @@ Implemented in `arm64/lean`:
   SVE2 saturating SQADD/UQADD/SQSUB/UQSUB and widening unpack
   SUNPKLO/SUNPKHI/UUNPKLO/UUNPKHI, SVE scalar+scalar contiguous
   LD1B/H/W/D / ST1B/H/W/D register-offset addressing, SVE floating-point
-  FMLA/FMLS/FMAD/FMSB merge-predicated FMA family, SVE FP compare predicates
+  FMLA/FMLS/FMAD/FMSB/FNMLA/FNMLS/FNMAD/FNMSB merge-predicated FMA family
+  for H/S/D (including FP16 FMA and negated-FMA forms with full/partial
+  predicate coverage), SVE FP compare predicates
   FCMEQ/FCMNE/FCMGE/FCMGT/FACGE/FACGT (32/64-bit), SVE scalar count/inc/dec
   CNTB/H/W/D, INCB/H/W/D, DECB/H/W/D with pattern and MUL VL immediates,
   FP/SIMD register-offset LDR/STR S/D/Q with UXTW/SXTW/LSL scaled options,
@@ -419,6 +425,13 @@ Implemented in `arm64/lean`:
   sharing memory, `futex` WAIT/WAKE/WAIT_BITSET/WAKE_BITSET, clear-child-tid wake on thread
   exit, round-robin instruction scheduling, tested end-to-end by
   `arm64-examples/threads/thread_futex.S`
+- Actual `arm64-run` real multiprocess execution: `clone` without CLONE_THREAD creates a
+  forked process with separate process memory address space, regions/brk/mmap state and
+  signal handlers; `wait4` supports blocking wait queues, child-exit wakeup, ECHILD,
+  WNOHANG, status encoding and rusage zeroing; process identity and basic process-group/
+  session syscalls `getpid`/`getppid`/`setpgid`/`getpgid`/`getsid`/`setsid` with inherited
+  parent/group/session metadata, tested end-to-end against QEMU by
+  `arm64-examples/threads/fork_wait4.S`
 - `arm64-run` `tgkill` thread-directed signals, SA_RESTART restart vs EINTR return for
   signal-interrupted futex waits, SA_NODEFER/SA_RESETHAND action flags, and Linux AArch64
   signal frame layout: 128-byte siginfo, 4560-byte ucontext with uc_mcontext at offset 176,

@@ -818,10 +818,17 @@ def encode (i : Instr) : UInt32 :=
                 match kind with
                 | .fmla => 0
                 | .fmls => 1
+                | .fnmla => 2
+                | .fnmls => 3
                 | .fmad => 4
                 | .fmsb => 5
-              (0x65A00000 : UInt32) ||| (if bits == 64 then (1 : UInt32) <<< 22 else 0)
-                ||| (op <<< 13) ||| (zm.val.toUInt32 <<< 16)
+                | .fnmad => 6
+                | .fnmsb => 7
+              let base : UInt32 :=
+                if bits == 16 then 0x65600000
+                else if bits == 64 then 0x65E00000
+                else 0x65A00000
+              base ||| (op <<< 13) ||| (zm.val.toUInt32 <<< 16)
                 ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
                 ||| zd.val.toUInt32
           | .sveFpCmp kind bits pd pg zn zm =>
@@ -1230,12 +1237,16 @@ def encode (i : Instr) : UInt32 :=
                 ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
                 ||| pd.val.toUInt32
           | .sveFpAddAcc size pd pg zm =>
-              let sz : UInt32 := if size == .d2 then 3 else 2
+              let sz : UInt32 :=
+                if size == .d2 then 3
+                else if size == .h8 || size == .h4 then 1 else 2
               (0x65182000 : UInt32) ||| (sz <<< 22)
                 ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
                 ||| pd.val.toUInt32
           | .sveFpReduce op size pd pg zn =>
-              let sz : UInt32 := if size == .d2 then 3 else 2
+              let sz : UInt32 :=
+                if size == .d2 then 3
+                else if size == .h8 || size == .h4 then 1 else 2
               let opcode : UInt32 :=
                 match op with
                 | .fadd => 0
@@ -2338,6 +2349,12 @@ def encode (i : Instr) : UInt32 :=
                 rt.val.toUInt32
           | .dcZva rt =>
               (0xD50B7420 : UInt32) ||| (rt.val.toUInt32 &&& 31)
+          | .fmovGprToH is64 rd rn =>
+              (if is64 then (0x9EE70000 : UInt32) else (0x1EE70000 : UInt32))
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .fmovHToGpr is64 rd rn =>
+              (if is64 then (0x9EE60000 : UInt32) else (0x1EE60000 : UInt32))
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
           | .fpRegOffset bits isLoad rt rn rm option scaled =>
               let qBit : UInt32 := if bits == 128 then (1 : UInt32) <<< 23 else 0
               let sizeBits : UInt32 :=

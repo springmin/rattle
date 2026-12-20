@@ -101,9 +101,6 @@ def dcZvaTrapsToEl2 (m : MachineState) : Bool :=
   (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
     (m.sys.hcrEl2 &&& hcrTdzBit) != 0
 
-/-- ESR value for an AArch64 undefined instruction exception. -/
-def esrForUndefinedInstruction : UInt32 := 0x02000000
-
 /-- Clear the DC ZVA block through the stage-1 MMU so permissions and
     translation faults produce data aborts. -/
 def dcZvaMmuZero (m : MachineState) (addr : UInt64) : Nat → MachineState

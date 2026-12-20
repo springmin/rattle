@@ -145,6 +145,10 @@ pub data SveFpFmaKind : Type 0 where
   fmls : SveFpFmaKind
   fmad : SveFpFmaKind
   fmsb : SveFpFmaKind
+  fnmla : SveFpFmaKind
+  fnmls : SveFpFmaKind
+  fnmad : SveFpFmaKind
+  fnmsb : SveFpFmaKind
 
 pub data SveFpCmpKind : Type 0 where
   eq : SveFpCmpKind
@@ -302,6 +306,8 @@ pub data Instr : Type 0 where
   tlbi : Bool → Bool → Reg → Instr
   tlbiOp : ℕ → Bool → Reg → Instr
   dcZva : Reg → Instr
+  fmovGprToH : Bool → Reg → Reg → Instr
+  fmovHToGpr : Bool → Reg → Reg → Instr
   ret : Reg → Instr
   addCarry : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   bitsOp : Bool → BitOpKind → Reg → Reg → Instr
@@ -1422,14 +1428,24 @@ abbrev pub sveContigNtScalarStoreS : ℕ
 sveContigNtScalarStoreS = 0xE5006000
 abbrev pub sveContigNtScalarStoreD : ℕ
 sveContigNtScalarStoreD = 0xE5806000
+abbrev pub sveFpFmaBaseH : ℕ
+sveFpFmaBaseH = 0x65600000
 abbrev pub sveFpFmaBase : ℕ
 sveFpFmaBase = 0x65A00000
 abbrev pub sveFpFmaOpFmls : ℕ
 sveFpFmaOpFmls = 1
+abbrev pub sveFpFmaOpFnmla : ℕ
+sveFpFmaOpFnmla = 2
+abbrev pub sveFpFmaOpFnmls : ℕ
+sveFpFmaOpFnmls = 3
 abbrev pub sveFpFmaOpFmad : ℕ
 sveFpFmaOpFmad = 4
 abbrev pub sveFpFmaOpFmsb : ℕ
 sveFpFmaOpFmsb = 5
+abbrev pub sveFpFmaOpFnmad : ℕ
+sveFpFmaOpFnmad = 6
+abbrev pub sveFpFmaOpFnmsb : ℕ
+sveFpFmaOpFnmsb = 7
 abbrev pub sveFpCmpBase : ℕ
 sveFpCmpBase = 0x65804000
 abbrev pub sveFpCmpOpEq : ℕ
@@ -1580,6 +1596,14 @@ abbrev pub dcZvaMask : ℕ
 dcZvaMask = 0xFFFFFFE0
 abbrev pub dcZvaBlockBytes : ℕ
 dcZvaBlockBytes = 64
+abbrev pub fmovGprToHBaseW : ℕ
+fmovGprToHBaseW = 0x1EE70000
+abbrev pub fmovGprToHBaseX : ℕ
+fmovGprToHBaseX = 0x9EE70000
+abbrev pub fmovHToGprBaseW : ℕ
+fmovHToGprBaseW = 0x1EE60000
+abbrev pub fmovHToGprBaseX : ℕ
+fmovHToGprBaseX = 0x9EE60000
 abbrev pub hvcBase : ℕ
 hvcBase = 0xD4000002
 abbrev pub smcBase : ℕ

@@ -12558,3 +12558,367 @@ theorem sve_fp_bin_h_vl256_semantics :
     ua.getLane 16 8 = 0x4500 ∧ ua.getLane 16 9 = 0xC380 ∧
     a.getLane 16 0 = 0x0000 := by
   native_decide
+
+/-! SVE FP16 FMLA/FMLS/FMAD/FMSB. -/
+
+theorem sve_fmla_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fmla 16 0 (x 0) (x 1) (x 2)))) = 0x65620020 := by
+  decide +kernel
+
+theorem sve_fmls_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fmls 16 0 (x 0) (x 1) (x 2)))) = 0x65622020 := by
+  decide +kernel
+
+theorem sve_fmad_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fmad 16 0 (x 0) (x 1) (x 2)))) = 0x65628020 := by
+  decide +kernel
+
+theorem sve_fmsb_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fmsb 16 0 (x 0) (x 1) (x 2)))) = 0x6562A020 := by
+  decide +kernel
+
+theorem sve_fmad_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpFma .fmad 16 3 (x 5) (x 10) (x 20)))) = 0x65748D45 := by
+  decide +kernel
+
+theorem sve_fmsb_h_z31_encodes :
+    encode (.vFp (.misc (.sveFpFma .fmsb 16 7 (x 31) (x 31) (x 31)))) = 0x657FBFFF := by
+  decide +kernel
+
+theorem sve_fmla_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fmla 16 2 (x 4) (x 9) (x 12))))) =
+      some (.vFp (.misc (.sveFpFma .fmla 16 2 (x 4) (x 9) (x 12)))) := by
+  decide +kernel
+
+theorem sve_fmls_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fmls 16 5 (x 7) (x 9) (x 15))))) =
+      some (.vFp (.misc (.sveFpFma .fmls 16 5 (x 7) (x 9) (x 15)))) := by
+  decide +kernel
+
+theorem sve_fmad_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fmad 16 3 (x 2) (x 11) (x 20))))) =
+      some (.vFp (.misc (.sveFpFma .fmad 16 3 (x 2) (x 11) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fmsb_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fmsb 16 7 (x 31) (x 31) (x 31))))) =
+      some (.vFp (.misc (.sveFpFma .fmsb 16 7 (x 31) (x 31) (x 31)))) := by
+  decide +kernel
+
+def sveFpFmaHD : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x3C00).setLane 16 1 0x4000)
+    |>.setLane 16 2 0x0000).setLane 16 3 0x4400)
+    |>.setLane 16 4 0xBE00).setLane 16 5 0x3800)
+    |>.setLane 16 6 0x4800).setLane 16 7 0x3E00
+
+def sveFpFmaHA : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x4000).setLane 16 1 0x4200)
+    |>.setLane 16 2 0x3800).setLane 16 3 0xBC00)
+    |>.setLane 16 4 0x4000).setLane 16 5 0x4400)
+    |>.setLane 16 6 0x3C00).setLane 16 7 0xC000
+
+def sveFpFmaHB : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x3800).setLane 16 1 0x3C00)
+    |>.setLane 16 2 0x4000).setLane 16 3 0x3400)
+    |>.setLane 16 4 0x3C00).setLane 16 5 0x3800)
+    |>.setLane 16 6 0x4200).setLane 16 7 0x3800
+
+theorem sve_fp_fma_h_semantics :
+    let full := svePtrueMask 31 16 128
+    let fmla := sveFpFmaZ .fmla 16 128 full sveFpFmaHD sveFpFmaHA sveFpFmaHB
+    let fmls := sveFpFmaZ .fmls 16 128 full sveFpFmaHD sveFpFmaHA sveFpFmaHB
+    let fmad := sveFpFmaZ .fmad 16 128 full sveFpFmaHD sveFpFmaHA sveFpFmaHB
+    let fmsb := sveFpFmaZ .fmsb 16 128 full sveFpFmaHD sveFpFmaHA sveFpFmaHB
+    fmla.getLane 16 0 = 0x4000 ∧ fmla.getLane 16 1 = 0x4500 ∧
+    fmla.getLane 16 2 = 0x3C00 ∧ fmla.getLane 16 3 = 0x4380 ∧
+    fmla.getLane 16 6 = 0x4980 ∧ fmla.getLane 16 7 = 0x3800 ∧
+    fmls.getLane 16 0 = 0x0000 ∧ fmls.getLane 16 1 = 0xBC00 ∧
+    fmls.getLane 16 2 = 0xBC00 ∧ fmls.getLane 16 3 = 0x4440 ∧
+    fmls.getLane 16 4 = 0xC300 ∧ fmls.getLane 16 6 = 0x4500 ∧
+    fmad.getLane 16 0 = 0x4100 ∧ fmad.getLane 16 1 = 0x4700 ∧
+    fmad.getLane 16 2 = 0x4000 ∧ fmad.getLane 16 3 = 0xC380 ∧
+    fmad.getLane 16 6 = 0x4980 ∧ fmad.getLane 16 7 = 0xC100 ∧
+    fmsb.getLane 16 0 = 0xBE00 ∧ fmsb.getLane 16 1 = 0xC500 ∧
+    fmsb.getLane 16 2 = 0x4000 ∧ fmsb.getLane 16 3 = 0x4440 ∧
+    fmsb.getLane 16 4 = 0x4400 ∧ fmsb.getLane 16 6 = 0xC500 ∧
+    fmsb.getLane 16 7 = 0x4300 := by
+  native_decide
+
+theorem sve_fp_fma_h_partial_semantics :
+    let part := svePtrueMask 3 16 128
+    let fmla := sveFpFmaZ .fmla 16 128 part sveFpFmaHD sveFpFmaHA sveFpFmaHB
+    let fmad := sveFpFmaZ .fmad 16 128 part sveFpFmaHD sveFpFmaHA sveFpFmaHB
+    fmla.getLane 16 0 = 0x4000 ∧ fmla.getLane 16 1 = 0x4500 ∧
+    fmla.getLane 16 2 = 0x3C00 ∧ fmla.getLane 16 3 = 0x4400 ∧
+    fmla.getLane 16 7 = 0x3E00 ∧
+    fmad.getLane 16 0 = 0x4100 ∧ fmad.getLane 16 1 = 0x4700 ∧
+    fmad.getLane 16 2 = 0x4000 ∧ fmad.getLane 16 3 = 0x4400 ∧
+    fmad.getLane 16 6 = 0x4800 := by
+  native_decide
+
+theorem sve_fp_fma_h_vl256_semantics :
+    let full := svePtrueMask 31 16 256
+    let d := (((ZReg.zero.setLane 16 8 0xC000).setLane 16 9 0x4100)
+      |>.setLane 16 15 0xC400)
+    let a := (((ZReg.zero.setLane 16 8 0x3C00).setLane 16 9 0x4000)
+      |>.setLane 16 15 0x3E00)
+    let b := (((ZReg.zero.setLane 16 8 0x3C00).setLane 16 9 0x3800)
+      |>.setLane 16 15 0x3C00)
+    let fmla := sveFpFmaZ .fmla 16 256 full d a b
+    let fmls := sveFpFmaZ .fmls 16 256 full d a b
+    let fmad := sveFpFmaZ .fmad 16 256 full d a b
+    let fmsb := sveFpFmaZ .fmsb 16 256 full d a b
+    fmla.getLane 16 8 = 0xBC00 ∧ fmla.getLane 16 9 = 0x4300 ∧
+    fmls.getLane 16 8 = 0xC200 ∧ fmsb.getLane 16 15 = 0x4700 ∧
+    fmad.getLane 16 8 = 0xBC00 ∧ fmla.getLane 16 0 = 0x0000 := by
+  native_decide
+
+/-! SVE FP16 FNMLA/FNMLS/FNMAD/FNMSB. -/
+
+theorem sve_fnmla_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmla 16 0 (x 0) (x 1) (x 2)))) = 0x65624020 := by
+  decide +kernel
+
+theorem sve_fnmls_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmls 16 0 (x 0) (x 1) (x 2)))) = 0x65626020 := by
+  decide +kernel
+
+theorem sve_fnmad_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmad 16 0 (x 0) (x 1) (x 2)))) = 0x6562C020 := by
+  decide +kernel
+
+theorem sve_fnmsb_h_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmsb 16 0 (x 0) (x 1) (x 2)))) = 0x6562E020 := by
+  decide +kernel
+
+theorem sve_fnmla_s_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmla 32 0 (x 0) (x 1) (x 2)))) = 0x65A24020 := by
+  decide +kernel
+
+theorem sve_fnmls_s_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmls 32 0 (x 0) (x 1) (x 2)))) = 0x65A26020 := by
+  decide +kernel
+
+theorem sve_fnmad_d_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmad 64 0 (x 0) (x 1) (x 2)))) = 0x65E2C020 := by
+  decide +kernel
+
+theorem sve_fnmsb_d_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmsb 64 0 (x 0) (x 1) (x 2)))) = 0x65E2E020 := by
+  decide +kernel
+
+theorem sve_fnmad_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmad 16 3 (x 5) (x 10) (x 20)))) = 0x6574CD45 := by
+  decide +kernel
+
+theorem sve_fnmsb_h_z31_encodes :
+    encode (.vFp (.misc (.sveFpFma .fnmsb 16 7 (x 31) (x 31) (x 31)))) = 0x657FFFFF := by
+  decide +kernel
+
+theorem sve_fnmla_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fnmla 16 2 (x 4) (x 9) (x 12))))) =
+      some (.vFp (.misc (.sveFpFma .fnmla 16 2 (x 4) (x 9) (x 12)))) := by
+  decide +kernel
+
+theorem sve_fnmls_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fnmls 16 5 (x 7) (x 9) (x 15))))) =
+      some (.vFp (.misc (.sveFpFma .fnmls 16 5 (x 7) (x 9) (x 15)))) := by
+  decide +kernel
+
+theorem sve_fnmad_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fnmad 16 3 (x 2) (x 11) (x 20))))) =
+      some (.vFp (.misc (.sveFpFma .fnmad 16 3 (x 2) (x 11) (x 20)))) := by
+  decide +kernel
+
+theorem sve_fnmsb_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpFma .fnmsb 16 7 (x 31) (x 31) (x 31))))) =
+      some (.vFp (.misc (.sveFpFma .fnmsb 16 7 (x 31) (x 31) (x 31)))) := by
+  decide +kernel
+
+def sveFpFmaNegHD : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x3E00).setLane 16 1 0x4000)
+    |>.setLane 16 2 0x3800).setLane 16 3 0x4400)
+    |>.setLane 16 4 0xBE00).setLane 16 5 0x3800)
+    |>.setLane 16 6 0x4800).setLane 16 7 0x3E00
+
+theorem sve_fp_fma_neg_h_semantics :
+    let full := svePtrueMask 31 16 128
+    let fnmla := sveFpFmaZ .fnmla 16 128 full sveFpFmaNegHD sveFpFmaHA sveFpFmaHB
+    let fnmls := sveFpFmaZ .fnmls 16 128 full sveFpFmaNegHD sveFpFmaHA sveFpFmaHB
+    let fnmad := sveFpFmaZ .fnmad 16 128 full sveFpFmaNegHD sveFpFmaHA sveFpFmaHB
+    let fnmsb := sveFpFmaZ .fnmsb 16 128 full sveFpFmaNegHD sveFpFmaHA sveFpFmaHB
+    fnmla.getLane 16 0 = 0xC100 ∧ fnmla.getLane 16 1 = 0xC500 ∧
+    fnmla.getLane 16 2 = 0xBE00 ∧ fnmla.getLane 16 3 = 0xC380 ∧
+    fnmla.getLane 16 4 = 0xB800 ∧ fnmla.getLane 16 7 = 0xB800 ∧
+    fnmls.getLane 16 0 = 0xB800 ∧ fnmls.getLane 16 1 = 0x3C00 ∧
+    fnmls.getLane 16 2 = 0x3800 ∧ fnmls.getLane 16 3 = 0xC440 ∧
+    fnmls.getLane 16 4 = 0x4300 ∧ fnmls.getLane 16 7 = 0xC100 ∧
+    fnmad.getLane 16 0 = 0xC300 ∧ fnmad.getLane 16 1 = 0xC700 ∧
+    fnmad.getLane 16 2 = 0xC080 ∧ fnmad.getLane 16 3 = 0x4380 ∧
+    fnmad.getLane 16 4 = 0x4000 ∧ fnmad.getLane 16 7 = 0x4100 ∧
+    fnmsb.getLane 16 0 = 0x4100 ∧ fnmsb.getLane 16 1 = 0x4500 ∧
+    fnmsb.getLane 16 2 = 0xBF00 ∧ fnmsb.getLane 16 3 = 0xC440 ∧
+    fnmsb.getLane 16 4 = 0xC400 ∧ fnmsb.getLane 16 7 = 0xC300 := by
+  native_decide
+
+theorem sve_fp_fma_neg_h_partial_semantics :
+    let part := svePtrueMask 3 16 128
+    let fnmla := sveFpFmaZ .fnmla 16 128 part sveFpFmaNegHD sveFpFmaHA sveFpFmaHB
+    let fnmsb := sveFpFmaZ .fnmsb 16 128 part sveFpFmaNegHD sveFpFmaHA sveFpFmaHB
+    fnmla.getLane 16 0 = 0xC100 ∧ fnmla.getLane 16 1 = 0xC500 ∧
+    fnmla.getLane 16 2 = 0xBE00 ∧ fnmla.getLane 16 3 = 0x4400 ∧
+    fnmla.getLane 16 7 = 0x3E00 ∧
+    fnmsb.getLane 16 0 = 0x4100 ∧ fnmsb.getLane 16 1 = 0x4500 ∧
+    fnmsb.getLane 16 2 = 0xBF00 ∧ fnmsb.getLane 16 3 = 0x4400 ∧
+    fnmsb.getLane 16 6 = 0x4800 := by
+  native_decide
+
+theorem sve_fp_fma_neg_h_vl256_semantics :
+    let full := svePtrueMask 31 16 256
+    let d := (((ZReg.zero.setLane 16 8 0xC000).setLane 16 9 0x4100)
+      |>.setLane 16 13 0x3D00).setLane 16 15 0xC400
+    let a := (((ZReg.zero.setLane 16 8 0x3C00).setLane 16 9 0x4000)
+      |>.setLane 16 13 0xC000).setLane 16 15 0x3E00
+    let b := (((ZReg.zero.setLane 16 8 0x3C00).setLane 16 9 0x3800)
+      |>.setLane 16 13 0x3800).setLane 16 15 0x3C00
+    let fnmla := sveFpFmaZ .fnmla 16 256 full d a b
+    let fnmls := sveFpFmaZ .fnmls 16 256 full d a b
+    let fnmad := sveFpFmaZ .fnmad 16 256 full d a b
+    let fnmsb := sveFpFmaZ .fnmsb 16 256 full d a b
+    fnmla.getLane 16 8 = 0x3C00 ∧ fnmla.getLane 16 15 = 0x4100 ∧
+    fnmls.getLane 16 8 = 0x4200 ∧ fnmad.getLane 16 8 = 0x3C00 ∧
+    fnmsb.getLane 16 8 = 0xC200 ∧ fnmla.getLane 16 0 = 0x8000 := by
+  native_decide
+
+/-! FP16 scalar FMOV and SVE FP16 reductions FADDV/FADDA/FMAXV/FMINV/FMAXNMV/FMINNMV. -/
+
+theorem fmov_h_encodings :
+    encode (.vFp (.misc (.fmovHToGpr false (x 0) (x 0)))) = 0x1EE60000 ∧
+    encode (.vFp (.misc (.fmovGprToH false (x 0) (x 0)))) = 0x1EE70000 ∧
+    encode (.vFp (.misc (.fmovHToGpr true (x 0) (x 0)))) = 0x9EE60000 ∧
+    encode (.vFp (.misc (.fmovGprToH true (x 0) (x 0)))) = 0x9EE70000 ∧
+    encode (.vFp (.misc (.fmovHToGpr false (x 5) (x 9)))) = 0x1EE60125 ∧
+    encode (.vFp (.misc (.fmovGprToH false (x 9) (x 5)))) = 0x1EE700A9 := by
+  decide +kernel
+
+theorem fmov_h_roundtrips :
+    decode? (encode (.vFp (.misc (.fmovHToGpr false (x 5) (x 9))))) =
+      some (.vFp (.misc (.fmovHToGpr false (x 5) (x 9)))) ∧
+    decode? (encode (.vFp (.misc (.fmovGprToH true (x 9) (x 5))))) =
+      some (.vFp (.misc (.fmovGprToH true (x 9) (x 5)))) := by
+  decide +kernel
+
+def fmovHOutcomeState (o : Outcome) : State :=
+  match o with
+  | .running s => s
+  | _ => {}
+
+theorem fmov_h_semantics :
+    let s : State := { regs := RegFile.zero.set (x 5) 0x1234BCDA }
+    let s1 := fmovHOutcomeState (exec s (.vFp (.misc (.fmovGprToH true (x 9) (x 5)))))
+    let s2 := fmovHOutcomeState (exec s1 (.vFp (.misc (.fmovHToGpr true (x 6) (x 9)))))
+    let s3 := fmovHOutcomeState (exec s (.vFp (.misc (.fmovGprToH false (x 7) (x 5)))))
+    let s4 := fmovHOutcomeState (exec s3 (.vFp (.misc (.fmovHToGpr false (x 8) (x 7)))))
+    s1.fp.getH (x 9) = 0xBCDA ∧
+    s1.fp.getS (x 9) = 0x0000BCDA ∧
+    s2.getReg (x 6) = 0xBCDA ∧
+    s4.getReg (x 8) = 0xBCDA := by
+  native_decide
+
+theorem sve_faddv_h_encodes :
+    encode (.vFp (.misc (.sveFpReduce .fadd .h8 (x 0) 0 (x 1)))) = 0x65402020 := by
+  decide +kernel
+
+theorem sve_fmaxv_h_encodes :
+    encode (.vFp (.misc (.sveFpReduce .fmax .h8 (x 0) 0 (x 1)))) = 0x65462020 := by
+  decide +kernel
+
+theorem sve_fminv_h_encodes :
+    encode (.vFp (.misc (.sveFpReduce .fmin .h8 (x 0) 0 (x 1)))) = 0x65472020 := by
+  decide +kernel
+
+theorem sve_fmaxnmv_h_encodes :
+    encode (.vFp (.misc (.sveFpReduce .fmaxnm .h8 (x 0) 0 (x 1)))) = 0x65442020 := by
+  decide +kernel
+
+theorem sve_fminnmv_h_encodes :
+    encode (.vFp (.misc (.sveFpReduce .fminnm .h8 (x 0) 0 (x 1)))) = 0x65452020 := by
+  decide +kernel
+
+theorem sve_fadda_h_encodes :
+    encode (.vFp (.misc (.sveFpAddAcc .h8 (x 0) 0 (x 1)))) = 0x65582020 := by
+  decide +kernel
+
+theorem sve_faddv_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpReduce .fadd .h8 (x 5) 3 (x 10)))) = 0x65402D45 := by
+  decide +kernel
+
+theorem sve_fadda_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpAddAcc .h8 (x 5) 3 (x 10)))) = 0x65582D45 := by
+  decide +kernel
+
+theorem sve_faddv_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpReduce .fadd .h8 (x 5) 3 (x 10))))) =
+      some (.vFp (.misc (.sveFpReduce .fadd .h8 (x 5) 3 (x 10)))) := by
+  decide +kernel
+
+theorem sve_fmaxv_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpReduce .fmax .h8 (x 3) 2 (x 7))))) =
+      some (.vFp (.misc (.sveFpReduce .fmax .h8 (x 3) 2 (x 7)))) := by
+  decide +kernel
+
+theorem sve_fminv_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpReduce .fmin .h8 (x 4) 5 (x 9))))) =
+      some (.vFp (.misc (.sveFpReduce .fmin .h8 (x 4) 5 (x 9)))) := by
+  decide +kernel
+
+theorem sve_fmaxnmv_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpReduce .fmaxnm .h8 (x 6) 6 (x 11))))) =
+      some (.vFp (.misc (.sveFpReduce .fmaxnm .h8 (x 6) 6 (x 11)))) := by
+  decide +kernel
+
+theorem sve_fminnmv_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpReduce .fminnm .h8 (x 7) 7 (x 12))))) =
+      some (.vFp (.misc (.sveFpReduce .fminnm .h8 (x 7) 7 (x 12)))) := by
+  decide +kernel
+
+theorem sve_fadda_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpAddAcc .h8 (x 5) 3 (x 10))))) =
+      some (.vFp (.misc (.sveFpAddAcc .h8 (x 5) 3 (x 10)))) := by
+  decide +kernel
+
+def sveFpReduceHSrc : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x3C00).setLane 16 1 0x4100)
+    |>.setLane 16 2 0xC400).setLane 16 3 0x4800)
+    |>.setLane 16 4 0x3800).setLane 16 5 0xBC00)
+    |>.setLane 16 6 0x4000).setLane 16 7 0x4200
+
+theorem sve_fp_reduce_h_semantics :
+    let full := svePtrueMask 31 16 128
+    let part := svePtrueMask 2 16 128
+    sveFpReduce .fadd 16 128 full sveFpReduceHSrc = 0x4A00 ∧
+    sveFpReduce .fmax 16 128 full sveFpReduceHSrc = 0x4800 ∧
+    sveFpReduce .fmin 16 128 full sveFpReduceHSrc = 0xC400 ∧
+    sveFpReduce .fmaxnm 16 128 full sveFpReduceHSrc = 0x4800 ∧
+    sveFpReduce .fminnm 16 128 full sveFpReduceHSrc = 0xC400 ∧
+    sveFpReduce .fadd 16 128 part sveFpReduceHSrc = 0x4300 ∧
+    sveFpReduce .fmax 16 128 part sveFpReduceHSrc = 0x4100 ∧
+    sveFpReduce .fmin 16 128 part sveFpReduceHSrc = 0x3C00 ∧
+    sveFpReduce .fadd 16 128 PReg.zero sveFpReduceHSrc = 0 := by
+  native_decide
+
+theorem sve_fp_add_acc_h_semantics :
+    let full := svePtrueMask 31 16 128
+    let part := svePtrueMask 2 16 128
+    sveFpAddAcc 16 128 0x3C00 full sveFpReduceHSrc = 0x4A80 ∧
+    sveFpAddAcc 16 128 0x3C00 part sveFpReduceHSrc = 0x4480 ∧
+    sveFpAddAcc 16 128 0x3C00 PReg.zero sveFpReduceHSrc = 0x3C00 := by
+  native_decide
+
+theorem sve_fp_reduce_h_vl256_semantics :
+    let full := svePtrueMask 31 16 256
+    let src := (ZReg.zero.setLane 16 8 0x3C00).setLane 16 15 0x4000
+    sveFpReduce .fadd 16 256 full src = 0x4200 ∧
+    sveFpReduce .fmax 16 256 full src = 0x4000 ∧
+    sveFpReduce .fmin 16 256 full src = 0x0000 := by
+  native_decide

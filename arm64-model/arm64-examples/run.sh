@@ -1224,6 +1224,42 @@ set +e; "$runner" --vl 256 "$tmp/sve134"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve134 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve134: exit=$rc"
 
+# sve135: SVE FP16 FMLA/FMLS/FMAD/FMSB full and partial predicates at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve135.S" "$tmp/sve135"
+set +e; "$runner" "$tmp/sve135"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve135 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve135: exit=$rc"
+
+# sve136: SVE FP16 FMLA/FMLS/FMAD/FMSB full and partial predicates at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve136.S" "$tmp/sve136"
+set +e; "$runner" --vl 256 "$tmp/sve136"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve136 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve136: exit=$rc"
+
+# sve137: SVE FP16 FNMLA/FNMLS/FNMAD/FNMSB full and partial predicates at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve137.S" "$tmp/sve137"
+set +e; "$runner" "$tmp/sve137"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve137 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve137: exit=$rc"
+
+# sve138: SVE FP16 FNMLA/FNMLS/FNMAD/FNMSB full and partial predicates at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve138.S" "$tmp/sve138"
+set +e; "$runner" --vl 256 "$tmp/sve138"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve138 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve138: exit=$rc"
+
+# sve139: SVE FP16 reductions FADDV/FADDA/FMAXV/FMINV/FMAXNMV/FMINNMV and scalar H FMOV at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve139.S" "$tmp/sve139"
+set +e; "$runner" "$tmp/sve139"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve139 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve139: exit=$rc"
+
+# sve140: SVE FP16 reductions FADDV/FADDA/FMAXV/FMINV/FMAXNMV/FMINNMV and scalar H FMOV at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve140.S" "$tmp/sve140"
+set +e; "$runner" --vl 256 "$tmp/sve140"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve140 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve140: exit=$rc"
+
 # sme1: SME SMSTART/SMSTOP control and ZERO {ZA}
 build_arch armv9-a+sme "$here/sve/sme1.S" "$tmp/sme1"
 set +e; "$runner" "$tmp/sme1"; rc=$?; set -e
@@ -1337,6 +1373,12 @@ build "$here/threads/tgkill_restart.S" "$tmp/tgkill_restart"
 set +e; "$runner" "$tmp/tgkill_restart"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "tgkill_restart failed: exit=$rc" >&2; exit 1; }
 echo "ok tgkill_restart: exit=$rc"
+
+# fork_wait4: real fork (clone+SIGCHLD), blocking wait4, memory isolation, pgid/sid
+build "$here/threads/fork_wait4.S" "$tmp/fork_wait4"
+set +e; "$runner" "$tmp/fork_wait4"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fork_wait4 failed: exit=$rc" >&2; exit 1; }
+echo "ok fork_wait4: exit=$rc"
 
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"

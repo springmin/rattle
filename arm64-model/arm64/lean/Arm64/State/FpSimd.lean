@@ -32,6 +32,13 @@ def FpState.setS (s : FpState) (r : Reg) (x : UInt32) : FpState :=
   let old := s.regs.get r
   { s with regs := s.regs.set r { old with lo := x.toUInt64, hi := 0 } }
 
+def FpState.getH (s : FpState) (r : Reg) : UInt32 :=
+  (s.regs.get r).lo.toUInt32 &&& 0xFFFF
+
+def FpState.setH (s : FpState) (r : Reg) (x : UInt32) : FpState :=
+  let old := s.regs.get r
+  { s with regs := s.regs.set r { old with lo := (x &&& 0xFFFF).toUInt64, hi := 0 } }
+
 def FpState.getD (s : FpState) (r : Reg) : UInt64 := (s.regs.get r).lo
 
 def FpState.setD (s : FpState) (r : Reg) (x : UInt64) : FpState :=

@@ -1644,7 +1644,8 @@ def sveFpAddAcc (bits vl : Nat) (acc : UInt64) (pred : PReg)
   let mask := laneMaskN bits
   let lanes := vl / bits
   let eb := bits / 8
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let rec go : Nat → Nat → UInt64 → UInt64
     | 0, _, a => a &&& mask
     | fuel + 1, i, a =>
@@ -1681,7 +1682,8 @@ def sveFpReduce (op : VecFpBinKind) (bits vl : Nat) (pred : PReg) (zn : ZReg) : 
   let mask := laneMaskN bits
   let lanes := vl / bits
   let eb := bits / 8
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let rec go : Nat → Nat → Option UInt64 → UInt64
     | 0, _, acc => match acc with | some v => v | none => 0
     | fuel + 1, i, acc =>
@@ -3633,7 +3635,8 @@ def sveFpFmaZ (kind : SveFpFmaKind) (bits vl : Nat) (pred : PReg)
     (zd zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
   let eb := bits / 8
-  let size : VecSize := if bits == 32 then .s4 else .d2
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
   let mask := laneMaskN bits
   let rec go : Nat → Nat → ZReg → ZReg
     | 0, _, acc => acc
@@ -3648,6 +3651,18 @@ def sveFpFmaZ (kind : SveFpFmaKind) (bits vl : Nat) (pred : PReg)
             | .fmls => vecFpBinLane size .fsub d (vecFpBinLane size .fmul a b)
             | .fmad => vecFpBinLane size .fadd (vecFpBinLane size .fmul d a) b
             | .fmsb => vecFpBinLane size .fsub b (vecFpBinLane size .fmul d a)
+            | .fnmla =>
+                vecFpUnaryLane size .fneg
+                  (vecFpBinLane size .fadd d (vecFpBinLane size .fmul a b))
+            | .fnmls =>
+                vecFpUnaryLane size .fneg
+                  (vecFpBinLane size .fsub d (vecFpBinLane size .fmul a b))
+            | .fnmad =>
+                vecFpUnaryLane size .fneg
+                  (vecFpBinLane size .fadd (vecFpBinLane size .fmul d a) b)
+            | .fnmsb =>
+                vecFpUnaryLane size .fneg
+                  (vecFpBinLane size .fsub b (vecFpBinLane size .fmul d a))
           go fuel (i + 1) (acc.setLane bits i (r &&& mask))
         else go fuel (i + 1) acc
   go lanes 0 zd
@@ -5694,16 +5709,20 @@ def exec (s : State) (i : Instr) : Outcome :=
                 (s.sve.getZ zn)
               let fp' :=
                 if size == .d2 then s.fp.setD pd val
+                else if size == .h8 || size == .h4 then s.fp.setH pd val.toUInt32
                 else s.fp.setS pd val.toUInt32
               .running { next with fp := fp' }
           | .sveFpAddAcc size pd pg zm =>
               let pred := s.sve.getP pg.toNat
               let bits := vecSizeBits size
               let acc :=
-                if size == .d2 then s.fp.getD pd else (s.fp.getS pd).toUInt64
+                if size == .d2 then s.fp.getD pd
+                else if size == .h8 || size == .h4 then (s.fp.getH pd).toUInt64
+                else (s.fp.getS pd).toUInt64
               let val := sveFpAddAcc bits s.sve.vl acc pred (s.sve.getZ zm)
               let fp' :=
                 if size == .d2 then s.fp.setD pd val
+                else if size == .h8 || size == .h4 then s.fp.setH pd val.toUInt32
                 else s.fp.setS pd val.toUInt32
               .running { next with fp := fp' }
           | .sveIntReduce signed isMax bits pd pg zn =>
@@ -6298,6 +6317,12 @@ def exec (s : State) (i : Instr) : Outcome :=
               .tlbiOp next op2 isInner rt
           | .dcZva rt =>
               .dcZva next rt
+          | .fmovGprToH is64 rd rn =>
+              let v := (s.getReg rn) &&& 0xFFFF
+              .running { next with fp := s.fp.setH rd v.toUInt32 }
+          | .fmovHToGpr is64 rd rn =>
+              let v := (s.fp.getH rn).toUInt64
+              .running (next.setReg rd (if is64 then v else v &&& 0xFFFFFFFF))
           | .fcvtIntW mode srcDouble rd rn =>
               let f : Float :=
                 if srcDouble then floatBits (s.fp.getD rn)

@@ -160,6 +160,10 @@ abbrev pub scrFiqBit : ℕ
 scrFiqBit = 4
 abbrev pub scrEaBit : ℕ
 scrEaBit = 8
+abbrev pub scrSmdBit : ℕ
+scrSmdBit = 0x80
+abbrev pub scrHceBit : ℕ
+scrHceBit = 0x100
 abbrev pub scrTwiBit : ℕ
 scrTwiBit = 0x1000
 abbrev pub scrTweBit : ℕ

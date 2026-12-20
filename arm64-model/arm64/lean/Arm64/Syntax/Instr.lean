@@ -148,7 +148,7 @@ inductive SveSatKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFpFmaKind where
-  | fmla | fmls | fmad | fmsb
+  | fmla | fmls | fmad | fmsb | fnmla | fnmls | fnmad | fnmsb
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFpCmpKind where
@@ -443,6 +443,8 @@ inductive MiscOp where
   | tlbi (isVa isInner : Bool) (rt : Reg)
   | tlbiOp (op2 : UInt32) (isInner : Bool) (rt : Reg)
   | dcZva (rt : Reg)
+  | fmovGprToH (is64 : Bool) (rd rn : Reg)
+  | fmovHToGpr (is64 : Bool) (rd rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive VecFpOp where

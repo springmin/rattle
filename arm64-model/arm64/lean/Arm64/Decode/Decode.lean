@@ -880,15 +880,17 @@ def decode? (w : UInt32) : Option Instr :=
     let sz := field w 22 2
     match kind? with
     | none =>
-        if op == 0x18 && sz >= 2 then
-          let vs : VecSize := if sz == 3 then .d2 else .s4
+        if op == 0x18 && sz >= 1 then
+          let vs : VecSize :=
+            if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
           some (.vFp (.misc (.sveFpAddAcc vs (regField w 0)
             (field w 10 3) (regField w 5))))
         else none
     | some kind =>
-        if sz < 2 then none
+        if sz < 1 then none
         else
-          let vs : VecSize := if sz == 3 then .d2 else .s4
+          let vs : VecSize :=
+            if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
           some (.vFp (.misc (.sveFpReduce kind vs (regField w 0)
             (field w 10 3) (regField w 5))))
   else if (w &&& 0xFF20E000) = 0x44002000 then
@@ -1864,16 +1866,21 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE0E000) = 0xE5E04000 then
     some (.vFp (.misc (.sveContigScalar true 64 (regField w 0) (regField w 5)
       (regField w 16) (field w 10 3))))
-  else if (w &&& 0xFFA00000) = 0x65A00000 then
+  else if (w &&& 0xFFA00000) = 0x65A00000 ||
+      (w &&& 0xFFA00000) = 0x65200000 then
     let op := field w 13 3
     let kind? : Option SveFpFmaKind :=
       if op == 0 then some .fmla else if op == 1 then some .fmls
-      else if op == 4 then some .fmad else if op == 5 then some .fmsb else none
+      else if op == 2 then some .fnmla else if op == 3 then some .fnmls
+      else if op == 4 then some .fmad else if op == 5 then some .fmsb
+      else if op == 6 then some .fnmad else if op == 7 then some .fnmsb
+      else none
     match kind? with
     | none => none
     | some kind =>
-        let isDouble := ((w >>> 22) &&& 1) != 0
-        some (.vFp (.misc (.sveFpFma kind (if isDouble then 64 else 32)
+        let sz := field w 22 2
+        let bits : UInt32 := if sz == 1 then 16 else if sz == 3 then 64 else 32
+        some (.vFp (.misc (.sveFpFma kind bits
           (field w 10 3) (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFA04000) = 0x65804000 then
     let opbits := (if ((w >>> 4) &&& 1) != 0 then (1 : UInt32) else 0) |||
@@ -2116,6 +2123,14 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fmovGprToS (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x1E260000 then
     some (.fmovSToGpr (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1EE60000 then
+    some (.vFp (.misc (.fmovHToGpr false (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x9EE60000 then
+    some (.vFp (.misc (.fmovHToGpr true (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x1EE70000 then
+    some (.vFp (.misc (.fmovGprToH false (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x9EE70000 then
+    some (.vFp (.misc (.fmovGprToH true (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x1E244000 then
     some (.frintS .n (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x1E24C000 then

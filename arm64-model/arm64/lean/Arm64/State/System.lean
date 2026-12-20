@@ -115,8 +115,13 @@ def scrNsBit : UInt64 := 1
 def scrIrqBit : UInt64 := 2
 def scrFiqBit : UInt64 := 4
 def scrEaBit : UInt64 := 8
+def scrSmdBit : UInt64 := (1 : UInt64) <<< 7
+def scrHceBit : UInt64 := (1 : UInt64) <<< 8
 def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
+
+/-- ESR value for an AArch64 undefined instruction exception. -/
+def esrForUndefinedInstruction : UInt32 := 0x02000000
 
 /-- SCTLR_EL1 WFx trap-disable bits (0 traps EL0 WFx to EL1). -/
 def sctlrNtwiBit : UInt64 := (1 : UInt64) <<< 16
@@ -427,16 +432,25 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
 def svcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=
   takeException m .synchronous (svcSource m.sys.pstate) (esrForSvc imm)
 
-/-- Take the synchronous exception caused by `HVC #imm16`, entering EL2. -/
+/-- Take the synchronous exception caused by `HVC #imm16`, entering EL2.
+    SCR_EL3.HCE=0 makes HVC UNDEFINED at EL1 and EL0. -/
 def hvcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=
-  let source :=
-    if m.sys.currentEl == .el2 then svcSource m.sys.pstate else .lowerA64
-  takeExceptionToEl2 m .synchronous source (esrForHvc imm)
+  if (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+      (m.sys.scrEl3 &&& scrHceBit) == 0 then
+    takeException m .synchronous (svcSource m.sys.pstate) esrForUndefinedInstruction
+  else
+    let source :=
+      if m.sys.currentEl == .el2 then svcSource m.sys.pstate else .lowerA64
+    takeExceptionToEl2 m .synchronous source (esrForHvc imm)
 
 /-- Take the synchronous exception caused by `SMC #imm16`, entering EL2 when
-    HCR_EL2.TSC traps an EL1 SMC, otherwise entering EL3. -/
+    HCR_EL2.TSC traps an EL1 SMC, otherwise entering EL3. SCR_EL3.SMD=1 makes
+    SMC UNDEFINED at EL1 and EL0. -/
 def smcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=
-  if smcTrapsToEl2 m then
+  if (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+      (m.sys.scrEl3 &&& scrSmdBit) != 0 then
+    takeException m .synchronous (svcSource m.sys.pstate) esrForUndefinedInstruction
+  else if smcTrapsToEl2 m then
     takeExceptionToEl2 m .synchronous .lowerA64 (esrForSmc imm)
   else
     let source :=
