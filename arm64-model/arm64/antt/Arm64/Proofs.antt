@@ -1,0 +1,1667 @@
+-- SPDX-License-Identifier: Apache-2.0
+from std.Bool use Bool, true, false, not, beq, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌, refl
+use Arm64.State.{Flags, sysRegCode, spEl0, spEl1, nzcv, daif, currentEl, spsel, cntvoffEl2, cnthctlEl2, sctlrEl2, ttbr0El2, tcrEl2, mairEl2, vpidrEl2, ichHcrEl2, ichVmcrEl2, ichLr0El2, ichLr1El2, ichLr2El2, ichLr3El2, iccRprEl1, iccHppir1El1, iccDirEl1, svcr, scrEl3, vbarEl3, elrEl3, spsrEl3, esrEl3, farEl3, sctlrEl3, ttbr0El3, tcrEl3, mairEl3, scrNsBit, scrIrqBit, scrFiqBit, scrEaBit, cnthctlEl1PctenBit, cnthctlEl1PcenBit, cnthctlEl1TvtBit, cnthctlEl1TvctBit, hcrViBit, hcrVfBit, gicIarSpuriousId, gicMaxIrq, lrStatePendingBit, lrStateActiveBit, ichHcrEnBit, ichHcrUieBit, ichHcrLrEnpieBit, ichHcrNpieBit, gicDefaultPriority, gicGroup1All, gicIgrpenEnableBit, gicSgiLast, gicPpiLast, gicSpiFirst, gicSpiLast, gicSpiCount, gicdCtlrOffset, gicdIgrouprOffset, gicdIsenablerOffset, gicdIpriorityrOffset, gicdIrouterOffset, gicdIrouterStride, gicrWakerOffset, gicrSgiBase, gicrIsenabler0Offset, gicrIpriorityr0Offset, gicRunningPriorityIdle, gicRunningPriorityActiveDefault, gicMaxCpuTargets, iccCtlrEoiModeBit, gicItsCommandStride, gicItsCmdMapdOp, gicItsCmdMapcOp, gicItsCmdMaptiOp, gicItsCmdMoviOp, gicItsCmdInvOp, gicItsCmdDiscardOp, gicItsCmdClearOp, gicItsCmdSyncOp, gicItsCmdVmoviOp, gicItsCmdVmovpOp, gicItsCmdVsgiOp, gicItsCmdVmappOp, gicItsCmdVmaptiOp, gicItsCmdVinvalOp, gicItsCmdIntOp, gicItsCmdInvallOp, gicItsCmdMovallOp, gicItsCmdVmapiOp, gicrVptDirtyBit, gicrVptPendingLastBit, gicrVptIdaiBit, gicLpiTableAlignMask, gicLpiPendingBitsPerByte, gicItsCmdDeviceShift, gicItsBaserOffset, gicItsBaserIndirectBit, gicItsBaserTypeShift, gicItsBaserEntrySizeShift, gicItsBaserPageSizeShift, gicItsBaserDeviceType, gicItsBaserCollectionType, gicItsBaserVpeType, gicItsBaserValidBit, gicItsBaserBaseMask, gicItsBaserCollectionOffset, gicItsBaserVpeOffset, gicItsDteValidBit, gicItsDteEventBitsShift, gicItsDteSizeMask, gicItsDteIttShift, gicItsDteIttMask, gicItsDteIttFieldMask, gicItsCteValidBit, gicItsCteRdbaseShift, gicItsCteRdbaseMask, gicItsVteValidBit, gicItsVteSizeShift, gicItsVteSizeMask, gicItsVteAddrShift, gicItsVteAddrMask, gicItsVteRdbaseShift, gicItsMapdSizeMask, gicItsMapdIttShift, gicItsMapdIttFieldMask, gicItsMapcRdbaseShift, gicItsMapcIcidMask, gicItsIteValidBit, gicItsIteInttypeShift, gicItsItePhysicalInttype, gicItsIteIntidShift, gicItsIteIntidMask, gicItsIteIcidShift, gicItsIteVpeidShift, gicItsIteStride, gicItsIteDoorbellOffset, gicItsIteDoorbellSpurious, gicItsVmappAllocBit, gicItsVmappPtzBit, gicItsVmappVconfShift, gicItsVmappVconfMask, gicItsVmappVpeidShift, gicItsVmappRdbaseShift, gicItsVmappValidBit, gicItsVmappVptSizeMask, gicItsVmappVptAddrShift, gicItsVmaptiVpeidShift, gicItsVmaptiVintidMask, gicItsVmaptiDoorbellShift, gicItsVmoviVpeidShift, gicItsVmoviDbValidBit, gicItsVmoviDoorbellShift, gicItsVmovpSeqnumShift, gicItsVmovpItsListMask, gicItsVmovpVpeidShift, gicItsVmovpDbBit, gicItsVmovpDefaultDoorbellMask, gicItsVinvalVpeidShift, gicItsVsgiSgiShift, gicItsVsgiSgiMask, gicItsVsgiPriorityShift, gicItsVsgiPriorityMask, gicItsVsgiGroupBit, gicItsVsgiClearBit, gicItsVsgiEnableBit, gicItsVsgiVpeidShift, gicLpiFirstIntid, gicLpiConfigEnableBit, gicLpiConfigPriorityMask, gicVirtTimerPpi, gicItsEnableBit, gicItsQuiescentBit, gicItsCtlrOffset, gicItsCbaserOffset, gicItsCwriterOffset, gicItsCreadrOffset, gicItsCreadrStalledBit, gicVsgiDefaultPriority, gicVsgiPriorityNibbleShift, gicrPropbaserOffset, gicrPendbaserOffset, gicrVlpiOffset, gicrVpropbaserOffset, gicrVpendbaserOffset, gicrVpropIdbitsMask, gicrVpropAddrShift, gicrVpropAddrMask, gicrVpendAddrShift, gicrVpendAddrMask, gicrVpendDirtyBit, gicrVpendPendingLastBit, gicrVpendIdaiBit, gicrVpendValidBit}
+use Arm64.Exception.{vectorOffset, lowerA64, lowerA32, currentSP0, currentSPx, irq, fiq, synchronous, serror}
+use Arm64.Instr.{Cond, eq, ne, cs, cc, mi, pl, vs, vc, hi, ls, ge, lt, gt, le, al, vecSizeBits, vecSizeIsQ, b16, b8, h8, h4, s2, d2, sveShiftBaseB, sveShiftBaseH, sveShiftBaseS, sveShiftBaseD, sveMulBase, sveFpAddBaseS, sveFpAddBaseD, sveFpPredBaseS, sveFpPredBaseD, sveFpPredDivOp, sveFpPredMaxOp, sveFpPredMinOp, sveFpPredMaxnmOp, sveFpPredMinmOp, sveCmpEqBase, sveCmpNeBase, sveCmpGtBase, sveCmpHiBase, sveDivBase, sveDupLaneBase, sveMlaBase, sveDotBase, sveDotMask, sveDotUnsignedBit, sveMatchBase, sveMatchMask, sveMatchNegateBit, sveNarrowShiftBase, sveNarrowShiftMask, sveNarrowShiftTopBit, sveNarrowShiftRoundBit, sveSqxtnBase, sveSqxtnMask, sveSqxtnTopBit, sveSqxtnUqBit, sveSqxtnSqxtunBit, sveSqxtnSizeBBit, sveSqxtnSizeHBit, sveSqxtnSizeSBit, sveAddhnBase, sveAddhnMask, sveAddhnTopBit, sveAddhnRoundBit, sveSubhnBase, sveSubhnMask, sveSubhnTopBit, sveSubhnRoundBit, sveSatAccBase, sveSatAccMask, sveSatAccSuqaddOp, sveSatAccUsqaddOp, sveSqUnaryBase, sveSqUnaryMask, sveSqUnaryNegBit, sveHaddBase, sveHaddMask, sveHaddShaddOp, sveHaddUhaddOp, sveHaddSrhaddOp, sveHaddUrhaddOp, sveHsubBase, sveHsubMask, sveHsubShsubOp, sveHsubUhsubOp, sveHsubShsubrOp, sveHsubUhsubrOp, svePairBase, svePairMask, svePairAddOp, svePairSmaxOp, svePairUmaxOp, svePairSminOp, svePairUminOp, sveAddLongPairBase, sveAddLongPairMask, sveAddLongPairSadalpOp, sveAddLongPairUadalpOp, svePmullBase, svePmullMask, svePmullTopBit, svePmullSizeH, svePmullSizeD, sveAbaBase, sveAbaMask, sveAbaUnsignedBit, sveAbalBase, sveAbalMask, sveAbalTopBit, sveAbalUnsignedBit, sveSqdmulhBase, sveSqdmulhMask, sveSqdmulhRoundBit, sveSqrdmlBase, sveSqrdmlMask, sveSqrdmlSubBit, sveMlalBase, sveMlalMask, sveMlalTopBit, sveMlalUnsignedBit, sveMlalSubtractBit, sveMullBase, sveMullMask, sveMullTopBit, sveMullUnsignedBit, sveSqdmlalBase, sveSqdmlalMask, sveSqdmlalTopBit, sveSqdmlalSubtractBit, sveSqdmullBase, sveSqdmullMask, sveSqdmullTopBit, sveMulhBase, sveExtBase, sveEor3Base, sveBitwiseBslBase, sveBitwiseBsl1nBase, sveBitwiseBsl2nBase, sveBitwiseNbslBase, sveBitwiseBcaxBase, svePfalseBase, sveLoadReplicateBase, sveLoadReplicateSizeLowBit, sveLoadReplicateSizeHighBit, sveMovprfxBase, sveMovprfxMergeBit, sveMovImmBase, sveMovImmShiftBit, sveImmMinMaxBase, sveImmMinMaxUnsignedBit, sveImmMinMaxMinBit, sveDupMBase, sveDupMNBit, sveDupMImmrBit, sveDupMImmsBit, sveUnaryBase, sveUnaryAbsOp, sveUnaryNegOp, sveUnaryClsOp, sveUnaryClzOp, sveUnaryCntOp, sveUnaryNotOp, sveRbitBase, sveFpUnaryFabsBase, sveFpUnaryFnegBase, sveFpUnaryFsqrtBase, sveFpCvtBase, sveFpRintNOp, sveFpRintPOp, sveFpRintMOp, sveFpRintZOp, sveFpRintAOp, sveFpRintXOp, sveFpRintIOp, sveFpCvtScvtfOp, sveFpCvtUcvtfOp, sveFpCvtFcvtzsOp, sveFpCvtFcvtzuOp, sveFpCvtDoubleDelta, sveFpCrossFcvtSFromDOp, sveFpCrossFcvtDFromSOp, sveFpCrossScvtfDFromSOp, sveFpCrossScvtfSFromDOp, sveFpCrossUcvtfDFromSOp, sveFpCrossUcvtfSFromDOp, sveFpCrossFcvtzsSFromDOp, sveFpCrossFcvtzsDFromSOp, sveFpCrossFcvtzuSFromDOp, sveFpCrossFcvtzuDFromSOp, sveVarShiftBase, sveVarShiftAsrOp, sveVarShiftLsrOp, sveVarShiftLslOp, sveRoundShiftBase, sveRoundShiftMask, sveRoundShiftSrshrOp, sveRoundShiftUrshrOp, sveRshlBase, sveRshlSrshlOp, sveRshlUrshlOp, sveAbdBase, sveAbdSAbdOp, sveAbdUAbdOp, svePmulBase, sveTblBase, sveTblOneOp, sveTblTwoOp, sveTbxBase, sveTbxMask, sveFpReduceBase, sveFpReduceAddOp, sveFpReduceMaxnmOp, sveFpReduceMinmOp, sveFpReduceMaxOp, sveFpReduceMinOp, sveFpAddAccBase, sveIntReduceBase, sveIntReduceSMaxOp, sveIntReduceUMaxOp, sveIntReduceSMinOp, sveIntReduceUMinOp, sveBitReduceBase, sveBitReduceOrrOp, sveBitReduceEorOp, sveBitReduceAndOp, sveLastBase, sveLastAfterOp, sveLastBeforeOp, sveSetffrEncoding, sveWrffrBase, sveRdffrBase, sveRdffrPredBase, sveGatherLd1wBase, sveGatherSt1wBase, sveGatherLd1dBase, sveGatherSt1dBase, sveGatherScaleBit, sveGatherLdSignBit, sveGatherStSignBit, sveMovPredImmBase, sveMovPredImmShiftBit, sveMovPredGprBase, smeZeroZt0Encoding, svePermZip1Base, svePermZip2Base, svePermUzp1Base, svePermUzp2Base, svePermTrn1Base, svePermTrn2Base, sveRevBase, sveSelBase, sveCntpBase, sveRdvlBase, sveAddvlBase, sveSatArithBase, sveUnpkBase, sveUnpkOpBase, sveContigScalarLoadB, sveContigScalarLoadH, sveContigScalarLoadS, sveContigScalarLoadD, sveContigScalarStoreB, sveContigScalarStoreH, sveContigScalarStoreS, sveContigScalarStoreD, sveContigNtLoadB, sveContigNtLoadH, sveContigNtLoadS, sveContigNtLoadD, sveContigNtStoreB, sveContigNtStoreH, sveContigNtStoreS, sveContigNtStoreD, sveContigNtScalarLoadB, sveContigNtScalarLoadH, sveContigNtScalarLoadS, sveContigNtScalarLoadD, sveContigNtScalarStoreB, sveContigNtScalarStoreH, sveContigNtScalarStoreS, sveContigNtScalarStoreD, sveFpFmaBase, sveFpFmaOpFmls, sveFpFmaOpFmad, sveFpFmaOpFmsb, sveFpCmpBase, sveFpCmpOpEq, sveFpCmpOpAcge, sveAddShiftKindShift, sveAddShiftTypeBit, sveCountBase, sveCountIncBit, sveCountDecBit, fpRegOffsetBase, fpRegOffsetLoadBit, fpRegOffsetQBit, fpRegOffsetScaledBit, smeControlBase, smeZeroZaEncoding, smeMovaReadBase, smeMovaWriteBase, smeZaLoadBase, smeZaStoreBit, smeMovazBase, smeZtLoadBase, smeZtStoreBase, smeAddhaBase, smeAddvaBase, smeMopaSSBase, smeMopaSUBase, smeMopaUSBase, smeMopaUUBase, smeMopaHBit, smeFmopaBase, smeFmopaSubBit, smeBfmopaBase, smeBfmopaSubBit, smeLuti2Count1Base, smeLuti2Count2Base, smeLuti2Count4Base, smeLuti4Flip, smeLutiSize16Bit, smeLutiSize32Bit, memRegOffsetBase, qUnscaledLoadBase, qUnscaledStoreBase, byteMemIndexedBase, vdupGprBase, vShiftVecBase, vxtnBase, vshllBase, vBitwiseQ0Base, hvcBase, smcBase, hvcImmShift, smcImmShift, hvcEsrBase, smcEsrBase}
+use Arm64.Instr.{s4}
+
+unfoldable pub Cond-holds : (f : Flags) → Cond → Bool
+Cond-holds f eq = f.z
+Cond-holds f ne = not f.z
+Cond-holds f cs = f.c
+Cond-holds f cc = not f.c
+Cond-holds f mi = f.n
+Cond-holds f pl = not f.n
+Cond-holds f vs = f.v
+Cond-holds f vc = not f.v
+Cond-holds f hi = f.c && not f.z
+Cond-holds f ls = not f.c || f.z
+Cond-holds f ge = beq f.n f.v
+Cond-holds f lt = not (beq f.n f.v)
+Cond-holds f gt = not f.z && beq f.n f.v
+Cond-holds f le = f.z || not (beq f.n f.v)
+Cond-holds f al = true
+
+cond_eq_holds : (f : Flags) → Cond-holds f eq ≡ f.z
+unfolding Cond-holds
+cond_eq_holds f = refl
+
+cond_ne_holds : (f : Flags) → Cond-holds f ne ≡ not f.z
+unfolding Cond-holds
+cond_ne_holds f = refl
+
+cond_cs_holds : (f : Flags) → Cond-holds f cs ≡ f.c
+unfolding Cond-holds
+cond_cs_holds f = refl
+
+cond_mi_holds : (f : Flags) → Cond-holds f mi ≡ f.n
+unfolding Cond-holds
+cond_mi_holds f = refl
+
+cond_vs_holds : (f : Flags) → Cond-holds f vs ≡ f.v
+unfolding Cond-holds
+cond_vs_holds f = refl
+
+cond_hi_holds : (f : Flags) → Cond-holds f hi ≡ (f.c && not f.z)
+unfolding Cond-holds
+cond_hi_holds f = refl
+
+cond_ls_holds : (f : Flags) → Cond-holds f ls ≡ (not f.c || f.z)
+unfolding Cond-holds
+cond_ls_holds f = refl
+
+cond_ge_holds : (f : Flags) → Cond-holds f ge ≡ beq f.n f.v
+unfolding Cond-holds
+cond_ge_holds f = refl
+
+cond_gt_holds : (f : Flags) → Cond-holds f gt ≡ (not f.z && beq f.n f.v)
+unfolding Cond-holds
+cond_gt_holds f = refl
+
+cond_le_holds : (f : Flags) → Cond-holds f le ≡ (f.z || not (beq f.n f.v))
+unfolding Cond-holds
+cond_le_holds f = refl
+
+cond_al_holds : (f : Flags) → Cond-holds f al ≡ true
+unfolding Cond-holds
+cond_al_holds f = refl
+
+vector_irq_lower : vectorOffset irq lowerA64 ≡ 1152
+vector_irq_lower = refl
+
+vector_fiq_currentspx : vectorOffset fiq currentSPx ≡ 768
+vector_fiq_currentspx = refl
+
+vector_sync_lower : vectorOffset synchronous lowerA64 ≡ 1024
+vector_sync_lower = refl
+
+vector_serror_lower : vectorOffset serror lowerA64 ≡ 1408
+vector_serror_lower = refl
+
+vector_sync_currentsp0 : vectorOffset synchronous currentSP0 ≡ 0
+vector_sync_currentsp0 = refl
+
+vector_serror_currentspx : vectorOffset serror currentSPx ≡ 896
+vector_serror_currentspx = refl
+
+vector_irq_lowera32 : vectorOffset irq lowerA32 ≡ 1664
+vector_irq_lowera32 = refl
+
+vector_sync_lowera32 : vectorOffset synchronous lowerA32 ≡ 1536
+vector_sync_lowera32 = refl
+
+vec_bits_s4 : vecSizeBits s4 ≡ 32
+vec_bits_s4 = refl
+
+vec_bits_d2 : vecSizeBits d2 ≡ 64
+vec_bits_d2 = refl
+
+vec_bits_h8 : vecSizeBits h8 ≡ 16
+vec_bits_h8 = refl
+
+vec_q_b16 : vecSizeIsQ b16 ≡ true
+vec_q_b16 = refl
+
+vec_q_b8 : vecSizeIsQ b8 ≡ false
+vec_q_b8 = refl
+
+vec_q_d2 : vecSizeIsQ d2 ≡ true
+vec_q_d2 = refl
+
+vec_bits_h4 : vecSizeBits h4 ≡ 16
+vec_bits_h4 = refl
+
+vec_bits_s2 : vecSizeBits s2 ≡ 32
+vec_bits_s2 = refl
+
+vec_bits_b8 : vecSizeBits b8 ≡ 8
+vec_bits_b8 = refl
+
+vec_q_h4 : vecSizeIsQ h4 ≡ false
+vec_q_h4 = refl
+
+vec_q_s2 : vecSizeIsQ s2 ≡ false
+vec_q_s2 = refl
+
+vec_q_h8 : vecSizeIsQ h8 ≡ true
+vec_q_h8 = refl
+
+sysreg_sp_el0_code : sysRegCode spEl0 ≡ 0xD5384100
+sysreg_sp_el0_code = refl
+
+sysreg_sp_el1_code : sysRegCode spEl1 ≡ 0xD53C4100
+sysreg_sp_el1_code = refl
+
+sysreg_nzcv_code : sysRegCode nzcv ≡ 0xD53B4200
+sysreg_nzcv_code = refl
+
+sysreg_daif_code : sysRegCode daif ≡ 0xD53B4220
+sysreg_daif_code = refl
+
+sysreg_currentel_code : sysRegCode currentEl ≡ 0xD5384240
+sysreg_currentel_code = refl
+
+sysreg_spsel_code : sysRegCode spsel ≡ 0xD5384200
+sysreg_spsel_code = refl
+
+sysreg_cntvoff_code : sysRegCode cntvoffEl2 ≡ 0xD53CE060
+sysreg_cntvoff_code = refl
+
+sysreg_cnthctl_code : sysRegCode cnthctlEl2 ≡ 0xD53CE100
+sysreg_cnthctl_code = refl
+
+sysreg_sctlr_el2_code : sysRegCode sctlrEl2 ≡ 0xD53C1000
+sysreg_sctlr_el2_code = refl
+
+sysreg_ttbr0_el2_code : sysRegCode ttbr0El2 ≡ 0xD53C2000
+sysreg_ttbr0_el2_code = refl
+
+sysreg_tcr_el2_code : sysRegCode tcrEl2 ≡ 0xD53C2040
+sysreg_tcr_el2_code = refl
+
+sysreg_mair_el2_code : sysRegCode mairEl2 ≡ 0xD53CA200
+sysreg_mair_el2_code = refl
+
+sysreg_vpidr_el2_code : sysRegCode vpidrEl2 ≡ 0xD53C0000
+sysreg_vpidr_el2_code = refl
+
+sysreg_ich_hcr_el2_code : sysRegCode ichHcrEl2 ≡ 0xD53CCB00
+sysreg_ich_hcr_el2_code = refl
+
+sysreg_ich_vmcr_el2_code : sysRegCode ichVmcrEl2 ≡ 0xD53CCBE0
+sysreg_ich_vmcr_el2_code = refl
+
+sysreg_ich_lr0_el2_code : sysRegCode ichLr0El2 ≡ 0xD53CCC00
+sysreg_ich_lr0_el2_code = refl
+
+sysreg_ich_lr1_el2_code : sysRegCode ichLr1El2 ≡ 0xD53CCC20
+sysreg_ich_lr1_el2_code = refl
+
+sysreg_ich_lr2_el2_code : sysRegCode ichLr2El2 ≡ 0xD53CCC40
+sysreg_ich_lr2_el2_code = refl
+
+sysreg_ich_lr3_el2_code : sysRegCode ichLr3El2 ≡ 0xD53CCC60
+sysreg_ich_lr3_el2_code = refl
+
+sysreg_icc_rpr_el1_code : sysRegCode iccRprEl1 ≡ 0xD538CB60
+sysreg_icc_rpr_el1_code = refl
+
+sysreg_icc_hppir1_el1_code : sysRegCode iccHppir1El1 ≡ 0xD538CC40
+sysreg_icc_hppir1_el1_code = refl
+
+sysreg_icc_dir_el1_code : sysRegCode iccDirEl1 ≡ 0xD538CB20
+sysreg_icc_dir_el1_code = refl
+
+cnthctl_el1pcten_bit : cnthctlEl1PctenBit ≡ 1
+cnthctl_el1pcten_bit = refl
+
+cnthctl_el1pcen_bit : cnthctlEl1PcenBit ≡ 2
+cnthctl_el1pcen_bit = refl
+
+cnthctl_el1tvt_bit : cnthctlEl1TvtBit ≡ 8192
+cnthctl_el1tvt_bit = refl
+
+cnthctl_el1tvct_bit : cnthctlEl1TvctBit ≡ 16384
+cnthctl_el1tvct_bit = refl
+
+sve_shift_base_b : sveShiftBaseB ≡ 0x04289000
+sve_shift_base_b = refl
+
+sve_shift_base_h : sveShiftBaseH ≡ 0x04309000
+sve_shift_base_h = refl
+
+sve_shift_base_s : sveShiftBaseS ≡ 0x04609000
+sve_shift_base_s = refl
+
+sve_shift_base_d : sveShiftBaseD ≡ 0x04A09000
+sve_shift_base_d = refl
+
+sve_mul_base : sveMulBase ≡ 0x04206000
+sve_mul_base = refl
+
+sve_fp_add_base_s : sveFpAddBaseS ≡ 0x65800000
+sve_fp_add_base_s = refl
+
+sve_fp_add_base_d : sveFpAddBaseD ≡ 0x65C00000
+sve_fp_add_base_d = refl
+
+sve_fp_pred_base_s : sveFpPredBaseS ≡ 0x65808000
+sve_fp_pred_base_s = refl
+
+sve_fp_pred_base_d : sveFpPredBaseD ≡ 0x65C08000
+sve_fp_pred_base_d = refl
+
+sve_fp_pred_div_op : sveFpPredDivOp ≡ 13
+sve_fp_pred_div_op = refl
+
+sve_fp_pred_max_op : sveFpPredMaxOp ≡ 6
+sve_fp_pred_max_op = refl
+
+sve_fp_pred_min_op : sveFpPredMinOp ≡ 7
+sve_fp_pred_min_op = refl
+
+sve_fp_pred_maxnm_op : sveFpPredMaxnmOp ≡ 4
+sve_fp_pred_maxnm_op = refl
+
+sve_fp_pred_minm_op : sveFpPredMinmOp ≡ 5
+sve_fp_pred_minm_op = refl
+
+sve_cmp_eq_base : sveCmpEqBase ≡ 0x2400A000
+sve_cmp_eq_base = refl
+
+sve_cmp_ne_base : sveCmpNeBase ≡ 0x2400A010
+sve_cmp_ne_base = refl
+
+sve_cmp_gt_base : sveCmpGtBase ≡ 0x24008010
+sve_cmp_gt_base = refl
+
+sve_cmp_hi_base : sveCmpHiBase ≡ 0x24000010
+sve_cmp_hi_base = refl
+
+sve_div_base : sveDivBase ≡ 0x04140000
+sve_div_base = refl
+
+sysreg_svcr_code : sysRegCode svcr ≡ 0xD53B4240
+sysreg_svcr_code = refl
+
+sysreg_scr_el3_code : sysRegCode scrEl3 ≡ 0xD53E1100
+sysreg_scr_el3_code = refl
+
+sysreg_vbar_el3_code : sysRegCode vbarEl3 ≡ 0xD53EC000
+sysreg_vbar_el3_code = refl
+
+sysreg_elr_el3_code : sysRegCode elrEl3 ≡ 0xD53E4020
+sysreg_elr_el3_code = refl
+
+sysreg_spsr_el3_code : sysRegCode spsrEl3 ≡ 0xD53E4000
+sysreg_spsr_el3_code = refl
+
+sysreg_esr_el3_code : sysRegCode esrEl3 ≡ 0xD53E5200
+sysreg_esr_el3_code = refl
+
+sysreg_far_el3_code : sysRegCode farEl3 ≡ 0xD53E6000
+sysreg_far_el3_code = refl
+
+sysreg_sctlr_el3_code : sysRegCode sctlrEl3 ≡ 0xD53E1000
+sysreg_sctlr_el3_code = refl
+
+sysreg_ttbr0_el3_code : sysRegCode ttbr0El3 ≡ 0xD53E2000
+sysreg_ttbr0_el3_code = refl
+
+sysreg_tcr_el3_code : sysRegCode tcrEl3 ≡ 0xD53E2040
+sysreg_tcr_el3_code = refl
+
+sysreg_mair_el3_code : sysRegCode mairEl3 ≡ 0xD53EA200
+sysreg_mair_el3_code = refl
+
+scr_ns_bit : scrNsBit ≡ 1
+scr_ns_bit = refl
+
+scr_irq_bit : scrIrqBit ≡ 2
+scr_irq_bit = refl
+
+scr_fiq_bit : scrFiqBit ≡ 4
+scr_fiq_bit = refl
+
+scr_ea_bit : scrEaBit ≡ 8
+scr_ea_bit = refl
+
+sve_dup_lane_base : sveDupLaneBase ≡ 0x05202000
+sve_dup_lane_base = refl
+
+sve_mla_base : sveMlaBase ≡ 0x04004000
+sve_mla_base = refl
+
+sve_dot_base : sveDotBase ≡ 0x44800000
+sve_dot_base = refl
+
+sve_dot_mask : sveDotMask ≡ 0xFFE0F800
+sve_dot_mask = refl
+
+sve_dot_unsigned_bit : sveDotUnsignedBit ≡ 10
+sve_dot_unsigned_bit = refl
+
+sve_match_base : sveMatchBase ≡ 0x45208000
+sve_match_base = refl
+
+sve_match_mask : sveMatchMask ≡ 0xFFE0C000
+sve_match_mask = refl
+
+sve_match_negate_bit : sveMatchNegateBit ≡ 4
+sve_match_negate_bit = refl
+
+sve_narrow_shift_base : sveNarrowShiftBase ≡ 0x45201000
+sve_narrow_shift_base = refl
+
+sve_narrow_shift_mask : sveNarrowShiftMask ≡ 0xFF20F000
+sve_narrow_shift_mask = refl
+
+sve_narrow_shift_top_bit : sveNarrowShiftTopBit ≡ 10
+sve_narrow_shift_top_bit = refl
+
+sve_narrow_shift_round_bit : sveNarrowShiftRoundBit ≡ 11
+sve_narrow_shift_round_bit = refl
+
+sve_sqxtn_base : sveSqxtnBase ≡ 0x45204000
+sve_sqxtn_base = refl
+
+sve_sqxtn_mask : sveSqxtnMask ≡ 0xFFA7E000
+sve_sqxtn_mask = refl
+
+sve_sqxtn_top_bit : sveSqxtnTopBit ≡ 10
+sve_sqxtn_top_bit = refl
+
+sve_sqxtn_uq_bit : sveSqxtnUqBit ≡ 11
+sve_sqxtn_uq_bit = refl
+
+sve_sqxtn_sqxtun_bit : sveSqxtnSqxtunBit ≡ 12
+sve_sqxtn_sqxtun_bit = refl
+
+sve_sqxtn_size_b_bit : sveSqxtnSizeBBit ≡ 19
+sve_sqxtn_size_b_bit = refl
+
+sve_sqxtn_size_h_bit : sveSqxtnSizeHBit ≡ 20
+sve_sqxtn_size_h_bit = refl
+
+sve_sqxtn_size_s_bit : sveSqxtnSizeSBit ≡ 22
+sve_sqxtn_size_s_bit = refl
+
+sve_addhn_base : sveAddhnBase ≡ 0x45206000
+sve_addhn_base = refl
+
+sve_addhn_mask : sveAddhnMask ≡ 0xFF20F000
+sve_addhn_mask = refl
+
+sve_addhn_top_bit : sveAddhnTopBit ≡ 10
+sve_addhn_top_bit = refl
+
+sve_addhn_round_bit : sveAddhnRoundBit ≡ 11
+sve_addhn_round_bit = refl
+
+sve_subhn_base : sveSubhnBase ≡ 0x45207000
+sve_subhn_base = refl
+
+sve_subhn_mask : sveSubhnMask ≡ 0xFF20F000
+sve_subhn_mask = refl
+
+sve_subhn_top_bit : sveSubhnTopBit ≡ 10
+sve_subhn_top_bit = refl
+
+sve_subhn_round_bit : sveSubhnRoundBit ≡ 11
+sve_subhn_round_bit = refl
+
+sve_satacc_base : sveSatAccBase ≡ 0x44008000
+sve_satacc_base = refl
+
+sve_satacc_mask : sveSatAccMask ≡ 0xFF20E000
+sve_satacc_mask = refl
+
+sve_satacc_suqadd_op : sveSatAccSuqaddOp ≡ 28
+sve_satacc_suqadd_op = refl
+
+sve_satacc_usqadd_op : sveSatAccUsqaddOp ≡ 29
+sve_satacc_usqadd_op = refl
+
+sve_squnary_base : sveSqUnaryBase ≡ 0x4408A000
+sve_squnary_base = refl
+
+sve_squnary_mask : sveSqUnaryMask ≡ 0xFF3EE000
+sve_squnary_mask = refl
+
+sve_squnary_neg_bit : sveSqUnaryNegBit ≡ 16
+sve_squnary_neg_bit = refl
+
+sve_hadd_base : sveHaddBase ≡ 0x44008000
+sve_hadd_base = refl
+
+sve_hadd_mask : sveHaddMask ≡ 0xFF20E000
+sve_hadd_mask = refl
+
+sve_hadd_shadd_op : sveHaddShaddOp ≡ 16
+sve_hadd_shadd_op = refl
+
+sve_hadd_uhadd_op : sveHaddUhaddOp ≡ 17
+sve_hadd_uhadd_op = refl
+
+sve_hadd_srhadd_op : sveHaddSrhaddOp ≡ 20
+sve_hadd_srhadd_op = refl
+
+sve_hadd_urhadd_op : sveHaddUrhaddOp ≡ 21
+sve_hadd_urhadd_op = refl
+
+sve_hsub_base : sveHsubBase ≡ 0x44008000
+sve_hsub_base = refl
+
+sve_hsub_mask : sveHsubMask ≡ 0xFF20E000
+sve_hsub_mask = refl
+
+sve_hsub_shsub_op : sveHsubShsubOp ≡ 18
+sve_hsub_shsub_op = refl
+
+sve_hsub_uhsub_op : sveHsubUhsubOp ≡ 19
+sve_hsub_uhsub_op = refl
+
+sve_hsub_shsubr_op : sveHsubShsubrOp ≡ 22
+sve_hsub_shsubr_op = refl
+
+sve_hsub_uhsubr_op : sveHsubUhsubrOp ≡ 23
+sve_hsub_uhsubr_op = refl
+
+sve_pair_base : svePairBase ≡ 0x4400A000
+sve_pair_base = refl
+
+sve_pair_mask : svePairMask ≡ 0xFF20E000
+sve_pair_mask = refl
+
+sve_pair_add_op : svePairAddOp ≡ 17
+sve_pair_add_op = refl
+
+sve_pair_smax_op : svePairSmaxOp ≡ 20
+sve_pair_smax_op = refl
+
+sve_pair_umax_op : svePairUmaxOp ≡ 21
+sve_pair_umax_op = refl
+
+sve_pair_smin_op : svePairSminOp ≡ 22
+sve_pair_smin_op = refl
+
+sve_pair_umin_op : svePairUminOp ≡ 23
+sve_pair_umin_op = refl
+
+sve_addlongpair_base : sveAddLongPairBase ≡ 0x4404A000
+sve_addlongpair_base = refl
+
+sve_addlongpair_mask : sveAddLongPairMask ≡ 0xFF3EE000
+sve_addlongpair_mask = refl
+
+sve_addlongpair_sadalp_op : sveAddLongPairSadalpOp ≡ 4
+sve_addlongpair_sadalp_op = refl
+
+sve_addlongpair_uadalp_op : sveAddLongPairUadalpOp ≡ 5
+sve_addlongpair_uadalp_op = refl
+
+sve_pmull_base : svePmullBase ≡ 0x45006800
+sve_pmull_base = refl
+
+sve_pmull_mask : svePmullMask ≡ 0xFF20F800
+sve_pmull_mask = refl
+
+sve_pmull_top_bit : svePmullTopBit ≡ 10
+sve_pmull_top_bit = refl
+
+sve_pmull_size_h : svePmullSizeH ≡ 1
+sve_pmull_size_h = refl
+
+sve_pmull_size_d : svePmullSizeD ≡ 3
+sve_pmull_size_d = refl
+
+sve_aba_base : sveAbaBase ≡ 0x4500F800
+sve_aba_base = refl
+
+sve_aba_mask : sveAbaMask ≡ 0xFF20F800
+sve_aba_mask = refl
+
+sve_aba_unsigned_bit : sveAbaUnsignedBit ≡ 10
+sve_aba_unsigned_bit = refl
+
+sve_abal_base : sveAbalBase ≡ 0x4500C000
+sve_abal_base = refl
+
+sve_abal_mask : sveAbalMask ≡ 0xFF20F000
+sve_abal_mask = refl
+
+sve_abal_top_bit : sveAbalTopBit ≡ 10
+sve_abal_top_bit = refl
+
+sve_abal_unsigned_bit : sveAbalUnsignedBit ≡ 11
+sve_abal_unsigned_bit = refl
+
+sve_sqdmulh_base : sveSqdmulhBase ≡ 0x04207000
+sve_sqdmulh_base = refl
+
+sve_sqdmulh_mask : sveSqdmulhMask ≡ 0xFF20F000
+sve_sqdmulh_mask = refl
+
+sve_sqdmulh_round_bit : sveSqdmulhRoundBit ≡ 10
+sve_sqdmulh_round_bit = refl
+
+sve_sqrdml_base : sveSqrdmlBase ≡ 0x44007000
+sve_sqrdml_base = refl
+
+sve_sqrdml_mask : sveSqrdmlMask ≡ 0xFF20F000
+sve_sqrdml_mask = refl
+
+sve_sqrdml_sub_bit : sveSqrdmlSubBit ≡ 10
+sve_sqrdml_sub_bit = refl
+
+sve_mlal_base : sveMlalBase ≡ 0x44004000
+sve_mlal_base = refl
+
+sve_mlal_mask : sveMlalMask ≡ 0xFF20E000
+sve_mlal_mask = refl
+
+sve_mlal_top_bit : sveMlalTopBit ≡ 10
+sve_mlal_top_bit = refl
+
+sve_mlal_unsigned_bit : sveMlalUnsignedBit ≡ 11
+sve_mlal_unsigned_bit = refl
+
+sve_mlal_subtract_bit : sveMlalSubtractBit ≡ 12
+sve_mlal_subtract_bit = refl
+
+sve_mull_base : sveMullBase ≡ 0x45007000
+sve_mull_base = refl
+
+sve_mull_mask : sveMullMask ≡ 0xFF20F000
+sve_mull_mask = refl
+
+sve_mull_top_bit : sveMullTopBit ≡ 10
+sve_mull_top_bit = refl
+
+sve_mull_unsigned_bit : sveMullUnsignedBit ≡ 11
+sve_mull_unsigned_bit = refl
+
+sve_sqdmlal_base : sveSqdmlalBase ≡ 0x44006000
+sve_sqdmlal_base = refl
+
+sve_sqdmlal_mask : sveSqdmlalMask ≡ 0xFF20F000
+sve_sqdmlal_mask = refl
+
+sve_sqdmlal_top_bit : sveSqdmlalTopBit ≡ 10
+sve_sqdmlal_top_bit = refl
+
+sve_sqdmlal_subtract_bit : sveSqdmlalSubtractBit ≡ 11
+sve_sqdmlal_subtract_bit = refl
+
+sve_sqdmull_base : sveSqdmullBase ≡ 0x45006000
+sve_sqdmull_base = refl
+
+sve_sqdmull_mask : sveSqdmullMask ≡ 0xFF20F800
+sve_sqdmull_mask = refl
+
+sve_sqdmull_top_bit : sveSqdmullTopBit ≡ 10
+sve_sqdmull_top_bit = refl
+
+sve_mulh_base : sveMulhBase ≡ 0x04206000
+sve_mulh_base = refl
+
+sve_ext_base : sveExtBase ≡ 0x05200000
+sve_ext_base = refl
+
+sve_eor3_base : sveEor3Base ≡ 0x04203800
+sve_eor3_base = refl
+
+sve_bitwise_bsl_base : sveBitwiseBslBase ≡ 0x04203C00
+sve_bitwise_bsl_base = refl
+
+sve_bitwise_bsl1n_base : sveBitwiseBsl1nBase ≡ 0x04603C00
+sve_bitwise_bsl1n_base = refl
+
+sve_bitwise_bsl2n_base : sveBitwiseBsl2nBase ≡ 0x04A03C00
+sve_bitwise_bsl2n_base = refl
+
+sve_bitwise_nbsl_base : sveBitwiseNbslBase ≡ 0x04E03C00
+sve_bitwise_nbsl_base = refl
+
+sve_bitwise_bcax_base : sveBitwiseBcaxBase ≡ 0x04603800
+sve_bitwise_bcax_base = refl
+
+sve_pfalse_base : svePfalseBase ≡ 0x2518E400
+sve_pfalse_base = refl
+
+sve_load_replicate_base : sveLoadReplicateBase ≡ 0x84408000
+sve_load_replicate_base = refl
+
+sve_load_replicate_size_low_bit : sveLoadReplicateSizeLowBit ≡ 13
+sve_load_replicate_size_low_bit = refl
+
+sve_load_replicate_size_high_bit : sveLoadReplicateSizeHighBit ≡ 23
+sve_load_replicate_size_high_bit = refl
+
+sve_movprfx_base : sveMovprfxBase ≡ 0x04102000
+sve_movprfx_base = refl
+
+sve_movprfx_merge_bit : sveMovprfxMergeBit ≡ 16
+sve_movprfx_merge_bit = refl
+
+sve_mov_imm_base : sveMovImmBase ≡ 0x2538C000
+sve_mov_imm_base = refl
+
+sve_mov_imm_shift_bit : sveMovImmShiftBit ≡ 13
+sve_mov_imm_shift_bit = refl
+
+sve_imm_minmax_base : sveImmMinMaxBase ≡ 0x2528C000
+sve_imm_minmax_base = refl
+
+sve_imm_minmax_unsigned_bit : sveImmMinMaxUnsignedBit ≡ 16
+sve_imm_minmax_unsigned_bit = refl
+
+sve_imm_minmax_min_bit : sveImmMinMaxMinBit ≡ 17
+sve_imm_minmax_min_bit = refl
+
+sve_dupm_base : sveDupMBase ≡ 0x05C00000
+sve_dupm_base = refl
+
+sve_dupm_n_bit : sveDupMNBit ≡ 17
+sve_dupm_n_bit = refl
+
+sve_dupm_immr_bit : sveDupMImmrBit ≡ 11
+sve_dupm_immr_bit = refl
+
+sve_dupm_imms_bit : sveDupMImmsBit ≡ 5
+sve_dupm_imms_bit = refl
+
+sve_unary_base : sveUnaryBase ≡ 0x0400A000
+sve_unary_base = refl
+
+sve_unary_abs_op : sveUnaryAbsOp ≡ 0x16
+sve_unary_abs_op = refl
+
+sve_unary_neg_op : sveUnaryNegOp ≡ 0x17
+sve_unary_neg_op = refl
+
+sve_unary_cls_op : sveUnaryClsOp ≡ 0x18
+sve_unary_cls_op = refl
+
+sve_unary_clz_op : sveUnaryClzOp ≡ 0x19
+sve_unary_clz_op = refl
+
+sve_unary_cnt_op : sveUnaryCntOp ≡ 0x1A
+sve_unary_cnt_op = refl
+
+sve_unary_not_op : sveUnaryNotOp ≡ 0x1E
+sve_unary_not_op = refl
+
+sve_rbit_base : sveRbitBase ≡ 0x05278000
+sve_rbit_base = refl
+
+sve_fp_unary_fabs_base : sveFpUnaryFabsBase ≡ 0x041CA000
+sve_fp_unary_fabs_base = refl
+
+sve_fp_unary_fneg_base : sveFpUnaryFnegBase ≡ 0x041DA000
+sve_fp_unary_fneg_base = refl
+
+sve_fp_unary_fsqrt_base : sveFpUnaryFsqrtBase ≡ 0x650DA000
+sve_fp_unary_fsqrt_base = refl
+
+sve_fp_cvt_base : sveFpCvtBase ≡ 0x6500A000
+sve_fp_cvt_base = refl
+
+sve_fp_rint_n_op : sveFpRintNOp ≡ 0
+sve_fp_rint_n_op = refl
+
+sve_fp_rint_p_op : sveFpRintPOp ≡ 1
+sve_fp_rint_p_op = refl
+
+sve_fp_rint_m_op : sveFpRintMOp ≡ 2
+sve_fp_rint_m_op = refl
+
+sve_fp_rint_z_op : sveFpRintZOp ≡ 3
+sve_fp_rint_z_op = refl
+
+sve_fp_rint_a_op : sveFpRintAOp ≡ 4
+sve_fp_rint_a_op = refl
+
+sve_fp_rint_x_op : sveFpRintXOp ≡ 6
+sve_fp_rint_x_op = refl
+
+sve_fp_rint_i_op : sveFpRintIOp ≡ 7
+sve_fp_rint_i_op = refl
+
+sve_fp_cvt_scvtf_op : sveFpCvtScvtfOp ≡ 0x14
+sve_fp_cvt_scvtf_op = refl
+
+sve_fp_cvt_ucvtf_op : sveFpCvtUcvtfOp ≡ 0x15
+sve_fp_cvt_ucvtf_op = refl
+
+sve_fp_cvt_fcvtzs_op : sveFpCvtFcvtzsOp ≡ 0x1C
+sve_fp_cvt_fcvtzs_op = refl
+
+sve_fp_cvt_fcvtzu_op : sveFpCvtFcvtzuOp ≡ 0x1D
+sve_fp_cvt_fcvtzu_op = refl
+
+sve_fp_cvt_double_delta : sveFpCvtDoubleDelta ≡ 2
+sve_fp_cvt_double_delta = refl
+
+sve_fp_cross_fcvt_s_from_d_op : sveFpCrossFcvtSFromDOp ≡ 0x0A
+sve_fp_cross_fcvt_s_from_d_op = refl
+
+sve_fp_cross_fcvt_d_from_s_op : sveFpCrossFcvtDFromSOp ≡ 0x0B
+sve_fp_cross_fcvt_d_from_s_op = refl
+
+sve_fp_cross_scvtf_d_from_s_op : sveFpCrossScvtfDFromSOp ≡ 0x10
+sve_fp_cross_scvtf_d_from_s_op = refl
+
+sve_fp_cross_scvtf_s_from_d_op : sveFpCrossScvtfSFromDOp ≡ 0x14
+sve_fp_cross_scvtf_s_from_d_op = refl
+
+sve_fp_cross_ucvtf_d_from_s_op : sveFpCrossUcvtfDFromSOp ≡ 0x11
+sve_fp_cross_ucvtf_d_from_s_op = refl
+
+sve_fp_cross_ucvtf_s_from_d_op : sveFpCrossUcvtfSFromDOp ≡ 0x15
+sve_fp_cross_ucvtf_s_from_d_op = refl
+
+sve_fp_cross_fcvtzs_s_from_d_op : sveFpCrossFcvtzsSFromDOp ≡ 0x18
+sve_fp_cross_fcvtzs_s_from_d_op = refl
+
+sve_fp_cross_fcvtzs_d_from_s_op : sveFpCrossFcvtzsDFromSOp ≡ 0x1C
+sve_fp_cross_fcvtzs_d_from_s_op = refl
+
+sve_fp_cross_fcvtzu_s_from_d_op : sveFpCrossFcvtzuSFromDOp ≡ 0x19
+sve_fp_cross_fcvtzu_s_from_d_op = refl
+
+sve_fp_cross_fcvtzu_d_from_s_op : sveFpCrossFcvtzuDFromSOp ≡ 0x1D
+sve_fp_cross_fcvtzu_d_from_s_op = refl
+
+sve_var_shift_base : sveVarShiftBase ≡ 0x04008000
+sve_var_shift_base = refl
+
+sve_var_shift_asr_op : sveVarShiftAsrOp ≡ 0x10
+sve_var_shift_asr_op = refl
+
+sve_var_shift_lsr_op : sveVarShiftLsrOp ≡ 0x11
+sve_var_shift_lsr_op = refl
+
+sve_var_shift_lsl_op : sveVarShiftLslOp ≡ 0x13
+sve_var_shift_lsl_op = refl
+
+sve_round_shift_base : sveRoundShiftBase ≡ 0x04008000
+sve_round_shift_base = refl
+
+sve_round_shift_mask : sveRoundShiftMask ≡ 0xFF20E000
+sve_round_shift_mask = refl
+
+sve_round_shift_srshr_op : sveRoundShiftSrshrOp ≡ 0x0C
+sve_round_shift_srshr_op = refl
+
+sve_round_shift_urshr_op : sveRoundShiftUrshrOp ≡ 0x0D
+sve_round_shift_urshr_op = refl
+
+sve_rshl_base : sveRshlBase ≡ 0x44008000
+sve_rshl_base = refl
+
+sve_rshl_srshl_op : sveRshlSrshlOp ≡ 2
+sve_rshl_srshl_op = refl
+
+sve_rshl_urshl_op : sveRshlUrshlOp ≡ 3
+sve_rshl_urshl_op = refl
+
+sve_abd_base : sveAbdBase ≡ 0x04000000
+sve_abd_base = refl
+
+sve_abd_sabd_op : sveAbdSAbdOp ≡ 0x0C
+sve_abd_sabd_op = refl
+
+sve_abd_uabd_op : sveAbdUAbdOp ≡ 0x0D
+sve_abd_uabd_op = refl
+
+sve_pmul_base : svePmulBase ≡ 0x04206400
+sve_pmul_base = refl
+
+sve_tbl_base : sveTblBase ≡ 0x05202000
+sve_tbl_base = refl
+
+sve_tbl_one_op : sveTblOneOp ≡ 4
+sve_tbl_one_op = refl
+
+sve_tbl_two_op : sveTblTwoOp ≡ 2
+sve_tbl_two_op = refl
+
+sve_tbx_base : sveTbxBase ≡ 0x05202C00
+sve_tbx_base = refl
+
+sve_tbx_mask : sveTbxMask ≡ 0xFF20FC00
+sve_tbx_mask = refl
+
+sve_fp_reduce_base : sveFpReduceBase ≡ 0x65002000
+sve_fp_reduce_base = refl
+
+sve_fp_reduce_add_op : sveFpReduceAddOp ≡ 0
+sve_fp_reduce_add_op = refl
+
+sve_fp_reduce_maxnm_op : sveFpReduceMaxnmOp ≡ 4
+sve_fp_reduce_maxnm_op = refl
+
+sve_fp_reduce_minm_op : sveFpReduceMinmOp ≡ 5
+sve_fp_reduce_minm_op = refl
+
+sve_fp_reduce_max_op : sveFpReduceMaxOp ≡ 6
+sve_fp_reduce_max_op = refl
+
+sve_fp_reduce_min_op : sveFpReduceMinOp ≡ 7
+sve_fp_reduce_min_op = refl
+
+sve_fp_add_acc_base : sveFpAddAccBase ≡ 0x65182000
+sve_fp_add_acc_base = refl
+
+sve_int_reduce_base : sveIntReduceBase ≡ 0x04002000
+sve_int_reduce_base = refl
+
+sve_int_reduce_smax_op : sveIntReduceSMaxOp ≡ 8
+sve_int_reduce_smax_op = refl
+
+sve_int_reduce_umax_op : sveIntReduceUMaxOp ≡ 9
+sve_int_reduce_umax_op = refl
+
+sve_int_reduce_smin_op : sveIntReduceSMinOp ≡ 10
+sve_int_reduce_smin_op = refl
+
+sve_int_reduce_umin_op : sveIntReduceUMinOp ≡ 11
+sve_int_reduce_umin_op = refl
+
+sve_bit_reduce_base : sveBitReduceBase ≡ 0x04002000
+sve_bit_reduce_base = refl
+
+sve_bit_reduce_orr_op : sveBitReduceOrrOp ≡ 0x18
+sve_bit_reduce_orr_op = refl
+
+sve_bit_reduce_eor_op : sveBitReduceEorOp ≡ 0x19
+sve_bit_reduce_eor_op = refl
+
+sve_bit_reduce_and_op : sveBitReduceAndOp ≡ 0x1A
+sve_bit_reduce_and_op = refl
+
+sve_last_base : sveLastBase ≡ 0x05208000
+sve_last_base = refl
+
+sve_last_after_op : sveLastAfterOp ≡ 2
+sve_last_after_op = refl
+
+sve_last_before_op : sveLastBeforeOp ≡ 3
+sve_last_before_op = refl
+
+sve_setffr_encoding : sveSetffrEncoding ≡ 0x252C9000
+sve_setffr_encoding = refl
+
+sve_wrffr_base : sveWrffrBase ≡ 0x25289000
+sve_wrffr_base = refl
+
+sve_rdffr_base : sveRdffrBase ≡ 0x2519F000
+sve_rdffr_base = refl
+
+sve_rdffr_pred_base : sveRdffrPredBase ≡ 0x2518F000
+sve_rdffr_pred_base = refl
+
+sve_gather_ld1w_base : sveGatherLd1wBase ≡ 0x85004000
+sve_gather_ld1w_base = refl
+
+sve_gather_st1w_base : sveGatherSt1wBase ≡ 0xE5408000
+sve_gather_st1w_base = refl
+
+sve_gather_ld1d_base : sveGatherLd1dBase ≡ 0xC5C0C000
+sve_gather_ld1d_base = refl
+
+sve_gather_st1d_base : sveGatherSt1dBase ≡ 0xE580A000
+sve_gather_st1d_base = refl
+
+sve_gather_scale_bit : sveGatherScaleBit ≡ 21
+sve_gather_scale_bit = refl
+
+sve_gather_ld_sign_bit : sveGatherLdSignBit ≡ 22
+sve_gather_ld_sign_bit = refl
+
+sve_gather_st_sign_bit : sveGatherStSignBit ≡ 14
+sve_gather_st_sign_bit = refl
+
+sve_mov_pred_imm_base : sveMovPredImmBase ≡ 0x05104000
+sve_mov_pred_imm_base = refl
+
+sve_mov_pred_imm_shift_bit : sveMovPredImmShiftBit ≡ 13
+sve_mov_pred_imm_shift_bit = refl
+
+sve_mov_pred_gpr_base : sveMovPredGprBase ≡ 0x0528A000
+sve_mov_pred_gpr_base = refl
+
+sve_perm_zip1_base : svePermZip1Base ≡ 0x05206000
+sve_perm_zip1_base = refl
+
+sve_perm_zip2_base : svePermZip2Base ≡ 0x05206400
+sve_perm_zip2_base = refl
+
+sve_perm_uzp1_base : svePermUzp1Base ≡ 0x05206800
+sve_perm_uzp1_base = refl
+
+sve_perm_uzp2_base : svePermUzp2Base ≡ 0x05206C00
+sve_perm_uzp2_base = refl
+
+sve_perm_trn1_base : svePermTrn1Base ≡ 0x05207000
+sve_perm_trn1_base = refl
+
+sve_perm_trn2_base : svePermTrn2Base ≡ 0x05207400
+sve_perm_trn2_base = refl
+
+sve_rev_base : sveRevBase ≡ 0x05383800
+sve_rev_base = refl
+
+sve_sel_base : sveSelBase ≡ 0x0520C000
+sve_sel_base = refl
+
+sve_cntp_base : sveCntpBase ≡ 0x25208000
+sve_cntp_base = refl
+
+sve_rdvl_base : sveRdvlBase ≡ 0x04BF5000
+sve_rdvl_base = refl
+
+sve_addvl_base : sveAddvlBase ≡ 0x04205000
+sve_addvl_base = refl
+
+sve_sat_arith_base : sveSatArithBase ≡ 0x04201000
+sve_sat_arith_base = refl
+
+sve_unpk_base : sveUnpkBase ≡ 0x05203800
+sve_unpk_base = refl
+
+sve_unpk_op_base : sveUnpkOpBase ≡ 16
+sve_unpk_op_base = refl
+
+sve_contig_scalar_load_b : sveContigScalarLoadB ≡ 0xA4004000
+sve_contig_scalar_load_b = refl
+
+sve_contig_scalar_load_h : sveContigScalarLoadH ≡ 0xA4A04000
+sve_contig_scalar_load_h = refl
+
+sve_contig_scalar_load_s : sveContigScalarLoadS ≡ 0xA5404000
+sve_contig_scalar_load_s = refl
+
+sve_contig_scalar_load_d : sveContigScalarLoadD ≡ 0xA5E04000
+sve_contig_scalar_load_d = refl
+
+sve_contig_scalar_store_b : sveContigScalarStoreB ≡ 0xE4004000
+sve_contig_scalar_store_b = refl
+
+sve_contig_scalar_store_h : sveContigScalarStoreH ≡ 0xE4A04000
+sve_contig_scalar_store_h = refl
+
+sve_contig_scalar_store_s : sveContigScalarStoreS ≡ 0xE5404000
+sve_contig_scalar_store_s = refl
+
+sve_contig_scalar_store_d : sveContigScalarStoreD ≡ 0xE5E04000
+sve_contig_scalar_store_d = refl
+
+sve_contig_nt_load_b : sveContigNtLoadB ≡ 0xA400E000
+sve_contig_nt_load_b = refl
+
+sve_contig_nt_load_h : sveContigNtLoadH ≡ 0xA480E000
+sve_contig_nt_load_h = refl
+
+sve_contig_nt_load_s : sveContigNtLoadS ≡ 0xA500E000
+sve_contig_nt_load_s = refl
+
+sve_contig_nt_load_d : sveContigNtLoadD ≡ 0xA580E000
+sve_contig_nt_load_d = refl
+
+sve_contig_nt_store_b : sveContigNtStoreB ≡ 0xE410E000
+sve_contig_nt_store_b = refl
+
+sve_contig_nt_store_h : sveContigNtStoreH ≡ 0xE490E000
+sve_contig_nt_store_h = refl
+
+sve_contig_nt_store_s : sveContigNtStoreS ≡ 0xE510E000
+sve_contig_nt_store_s = refl
+
+sve_contig_nt_store_d : sveContigNtStoreD ≡ 0xE590E000
+sve_contig_nt_store_d = refl
+
+sve_contig_nt_scalar_load_b : sveContigNtScalarLoadB ≡ 0xA400C000
+sve_contig_nt_scalar_load_b = refl
+
+sve_contig_nt_scalar_load_h : sveContigNtScalarLoadH ≡ 0xA480C000
+sve_contig_nt_scalar_load_h = refl
+
+sve_contig_nt_scalar_load_s : sveContigNtScalarLoadS ≡ 0xA500C000
+sve_contig_nt_scalar_load_s = refl
+
+sve_contig_nt_scalar_load_d : sveContigNtScalarLoadD ≡ 0xA580C000
+sve_contig_nt_scalar_load_d = refl
+
+sve_contig_nt_scalar_store_b : sveContigNtScalarStoreB ≡ 0xE4006000
+sve_contig_nt_scalar_store_b = refl
+
+sve_contig_nt_scalar_store_h : sveContigNtScalarStoreH ≡ 0xE4806000
+sve_contig_nt_scalar_store_h = refl
+
+sve_contig_nt_scalar_store_s : sveContigNtScalarStoreS ≡ 0xE5006000
+sve_contig_nt_scalar_store_s = refl
+
+sve_contig_nt_scalar_store_d : sveContigNtScalarStoreD ≡ 0xE5806000
+sve_contig_nt_scalar_store_d = refl
+
+sve_fp_fma_base : sveFpFmaBase ≡ 0x65A00000
+sve_fp_fma_base = refl
+
+sve_fp_fma_op_fmls : sveFpFmaOpFmls ≡ 1
+sve_fp_fma_op_fmls = refl
+
+sve_fp_fma_op_fmad : sveFpFmaOpFmad ≡ 4
+sve_fp_fma_op_fmad = refl
+
+sve_fp_fma_op_fmsb : sveFpFmaOpFmsb ≡ 5
+sve_fp_fma_op_fmsb = refl
+
+sve_fp_cmp_base : sveFpCmpBase ≡ 0x65804000
+sve_fp_cmp_base = refl
+
+sve_fp_cmp_op_eq : sveFpCmpOpEq ≡ 2
+sve_fp_cmp_op_eq = refl
+
+sve_fp_cmp_op_acge : sveFpCmpOpAcge ≡ 5
+sve_fp_cmp_op_acge = refl
+
+sve_add_shift_kind_shift : sveAddShiftKindShift ≡ 8
+sve_add_shift_kind_shift = refl
+
+sve_add_shift_type_bit : sveAddShiftTypeBit ≡ 22
+sve_add_shift_type_bit = refl
+
+sve_count_base : sveCountBase ≡ 0x0420E000
+sve_count_base = refl
+
+sve_count_inc_bit : sveCountIncBit ≡ 0x00100000
+sve_count_inc_bit = refl
+
+sve_count_dec_bit : sveCountDecBit ≡ 0x00000400
+sve_count_dec_bit = refl
+
+fp_reg_offset_base : fpRegOffsetBase ≡ 0x3C200800
+fp_reg_offset_base = refl
+
+fp_reg_offset_load_bit : fpRegOffsetLoadBit ≡ 0x00400000
+fp_reg_offset_load_bit = refl
+
+fp_reg_offset_q_bit : fpRegOffsetQBit ≡ 0x00800000
+fp_reg_offset_q_bit = refl
+
+fp_reg_offset_scaled_bit : fpRegOffsetScaledBit ≡ 0x00001000
+fp_reg_offset_scaled_bit = refl
+
+sme_control_base : smeControlBase ≡ 0xD503407F
+sme_control_base = refl
+
+sme_zero_za_encoding : smeZeroZaEncoding ≡ 0xC00800FF
+sme_zero_za_encoding = refl
+
+sme_zero_zt0_encoding : smeZeroZt0Encoding ≡ 0xC0480001
+sme_zero_zt0_encoding = refl
+
+sme_mova_read_base : smeMovaReadBase ≡ 0xC0020000
+sme_mova_read_base = refl
+
+sme_mova_write_base : smeMovaWriteBase ≡ 0xC0000000
+sme_mova_write_base = refl
+
+sme_za_load_base : smeZaLoadBase ≡ 0xE01F0000
+sme_za_load_base = refl
+
+sme_za_store_bit : smeZaStoreBit ≡ 0x00200000
+sme_za_store_bit = refl
+
+sme_movaz_base : smeMovazBase ≡ 0xC0020200
+sme_movaz_base = refl
+
+sme_zt_load_base : smeZtLoadBase ≡ 0xE11F8000
+sme_zt_load_base = refl
+
+sme_zt_store_base : smeZtStoreBase ≡ 0xE13F8000
+sme_zt_store_base = refl
+
+sme_addha_base : smeAddhaBase ≡ 0xC0900000
+sme_addha_base = refl
+
+sme_addva_base : smeAddvaBase ≡ 0xC0910000
+sme_addva_base = refl
+
+hcr_vi_bit : hcrViBit ≡ 128
+hcr_vi_bit = refl
+
+hcr_vf_bit : hcrVfBit ≡ 64
+hcr_vf_bit = refl
+
+gic_iar_spurious_id : gicIarSpuriousId ≡ 1023
+gic_iar_spurious_id = refl
+
+gic_max_irq : gicMaxIrq ≡ 64
+gic_max_irq = refl
+
+lr_state_pending_bit : lrStatePendingBit ≡ 1
+lr_state_pending_bit = refl
+
+lr_state_active_bit : lrStateActiveBit ≡ 2
+lr_state_active_bit = refl
+
+ich_hcr_en_bit : ichHcrEnBit ≡ 1
+ich_hcr_en_bit = refl
+
+ich_hcr_uie_bit : ichHcrUieBit ≡ 2
+ich_hcr_uie_bit = refl
+
+ich_hcr_lr_enpie_bit : ichHcrLrEnpieBit ≡ 4
+ich_hcr_lr_enpie_bit = refl
+
+ich_hcr_npie_bit : ichHcrNpieBit ≡ 8
+ich_hcr_npie_bit = refl
+
+gic_default_priority : gicDefaultPriority ≡ 128
+gic_default_priority = refl
+
+gic_group1_all : gicGroup1All ≡ 0xFFFFFFFFFFFFFFFF
+gic_group1_all = refl
+
+gic_igrpen_enable_bit : gicIgrpenEnableBit ≡ 1
+gic_igrpen_enable_bit = refl
+
+gic_sgi_last : gicSgiLast ≡ 15
+gic_sgi_last = refl
+
+gic_ppi_last : gicPpiLast ≡ 31
+gic_ppi_last = refl
+
+gic_spi_first : gicSpiFirst ≡ 32
+gic_spi_first = refl
+
+gic_spi_last : gicSpiLast ≡ 63
+gic_spi_last = refl
+
+gic_spi_count : gicSpiCount ≡ 32
+gic_spi_count = refl
+
+gicd_ctlr_offset : gicdCtlrOffset ≡ 0
+gicd_ctlr_offset = refl
+
+gicd_igroupr_offset : gicdIgrouprOffset ≡ 128
+gicd_igroupr_offset = refl
+
+gicd_isenabler_offset : gicdIsenablerOffset ≡ 256
+gicd_isenabler_offset = refl
+
+gicd_ipriorityr_offset : gicdIpriorityrOffset ≡ 1024
+gicd_ipriorityr_offset = refl
+
+gicd_irouter_offset : gicdIrouterOffset ≡ 24576
+gicd_irouter_offset = refl
+
+gicd_irouter_stride : gicdIrouterStride ≡ 8
+gicd_irouter_stride = refl
+
+gicr_waker_offset : gicrWakerOffset ≡ 20
+gicr_waker_offset = refl
+
+gicr_sgi_base : gicrSgiBase ≡ 65536
+gicr_sgi_base = refl
+
+gicr_isenabler0_offset : gicrIsenabler0Offset ≡ 65792
+gicr_isenabler0_offset = refl
+
+gicr_ipriorityr0_offset : gicrIpriorityr0Offset ≡ 66560
+gicr_ipriorityr0_offset = refl
+
+gic_running_priority_idle : gicRunningPriorityIdle ≡ 255
+gic_running_priority_idle = refl
+
+gic_running_priority_active_default : gicRunningPriorityActiveDefault ≡ 128
+gic_running_priority_active_default = refl
+
+gic_max_cpu_targets : gicMaxCpuTargets ≡ 64
+gic_max_cpu_targets = refl
+
+icc_ctlr_eoimode_bit : iccCtlrEoiModeBit ≡ 2
+icc_ctlr_eoimode_bit = refl
+
+gic_its_command_stride : gicItsCommandStride ≡ 32
+gic_its_command_stride = refl
+
+gic_its_cmd_mapd_op : gicItsCmdMapdOp ≡ 8
+gic_its_cmd_mapd_op = refl
+
+gic_its_cmd_mapc_op : gicItsCmdMapcOp ≡ 9
+gic_its_cmd_mapc_op = refl
+
+gic_its_cmd_mapti_op : gicItsCmdMaptiOp ≡ 10
+gic_its_cmd_mapti_op = refl
+
+gic_its_cmd_movi_op : gicItsCmdMoviOp ≡ 1
+gic_its_cmd_movi_op = refl
+
+gic_its_cmd_inv_op : gicItsCmdInvOp ≡ 12
+gic_its_cmd_inv_op = refl
+
+gic_its_cmd_discard_op : gicItsCmdDiscardOp ≡ 15
+gic_its_cmd_discard_op = refl
+
+gic_its_cmd_clear_op : gicItsCmdClearOp ≡ 4
+gic_its_cmd_clear_op = refl
+
+gic_its_cmd_sync_op : gicItsCmdSyncOp ≡ 5
+gic_its_cmd_sync_op = refl
+
+gic_its_cmd_vmovi_op : gicItsCmdVmoviOp ≡ 33
+gic_its_cmd_vmovi_op = refl
+
+gic_its_cmd_vmovp_op : gicItsCmdVmovpOp ≡ 34
+gic_its_cmd_vmovp_op = refl
+
+gic_its_cmd_vsgi_op : gicItsCmdVsgiOp ≡ 35
+gic_its_cmd_vsgi_op = refl
+
+gic_its_cmd_vmapp_op : gicItsCmdVmappOp ≡ 41
+gic_its_cmd_vmapp_op = refl
+
+gic_its_cmd_vmapti_op : gicItsCmdVmaptiOp ≡ 42
+gic_its_cmd_vmapti_op = refl
+
+gic_its_cmd_vinval_op : gicItsCmdVinvalOp ≡ 45
+gic_its_cmd_vinval_op = refl
+
+gic_its_cmd_int_op : gicItsCmdIntOp ≡ 3
+gic_its_cmd_int_op = refl
+
+gic_its_cmd_invall_op : gicItsCmdInvallOp ≡ 13
+gic_its_cmd_invall_op = refl
+
+gic_its_cmd_movall_op : gicItsCmdMovallOp ≡ 14
+gic_its_cmd_movall_op = refl
+
+gic_its_cmd_vmapi_op : gicItsCmdVmapiOp ≡ 43
+gic_its_cmd_vmapi_op = refl
+
+gicr_vpt_dirty_bit : gicrVptDirtyBit ≡ 0x1000000000000000
+gicr_vpt_dirty_bit = refl
+
+gicr_vpt_pending_last_bit : gicrVptPendingLastBit ≡ 0x2000000000000000
+gicr_vpt_pending_last_bit = refl
+
+gicr_vpt_idai_bit : gicrVptIdaiBit ≡ 0x4000000000000000
+gicr_vpt_idai_bit = refl
+
+gic_lpi_table_align_mask : gicLpiTableAlignMask ≡ 0xFFFFFFFFFFFFF000
+gic_lpi_table_align_mask = refl
+
+gic_lpi_pending_bits_per_byte : gicLpiPendingBitsPerByte ≡ 8
+gic_lpi_pending_bits_per_byte = refl
+
+gic_its_cmd_device_shift : gicItsCmdDeviceShift ≡ 32
+gic_its_cmd_device_shift = refl
+
+gic_its_baser_offset : gicItsBaserOffset ≡ 256
+gic_its_baser_offset = refl
+
+gic_its_baser_indirect_bit : gicItsBaserIndirectBit ≡ 62
+gic_its_baser_indirect_bit = refl
+
+gic_its_baser_type_shift : gicItsBaserTypeShift ≡ 56
+gic_its_baser_type_shift = refl
+
+gic_its_baser_entry_size_shift : gicItsBaserEntrySizeShift ≡ 48
+gic_its_baser_entry_size_shift = refl
+
+gic_its_baser_page_size_shift : gicItsBaserPageSizeShift ≡ 8
+gic_its_baser_page_size_shift = refl
+
+gic_its_baser_device_type : gicItsBaserDeviceType ≡ 1
+gic_its_baser_device_type = refl
+
+gic_its_baser_collection_type : gicItsBaserCollectionType ≡ 4
+gic_its_baser_collection_type = refl
+
+gic_its_baser_vpe_type : gicItsBaserVpeType ≡ 2
+gic_its_baser_vpe_type = refl
+
+gic_its_baser_valid_bit : gicItsBaserValidBit ≡ 0x8000000000000000
+gic_its_baser_valid_bit = refl
+
+gic_its_baser_base_mask : gicItsBaserBaseMask ≡ 0x0000FFFFFFFFF000
+gic_its_baser_base_mask = refl
+
+gic_its_baser_collection_offset : gicItsBaserCollectionOffset ≡ 264
+gic_its_baser_collection_offset = refl
+
+gic_its_baser_vpe_offset : gicItsBaserVpeOffset ≡ 272
+gic_its_baser_vpe_offset = refl
+
+gic_its_dte_valid_bit : gicItsDteValidBit ≡ 1
+gic_its_dte_valid_bit = refl
+
+gic_its_dte_event_bits_shift : gicItsDteEventBitsShift ≡ 1
+gic_its_dte_event_bits_shift = refl
+
+gic_its_dte_size_mask : gicItsDteSizeMask ≡ 31
+gic_its_dte_size_mask = refl
+
+gic_its_dte_itt_shift : gicItsDteIttShift ≡ 6
+gic_its_dte_itt_shift = refl
+
+gic_its_dte_itt_mask : gicItsDteIttMask ≡ 0xFFFFFFFFFFF
+gic_its_dte_itt_mask = refl
+
+gic_its_dte_itt_field_mask : gicItsDteIttFieldMask ≡ 0x3FFFFFFFFFFC0
+gic_its_dte_itt_field_mask = refl
+
+gic_its_cte_valid_bit : gicItsCteValidBit ≡ 1
+gic_its_cte_valid_bit = refl
+
+gic_its_cte_rdbase_shift : gicItsCteRdbaseShift ≡ 1
+gic_its_cte_rdbase_shift = refl
+
+gic_its_cte_rdbase_mask : gicItsCteRdbaseMask ≡ 0xFFFF
+gic_its_cte_rdbase_mask = refl
+
+gic_its_vte_valid_bit : gicItsVteValidBit ≡ 1
+gic_its_vte_valid_bit = refl
+
+gic_its_vte_size_shift : gicItsVteSizeShift ≡ 1
+gic_its_vte_size_shift = refl
+
+gic_its_vte_size_mask : gicItsVteSizeMask ≡ 31
+gic_its_vte_size_mask = refl
+
+gic_its_vte_addr_shift : gicItsVteAddrShift ≡ 6
+gic_its_vte_addr_shift = refl
+
+gic_its_vte_addr_mask : gicItsVteAddrMask ≡ 0xFFFFFFFFF
+gic_its_vte_addr_mask = refl
+
+gic_its_vte_rdbase_shift : gicItsVteRdbaseShift ≡ 42
+gic_its_vte_rdbase_shift = refl
+
+gic_its_mapd_size_mask : gicItsMapdSizeMask ≡ 31
+gic_its_mapd_size_mask = refl
+
+gic_its_mapd_itt_shift : gicItsMapdIttShift ≡ 8
+gic_its_mapd_itt_shift = refl
+
+gic_its_mapd_itt_field_mask : gicItsMapdIttFieldMask ≡ 0xFFFFFFFFFFF00
+gic_its_mapd_itt_field_mask = refl
+
+gic_its_mapc_rdbase_shift : gicItsMapcRdbaseShift ≡ 16
+gic_its_mapc_rdbase_shift = refl
+
+gic_its_mapc_icid_mask : gicItsMapcIcidMask ≡ 0xFFFF
+gic_its_mapc_icid_mask = refl
+
+gic_its_ite_valid_bit : gicItsIteValidBit ≡ 1
+gic_its_ite_valid_bit = refl
+
+gic_its_ite_inttype_shift : gicItsIteInttypeShift ≡ 1
+gic_its_ite_inttype_shift = refl
+
+gic_its_ite_physical_inttype : gicItsItePhysicalInttype ≡ 2
+gic_its_ite_physical_inttype = refl
+
+gic_its_ite_intid_shift : gicItsIteIntidShift ≡ 2
+gic_its_ite_intid_shift = refl
+
+gic_its_ite_intid_mask : gicItsIteIntidMask ≡ 0xFFFFFF
+gic_its_ite_intid_mask = refl
+
+gic_its_ite_icid_shift : gicItsIteIcidShift ≡ 32
+gic_its_ite_icid_shift = refl
+
+gic_its_ite_vpeid_shift : gicItsIteVpeidShift ≡ 48
+gic_its_ite_vpeid_shift = refl
+
+gic_its_ite_stride : gicItsIteStride ≡ 12
+gic_its_ite_stride = refl
+
+gic_its_ite_doorbell_offset : gicItsIteDoorbellOffset ≡ 8
+gic_its_ite_doorbell_offset = refl
+
+gic_its_ite_doorbell_spurious : gicItsIteDoorbellSpurious ≡ 1023
+gic_its_ite_doorbell_spurious = refl
+
+gic_its_vmapp_alloc_bit : gicItsVmappAllocBit ≡ 8
+gic_its_vmapp_alloc_bit = refl
+
+gic_its_vmapp_ptz_bit : gicItsVmappPtzBit ≡ 9
+gic_its_vmapp_ptz_bit = refl
+
+gic_its_vmapp_vconf_shift : gicItsVmappVconfShift ≡ 16
+gic_its_vmapp_vconf_shift = refl
+
+gic_its_vmapp_vconf_mask : gicItsVmappVconfMask ≡ 0xFFFFFFFFF
+gic_its_vmapp_vconf_mask = refl
+
+gic_its_vmapp_vpeid_shift : gicItsVmappVpeidShift ≡ 32
+gic_its_vmapp_vpeid_shift = refl
+
+gic_its_vmapp_rdbase_shift : gicItsVmappRdbaseShift ≡ 16
+gic_its_vmapp_rdbase_shift = refl
+
+gic_its_vmapp_valid_bit : gicItsVmappValidBit ≡ 0x8000000000000000
+gic_its_vmapp_valid_bit = refl
+
+gic_its_vmapp_vpt_size_mask : gicItsVmappVptSizeMask ≡ 255
+gic_its_vmapp_vpt_size_mask = refl
+
+gic_its_vmapp_vpt_addr_shift : gicItsVmappVptAddrShift ≡ 16
+gic_its_vmapp_vpt_addr_shift = refl
+
+gic_its_vmapti_vpeid_shift : gicItsVmaptiVpeidShift ≡ 32
+gic_its_vmapti_vpeid_shift = refl
+
+gic_its_vmapti_vintid_mask : gicItsVmaptiVintidMask ≡ 0xFFFFFFFF
+gic_its_vmapti_vintid_mask = refl
+
+gic_its_vmapti_doorbell_shift : gicItsVmaptiDoorbellShift ≡ 32
+gic_its_vmapti_doorbell_shift = refl
+
+gic_its_vmovi_vpeid_shift : gicItsVmoviVpeidShift ≡ 32
+gic_its_vmovi_vpeid_shift = refl
+
+gic_its_vmovi_db_valid_bit : gicItsVmoviDbValidBit ≡ 1
+gic_its_vmovi_db_valid_bit = refl
+
+gic_its_vmovi_doorbell_shift : gicItsVmoviDoorbellShift ≡ 32
+gic_its_vmovi_doorbell_shift = refl
+
+gic_its_vmovp_seqnum_shift : gicItsVmovpSeqnumShift ≡ 32
+gic_its_vmovp_seqnum_shift = refl
+
+gic_its_vmovp_itslist_mask : gicItsVmovpItsListMask ≡ 0xFFFF
+gic_its_vmovp_itslist_mask = refl
+
+gic_its_vmovp_vpeid_shift : gicItsVmovpVpeidShift ≡ 32
+gic_its_vmovp_vpeid_shift = refl
+
+gic_its_vmovp_db_bit : gicItsVmovpDbBit ≡ 0x8000000000000000
+gic_its_vmovp_db_bit = refl
+
+gic_its_vmovp_default_doorbell_mask : gicItsVmovpDefaultDoorbellMask ≡ 0xFFFFFFFF
+gic_its_vmovp_default_doorbell_mask = refl
+
+gic_its_vinval_vpeid_shift : gicItsVinvalVpeidShift ≡ 32
+gic_its_vinval_vpeid_shift = refl
+
+gic_its_vsgi_sgi_shift : gicItsVsgiSgiShift ≡ 32
+gic_its_vsgi_sgi_shift = refl
+
+gic_its_vsgi_sgi_mask : gicItsVsgiSgiMask ≡ 15
+gic_its_vsgi_sgi_mask = refl
+
+gic_its_vsgi_priority_shift : gicItsVsgiPriorityShift ≡ 20
+gic_its_vsgi_priority_shift = refl
+
+gic_its_vsgi_priority_mask : gicItsVsgiPriorityMask ≡ 15
+gic_its_vsgi_priority_mask = refl
+
+gic_its_vsgi_group_bit : gicItsVsgiGroupBit ≡ 10
+gic_its_vsgi_group_bit = refl
+
+gic_its_vsgi_clear_bit : gicItsVsgiClearBit ≡ 9
+gic_its_vsgi_clear_bit = refl
+
+gic_its_vsgi_enable_bit : gicItsVsgiEnableBit ≡ 8
+gic_its_vsgi_enable_bit = refl
+
+gic_its_vsgi_vpeid_shift : gicItsVsgiVpeidShift ≡ 32
+gic_its_vsgi_vpeid_shift = refl
+
+gic_lpi_first_intid : gicLpiFirstIntid ≡ 8192
+gic_lpi_first_intid = refl
+
+gic_lpi_config_enable_bit : gicLpiConfigEnableBit ≡ 1
+gic_lpi_config_enable_bit = refl
+
+gic_lpi_config_priority_mask : gicLpiConfigPriorityMask ≡ 252
+gic_lpi_config_priority_mask = refl
+
+gic_virt_timer_ppi : gicVirtTimerPpi ≡ 27
+gic_virt_timer_ppi = refl
+
+gic_its_enable_bit : gicItsEnableBit ≡ 1
+gic_its_enable_bit = refl
+
+gic_its_quiescent_bit : gicItsQuiescentBit ≡ 2
+gic_its_quiescent_bit = refl
+
+gic_its_ctlr_offset : gicItsCtlrOffset ≡ 0
+gic_its_ctlr_offset = refl
+
+gic_its_cbaser_offset : gicItsCbaserOffset ≡ 128
+gic_its_cbaser_offset = refl
+
+gic_its_cwriter_offset : gicItsCwriterOffset ≡ 136
+gic_its_cwriter_offset = refl
+
+gic_its_creadr_offset : gicItsCreadrOffset ≡ 144
+gic_its_creadr_offset = refl
+
+gic_its_creadr_stalled_bit : gicItsCreadrStalledBit ≡ 1
+gic_its_creadr_stalled_bit = refl
+
+gic_vsgi_default_priority : gicVsgiDefaultPriority ≡ 0xF0
+gic_vsgi_default_priority = refl
+
+gic_vsgi_priority_nibble_shift : gicVsgiPriorityNibbleShift ≡ 4
+gic_vsgi_priority_nibble_shift = refl
+
+gicr_propbaser_offset : gicrPropbaserOffset ≡ 112
+gicr_propbaser_offset = refl
+
+gicr_pendbaser_offset : gicrPendbaserOffset ≡ 120
+gicr_pendbaser_offset = refl
+
+gicr_vlpi_offset : gicrVlpiOffset ≡ 131072
+gicr_vlpi_offset = refl
+
+gicr_vpropbaser_offset : gicrVpropbaserOffset ≡ 131184
+gicr_vpropbaser_offset = refl
+
+gicr_vpendbaser_offset : gicrVpendbaserOffset ≡ 131192
+gicr_vpendbaser_offset = refl
+
+gicr_vprop_idbits_mask : gicrVpropIdbitsMask ≡ 31
+gicr_vprop_idbits_mask = refl
+
+gicr_vprop_addr_shift : gicrVpropAddrShift ≡ 12
+gicr_vprop_addr_shift = refl
+
+gicr_vprop_addr_mask : gicrVpropAddrMask ≡ 0x000FFFFFFFFFF000
+gicr_vprop_addr_mask = refl
+
+gicr_vpend_addr_shift : gicrVpendAddrShift ≡ 16
+gicr_vpend_addr_shift = refl
+
+gicr_vpend_addr_mask : gicrVpendAddrMask ≡ 0x000FFFFFFFFF0000
+gicr_vpend_addr_mask = refl
+
+gicr_vpend_dirty_bit : gicrVpendDirtyBit ≡ 60
+gicr_vpend_dirty_bit = refl
+
+gicr_vpend_pending_last_bit : gicrVpendPendingLastBit ≡ 61
+gicr_vpend_pending_last_bit = refl
+
+gicr_vpend_idai_bit : gicrVpendIdaiBit ≡ 62
+gicr_vpend_idai_bit = refl
+
+gicr_vpend_valid_bit : gicrVpendValidBit ≡ 0x8000000000000000
+gicr_vpend_valid_bit = refl
+
+sme_mopa_ss_base : smeMopaSSBase ≡ 0xA0800000
+sme_mopa_ss_base = refl
+
+sme_mopa_su_base : smeMopaSUBase ≡ 0xA0A00000
+sme_mopa_su_base = refl
+
+sme_mopa_us_base : smeMopaUSBase ≡ 0xA1800000
+sme_mopa_us_base = refl
+
+sme_mopa_uu_base : smeMopaUUBase ≡ 0xA1A00000
+sme_mopa_uu_base = refl
+
+sme_mopa_h_bit : smeMopaHBit ≡ 8
+sme_mopa_h_bit = refl
+
+sme_fmopa_base : smeFmopaBase ≡ 0x80800000
+sme_fmopa_base = refl
+
+sme_fmopa_sub_bit : smeFmopaSubBit ≡ 16
+sme_fmopa_sub_bit = refl
+
+sme_bfmopa_base : smeBfmopaBase ≡ 0x81800000
+sme_bfmopa_base = refl
+
+sme_bfmopa_sub_bit : smeBfmopaSubBit ≡ 16
+sme_bfmopa_sub_bit = refl
+
+sme_luti2_count1_base : smeLuti2Count1Base ≡ 0xC0CC0000
+sme_luti2_count1_base = refl
+
+sme_luti2_count2_base : smeLuti2Count2Base ≡ 0xC08C4000
+sme_luti2_count2_base = refl
+
+sme_luti2_count4_base : smeLuti2Count4Base ≡ 0xC08C8000
+sme_luti2_count4_base = refl
+
+sme_luti4_flip : smeLuti4Flip ≡ 0x00060000
+sme_luti4_flip = refl
+
+sme_luti_size_16 : smeLutiSize16Bit ≡ 0x1000
+sme_luti_size_16 = refl
+
+sme_luti_size_32 : smeLutiSize32Bit ≡ 0x2000
+sme_luti_size_32 = refl
+
+mem_reg_offset_base : memRegOffsetBase ≡ 0x38200800
+mem_reg_offset_base = refl
+
+q_unscaled_load_base : qUnscaledLoadBase ≡ 0x3CC00000
+q_unscaled_load_base = refl
+
+q_unscaled_store_base : qUnscaledStoreBase ≡ 0x3C800000
+q_unscaled_store_base = refl
+
+byte_mem_indexed_base : byteMemIndexedBase ≡ 0x38000000
+byte_mem_indexed_base = refl
+
+vdup_gpr_base : vdupGprBase ≡ 0x4E000C00
+vdup_gpr_base = refl
+
+vshift_vec_base : vShiftVecBase ≡ 0x0E204400
+vshift_vec_base = refl
+
+vxtn_base : vxtnBase ≡ 0x0E212800
+vxtn_base = refl
+
+vshll_base : vshllBase ≡ 0x2E213800
+vshll_base = refl
+
+vbitwise_q0_base : vBitwiseQ0Base ≡ 0x0E201C00
+vbitwise_q0_base = refl
+
+hvc_base : hvcBase ≡ 0xD4000002
+hvc_base = refl
+
+smc_base : smcBase ≡ 0xD4000003
+smc_base = refl
+
+hvc_imm_shift : hvcImmShift ≡ 5
+hvc_imm_shift = refl
+
+smc_imm_shift : smcImmShift ≡ 5
+smc_imm_shift = refl
+
+hvc_esr_base : hvcEsrBase ≡ 0x5A000000
+hvc_esr_base = refl
+
+smc_esr_base : smcEsrBase ≡ 0x5E000000
+smc_esr_base = refl

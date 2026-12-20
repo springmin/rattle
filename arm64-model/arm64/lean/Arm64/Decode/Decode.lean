@@ -1,0 +1,2597 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64.Base.Bits
+import Arm64.Syntax.Instr
+import Arm64.State.FpSimd
+
+namespace Arm64
+
+set_option maxRecDepth 4096
+
+def field (w : UInt32) (lo len : Nat) : UInt32 :=
+  (w >>> UInt32.ofNat lo) &&& ((1 : UInt32) <<< UInt32.ofNat len) - 1
+
+def regField (w : UInt32) (lo : Nat) : Reg :=
+  ⟨(field w lo 5).toNat % 32, Nat.mod_lt _ (by decide)⟩
+
+def sextBits (v : UInt32) (bits : Nat) : Int :=
+  let mask := 2 ^ bits
+  let x := v.toNat % mask
+  if x >= 2 ^ (bits - 1) then (x : Int) - (mask : Int) else (x : Int)
+
+def condOfNat? : Nat → Option Cond
+  | 0 => some .eq
+  | 1 => some .ne
+  | 2 => some .cs
+  | 3 => some .cc
+  | 4 => some .mi
+  | 5 => some .pl
+  | 6 => some .vs
+  | 7 => some .vc
+  | 8 => some .hi
+  | 9 => some .ls
+  | 10 => some .ge
+  | 11 => some .lt
+  | 12 => some .gt
+  | 13 => some .le
+  | 14 => some .al
+  | _ => none
+
+def condBits : Cond → UInt32
+  | .eq => 0 | .ne => 1 | .cs => 2 | .cc => 3
+  | .mi => 4 | .pl => 5 | .vs => 6 | .vc => 7
+  | .hi => 8 | .ls => 9 | .ge => 10 | .lt => 11
+  | .gt => 12 | .le => 13 | .al => 14
+
+def shiftKindOfNat? : Nat → Option ShiftKind
+  | 0 => some .lsl
+  | 1 => some .lsr
+  | 2 => some .asr
+  | 3 => some .ror
+  | _ => none
+
+def shiftKindBits : ShiftKind → UInt32
+  | .lsl => 0 | .lsr => 1 | .asr => 2 | .ror => 3
+
+private def packedShiftField (w : UInt32) : UInt32 :=
+  (field w 22 2 <<< 8) ||| field w 10 6
+
+private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
+  let base := w &&& 0xFFFFFFE0
+  if base = 0xD5382000 then some .ttbr0El1
+  else if base = 0xD5382020 then some .ttbr1El1
+  else if base = 0xD5381000 then some .sctlrEl1
+  else if base = 0xD5382040 then some .tcrEl1
+  else if base = 0xD538A200 then some .mairEl1
+  else if base = 0xD538C000 then some .vbarEl1
+  else if base = 0xD5384020 then some .elrEl1
+  else if base = 0xD5384000 then some .spsrEl1
+  else if base = 0xD5385200 then some .esrEl1
+  else if base = 0xD5386000 then some .farEl1
+  else if base = 0xD53BE020 then some .cntpctEl0
+  else if base = 0xD53BE240 then some .cntpCvalEl0
+  else if base = 0xD53BE220 then some .cntpCtlEl0
+  else if base = 0xD53BE040 then some .cntvctEl0
+  else if base = 0xD53BE340 then some .cntvCvalEl0
+  else if base = 0xD53BE320 then some .cntvCtlEl0
+  else if base = 0xD53BE000 then some .cntfrqEl0
+  else if base = 0xD53C1100 then some .hcrEl2
+  else if base = 0xD53C2100 then some .vttbrEl2
+  else if base = 0xD53C2140 then some .vtcrEl2
+  else if base = 0xD53CC000 then some .vbarEl2
+  else if base = 0xD53C4020 then some .elrEl2
+  else if base = 0xD53C4000 then some .spsrEl2
+  else if base = 0xD53C5200 then some .esrEl2
+  else if base = 0xD53C6000 then some .farEl2
+  else if base = 0xD53E4100 then some .spEl2
+  else if base = 0xD538CC00 then some .iccIar1El1
+  else if base = 0xD538CC20 then some .iccEoir1El1
+  else if base = 0xD5384600 then some .iccPmrEl1
+  else if base = 0xD538CCA0 then some .iccSreEl1
+  else if base = 0xD538CCE0 then some .iccIgrpen1El1
+  else if base = 0xD538CC60 then some .iccBpr1El1
+  else if base = 0xD538CC80 then some .iccCtlrEl1
+  else if base = 0xD538CB60 then some .iccRprEl1
+  else if base = 0xD538CC40 then some .iccHppir1El1
+  else if base = 0xD538CB20 then some .iccDirEl1
+  else if base = 0xD53BD040 then some .tpidrEl0
+  else if base = 0xD538D080 then some .tpidrEl1
+  else if base = 0xD53BD060 then some .tpidrroEl0
+  else if base = 0xD538E100 then some .cntkctlEl1
+  else if base = 0xD5384100 then some .spEl0
+  else if base = 0xD53C4100 then some .spEl1
+  else if base = 0xD53B4200 then some .nzcv
+  else if base = 0xD53B4240 then some .svcr
+  else if base = 0xD53B4220 then some .daif
+  else if base = 0xD5384240 then some .currentEl
+  else if base = 0xD5384200 then some .spsel
+  else if base = 0xD53CE060 then some .cntvoffEl2
+  else if base = 0xD53CE100 then some .cnthctlEl2
+  else if base = 0xD53C1000 then some .sctlrEl2
+  else if base = 0xD53C2000 then some .ttbr0El2
+  else if base = 0xD53C2040 then some .tcrEl2
+  else if base = 0xD53CA200 then some .mairEl2
+  else if base = 0xD53C0000 then some .vpidrEl2
+  else if base = 0xD53CCB00 then some .ichHcrEl2
+  else if base = 0xD53CCBE0 then some .ichVmcrEl2
+  else if base = 0xD53CCC00 then some .ichLr0El2
+  else if base = 0xD53CCC20 then some .ichLr1El2
+  else if base = 0xD53CCC40 then some .ichLr2El2
+  else if base = 0xD53CCC60 then some .ichLr3El2
+  else if base = 0xD53E1100 then some .scrEl3
+  else if base = 0xD53EC000 then some .vbarEl3
+  else if base = 0xD53E4020 then some .elrEl3
+  else if base = 0xD53E4000 then some .spsrEl3
+  else if base = 0xD53E5200 then some .esrEl3
+  else if base = 0xD53E6000 then some .farEl3
+  else if base = 0xD53E1000 then some .sctlrEl3
+  else if base = 0xD53E2000 then some .ttbr0El3
+  else if base = 0xD53E2040 then some .tcrEl3
+  else if base = 0xD53EA200 then some .mairEl3
+  else none
+
+
+private def vecSizeOf? (q size : UInt32) : Option VecSize :=
+  match size &&& 3 with
+  | 0 => if q != 0 then some .b16 else some .b8
+  | 1 => if q != 0 then some .h8 else some .h4
+  | 2 => if q != 0 then some .s4 else some .s2
+  | _ => if q != 0 then some .d2 else none
+
+private def decodeVecShift? (w : UInt32) : Option (VShiftKind × VecSize × UInt32) :=
+  let q := field w 30 1
+  let imm7 := field w 16 7
+  let immh := field w 19 4
+  let sizeAndEsize : Option (UInt32 × Nat) :=
+    if (immh &&& 8) != 0 then some (3, 64)
+    else if (immh &&& 4) != 0 then some (2, 32)
+    else if (immh &&& 2) != 0 then some (1, 16)
+    else if (immh &&& 1) != 0 then some (0, 8)
+    else none
+  match sizeAndEsize with
+  | none => none
+  | some (sc, esz) =>
+      match vecSizeOf? q sc with
+      | none => none
+      | some vs =>
+          if imm7.toNat >= esz && imm7.toNat < 2 * esz then
+            let mask := w &&& 0x3F00FC00
+            if mask = 0x0F005400 then
+              some (.shl, vs, UInt32.ofNat (imm7.toNat - esz))
+            else if mask = 0x0F000400 then
+              some (.sshr, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x2F000400 then
+              some (.ushr, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x0F001400 then
+              some (.ssra, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x2F001400 then
+              some (.usra, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x0F003400 then
+              some (.srsra, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x2F003400 then
+              some (.ursra, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else none
+          else none
+
+private def decodeMovi? (w : UInt32) : Option (VecSize × UInt32 × UInt32) :=
+  let q := field w 30 1
+  let op := field w 29 1
+  let imm8 := (field w 16 3 <<< 5) ||| field w 5 5
+  let cmode := field w 12 4
+  if cmode = 0 || cmode = 2 || cmode = 4 || cmode = 6 then
+    if op == 0 then
+      some ((if q != 0 then .s4 else .s2), imm8, cmode * 4)
+    else none
+  else if cmode = 8 || cmode = 10 then
+    if op == 0 then
+      some ((if q != 0 then .h8 else .h4), imm8, (cmode - 8) * 4)
+    else none
+  else if cmode = 14 then
+    if op != 0 then
+      if q != 0 then some (.d2, imm8, 0) else none
+    else
+      some ((if q != 0 then .b16 else .b8), imm8, 0)
+  else none
+
+
+private def vecFpSizeOf? (q szBit : UInt32) : Option VecSize :=
+  if szBit != 0 then
+    if q != 0 then some .d2 else none
+  else if q != 0 then some .s4 else some .s2
+
+private def vecFpCmpDecode (w : UInt32) (kind : VecFpCmpKind) : Option Instr :=
+  match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+  | some vs => some (.vFp (.cmp vs kind (regField w 0) (regField w 5) (regField w 16)))
+  | none => none
+
+private def vecFpBinDecode (w : UInt32) (kind : VecFpBinKind) : Option Instr :=
+  match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+  | some vs => some (.vFp (.bin vs kind (regField w 0) (regField w 5) (regField w 16)))
+  | none => none
+
+private def vecFpUnaryDecode (w : UInt32) (mk : VecSize → Reg → Reg → VecFpOp) : Option Instr :=
+  match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+  | some vs => some (.vFp (mk vs (regField w 0) (regField w 5)))
+  | none => none
+
+
+private def decodeDupLane? (w : UInt32) : Option Instr :=
+  let imm5 := field w 16 5
+  let q := field w 30 1
+  let sizeAndIndex : Option (VecSize × UInt32) :=
+    if (imm5 &&& 1) != 0 then
+      let idx := imm5 >>> 1
+      if idx < 16 then some ((if q != 0 then .b16 else .b8), idx) else none
+    else if (imm5 &&& 2) != 0 then
+      let idx := imm5 >>> 2
+      if idx < 8 then some ((if q != 0 then .h8 else .h4), idx) else none
+    else if (imm5 &&& 4) != 0 then
+      let idx := imm5 >>> 3
+      if idx < 4 then some ((if q != 0 then .s4 else .s2), idx) else none
+    else if (imm5 &&& 8) != 0 then
+      let idx := imm5 >>> 4
+      if q != 0 && idx < 2 then some (.d2, idx) else none
+    else none
+  match sizeAndIndex with
+  | some (vs, idx) => some (.vFp (.misc (.dupLane vs idx (regField w 0) (regField w 5))))
+  | none => none
+
+private def decodeFmovVecImm? (w : UInt32) : Option Instr :=
+  let q := field w 30 1
+  let sz := field w 29 1
+  let imm8 := (field w 16 3 <<< 5) ||| field w 5 5
+  if sz != 0 then
+    if q != 0 then some (.vFp (.misc (.fmovVecImm .d2 imm8 (regField w 0)))) else none
+  else
+    some (.vFp (.misc (.fmovVecImm (if q != 0 then .s4 else .s2) imm8 (regField w 0))))
+
+private def decodeScalarCvtW (w : UInt32) (mode : ScalarIntCvtKind) : Option Instr :=
+  let srcDouble := (w &&& 0x00400000) != 0
+  some (.vFp (.misc (.fcvtIntW mode srcDouble (regField w 0) (regField w 5))))
+
+
+private def decodeReduce? (w : UInt32) : Option Instr :=
+  let q := field w 30 1
+  let u := field w 29 1
+  let sizeCode := field w 22 2
+  let opcode := field w 10 7
+  let size? : Option VecSize :=
+    match sizeCode.toNat, q != 0 with
+    | 0, true => some .b16 | 0, false => some .b8
+    | 1, true => some .h8 | 1, false => some .h4
+    | 2, true => some .s4
+    | _, _ => none
+  match size?, opcode with
+  | some vs, 0x6e => some (.vFp (.misc (.reduce .addv vs (regField w 0) (regField w 5))))
+  | some vs, 0x2a => some (.vFp (.misc (.reduce (if u != 0 then .umaxv else .smaxv) vs (regField w 0) (regField w 5))))
+  | some vs, 0x6a => some (.vFp (.misc (.reduce (if u != 0 then .uminv else .sminv) vs (regField w 0) (regField w 5))))
+  | _, _ => none
+
+
+private def decodeFpMem? (w : UInt32) : Option Instr :=
+  let key := (w &&& 0xFFE00C00) &&& ~~~0x40000000
+  let isDouble := (w &&& 0x40000000) != 0
+  let imm9 := field w 12 9
+  let rt := regField w 0
+  let rn := regField w 5
+  match key with
+  | 0xBC400000 => some (.vFp (.misc (.fpLoad isDouble .unscaled rt rn imm9)))
+  | 0xBC000000 => some (.vFp (.misc (.fpStore isDouble .unscaled rt rn imm9)))
+  | 0xBC400400 => some (.vFp (.misc (.fpLoad isDouble .post rt rn imm9)))
+  | 0xBC000400 => some (.vFp (.misc (.fpStore isDouble .post rt rn imm9)))
+  | 0xBC400C00 => some (.vFp (.misc (.fpLoad isDouble .pre rt rn imm9)))
+  | 0xBC000C00 => some (.vFp (.misc (.fpStore isDouble .pre rt rn imm9)))
+  | _ => none
+
+
+private def decodeLaneImm5? (imm5 : UInt32) : Option (VecSize × UInt32) :=
+  if (imm5 &&& 1) != 0 then
+    let idx := imm5 >>> 1
+    if idx < 16 then some (.b16, idx) else none
+  else if (imm5 &&& 2) != 0 then
+    let idx := imm5 >>> 2
+    if idx < 8 then some (.h8, idx) else none
+  else if (imm5 &&& 4) != 0 then
+    let idx := imm5 >>> 3
+    if idx < 4 then some (.s4, idx) else none
+  else if (imm5 &&& 8) != 0 then
+    let idx := imm5 >>> 4
+    if idx < 2 then some (.d2, idx) else none
+  else none
+
+private def decodeReadLane? (w : UInt32) (signed : Bool) : Option Instr :=
+  let dest64 := (field w 30 1) != 0
+  match decodeLaneImm5? (field w 16 5) with
+  | some (vs, idx) =>
+      some (.vFp (.misc (.readLane signed vs idx dest64 (regField w 0) (regField w 5))))
+  | none => none
+
+private def decodeInsGpr? (w : UInt32) : Option Instr :=
+  match decodeLaneImm5? (field w 16 5) with
+  | some (vs, idx) => some (.vFp (.misc (.insLaneGpr vs idx (regField w 0) (regField w 5))))
+  | none => none
+
+private def decodeInsVec? (w : UInt32) : Option Instr :=
+  match decodeLaneImm5? (field w 16 5) with
+  | some (vs, dstIdx) =>
+      let srcByte := field w 11 4
+      let bytesPer := vecSizeBits vs / 8
+      if srcByte.toNat % bytesPer == 0 then
+        let srcIdx := srcByte.toNat / bytesPer
+        let maxLanes := 128 / vecSizeBits vs
+        if srcIdx < maxLanes then
+          some (.vFp (.misc (.insLaneVec vs dstIdx (UInt32.ofNat srcIdx) (regField w 0) (regField w 5))))
+        else none
+      else none
+  | none => none
+
+
+private def decodePerm? (w : UInt32) : Option Instr :=
+  let key := w &&& 0x3F20FC00
+  let kind? : Option VPermKind :=
+    if key = 0x0E001800 then some .uzp1
+    else if key = 0x0E005800 then some .uzp2
+    else if key = 0x0E003800 then some .zip1
+    else if key = 0x0E007800 then some .zip2
+    else if key = 0x0E002800 then some .trn1
+    else if key = 0x0E006800 then some .trn2
+    else none
+  match kind?, vecSizeOf? (field w 30 1) (field w 22 2) with
+  | some k, some vs =>
+      some (.vFp (.misc (.perm k vs (regField w 0) (regField w 5) (regField w 16))))
+  | _, _ => none
+
+private def decodeWidenShift? (w : UInt32) : Option Instr :=
+  let q := field w 30 1
+  let u := field w 29 1
+  let imm7 := field w 16 7
+  let srcBits? : Option Nat :=
+    if (imm7 &&& 32) != 0 then some 32
+    else if (imm7 &&& 16) != 0 then some 16
+    else if (imm7 &&& 8) != 0 then some 8
+    else none
+  match srcBits? with
+  | none => none
+  | some srcBits =>
+      if imm7.toNat >= srcBits && imm7.toNat < 2 * srcBits then
+        some (.vFp (.misc (.widenShift (u != 0) (q != 0)
+          srcBits.toUInt32 (UInt32.ofNat (imm7.toNat - srcBits))
+          (regField w 0) (regField w 5))))
+      else none
+
+private def decodeSimdScalarCvt? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xFFFFFC00
+  let matchOp? : Option (VecFpCvtKind × Bool) :=
+    if key = 0x5E21D800 then some (.scvtf, false)
+    else if key = 0x7E21D800 then some (.ucvtf, false)
+    else if key = 0x5EA1B800 then some (.fcvtzs, false)
+    else if key = 0x7EA1B800 then some (.fcvtzu, false)
+    else if key = 0x5E61D800 then some (.scvtf, true)
+    else if key = 0x7E61D800 then some (.ucvtf, true)
+    else if key = 0x5EE1B800 then some (.fcvtzs, true)
+    else if key = 0x7EE1B800 then some (.fcvtzu, true)
+    else none
+  match matchOp? with
+  | some (op, isDouble) =>
+      some (.vFp (.misc (.simdScalarCvt op isDouble (regField w 0) (regField w 5))))
+  | none => none
+
+private def sveElemBitsOf (sz : UInt32) : UInt32 :=
+  if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+
+private def decodeSveContig? (isStore : Bool) (bits : UInt32) (w : UInt32) : Option Instr :=
+  let zt := regField w 0
+  let rn := regField w 5
+  let pg := field w 10 3
+  let imm4 := field w 16 4
+  if imm4 == 0 then
+    some (.vFp (.misc (.sveContig isStore bits zt rn pg)))
+  else
+    some (.vFp (.misc (.sveContigOff isStore bits zt rn pg imm4)))
+
+private def decodeSveContigNt? (isStore : Bool) (bits : UInt32) (w : UInt32) : Option Instr :=
+  let zt := regField w 0
+  let rn := regField w 5
+  let pg := field w 10 3
+  let imm4 := field w 16 4
+  if imm4 == 0 then
+    some (.vFp (.misc (.sveContigNt isStore bits zt rn pg)))
+  else
+    some (.vFp (.misc (.sveContigNtOff isStore bits zt rn pg imm4)))
+
+/-- Decode one A64 instruction word in little-endian encoding order. -/
+def decode? (w : UInt32) : Option Instr :=
+  if w = 0xD503201F then some .nop
+  else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
+    some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
+  else if (w &&& 0xFFFFF0FF) = 0xD503309F then
+    some (.vFp (.misc (.barrierOp .dsb (field w 8 4))))
+  else if (w &&& 0xFFFFF0FF) = 0xD50330DF then
+    some (.vFp (.misc (.barrierOp .isb (field w 8 4))))
+  else if (w &&& 0xFFFFF0FF) = 0xD503305F then
+    some (.vFp (.misc (.clrex (field w 8 4))))
+  else if (w &&& 0xFFFFF01F) = 0xD503201F then
+    some (.vFp (.misc (.hint (field w 5 7))))
+  else if (w &&& 0xFFF00000) = 0xD5300000 then
+    match sysRegIdOfCode? w with
+    | some id => some (.mrs (regField w 0) id)
+    | none => none
+  else if (w &&& 0xFFF00000) = 0xD5100000 then
+    match sysRegIdOfCode? (w ||| 0x00200000) with
+    | some id => some (.msr id (regField w 0))
+    | none => none
+  else if (w &&& 0xFFFFF8FF) = 0xD503407F then
+    let start := ((w >>> 8) &&& (1 : UInt32)) != 0
+    let sm := ((w >>> 9) &&& (1 : UInt32)) != 0
+    let za := ((w >>> 10) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeControl start sm za)))
+  else if w = 0xC00800FF then some (.vFp (.misc .smeZeroZa))
+  else if w = 0xC0480001 then some (.vFp (.misc .smeZeroZt0))
+  else if (w &&& 0xFFFF0C00) = 0xC0CC0000 then
+    let imm := field w 14 2
+    some (.vFp (.misc (.smeLuti false
+      (if field w 12 2 == 0 then 8 else if field w 12 2 == 1 then 16 else 32)
+      1 imm (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFE4C00) = 0xC08C4000 then
+    let imm := field w 15 2
+    some (.vFp (.misc (.smeLuti false
+      (if field w 12 2 == 0 then 8 else if field w 12 2 == 1 then 16 else 32)
+      2 imm (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFCCC00) = 0xC08C8000 then
+    let imm := field w 16 2
+    some (.vFp (.misc (.smeLuti false
+      (if field w 12 2 == 0 then 8 else if field w 12 2 == 1 then 16 else 32)
+      4 imm (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFF0C00) = 0xC0CA0000 then
+    let imm := field w 14 2
+    some (.vFp (.misc (.smeLuti true
+      (if field w 12 2 == 0 then 8 else if field w 12 2 == 1 then 16 else 32)
+      1 imm (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFE4C00) = 0xC08A4000 then
+    let imm := field w 15 2
+    some (.vFp (.misc (.smeLuti true
+      (if field w 12 2 == 0 then 8 else if field w 12 2 == 1 then 16 else 32)
+      2 imm (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFEDC00) = 0xC08A9000 then
+    let imm := field w 16 1
+    some (.vFp (.misc (.smeLuti true
+      (if field w 12 2 == 0 then 8 else if field w 12 2 == 1 then 16 else 32)
+      4 imm (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE00000) = 0x80800000 then
+    let isSub := ((w >>> 4) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeFpMopa isSub (field w 0 2) (field w 10 3)
+      (field w 13 3) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE00000) = 0x81800000 then
+    let isSub := ((w >>> 4) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeBfMopa isSub (field w 0 2) (field w 10 3)
+      (field w 13 3) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFEC00000) = 0xA0800000 then
+    let signed1 := ((w >>> 24) &&& (1 : UInt32)) == 0
+    let signed2 := ((w >>> 21) &&& (1 : UInt32)) == 0
+    let srcBits : UInt32 := if ((w >>> 3) &&& (1 : UInt32)) != 0 then 16 else 8
+    some (.vFp (.misc (.smeMopa signed1 signed2 srcBits (field w 0 2)
+      (field w 10 3) (field w 13 3) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFFE0000) = 0xC0900000 then
+    let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeAddZa vertical (field w 0 2)
+      (field w 10 3) (field w 13 3) (regField w 5))))
+  else if (w &&& 0xFF1FFC1F) = 0xE11F8000 then
+    let isLoad := ((w >>> 21) &&& (1 : UInt32)) == 0
+    some (.vFp (.misc (.smeZtMem isLoad (regField w 5))))
+  else if w = 0xD69F03E0 then some .eret
+  else if w = 0x252C9000 then
+    some (.vFp (.misc .sveSetffr))
+  else if (w &&& 0xFFFFFE1F) = 0x25289000 then
+    some (.vFp (.misc (.sveWrffr (field w 5 4))))
+  else if (w &&& 0xFFFFFFE0) = 0x2519F000 then
+    some (.vFp (.misc (.sveRdffr (field w 0 4) 0 false)))
+  else if (w &&& 0xFFFFFE00) = 0x2518F000 then
+    some (.vFp (.misc (.sveRdffr (field w 0 4) (field w 5 4) true)))
+  else if (w &&& 0xFFFFFFF0) = 0x2518E400 then
+    some (.vFp (.misc (.svePfalse (field w 0 4))))
+  else if (w &&& 0xFF3EE000) = 0x040C0000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let unsigned := ((w >>> 16) &&& 1) != 0
+    some (.vFp (.misc (.sveAbd unsigned bits (field w 10 3)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x04206400 then
+    some (.vFp (.misc (.svePmul (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x05203000 then
+    some (.vFp (.misc (.sveTbl 1 (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x05202800 then
+    some (.vFp (.misc (.sveTbl 2 (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x05202C00 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.sveTbx bits
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20E000) = 0x44008000 then
+    let op := field w 16 5
+    if op == 2 || op == 3 then
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveRshl (op == 3) bits (field w 10 3)
+        (regField w 0) (regField w 5))))
+    else if op == 0x1C || op == 0x1D then
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveSatAcc (op == 0x1D) bits (field w 10 3)
+        (regField w 0) (regField w 5))))
+    else if op == 16 || op == 17 || op == 20 || op == 21 then
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let unsigned := (op &&& 1) != 0
+      let round := ((op >>> 2) &&& 1) != 0
+      some (.vFp (.misc (.sveHadd (!unsigned) round bits (field w 10 3)
+        (regField w 0) (regField w 5))))
+    else if op == 18 || op == 19 || op == 22 || op == 23 then
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let unsigned := (op &&& 1) != 0
+      let reversed := ((op >>> 2) &&& 1) != 0
+      some (.vFp (.misc (.sveHsub (!unsigned) reversed bits (field w 10 3)
+        (regField w 0) (regField w 5))))
+    else none
+  else if (w &&& 0xFF38C000) = 0x05104000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let shift8 := ((w >>> 13) &&& 1) != 0
+    let pg := field w 16 3
+    let imm8 := field w 5 8
+    let zd := regField w 0
+    if bits == 8 && shift8 then none
+    else some (.vFp (.misc (.sveMovPredImm bits zd imm8 shift8 pg)))
+  else if (w &&& 0xFF3FE000) = 0x0528A000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.sveMovPredGpr bits (regField w 0) (regField w 5)
+      (field w 10 3))))
+  else if (w &&& 0xFF80E000) = 0x85004000 then
+    some (.vFp (.misc (.sveGather false 32 (((w >>> 22) &&& 1) != 0)
+      (((w >>> 21) &&& 1) != 0) (field w 10 3) (regField w 0)
+      (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFC0A000) = 0xE5408000 then
+    some (.vFp (.misc (.sveGather true 32 (((w >>> 14) &&& 1) != 0)
+      (((w >>> 21) &&& 1) != 0) (field w 10 3) (regField w 0)
+      (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFC0E000) = 0xC5C0C000 then
+    some (.vFp (.misc (.sveGather false 64 false
+      (((w >>> 21) &&& 1) != 0) (field w 10 3) (regField w 0)
+      (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFC0E000) = 0xE580A000 then
+    some (.vFp (.misc (.sveGather true 64 false
+      (((w >>> 21) &&& 1) != 0) (field w 10 3) (regField w 0)
+      (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20E000) = 0x04008000 then
+    let op := field w 16 5
+    if op == 0x0C || op == 0x0D then
+      let szField := field w 22 2
+      let decoded? : Option (UInt32 × UInt32) :=
+        if szField == 0 then
+          let flag16 := ((w >>> 9) &&& (1 : UInt32)) != 0
+          let enc : UInt32 := (w >>> 5) &&& (0xF : UInt32)
+          let amt : UInt32 := (16 : UInt32) - enc
+          if flag16 then some (16, amt) else some (8, amt)
+        else if szField == 1 then
+          let enc : UInt32 := (w >>> 5) &&& (0x1F : UInt32)
+          some (32, (32 : UInt32) - enc)
+        else
+          let enc : UInt32 := ((w >>> 5) &&& (0x1F : UInt32)) |||
+            (((w >>> 22) &&& (1 : UInt32)) <<< 5)
+          some (64, (64 : UInt32) - enc)
+      match decoded? with
+      | none => none
+      | some (bits, amount) =>
+          some (.vFp (.misc (.sveRoundShift (op == 0x0D) bits
+            (field w 10 3) (regField w 0) amount)))
+    else
+      let kind? : Option SveShiftKind :=
+        if op == 0x10 then some .asr
+        else if op == 0x11 then some .lsr
+        else if op == 0x13 then some .lsl
+        else none
+      match kind? with
+      | some kind =>
+          let sz := field w 22 2
+          let bits : UInt32 :=
+            if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+          some (.vFp (.misc (.sveVarShift kind bits (field w 10 3)
+            (regField w 0) (regField w 5))))
+      | none => none
+  else if (w &&& 0xFFFC0000) = 0x05C00000 then
+    let n := field w 17 1
+    let immr := field w 11 6
+    let imms := field w 5 6
+    if (bitMaskImm? n immr imms).isSome then
+      some (.vFp (.misc (.sveDupM n immr imms (regField w 0))))
+    else none
+  else if (w &&& 0xFF20E000) = 0x0400A000
+      && (field w 16 5) >= 16 && (field w 16 5) <= 21 then
+    let op := field w 16 5
+    let srcBits? : Option UInt32 :=
+      if op == 16 || op == 17 then some 8
+      else if op == 18 || op == 19 then some 16
+      else if op == 20 || op == 21 then some 32
+      else none
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 0 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    match srcBits? with
+    | none => none
+    | some srcBits =>
+        if srcBits < bits then
+          let unsigned := (op &&& 1) != 0
+          some (.vFp (.misc (.sveExtend unsigned srcBits bits (field w 10 3)
+            (regField w 0) (regField w 5))))
+        else none
+  else if (w &&& 0xFF20E000) = 0x0400A000 then
+    let op := field w 16 5
+    let sz := field w 22 2
+    if (op == 0x1C || op == 0x1D) && sz >= 2 then
+      let kind : VecFpUnaryKind := if op == 0x1C then .fabs else .fneg
+      let vs : VecSize := if sz == 3 then .d2 else .s4
+      some (.vFp (.misc (.sveFpUnary kind vs (field w 10 3)
+        (regField w 0) (regField w 5))))
+    else
+      let kind? : Option SveUnaryKind :=
+        if op == 0x16 then some .sabs
+        else if op == 0x17 then some .sneg
+        else if op == 0x18 then some .scls
+        else if op == 0x19 then some .sclz
+        else if op == 0x1A then some .scnt
+        else if op == 0x1E then some .snot
+        else none
+      match kind? with
+      | some kind =>
+          some (.vFp (.misc (.sveUnaryInt kind (sveElemBitsOf sz)
+            (field w 10 3) (regField w 0) (regField w 5))))
+      | none => none
+  else if (w &&& 0xFF3FE000) = 0x650DA000 then
+    let sz := field w 22 2
+    if sz < 2 then none
+    else
+      let vs : VecSize := if sz == 3 then .d2 else .s4
+      some (.vFp (.misc (.sveFpUnary .fsqrt vs (field w 10 3)
+        (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3CE000) = 0x04082000 then
+    let op := field w 16 5
+    let kind? : Option (Bool × Bool) :=
+      if op == 8 then some (true, true)
+      else if op == 9 then some (false, true)
+      else if op == 10 then some (true, false)
+      else if op == 11 then some (false, false)
+      else none
+    match kind? with
+    | none => none
+    | some (signed, isMax) =>
+        let sz := field w 22 2
+        let bits : UInt32 :=
+          if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+        some (.vFp (.misc (.sveIntReduce signed isMax bits (regField w 0)
+          (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFF3EE000) = 0x05228000 then
+    let isAfter := ((w >>> 16) &&& 1) == 0
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.sveLast isAfter bits (regField w 0) (field w 10 3)
+      (regField w 5))))
+  else if (w &&& 0xFF3CE000) = 0x04182000 then
+    let op := field w 16 5
+    let kind? : Option SveLogicKind :=
+      if op == 0x18 then some .orr
+      else if op == 0x19 then some .eor
+      else if op == 0x1A then some .and
+      else none
+    match kind? with
+    | none => none
+    | some kind =>
+        let sz := field w 22 2
+        let bits : UInt32 :=
+          if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+        some (.vFp (.misc (.sveBitReduce kind bits (regField w 0)
+          (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFF20E000) = 0x65002000 then
+    let op := field w 16 5
+    let kind? : Option VecFpBinKind :=
+      if op == 0 then some .fadd
+      else if op == 4 then some .fmaxnm
+      else if op == 5 then some .fminnm
+      else if op == 6 then some .fmax
+      else if op == 7 then some .fmin
+      else none
+    let sz := field w 22 2
+    match kind? with
+    | none =>
+        if op == 0x18 && sz >= 2 then
+          let vs : VecSize := if sz == 3 then .d2 else .s4
+          some (.vFp (.misc (.sveFpAddAcc vs (regField w 0)
+            (field w 10 3) (regField w 5))))
+        else none
+    | some kind =>
+        if sz < 2 then none
+        else
+          let vs : VecSize := if sz == 3 then .d2 else .s4
+          some (.vFp (.misc (.sveFpReduce kind vs (regField w 0)
+            (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFF20E000) = 0x6500A000 then
+    let op := field w 16 5
+    let sz := field w 22 2
+    if sz < 2 then none
+    else
+      let vs : VecSize := if sz == 3 then .d2 else .s4
+      let pg := field w 10 3
+      let zd := regField w 0
+      let zn := regField w 5
+      let rint? : Option FRintSKind :=
+        if op == 0x00 then some .n
+        else if op == 0x01 then some .p
+        else if op == 0x02 then some .m
+        else if op == 0x03 then some .z
+        else if op == 0x04 then some .a
+        else if op == 0x06 then some .x
+        else if op == 0x07 then some .i
+        else none
+      match rint? with
+      | some mode => some (.vFp (.misc (.sveFpRint mode vs pg zd zn)))
+      | none =>
+          let cvt? : Option VecFpCvtKind :=
+            if op == 0x14 && sz == 2 then some .scvtf
+            else if op == 0x15 && sz == 2 then some .ucvtf
+            else if op == 0x1C && sz == 2 then some .fcvtzs
+            else if op == 0x1D && sz == 2 then some .fcvtzu
+            else if op == 0x16 && sz == 3 then some .scvtf
+            else if op == 0x17 && sz == 3 then some .ucvtf
+            else if op == 0x1E && sz == 3 then some .fcvtzs
+            else if op == 0x1F && sz == 3 then some .fcvtzu
+            else none
+          match cvt? with
+          | some kind => some (.vFp (.misc (.sveFpCvt kind vs pg zd zn)))
+          | none =>
+              let cross? : Option (SveFpCrossOp × Bool) :=
+                if sz != 3 then none
+                else if op == 0x0A then some (.fcvt, true)
+                else if op == 0x0B then some (.fcvt, false)
+                else if op == 0x10 then some (.scvtf, false)
+                else if op == 0x14 then some (.scvtf, true)
+                else if op == 0x11 then some (.ucvtf, false)
+                else if op == 0x15 then some (.ucvtf, true)
+                else if op == 0x18 then some (.fcvtzs, true)
+                else if op == 0x1C then some (.fcvtzs, false)
+                else if op == 0x19 then some (.fcvtzu, true)
+                else if op == 0x1D then some (.fcvtzu, false)
+                else none
+              match cross? with
+              | some (cop, sFromD) =>
+                  some (.vFp (.misc (.sveFpCross cop sFromD pg zd zn)))
+              | none => none
+  else if (w &&& 0xFF3FE000) = 0x05278000 then
+    some (.vFp (.misc (.sveUnaryInt .srbit (sveElemBitsOf (field w 22 2))
+      (field w 10 3) (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3CE000) = 0x2528C000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let op := field w 16 2
+    let signed := (op &&& 1) == 0
+    let isMax := (op &&& 2) == 0
+    some (.vFp (.misc (.sveImmMinMax signed isMax bits (regField w 0)
+      (field w 5 8))))
+  else if (w &&& 0xFF3FC000) = 0x2538C000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let shift8 := ((w >>> 13) &&& (1 : UInt32)) != 0
+    if bits == 8 && shift8 then none
+    else
+      some (.vFp (.misc (.sveMovImm bits (regField w 0) (field w 5 8) shift8)))
+  else if (w &&& 0xFF3FFC10) = 0x2518E000 then
+    let bits := field w 22 2
+    let elemBits : UInt32 :=
+      if bits == 0 then 8 else if bits == 1 then 16 else if bits == 2 then 32 else 64
+    some (.vFp (.misc (.svePtrue elemBits (field w 5 5) (field w 0 4))))
+  else if (w &&& 0xFE408000) = 0x84408000 then
+    let sz := field w 13 2
+    if field w 23 2 != sz then none
+    else
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveLoadReplicate bits (regField w 0) (regField w 5)
+        (field w 10 3) (field w 16 6))))
+  else if (w &&& 0xFF3FFC00) = 0x05203800 then
+    let bits := field w 22 2
+    let elemBits : UInt32 :=
+      if bits == 0 then 8 else if bits == 1 then 16 else if bits == 2 then 32 else 64
+    some (.vFp (.misc (.sveMovGpr elemBits (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20FC00) = 0x05206000 then
+    some (.vFp (.misc (.svePerm .zip1 (sveElemBitsOf (field w 22 2))
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x05206400 then
+    some (.vFp (.misc (.svePerm .zip2 (sveElemBitsOf (field w 22 2))
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x05206800 then
+    some (.vFp (.misc (.svePerm .uzp1 (sveElemBitsOf (field w 22 2))
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x05206C00 then
+    some (.vFp (.misc (.svePerm .uzp2 (sveElemBitsOf (field w 22 2))
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x05207000 then
+    some (.vFp (.misc (.svePerm .trn1 (sveElemBitsOf (field w 22 2))
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x05207400 then
+    some (.vFp (.misc (.svePerm .trn2 (sveElemBitsOf (field w 22 2))
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20C000) = 0x0520C000 then
+    some (.vFp (.misc (.sveSel (sveElemBitsOf (field w 22 2)) (field w 10 4)
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x05203800 then
+    let op5 := field w 16 5
+    let sz := field w 22 2
+    let elemBits := sveElemBitsOf sz
+    let zd := regField w 0
+    let zn := regField w 5
+    if op5 == 24 then
+      some (.vFp (.misc (.sveRev elemBits zd zn)))
+    else if op5 == 16 then
+      if sz == 0 then none
+      else some (.vFp (.misc (.sveUnpk true false elemBits zd zn)))
+    else if op5 == 17 then
+      if sz == 0 then none
+      else some (.vFp (.misc (.sveUnpk true true elemBits zd zn)))
+    else if op5 == 18 then
+      if sz == 0 then none
+      else some (.vFp (.misc (.sveUnpk false false elemBits zd zn)))
+    else if op5 == 19 then
+      if sz == 0 then none
+      else some (.vFp (.misc (.sveUnpk false true elemBits zd zn)))
+    else none
+  else if (w &&& 0xFF20F000) = 0x04201000 then
+    let op := field w 10 2
+    let kind : SveSatKind :=
+      if op == 0 then .sqadd else if op == 1 then .uqadd
+      else if op == 2 then .sqsub else .uqsub
+    some (.vFp (.misc (.sveSatArith kind (sveElemBitsOf (field w 22 2))
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0F800) = 0x04205000 then
+    some (.vFp (.misc (.sveAddvl (regField w 0) (regField w 16) (field w 5 6))))
+  else if (w &&& 0xFFFFF800) = 0x04BF5000 then
+    some (.vFp (.misc (.sveRdvl (regField w 0) (field w 5 6))))
+  else if (w &&& 0xFF3FC000) = 0x25208000 then
+    some (.vFp (.misc (.sveCntp (sveElemBitsOf (field w 22 2)) (regField w 0)
+      (field w 10 4) (field w 5 5))))
+  else if (w &&& 0xFFE0F800) = 0x44800000 then
+    let signed := ((w >>> 10) &&& 1) == 0
+    some (.vFp (.misc (.sveDot signed (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0C000) = 0x45208000 then
+    let negate := ((w >>> 4) &&& 1) != 0
+    some (.vFp (.misc (.sveMatch negate (field w 0 4) (field w 10 4)
+      (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x45206000 then
+    let sz := field w 22 2
+    let bits? : Option UInt32 :=
+      if sz == 1 then some 8 else if sz == 2 then some 16
+      else if sz == 3 then some 32 else none
+    let top := ((w >>> 10) &&& 1) != 0
+    let round := ((w >>> 11) &&& 1) != 0
+    match bits? with
+    | none => none
+    | some bits =>
+        some (.vFp (.misc (.sveAddhn round top bits (regField w 0)
+          (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x45207000 then
+    let sz := field w 22 2
+    let bits? : Option UInt32 :=
+      if sz == 1 then some 8 else if sz == 2 then some 16
+      else if sz == 3 then some 32 else none
+    let top := ((w >>> 10) &&& 1) != 0
+    let round := ((w >>> 11) &&& 1) != 0
+    match bits? with
+    | none => none
+    | some bits =>
+        some (.vFp (.misc (.sveSubhn round top bits (regField w 0)
+          (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFA7E000) = 0x45204000 then
+    let b19 := ((w >>> 19) &&& 1) != 0
+    let b20 := ((w >>> 20) &&& 1) != 0
+    let b22 := ((w >>> 22) &&& 1) != 0
+    let bits? : Option UInt32 :=
+      if b19 && !b20 && !b22 then some 8
+      else if !b19 && b20 && !b22 then some 16
+      else if !b19 && !b20 && b22 then some 32
+      else none
+    let top := ((w >>> 10) &&& 1) != 0
+    let uq := ((w >>> 11) &&& 1) != 0
+    let sqxtun := ((w >>> 12) &&& 1) != 0
+    match bits? with
+    | none => none
+    | some bits =>
+        if uq && sqxtun then none
+        else
+          let kind : SveSqxtnKind :=
+            if uq then .uqxtn else if sqxtun then .sqxtun else .sqxtn
+          some (.vFp (.misc (.sveSqxtn kind top bits (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20F000) = 0x45201000 then
+    let sz := field w 22 2
+    if sz > 1 then none
+    else
+      let op := field w 10 2
+      let enc := (field w 16 5).toNat
+      let baseShift := if sz == 0 then 16 else 32
+      let valid := if sz == 0 then enc >= 8 && enc <= 15 else enc <= 31
+      if !valid then none
+      else
+        let bits : UInt32 := if sz == 0 then 8 else 32
+        let amount : UInt32 := UInt32.ofNat (baseShift - enc)
+        some (.vFp (.misc (.sveNarrowShift (op >= 2) (op % 2 == 1) bits
+          (regField w 0) (regField w 5) amount)))
+  else if (w &&& 0xFF20F800) = 0x45006800 then
+    let sz := field w 22 2
+    if sz == 1 || sz == 3 then
+      let bits : UInt32 := if sz == 1 then 16 else 64
+      let top := ((w >>> 10) &&& 1) != 0
+      some (.vFp (.misc (.svePmull top bits
+        (regField w 0) (regField w 5) (regField w 16))))
+    else none
+  else if (w &&& 0xFF20F800) = 0x4500F800 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let unsigned := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.sveAba unsigned bits
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x4500C000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let top := ((w >>> 10) &&& 1) != 0
+      let unsigned := ((w >>> 11) &&& 1) != 0
+      some (.vFp (.misc (.sveAbal unsigned top bits
+        (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F800) = 0x04200000 then
+    let bits := field w 22 2
+    let elemBits : UInt32 :=
+      if bits == 0 then 8 else if bits == 1 then 16 else if bits == 2 then 32 else 64
+    some (.vFp (.misc (.sveArith (((w >>> 10) &&& 1) != 0) elemBits
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x04203000 then
+    let op := field w 22 2
+    let kind? : Option SveLogicKind :=
+      if op = 0 then some .and else if op = 1 then some .orr
+      else if op = 2 then some .eor else none
+    match kind? with
+    | some kind => some (.vFp (.misc (.sveLogic kind
+        (regField w 0) (regField w 5) (regField w 16))))
+    | none => none
+  else if (w &&& 0xFFF0C210) = 0x25004000 || (w &&& 0xFFF0C210) = 0x25804000
+      || (w &&& 0xFFF0C210) = 0x25004200 || (w &&& 0xFFF0C210) = 0x25004010 then
+    let fixed := w &&& 0xFFF0C210
+    let op? : Option SvePredLogicKind :=
+      if fixed = 0x25004000 then some .and
+      else if fixed = 0x25804000 then some .orr
+      else if fixed = 0x25004200 then some .eor
+      else some .bic
+    match op? with
+    | some op => some (.vFp (.misc (.svePredLogic op
+        (field w 0 4) (field w 10 4) (field w 5 4) (field w 16 4))))
+    | none => none
+  else if (w &&& 0xFF3EE000) = 0x4408A000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let neg := ((w >>> 16) &&& 1) != 0
+    some (.vFp (.misc (.sveSqUnary neg bits (field w 10 3)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3EE000) = 0x4404A000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let unsigned := ((w >>> 16) &&& 1) != 0
+      some (.vFp (.misc (.sveAddLongPair unsigned bits (field w 10 3)
+        (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20E000) = 0x4400A000 then
+    let op := field w 16 5
+    let kind? : Option SvePairKind :=
+      if op == 17 then some .add
+      else if op == 20 then some .smax
+      else if op == 21 then some .umax
+      else if op == 22 then some .smin
+      else if op == 23 then some .umin
+      else none
+    match kind? with
+    | none => none
+    | some kind =>
+        let sz := field w 22 2
+        let bits : UInt32 :=
+          if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+        some (.vFp (.misc (.svePair kind bits (field w 10 3)
+          (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3EE000) = 0x04002000 then
+    let sz := field w 22 2
+    let unsigned := ((w >>> 16) &&& (1 : UInt32)) != 0
+    if !unsigned && sz == 3 then none
+    else
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveReduceAdd unsigned bits (regField w 0)
+        (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFF1EE000) = 0x04140000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let unsigned := ((w >>> 16) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.sveDiv unsigned bits (field w 10 3)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20E000) = 0x04004000 || (w &&& 0xFF20E000) = 0x04006000 then
+    let isSub := (w &&& 0xFF20E000) = 0x04006000
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.sveMla isSub bits (field w 10 3)
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x05202000 then
+    let imm := field w 16 5
+    let szLog? : Option UInt32 :=
+      if (imm &&& (1 : UInt32)) != 0 then some 0
+      else if (imm &&& (2 : UInt32)) != 0 then some 1
+      else if (imm &&& (4 : UInt32)) != 0 then some 2
+      else if (imm &&& (8 : UInt32)) != 0 then some 3
+      else none
+    match szLog? with
+    | some l =>
+        let bits : UInt32 := if l == 0 then 8 else if l == 1 then 16
+          else if l == 2 then 32 else 64
+        let index := imm >>> (l + 1)
+        some (.vFp (.misc (.sveDupLane bits (regField w 0) (regField w 5) index)))
+    | none => none
+  else if (w &&& 0xFFE0E000) = 0x05200000 then
+    let index := (field w 10 3) ||| (field w 16 5 <<< 3)
+    some (.vFp (.misc (.sveExt (regField w 0) (regField w 5) index)))
+  else if (w &&& 0xFFE0FC00) = 0x04203800 then
+    some (.vFp (.misc (.sveEor3 (regField w 0) (regField w 16) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x04203C00 then
+    some (.vFp (.misc (.sveBitwise .bsl (regField w 0) (regField w 16) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x04603C00 then
+    some (.vFp (.misc (.sveBitwise .bsl1n (regField w 0) (regField w 16) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x04A03C00 then
+    some (.vFp (.misc (.sveBitwise .bsl2n (regField w 0) (regField w 16) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x04E03C00 then
+    some (.vFp (.misc (.sveBitwise .nbsl (regField w 0) (regField w 16) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x04603800 then
+    some (.vFp (.misc (.sveBitwise .bcax (regField w 0) (regField w 16) (regField w 5))))
+  else if (w &&& 0xFF3EE000) = 0x04102000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.sveMovprfx bits (field w 10 3) (((w >>> 16) &&& 1) != 0)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20C000) = 0x04000000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let opc := field w 16 5
+    let op? : Option SvePredBinKind :=
+      if opc = 0 then some .add
+      else if opc = 1 then some .sub
+      else if opc = 8 then some .smax
+      else if opc = 9 then some .umax
+      else if opc = 0xA then some .smin
+      else if opc = 0xB then some .umin
+      else if opc = 0x18 then some .orr
+      else if opc = 0x19 then some .eor
+      else if opc = 0x1A then some .and
+      else none
+    match op? with
+    | some op => some (.vFp (.misc (.svePredBin (field w 10 4) bits op
+        (regField w 0) (regField w 5))))
+    | none => none
+  else if (w &&& 0xFF3EC000) = 0x2520C000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let isSub := ((w >>> 16) &&& 1) != 0
+    let shift8 := ((w >>> 13) &&& 1) != 0
+    some (.vFp (.misc (.sveImmArith isSub shift8 bits
+      (regField w 0) (field w 5 8))))
+  else if (w &&& 0xFFFFC21F) = 0x2550C000 then
+    some (.vFp (.misc (.svePtest (field w 10 4) (field w 5 4))))
+  else if (w &&& 0xFF20F400) = 0x25201400 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let signed := ((w >>> 11) &&& 1) == 0
+    let orEqual := ((w >>> 4) &&& 1) != 0
+    some (.vFp (.misc (.sveWhile signed orEqual bits
+      (field w 0 4) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20FC00) = 0x04204C00 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.sveIndex bits
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x04209000 then
+    let op := field w 10 2
+    let kind? : Option SveShiftKind :=
+      if op == 0 then some .asr else if op == 1 then some .lsr
+      else if op == 3 then some .lsl else none
+    let szField := field w 22 2
+    let decoded? : Option (UInt32 × UInt32) :=
+      if szField == 0 then
+        if ((w >>> 20) &&& (1 : UInt32)) != 0 then
+          some (16, (w >>> 16) &&& (0xF : UInt32))
+        else some (8, (w >>> 16) &&& (0x7 : UInt32))
+      else if szField == 1 then some (32, (w >>> 16) &&& (0x1F : UInt32))
+      else if (szField &&& (2 : UInt32)) != 0 then
+        some (64, ((w >>> 16) &&& (0x1F : UInt32)) |||
+          (((w >>> 22) &&& (1 : UInt32)) <<< 5))
+      else none
+    match kind?, decoded? with
+    | some kind, some (bits, encAmt) =>
+        let amount := if kind == .lsl then encAmt else bits - encAmt
+        some (.vFp (.misc (.sveShift kind bits (regField w 0) (regField w 5) amount)))
+    | _, _ => none
+  else if (w &&& 0xFF20F000) = 0x04206000 then
+    let mulOp := field w 10 2
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    if mulOp == 0 then
+      some (.vFp (.misc (.sveMul bits (regField w 0) (regField w 5) (regField w 16))))
+    else if mulOp == 2 then
+      some (.vFp (.misc (.sveMulh true bits
+        (regField w 0) (regField w 5) (regField w 16))))
+    else if mulOp == 3 then
+      some (.vFp (.misc (.sveMulh false bits
+        (regField w 0) (regField w 5) (regField w 16))))
+    else none
+  else if (w &&& 0xFF20F800) = 0x45006000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let top := ((w >>> 10) &&& 1) != 0
+      some (.vFp (.misc (.sveSqdmull top bits
+        (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x44006000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let top := ((w >>> 10) &&& 1) != 0
+      let subtract := ((w >>> 11) &&& 1) != 0
+      some (.vFp (.misc (.sveSqdmlal subtract top bits
+        (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x45007000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let top := ((w >>> 10) &&& 1) != 0
+      let unsigned := ((w >>> 11) &&& 1) != 0
+      some (.vFp (.misc (.sveMull unsigned top bits
+        (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x04207000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let rounding := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.sveSqdmulh rounding bits
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20E000) = 0x44004000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let top := ((w >>> 10) &&& 1) != 0
+      let unsigned := ((w >>> 11) &&& 1) != 0
+      let subtract := ((w >>> 12) &&& 1) != 0
+      some (.vFp (.misc (.sveMlal unsigned subtract top bits
+        (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFF20F000) = 0x44007000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let isSub := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.sveSqrdml isSub bits
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0F000) = 0x65800000 || (w &&& 0xFFE0F000) = 0x65C00000 then
+    let isDouble := (w &&& 0xFFE0F000) = 0x65C00000
+    let opBits := field w 10 2
+    let op? : Option VecFpBinKind :=
+      if opBits == 0 then some .fadd
+      else if opBits == 1 then some .fsub
+      else if opBits == 2 then some .fmul
+      else none
+    match op? with
+    | some op => some (.vFp (.misc (.sveFpBin (if isDouble then .d2 else .s4) op
+        (regField w 0) (regField w 5) (regField w 16))))
+    | none => none
+  else if (w &&& 0xFF20E000) = 0x65008000 then
+    let opBits := field w 16 5
+    let op? : Option VecFpBinKind :=
+      if opBits == 13 then some .fdiv
+      else if opBits == 6 then some .fmax
+      else if opBits == 7 then some .fmin
+      else if opBits == 4 then some .fmaxnm
+      else if opBits == 5 then some .fminnm
+      else none
+    match op? with
+    | none => none
+    | some op =>
+        let isDouble := ((w >>> 22) &&& 1) != 0
+        some (.vFp (.misc (.sveFpPredBin (if isDouble then .d2 else .s4) op
+          (field w 10 3) (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20E010) = 0x2400A000 || (w &&& 0xFF20E010) = 0x2400A010
+      || (w &&& 0xFF20E010) = 0x24008000 || (w &&& 0xFF20E010) = 0x24008010
+      || (w &&& 0xFF20E010) = 0x24000000 || (w &&& 0xFF20E010) = 0x24000010 then
+    let fixed := w &&& 0xFF20E010
+    let kind? : Option SveCmpKind :=
+      if fixed = 0x2400A000 then some .eq
+      else if fixed = 0x2400A010 then some .ne
+      else if fixed = 0x24008000 then some .ge
+      else if fixed = 0x24008010 then some .gt
+      else if fixed = 0x24000000 then some .hs
+      else if fixed = 0x24000010 then some .hi
+      else none
+    match kind? with
+    | some kind =>
+        let sz := field w 22 2
+        let bits : UInt32 :=
+          if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+        some (.vFp (.misc (.sveCmp kind bits (field w 0 4) (field w 10 3)
+          (regField w 5) (regField w 16))))
+    | none => none
+  else if (w &&& 0xFF3F0000) = 0xC0020000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let immBits := 4 - sz.toNat
+    let comb := field w 5 4
+    let tile := comb >>> UInt32.ofNat immBits
+    let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+    let imm := comb &&& immMask
+    let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+    let wv := x (12 + (field w 13 2).toNat)
+    if ((w >>> 9) &&& (1 : UInt32)) != 0 then
+      some (.vFp (.misc (.smeMovaz bits vertical tile wv imm (regField w 0))))
+    else
+      some (.vFp (.misc (.smeMova false bits vertical tile wv imm
+        (field w 10 3) (regField w 0))))
+  else if (w &&& 0xFF3F0000) = 0xC0000000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let immBits := 4 - sz.toNat
+    let comb := field w 0 4
+    let tile := comb >>> UInt32.ofNat immBits
+    let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+    let imm := comb &&& immMask
+    let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+    let wv := x (12 + (field w 13 2).toNat)
+    some (.vFp (.misc (.smeMova true bits vertical tile wv imm
+      (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFF1F0000) = 0xE01F0000 then
+    let isStore := ((w >>> 21) &&& (1 : UInt32)) != 0
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let immBits := 4 - sz.toNat
+    let comb := field w 0 4
+    let tile := comb >>> UInt32.ofNat immBits
+    let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+    let imm := comb &&& immMask
+    let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+    let wv := x (12 + (field w 13 2).toNat)
+    some (.vFp (.misc (.smeZaMem (!isStore) bits vertical tile wv imm
+      (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFF20F800) = 0x0420E000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let isIncDec := ((w >>> 20) &&& 1) != 0
+    let isDec := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.sveCount isIncDec isDec bits (regField w 0)
+      (field w 5 5) (field w 16 4))))
+  else if (w &&& 0xFFE0E000) = 0xA4004000 then
+    some (.vFp (.misc (.sveContigScalar false 8 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xA4A04000 then
+    some (.vFp (.misc (.sveContigScalar false 16 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xA5404000 then
+    some (.vFp (.misc (.sveContigScalar false 32 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xA5E04000 then
+    some (.vFp (.misc (.sveContigScalar false 64 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE4004000 then
+    some (.vFp (.misc (.sveContigScalar true 8 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE4A04000 then
+    some (.vFp (.misc (.sveContigScalar true 16 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE5404000 then
+    some (.vFp (.misc (.sveContigScalar true 32 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE5E04000 then
+    some (.vFp (.misc (.sveContigScalar true 64 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFA00000) = 0x65A00000 then
+    let op := field w 13 3
+    let kind? : Option SveFpFmaKind :=
+      if op == 0 then some .fmla else if op == 1 then some .fmls
+      else if op == 4 then some .fmad else if op == 5 then some .fmsb else none
+    match kind? with
+    | none => none
+    | some kind =>
+        let isDouble := ((w >>> 22) &&& 1) != 0
+        some (.vFp (.misc (.sveFpFma kind (if isDouble then 64 else 32)
+          (field w 10 3) (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFA04000) = 0x65804000 then
+    let opbits := (if ((w >>> 4) &&& 1) != 0 then (1 : UInt32) else 0) |||
+      (if ((w >>> 13) &&& 1) != 0 then (2 : UInt32) else 0) |||
+      (if ((w >>> 15) &&& 1) != 0 then (4 : UInt32) else 0)
+    let kind? : Option SveFpCmpKind :=
+      if opbits == 0 then some .ge else if opbits == 1 then some .gt
+      else if opbits == 2 then some .eq else if opbits == 3 then some .ne
+      else if opbits == 5 then some .acge else if opbits == 7 then some .acgt
+      else none
+    match kind? with
+    | none => none
+    | some kind =>
+        let isDouble := ((w >>> 22) &&& 1) != 0
+        some (.vFp (.misc (.sveFpCmp kind (if isDouble then 64 else 32)
+          (field w 0 4) (field w 10 3) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFF0E000) = 0xA400A000 then
+    decodeSveContig? false 8 w
+  else if (w &&& 0xFFF0E000) = 0xA4A0A000 then
+    decodeSveContig? false 16 w
+  else if (w &&& 0xFFF0E000) = 0xA540A000 then
+    decodeSveContig? false 32 w
+  else if (w &&& 0xFFF0E000) = 0xA5E0A000 then
+    decodeSveContig? false 64 w
+  else if (w &&& 0xFFF0E000) = 0xE400E000 then
+    decodeSveContig? true 8 w
+  else if (w &&& 0xFFF0E000) = 0xE4A0E000 then
+    decodeSveContig? true 16 w
+  else if (w &&& 0xFFF0E000) = 0xE540E000 then
+    decodeSveContig? true 32 w
+  else if (w &&& 0xFFF0E000) = 0xE5E0E000 then
+    decodeSveContig? true 64 w
+  else if (w &&& 0xFFF0E000) = 0xA400E000 then
+    decodeSveContigNt? false 8 w
+  else if (w &&& 0xFFF0E000) = 0xA480E000 then
+    decodeSveContigNt? false 16 w
+  else if (w &&& 0xFFF0E000) = 0xA500E000 then
+    decodeSveContigNt? false 32 w
+  else if (w &&& 0xFFF0E000) = 0xA580E000 then
+    decodeSveContigNt? false 64 w
+  else if (w &&& 0xFFF0E000) = 0xE410E000 then
+    decodeSveContigNt? true 8 w
+  else if (w &&& 0xFFF0E000) = 0xE490E000 then
+    decodeSveContigNt? true 16 w
+  else if (w &&& 0xFFF0E000) = 0xE510E000 then
+    decodeSveContigNt? true 32 w
+  else if (w &&& 0xFFF0E000) = 0xE590E000 then
+    decodeSveContigNt? true 64 w
+  else if (w &&& 0xFFE0E000) = 0xA400C000 then
+    some (.vFp (.misc (.sveContigNtScalar false 8 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xA480C000 then
+    some (.vFp (.misc (.sveContigNtScalar false 16 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xA500C000 then
+    some (.vFp (.misc (.sveContigNtScalar false 32 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xA580C000 then
+    some (.vFp (.misc (.sveContigNtScalar false 64 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE4006000 then
+    some (.vFp (.misc (.sveContigNtScalar true 8 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE4806000 then
+    some (.vFp (.misc (.sveContigNtScalar true 16 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE5006000 then
+    some (.vFp (.misc (.sveContigNtScalar true 32 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFFE0E000) = 0xE5806000 then
+    some (.vFp (.misc (.sveContigNtScalar true 64 (regField w 0) (regField w 5)
+      (regField w 16) (field w 10 3))))
+  else if (w &&& 0xFF800000) = 0xD2800000 then
+    some (.movz (regField w 0) (field w 5 16) (field w 21 2))
+  else if (w &&& 0xFF800000) = 0xF2800000 then
+    some (.movk (regField w 0) (field w 5 16) (field w 21 2))
+  else if (w &&& 0xFF800000) = 0x92800000 then
+    some (.movn (regField w 0) (field w 5 16) (field w 21 2))
+  else if (w &&& 0xFF800000) = 0x52800000 then
+    some (.movzW (regField w 0) (field w 5 16) (field w 21 2))
+  else if (w &&& 0xFF800000) = 0x72800000 then
+    some (.movkW (regField w 0) (field w 5 16) (field w 21 2))
+  else if (w &&& 0xFF800000) = 0x12800000 then
+    some (.movnW (regField w 0) (field w 5 16) (field w 21 2))
+  else if (w &&& 0xFF800000) = 0x12000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if n = 0 && (bitMaskImm? 0 immr imms).isSome then
+      some (.vFp (.misc (.logicImmW .and (regField w 0) (regField w 5) 0 immr imms)))
+    else none
+  else if (w &&& 0xFF800000) = 0x32000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if n = 0 && (bitMaskImm? 0 immr imms).isSome then
+      some (.vFp (.misc (.logicImmW .orr (regField w 0) (regField w 5) 0 immr imms)))
+    else none
+  else if (w &&& 0xFF800000) = 0x52000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if n = 0 && (bitMaskImm? 0 immr imms).isSome then
+      some (.vFp (.misc (.logicImmW .eor (regField w 0) (regField w 5) 0 immr imms)))
+    else none
+  else if (w &&& 0xFF800000) = 0x72000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if n = 0 && (bitMaskImm? 0 immr imms).isSome then
+      some (.vFp (.misc (.logicImmW .ands (regField w 0) (regField w 5) 0 immr imms)))
+    else none
+  else if (w &&& 0xFF800000) = 0x92000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if (bitMaskImm? n immr imms).isSome then
+      some (.andImm (regField w 0) (regField w 5) n immr imms)
+    else none
+  else if (w &&& 0xFF800000) = 0xB2000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if (bitMaskImm? n immr imms).isSome then
+      some (.orrImm (regField w 0) (regField w 5) n immr imms)
+    else none
+  else if (w &&& 0xFF800000) = 0xD2000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if (bitMaskImm? n immr imms).isSome then
+      some (.eorImm (regField w 0) (regField w 5) n immr imms)
+    else none
+  else if (w &&& 0xFF800000) = 0xF2000000 then
+    let n := field w 22 1
+    let immr := field w 16 6
+    let imms := field w 10 6
+    if (bitMaskImm? n immr imms).isSome then
+      some (.andsImm (regField w 0) (regField w 5) n immr imms)
+    else none
+  else if (w &&& 0x9F000000) = 0x10000000 then
+    some (.adr (regField w 0) (((field w 5 19) <<< 2) ||| field w 29 2))
+  else if (w &&& 0x9F000000) = 0x90000000 then
+    some (.adrp (regField w 0) (((field w 5 19) <<< 2) ||| field w 29 2))
+  else if (w &&& 0xFFC00000) = 0xD3400000 then
+    some (.ubfm (regField w 0) (regField w 5) (field w 16 6) (field w 10 6))
+  else if (w &&& 0xFFC00000) = 0x93400000 then
+    some (.sbfm (regField w 0) (regField w 5) (field w 16 6) (field w 10 6))
+  else if (w &&& 0xFFC00000) = 0x53000000 then
+    some (.ubfmW (regField w 0) (regField w 5) (field w 16 6) (field w 10 6))
+  else if (w &&& 0xFFC00000) = 0x13000000 then
+    some (.sbfmW (regField w 0) (regField w 5) (field w 16 6) (field w 10 6))
+  else if (w &&& 0xFFE00C00) = 0x1E200C00 || (w &&& 0xFFE00C00) = 0x1E600C00 then
+    match condOfNat? (field w 12 4).toNat with
+    | some cond =>
+        some (.vFp (.misc (.fcsel ((w &&& 0xFFE00C00) = 0x1E600C00)
+          (regField w 0) (regField w 5) (regField w 16) cond)))
+    | none => none
+  else if (w &&& 0xFFE01FE0) = 0x1E201000 || (w &&& 0xFFE01FE0) = 0x1E601000 then
+    some (.vFp (.misc (.fmovScalarImm ((w &&& 0xFFE01FE0) = 0x1E601000)
+      (field w 13 8) (regField w 0))))
+  else if (w &&& 0xFFBFFC00) = 0x1E200000 then
+    decodeScalarCvtW w .ns
+  else if (w &&& 0xFFBFFC00) = 0x1E210000 then
+    decodeScalarCvtW w .nu
+  else if (w &&& 0xFFBFFC00) = 0x1E240000 then
+    decodeScalarCvtW w .as
+  else if (w &&& 0xFFBFFC00) = 0x1E250000 then
+    decodeScalarCvtW w .au
+  else if (w &&& 0xFFBFFC00) = 0x1E280000 then
+    decodeScalarCvtW w .ps
+  else if (w &&& 0xFFBFFC00) = 0x1E290000 then
+    decodeScalarCvtW w .pu
+  else if (w &&& 0xFFBFFC00) = 0x1E300000 then
+    decodeScalarCvtW w .ms
+  else if (w &&& 0xFFBFFC00) = 0x1E310000 then
+    decodeScalarCvtW w .mu
+  else if (w &&& 0xFFBFFC00) = 0x1E380000 then
+    decodeScalarCvtW w .zs
+  else if (w &&& 0xFFBFFC00) = 0x1E390000 then
+    decodeScalarCvtW w .zu
+  else if (w &&& 0xFFFFFC00) = 0x1E220000 then
+    some (.vFp (.misc (.scalarCvtW false false (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x1E230000 then
+    some (.vFp (.misc (.scalarCvtW true false (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x1E620000 then
+    some (.vFp (.misc (.scalarCvtW false true (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x1E630000 then
+    some (.vFp (.misc (.scalarCvtW true true (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x1E202800 then
+    some (.faddS (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E203800 then
+    some (.fsubS (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E200800 then
+    some (.fmulS (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E201800 then
+    some (.fdivS (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E204800 then
+    some (.fminmaxS .fmax (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E205800 then
+    some (.fminmaxS .fmin (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E206800 then
+    some (.fminmaxS .fmaxnm (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E207800 then
+    some (.fminmaxS .fminnm (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFFFFC00) = 0x1E270000 then
+    some (.fmovGprToS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E260000 then
+    some (.fmovSToGpr (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E244000 then
+    some (.frintS .n (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E24C000 then
+    some (.frintS .p (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E254000 then
+    some (.frintS .m (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E25C000 then
+    some (.frintS .z (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E264000 then
+    some (.frintS .a (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E274000 then
+    some (.frintS .x (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E27C000 then
+    some (.frintS .i (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E200000 then
+    some (.fcvtIntS .ns (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E210000 then
+    some (.fcvtIntS .nu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E280000 then
+    some (.fcvtIntS .ps (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E290000 then
+    some (.fcvtIntS .pu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E300000 then
+    some (.fcvtIntS .ms (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E310000 then
+    some (.fcvtIntS .mu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E240000 then
+    some (.fcvtIntS .as (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E250000 then
+    some (.fcvtIntS .au (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E20C000 then
+    some (.fabsS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E214000 then
+    some (.fnegS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E21C000 then
+    some (.fsqrtS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC1F) = 0x1E202008 then
+    some (.fcmpZeroS (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0x1E202000 then
+    some (.fcmpS (regField w 5) (regField w 16))
+  else if (w &&& 0xFFFFFC00) = 0x9E220000 then
+    some (.scvtfS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E380000 then
+    some (.fcvtzsS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E390000 then
+    some (.fcvtzuS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E22C000 then
+    some (.fcvtsd (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E624000 then
+    some (.fcvtds (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E644000 then
+    some (.frintN (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E64C000 then
+    some (.frintP (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E654000 then
+    some (.frintM (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E65C000 then
+    some (.frintZ (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E664000 then
+    some (.frintA (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E674000 then
+    some (.frintX (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E67C000 then
+    some (.frintI (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E600000 then
+    some (.fcvtns (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E610000 then
+    some (.fcvtnu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E680000 then
+    some (.fcvtps (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E690000 then
+    some (.fcvtpu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E700000 then
+    some (.fcvtms (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E710000 then
+    some (.fcvtmu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E640000 then
+    some (.fcvtas (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E650000 then
+    some (.fcvtau (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0x1E602800 then
+    some (.fadd (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E603800 then
+    some (.fsub (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E600800 then
+    some (.fmul (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E601800 then
+    some (.fdiv (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFFFFC00) = 0x1E60C000 then
+    some (.fabs (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E614000 then
+    some (.fneg (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E61C000 then
+    some (.fsqrt (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0x1E604800 then
+    some (.fmax (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E605800 then
+    some (.fmin (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E606800 then
+    some (.fmaxnm (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E607800 then
+    some (.fminnm (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE08000) = 0x1F400000 then
+    some (.fmadd (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1F408000 then
+    some (.fmsub (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1F600000 then
+    some (.fnmadd (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1F608000 then
+    some (.fnmsub (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1F000000 then
+    some (.fmaddS (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1F008000 then
+    some (.fmsubS (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1F200000 then
+    some (.fnmaddS (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1F208000 then
+    some (.fnmsubS (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFFFFC1F) = 0x1E602008 then
+    some (.fcmpZero (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0x1E602000 then
+    some (.fcmp (regField w 5) (regField w 16))
+  else if (w &&& 0xFFFFFC00) = 0x1E604000 then
+    some (.fmovReg (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E670000 then
+    some (.fmovGprToFp (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E660000 then
+    some (.fmovFpToGpr (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E620000 then
+    some (.scvtf (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E780000 then
+    some (.fcvtzs (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x9E790000 then
+    some (.fcvtzu (regField w 0) (regField w 5))
+  else if (w &&& 0xBF200000) = 0x0C000000 then
+    let q := field w 30 1
+    let sz := field w 10 2
+    match vecSizeOf? q sz with
+    | none => none
+    | some vs =>
+        let opcode := field w 12 4
+        let isLoad := ((w >>> 22) &&& 1) != 0
+        let isPost := ((w >>> 23) &&& 1) != 0
+        let rm := regField w 16
+        let rt := regField w 0
+        let rn := regField w 5
+        if opcode = 7 then
+          some (.vFp (.misc (.structSingle isLoad 1 vs isPost rm rt rn)))
+        else if opcode = 10 then
+          some (.vFp (.misc (.structSingle isLoad 2 vs isPost rm rt rn)))
+        else if opcode = 6 then
+          some (.vFp (.misc (.structSingle isLoad 3 vs isPost rm rt rn)))
+        else if opcode = 2 then
+          some (.vFp (.misc (.structSingle isLoad 4 vs isPost rm rt rn)))
+        else if opcode = 8 then
+          some (.vFp (.misc (.structPair isLoad vs isPost rm rt rn)))
+        else if opcode = 4 then
+          some (.vFp (.misc (.structGroup isLoad 3 vs isPost rm rt rn)))
+        else if opcode = 0 then
+          some (.vFp (.misc (.structGroup isLoad 4 vs isPost rm rt rn)))
+        else none
+  else if (w &&& 0xBF400000) = 0x0D400000 then
+    let q := field w 30 1
+    let sz := field w 10 2
+    match vecSizeOf? q sz with
+    | none => none
+    | some vs =>
+        let opcode := field w 12 4
+        let even := ((w >>> 21) &&& 1) != 0
+        let numRegs : UInt32 :=
+          if opcode = 12 then (if even then 2 else 1)
+          else if opcode = 14 then (if even then 4 else 3)
+          else 0
+        if numRegs = 0 then none
+        else
+          let isPost := ((w >>> 23) &&& 1) != 0
+          let rm := regField w 16
+          let rt := regField w 0
+          let rn := regField w 5
+          some (.vFp (.misc (.structReplicate numRegs vs isPost rm rt rn)))
+  else if (w &&& 0x9F3FFC00) = 0x0E202800 || (w &&& 0x9F3FFC00) = 0x0E206800 then
+    let sz := field w 22 2
+    if sz != 3 then
+      let srcBits : UInt32 := if sz == 0 then 8 else if sz == 1 then 16 else 32
+      let isQ := ((w >>> 30) &&& 1) != 0
+      let isU := ((w >>> 29) &&& 1) != 0
+      let isAcc := ((w &&& 0x9F3FFC00) = 0x0E206800)
+      some (.vFp (.misc (.pairwiseLong isU isAcc srcBits isQ (regField w 0) (regField w 5))))
+    else none
+  else if (w &&& 0xBFE0FC00) = 0x0E205800 then
+    let size := if ((w >>> 30) &&& 1) != 0 then .b16 else .b8
+    some (.vFp (.misc (.cnt size (regField w 0) (regField w 5))))
+  else if (w &&& 0x9F3FFC00) = 0x0E200800 || (w &&& 0x9F3FFC00) = 0x0E201800 then
+    let sz := field w 22 2
+    let base := w &&& 0x9F3FFC00
+    let blk : UInt32 :=
+      if base = 0x0E201800 then 16
+      else if ((w >>> 29) &&& 1) != 0 then 32 else 64
+    let valid :=
+      if blk = 64 then sz != 3
+      else if blk = 32 then sz != 2 && sz != 3
+      else sz == 0
+    if valid then
+      match vecSizeOf? (field w 30 1) sz with
+      | some vs => some (.vFp (.misc (.revBlock blk vs (regField w 0) (regField w 5))))
+      | none => none
+    else none
+  else if (w &&& 0x9F20FC00) = 0x0E200C00 || (w &&& 0x9F20FC00) = 0x0E202C00
+      || (w &&& 0x9F20FC00) = 0x0E207400 then
+    let op := field w 11 5
+    let isU := ((w >>> 29) &&& 1) != 0
+    let sz := field w 22 2
+    match vecSizeOf? (field w 30 1) sz with
+    | none => none
+    | some vs =>
+        if op = 1 then
+          some (.vFp (.misc (.satBin vs (if isU then .uqadd else .sqadd)
+            (regField w 0) (regField w 5) (regField w 16))))
+        else if op = 5 then
+          some (.vFp (.misc (.satBin vs (if isU then .uqsub else .sqsub)
+            (regField w 0) (regField w 5) (regField w 16))))
+        else if op = 14 && sz != 3 then
+          some (.vFp (.misc (.satBin vs (if isU then .uabd else .sabd)
+            (regField w 0) (regField w 5) (regField w 16))))
+        else none
+  else if (w &&& 0xFFE0FC00) = 0x4E208400 then
+    some (.vadd16b (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x6E208400 then
+    some (.vsub16b (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x0E208400 then
+    some (.vadd8b (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x2E208400 then
+    some (.vsub8b (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x4EA08400 then
+    some (.vadd4s (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x6EA08400 then
+    some (.vsub4s (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x4EA09C00 then
+    some (.vmul4s (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x4EE08400 then
+    some (.vadd2d (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x6EE08400 then
+    some (.vsub2d (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFFFFC00) = 0x5EF1B800 then
+    some (.addpD (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0x0EA01000 then
+    some (.saddw2d (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x4EA01000 then
+    some (.saddw2dHigh (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFFFFC00) = 0x4E010C00 then
+    some (.vdup16b (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x4E040C00 then
+    some (.vdup4s (regField w 0) (regField w 5))
+  else if (w &&& 0xBF3FFC00) = 0x2E213800 then
+    let high := ((w >>> 30) &&& (1 : UInt32)) != 0
+    let sz := field w 22 2
+    let srcBits? : Option UInt32 :=
+      if sz == 0 then some 8 else if sz == 1 then some 16
+      else if sz == 2 then some 32 else none
+    match srcBits? with
+    | some srcBits =>
+        some (.vFp (.misc (.vshll high srcBits (regField w 0) (regField w 5))))
+    | none => none
+  else if (w &&& 0xBF3FFC00) = 0x0E212800 then
+    let high := ((w >>> 30) &&& (1 : UInt32)) != 0
+    let sz := field w 22 2
+    let bits? : Option UInt32 :=
+      if sz == 0 then some 8 else if sz == 1 then some 16 else if sz == 2 then some 32 else none
+    match bits? with
+    | some bits => some (.vFp (.misc (.vxtn high bits (regField w 0) (regField w 5))))
+    | none => none
+  else if (w &&& 0x9F20FC00) = 0x0E204400 then
+    let q := ((w >>> 30) &&& (1 : UInt32)) != 0
+    let size := field w 22 2
+    let unsigned := ((w >>> 29) &&& (1 : UInt32)) != 0
+    match vecSizeOf? (if q then 1 else 0) size with
+    | some vs => some (.vFp (.misc (.vShiftVec unsigned vs (regField w 0) (regField w 5) (regField w 16))))
+    | none => none
+  else if (w &&& 0xFFE0FC00) = 0x4E000C00 then
+    let imm5 := field w 16 5
+    let bits? : Option UInt32 :=
+      if imm5 == 1 then some 8 else if imm5 == 2 then some 16
+      else if imm5 == 4 then some 32 else if imm5 == 8 then some 64 else none
+    match bits? with
+    | some bits => some (.vFp (.misc (.vdupGpr bits (regField w 0) (regField w 5))))
+    | none => none
+  else if (w &&& 0xFFFFFC00) = 0x4F00E400 then
+    some (.vzero16b (regField w 0))
+  else if (w &&& 0xFFFFFC00) = 0x6F00E400 then
+    some (.vzero2d (regField w 0))
+  else if (w &&& 0xFFE0FC00) = 0x4E201C00 then
+    some (.vand16b (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x4E601C00 then
+    some (.vbic16b (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x6E201C00 then
+    some (.veor (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x4EA01C00 then
+    some (.vorr (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x0E201C00 then
+    some (.vFp (.misc (.vBitwiseQ0 0 (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x0EA01C00 then
+    some (.vFp (.misc (.vBitwiseQ0 1 (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x2E201C00 then
+    some (.vFp (.misc (.vBitwiseQ0 2 (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x0E601C00 then
+    some (.vFp (.misc (.vBitwiseQ0 3 (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x6E601C00 then
+    some (.vFp (.misc (.bitSelect .bsl (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x6EA01C00 then
+    some (.vFp (.misc (.bitSelect .bit (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x6EE01C00 then
+    some (.vFp (.misc (.bitSelect .bif (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xBFE0FC00) = 0x0E003C00 then
+    decodeReadLane? w false
+  else if (w &&& 0xBFE0FC00) = 0x0E002C00 then
+    decodeReadLane? w true
+  else if (w &&& 0xFFE0FC00) = 0x4E001C00 then
+    decodeInsGpr? w
+  else if (w &&& 0xFFE00400) = 0x6E000400 then
+    decodeInsVec? w
+  else if (w &&& 0x3F20FC00) = 0x0E001800 || (w &&& 0x3F20FC00) = 0x0E005800
+      || (w &&& 0x3F20FC00) = 0x0E003800 || (w &&& 0x3F20FC00) = 0x0E007800
+      || (w &&& 0x3F20FC00) = 0x0E002800 || (w &&& 0x3F20FC00) = 0x0E006800 then
+    decodePerm? w
+  else if (w &&& 0xFFFFFC00) = 0x0E617800 then
+    some (.vFp (.misc (.fcvtl false (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x4E617800 then
+    some (.vFp (.misc (.fcvtl true (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x0E616800 then
+    some (.vFp (.misc (.fcvtn false (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x4E616800 then
+    some (.vFp (.misc (.fcvtn true (regField w 0) (regField w 5))))
+  else if ((w &&& 0xBF80FC00) = 0x0F00A400 || (w &&& 0xBF80FC00) = 0x2F00A400)
+      && (w &&& 0x00380000) != 0 then
+    decodeWidenShift? w
+  else if (w &&& 0xFFFFFC00) = 0x5E21D800 || (w &&& 0xFFFFFC00) = 0x7E21D800
+      || (w &&& 0xFFFFFC00) = 0x5EA1B800 || (w &&& 0xFFFFFC00) = 0x7EA1B800
+      || (w &&& 0xFFFFFC00) = 0x5E61D800 || (w &&& 0xFFFFFC00) = 0x7E61D800
+      || (w &&& 0xFFFFFC00) = 0x5EE1B800 || (w &&& 0xFFFFFC00) = 0x7EE1B800 then
+    decodeSimdScalarCvt? w
+  else if (w &&& 0xFFC00000) = 0xACC00000 then
+    some (.vFp (.misc (.pairQLoad .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0xAC800000 then
+    some (.vFp (.misc (.pairQStore .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0xADC00000 then
+    some (.vFp (.misc (.pairQLoad .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0xAD800000 then
+    some (.vFp (.misc (.pairQStore .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0x3F20FC00) = 0x0E20BC00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.misc (.addp vs (regField w 0) (regField w 5) (regField w 16))))
+    | none => none
+  else if (w &&& 0xBFA0FC00) = 0x2E20D400 then
+    match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+    | some vs => some (.vFp (.misc (.faddp vs (regField w 0) (regField w 5) (regField w 16))))
+    | none => none
+  else if (w &&& 0xBFE00400) = 0x2E000000 then
+    let q := field w 30 1
+    let idx := field w 11 4
+    let bytes := if q != 0 then 16 else 8
+    if idx.toNat < bytes then
+      some (.vFp (.misc (.ext (if q != 0 then .b16 else .b8) idx
+        (regField w 0) (regField w 5) (regField w 16))))
+    else none
+  else if (w &&& 0xFFE0FC00) = 0x2F00E400 then
+    let imm8 := (field w 16 3 <<< 5) ||| field w 5 5
+    some (.vFp (.misc (.moviScalarD imm8 (regField w 0))))
+  else if (w &&& 0x3F200800) = 0x3C200800 then
+    let sz := field w 30 2
+    let isQ := ((w >>> 23) &&& 1) != 0
+    let bits? : Option UInt32 :=
+      if isQ then
+        if sz == 0 then some 128 else none
+      else if sz == 2 then some 32
+      else if sz == 3 then some 64
+      else none
+    match bits? with
+    | none => none
+    | some bits =>
+        let isLoad := ((w >>> 22) &&& 1) != 0
+        some (.vFp (.misc (.fpRegOffset bits isLoad (regField w 0) (regField w 5)
+          (regField w 16) (field w 13 3) (((w >>> 12) &&& 1) != 0))))
+  else if (w &&& 0xBFE00C00) = 0xBC400000 || (w &&& 0xBFE00C00) = 0xBC000000
+      || (w &&& 0xBFE00C00) = 0xBC400400 || (w &&& 0xBFE00C00) = 0xBC000400
+      || (w &&& 0xBFE00C00) = 0xBC400C00 || (w &&& 0xBFE00C00) = 0xBC000C00 then
+    decodeFpMem? w
+  else if (w &&& 0xFFFFFC00) = 0x6E30F800 then
+    some (.vFp (.misc (.reduce .fmaxv .s4 (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x6EB0F800 then
+    some (.vFp (.misc (.reduce .fminv .s4 (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x6E30C800 then
+    some (.vFp (.misc (.reduce .fmaxnmv .s4 (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x6EB0C800 then
+    some (.vFp (.misc (.reduce .fminnmv .s4 (regField w 0) (regField w 5))))
+  else if (w &&& 0x9F3E0000) = 0x0E300000 then
+    decodeReduce? w
+  else if (w &&& 0xBFE0FC00) = 0x0E000400 then
+    decodeDupLane? w
+  else if (w &&& 0x9FF8FC00) = 0x0F00F400 then
+    decodeFmovVecImm? w
+  else if (w &&& 0xBFA0FC00) = 0x0E20D400 then
+    vecFpBinDecode w .fadd
+  else if (w &&& 0xBFA0FC00) = 0x0EA0D400 then
+    vecFpBinDecode w .fsub
+  else if (w &&& 0xBFA0FC00) = 0x2E20DC00 then
+    vecFpBinDecode w .fmul
+  else if (w &&& 0xBFA0FC00) = 0x2E20FC00 then
+    vecFpBinDecode w .fdiv
+  else if (w &&& 0xBFA0FC00) = 0x0E20F400 then
+    vecFpBinDecode w .fmax
+  else if (w &&& 0xBFA0FC00) = 0x0EA0F400 then
+    vecFpBinDecode w .fmin
+  else if (w &&& 0xBFA0FC00) = 0x0E20C400 then
+    vecFpBinDecode w .fmaxnm
+  else if (w &&& 0xBFA0FC00) = 0x0EA0C400 then
+    vecFpBinDecode w .fminnm
+  else if (w &&& 0xBFA0FC00) = 0x0E20CC00 then
+    match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+    | some vs => some (.vFp (.mla vs false (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0xBFA0FC00) = 0x0EA0CC00 then
+    match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+    | some vs => some (.vFp (.mla vs true (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0xBFA0FC00) = 0x0E20E400 then
+    vecFpCmpDecode w .fcmeq
+  else if (w &&& 0xBFA0FC00) = 0x2EA0E400 then
+    vecFpCmpDecode w .fcmgt
+  else if (w &&& 0xBFA0FC00) = 0x2E20E400 then
+    vecFpCmpDecode w .fcmge
+  else if (w &&& 0xBFA0FC00) = 0x2EA0EC00 then
+    vecFpCmpDecode w .facgt
+  else if (w &&& 0xBFA1FC00) = 0x0EA0F800 then
+    vecFpUnaryDecode w (fun vs rd rn => .unary vs .fabs rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2EA0F800 then
+    vecFpUnaryDecode w (fun vs rd rn => .unary vs .fneg rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2EA1F800 then
+    vecFpUnaryDecode w (fun vs rd rn => .unary vs .fsqrt rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0E21D800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvt vs .scvtf rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2E21D800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvt vs .ucvtf rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0EA1B800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvt vs .fcvtzs rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2EA1B800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvt vs .fcvtzu rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0E218800 then
+    vecFpUnaryDecode w (fun vs rd rn => .rint vs .n rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0EA18800 then
+    vecFpUnaryDecode w (fun vs rd rn => .rint vs .p rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0E219800 then
+    vecFpUnaryDecode w (fun vs rd rn => .rint vs .m rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0EA19800 then
+    vecFpUnaryDecode w (fun vs rd rn => .rint vs .z rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2E218800 then
+    vecFpUnaryDecode w (fun vs rd rn => .rint vs .a rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2E219800 then
+    vecFpUnaryDecode w (fun vs rd rn => .rint vs .x rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2EA19800 then
+    vecFpUnaryDecode w (fun vs rd rn => .rint vs .i rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0E21A800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .ns rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2E21A800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .nu rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0EA1A800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .ps rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2EA1A800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .pu rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0E21B800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .ms rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2E21B800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .mu rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x0E21C800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .as rd rn)
+  else if (w &&& 0xBFA1FC00) = 0x2E21C800 then
+    vecFpUnaryDecode w (fun vs rd rn => .cvtInt vs .au rd rn)
+  else if (w &&& 0x3F20FC00) = 0x0E208400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vAddSize vs (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E208400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vSubSize vs (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E209C00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vMulSize vs (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E206400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vMinMax vs .smax (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E206C00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vMinMax vs .smin (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E206400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vMinMax vs .umax (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E206C00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vMinMax vs .umin (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E208C00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vCmp vs .cmeq (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E208C00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vCmp vs .cmtst (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E203400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vCmp vs .cmgt (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E203C00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vCmp vs .cmge (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E203400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vCmp vs .cmhi (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E203C00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vCmp vs .cmhs (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E209400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vMla vs false (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E209400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vMla vs true (regField w 0) (regField w 5) (regField w 16))
+    | none => none
+  else if (w &&& 0x3F21FC00) = 0x0E20B800 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vUnary vs .abs (regField w 0) (regField w 5))
+    | none => none
+  else if (w &&& 0x3F21FC00) = 0x2E20B800 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vUnary vs .neg (regField w 0) (regField w 5))
+    | none => none
+  else if (w &&& 0x3F21FC00) = 0x2E205800 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vUnary vs .not (regField w 0) (regField w 5))
+    | none => none
+  else if (w &&& 0x9FF80C00) = 0x0F000400 then
+    match decodeMovi? w with
+    | some (vs, imm8, shift) => some (.vMovi vs imm8 shift (regField w 0))
+    | none => none
+  else if (w &&& 0x3F00FC00) = 0x0F005400 || (w &&& 0x3F00FC00) = 0x0F000400 || (w &&& 0x3F00FC00) = 0x2F000400
+      || (w &&& 0x3F00FC00) = 0x0F001400 || (w &&& 0x3F00FC00) = 0x2F001400
+      || (w &&& 0x3F00FC00) = 0x0F003400 || (w &&& 0x3F00FC00) = 0x2F003400 then
+    match decodeVecShift? w with
+    | some (op, vs, sh) => some (.vShiftImm vs op sh (regField w 0) (regField w 5))
+    | none => none
+  else if (w &&& 0xFF800000) = 0x91000000 then
+    some (.addImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0xFF800000) = 0xB1000000 then
+    some (.addsImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0xFF800000) = 0xD1000000 then
+    some (.subImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0xFF800000) = 0xF1000000 then
+    if (field w 0 5) = 31 then
+      some (.cmpImm (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+    else
+      some (.subsImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0xFF800000) = 0x11000000 then
+    some (.addWImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0xFF800000) = 0x31000000 then
+    some (.addsWImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0xFF800000) = 0x51000000 then
+    some (.subWImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0xFF800000) = 0x71000000 then
+    if (field w 0 5) = 31 then
+      some (.cmpWImm (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+    else
+      some (.subsWImm (regField w 0) (regField w 5) (field w 10 12) ((w >>> 22) &&& 1 != 0))
+  else if (w &&& 0x1FE00000) = 0x0B200000 then
+    let is64 := ((w >>> 31) &&& 1) != 0
+    let isSub := ((w >>> 30) &&& 1) != 0
+    let setFlags := ((w >>> 29) &&& 1) != 0
+    some (.vFp (.misc (.addExt is64 isSub setFlags (regField w 0) (regField w 5)
+      (regField w 16) (field w 13 3) (field w 10 3))))
+  else if (w &&& 0xFF200000) = 0x8B000000 then
+    some (.addReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFF200000) = 0xAB000000 then
+    some (.addsReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFF200000) = 0xCB000000 then
+    some (.subReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFF200000) = 0xEB000000 then
+    if (field w 0 5) = 31 then
+      some (.cmpReg (regField w 5) (regField w 16) (packedShiftField w))
+    else
+      some (.subsReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFF200000) = 0x0B000000 then
+    some (.addWReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFF200000) = 0x2B000000 then
+    some (.addsWReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFF200000) = 0x4B000000 then
+    some (.subWReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFF200000) = 0x6B000000 then
+    if (field w 0 5) = 31 then
+      some (.cmpWReg (regField w 5) (regField w 16) (packedShiftField w))
+    else
+      some (.subsWReg (regField w 0) (regField w 5) (regField w 16) (packedShiftField w))
+  else if (w &&& 0xFFE0FFE0) = 0xAA0003E0 then
+    some (.movReg (regField w 0) (regField w 16))
+  else if (w &&& 0xFFE0FFE0) = 0x2A0003E0 then
+    some (.movWReg (regField w 0) (regField w 16))
+  else if (w &&& 0xFF000000) = 0x8A000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then
+          some (.andReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else
+          some (.bicReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFF000000) = 0xAA000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then
+          some (.orrReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else
+          some (.ornReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFF000000) = 0xCA000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then
+          some (.eorReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else
+          some (.eonReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFF000000) = 0xEA000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then
+          some (.andsReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else
+          some (.bicsReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFF000000) = 0x0A000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then some (.andWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else some (.bicWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFF000000) = 0x2A000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then some (.orrWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else some (.ornWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFF000000) = 0x4A000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then some (.eorWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else some (.eonWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFF000000) = 0x6A000000 then
+    match shiftKindOfNat? (field w 22 2).toNat with
+    | some sk =>
+        if (field w 21 1) = 0 then some (.andsWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+        else some (.bicsWReg (regField w 0) (regField w 5) (regField w 16) sk (field w 10 6))
+    | none => none
+  else if (w &&& 0xFFE00000) = 0x9AC00000 then
+    let op := field w 10 6
+    let rd := regField w 0
+    let rn := regField w 5
+    let rm := regField w 16
+    if op = 2 then some (.udiv rd rn rm)
+    else if op = 3 then some (.sdiv rd rn rm)
+    else if op = 8 then some (.lslv rd rn rm)
+    else if op = 9 then some (.lsrv rd rn rm)
+    else if op = 10 then some (.asrv rd rn rm)
+    else if op = 11 then some (.rorv rd rn rm)
+    else none
+  else if (w &&& 0xFFFFFC00) = 0xDAC00000 then
+    some (.rbit (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0xDAC00400 then
+    some (.rev16 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0xDAC00800 then
+    some (.rev32 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0xDAC00C00 then
+    some (.rev (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0xDAC01000 then
+    some (.clz (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0xDAC01400 then
+    some (.vFp (.misc (.bitsOp true .cls (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC00000 then
+    some (.vFp (.misc (.bitsOp false .rbit (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC00400 then
+    some (.vFp (.misc (.bitsOp false .rev16 (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC00800 then
+    some (.vFp (.misc (.bitsOp false .rev (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC01000 then
+    some (.vFp (.misc (.bitsOp false .clz (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC01400 then
+    some (.vFp (.misc (.bitsOp false .cls (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x9BC07C00 then
+    some (.umulh (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x9B407C00 then
+    some (.smulh (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE00000) = 0x93C00000 then
+    some (.extr (regField w 0) (regField w 5) (regField w 16) (field w 10 6))
+  else if (w &&& 0xFFE00000) = 0x13800000 then
+    some (.extrW (regField w 0) (regField w 5) (regField w 16) (field w 10 6))
+  else if (w &&& 0xFFE08000) = 0x9B200000 then
+    some (.vFp (.misc (.mulLong true false (regField w 0) (regField w 5)
+      (regField w 16) (regField w 10))))
+  else if (w &&& 0xFFE08000) = 0x9B208000 then
+    some (.vFp (.misc (.mulLong true true (regField w 0) (regField w 5)
+      (regField w 16) (regField w 10))))
+  else if (w &&& 0xFFE08000) = 0x9BA00000 then
+    some (.vFp (.misc (.mulLong false false (regField w 0) (regField w 5)
+      (regField w 16) (regField w 10))))
+  else if (w &&& 0xFFE08000) = 0x9BA08000 then
+    some (.vFp (.misc (.mulLong false true (regField w 0) (regField w 5)
+      (regField w 16) (regField w 10))))
+  else if (w &&& 0xFFE08000) = 0x9B000000 then
+    some (.madd (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x9B008000 then
+    some (.msub (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1B000000 then
+    some (.madd32 (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE08000) = 0x1B008000 then
+    some (.msub32 (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0x3FE00410) = 0x3A400000 then
+    let cond := condOfNat? (field w 12 4).toNat
+    match cond with
+    | none => none
+    | some c =>
+        let is64 := ((w >>> 31) &&& 1) != 0
+        let isCmn := ((w >>> 30) &&& 1) == 0
+        let isImm := ((w >>> 11) &&& 1) != 0
+        let nzcv := field w 0 4
+        let rn := regField w 5
+        if isImm then
+          some (.vFp (.misc (.ccmpImm is64 isCmn rn (field w 16 5) nzcv c)))
+        else
+          some (.vFp (.misc (.ccmpReg is64 isCmn rn (regField w 16) nzcv c)))
+  else if (w &&& 0xBFE00000) = 0x9A800000 then
+    let cond := condOfNat? (field w 12 4).toNat
+    let op := (w >>> 30) &&& 1
+    let op2 := field w 10 2
+    match cond with
+    | none => none
+    | some c =>
+        if op = 0 && op2 = 0 then some (.csel (regField w 0) (regField w 5) (regField w 16) c)
+        else if op = 0 && op2 = 1 then some (.csinc (regField w 0) (regField w 5) (regField w 16) c)
+        else if op = 1 && op2 = 0 then some (.csinv (regField w 0) (regField w 5) (regField w 16) c)
+        else if op = 1 && op2 = 1 then some (.csneg (regField w 0) (regField w 5) (regField w 16) c)
+        else none
+  else if (w &&& 0xBFE00000) = 0x1A800000 then
+    let cond := condOfNat? (field w 12 4).toNat
+    let op := (w >>> 30) &&& 1
+    let op2 := field w 10 2
+    match cond with
+    | none => none
+    | some c =>
+        let kind? : Option CondSelKind :=
+          if op = 0 && op2 = 0 then some .csel
+          else if op = 0 && op2 = 1 then some .csinc
+          else if op = 1 && op2 = 0 then some .csinv
+          else if op = 1 && op2 = 1 then some .csneg
+          else none
+        match kind? with
+        | some k => some (.vFp (.misc (.condSelW k (regField w 0) (regField w 5) (regField w 16) c)))
+        | none => none
+  else if (w &&& 0x7E000000) = 0x36000000 then
+    let bitLo := field w 19 5
+    let bit5 := field w 31 1
+    let bit := bitLo ||| (bit5 <<< 5)
+    some (.vFp (.misc (.tbz ((w &&& 0x01000000) != 0) (regField w 0) bit (field w 5 14))))
+  else if (w &&& 0x1FE00000) = 0x1A000000 then
+    let sf := field w 31 1
+    let op := field w 30 1
+    let setFlags := field w 29 1
+    some (.vFp (.misc (.addCarry (op != 0) (setFlags != 0) (sf != 0)
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFC000000) = 0x14000000 then
+    some (.b (field w 0 26))
+  else if (w &&& 0xFC000000) = 0x94000000 then
+    some (.bl (field w 0 26))
+  else if (w &&& 0xFFFFFC1F) = 0xD61F0000 then
+    some (.br (regField w 5))
+  else if (w &&& 0xFFFFFC1F) = 0xD63F0000 then
+    some (.blr (regField w 5))
+  else if (w &&& 0xFF000010) = 0x54000000 then
+    match condOfNat? (field w 0 4).toNat with
+    | some c => some (.bCond c (field w 5 19))
+    | none => none
+  else if (w &&& 0xFF000000) = 0xB4000000 then
+    some (.cbz (regField w 0) (field w 5 19))
+  else if (w &&& 0xFF000000) = 0xB5000000 then
+    some (.cbnz (regField w 0) (field w 5 19))
+  else if (w &&& 0xFF000000) = 0x34000000 then
+    some (.cbz32 (regField w 0) (field w 5 19))
+  else if (w &&& 0xFF000000) = 0x35000000 then
+    some (.cbnz32 (regField w 0) (field w 5 19))
+  else if (w &&& 0xFF000000) = 0x58000000 then
+    some (.ldrLiteral64 (regField w 0) (field w 5 19))
+  else if (w &&& 0xFF000000) = 0x18000000 then
+    some (.ldrLiteral32 (regField w 0) (field w 5 19))
+  else if (w &&& 0xFFC00000) = 0x3DC00000 then
+    some (.ldrQ (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xFD400000 then
+    some (.ldrD (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xFD000000 then
+    some (.strD (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xBD400000 then
+    some (.ldrS (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xBD000000 then
+    some (.strS (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x3D800000 then
+    some (.strQ (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xF9400000 then
+    some (.ldr64 (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xF9000000 then
+    some (.str64 (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xB9400000 then
+    some (.ldr32 (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xB9000000 then
+    some (.str32 (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x39400000 then
+    some (.ldrb (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x39000000 then
+    some (.strb (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x79400000 then
+    some (.ldrh (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x79000000 then
+    some (.strh (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x39800000 then
+    some (.ldrsb64 (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x79800000 then
+    some (.ldrsh64 (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0xB9800000 then
+    some (.ldrsw (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFE00000) = 0xB8800000 && (w &&& 0xC00) = 0x400 then
+    some (.ldrswPost (regField w 0) (regField w 5) (field w 12 9))
+  else if (w &&& 0xFFE00000) = 0xB8800000 && (w &&& 0xC00) = 0xC00 then
+    some (.ldrswPre (regField w 0) (regField w 5) (field w 12 9))
+  else if (w &&& 0xFFE0FC00) = 0xF8606800 then
+    some (.ldr64Reg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0xF8206800 then
+    some (.str64Reg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0xB8606800 then
+    some (.ldr32Reg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0xB8206800 then
+    some (.str32Reg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x38606800 then
+    some (.ldrbReg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x38206800 then
+    some (.strbReg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x78606800 then
+    some (.ldrhReg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0x3FA00C00) = 0x38200800 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let isLoad := ((w >>> 22) &&& (1 : UInt32)) != 0
+    let option := field w 13 3
+    let scaled := ((w >>> 12) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.memRegOffset bits isLoad (regField w 0) (regField w 5)
+      (regField w 16) option scaled)))
+  else if (w &&& 0xFFE0FC00) = 0x78206800 then
+    some (.strhReg (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFFFFC00) = 0xC8DFFC00 then
+    some (.ldar64 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0xC89FFC00 then
+    some (.stlr64 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0xC85F7C00 then
+    some (.ldxr64 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0xC8007C00 then
+    some (.stxr64 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x88DFFC00 then
+    some (.ldar32 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x889FFC00 then
+    some (.stlr32 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x885F7C00 then
+    some (.ldxr32 (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0x88007C00 then
+    some (.stxr32 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0x3FFFFC00) = 0x08DFFC00 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.atomicLoad bits (regField w 0) (regField w 5))))
+  else if (w &&& 0x3FFFFC00) = 0x089FFC00 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.atomicStore bits (regField w 0) (regField w 5))))
+  else if (w &&& 0x3FFF7C00) = 0x085F7C00 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let acquire := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.misc (.atomicExclLoad bits acquire (regField w 0) (regField w 5))))
+  else if (w &&& 0x3FE07C00) = 0x08007C00 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let release := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.misc (.atomicExclStore bits release
+      (regField w 16) (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0xF8200000 then
+    some (.ldadd64 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0xB8200000 then
+    some (.ldadd32 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0xC8A07C00 then
+    some (.cas64 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE0FC00) = 0x88A07C00 then
+    some (.cas32 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0x3F200C00) = 0x38200000 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let opc := field w 12 4
+    let op? : Option AtomicOp :=
+      if opc = 0 then some .ldadd
+      else if opc = 1 then some .ldclr
+      else if opc = 2 then some .ldeor
+      else if opc = 3 then some .ldset
+      else if opc = 4 then some .ldsmax
+      else if opc = 5 then some .ldsmin
+      else if opc = 6 then some .ldumax
+      else if opc = 7 then some .ldumin
+      else if opc = 8 then some .swp
+      else none
+    match op? with
+    | none => none
+    | some op =>
+        let acquire := ((w >>> 23) &&& 1) != 0
+        let release := ((w >>> 22) &&& 1) != 0
+        some (.vFp (.misc (.atomicOp bits op acquire release
+          (regField w 16) (regField w 0) (regField w 5))))
+  else if (w &&& 0x3FA07C00) = 0x08A07C00 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let acquire := ((w >>> 22) &&& 1) != 0
+    let release := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.misc (.atomicCas bits acquire release
+      (regField w 16) (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE00000) = 0xF8400000 && (w &&& 0xC00) != 0 then
+    if (field w 10 2) = 1 then some (.ldr64Post (regField w 0) (regField w 5) (field w 12 9))
+    else if (field w 10 2) = 3 then some (.ldr64Pre (regField w 0) (regField w 5) (field w 12 9))
+    else none
+  else if (w &&& 0xFFE00000) = 0xF8000000 && (w &&& 0xC00) != 0 then
+    if (field w 10 2) = 1 then some (.str64Post (regField w 0) (regField w 5) (field w 12 9))
+    else if (field w 10 2) = 3 then some (.str64Pre (regField w 0) (regField w 5) (field w 12 9))
+    else none
+  else if (w &&& 0xFFE00000) = 0xB8400000 && (w &&& 0xC00) != 0 then
+    if (field w 10 2) = 1 then some (.ldr32Post (regField w 0) (regField w 5) (field w 12 9))
+    else if (field w 10 2) = 3 then some (.ldr32Pre (regField w 0) (regField w 5) (field w 12 9))
+    else none
+  else if (w &&& 0xFFE00000) = 0xB8000000 && (w &&& 0xC00) != 0 then
+    if (field w 10 2) = 1 then some (.str32Post (regField w 0) (regField w 5) (field w 12 9))
+    else if (field w 10 2) = 3 then some (.str32Pre (regField w 0) (regField w 5) (field w 12 9))
+    else none
+  else if (w &&& 0xFFE00C00) = 0x3CC00000 then
+    some (.vFp (.misc (.qUnscaled true (regField w 0) (regField w 5) (field w 12 9))))
+  else if (w &&& 0xFFE00C00) = 0x3C800000 then
+    some (.vFp (.misc (.qUnscaled false (regField w 0) (regField w 5) (field w 12 9))))
+  else if (w &&& 0xFFE00C00) = 0xF8400000 then
+    some (.ldur64 (regField w 0) (regField w 5) (field w 12 9))
+  else if (w &&& 0xFFE00C00) = 0xF8000000 then
+    some (.stur64 (regField w 0) (regField w 5) (field w 12 9))
+  else if (w &&& 0xFFE00C00) = 0xB8400000 then
+    some (.ldur32 (regField w 0) (regField w 5) (field w 12 9))
+  else if (w &&& 0xFFE00C00) = 0xB8000000 then
+    some (.stur32 (regField w 0) (regField w 5) (field w 12 9))
+  else if (w &&& 0xFFE00C00) = 0x38800000 then
+    some (.vFp (.misc (.ldurSigned 8 (regField w 0) (regField w 5) (field w 12 9))))
+  else if (w &&& 0xFFE00C00) = 0x78800000 then
+    some (.vFp (.misc (.ldurSigned 16 (regField w 0) (regField w 5) (field w 12 9))))
+  else if (w &&& 0xFFE00C00) = 0xB8800000 then
+    some (.vFp (.misc (.ldurSigned 32 (regField w 0) (regField w 5) (field w 12 9))))
+  else if (w &&& 0xFFE00C00) = 0x38000000 then
+    some (.vFp (.misc (.sturSized 8 (regField w 0) (regField w 5) (field w 12 9))))
+  else if (w &&& 0xFFE00C00) = 0x78000000 then
+    some (.vFp (.misc (.sturSized 16 (regField w 0) (regField w 5) (field w 12 9))))
+  else if ((w &&& 0x3F200000) = 0x38000000) &&
+      (((w >>> 30) &&& (3 : UInt32)) < (2 : UInt32)) then
+    let bits : UInt32 := if ((w >>> 30) &&& (1 : UInt32)) == 0 then 8 else 16
+    let opBits := field w 22 2
+    let isLoad := opBits != 0
+    let isUnsigned := opBits == 1
+    let signed := isLoad && !isUnsigned
+    let dest64 := opBits == 2
+    let modeBits := field w 10 2
+    let mode? : Option FpMemMode :=
+      if modeBits == 0 then some .unscaled
+      else if modeBits == 1 then some .post
+      else if modeBits == 3 then some .pre
+      else none
+    match mode? with
+    | some mode =>
+        some (.vFp (.misc (.byteMemIndexed isLoad signed dest64 bits mode
+          (regField w 0) (regField w 5) (field w 12 9))))
+    | none => none
+  else if (w &&& 0xFFC00000) = 0x69400000 then
+    some (.vFp (.misc (.ldpsw .offset (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x69C00000 then
+    some (.vFp (.misc (.ldpsw .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x68C00000 then
+    some (.vFp (.misc (.ldpsw .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x29000000 then
+    some (.vFp (.misc (.stp32 .offset (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x29400000 then
+    some (.vFp (.misc (.ldp32 .offset (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x29800000 then
+    some (.vFp (.misc (.stp32 .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x29C00000 then
+    some (.vFp (.misc (.ldp32 .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x28800000 then
+    some (.vFp (.misc (.stp32 .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x28C00000 then
+    some (.vFp (.misc (.ldp32 .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0xAD400000 then
+    some (.ldpQ (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xAD000000 then
+    some (.stpQ (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA9C00000 then
+    some (.ldp64Pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA9800000 then
+    some (.stp64Pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA8C00000 then
+    some (.ldp64Post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA8800000 then
+    some (.stp64Post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA9400000 then
+    some (.ldp64 (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA9000000 then
+    some (.stp64 (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFE0001F) = 0xD4000001 then
+    some (.svc (field w 5 16))
+  else if (w &&& 0xFFE0001F) = 0xD4000002 then
+    some (.vFp (.misc (.hvc (field w 5 16))))
+  else if (w &&& 0xFFE0001F) = 0xD4000003 then
+    some (.vFp (.misc (.smc (field w 5 16))))
+  else if (w &&& 0xFFFFFC1F) = 0xD65F0000 then
+    some (.ret (regField w 5))
+  else
+    none
+
+end Arm64

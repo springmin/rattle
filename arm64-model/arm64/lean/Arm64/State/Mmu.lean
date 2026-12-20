@@ -1,0 +1,155 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64.State.State
+
+namespace Arm64
+
+/-- Translation granule configured in TCR_EL1. -/
+inductive TranslationGranule where
+  | g4k | g16k | g64k
+deriving DecidableEq, Repr, Inhabited
+
+inductive TranslationFault where
+  | invalidDescriptor
+  | accessFlag
+  | permission
+  | addressSize
+deriving DecidableEq, Repr, Inhabited
+
+inductive AccessType where
+  | read | write | execute
+deriving DecidableEq, Repr, Inhabited
+
+inductive AccessPrivilege where
+  | user | kernel
+deriving DecidableEq, Repr, Inhabited
+
+inductive TranslationResult where
+  | ok (pa : UInt64) (attrs : UInt64)
+  | fault (f : TranslationFault)
+deriving DecidableEq, Repr, Inhabited
+
+structure MemAttributes where
+  attrIndx : UInt64
+  shareability : UInt64
+  accessFlag : Bool
+  privilegedRW : Bool
+  userAccessible : Bool
+  writable : Bool
+  pxn : Bool
+  uxn : Bool
+deriving DecidableEq, Repr, Inhabited
+
+def u64Bits (v : UInt64) (lo len : Nat) : UInt64 :=
+  (v >>> UInt64.ofNat lo) &&& (((1 : UInt64) <<< UInt64.ofNat len) - 1)
+
+/-- Granule geometry: (offset bits, index bits, level shift list from root to page). -/
+def granuleGeometry : TranslationGranule → Nat × Nat × List Nat
+  | .g4k => (12, 9, [39, 30, 21, 12])
+  | .g16k => (14, 11, [47, 36, 25, 14])
+  | .g64k => (16, 13, [42, 29, 16])
+
+private def outputAddrMask (shift : Nat) : UInt64 :=
+  (0x0000FFFFFFFFFFFF : UInt64) &&&
+    ~~~(((1 : UInt64) <<< UInt64.ofNat shift) - 1)
+
+private def descTableAddr (d : UInt64) (offsetBits : Nat) : UInt64 :=
+  d &&& outputAddrMask offsetBits
+
+private def descValid (d : UInt64) : Bool := (d &&& 1) != 0
+
+private def descIsTable (d : UInt64) : Bool := (d &&& 2) != 0
+
+private def descAccessFlag (d : UInt64) : Bool := (d &&& ((1 : UInt64) <<< 10)) != 0
+
+private def tableIndex (va : UInt64) (indexBits shift : Nat) : UInt64 :=
+  u64Bits va shift indexBits
+
+private def readDescriptor (mem : Memory) (table : UInt64) (index : UInt64) : UInt64 :=
+  mem.read64 (table + index * 8)
+
+private def leafAttrs (d : UInt64) : UInt64 := d &&& 0xFFF0000000000FFF
+
+/-- Decode the architecturally relevant leaf descriptor attribute bits. -/
+def decodeMemAttributes (d : UInt64) : MemAttributes :=
+  let ap2 := (d &&& ((1 : UInt64) <<< 7)) != 0
+  let ap1 := (d &&& ((1 : UInt64) <<< 6)) != 0
+  { attrIndx := u64Bits d 2 3
+    shareability := u64Bits d 8 2
+    accessFlag := descAccessFlag d
+    privilegedRW := !ap2
+    userAccessible := ap1
+    writable := !ap2
+    pxn := (d &&& ((1 : UInt64) <<< 53)) != 0
+    uxn := (d &&& ((1 : UInt64) <<< 54)) != 0 }
+
+def checkPermission (d : UInt64) (access : AccessType) (priv : AccessPrivilege) : Bool :=
+  let a := decodeMemAttributes d
+  match access with
+  | .execute =>
+      match priv with
+      | .user => !a.uxn
+      | .kernel => !a.pxn
+  | .write =>
+      match priv with
+      | .user => a.userAccessible && a.writable
+      | .kernel => a.privilegedRW
+  | .read =>
+      match priv with
+      | .user => a.userAccessible
+      | .kernel => true
+
+private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
+    (access : AccessType) (priv : AccessPrivilege) (isRoot : Bool) :
+    List Nat → UInt64 → TranslationResult
+  | [], _ => .fault .invalidDescriptor
+  | [last], table =>
+      let d := readDescriptor mem table (tableIndex va indexBits last)
+      if !descValid d then .fault .invalidDescriptor
+      else if !descIsTable d then .fault .invalidDescriptor
+      else if !descAccessFlag d then .fault .accessFlag
+      else if !checkPermission d access priv then .fault .permission
+      else
+        let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
+        .ok pa (leafAttrs d)
+  | shift :: rest, table =>
+      let d := readDescriptor mem table (tableIndex va indexBits shift)
+      if !descValid d then .fault .invalidDescriptor
+      else if descIsTable d then
+        traverse mem va offsetBits indexBits access priv false rest (descTableAddr d offsetBits)
+      else if isRoot then .fault .invalidDescriptor
+      else if !descAccessFlag d then .fault .accessFlag
+      else if !checkPermission d access priv then .fault .permission
+      else
+        let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
+        .ok pa (leafAttrs d)
+
+/-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules. -/
+def translateAccess (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : Memory)
+    (va : UInt64) (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
+  let (offsetBits, indexBits, shifts) := granuleGeometry g
+  let root := ttbr0El1 &&& outputAddrMask offsetBits
+  traverse mem va offsetBits indexBits access priv true shifts root
+
+/-- Backward-compatible 4 KiB kernel-read stage-1 translation through EL1 TTBR0. -/
+def translate4k (ttbr0El1 : UInt64) (mem : Memory) (va : UInt64) : TranslationResult :=
+  translateAccess .g4k ttbr0El1 mem va .read .kernel
+
+inductive MemKind where
+  | device | normal
+deriving DecidableEq, Repr, Inhabited
+
+/-- Read AttrIndx from a leaf descriptor and decode its MAIR_EL1 byte. -/
+def mairByte (mair : UInt64) (attrIdx : Nat) : UInt8 :=
+  ((mair >>> UInt64.ofNat (8 * (attrIdx % 8))) &&& 0xFF).toUInt8
+
+def classifyMairByte (b : UInt8) : MemKind :=
+  if (b &&& 0xF0) == 0 then .device else .normal
+
+def classifyMemAttr (mair d : UInt64) : MemKind :=
+  let a := decodeMemAttributes d
+  classifyMairByte (mairByte mair a.attrIndx.toNat)
+
+/-- Convenience predicate for whether SCTLR_EL1.M enables stage-1 translation. -/
+def mmuEnabled (sctlrEl1 : UInt64) : Bool := (sctlrEl1 &&& 1) != 0
+
+end Arm64

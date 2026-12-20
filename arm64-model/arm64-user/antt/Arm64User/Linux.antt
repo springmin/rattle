@@ -1,0 +1,200 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+
+-- AArch64 Linux syscall numbers used by the initial runner slice.
+abbrev pub sysRead : ℕ
+sysRead = 63
+abbrev pub sysWrite : ℕ
+sysWrite = 64
+abbrev pub sysExit : ℕ
+sysExit = 93
+abbrev pub sysExitGroup : ℕ
+sysExitGroup = 94
+abbrev pub sysBrk : ℕ
+sysBrk = 214
+abbrev pub sysMmap : ℕ
+sysMmap = 222
+abbrev pub sysClockGettime : ℕ
+sysClockGettime = 113
+abbrev pub sysRtSigaction : ℕ
+sysRtSigaction = 134
+abbrev pub sysRtSigprocmask : ℕ
+sysRtSigprocmask = 135
+abbrev pub sysRtSigreturn : ℕ
+sysRtSigreturn = 139
+abbrev pub sysRtSigqueueinfo : ℕ
+sysRtSigqueueinfo = 138
+abbrev pub sysRtTgsigqueueinfo : ℕ
+sysRtTgsigqueueinfo = 240
+abbrev pub sysExecve : ℕ
+sysExecve = 221
+
+-- Linux signal numbers used by the Arm64User model.
+abbrev pub sigHup : ℕ
+sigHup = 1
+abbrev pub sigInt : ℕ
+sigInt = 2
+abbrev pub sigKill : ℕ
+sigKill = 9
+abbrev pub sigIll : ℕ
+sigIll = 4
+abbrev pub sigSegv : ℕ
+sigSegv = 11
+abbrev pub sigTerm : ℕ
+sigTerm = 15
+abbrev pub sigChld : ℕ
+sigChld = 17
+abbrev pub sysFutex : ℕ
+sysFutex = 98
+abbrev pub sysGettid : ℕ
+sysGettid = 178
+abbrev pub sysClone : ℕ
+sysClone = 220
+abbrev pub sysTgkill : ℕ
+sysTgkill = 131
+abbrev pub sysTkill : ℕ
+sysTkill = 130
+abbrev pub saRestartFlag : ℕ
+saRestartFlag = 268435456
+abbrev pub saNodeferFlag : ℕ
+saNodeferFlag = 1073741824
+abbrev pub saResethandFlag : ℕ
+saResethandFlag = 2147483648
+abbrev pub futexWaitOp : ℕ
+futexWaitOp = 0
+abbrev pub futexWakeOp : ℕ
+futexWakeOp = 1
+abbrev pub cloneThreadFlag : ℕ
+cloneThreadFlag = 65536
+abbrev pub sysSigaltstack : ℕ
+sysSigaltstack = 132
+abbrev pub saOnStackFlag : ℕ
+saOnStackFlag = 134217728
+abbrev pub ssDisableFlag : ℕ
+ssDisableFlag = 2
+
+-- Linux AArch64 signal-frame layout (uapi asm/sigcontext.h + asm/ucontext.h).
+abbrev pub runnerSignalFrameBaseSize : ℕ
+runnerSignalFrameBaseSize = 4688
+abbrev pub runnerSignalFrameSize : ℕ
+runnerSignalFrameSize = 4688
+abbrev pub signalFrameSiginfoSize : ℕ
+signalFrameSiginfoSize = 128
+abbrev pub signalFrameSiginfoCodeOffset : ℕ
+signalFrameSiginfoCodeOffset = 8
+abbrev pub signalFrameSiginfoPidOffset : ℕ
+signalFrameSiginfoPidOffset = 16
+abbrev pub signalFrameSiginfoUidOffset : ℕ
+signalFrameSiginfoUidOffset = 20
+abbrev pub signalFrameSiginfoUnionOffset : ℕ
+signalFrameSiginfoUnionOffset = 16
+abbrev pub siUserCode : ℕ
+siUserCode = 0
+abbrev pub siTkillCode : ℕ
+siTkillCode = 4294967290
+abbrev pub siQueueCode : ℕ
+siQueueCode = 4294967295
+abbrev pub siIllIllopc : ℕ
+siIllIllopc = 1
+abbrev pub siSegvMapErr : ℕ
+siSegvMapErr = 1
+abbrev pub siSegvAccErr : ℕ
+siSegvAccErr = 2
+abbrev pub esrUnknownInsn : ℕ
+esrUnknownInsn = 0x02000000
+abbrev pub esrDataAbortLowerEl : ℕ
+esrDataAbortLowerEl = 0x92000000
+abbrev pub esrDataAbortTranslationL0 : ℕ
+esrDataAbortTranslationL0 = 4
+abbrev pub esrDataAbortPermissionL3 : ℕ
+esrDataAbortPermissionL3 = 15
+abbrev pub esrDataAbortReadMap : ℕ
+esrDataAbortReadMap = 0x92000004
+abbrev pub esrDataAbortWritePerm : ℕ
+esrDataAbortWritePerm = 0x9200004F
+abbrev pub sigRtMin : ℕ
+sigRtMin = 32
+abbrev pub sigRtMax : ℕ
+sigRtMax = 63
+abbrev pub signalFrameSiginfoValueOffset : ℕ
+signalFrameSiginfoValueOffset = 24
+abbrev pub signalGroupBitWidth : ℕ
+signalGroupBitWidth = 64
+abbrev pub signalGroupMaxSignal : ℕ
+signalGroupMaxSignal = 64
+abbrev pub signalFrameSveFlagsSm : ℕ
+signalFrameSveFlagsSm = 1
+abbrev pub signalFrameUcontextOffset : ℕ
+signalFrameUcontextOffset = 128
+abbrev pub signalFrameUcontextSize : ℕ
+signalFrameUcontextSize = 4560
+abbrev pub signalFrameMcontextOffset : ℕ
+signalFrameMcontextOffset = 176
+abbrev pub signalFrameRegsOffset : ℕ
+signalFrameRegsOffset = 184
+abbrev pub signalFrameSpOffset : ℕ
+signalFrameSpOffset = 432
+abbrev pub signalFramePcOffset : ℕ
+signalFramePcOffset = 440
+abbrev pub signalFramePstateOffset : ℕ
+signalFramePstateOffset = 448
+abbrev pub signalFrameReservedOffset : ℕ
+signalFrameReservedOffset = 464
+abbrev pub signalFrameReservedSize : ℕ
+signalFrameReservedSize = 4096
+abbrev pub signalFrameGprCount : ℕ
+signalFrameGprCount = 31
+abbrev pub signalFrameFpsimdOffset : ℕ
+signalFrameFpsimdOffset = 592
+abbrev pub signalFrameFpsimdMagic : ℕ
+signalFrameFpsimdMagic = 0x46508001
+abbrev pub signalFrameFpsimdSize : ℕ
+signalFrameFpsimdSize = 528
+abbrev pub signalFrameFpsrOffset : ℕ
+signalFrameFpsrOffset = 600
+abbrev pub signalFrameFpcrOffset : ℕ
+signalFrameFpcrOffset = 604
+abbrev pub signalFrameVRegBase : ℕ
+signalFrameVRegBase = 608
+abbrev pub signalFrameVRegCount : ℕ
+signalFrameVRegCount = 32
+abbrev pub signalFrameSveMagic : ℕ
+signalFrameSveMagic = 0x53564501
+abbrev pub signalFrameExtraMagic : ℕ
+signalFrameExtraMagic = 0x45585401
+abbrev pub signalFrameEsrOffset : ℕ
+signalFrameEsrOffset = 1120
+abbrev pub signalFrameEsrMagic : ℕ
+signalFrameEsrMagic = 0x45535201
+abbrev pub signalFrameEsrSize : ℕ
+signalFrameEsrSize = 16
+abbrev pub signalFrameFaultAddressOffset : ℕ
+signalFrameFaultAddressOffset = 304
+abbrev pub signalFrameUcontextFaultAddressOffset : ℕ
+signalFrameUcontextFaultAddressOffset = 176
+abbrev pub signalFrameUcontextPcOffset : ℕ
+signalFrameUcontextPcOffset = 440
+abbrev pub signalFrameUcontextEsrValueOffset : ℕ
+signalFrameUcontextEsrValueOffset = 1000
+abbrev pub signalFrameEsrValueOffset : ℕ
+signalFrameEsrValueOffset = 1128
+abbrev pub signalFrameSveDirectOffset : ℕ
+signalFrameSveDirectOffset = 1136
+abbrev pub signalFrameExtraDataOffset : ℕ
+signalFrameExtraDataOffset = 1184
+abbrev pub signalFrameTerminatorSize : ℕ
+signalFrameTerminatorSize = 8
+abbrev pub signalFrameSveHeaderSize : ℕ
+signalFrameSveHeaderSize = 16
+abbrev pub signalFrameSveZCount : ℕ
+signalFrameSveZCount = 32
+abbrev pub signalFrameSvePCount : ℕ
+signalFrameSvePCount = 16
+abbrev pub signalFrameSveContextSizeVl128 : ℕ
+signalFrameSveContextSizeVl128 = 562
+abbrev pub signalFrameSizeVl128 : ℕ
+signalFrameSizeVl128 = 4688
+abbrev pub signalFrameExtraHeaderSize : ℕ
+signalFrameExtraHeaderSize = 32
+abbrev pub signalFrameSizeVl1024 : ℕ
+signalFrameSizeVl1024 = 5584

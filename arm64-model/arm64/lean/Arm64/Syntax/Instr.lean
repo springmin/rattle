@@ -1,0 +1,723 @@
+-- SPDX-License-Identifier: Apache-2.0
+namespace Arm64
+
+/-- AArch64 register index. `31` is `XZR` or `SP` depending on the instruction context. -/
+abbrev Reg := Fin 32
+
+def xzr : Reg := ⟨31, by decide⟩
+def sp : Reg := ⟨31, by decide⟩
+
+def x (n : Nat) : Reg := ⟨n % 32, Nat.mod_lt _ (by decide)⟩
+
+inductive Cond where
+  | eq | ne | cs | cc | mi | pl | vs | vc
+  | hi | ls | ge | lt | gt | le | al
+deriving DecidableEq, Repr, Inhabited
+
+inductive FMinMaxSKind where
+  | fmax | fmin | fmaxnm | fminnm
+deriving DecidableEq, Repr, Inhabited
+
+inductive FRintSKind where
+  | n | p | m | z | a | x | i
+deriving DecidableEq, Repr, Inhabited
+
+inductive FCvtIntSKind where
+  | ns | nu | ps | pu | ms | mu | as | au
+deriving DecidableEq, Repr, Inhabited
+
+inductive VecSize where
+  | b16 | b8 | h8 | h4 | s4 | s2 | d2
+deriving DecidableEq, Repr, Inhabited
+
+inductive VMinMaxKind where
+  | smax | smin | umax | umin
+deriving DecidableEq, Repr, Inhabited
+
+inductive VSatKind where
+  | sqadd | uqadd | sqsub | uqsub | sabd | uabd
+deriving DecidableEq, Repr, Inhabited
+
+inductive VCmpKind where
+  | cmeq | cmgt | cmge | cmhi | cmhs | cmtst
+deriving DecidableEq, Repr, Inhabited
+
+inductive VShiftKind where
+  | shl | sshr | ushr | ssra | usra | srsra | ursra
+deriving DecidableEq, Repr, Inhabited
+
+inductive VUnaryKind where
+  | not | neg | abs
+deriving DecidableEq, Repr, Inhabited
+
+inductive VecFpBinKind where
+  | fadd | fsub | fmul | fdiv | fmax | fmin | fmaxnm | fminnm
+deriving DecidableEq, Repr, Inhabited
+
+inductive VecFpUnaryKind where
+  | fabs | fneg | fsqrt
+deriving DecidableEq, Repr, Inhabited
+
+inductive VecFpCvtKind where
+  | scvtf | ucvtf | fcvtzs | fcvtzu
+deriving DecidableEq, Repr, Inhabited
+
+inductive VecFpCmpKind where
+  | fcmeq | fcmgt | fcmge | facgt
+deriving DecidableEq, Repr, Inhabited
+
+inductive VBitSelectKind where
+  | bsl | bit | bif
+deriving DecidableEq, Repr, Inhabited
+
+inductive ScalarIntCvtKind where
+  | ns | nu | ps | pu | ms | mu | as | au | zs | zu
+deriving DecidableEq, Repr, Inhabited
+
+inductive FpMemMode where
+  | unscaled | post | pre
+deriving DecidableEq, Repr, Inhabited
+
+inductive PairMode where
+  | offset | pre | post
+deriving DecidableEq, Repr, Inhabited
+
+inductive BitOpKind where
+  | clz | cls | rbit | rev16 | rev32 | rev
+deriving DecidableEq, Repr, Inhabited
+
+inductive BarrierKind where
+  | dmb | dsb | isb
+deriving DecidableEq, Repr, Inhabited
+
+inductive LogicImmKind where
+  | and | orr | eor | ands
+deriving DecidableEq, Repr, Inhabited
+
+inductive AtomicOp where
+  | swp | ldadd | ldclr | ldeor | ldset | ldsmax | ldsmin | ldumax | ldumin
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveLogicKind where
+  | and | orr | eor
+deriving DecidableEq, Repr, Inhabited
+
+inductive SvePredBinKind where
+  | add | sub | and | orr | eor
+  | smax | smin | umax | umin
+deriving DecidableEq, Repr, Inhabited
+
+inductive SvePredLogicKind where
+  | and | orr | eor | bic
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveShiftKind where
+  | lsl | lsr | asr
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveCmpKind where
+  | eq | ne | gt | ge | hi | hs
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveUnaryKind where
+  | sabs | sneg | scls | sclz | scnt | snot | srbit
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveFpCrossOp where
+  | fcvt | scvtf | ucvtf | fcvtzs | fcvtzu
+deriving DecidableEq, Repr, Inhabited
+
+inductive SvePermKind where
+  | zip1 | zip2 | uzp1 | uzp2 | trn1 | trn2
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveSatKind where
+  | sqadd | uqadd | sqsub | uqsub
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveFpFmaKind where
+  | fmla | fmls | fmad | fmsb
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveFpCmpKind where
+  | eq | ne | ge | gt | acge | acgt
+deriving DecidableEq, Repr, Inhabited
+
+inductive SvePairKind where
+  | add
+  | smax
+  | smin
+  | umax
+  | umin
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveSqxtnKind where
+  | sqxtn
+  | uqxtn
+  | sqxtun
+deriving DecidableEq, Repr, Inhabited
+
+inductive SveBitwiseKind where
+  | bsl | bsl1n | bsl2n | nbsl | bcax
+deriving DecidableEq, Repr, Inhabited
+
+inductive VPermKind where
+  | uzp1 | uzp2 | zip1 | zip2 | trn1 | trn2
+deriving DecidableEq, Repr, Inhabited
+
+inductive CondSelKind where
+  | csel | csinc | csinv | csneg
+deriving DecidableEq, Repr, Inhabited
+
+inductive VReduceKind where
+  | addv | smaxv | sminv | umaxv | uminv | fmaxv | fminv | fmaxnmv | fminnmv
+deriving DecidableEq, Repr, Inhabited
+
+inductive MiscOp where
+  | bitSelect (kind : VBitSelectKind) (rd rn rm : Reg)
+  | dupLane (size : VecSize) (index : UInt32) (rd rn : Reg)
+  | fmovVecImm (size : VecSize) (imm8 : UInt32) (rd : Reg)
+  | fmovScalarImm (isDouble : Bool) (imm8 : UInt32) (rd : Reg)
+  | fcsel (isDouble : Bool) (rd rn rm : Reg) (cond : Cond)
+  | fcvtIntW (mode : ScalarIntCvtKind) (srcDouble : Bool) (rd rn : Reg)
+  | reduce (kind : VReduceKind) (size : VecSize) (rd rn : Reg)
+  | condSelW (kind : CondSelKind) (rd rn rm : Reg) (cond : Cond)
+  | moviScalarD (imm8 : UInt32) (rd : Reg)
+  | fpLoad (isDouble : Bool) (mode : FpMemMode) (rt rn : Reg) (imm9 : UInt32)
+  | fpStore (isDouble : Bool) (mode : FpMemMode) (rt rn : Reg) (imm9 : UInt32)
+  | fpRegOffset (bits : UInt32) (isLoad : Bool) (rt rn rm : Reg)
+      (option : UInt32) (scaled : Bool)
+  | addp (size : VecSize) (rd rn rm : Reg)
+  | faddp (size : VecSize) (rd rn rm : Reg)
+  | ext (size : VecSize) (index : UInt32) (rd rn rm : Reg)
+  | readLane (signed : Bool) (size : VecSize) (index : UInt32) (dest64 : Bool)
+      (rd rn : Reg)
+  | insLaneGpr (size : VecSize) (index : UInt32) (rd rn : Reg)
+  | insLaneVec (size : VecSize) (dstIndex srcIndex : UInt32) (rd rn : Reg)
+  | perm (kind : VPermKind) (size : VecSize) (rd rn rm : Reg)
+  | fcvtl (high : Bool) (rd rn : Reg)
+  | fcvtn (high : Bool) (rd rn : Reg)
+  | widenShift (unsigned high : Bool) (srcBits shift : UInt32) (rd rn : Reg)
+  | simdScalarCvt (op : VecFpCvtKind) (isDouble : Bool) (rd rn : Reg)
+  | pairQLoad (mode : FpMemMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | pairQStore (mode : FpMemMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | scalarCvtW (unsigned isDouble : Bool) (rd rn : Reg)
+  | tbz (isNz : Bool) (rt : Reg) (bit : UInt32) (imm14 : UInt32)
+  | addCarry (isSub setFlags is64 : Bool) (rd rn rm : Reg)
+  | bitsOp (is64 : Bool) (op : BitOpKind) (rd rn : Reg)
+  | ldp32 (mode : PairMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | stp32 (mode : PairMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | ldurSigned (bits : UInt32) (rt rn : Reg) (imm9 : UInt32)
+  | sturSized (bits : UInt32) (rt rn : Reg) (imm9 : UInt32)
+  | ccmpReg (is64 isCmn : Bool) (rn rm : Reg) (nzcv : UInt32) (cond : Cond)
+  | ccmpImm (is64 isCmn : Bool) (rn : Reg) (imm5 nzcv : UInt32) (cond : Cond)
+  | addExt (is64 isSub setFlags : Bool) (rd rn rm : Reg) (option shift : UInt32)
+  | mulLong (isSigned isSub : Bool) (rd rn rm ra : Reg)
+  | ldpsw (mode : PairMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | barrierOp (kind : BarrierKind) (option : UInt32)
+  | clrex (imm : UInt32)
+  | hint (imm : UInt32)
+  | hvc (imm16 : UInt32)
+  | smc (imm16 : UInt32)
+  | logicImmW (kind : LogicImmKind) (rd rn : Reg) (n immr imms : UInt32)
+  | satBin (size : VecSize) (op : VSatKind) (rd rn rm : Reg)
+  | pairwiseLong (unsigned accumulate : Bool) (srcBits : UInt32) (isQ : Bool)
+      (rd rn : Reg)
+  | cnt (size : VecSize) (rd rn : Reg)
+  | revBlock (blockBits : UInt32) (size : VecSize) (rd rn : Reg)
+  | structSingle (isLoad : Bool) (numRegs : UInt32) (size : VecSize)
+      (isPost : Bool) (rm : Reg) (rt rn : Reg)
+  | structPair (isLoad : Bool) (size : VecSize)
+      (isPost : Bool) (rm : Reg) (rt rn : Reg)
+  | structGroup (isLoad : Bool) (numRegs : UInt32) (size : VecSize)
+      (isPost : Bool) (rm : Reg) (rt rn : Reg)
+  | structReplicate (numRegs : UInt32) (size : VecSize)
+      (isPost : Bool) (rm : Reg) (rt rn : Reg)
+  | atomicOp (bits : UInt32) (op : AtomicOp) (acquire release : Bool)
+      (rs rt rn : Reg)
+  | atomicCas (bits : UInt32) (acquire release : Bool) (rs rt rn : Reg)
+  | atomicLoad (bits : UInt32) (rt rn : Reg)
+  | atomicStore (bits : UInt32) (rt rn : Reg)
+  | atomicExclLoad (bits : UInt32) (acquire : Bool) (rt rn : Reg)
+  | atomicExclStore (bits : UInt32) (release : Bool) (ws rt rn : Reg)
+  | svePtrue (bits pattern pd : UInt32)
+  | svePfalse (pd : UInt32)
+  | sveLoadReplicate (bits : UInt32) (zt rn : Reg) (pg imm6 : UInt32)
+  | sveMovGpr (bits : UInt32) (zd rs : Reg)
+  | sveArith (isSub : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveLogic (kind : SveLogicKind) (zd zn zm : Reg)
+  | sveContig (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
+  | sveContigOff (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
+      (imm4 : UInt32)
+  | sveContigNt (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
+  | sveContigNtOff (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)
+      (imm4 : UInt32)
+  | sveContigNtScalar (isStore : Bool) (bits : UInt32) (zt rn rm : Reg) (pg : UInt32)
+  | svePtest (pg pn : UInt32)
+  | sveWhile (signed orEqual : Bool) (bits : UInt32) (pd : UInt32) (rn rm : Reg)
+  | sveIndex (bits : UInt32) (zd zn zm : Reg)
+  | svePredBin (pg : UInt32) (bits : UInt32) (op : SvePredBinKind) (zd zm : Reg)
+  | sveImmArith (isSub shift8 : Bool) (bits : UInt32) (zd : Reg) (imm8 : UInt32)
+  | sveImmMinMax (signed isMax : Bool) (bits : UInt32) (zd : Reg) (imm8 : UInt32)
+  | sveMovImm (bits : UInt32) (zd : Reg) (imm8 : UInt32) (shift8 : Bool)
+  | sveDupM (n immr imms : UInt32) (zd : Reg)
+  | sveUnaryInt (op : SveUnaryKind) (bits : UInt32) (pg : UInt32) (zd zn : Reg)
+  | sveExtend (unsigned : Bool) (srcBits bits : UInt32) (pg : UInt32) (zd zn : Reg)
+  | sveFpUnary (op : VecFpUnaryKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
+  | sveFpRint (mode : FRintSKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
+  | sveFpCvt (kind : VecFpCvtKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
+  | sveFpCross (op : SveFpCrossOp) (sFromD : Bool) (pg : UInt32) (zd zn : Reg)
+  | sveFpReduce (op : VecFpBinKind) (size : VecSize) (pd : Reg) (pg : UInt32) (zn : Reg)
+  | sveFpAddAcc (size : VecSize) (pd : Reg) (pg : UInt32) (zm : Reg)
+  | sveIntReduce (signed isMax : Bool) (bits : UInt32) (pd : Reg) (pg : UInt32)
+      (zn : Reg)
+  | sveBitReduce (kind : SveLogicKind) (bits : UInt32) (pd : Reg) (pg : UInt32)
+      (zn : Reg)
+  | sveLast (isAfter : Bool) (bits : UInt32) (pd : Reg) (pg : UInt32) (zn : Reg)
+  | sveSetffr
+  | sveWrffr (pn : UInt32)
+  | sveRdffr (pd pg : UInt32) (predicated : Bool)
+  | sveGather (isStore : Bool) (bits : UInt32) (signedIdx scaled : Bool)
+      (pg : UInt32) (zt rn zm : Reg)
+  | sveMovPredImm (bits : UInt32) (zd : Reg) (imm8 : UInt32) (shift8 : Bool) (pg : UInt32)
+  | sveMovPredGpr (bits : UInt32) (zd rm : Reg) (pg : UInt32)
+  | svePredLogic (op : SvePredLogicKind) (pd pg pn pm : UInt32)
+  | sveReduceAdd (unsigned : Bool) (bits : UInt32) (dd : Reg) (pg : UInt32)
+      (zn : Reg)
+  | sveShift (kind : SveShiftKind) (bits : UInt32) (zd zn : Reg) (amount : UInt32)
+  | sveVarShift (kind : SveShiftKind) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveRoundShift (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd : Reg)
+      (amount : UInt32)
+  | sveRshl (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveAbd (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | svePmul (zd zn zm : Reg)
+  | sveTbl (numTables : UInt32) (zd zn zm : Reg)
+  | sveTbx (bits : UInt32) (zd zn zm : Reg)
+  | sveMul (bits : UInt32) (zd zn zm : Reg)
+  | sveFpBin (size : VecSize) (op : VecFpBinKind) (zd zn zm : Reg)
+  | sveFpPredBin (size : VecSize) (op : VecFpBinKind) (pg : UInt32) (zd zm : Reg)
+  | sveCmp (kind : SveCmpKind) (bits : UInt32) (pd pg : UInt32) (zn zm : Reg)
+  | sveDiv (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveDupLane (bits : UInt32) (zd zn : Reg) (index : UInt32)
+  | sveMla (isSub : Bool) (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
+  | sveDot (signed : Bool) (zd zn zm : Reg)
+  | sveMatch (negate : Bool) (pd pg : UInt32) (zn zm : Reg)
+  | sveNarrowShift (round top : Bool) (bits : UInt32) (zd zn : Reg) (amount : UInt32)
+  | sveSqxtn (kind : SveSqxtnKind) (top : Bool) (bits : UInt32) (zd zn : Reg)
+  | sveAddhn (round top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveSubhn (round top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveSatAcc (usqadd : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveSqUnary (negate : Bool) (bits : UInt32) (pg : UInt32) (zd zn : Reg)
+  | sveHadd (signed round : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveHsub (signed reversed : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | svePair (kind : SvePairKind) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
+  | sveAddLongPair (unsigned : Bool) (bits : UInt32) (pg : UInt32) (zd zn : Reg)
+  | svePmull (top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveAba (unsigned : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveAbal (unsigned top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveSqdmulh (rounding : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveSqrdml (isSub : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveMlal (unsigned subtract top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveMull (unsigned top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveSqdmlal (subtract top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveSqdmull (top : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveMulh (signed : Bool) (bits : UInt32) (zd zn zm : Reg)
+  | sveExt (zd zm : Reg) (index : UInt32)
+  | sveEor3 (zd zm zk : Reg)
+  | sveBitwise (kind : SveBitwiseKind) (zd zm zk : Reg)
+  | sveMovprfx (bits : UInt32) (pg : UInt32) (merge : Bool) (zd zn : Reg)
+  | svePerm (kind : SvePermKind) (bits : UInt32) (zd zn zm : Reg)
+  | sveRev (bits : UInt32) (zd zn : Reg)
+  | sveSel (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
+  | sveCntp (bits : UInt32) (xd : Reg) (pg pn : UInt32)
+  | sveRdvl (xd : Reg) (imm6 : UInt32)
+  | sveAddvl (xd xn : Reg) (imm6 : UInt32)
+  | sveSatArith (kind : SveSatKind) (bits : UInt32) (zd zn zm : Reg)
+  | sveUnpk (signed high : Bool) (bits : UInt32) (zd zn : Reg)
+  | sveContigScalar (isStore : Bool) (bits : UInt32) (zt rn rm : Reg) (pg : UInt32)
+  | sveFpFma (kind : SveFpFmaKind) (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
+  | sveFpCmp (kind : SveFpCmpKind) (bits : UInt32) (pd pg : UInt32) (zn zm : Reg)
+  | sveCount (isIncDec isDec : Bool) (bits : UInt32) (rd : Reg)
+      (pattern mulMinus1 : UInt32)
+  | smeControl (start sm za : Bool)
+  | smeZeroZa
+  | smeZeroZt0
+  | smeMova (toZa : Bool) (bits : UInt32) (vertical : Bool) (tile : UInt32)
+      (wv : Reg) (imm : UInt32) (pg : UInt32) (z : Reg)
+  | smeZaMem (isLoad : Bool) (bits : UInt32) (vertical : Bool) (tile : UInt32)
+      (wv : Reg) (imm : UInt32) (pg : UInt32) (rn : Reg)
+  | smeMovaz (bits : UInt32) (vertical : Bool) (tile : UInt32)
+      (wv : Reg) (imm : UInt32) (z : Reg)
+  | smeZtMem (isLoad : Bool) (rn : Reg)
+  | smeAddZa (vertical : Bool) (tile : UInt32) (pg1 pg2 : UInt32) (z : Reg)
+  | smeMopa (signed1 signed2 : Bool) (srcBits : UInt32) (tile : UInt32)
+      (pg1 pg2 : UInt32) (zn zm : Reg)
+  | smeFpMopa (isSub : Bool) (tile : UInt32) (pg1 pg2 : UInt32) (zn zm : Reg)
+  | smeBfMopa (isSub : Bool) (tile : UInt32) (pg1 pg2 : UInt32) (zn zm : Reg)
+  | smeLuti (is4 : Bool) (bits : UInt32) (count : UInt32) (imm : UInt32)
+      (zd zn : Reg)
+  | memRegOffset (bits : UInt32) (isLoad : Bool) (rt rn rm : Reg) (option : UInt32) (scaled : Bool)
+  | qUnscaled (isLoad : Bool) (rt rn : Reg) (imm9 : UInt32)
+  | byteMemIndexed (isLoad signed dest64 : Bool) (bits : UInt32) (mode : FpMemMode)
+      (rt rn : Reg) (imm9 : UInt32)
+  | vdupGpr (bits : UInt32) (rd rn : Reg)
+  | vShiftVec (unsigned : Bool) (size : VecSize) (rd rn rm : Reg)
+  | vxtn (high : Bool) (destBits : UInt32) (rd rn : Reg)
+  | vshll (high : Bool) (srcBits : UInt32) (rd rn : Reg)
+  | vBitwiseQ0 (kind : UInt32) (rd rn rm : Reg)
+deriving DecidableEq, Repr, Inhabited
+
+inductive VecFpOp where
+  | bin (size : VecSize) (op : VecFpBinKind) (rd rn rm : Reg)
+  | unary (size : VecSize) (op : VecFpUnaryKind) (rd rn : Reg)
+  | mla (size : VecSize) (sub : Bool) (rd rn rm : Reg)
+  | cvt (size : VecSize) (op : VecFpCvtKind) (rd rn : Reg)
+  | rint (size : VecSize) (mode : FRintSKind) (rd rn : Reg)
+  | cvtInt (size : VecSize) (mode : FCvtIntSKind) (rd rn : Reg)
+  | cmp (size : VecSize) (op : VecFpCmpKind) (rd rn rm : Reg)
+  | misc (op : MiscOp)
+deriving DecidableEq, Repr, Inhabited
+
+inductive SysRegId where
+  | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1
+  | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
+  | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0
+  | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntfrqEl0
+  | hcrEl2 | vttbrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2
+  | esrEl2 | farEl2 | spEl2
+  | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
+  | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
+  | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
+  | spEl0 | spEl1 | nzcv | daif | currentEl | spsel
+  | cntvoffEl2 | cnthctlEl2 | sctlrEl2 | ttbr0El2 | tcrEl2 | mairEl2 | vpidrEl2
+  | ichHcrEl2 | ichVmcrEl2 | ichLr0El2 | ichLr1El2 | ichLr2El2 | ichLr3El2
+  | svcr
+  | scrEl3 | vbarEl3 | elrEl3 | spsrEl3 | esrEl3 | farEl3
+  | sctlrEl3 | ttbr0El3 | tcrEl3 | mairEl3
+deriving DecidableEq, Repr, Inhabited
+
+def SysRegId.code : SysRegId → UInt32
+  | .ttbr0El1 => 0xD5382000
+  | .ttbr1El1 => 0xD5382020
+  | .sctlrEl1 => 0xD5381000
+  | .tcrEl1 => 0xD5382040
+  | .mairEl1 => 0xD538A200
+  | .vbarEl1 => 0xD538C000
+  | .elrEl1 => 0xD5384020
+  | .spsrEl1 => 0xD5384000
+  | .esrEl1 => 0xD5385200
+  | .farEl1 => 0xD5386000
+  | .cntpctEl0 => 0xD53BE020
+  | .cntpCvalEl0 => 0xD53BE240
+  | .cntpCtlEl0 => 0xD53BE220
+  | .cntvctEl0 => 0xD53BE040
+  | .cntvCvalEl0 => 0xD53BE340
+  | .cntvCtlEl0 => 0xD53BE320
+  | .cntfrqEl0 => 0xD53BE000
+  | .hcrEl2 => 0xD53C1100
+  | .vttbrEl2 => 0xD53C2100
+  | .vtcrEl2 => 0xD53C2140
+  | .vbarEl2 => 0xD53CC000
+  | .elrEl2 => 0xD53C4020
+  | .spsrEl2 => 0xD53C4000
+  | .esrEl2 => 0xD53C5200
+  | .farEl2 => 0xD53C6000
+  | .spEl2 => 0xD53E4100
+  | .iccIar1El1 => 0xD538CC00
+  | .iccEoir1El1 => 0xD538CC20
+  | .iccPmrEl1 => 0xD5384600
+  | .iccSreEl1 => 0xD538CCA0
+  | .iccIgrpen1El1 => 0xD538CCE0
+  | .iccBpr1El1 => 0xD538CC60
+  | .iccCtlrEl1 => 0xD538CC80
+  | .iccRprEl1 => 0xD538CB60
+  | .iccHppir1El1 => 0xD538CC40
+  | .iccDirEl1 => 0xD538CB20
+  | .tpidrEl0 => 0xD53BD040
+  | .tpidrEl1 => 0xD538D080
+  | .tpidrroEl0 => 0xD53BD060
+  | .cntkctlEl1 => 0xD538E100
+  | .spEl0 => 0xD5384100
+  | .spEl1 => 0xD53C4100
+  | .nzcv => 0xD53B4200
+  | .daif => 0xD53B4220
+  | .currentEl => 0xD5384240
+  | .spsel => 0xD5384200
+  | .cntvoffEl2 => 0xD53CE060
+  | .cnthctlEl2 => 0xD53CE100
+  | .sctlrEl2 => 0xD53C1000
+  | .ttbr0El2 => 0xD53C2000
+  | .tcrEl2 => 0xD53C2040
+  | .mairEl2 => 0xD53CA200
+  | .vpidrEl2 => 0xD53C0000
+  | .ichHcrEl2 => 0xD53CCB00
+  | .ichVmcrEl2 => 0xD53CCBE0
+  | .ichLr0El2 => 0xD53CCC00
+  | .ichLr1El2 => 0xD53CCC20
+  | .ichLr2El2 => 0xD53CCC40
+  | .ichLr3El2 => 0xD53CCC60
+  | .svcr => 0xD53B4240
+  | .scrEl3 => 0xD53E1100
+  | .vbarEl3 => 0xD53EC000
+  | .elrEl3 => 0xD53E4020
+  | .spsrEl3 => 0xD53E4000
+  | .esrEl3 => 0xD53E5200
+  | .farEl3 => 0xD53E6000
+  | .sctlrEl3 => 0xD53E1000
+  | .ttbr0El3 => 0xD53E2000
+  | .tcrEl3 => 0xD53E2040
+  | .mairEl3 => 0xD53EA200
+
+inductive ShiftKind where
+  | lsl | lsr | asr | ror
+deriving DecidableEq, Repr, Inhabited
+
+/-- The A64 instruction subset currently modelled by the executable vertical slice. -/
+inductive Instr where
+  | nop
+  | movz (rd : Reg) (imm : UInt32) (hw : UInt32)
+  | movk (rd : Reg) (imm : UInt32) (hw : UInt32)
+  | movn (rd : Reg) (imm : UInt32) (hw : UInt32)
+  | movzW (rd : Reg) (imm : UInt32) (hw : UInt32)
+  | movkW (rd : Reg) (imm : UInt32) (hw : UInt32)
+  | movnW (rd : Reg) (imm : UInt32) (hw : UInt32)
+  | adr (rd : Reg) (imm21 : UInt32)
+  | adrp (rd : Reg) (imm21 : UInt32)
+  | addImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | addsImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | subImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | subsImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | cmpImm (rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | addWImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | addsWImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | subWImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | subsWImm (rd rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | cmpWImm (rn : Reg) (imm : UInt32) (shift12 : Bool)
+  | addReg (rd rn rm : Reg) (shift : UInt32)
+  | addsReg (rd rn rm : Reg) (shift : UInt32)
+  | subReg (rd rn rm : Reg) (shift : UInt32)
+  | subsReg (rd rn rm : Reg) (shift : UInt32)
+  | cmpReg (rn rm : Reg) (shift : UInt32)
+  | addWReg (rd rn rm : Reg) (shift : UInt32)
+  | addsWReg (rd rn rm : Reg) (shift : UInt32)
+  | subWReg (rd rn rm : Reg) (shift : UInt32)
+  | subsWReg (rd rn rm : Reg) (shift : UInt32)
+  | cmpWReg (rn rm : Reg) (shift : UInt32)
+  | movReg (rd rm : Reg)
+  | movWReg (rd rm : Reg)
+  | andReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | andWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | orrWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | eorWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | andsWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | bicReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | bicWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | ornWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | eonWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | bicsWReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | orrReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | ornReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | eorReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | eonReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | andsReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | bicsReg (rd rn rm : Reg) (kind : ShiftKind) (amount : UInt32)
+  | madd (rd rn rm ra : Reg)
+  | madd32 (rd rn rm ra : Reg)
+  | msub (rd rn rm ra : Reg)
+  | msub32 (rd rn rm ra : Reg)
+  | umulh (rd rn rm : Reg)
+  | smulh (rd rn rm : Reg)
+  | extr (rd rn rm : Reg) (lsb : UInt32)
+  | extrW (rd rn rm : Reg) (lsb : UInt32)
+  | csel (rd rn rm : Reg) (cond : Cond)
+  | csinc (rd rn rm : Reg) (cond : Cond)
+  | csinv (rd rn rm : Reg) (cond : Cond)
+  | csneg (rd rn rm : Reg) (cond : Cond)
+  | fadd (rd rn rm : Reg)
+  | fsub (rd rn rm : Reg)
+  | fmul (rd rn rm : Reg)
+  | fdiv (rd rn rm : Reg)
+  | faddS (rd rn rm : Reg)
+  | fsubS (rd rn rm : Reg)
+  | fmulS (rd rn rm : Reg)
+  | fdivS (rd rn rm : Reg)
+  | fabsS (rd rn : Reg)
+  | fnegS (rd rn : Reg)
+  | fsqrtS (rd rn : Reg)
+  | fcmpS (rn rm : Reg)
+  | fcmpZeroS (rn : Reg)
+  | fminmaxS (op : FMinMaxSKind) (rd rn rm : Reg)
+  | fmovGprToS (rd rn : Reg)
+  | fmovSToGpr (rd rn : Reg)
+  | frintS (mode : FRintSKind) (rd rn : Reg)
+  | fcvtIntS (mode : FCvtIntSKind) (rd rn : Reg)
+  | scvtfS (rd rn : Reg)
+  | fcvtzsS (rd rn : Reg)
+  | fcvtzuS (rd rn : Reg)
+  | fcvtsd (rd rn : Reg)
+  | fcvtds (rd rn : Reg)
+  | frintN (rd rn : Reg)
+  | frintP (rd rn : Reg)
+  | frintM (rd rn : Reg)
+  | frintZ (rd rn : Reg)
+  | frintA (rd rn : Reg)
+  | frintX (rd rn : Reg)
+  | frintI (rd rn : Reg)
+  | fcvtns (rd rn : Reg)
+  | fcvtnu (rd rn : Reg)
+  | fcvtps (rd rn : Reg)
+  | fcvtpu (rd rn : Reg)
+  | fcvtms (rd rn : Reg)
+  | fcvtmu (rd rn : Reg)
+  | fcvtas (rd rn : Reg)
+  | fcvtau (rd rn : Reg)
+  | fabs (rd rn : Reg)
+  | fneg (rd rn : Reg)
+  | fsqrt (rd rn : Reg)
+  | fmax (rd rn rm : Reg)
+  | fmin (rd rn rm : Reg)
+  | fmaxnm (rd rn rm : Reg)
+  | fminnm (rd rn rm : Reg)
+  | fmadd (rd rn rm ra : Reg)
+  | fmsub (rd rn rm ra : Reg)
+  | fnmadd (rd rn rm ra : Reg)
+  | fnmsub (rd rn rm ra : Reg)
+  | fmaddS (rd rn rm ra : Reg)
+  | fmsubS (rd rn rm ra : Reg)
+  | fnmaddS (rd rn rm ra : Reg)
+  | fnmsubS (rd rn rm ra : Reg)
+  | fcmp (rn rm : Reg)
+  | fcmpZero (rn : Reg)
+  | fmovReg (rd rn : Reg)
+  | fmovGprToFp (rd rn : Reg)
+  | fmovFpToGpr (rd rn : Reg)
+  | scvtf (rd rn : Reg)
+  | fcvtzs (rd rn : Reg)
+  | fcvtzu (rd rn : Reg)
+  | vadd16b (rd rn rm : Reg)
+  | vsub16b (rd rn rm : Reg)
+  | vadd8b (rd rn rm : Reg)
+  | vsub8b (rd rn rm : Reg)
+  | vadd4s (rd rn rm : Reg)
+  | vsub4s (rd rn rm : Reg)
+  | vmul4s (rd rn rm : Reg)
+  | vadd2d (rd rn rm : Reg)
+  | vsub2d (rd rn rm : Reg)
+  | addpD (rd rn : Reg)
+  | saddw2d (rd rn rm : Reg)
+  | saddw2dHigh (rd rn rm : Reg)
+  | vdup16b (rd rn : Reg)
+  | vdup4s (rd rn : Reg)
+  | vzero16b (rd : Reg)
+  | vzero2d (rd : Reg)
+  | vand16b (rd rn rm : Reg)
+  | vbic16b (rd rn rm : Reg)
+  | veor (rd rn rm : Reg)
+  | vorr (rd rn rm : Reg)
+  | vAddSize (size : VecSize) (rd rn rm : Reg)
+  | vSubSize (size : VecSize) (rd rn rm : Reg)
+  | vMulSize (size : VecSize) (rd rn rm : Reg)
+  | vMinMax (size : VecSize) (op : VMinMaxKind) (rd rn rm : Reg)
+  | vCmp (size : VecSize) (op : VCmpKind) (rd rn rm : Reg)
+  | vMla (size : VecSize) (sub : Bool) (rd rn rm : Reg)
+  | vUnary (size : VecSize) (op : VUnaryKind) (rd rn : Reg)
+  | vMovi (size : VecSize) (imm8 shift : UInt32) (rd : Reg)
+  | vFp (op : VecFpOp)
+  | vShiftImm (size : VecSize) (op : VShiftKind) (shift : UInt32) (rd rn : Reg)
+  | ubfm (rd rn : Reg) (immr imms : UInt32)
+  | sbfm (rd rn : Reg) (immr imms : UInt32)
+  | ubfmW (rd rn : Reg) (immr imms : UInt32)
+  | sbfmW (rd rn : Reg) (immr imms : UInt32)
+  | andImm (rd rn : Reg) (n immr imms : UInt32)
+  | orrImm (rd rn : Reg) (n immr imms : UInt32)
+  | eorImm (rd rn : Reg) (n immr imms : UInt32)
+  | andsImm (rd rn : Reg) (n immr imms : UInt32)
+  | udiv (rd rn rm : Reg)
+  | sdiv (rd rn rm : Reg)
+  | lslv (rd rn rm : Reg)
+  | lsrv (rd rn rm : Reg)
+  | asrv (rd rn rm : Reg)
+  | rorv (rd rn rm : Reg)
+  | clz (rd rn : Reg)
+  | rbit (rd rn : Reg)
+  | rev16 (rd rn : Reg)
+  | rev32 (rd rn : Reg)
+  | rev (rd rn : Reg)
+  | mrs (rd : Reg) (id : SysRegId)
+  | msr (id : SysRegId) (rn : Reg)
+  | eret
+  | b (imm26 : UInt32)
+  | bl (imm26 : UInt32)
+  | br (rn : Reg)
+  | blr (rn : Reg)
+  | bCond (cond : Cond) (imm19 : UInt32)
+  | cbz (rt : Reg) (imm19 : UInt32)
+  | cbnz (rt : Reg) (imm19 : UInt32)
+  | cbz32 (rt : Reg) (imm19 : UInt32)
+  | cbnz32 (rt : Reg) (imm19 : UInt32)
+  | ldrLiteral64 (rt : Reg) (imm19 : UInt32)
+  | ldrLiteral32 (rt : Reg) (imm19 : UInt32)
+  | ldrQ (rt rn : Reg) (imm12 : UInt32)
+  | strQ (rt rn : Reg) (imm12 : UInt32)
+  | ldrD (rt rn : Reg) (imm12 : UInt32)
+  | strD (rt rn : Reg) (imm12 : UInt32)
+  | ldrS (rt rn : Reg) (imm12 : UInt32)
+  | strS (rt rn : Reg) (imm12 : UInt32)
+  | ldr64 (rt rn : Reg) (imm12 : UInt32)
+  | str64 (rt rn : Reg) (imm12 : UInt32)
+  | ldr32 (rt rn : Reg) (imm12 : UInt32)
+  | str32 (rt rn : Reg) (imm12 : UInt32)
+  | ldrb (rt rn : Reg) (imm12 : UInt32)
+  | strb (rt rn : Reg) (imm12 : UInt32)
+  | ldrh (rt rn : Reg) (imm12 : UInt32)
+  | strh (rt rn : Reg) (imm12 : UInt32)
+  | ldrsb64 (rt rn : Reg) (imm12 : UInt32)
+  | ldrsh64 (rt rn : Reg) (imm12 : UInt32)
+  | ldrsw (rt rn : Reg) (imm12 : UInt32)
+  | ldrswPost (rt rn : Reg) (imm9 : UInt32)
+  | ldrswPre (rt rn : Reg) (imm9 : UInt32)
+  | ldr64Reg (rt rn rm : Reg)
+  | str64Reg (rt rn rm : Reg)
+  | ldr32Reg (rt rn rm : Reg)
+  | str32Reg (rt rn rm : Reg)
+  | ldrbReg (rt rn rm : Reg)
+  | strbReg (rt rn rm : Reg)
+  | ldrhReg (rt rn rm : Reg)
+  | strhReg (rt rn rm : Reg)
+  | ldr64Post (rt rn : Reg) (imm9 : UInt32)
+  | str64Post (rt rn : Reg) (imm9 : UInt32)
+  | ldr64Pre (rt rn : Reg) (imm9 : UInt32)
+  | str64Pre (rt rn : Reg) (imm9 : UInt32)
+  | ldr32Post (rt rn : Reg) (imm9 : UInt32)
+  | str32Post (rt rn : Reg) (imm9 : UInt32)
+  | ldr32Pre (rt rn : Reg) (imm9 : UInt32)
+  | str32Pre (rt rn : Reg) (imm9 : UInt32)
+  | ldar64 (rt rn : Reg)
+  | stlr64 (rt rn : Reg)
+  | ldxr64 (rt rn : Reg)
+  | stxr64 (ws rt rn : Reg)
+  | ldar32 (rt rn : Reg)
+  | stlr32 (rt rn : Reg)
+  | ldxr32 (rt rn : Reg)
+  | stxr32 (ws rt rn : Reg)
+  | ldadd64 (rs rt rn : Reg)
+  | ldadd32 (rs rt rn : Reg)
+  | cas64 (rs rt rn : Reg)
+  | cas32 (rs rt rn : Reg)
+  | ldur64 (rt rn : Reg) (imm9 : UInt32)
+  | stur64 (rt rn : Reg) (imm9 : UInt32)
+  | ldur32 (rt rn : Reg) (imm9 : UInt32)
+  | stur32 (rt rn : Reg) (imm9 : UInt32)
+  | ldpQ (rt rt2 rn : Reg) (imm7 : UInt32)
+  | stpQ (rt rt2 rn : Reg) (imm7 : UInt32)
+  | ldp64 (rt rt2 rn : Reg) (imm7 : UInt32)
+  | stp64 (rt rt2 rn : Reg) (imm7 : UInt32)
+  | ldp64Pre (rt rt2 rn : Reg) (imm7 : UInt32)
+  | stp64Pre (rt rt2 rn : Reg) (imm7 : UInt32)
+  | ldp64Post (rt rt2 rn : Reg) (imm7 : UInt32)
+  | stp64Post (rt rt2 rn : Reg) (imm7 : UInt32)
+  | svc (imm16 : UInt32)
+  | ret (rn : Reg)
+deriving DecidableEq, Repr, Inhabited
+
+end Arm64

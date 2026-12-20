@@ -1,0 +1,81 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64
+import Arm64User.Linux.Abi
+
+namespace Arm64User.Linux
+
+/-- Decoded AArch64 Linux syscall (x8 = number, x0..x5 = arguments). -/
+inductive Syscall where
+  | read (fd buf count : UInt64)
+  | write (fd buf count : UInt64)
+  | writev (fd iov iovcnt : UInt64)
+  | readv (fd iov iovcnt : UInt64)
+  | close (fd : UInt64)
+  | lseek (fd offset whence : UInt64)
+  | openat (dirfd path flags mode : UInt64)
+  | fstatat (dirfd path statbuf flags : UInt64)
+  | clone (flags childStack parentTid childTid tls : UInt64)
+  | futex (uaddr op val timeout uaddr2 val3 : UInt64)
+  | gettid
+  | brk (addr : UInt64)
+  | mmap (addr len prot flags fd offset : UInt64)
+  | munmap (addr len : UInt64)
+  | mprotect (addr len prot : UInt64)
+  | uname (buf : UInt64)
+  | execve (path argv envp : UInt64)
+  | getpid
+  | getppid
+  | getuid
+  | geteuid
+  | kill (pid signo : UInt64)
+  | rtSigaction (signo act oldact : UInt64)
+  | sigaltstack (ss oldss : UInt64)
+  | rtSigprocmask (how set oldset : UInt64)
+  | rtSigreturn
+  | clockGettime (clockid ts : UInt64)
+  | exit (code : UInt64)
+  | exitGroup (code : UInt64)
+  | unknown (nr : UInt64) (arg0 arg1 arg2 : UInt64)
+deriving DecidableEq, Repr, Inhabited
+
+def decodeSyscall (s : Arm64.State) : Syscall :=
+  let nr := s.getReg (Arm64.x 8)
+  let a0 := s.getReg (Arm64.x 0)
+  let a1 := s.getReg (Arm64.x 1)
+  let a2 := s.getReg (Arm64.x 2)
+  let a3 := s.getReg (Arm64.x 3)
+  let a4 := s.getReg (Arm64.x 4)
+  let a5 := s.getReg (Arm64.x 5)
+  match nr with
+  | 63 => .read a0 a1 a2
+  | 64 => .write a0 a1 a2
+  | 65 => .readv a0 a1 a2
+  | 66 => .writev a0 a1 a2
+  | 57 => .close a0
+  | 62 => .lseek a0 a1 a2
+  | 56 => .openat a0 a1 a2 a3
+  | 79 => .fstatat a0 a1 a2 a3
+  | 98 => .futex a0 a1 a2 a3 a4 a5
+  | 214 => .brk a0
+  | 222 => .mmap a0 a1 a2 a3 a4 a5
+  | 215 => .munmap a0 a1
+  | 226 => .mprotect a0 a1 a2
+  | 160 => .uname a0
+  | 220 => .clone a0 a1 a2 a3 a4
+  | 221 => .execve a0 a1 a2
+  | 172 => .getpid
+  | 178 => .gettid
+  | 173 => .getppid
+  | 174 => .getuid
+  | 175 => .geteuid
+  | 129 => .kill a0 a1
+  | 132 => .sigaltstack a0 a1
+  | 134 => .rtSigaction a0 a1 a2
+  | 135 => .rtSigprocmask a0 a1 a2
+  | 139 => .rtSigreturn
+  | 113 => .clockGettime a0 a1
+  | 93 => .exit a0
+  | 94 => .exitGroup a0
+  | _ => .unknown nr a0 a1 a2
+
+end Arm64User.Linux

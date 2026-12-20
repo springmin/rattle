@@ -1,0 +1,53 @@
+-- SPDX-License-Identifier: Apache-2.0
+namespace Arm64
+
+/-- AArch64 generic timer state (EL1 physical timer + virtual counter). -/
+structure GenericTimer where
+  cntfrqEl0 : UInt64 := 100000000
+  cntpct : UInt64 := 0
+  cntpCval : UInt64 := 0
+  cntpCtl : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
+def GenericTimer.enableBit : UInt64 := 1
+def GenericTimer.imaskBit : UInt64 := 2
+def GenericTimer.istatusBit : UInt64 := 4
+
+def GenericTimer.enabled (t : GenericTimer) : Bool := (t.cntpCtl &&& GenericTimer.enableBit) != 0
+def GenericTimer.masked (t : GenericTimer) : Bool := (t.cntpCtl &&& GenericTimer.imaskBit) != 0
+
+def GenericTimer.istatus (t : GenericTimer) : Bool := t.cntpct >= t.cntpCval
+
+def GenericTimer.pendingIrq (t : GenericTimer) : Bool :=
+  t.enabled && t.istatus && !t.masked
+
+def GenericTimer.withIstatus (t : GenericTimer) : GenericTimer :=
+  let ctl :=
+    if t.istatus then t.cntpCtl ||| GenericTimer.istatusBit
+    else t.cntpCtl &&& ~~~GenericTimer.istatusBit
+  { t with cntpCtl := ctl }
+
+def GenericTimer.advance (t : GenericTimer) (delta : UInt64 := 1) : GenericTimer :=
+  let t' := { t with cntpct := t.cntpct + delta }
+  t'.withIstatus
+
+def GenericTimer.setTimer (t : GenericTimer) (cval : UInt64) (enable imask : Bool) : GenericTimer :=
+  let ctl :=
+    (if enable then GenericTimer.enableBit else 0) |||
+    (if imask then GenericTimer.imaskBit else 0)
+  let t' := { t with cntpCval := cval, cntpCtl := ctl }
+  t'.withIstatus
+
+theorem timer_fires_at_cval :
+    let t := (GenericTimer.setTimer {} 100 true false).advance 100
+    t.pendingIrq = true := by decide
+
+theorem timer_masked :
+    let t := (GenericTimer.setTimer {} 100 true true).advance 100
+    t.pendingIrq = false := by decide
+
+theorem timer_before_cval :
+    let t := (GenericTimer.setTimer {} 100 true false).advance 99
+    t.pendingIrq = false := by decide
+
+end Arm64

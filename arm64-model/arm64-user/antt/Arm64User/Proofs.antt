@@ -1,0 +1,282 @@
+-- SPDX-License-Identifier: Apache-2.0
+from std.Path use ◌≡◌, refl
+use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysClone, sysTgkill, sysTkill, futexWaitOp, futexWakeOp, cloneThreadFlag, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024}
+
+linux_read_nr : sysRead ≡ 63
+linux_read_nr = refl
+
+linux_write_nr : sysWrite ≡ 64
+linux_write_nr = refl
+
+linux_exit_nr : sysExit ≡ 93
+linux_exit_nr = refl
+
+linux_exit_group_nr : sysExitGroup ≡ 94
+linux_exit_group_nr = refl
+
+linux_brk_nr : sysBrk ≡ 214
+linux_brk_nr = refl
+
+linux_mmap_nr : sysMmap ≡ 222
+linux_mmap_nr = refl
+
+linux_clock_gettime_nr : sysClockGettime ≡ 113
+linux_clock_gettime_nr = refl
+
+linux_rt_sigaction_nr : sysRtSigaction ≡ 134
+linux_rt_sigaction_nr = refl
+
+linux_rt_sigprocmask_nr : sysRtSigprocmask ≡ 135
+linux_rt_sigprocmask_nr = refl
+
+linux_rt_sigreturn_nr : sysRtSigreturn ≡ 139
+linux_rt_sigreturn_nr = refl
+
+linux_rt_sigqueueinfo_nr : sysRtSigqueueinfo ≡ 138
+linux_rt_sigqueueinfo_nr = refl
+
+linux_rt_tgsigqueueinfo_nr : sysRtTgsigqueueinfo ≡ 240
+linux_rt_tgsigqueueinfo_nr = refl
+
+linux_execve_nr : sysExecve ≡ 221
+linux_execve_nr = refl
+
+linux_sigkill : sigKill ≡ 9
+linux_sigkill = refl
+
+linux_sigill : sigIll ≡ 4
+linux_sigill = refl
+
+linux_sigsegv : sigSegv ≡ 11
+linux_sigsegv = refl
+
+linux_sigterm : sigTerm ≡ 15
+linux_sigterm = refl
+
+linux_futex_nr : sysFutex ≡ 98
+linux_futex_nr = refl
+
+linux_gettid_nr : sysGettid ≡ 178
+linux_gettid_nr = refl
+
+linux_clone_nr : sysClone ≡ 220
+linux_clone_nr = refl
+
+linux_futex_wait_op : futexWaitOp ≡ 0
+linux_futex_wait_op = refl
+
+linux_futex_wake_op : futexWakeOp ≡ 1
+linux_futex_wake_op = refl
+
+linux_clone_thread_flag : cloneThreadFlag ≡ 65536
+linux_clone_thread_flag = refl
+
+linux_sigaltstack_nr : sysSigaltstack ≡ 132
+linux_sigaltstack_nr = refl
+
+linux_sa_onstack : saOnStackFlag ≡ 134217728
+linux_sa_onstack = refl
+
+linux_ss_disable : ssDisableFlag ≡ 2
+linux_ss_disable = refl
+
+runner_signal_frame_base_size : runnerSignalFrameBaseSize ≡ 4688
+runner_signal_frame_base_size = refl
+
+runner_signal_frame_size : runnerSignalFrameSize ≡ 4688
+runner_signal_frame_size = refl
+
+runner_signal_frame_siginfo_size : signalFrameSiginfoSize ≡ 128
+runner_signal_frame_siginfo_size = refl
+
+runner_signal_frame_siginfo_code_offset : signalFrameSiginfoCodeOffset ≡ 8
+runner_signal_frame_siginfo_code_offset = refl
+
+runner_signal_frame_siginfo_pid_offset : signalFrameSiginfoPidOffset ≡ 16
+runner_signal_frame_siginfo_pid_offset = refl
+
+runner_signal_frame_siginfo_uid_offset : signalFrameSiginfoUidOffset ≡ 20
+runner_signal_frame_siginfo_uid_offset = refl
+
+si_user_code : siUserCode ≡ 0
+si_user_code = refl
+
+signal_frame_siginfo_union_offset : signalFrameSiginfoUnionOffset ≡ 16
+signal_frame_siginfo_union_offset = refl
+
+si_tkill_code : siTkillCode ≡ 4294967290
+si_tkill_code = refl
+
+si_queue_code : siQueueCode ≡ 4294967295
+si_queue_code = refl
+
+si_ill_illopc : siIllIllopc ≡ 1
+si_ill_illopc = refl
+
+si_segv_maperr : siSegvMapErr ≡ 1
+si_segv_maperr = refl
+
+si_segv_accerr : siSegvAccErr ≡ 2
+si_segv_accerr = refl
+
+esr_unknown_insn : esrUnknownInsn ≡ 0x02000000
+esr_unknown_insn = refl
+
+esr_data_abort_lower_el : esrDataAbortLowerEl ≡ 0x92000000
+esr_data_abort_lower_el = refl
+
+esr_data_abort_translation_l0 : esrDataAbortTranslationL0 ≡ 4
+esr_data_abort_translation_l0 = refl
+
+esr_data_abort_permission_l3 : esrDataAbortPermissionL3 ≡ 15
+esr_data_abort_permission_l3 = refl
+
+esr_data_abort_read_map : esrDataAbortReadMap ≡ 0x92000004
+esr_data_abort_read_map = refl
+
+esr_data_abort_write_perm : esrDataAbortWritePerm ≡ 0x9200004F
+esr_data_abort_write_perm = refl
+
+sig_rt_min : sigRtMin ≡ 32
+sig_rt_min = refl
+
+sig_rt_max : sigRtMax ≡ 63
+sig_rt_max = refl
+
+signal_frame_siginfo_value_offset : signalFrameSiginfoValueOffset ≡ 24
+signal_frame_siginfo_value_offset = refl
+
+signal_group_bit_width : signalGroupBitWidth ≡ 64
+signal_group_bit_width = refl
+
+signal_group_max_signal : signalGroupMaxSignal ≡ 64
+signal_group_max_signal = refl
+
+signal_frame_sve_flags_sm : signalFrameSveFlagsSm ≡ 1
+signal_frame_sve_flags_sm = refl
+
+runner_signal_frame_ucontext_offset : signalFrameUcontextOffset ≡ 128
+runner_signal_frame_ucontext_offset = refl
+
+runner_signal_frame_ucontext_size : signalFrameUcontextSize ≡ 4560
+runner_signal_frame_ucontext_size = refl
+
+signal_frame_mcontext_offset : signalFrameMcontextOffset ≡ 176
+signal_frame_mcontext_offset = refl
+
+signal_frame_regs_offset : signalFrameRegsOffset ≡ 184
+signal_frame_regs_offset = refl
+
+signal_frame_sp_offset : signalFrameSpOffset ≡ 432
+signal_frame_sp_offset = refl
+
+signal_frame_pc_offset : signalFramePcOffset ≡ 440
+signal_frame_pc_offset = refl
+
+signal_frame_pstate_offset : signalFramePstateOffset ≡ 448
+signal_frame_pstate_offset = refl
+
+signal_frame_reserved_offset : signalFrameReservedOffset ≡ 464
+signal_frame_reserved_offset = refl
+
+signal_frame_reserved_size : signalFrameReservedSize ≡ 4096
+signal_frame_reserved_size = refl
+
+runner_signal_frame_gpr_count : signalFrameGprCount ≡ 31
+runner_signal_frame_gpr_count = refl
+
+signal_frame_fpsimd_offset : signalFrameFpsimdOffset ≡ 592
+signal_frame_fpsimd_offset = refl
+
+signal_frame_fpsimd_magic : signalFrameFpsimdMagic ≡ 0x46508001
+signal_frame_fpsimd_magic = refl
+
+signal_frame_fpsimd_size : signalFrameFpsimdSize ≡ 528
+signal_frame_fpsimd_size = refl
+
+signal_frame_fpsr_offset : signalFrameFpsrOffset ≡ 600
+signal_frame_fpsr_offset = refl
+
+signal_frame_fpcr_offset : signalFrameFpcrOffset ≡ 604
+signal_frame_fpcr_offset = refl
+
+runner_signal_frame_vreg_base : signalFrameVRegBase ≡ 608
+runner_signal_frame_vreg_base = refl
+
+runner_signal_frame_vreg_count : signalFrameVRegCount ≡ 32
+runner_signal_frame_vreg_count = refl
+
+signal_frame_sve_magic : signalFrameSveMagic ≡ 0x53564501
+signal_frame_sve_magic = refl
+
+signal_frame_extra_magic : signalFrameExtraMagic ≡ 0x45585401
+signal_frame_extra_magic = refl
+
+signal_frame_esr_offset : signalFrameEsrOffset ≡ 1120
+signal_frame_esr_offset = refl
+
+signal_frame_esr_magic : signalFrameEsrMagic ≡ 0x45535201
+signal_frame_esr_magic = refl
+
+signal_frame_esr_size : signalFrameEsrSize ≡ 16
+signal_frame_esr_size = refl
+
+signal_frame_fault_address_offset : signalFrameFaultAddressOffset ≡ 304
+signal_frame_fault_address_offset = refl
+
+signal_frame_ucontext_fault_address_offset : signalFrameUcontextFaultAddressOffset ≡ 176
+signal_frame_ucontext_fault_address_offset = refl
+
+signal_frame_ucontext_pc_offset : signalFrameUcontextPcOffset ≡ 440
+signal_frame_ucontext_pc_offset = refl
+
+signal_frame_ucontext_esr_value_offset : signalFrameUcontextEsrValueOffset ≡ 1000
+signal_frame_ucontext_esr_value_offset = refl
+
+signal_frame_esr_value_offset : signalFrameEsrValueOffset ≡ 1128
+signal_frame_esr_value_offset = refl
+
+signal_frame_sve_direct_offset : signalFrameSveDirectOffset ≡ 1136
+signal_frame_sve_direct_offset = refl
+
+signal_frame_extra_data_offset : signalFrameExtraDataOffset ≡ 1184
+signal_frame_extra_data_offset = refl
+
+signal_frame_terminator_size : signalFrameTerminatorSize ≡ 8
+signal_frame_terminator_size = refl
+
+signal_frame_sve_header_size : signalFrameSveHeaderSize ≡ 16
+signal_frame_sve_header_size = refl
+
+signal_frame_sve_z_count : signalFrameSveZCount ≡ 32
+signal_frame_sve_z_count = refl
+
+signal_frame_sve_p_count : signalFrameSvePCount ≡ 16
+signal_frame_sve_p_count = refl
+
+signal_frame_sve_context_size_vl128 : signalFrameSveContextSizeVl128 ≡ 562
+signal_frame_sve_context_size_vl128 = refl
+
+signal_frame_size_vl128 : signalFrameSizeVl128 ≡ 4688
+signal_frame_size_vl128 = refl
+
+signal_frame_extra_header_size : signalFrameExtraHeaderSize ≡ 32
+signal_frame_extra_header_size = refl
+
+signal_frame_size_vl1024 : signalFrameSizeVl1024 ≡ 5584
+signal_frame_size_vl1024 = refl
+
+sys_tgkill_number : sysTgkill ≡ 131
+sys_tgkill_number = refl
+
+sa_restart_flag : saRestartFlag ≡ 268435456
+sa_restart_flag = refl
+
+sa_nodefer_flag : saNodeferFlag ≡ 1073741824
+sa_nodefer_flag = refl
+
+sa_resethand_flag : saResethandFlag ≡ 2147483648
+sa_resethand_flag = refl
+
+sys_tkill_number : sysTkill ≡ 130
+sys_tkill_number = refl

@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+// Exercises SVE2 polynomial multiply long bottom/top PMULLB/PMULLT.
+.global _start
+.text
+.macro ADDR reg, label
+    adrp \reg, \label
+    add \reg, \reg, :lo12:\label
+.endm
+.macro CHECKQ off, label
+    ldr q7, [sp, #\off]
+    str q7, [sp, #128]
+    ADDR x10, \label
+    ldr x4, [sp, #128]
+    ldr x5, [sp, #136]
+    ldr x2, [x10, #0]
+    ldr x3, [x10, #8]
+    cmp x4, x2
+    b.ne fail
+    cmp x5, x3
+    b.ne fail
+.endm
+_start:
+    sub sp, sp, #160
+    ptrue p0.b
+
+    ADDR x1, inB1
+    ld1b {z1.b}, p0/z, [x1]
+    ADDR x2, inB2
+    ld1b {z2.b}, p0/z, [x2]
+    pmullb z0.h, z1.b, z2.b
+    add x4, sp, #0
+    st1b {z0.b}, p0, [x4]
+    CHECKQ 0, pmullb_h_exp
+    ADDR x1, inB1
+    ld1b {z1.b}, p0/z, [x1]
+    ADDR x2, inB2
+    ld1b {z2.b}, p0/z, [x2]
+    pmullt z0.h, z1.b, z2.b
+    add x4, sp, #16
+    st1b {z0.b}, p0, [x4]
+    CHECKQ 16, pmullt_h_exp
+    ADDR x1, inB1
+    ld1w {z1.s}, p0/z, [x1]
+    ADDR x2, inB2
+    ld1w {z2.s}, p0/z, [x2]
+    ADDR x1, inS1
+    ld1w {z1.s}, p0/z, [x1]
+    ADDR x2, inS2
+    ld1w {z2.s}, p0/z, [x2]
+    pmullb z0.d, z1.s, z2.s
+    add x4, sp, #32
+    st1b {z0.b}, p0, [x4]
+    CHECKQ 32, pmullb_d_exp
+    ADDR x1, inB1
+    ld1w {z1.s}, p0/z, [x1]
+    ADDR x2, inB2
+    ld1w {z2.s}, p0/z, [x2]
+    ADDR x1, inS1
+    ld1w {z1.s}, p0/z, [x1]
+    ADDR x2, inS2
+    ld1w {z2.s}, p0/z, [x2]
+    pmullt z0.d, z1.s, z2.s
+    add x4, sp, #48
+    st1b {z0.b}, p0, [x4]
+    CHECKQ 48, pmullt_d_exp
+    ADDR x1, inB1
+    ld1b {z10.b}, p0/z, [x1]
+    ADDR x2, inB2
+    ld1b {z20.b}, p0/z, [x2]
+    pmullb z5.h, z10.b, z20.b
+    add x4, sp, #64
+    st1b {z5.b}, p0, [x4]
+    CHECKQ 64, pmullb_h_z5_exp
+    ADDR x1, inB1
+    ld1w {z11.s}, p0/z, [x1]
+    ADDR x2, inB2
+    ld1w {z30.s}, p0/z, [x2]
+    ADDR x1, inS1
+    ld1w {z11.s}, p0/z, [x1]
+    ADDR x2, inS2
+    ld1w {z30.s}, p0/z, [x2]
+    pmullt z7.d, z11.s, z30.s
+    add x4, sp, #80
+    st1b {z7.b}, p0, [x4]
+    CHECKQ 80, pmullt_d_z7_exp
+    add sp, sp, #160
+    mov x0, #0
+    mov x8, #94
+    svc #0
+fail:
+    mov x0, #103
+    mov x8, #94
+    svc #0
+.section .data
+.balign 16
+inB1: .byte 0x00,0x01,0x02,0x03,0x04,0x80,0x7f,0xff,0x55,0xaa,0x10,0x01,0x81,0xfe,0x7e,0x3c
+.balign 16
+inB2: .byte 0x00,0x03,0x81,0xff,0x07,0x02,0x02,0xff,0x11,0x0f,0x10,0x80,0x80,0x03,0x05,0x3c
+.balign 16
+inS1: .byte 0x97,0x00,0x00,0x00,0x34,0x12,0x00,0x00,0x01,0x00,0x00,0x80,0xff,0xff,0xff,0xff
+.balign 16
+inS2: .byte 0x01,0x01,0x00,0x00,0x02,0x00,0x00,0x00,0x00,0x00,0x00,0x10,0x03,0x00,0x00,0x00
+.balign 16
+pmullb_h_exp: .byte 0x00,0x00,0x02,0x01,0x1c,0x00,0xfe,0x00,0x05,0x05,0x00,0x01,0x80,0x40,0x86,0x01
+.balign 16
+pmullt_h_exp: .byte 0x03,0x00,0x01,0x01,0x00,0x01,0x55,0x55,0x06,0x06,0x80,0x00,0x02,0x01,0x50,0x05
+.balign 16
+pmullb_d_exp: .byte 0x97,0x97,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x10,0x00,0x00,0x00,0x08
+.balign 16
+pmullt_d_exp: .byte 0x68,0x24,0x00,0x00,0x00,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,0x00,0x00,0x00
+.balign 16
+pmullb_h_z5_exp: .byte 0x00,0x00,0x02,0x01,0x1c,0x00,0xfe,0x00,0x05,0x05,0x00,0x01,0x80,0x40,0x86,0x01
+.balign 16
+pmullt_d_z7_exp: .byte 0x68,0x24,0x00,0x00,0x00,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,0x00,0x00,0x00

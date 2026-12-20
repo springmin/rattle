@@ -1,0 +1,115 @@
+-- SPDX-License-Identifier: Apache-2.0
+namespace Arm64User.Linux
+
+/-- AArch64 Linux (asm-generic) syscall numbers. -/
+abbrev sysGetcwd : UInt64 := 17
+abbrev sysDup : UInt64 := 23
+abbrev sysDup3 : UInt64 := 24
+abbrev sysFcntl : UInt64 := 25
+abbrev sysIoctl : UInt64 := 29
+abbrev sysFaccessat : UInt64 := 48
+abbrev sysChdir : UInt64 := 49
+abbrev sysOpenat : UInt64 := 56
+abbrev sysClose : UInt64 := 57
+abbrev sysPipe2 : UInt64 := 59
+abbrev sysLseek : UInt64 := 62
+abbrev sysRead : UInt64 := 63
+abbrev sysWrite : UInt64 := 64
+abbrev sysReadv : UInt64 := 65
+abbrev sysWritev : UInt64 := 66
+abbrev sysNewfstatat : UInt64 := 79
+abbrev sysExit : UInt64 := 93
+abbrev sysExitGroup : UInt64 := 94
+abbrev sysSetTidAddress : UInt64 := 96
+abbrev sysFutex : UInt64 := 98
+abbrev sysSetRobustList : UInt64 := 99
+abbrev sysClockGettime : UInt64 := 113
+abbrev sysRtSigaction : UInt64 := 134
+abbrev sysRtSigreturn : UInt64 := 139
+abbrev sysRtSigprocmask : UInt64 := 135
+abbrev sysRtSigqueueinfo : UInt64 := 138
+abbrev sysRtTgsigqueueinfo : UInt64 := 240
+abbrev sysUname : UInt64 := 160
+abbrev sysGetpid : UInt64 := 172
+abbrev sysGetppid : UInt64 := 173
+abbrev sysGetuid : UInt64 := 174
+abbrev sysGeteuid : UInt64 := 175
+abbrev sysGetgid : UInt64 := 176
+abbrev sysGetegid : UInt64 := 177
+abbrev sysBrk : UInt64 := 214
+abbrev sysMunmap : UInt64 := 215
+abbrev sysExecve : UInt64 := 221
+abbrev sysMmap : UInt64 := 222
+abbrev sysMprotect : UInt64 := 226
+abbrev sysPrlimit64 : UInt64 := 261
+abbrev sysGetrandom : UInt64 := 278
+abbrev sysRseq : UInt64 := 293
+
+/-- `mmap`/`mprotect` protection bits. -/
+abbrev protRead : UInt64 := 1
+abbrev protWrite : UInt64 := 2
+abbrev protExec : UInt64 := 4
+
+/-- `mmap` flags used by the initial user-machine model. -/
+abbrev mapPrivate : UInt64 := 2
+abbrev mapFixed : UInt64 := 0x10
+abbrev mapAnonymous : UInt64 := 0x20
+
+abbrev sysGettid : UInt64 := 178
+abbrev sysClone : UInt64 := 220
+abbrev sysTgkill : UInt64 := 131
+abbrev sysTkill : UInt64 := 130
+
+/-- Linux futex operations and flags. -/
+abbrev futexWait : UInt64 := 0
+abbrev futexWake : UInt64 := 1
+abbrev futexWaitBitset : UInt64 := 9
+abbrev futexWakeBitset : UInt64 := 10
+abbrev futexPrivateFlag : UInt64 := 128
+abbrev futexClockRealtime : UInt64 := 256
+
+def futexCmd (op : UInt64) : UInt64 :=
+  op &&& ~~~(futexPrivateFlag ||| futexClockRealtime)
+
+/-- Linux clone flags modelled by the thread-group slice. -/
+abbrev cloneVm : UInt64 := 0x100
+abbrev cloneFs : UInt64 := 0x200
+abbrev cloneFiles : UInt64 := 0x400
+abbrev cloneSighand : UInt64 := 0x800
+abbrev cloneThread : UInt64 := 0x10000
+abbrev cloneSetTls : UInt64 := 0x80000
+abbrev cloneParentSetTid : UInt64 := 0x100000
+abbrev cloneChildClearTid : UInt64 := 0x200000
+abbrev cloneChildSetTid : UInt64 := 0x1000000
+
+abbrev sysSigaltstack : UInt64 := 132
+
+/-- Signal action/default constants used by the signal syscall model. -/
+abbrev sigDfl : UInt64 := 0
+abbrev sigIgn : UInt64 := 1
+abbrev saOnStack : UInt64 := 0x08000000
+abbrev saRestart : UInt64 := 0x10000000
+abbrev saNodefer : UInt64 := 0x40000000
+abbrev saResethand : UInt64 := 0x80000000
+abbrev ssOnStack : UInt64 := 1
+abbrev ssDisable : UInt64 := 2
+
+/-- Linux errno values. -/
+abbrev enoent : UInt64 := 2
+abbrev esrch : UInt64 := 3
+abbrev eintr : UInt64 := 4
+abbrev eagain : UInt64 := 11
+abbrev ebadf : UInt64 := 9
+abbrev enomem : UInt64 := 12
+abbrev efault : UInt64 := 14
+abbrev einval : UInt64 := 22
+abbrev enosys : UInt64 := 38
+
+/-- Linux returns negative errno values as two's complement 64-bit values. -/
+def errnoValue (e : UInt64) : UInt64 := 0 - e
+
+def isError (v : UInt64) : Bool := v >= 0x8000000000000000
+
+def errnoOf (v : UInt64) : UInt64 := 0 - v
+
+end Arm64User.Linux

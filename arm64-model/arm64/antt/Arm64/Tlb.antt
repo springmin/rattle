@@ -1,0 +1,24 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from std.List use List, []
+from std.Path use ◌≡◌, refl
+
+pub record TlbEntry : Type 0 where
+  vaPage : ℕ
+  paPage : ℕ
+  attrs : ℕ
+
+pub record TlbState : Type 0 where
+  entries : List TlbEntry
+
+abbrev pub emptyTlb : TlbState
+emptyTlb = record { entries = [] }
+
+abbrev pub invalidateAll : TlbState → TlbState
+invalidateAll t = record t { entries = [] }
+
+clearTlb_entries_empty : (t : TlbState) → (invalidateAll t).entries ≡ []
+clearTlb_entries_empty t = refl
+
+emptyTlb_entries_empty : emptyTlb.entries ≡ []
+emptyTlb_entries_empty = refl

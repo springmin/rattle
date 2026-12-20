@@ -1,0 +1,298 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64.Exec.SystemStep
+import Arm64.Exec.SysReg
+
+namespace Arm64
+
+/-- ESR_EL2 ISS value for a trapped MRS/MSR system-register instruction (EC=0x18). -/
+def esrForSysRegTrap (id : SysRegId) (isWrite : Bool) (rt : Reg) : UInt32 :=
+  let code := id.code
+  let op0 := (code >>> 19) &&& 3
+  let op1 := (code >>> 16) &&& 7
+  let crn := (code >>> 12) &&& 15
+  let crm := (code >>> 8) &&& 15
+  let op2 := (code >>> 5) &&& 7
+  let iss : UInt32 :=
+    (if isWrite then (1 : UInt32) <<< 24 else 0) |||
+    (op0 <<< 20) ||| (op1 <<< 17) ||| (crn <<< 14) ||| (crm <<< 10) |||
+    (op2 <<< 7) ||| rt.val.toUInt32
+  (0x62000000 : UInt32) ||| iss
+
+def packPState (p : PState) : UInt64 :=
+  (if p.n then (1 : UInt64) <<< 31 else 0) |||
+  (if p.z then (1 : UInt64) <<< 30 else 0) |||
+  (if p.c then (1 : UInt64) <<< 29 else 0) |||
+  (if p.v then (1 : UInt64) <<< 28 else 0) |||
+  (if p.d then (1 : UInt64) <<< 9 else 0) |||
+  (if p.a then (1 : UInt64) <<< 8 else 0) |||
+  (if p.i then (1 : UInt64) <<< 7 else 0) |||
+  (if p.f then (1 : UInt64) <<< 6 else 0)
+
+def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
+  match id with
+  | .ttbr0El1 => m.sys.ttbr0El1
+  | .ttbr1El1 => m.sys.ttbr1El1
+  | .sctlrEl1 => m.sys.sctlrEl1
+  | .tcrEl1 => m.sys.tcrEl1
+  | .mairEl1 => m.sys.mairEl1
+  | .vbarEl1 => m.sys.vbarEl1
+  | .elrEl1 => m.sys.elrEl1
+  | .spsrEl1 => packPState m.sys.spsrEl1
+  | .esrEl1 => m.sys.esrEl1.toUInt64
+  | .farEl1 => m.sys.farEl1
+  | .cntpctEl0 => m.timer.cntpct
+  | .cntpCvalEl0 => m.timer.cntpCval
+  | .cntpCtlEl0 => m.timer.cntpCtl
+  | .cntvctEl0 => m.vtimer.cntpct
+  | .cntvCvalEl0 => m.vtimer.cntpCval
+  | .cntvCtlEl0 => m.vtimer.cntpCtl
+  | .cntfrqEl0 => m.timer.cntfrqEl0
+  | .hcrEl2 => m.sys.hcrEl2
+  | .vttbrEl2 => m.sys.vttbrEl2
+  | .vtcrEl2 => m.sys.vtcrEl2
+  | .vbarEl2 => m.sys.vbarEl2
+  | .elrEl2 => m.sys.elrEl2
+  | .spsrEl2 => packPState m.sys.spsrEl2
+  | .esrEl2 => m.sys.esrEl2.toUInt64
+  | .farEl2 => m.sys.farEl2
+  | .spEl2 => m.sys.spEl2
+  | .iccIar1El1 => 1023
+  | .iccEoir1El1 => 0
+  | .iccPmrEl1 => m.gic.priorityMask.toUInt64
+  | .iccSreEl1 => m.gic.iccSreEl1
+  | .iccIgrpen1El1 => m.gic.iccIgrpen1El1
+  | .iccBpr1El1 => m.gic.iccBpr1El1
+  | .iccCtlrEl1 => m.gic.iccCtlrEl1
+  | .iccRprEl1 => m.gic.runningPriority.toUInt64
+  | .iccHppir1El1 =>
+      match m.gic.pendingGroup1Irq? with
+      | some irq => UInt64.ofNat irq
+      | none => 1023
+  | .iccDirEl1 => 0
+  | .tpidrEl0 => m.sys.tpidrEl0
+  | .tpidrEl1 => m.sys.tpidrEl1
+  | .tpidrroEl0 => m.sys.tpidrroEl0
+  | .cntkctlEl1 => m.sys.cntkctlEl1
+  | .spEl0 => m.sys.spEl0
+  | .spEl1 => m.sys.spEl1
+  | .nzcv =>
+      (if m.cpu.flags.n then (1 : UInt64) <<< 31 else 0) |||
+      (if m.cpu.flags.z then (1 : UInt64) <<< 30 else 0) |||
+      (if m.cpu.flags.c then (1 : UInt64) <<< 29 else 0) |||
+      (if m.cpu.flags.v then (1 : UInt64) <<< 28 else 0)
+  | .daif =>
+      (if m.sys.pstate.d then (1 : UInt64) <<< 9 else 0) |||
+      (if m.sys.pstate.a then (1 : UInt64) <<< 8 else 0) |||
+      (if m.sys.pstate.i then (1 : UInt64) <<< 7 else 0) |||
+      (if m.sys.pstate.f then (1 : UInt64) <<< 6 else 0)
+  | .currentEl =>
+      match m.sys.currentEl with
+      | .el0 => 0 | .el1 => 4 | .el2 => 8 | .el3 => 12
+  | .spsel => if m.sys.pstate.spSel then 1 else 0
+  | .cntvoffEl2 => m.sys.cntvoffEl2
+  | .cnthctlEl2 => m.sys.cnthctlEl2
+  | .sctlrEl2 => m.sys.sctlrEl2
+  | .ttbr0El2 => m.sys.ttbr0El2
+  | .tcrEl2 => m.sys.tcrEl2
+  | .mairEl2 => m.sys.mairEl2
+  | .vpidrEl2 => m.sys.vpidrEl2
+  | .ichHcrEl2 => m.sys.ichHcrEl2
+  | .ichVmcrEl2 => m.sys.ichVmcrEl2
+  | .ichLr0El2 => m.gic.getIchLr 0
+  | .ichLr1El2 => m.gic.getIchLr 1
+  | .ichLr2El2 => m.gic.getIchLr 2
+  | .ichLr3El2 => m.gic.getIchLr 3
+  | .svcr => m.cpu.sme.svcr
+  | .scrEl3 => m.sys.scrEl3
+  | .vbarEl3 => m.sys.vbarEl3
+  | .elrEl3 => m.sys.elrEl3
+  | .spsrEl3 => packPState m.sys.spsrEl3
+  | .esrEl3 => m.sys.esrEl3.toUInt64
+  | .farEl3 => m.sys.farEl3
+  | .sctlrEl3 => m.sys.sctlrEl3
+  | .ttbr0El3 => m.sys.ttbr0El3
+  | .tcrEl3 => m.sys.tcrEl3
+  | .mairEl3 => m.sys.mairEl3
+
+def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
+  match id with
+  | .ttbr0El1 => writeTtbr0El1 m v
+  | .ttbr1El1 => writeTtbr1El1 m v
+  | .sctlrEl1 => writeSctlrEl1 m v
+  | .tcrEl1 => writeTcrEl1 m v
+  | .mairEl1 => writeMairEl1 m v
+  | .vbarEl1 => writeVbarEl1 m v
+  | .elrEl1 => writeElrEl1 m v
+  | .spsrEl1 =>
+      let p := m.sys.spsrEl1
+      let p' := { p with
+        n := (v &&& ((1 : UInt64) <<< 31)) != 0,
+        z := (v &&& ((1 : UInt64) <<< 30)) != 0,
+        c := (v &&& ((1 : UInt64) <<< 29)) != 0,
+        v := (v &&& ((1 : UInt64) <<< 28)) != 0,
+        d := (v &&& ((1 : UInt64) <<< 9)) != 0,
+        a := (v &&& ((1 : UInt64) <<< 8)) != 0,
+        i := (v &&& ((1 : UInt64) <<< 7)) != 0,
+        f := (v &&& ((1 : UInt64) <<< 6)) != 0 }
+      { m with sys := { m.sys with spsrEl1 := p' } }
+  | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
+  | .farEl1 => writeFarEl1 m v
+  | .cntpctEl0 => { m with timer := { m.timer with cntpct := v } }
+  | .cntpCvalEl0 =>
+      let t := { m.timer with cntpCval := v }
+      { m with timer := t.withIstatus }
+  | .cntpCtlEl0 =>
+      let t := { m.timer with cntpCtl := v }
+      { m with timer := t.withIstatus }
+  | .cntvctEl0 => m
+  | .cntvCvalEl0 =>
+      let t := { m.vtimer with cntpCval := v }
+      { m with vtimer := t.withIstatus }
+  | .cntvCtlEl0 =>
+      let t := { m.vtimer with cntpCtl := v }
+      { m with vtimer := t.withIstatus }
+  | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
+  | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v } }
+  | .vttbrEl2 => { m with sys := { m.sys with vttbrEl2 := v }, tlb := m.tlb.invalidateAll }
+  | .vtcrEl2 => { m with sys := { m.sys with vtcrEl2 := v }, tlb := m.tlb.invalidateAll }
+  | .vbarEl2 => { m with sys := { m.sys with vbarEl2 := v } }
+  | .elrEl2 => { m with sys := { m.sys with elrEl2 := v } }
+  | .spsrEl2 =>
+      let p := m.sys.spsrEl2
+      let p' := { p with
+        n := (v &&& ((1 : UInt64) <<< 31)) != 0,
+        z := (v &&& ((1 : UInt64) <<< 30)) != 0,
+        c := (v &&& ((1 : UInt64) <<< 29)) != 0,
+        v := (v &&& ((1 : UInt64) <<< 28)) != 0,
+        d := (v &&& ((1 : UInt64) <<< 9)) != 0,
+        a := (v &&& ((1 : UInt64) <<< 8)) != 0,
+        i := (v &&& ((1 : UInt64) <<< 7)) != 0,
+        f := (v &&& ((1 : UInt64) <<< 6)) != 0 }
+      { m with sys := { m.sys with spsrEl2 := p' } }
+  | .esrEl2 => { m with sys := { m.sys with esrEl2 := v.toUInt32 } }
+  | .farEl2 => { m with sys := { m.sys with farEl2 := v } }
+  | .spEl2 => { m with sys := { m.sys with spEl2 := v } }
+  | .iccEoir1El1 =>
+      let irq := v.toNat
+      { m with gic := m.gic.eoi irq }
+  | .iccPmrEl1 => { m with gic := { m.gic with priorityMask := v.toUInt8 } }
+  | .iccSreEl1 => { m with gic := { m.gic with iccSreEl1 := v } }
+  | .iccIgrpen1El1 => { m with gic := { m.gic with iccIgrpen1El1 := v } }
+  | .iccBpr1El1 => { m with gic := { m.gic with iccBpr1El1 := v } }
+  | .iccCtlrEl1 => { m with gic := { m.gic with iccCtlrEl1 := v } }
+  | .iccRprEl1 => m
+  | .iccHppir1El1 => m
+  | .iccDirEl1 => { m with gic := m.gic.deactivate v.toNat }
+  | .iccIar1El1 => m
+  | .tpidrEl0 => { m with sys := { m.sys with tpidrEl0 := v } }
+  | .tpidrEl1 => { m with sys := { m.sys with tpidrEl1 := v } }
+  | .tpidrroEl0 => { m with sys := { m.sys with tpidrroEl0 := v } }
+  | .cntkctlEl1 => { m with sys := { m.sys with cntkctlEl1 := v } }
+  | .spEl0 => { m with sys := { m.sys with spEl0 := v } }
+  | .spEl1 => { m with sys := { m.sys with spEl1 := v } }
+  | .nzcv =>
+      let f : Flags :=
+        { n := (v &&& ((1 : UInt64) <<< 31)) != 0
+          z := (v &&& ((1 : UInt64) <<< 30)) != 0
+          c := (v &&& ((1 : UInt64) <<< 29)) != 0
+          v := (v &&& ((1 : UInt64) <<< 28)) != 0 }
+      let p := { m.sys.pstate with n := f.n, z := f.z, c := f.c, v := f.v }
+      { m with cpu := { m.cpu with flags := f }, sys := { m.sys with pstate := p } }
+  | .daif =>
+      let p := m.sys.pstate
+      let p' := { p with
+        d := (v &&& ((1 : UInt64) <<< 9)) != 0,
+        a := (v &&& ((1 : UInt64) <<< 8)) != 0,
+        i := (v &&& ((1 : UInt64) <<< 7)) != 0,
+        f := (v &&& ((1 : UInt64) <<< 6)) != 0 }
+      { m with sys := { m.sys with pstate := p' } }
+  | .currentEl => m
+  | .spsel =>
+      { m with sys := { m.sys with pstate := { m.sys.pstate with spSel := (v &&& 1) != 0 } } }
+  | .cntvoffEl2 =>
+      let oldOff := m.sys.cntvoffEl2
+      let vt := { m.vtimer with cntpct := m.vtimer.cntpct + oldOff - v }
+      { m with sys := { m.sys with cntvoffEl2 := v }, vtimer := vt.withIstatus }
+  | .cnthctlEl2 => { m with sys := { m.sys with cnthctlEl2 := v } }
+  | .sctlrEl2 => { m with sys := { m.sys with sctlrEl2 := v } }
+  | .ttbr0El2 => { m with sys := { m.sys with ttbr0El2 := v } }
+  | .tcrEl2 => { m with sys := { m.sys with tcrEl2 := v } }
+  | .mairEl2 => { m with sys := { m.sys with mairEl2 := v } }
+  | .vpidrEl2 => { m with sys := { m.sys with vpidrEl2 := v } }
+  | .ichHcrEl2 => { m with sys := { m.sys with ichHcrEl2 := v } }
+  | .ichVmcrEl2 => { m with sys := { m.sys with ichVmcrEl2 := v } }
+  | .ichLr0El2 => { m with gic := m.gic.setIchLr 0 v }
+  | .ichLr1El2 => { m with gic := m.gic.setIchLr 1 v }
+  | .ichLr2El2 => { m with gic := m.gic.setIchLr 2 v }
+  | .ichLr3El2 => { m with gic := m.gic.setIchLr 3 v }
+  | .svcr =>
+      let sme := m.cpu.sme
+      let sme' := { sme with
+        sm := (v &&& (1 : UInt64)) != 0
+        zaActive := (v &&& (2 : UInt64)) != 0 }
+      { m with cpu := { m.cpu with sme := sme' } }
+  | .scrEl3 =>
+      let sec :=
+        if m.sys.currentEl == .el3 then .secure
+        else if (v &&& scrNsBit) != 0 then .nonSecure else .secure
+      { m with sys := { m.sys with scrEl3 := v, security := sec } }
+  | .vbarEl3 => { m with sys := { m.sys with vbarEl3 := v } }
+  | .elrEl3 => { m with sys := { m.sys with elrEl3 := v } }
+  | .spsrEl3 =>
+      let p := m.sys.spsrEl3
+      let p' := { p with
+        n := (v &&& ((1 : UInt64) <<< 31)) != 0,
+        z := (v &&& ((1 : UInt64) <<< 30)) != 0,
+        c := (v &&& ((1 : UInt64) <<< 29)) != 0,
+        v := (v &&& ((1 : UInt64) <<< 28)) != 0,
+        d := (v &&& ((1 : UInt64) <<< 9)) != 0,
+        a := (v &&& ((1 : UInt64) <<< 8)) != 0,
+        i := (v &&& ((1 : UInt64) <<< 7)) != 0,
+        f := (v &&& ((1 : UInt64) <<< 6)) != 0 }
+      { m with sys := { m.sys with spsrEl3 := p' } }
+  | .esrEl3 => { m with sys := { m.sys with esrEl3 := v.toUInt32 } }
+  | .farEl3 => { m with sys := { m.sys with farEl3 := v } }
+  | .sctlrEl3 => { m with sys := { m.sys with sctlrEl3 := v } }
+  | .ttbr0El3 => { m with sys := { m.sys with ttbr0El3 := v } }
+  | .tcrEl3 => { m with sys := { m.sys with tcrEl3 := v } }
+  | .mairEl3 => { m with sys := { m.sys with mairEl3 := v } }
+
+/-- Extended system step that also executes MRS/MSR system-register instructions. -/
+def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
+  match step m.cpu with
+  | .running s => .running (tickAndService { m with cpu := s } 1)
+  | .halted c => .halted c
+  | .fault r => .fault r
+  | .eret s => .running (tickAndService (eret { m with cpu := s }) 1)
+  | .svc s imm =>
+      let m' := { m with cpu := s }
+      if takeSvc then
+        .running (tickAndService
+          (takeException m' .synchronous (svcSource m'.sys.pstate) (esrForSvc imm)) 1)
+      else .svc m' imm
+  | .hvc s imm =>
+      let m' := { m with cpu := s }
+      .running (tickAndService (hvcException m' imm) 1)
+  | .smc s imm =>
+      let m' := { m with cpu := s }
+      .running (tickAndService (smcException m' imm) 1)
+  | .sysRead s rd id =>
+      if isEl3OnlySysReg id && m.sys.currentEl != .el3 then
+        let m' := takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
+          (esrForSysRegTrap id false rd) 0
+        .running (tickAndService m' 1)
+      else if id == .iccIar1El1 then
+        let (irq?, gic') := m.gic.acknowledge
+        let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
+        .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
+      else
+        .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
+  | .sysWrite s id rn =>
+      if isEl3OnlySysReg id && m.sys.currentEl != .el3 then
+        let m' := takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
+          (esrForSysRegTrap id true rn) 0
+        .running (tickAndService m' 1)
+      else
+        .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
+
+end Arm64

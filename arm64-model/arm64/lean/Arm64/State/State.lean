@@ -1,0 +1,130 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64.Syntax.Instr
+import Arm64.State.FpSimd
+import Arm64.State.Sve
+
+namespace Arm64
+
+/-- 32 register slots; slot 31 is ignored on write (`XZR`) unless an instruction writes `SP`. -/
+structure RegFile where
+  r : Fin 32 → UInt64
+
+def RegFile.zero : RegFile := ⟨fun _ => 0⟩
+
+def RegFile.get (rf : RegFile) (r : Reg) : UInt64 := rf.r r
+
+def RegFile.set (rf : RegFile) (r : Reg) (v : UInt64) : RegFile :=
+  if r.val = 31 then rf else ⟨fun j => if j = r then v else rf.r j⟩
+
+structure Flags where
+  n : Bool := false
+  z : Bool := false
+  c : Bool := false
+  v : Bool := false
+deriving DecidableEq, Repr, Inhabited
+
+namespace Flags
+
+def ofAdd (a b : UInt64) : Flags :=
+  let res := a + b
+  { n := (res >>> 63) != 0
+    z := res == 0
+    c := res < a
+    v := ((a ^^^ b) >>> 63) == 0 && ((a ^^^ res) >>> 63) != 0 }
+
+def ofSub (a b : UInt64) : Flags :=
+  let res := a - b
+  { n := (res >>> 63) != 0
+    z := res == 0
+    c := a >= b
+    v := ((a ^^^ b) >>> 63) != 0 && ((a ^^^ res) >>> 63) != 0 }
+
+end Flags
+
+def Cond.holds (c : Cond) (f : Flags) : Bool :=
+  match c with
+  | .eq => f.z
+  | .ne => !f.z
+  | .cs => f.c
+  | .cc => !f.c
+  | .mi => f.n
+  | .pl => !f.n
+  | .vs => f.v
+  | .vc => !f.v
+  | .hi => f.c && !f.z
+  | .ls => !f.c || f.z
+  | .ge => f.n == f.v
+  | .lt => f.n != f.v
+  | .gt => !f.z && f.n == f.v
+  | .le => f.z || f.n != f.v
+  | .al => true
+
+/-- Sparse byte-addressed little-endian memory. -/
+abbrev Memory := UInt64 → UInt8
+
+namespace Memory
+
+def zero : Memory := fun _ => 0
+
+def read8 (m : Memory) (a : UInt64) : UInt8 := m a
+
+def write8 (m : Memory) (a : UInt64) (v : UInt8) : Memory :=
+  fun x => if x = a then v else m x
+
+def read32 (m : Memory) (a : UInt64) : UInt32 :=
+  (m a).toUInt32
+    ||| ((m (a + 1)).toUInt32 <<< 8)
+    ||| ((m (a + 2)).toUInt32 <<< 16)
+    ||| ((m (a + 3)).toUInt32 <<< 24)
+
+def write32 (m : Memory) (a : UInt64) (v : UInt32) : Memory :=
+  let b0 := UInt8.ofNat (v &&& 0xFF).toNat
+  let b1 := UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat
+  let b2 := UInt8.ofNat ((v >>> 16) &&& 0xFF).toNat
+  let b3 := UInt8.ofNat ((v >>> 24) &&& 0xFF).toNat
+  (((m.write8 a b0).write8 (a + 1) b1).write8 (a + 2) b2).write8 (a + 3) b3
+
+def read64 (m : Memory) (a : UInt64) : UInt64 :=
+  (m a).toUInt64
+    ||| ((m (a + 1)).toUInt64 <<< 8)
+    ||| ((m (a + 2)).toUInt64 <<< 16)
+    ||| ((m (a + 3)).toUInt64 <<< 24)
+    ||| ((m (a + 4)).toUInt64 <<< 32)
+    ||| ((m (a + 5)).toUInt64 <<< 40)
+    ||| ((m (a + 6)).toUInt64 <<< 48)
+    ||| ((m (a + 7)).toUInt64 <<< 56)
+
+def write64 (m : Memory) (a : UInt64) (v : UInt64) : Memory :=
+  let b (i : Nat) : UInt8 := UInt8.ofNat ((v >>> UInt64.ofNat (8 * i)) &&& 0xFF).toNat
+  (((((((m.write8 a (b 0)).write8 (a + 1) (b 1)).write8 (a + 2) (b 2)).write8 (a + 3) (b 3)).write8
+      (a + 4) (b 4)).write8 (a + 5) (b 5)).write8 (a + 6) (b 6)).write8 (a + 7) (b 7)
+
+end Memory
+
+structure State where
+  regs : RegFile := RegFile.zero
+  sp : UInt64 := 0
+  pc : UInt64 := 0
+  flags : Flags := {}
+  mem : Memory := Memory.zero
+  fp : FpState := {}
+  exclusive : Option UInt64 := none
+  halted : Bool := false
+  exitCode : Int := 0
+  sve : SveState := {}
+  sme : SmeState := {}
+deriving Inhabited
+
+def State.getReg (s : State) (r : Reg) (useSp : Bool := false) : UInt64 :=
+  if r.val = 31 then (if useSp then s.sp else 0) else s.regs.get r
+
+def State.setReg (s : State) (r : Reg) (v : UInt64) (useSp : Bool := false) : State :=
+  if r.val = 31 then
+    (if useSp then { s with sp := v } else s)
+  else
+    { s with regs := s.regs.set r v }
+
+def State.setFlags (s : State) (f : Flags) : State :=
+  { s with flags := f }
+
+end Arm64

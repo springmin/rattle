@@ -1,0 +1,39 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌%◌
+
+-- AArch64 exception levels and vector-table classification, mirroring Lean `Arm64.State.System`.
+pub data ExceptionLevel : Type 0 where
+  el0 : ExceptionLevel
+  el1 : ExceptionLevel
+  el2 : ExceptionLevel
+  el3 : ExceptionLevel
+
+pub data ExceptionKind : Type 0 where
+  synchronous : ExceptionKind
+  irq : ExceptionKind
+  fiq : ExceptionKind
+  serror : ExceptionKind
+
+pub data ExceptionSource : Type 0 where
+  currentSP0 : ExceptionSource
+  currentSPx : ExceptionSource
+  lowerA64 : ExceptionSource
+  lowerA32 : ExceptionSource
+
+abbrev pub vectorGroup : ExceptionSource → ℕ
+vectorGroup currentSP0 = 0
+vectorGroup currentSPx = 512
+vectorGroup lowerA64 = 1024
+vectorGroup lowerA32 = 1536
+
+abbrev pub vectorEntry : ExceptionKind → ℕ
+vectorEntry synchronous = 0
+vectorEntry irq = 128
+vectorEntry fiq = 256
+vectorEntry serror = 384
+
+abbrev pub vectorOffset : ExceptionKind → ExceptionSource → ℕ
+vectorOffset k s = vectorGroup s + vectorEntry k
+
+abbrev pub vbarAlign : ℕ → ℕ
+vbarAlign v = v - (v % 2048)

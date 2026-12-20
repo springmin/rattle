@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+name = "arm64-demo"
+defaultTargets = ["Arm64Demo", "compile"]
+
+[[require]]
+name = "arm64"
+path = "../arm64/lean"
+
+[[require]]
+name = "arm64-user"
+path = "../arm64-user/lean"
+
+[[lean_lib]]
+name = "Arm64Demo"
+globs = ["Arm64Demo.+"]
+leanOptions = { autoImplicit = false }
+
+[[lean_exe]]
+name = "compile"
+root = "Main"

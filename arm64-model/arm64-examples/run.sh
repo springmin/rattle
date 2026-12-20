@@ -1,0 +1,859 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Build and run all AArch64 ELF examples on the Lean model via arm64-run.
+set -eu
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+root=$(CDPATH= cd -- "$here/.." && pwd)
+clang=${CLANG:-clang}
+lld=${LLD:-ld.lld}
+runner="$root/arm64-run/.lake/build/bin/arm64-run"
+[ -x "$runner" ] || { echo "build first: (cd $root && lake build)" >&2; exit 1; }
+
+tmp=${TMPDIR:-/tmp}/arm64-examples.$$
+mkdir -p "$tmp"
+trap 'rm -rf "$tmp"' EXIT
+
+build_arch() {
+  march=$1; src=$2; out=$3
+  "$clang" --target=aarch64-linux-gnu -march="$march" -c "$src" -o "$out.o"
+  "$lld" -m aarch64linux -T "$here/$(basename "$(dirname "$src")")/arm64.ld" "$out.o" -o "$out" 2>/dev/null ||
+    "$lld" -m aarch64linux -T "$here/hello/arm64.ld" "$out.o" -o "$out"
+}
+build() {
+  build_arch armv8.1-a "$1" "$2"
+}
+
+# hello: check output and exit code
+build "$here/hello/hello.S" "$tmp/hello"
+out=$("$runner" "$tmp/hello" 2>&1 || true)
+[ "$out" = "hello arm64!" ] || { echo "hello output mismatch: [$out]" >&2; exit 1; }
+echo "ok hello: $out"
+
+# arith: exit code 0
+build "$here/arith/arith.S" "$tmp/arith"
+set +e; "$runner" "$tmp/arith"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "arith failed: exit=$rc" >&2; exit 1; }
+echo "ok arith: exit=$rc"
+
+# stack: sum(5) - 15 = 0
+build "$here/stack/stack.S" "$tmp/stack"
+set +e; "$runner" "$tmp/stack"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "stack failed: exit=$rc" >&2; exit 1; }
+echo "ok stack: exit=$rc"
+
+
+# branch: csel/cset/adds/subs/movn/blr/ldrb/strb/ldrh/strh/ldur/stur
+build "$here/branch/branch.S" "$tmp/branch"
+set +e; "$runner" "$tmp/branch"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "branch failed: exit=$rc" >&2; exit 1; }
+echo "ok branch: exit=$rc"
+
+
+# bitops: UBFM/SBFM, logical immediates, variable shifts, DIV, CLZ/REV/RBIT
+build "$here/bitops/bitops.S" "$tmp/bitops"
+set +e; "$runner" "$tmp/bitops"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "bitops failed: exit=$rc" >&2; exit 1; }
+echo "ok bitops: exit=$rc"
+
+
+# syscalls: getpid/brk/mmap/close/mprotect/exit_group
+build "$here/syscalls/syscalls.S" "$tmp/syscalls"
+set +e; "$runner" "$tmp/syscalls"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "syscalls failed: exit=$rc" >&2; exit 1; }
+echo "ok syscalls: exit=$rc"
+
+# ELF loader positive and negative tests
+python3 "$here/elf/elf_tests.py" "$runner"
+
+
+# fp: scalar D-register arithmetic/conversions plus 16-byte vector add/eor/orr
+build "$here/fp/fp.S" "$tmp/fp"
+set +e; "$runner" "$tmp/fp"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp failed: exit=$rc" >&2; exit 1; }
+echo "ok fp: exit=$rc"
+
+
+# signals: rt_sigaction/rt_sigprocmask/kill/getppid syscall ABI smoke test
+build "$here/signals/signals.S" "$tmp/signals"
+set +e; "$runner" "$tmp/signals"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "signals failed: exit=$rc" >&2; exit 1; }
+echo "ok signals: exit=$rc"
+
+
+# arm64-demo compiler -> ELF -> arm64-run exit code checks
+demo="$root/arm64-demo/.lake/build/bin/compile"
+if [ -x "$demo" ]; then
+  "$demo" 2 3 add 4 mul > "$tmp/demo1.elf"
+  set +e; "$runner" "$tmp/demo1.elf"; rc=$?; set -e
+  [ "$rc" -eq 20 ] || { echo "demo1 expected exit 20, got $rc" >&2; exit 1; }
+  "$demo" 5 neg 3 add > "$tmp/demo2.elf"
+  set +e; "$runner" "$tmp/demo2.elf"; rc=$?; set -e
+  [ "$rc" -eq 254 ] || { echo "demo2 expected exit 254, got $rc" >&2; exit 1; }
+  echo "ok demo: 2 cases"
+fi
+
+
+# fp2: FABS/FNEG/FSQRT/FMAX/FMIN/FMADD/FMSUB, BIC/ORN/EON/BICS, vector SUB/AND/BIC
+build "$here/fp/fp2.S" "$tmp/fp2"
+set +e; "$runner" "$tmp/fp2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp2 failed: exit=$rc" >&2; exit 1; }
+echo "ok fp2: exit=$rc"
+
+
+# C: clang -O2 compiled C function linked with AArch64 _start wrapper
+if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
+  clang --target=aarch64-linux-gnu -O2 -ffreestanding -c "$here/c/compute.c" -o "$tmp/compute.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/start.S" -o "$tmp/start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/start.o" "$tmp/compute.o" -o "$tmp/c.elf"
+  set +e; "$runner" "$tmp/c.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c example failed: exit=$rc" >&2; exit 1; }
+  echo "ok c: exit=$rc"
+
+  # Larger clang -O2 C example: sum of squares uses UMULH/MADD W/EXTR inside 64-bit math.
+  clang --target=aarch64-linux-gnu -O2 -ffreestanding -fno-stack-protector -c "$here/c/sumsq.c" -o "$tmp/sumsq.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/sumsq_start.S" -o "$tmp/sumsq_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/sumsq_start.o" "$tmp/sumsq.o" -o "$tmp/sumsq.elf"
+  set +e; "$runner" "$tmp/sumsq.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c sumsq failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-sumsq: exit=$rc"
+
+  # clang -O2 C array sum (uses MOVZ W, data segment loads, loops).
+  clang --target=aarch64-linux-gnu -O2 -ffreestanding -fno-stack-protector -c "$here/c/array.c" -o "$tmp/array.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/array_start.S" -o "$tmp/array_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/array_start.o" "$tmp/array.o" -o "$tmp/array.elf"
+  set +e; "$runner" "$tmp/array.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c array failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-array: exit=$rc"
+
+  # Larger real-program validation: quicksort + CRC32 + SHA-256 + matmul in C (O2/O3).
+  for ropt in O2 O3; do
+    clang --target=aarch64-linux-gnu -$ropt -ffreestanding -fno-stack-protector -c "$here/c/realprog.c" -o "$tmp/realprog_$ropt.o"
+    clang --target=aarch64-linux-gnu -c "$here/c/realprog_start.S" -o "$tmp/realprog_start.o"
+    ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/realprog_start.o" "$tmp/realprog_$ropt.o" -o "$tmp/realprog_$ropt.elf"
+    set +e; "$runner" "$tmp/realprog_$ropt.elf"; rc=$?; set -e
+    [ "$rc" -eq 0 ] || { echo "c realprog-$ropt failed: exit=$rc" >&2; exit 1; }
+    echo "ok c-realprog-$ropt: exit=$rc"
+  done
+
+  # SVE2 auto-vectorized C kernels (scalar+scalar SVE memory, FMAD, FP compare/select).
+  for ropt in O2 O3; do
+    clang --target=aarch64-linux-gnu -march=armv8.5-a+sve2 -$ropt -ffreestanding -fno-stack-protector -c "$here/c/realprog_sve.c" -o "$tmp/realprog_sve_$ropt.o"
+    clang --target=aarch64-linux-gnu -c "$here/c/realprog_sve_start.S" -o "$tmp/realprog_sve_start.o"
+    ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/realprog_sve_start.o" "$tmp/realprog_sve_$ropt.o" -o "$tmp/realprog_sve_$ropt.elf"
+    set +e; "$runner" "$tmp/realprog_sve_$ropt.elf"; rc=$?; set -e
+    [ "$rc" -eq 0 ] || { echo "c realprog_sve-$ropt failed: exit=$rc" >&2; exit 1; }
+    echo "ok c-realprog-sve-$ropt: exit=$rc"
+  done
+
+  # clang -O2 C single-precision float example (S-register FNMSUB).
+  clang --target=aarch64-linux-gnu -O2 -ffreestanding -c "$here/c/mixf.c" -o "$tmp/mixf.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/mixf_start.S" -o "$tmp/mixf_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/mixf_start.o" "$tmp/mixf.o" -o "$tmp/mixf.elf"
+  set +e; "$runner" "$tmp/mixf.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c mixf failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-mixf: exit=$rc"
+
+  # clang -O3 auto-vectorized C example (LDP/STP Q, SADDW/SADDW2, ADDP, MOVI zero).
+  clang --target=aarch64-linux-gnu -O3 -ffreestanding -fno-stack-protector -c "$here/c/simd.c" -o "$tmp/simd.o"
+  clang --target=aarch64-linux-gnu -O3 -ffreestanding -fno-stack-protector -c "$here/c/simd_main.c" -o "$tmp/simd_main.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/simd_start.S" -o "$tmp/simd_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/simd_start.o" "$tmp/simd_main.o" "$tmp/simd.o" -o "$tmp/simd.elf"
+  set +e; "$runner" "$tmp/simd.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c simd failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-simd: exit=$rc"
+
+  # clang -O3 auto-vectorized clamp/scale/select_max C example:
+  # SMAX/SMIN, SSRA, MOVI immediate, vector compare/select loops.
+  clang --target=aarch64-linux-gnu -O3 -ffreestanding -fno-stack-protector -c "$here/c/vecops.c" -o "$tmp/vecops.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/vecops_start.S" -o "$tmp/vecops_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/vecops_start.o" "$tmp/vecops.o" -o "$tmp/vecops.elf"
+  set +e; "$runner" "$tmp/vecops.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c vecops failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-vecops: exit=$rc"
+
+
+  # clang -O3 auto-vectorized float scale/convert/mix C example:
+  # vector FMLA, FCVTZS, FNEG, LDP/STP Q.
+  clang --target=aarch64-linux-gnu -O3 -ffreestanding -fno-stack-protector -c "$here/c/vecfp.c" -o "$tmp/vecfp.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/vecfp_start.S" -o "$tmp/vecfp_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/vecfp_start.o" "$tmp/vecfp.o" -o "$tmp/vecfp.elf"
+  set +e; "$runner" "$tmp/vecfp.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c vecfp failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-vecfp: exit=$rc"
+
+
+  # clang -O3 auto-vectorized float scale/clamp/convert/mix example:
+  # vector/scalar FMOV immediate, BIT, DUP lane, FCSEL, FCVTZS W.
+  clang --target=aarch64-linux-gnu -O3 -ffreestanding -fno-stack-protector -c "$here/c/vecfp_mix.c" -o "$tmp/vecfpmix.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/vecfp_mix_start.S" -o "$tmp/vecfpmix_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/vecfpmix_start.o" "$tmp/vecfpmix.o" -o "$tmp/vecfpmix.elf"
+  set +e; "$runner" "$tmp/vecfpmix.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c vecfp-mix failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-vecfp-mix: exit=$rc"
+
+
+  # clang -O3 auto-vectorized integer/float/long reduction loops:
+  # ADDV, SMAXV, FADD/FMAX, scalar FMOV, DUP, ADDP D, LDUR/LDR S scalar FP.
+  clang --target=aarch64-linux-gnu -O3 -ffreestanding -fno-stack-protector -c "$here/c/vecred.c" -o "$tmp/vecred.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/vecred_start.S" -o "$tmp/vecred_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/vecred_start.o" "$tmp/vecred.o" -o "$tmp/vecred.elf"
+  set +e; "$runner" "$tmp/vecred.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c vecred failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-vecred: exit=$rc"
+
+
+  # clang -O3 auto-vectorized float/double/int/unsigned conversion loops:
+  # FCVTL/FCVTN, FCVTZS/ZU, SCVTF/UCVTF, SSHLL, UZP1, Q pair post-index.
+  clang --target=aarch64-linux-gnu -O3 -ffreestanding -fno-stack-protector -c "$here/c/vecconv.c" -o "$tmp/vecconv.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/vecconv_start.S" -o "$tmp/vecconv_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/vecconv_start.o" "$tmp/vecconv.o" -o "$tmp/vecconv.elf"
+  set +e; "$runner" "$tmp/vecconv.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c vecconv failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-vecconv: exit=$rc"
+
+
+  # Recursive clang -O2 C function with stack frames, LDP/STP x and branches.
+  clang --target=aarch64-linux-gnu -O2 -ffreestanding -fno-stack-protector -c "$here/c/fib.c" -o "$tmp/fib.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/fib_start.S" -o "$tmp/fib_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/fib_start.o" "$tmp/fib.o" -o "$tmp/fib.elf"
+  set +e; "$runner" "$tmp/fib.elf"; rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c fib failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-fib: exit=$rc"
+fi
+
+
+# vector memory: LDR Q / STR Q
+build "$here/vector/vector.S" "$tmp/vector"
+set +e; "$runner" "$tmp/vector"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector failed: exit=$rc" >&2; exit 1; }
+echo "ok vector: exit=$rc"
+
+
+# fp3: single-precision S-register FP, conversions, FMA variants
+build "$here/fp/fp3.S" "$tmp/fp3"
+set +e; "$runner" "$tmp/fp3"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp3 failed: exit=$rc" >&2; exit 1; }
+echo "ok fp3: exit=$rc"
+
+
+# fp4: FRINT rounding and FCVT rounding conversions
+build "$here/fp/fp4.S" "$tmp/fp4"
+set +e; "$runner" "$tmp/fp4"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp4 failed: exit=$rc" >&2; exit 1; }
+echo "ok fp4: exit=$rc"
+
+
+# vector2: 8B/4S/2D add/sub/mul, DUP, LDR/STR D/S
+build "$here/vector/vector2.S" "$tmp/vector2"
+set +e; "$runner" "$tmp/vector2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector2 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector2: exit=$rc"
+
+
+# vector3: LDP/STP Q and MOVI zero
+build "$here/vector/vector3.S" "$tmp/vector3"
+set +e; "$runner" "$tmp/vector3"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector3 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector3: exit=$rc"
+
+
+# wops: 32-bit W register arithmetic/logical/compare
+build "$here/vector/wops.S" "$tmp/wops"
+set +e; "$runner" "$tmp/wops"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "wops failed: exit=$rc" >&2; exit 1; }
+echo "ok wops: exit=$rc"
+
+
+# memops: post-index/pre-index and register-offset load/store forms
+build "$here/memops/memops.S" "$tmp/memops"
+set +e; "$runner" "$tmp/memops"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "memops failed: exit=$rc" >&2; exit 1; }
+echo "ok memops: exit=$rc"
+
+
+# clock: clock_gettime timespec ABI / vDSO fallback syscall
+build "$here/syscalls/clock.S" "$tmp/clock"
+set +e; "$runner" "$tmp/clock"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "clock failed: exit=$rc" >&2; exit 1; }
+echo "ok clock: exit=$rc"
+
+
+# atomics: LDAR/STLR, LDXR/STXR, LDADD, CAS
+build "$here/atomics/atomics.S" "$tmp/atomics"
+set +e; "$runner" "$tmp/atomics"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "atomics failed: exit=$rc" >&2; exit 1; }
+echo "ok atomics: exit=$rc"
+
+
+# wops2: 32-bit bitfield/extract/logical inverted forms
+build "$here/vector/wops2.S" "$tmp/wops2"
+set +e; "$runner" "$tmp/wops2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "wops2 failed: exit=$rc" >&2; exit 1; }
+echo "ok wops2: exit=$rc"
+
+
+# fp5: single-precision min/max, FRINT, FCVT rounding conversions, FMOV S<->W
+build "$here/fp/fp5.S" "$tmp/fp5"
+set +e; "$runner" "$tmp/fp5"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp5 failed: exit=$rc" >&2; exit 1; }
+echo "ok fp5: exit=$rc"
+
+
+# vector4: vector arithmetic/minmax/compare/shift/unary/MLA on 8H/4H/2S/4S/16B/2D
+build "$here/vector/vector4.S" "$tmp/vector4"
+set +e; "$runner" "$tmp/vector4"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector4 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector4: exit=$rc"
+
+
+# vector5: vector FP arithmetic/unary/FMLA/conversions/FRINT/FCVT/compare (4S/2D)
+build "$here/vector/vector5.S" "$tmp/vector5"
+set +e; "$runner" "$tmp/vector5"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector5 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector5: exit=$rc"
+
+
+# vector6: BIT/BSL/BIF, DUP lane, vector/scalar FMOV immediate, FCSEL, FCVT to W
+build "$here/vector/vector6.S" "$tmp/vector6"
+set +e; "$runner" "$tmp/vector6"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector6 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector6: exit=$rc"
+
+
+# vector7: across-lane reductions ADDV/SMAXV/SMINV/UMAXV/UMINV/FMAXV/FMINV/FMAXNMV/FMINNMV
+build "$here/vector/vector7.S" "$tmp/vector7"
+set +e; "$runner" "$tmp/vector7"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector7 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector7: exit=$rc"
+
+
+# vector8: vector pairwise ADDP/FADDP and EXT
+build "$here/vector/vector8.S" "$tmp/vector8"
+set +e; "$runner" "$tmp/vector8"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector8 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector8: exit=$rc"
+
+
+# vector9: UMOV/SMOV lane reads and INS lane writes (GPR and element forms)
+build "$here/vector/vector9.S" "$tmp/vector9"
+set +e; "$runner" "$tmp/vector9"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector9 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector9: exit=$rc"
+
+
+# vector10: UZP/ZIP/TRN permutes, FCVTL/FCVTN, widening shifts, scalar SIMD conversions, Q pair post/pre-index
+build "$here/vector/vector10.S" "$tmp/vector10"
+set +e; "$runner" "$tmp/vector10"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector10 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector10: exit=$rc"
+
+
+# carry: TBZ/TBNZ and ADC/ADCS/SBC/SBCS
+build "$here/arith/carry.S" "$tmp/carry"
+set +e; "$runner" "$tmp/carry"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "carry failed: exit=$rc" >&2; exit 1; }
+echo "ok carry: exit=$rc"
+
+# memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
+build "$here/memops/memops2.S" "$tmp/memops2"
+set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "memops2 failed: exit=$rc" >&2; exit 1; }
+echo "ok memops2: exit=$rc"
+
+# ccmp: CCMP/CCMN X/W register and immediate forms
+build "$here/arith/ccmp.S" "$tmp/ccmp"
+set +e; "$runner" "$tmp/ccmp"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "ccmp failed: exit=$rc" >&2; exit 1; }
+echo "ok ccmp: exit=$rc"
+
+# extaddr: ADD/SUB extended register X/W, SP operands, extensions and flags
+build "$here/arith/extaddr.S" "$tmp/extaddr"
+set +e; "$runner" "$tmp/extaddr"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "extaddr failed: exit=$rc" >&2; exit 1; }
+echo "ok extaddr: exit=$rc"
+
+# mullong: SMADDL/SMSUBL/UMADDL/UMSUBL, SMULL/UMULL, LDPSW, barriers/hints, CLREX
+build "$here/arith/mullong.S" "$tmp/mullong"
+set +e; "$runner" "$tmp/mullong"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mullong failed: exit=$rc" >&2; exit 1; }
+echo "ok mullong: exit=$rc"
+
+# vector11: vector saturating add/sub and absolute difference
+build "$here/vector/vector11.S" "$tmp/vector11"
+set +e; "$runner" "$tmp/vector11"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector11 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector11: exit=$rc"
+
+# vector12: SADDLP/UADDLP/SADALP/UADALP, CNT and REV64/REV32/REV16
+build "$here/vector/vector12.S" "$tmp/vector12"
+set +e; "$runner" "$tmp/vector12"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector12 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector12: exit=$rc"
+
+# vector13: structured loads/stores LD1/ST1/LD2/ST2
+build "$here/vector/vector13.S" "$tmp/vector13"
+set +e; "$runner" "$tmp/vector13"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector13 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector13: exit=$rc"
+
+# vector14: LD3/ST3/LD4/ST4 and LD1R/LD2R/LD3R/LD4R
+build "$here/vector/vector14.S" "$tmp/vector14"
+set +e; "$runner" "$tmp/vector14"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "vector14 failed: exit=$rc" >&2; exit 1; }
+echo "ok vector14: exit=$rc"
+
+# lse: LSE atomic SWP/LDADD/LDCLR/LDEOR/LDSET/LDSMAX/LDSMIN/LDUMAX/LDUMIN and CAS variants
+build_arch armv8.1-a+lse "$here/atomics/lse.S" "$tmp/lse"
+set +e; "$runner" "$tmp/lse"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "lse failed: exit=$rc" >&2; exit 1; }
+echo "ok lse: exit=$rc"
+
+# sve1: initial SVE state and basic SVE instructions
+build_arch armv8.1-a+sve "$here/sve/sve1.S" "$tmp/sve1"
+set +e; "$runner" "$tmp/sve1"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve1 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve1: exit=$rc"
+
+# excl: byte/half exclusive and acquire/release atomics
+build "$here/atomics/excl.S" "$tmp/excl"
+set +e; "$runner" "$tmp/excl"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "excl failed: exit=$rc" >&2; exit 1; }
+echo "ok excl: exit=$rc"
+
+# sve2: SVE immediate offsets, PTEST, WHILELT/LE/LO/LS, INDEX
+build_arch armv8.1-a+sve "$here/sve/sve2.S" "$tmp/sve2"
+set +e; "$runner" "$tmp/sve2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve2 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve2: exit=$rc"
+
+# sve3: variable VL=256, wide predicates, predicated /M arithmetic and immediate arithmetic
+build_arch armv8.1-a+sve "$here/sve/sve3.S" "$tmp/sve3"
+set +e; "$runner" --vl 256 "$tmp/sve3"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve3 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve3: exit=$rc"
+
+# sve4: variable VL=1024 (128 bytes), predicate bits above 64
+build_arch armv8.1-a+sve "$here/sve/sve4.S" "$tmp/sve4"
+set +e; "$runner" --vl 1024 "$tmp/sve4"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve4 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve4: exit=$rc"
+
+# sve5: SVE predicate logical instructions and UADDV/SADDV reductions
+build_arch armv8.1-a+sve "$here/sve/sve5.S" "$tmp/sve5"
+set +e; "$runner" "$tmp/sve5"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve5 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve5: exit=$rc"
+
+# sve6: SVE shifts, MUL, FP arithmetic, compare predicates and integer divide
+build_arch armv8.5-a+sve2 "$here/sve/sve6.S" "$tmp/sve6"
+set +e; "$runner" "$tmp/sve6"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve6 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve6: exit=$rc"
+
+# sve7: SVE2 DUP lane, MLA/MLS, SMULH/UMULH, EXT, EOR3 and predicated min/max
+build_arch armv8.5-a+sve2 "$here/sve/sve7.S" "$tmp/sve7"
+set +e; "$runner" "$tmp/sve7"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve7 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve7: exit=$rc"
+
+# sve8: SVE/SVE2 permute, SEL/CNTP, RDVL/ADDVL, saturating arithmetic and widening unpack
+build_arch armv8.5-a+sve2 "$here/sve/sve8.S" "$tmp/sve8"
+set +e; "$runner" "$tmp/sve8"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve8 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve8: exit=$rc"
+
+# sve9: SVE scalar+scalar contiguous loads/stores, FP FMA family and FP compares
+build_arch armv8.5-a+sve2 "$here/sve/sve9.S" "$tmp/sve9"
+set +e; "$runner" "$tmp/sve9"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve9 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve9: exit=$rc"
+
+# sve10: SVE2 BSL/BSL1N/BSL2N/NBSL/BCAX bitwise select
+build_arch armv8.5-a+sve2 "$here/sve/sve10.S" "$tmp/sve10"
+set +e; "$runner" "$tmp/sve10"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve10 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve10: exit=$rc"
+
+# sve11: SVE LD1RB/H/W/D replicate loads and PFALSE
+build_arch armv8.5-a+sve2 "$here/sve/sve11.S" "$tmp/sve11"
+set +e; "$runner" "$tmp/sve11"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve11 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve11: exit=$rc"
+
+# sve12: SVE MOVPRFX predicated zeroing/merging copy
+build_arch armv8.5-a+sve2 "$here/sve/sve12.S" "$tmp/sve12"
+set +e; "$runner" "$tmp/sve12"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve12 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve12: exit=$rc"
+
+# sve13: SVE predicated FP FDIV/FMAX/FMIN/FMAXNM/FMINNM
+build_arch armv8.5-a+sve2 "$here/sve/sve13.S" "$tmp/sve13"
+set +e; "$runner" "$tmp/sve13"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve13 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve13: exit=$rc"
+
+# sve14: SVE MOV immediate and SMAX/SMIN/UMAX/UMIN immediate forms
+build_arch armv8.5-a+sve2 "$here/sve/sve14.S" "$tmp/sve14"
+set +e; "$runner" "$tmp/sve14"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve14 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve14: exit=$rc"
+
+# sve15: SVE2 DUPM with 32/64-bit logical bitmask immediates
+build_arch armv8.5-a+sve2 "$here/sve/sve15.S" "$tmp/sve15"
+set +e; "$runner" "$tmp/sve15"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve15 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve15: exit=$rc"
+
+# sve16: SVE predicated integer unary ABS/NEG/NOT/CNT/CLS/CLZ/RBIT
+build_arch armv8.5-a+sve2 "$here/sve/sve16.S" "$tmp/sve16"
+set +e; "$runner" "$tmp/sve16"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve16 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve16: exit=$rc"
+
+# sve17: SVE predicated FP unary FABS/FNEG/FSQRT
+build_arch armv8.5-a+sve2 "$here/sve/sve17.S" "$tmp/sve17"
+set +e; "$runner" "$tmp/sve17"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve17 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve17: exit=$rc"
+
+# sve18: SVE predicated FP rounding and conversion
+build_arch armv8.5-a+sve2 "$here/sve/sve18.S" "$tmp/sve18"
+set +e; "$runner" "$tmp/sve18"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve18 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve18: exit=$rc"
+
+# sve19: SVE predicated cross-size FP conversions
+build_arch armv8.5-a+sve2 "$here/sve/sve19.S" "$tmp/sve19"
+set +e; "$runner" "$tmp/sve19"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve19 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve19: exit=$rc"
+
+# sve20: SVE predicated variable shifts LSL/LSR/ASR
+build_arch armv8.5-a+sve2 "$here/sve/sve20.S" "$tmp/sve20"
+set +e; "$runner" "$tmp/sve20"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve20 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve20: exit=$rc"
+
+# sve21: SVE2 SABD/UABD and PMUL
+build_arch armv8.5-a+sve2 "$here/sve/sve21.S" "$tmp/sve21"
+set +e; "$runner" "$tmp/sve21"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve21 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve21: exit=$rc"
+
+# sve22: SVE TBL one/two-register table lookup
+build_arch armv8.5-a+sve2 "$here/sve/sve22.S" "$tmp/sve22"
+set +e; "$runner" "$tmp/sve22"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve22 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve22: exit=$rc"
+
+# sve23: SVE FP reductions FADDV/FMAXV/FMINV/FMAXNMV/FMINNMV
+build_arch armv8.5-a+sve2 "$here/sve/sve23.S" "$tmp/sve23"
+set +e; "$runner" "$tmp/sve23"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve23 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve23: exit=$rc"
+
+# sve24: SVE integer reductions SMAXV/SMINV/UMAXV/UMINV
+build_arch armv8.5-a+sve2 "$here/sve/sve24.S" "$tmp/sve24"
+set +e; "$runner" "$tmp/sve24"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve24 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve24: exit=$rc"
+
+# sve25: SVE bitwise reductions ANDV/ORV/EORV
+build_arch armv8.5-a+sve2 "$here/sve/sve25.S" "$tmp/sve25"
+set +e; "$runner" "$tmp/sve25"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve25 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve25: exit=$rc"
+
+# sve26: SVE2 rounding variable shifts SRSHL/URSHL
+build_arch armv8.5-a+sve2 "$here/sve/sve26.S" "$tmp/sve26"
+set +e; "$runner" "$tmp/sve26"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve26 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve26: exit=$rc"
+
+# sve27: SVE LASTA/LASTB predicate edge cases
+build_arch armv8.5-a+sve2 "$here/sve/sve27.S" "$tmp/sve27"
+set +e; "$runner" "$tmp/sve27"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve27 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve27: exit=$rc"
+
+# sve28: SVE SETFFR/RDFFR/WRFFR
+build_arch armv8.5-a+sve2 "$here/sve/sve28.S" "$tmp/sve28"
+set +e; "$runner" "$tmp/sve28"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve28 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve28: exit=$rc"
+
+# sve29: SVE FADDA floating-point accumulating reduction
+build_arch armv8.5-a+sve2 "$here/sve/sve29.S" "$tmp/sve29"
+set +e; "$runner" "$tmp/sve29"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve29 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve29: exit=$rc"
+
+# sve30: SVE gather loads and scatter stores
+build_arch armv8.5-a+sve2 "$here/sve/sve30.S" "$tmp/sve30"
+set +e; "$runner" "$tmp/sve30"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve30 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve30: exit=$rc"
+
+# sve31: Predicated SVE MOV/CPY immediate and GPR
+build_arch armv8.5-a+sve2 "$here/sve/sve31.S" "$tmp/sve31"
+set +e; "$runner" "$tmp/sve31"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve31 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve31: exit=$rc"
+
+# sve32: SVE2 rounding shift right SRSHR/URSHR
+build_arch armv8.5-a+sve2 "$here/sve/sve32.S" "$tmp/sve32"
+set +e; "$runner" "$tmp/sve32"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve32 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve32: exit=$rc"
+
+# sve33: SVE2 SDOT/UDOT byte dot-product accumulate
+build_arch armv8.5-a+sve2 "$here/sve/sve33.S" "$tmp/sve33"
+set +e; "$runner" "$tmp/sve33"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve33 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve33: exit=$rc"
+
+# sve34: SVE2 MATCH/NMATCH byte equality predicates
+build_arch armv8.5-a+sve2 "$here/sve/sve34.S" "$tmp/sve34"
+set +e; "$runner" "$tmp/sve34"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve34 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve34: exit=$rc"
+
+# sve35: SVE2 narrowing shifts SHRNB/SHRNT/RSHRNB/RSHRNT
+build_arch armv8.5-a+sve2 "$here/sve/sve35.S" "$tmp/sve35"
+set +e; "$runner" "$tmp/sve35"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve35 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve35: exit=$rc"
+
+# sve36: SVE2 saturating extract narrow SQXTNB/SQXTNT/UQXTNB/UQXTNT/SQXTUNB/SQXTUNT
+build_arch armv8.5-a+sve2 "$here/sve/sve36.S" "$tmp/sve36"
+set +e; "$runner" "$tmp/sve36"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve36 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve36: exit=$rc"
+
+# sve37: SVE2 narrowing add high ADDHNB/ADDHNT/RADDHNB/RADDHNT
+build_arch armv8.5-a+sve2 "$here/sve/sve37.S" "$tmp/sve37"
+set +e; "$runner" "$tmp/sve37"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve37 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve37: exit=$rc"
+
+# sve38: SVE2 narrowing subtract high SUBHNB/SUBHNT/RSUBHNB/RSUBHNT
+build_arch armv8.5-a+sve2 "$here/sve/sve38.S" "$tmp/sve38"
+set +e; "$runner" "$tmp/sve38"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve38 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve38: exit=$rc"
+
+# sve39: SVE2 saturating accumulate SUQADD/USQADD
+build_arch armv8.5-a+sve2 "$here/sve/sve39.S" "$tmp/sve39"
+set +e; "$runner" "$tmp/sve39"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve39 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve39: exit=$rc"
+
+# sve40: SVE2 saturating absolute/negate SQABS/SQNEG
+build_arch armv8.5-a+sve2 "$here/sve/sve40.S" "$tmp/sve40"
+set +e; "$runner" "$tmp/sve40"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve40 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve40: exit=$rc"
+
+# sve41: SVE2 halving add SHADD/UHADD/SRHADD/URHADD
+build_arch armv8.5-a+sve2 "$here/sve/sve41.S" "$tmp/sve41"
+set +e; "$runner" "$tmp/sve41"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve41 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve41: exit=$rc"
+
+# sve42: SVE2 halving subtract SHSUB/UHSUB/SHSUBR/UHSUBR
+build_arch armv8.5-a+sve2 "$here/sve/sve42.S" "$tmp/sve42"
+set +e; "$runner" "$tmp/sve42"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve42 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve42: exit=$rc"
+
+# sve43: SVE2 pairwise add/min/max ADDP/SMAXP/SMINP/UMAXP/UMINP
+build_arch armv8.5-a+sve2 "$here/sve/sve43.S" "$tmp/sve43"
+set +e; "$runner" "$tmp/sve43"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve43 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve43: exit=$rc"
+
+# sve44: SVE2 widen-and-accumulate long pairwise SADALP/UADALP
+build_arch armv8.5-a+sve2 "$here/sve/sve44.S" "$tmp/sve44"
+set +e; "$runner" "$tmp/sve44"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve44 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve44: exit=$rc"
+
+# sve45: SVE2 polynomial multiply long bottom/top PMULLB/PMULLT
+build_arch armv8.5-a+sve2 "$here/sve/sve45.S" "$tmp/sve45"
+set +e; "$runner" "$tmp/sve45"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve45 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve45: exit=$rc"
+
+# sve46: SVE2 absolute-difference accumulate SABA/UABA and long SABALB/SABALT/UABALB/UABALT
+build_arch armv8.5-a+sve2 "$here/sve/sve46.S" "$tmp/sve46"
+set +e; "$runner" "$tmp/sve46"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve46 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve46: exit=$rc"
+
+# sve47: saturating doubling multiply high SQDMULH/SQRDMULH and accumulate SQRDMLAH/SQRDMLSH
+build_arch armv8.5-a+sve2 "$here/sve/sve47.S" "$tmp/sve47"
+set +e; "$runner" "$tmp/sve47"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve47 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve47: exit=$rc"
+
+# sve48: SVE2 long multiply accumulate/subtract SMLAL*/SMLSL*/UMLAL*/UMLSL*
+build_arch armv8.5-a+sve2 "$here/sve/sve48.S" "$tmp/sve48"
+set +e; "$runner" "$tmp/sve48"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve48 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve48: exit=$rc"
+
+# sve49: SVE2 widening multiply SMULLB/SMULLT/UMULLB/UMULLT
+build_arch armv8.5-a+sve2 "$here/sve/sve49.S" "$tmp/sve49"
+set +e; "$runner" "$tmp/sve49"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve49 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve49: exit=$rc"
+
+# sve50: SVE2 saturating doubling multiply-add/subtract long SQDMLAL*/SQDMLSL*
+build_arch armv8.5-a+sve2 "$here/sve/sve50.S" "$tmp/sve50"
+set +e; "$runner" "$tmp/sve50"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve50 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve50: exit=$rc"
+
+# sve51: SVE2 signed saturating doubling multiply long SQDMULLB/SQDMULLT
+build_arch armv8.5-a+sve2 "$here/sve/sve51.S" "$tmp/sve51"
+set +e; "$runner" "$tmp/sve51"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve51 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve51: exit=$rc"
+
+# sve52: SVE non-temporal contiguous loads/stores LDNT1*/STNT1*
+build_arch armv8.5-a+sve2 "$here/sve/sve52.S" "$tmp/sve52"
+set +e; "$runner" "$tmp/sve52"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve52 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve52: exit=$rc"
+
+# sve53: SVE2 table lookup extend TBX
+build_arch armv8.5-a+sve2 "$here/sve/sve53.S" "$tmp/sve53"
+set +e; "$runner" "$tmp/sve53"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve53 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve53: exit=$rc"
+
+# sve54: SVE2 sign/zero extend SXTB/SXTH/SXTW/UXTB/UXTH/UXTW
+build_arch armv8.5-a+sve2 "$here/sve/sve54.S" "$tmp/sve54"
+set +e; "$runner" "$tmp/sve54"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve54 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve54: exit=$rc"
+
+# sme1: SME SMSTART/SMSTOP control and ZERO {ZA}
+build_arch armv9-a+sme "$here/sve/sme1.S" "$tmp/sme1"
+set +e; "$runner" "$tmp/sme1"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme1 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme1: exit=$rc"
+
+# sme2: SME ZA tile MOVA and LD1W/ST1W ZA load/store horizontal/vertical slices
+build_arch armv9-a+sme "$here/sve/sme2.S" "$tmp/sme2"
+set +e; "$runner" "$tmp/sme2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme2 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme2: exit=$rc"
+
+# sme3: SME2 MOVAZ and ZT0 LDR/STR
+build_arch armv9-a+sme "$here/sve/sme3.S" "$tmp/sme3"
+set +e; "$runner" "$tmp/sme3"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme3 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme3: exit=$rc"
+
+# sme4: SME ADDHA/ADDVA vector-to-ZA-tile accumulation
+build_arch armv9-a+sme "$here/sve/sme4.S" "$tmp/sme4"
+set +e; "$runner" "$tmp/sme4"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme4 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme4: exit=$rc"
+
+# sme5: SME SMOPA/UMOPA/SUMOPA/USMOPA outer-product accumulate
+build_arch armv9-a+sme "$here/sve/sme5.S" "$tmp/sme5"
+set +e; "$runner" "$tmp/sme5"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme5 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme5: exit=$rc"
+
+# sme6: SME2 LUTI2/LUTI4 lookup-table expansion using ZT0
+build_arch armv9-a+sme "$here/sve/sme6.S" "$tmp/sme6"
+set +e; "$runner" "$tmp/sme6"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme6 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme6: exit=$rc"
+
+# sme7: SME FMOPA/FMOPS 32-bit floating-point outer-product accumulate
+build_arch armv9-a+sme "$here/sve/sme7.S" "$tmp/sme7"
+set +e; "$runner" "$tmp/sme7"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme7 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme7: exit=$rc"
+
+# sme8: SME BFMOPA/BFMOPS BF16-to-FP32 outer-product accumulate
+build_arch armv9-a+sme "$here/sve/sme8.S" "$tmp/sme8"
+set +e; "$runner" "$tmp/sme8"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme8 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme8: exit=$rc"
+
+# sme9: SME2 ZERO {ZT0}
+build_arch armv9-a+sme "$here/sve/sme9.S" "$tmp/sme9"
+set +e; "$runner" "$tmp/sme9"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme9 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme9: exit=$rc"
+
+# signal_sve: SVE Z/P context save/restore across signal delivery (VL=256)
+build_arch armv8.1-a+sve "$here/signals/signal_sve.S" "$tmp/signal_sve"
+set +e; "$runner" --vl 256 "$tmp/signal_sve"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "signal_sve failed: exit=$rc" >&2; exit 1; }
+echo "ok signal_sve: exit=$rc"
+
+# kill_tkill: process-directed kill thread selection and tkill delivery
+build "$here/threads/kill_tkill.S" "$tmp/kill_tkill"
+set +e; "$runner" "$tmp/kill_tkill"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "kill_tkill failed: exit=$rc" >&2; exit 1; }
+echo "ok kill_tkill: exit=$rc"
+
+# group_signal: shared process pending signal, deferred all-blocked delivery, siginfo union
+build "$here/threads/group_signal.S" "$tmp/group_signal"
+set +e; "$runner" "$tmp/group_signal"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "group_signal failed: exit=$rc" >&2; exit 1; }
+echo "ok group_signal: exit=$rc"
+
+# rt_queue: real-time queued signals (rt_sigqueueinfo/rt_tgsigqueueinfo), FIFO and siginfo payload
+build "$here/threads/rt_queue.S" "$tmp/rt_queue"
+set +e; "$runner" "$tmp/rt_queue"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "rt_queue failed: exit=$rc" >&2; exit 1; }
+echo "ok rt_queue: exit=$rc"
+
+# signal_flags: SA_NODEFER, SA_RESETHAND and self-blocking handler mask
+build "$here/signals/signal_flags.S" "$tmp/signal_flags"
+set +e; "$runner" "$tmp/signal_flags"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "signal_flags failed: exit=$rc" >&2; exit 1; }
+echo "ok signal_flags: exit=$rc"
+
+# signal_action: real rt_sigaction/kill/rt_sigprocmask/rt_sigreturn delivery
+build "$here/signals/signal_action.S" "$tmp/signal_action"
+set +e; "$runner" "$tmp/signal_action"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "signal_action failed: exit=$rc" >&2; exit 1; }
+echo "ok signal_action: exit=$rc"
+
+# signal_frame: full GPR/SIMD signal frame restore and sigaltstack
+build "$here/signals/signal_frame.S" "$tmp/signal_frame"
+set +e; "$runner" "$tmp/signal_frame"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "signal_frame failed: exit=$rc" >&2; exit 1; }
+echo "ok signal_frame: exit=$rc"
+
+# fault_signal: synchronous SIGILL/SIGSEGV delivery with siginfo + esr_context.esr
+build "$here/signals/fault_signal.S" "$tmp/fault_signal"
+set +e; "$runner" "$tmp/fault_signal"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fault_signal failed: exit=$rc" >&2; exit 1; }
+echo "ok fault_signal: exit=$rc"
+
+# thread_futex: clone threads + futex WAIT/WAKE + CLEAR_TID
+build "$here/threads/thread_futex.S" "$tmp/thread_futex"
+set +e; "$runner" "$tmp/thread_futex"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "thread_futex failed: exit=$rc" >&2; exit 1; }
+echo "ok thread_futex: exit=$rc"
+
+# tgkill_restart: thread-directed tgkill, SA_RESTART restart and EINTR semantics
+build "$here/threads/tgkill_restart.S" "$tmp/tgkill_restart"
+set +e; "$runner" "$tmp/tgkill_restart"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "tgkill_restart failed: exit=$rc" >&2; exit 1; }
+echo "ok tgkill_restart: exit=$rc"
+
+# literal: print hi! and exit 0
+build "$here/literal/literal.S" "$tmp/literal"
+out=$("$runner" "$tmp/literal" 2>&1 || true)
+[ "$out" = "hi!" ] || { echo "literal output mismatch: [$out]" >&2; exit 1; }
+echo "ok literal: $out"

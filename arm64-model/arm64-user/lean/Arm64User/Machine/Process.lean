@@ -1,0 +1,505 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64
+import Arm64User.Linux.Abi
+import Arm64User.Linux.Syscall
+import Arm64User.Linux.Signal
+import Arm64User.Linux.Vdso
+import Arm64User.Linux.Elf
+
+namespace Arm64User.Machine
+
+open Arm64
+open Arm64User.Linux
+
+/-- A thread in the initial Linux thread-group model. -/
+structure Thread where
+  tid : UInt64 := 0
+  pc : UInt64 := 0
+  sp : UInt64 := 0
+  tls : UInt64 := 0
+  clearChildTid : Option UInt64 := none
+deriving DecidableEq, Repr, Inhabited
+
+/-- A Linux signal action stored for each signal number. -/
+structure SignalAction where
+  handler : UInt64 := 0
+  flags : UInt64 := 0
+  restorer : UInt64 := 0
+  mask : SigSet := 0
+deriving DecidableEq, Repr, Inhabited
+
+/-- Alternate signal stack metadata (Linux stack_t model). -/
+structure SigAltStack where
+  sp : UInt64 := 0
+  size : UInt64 := 0
+  flags : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
+/-- A waiter blocked on a futex word. -/
+structure FutexWaiter where
+  tid : UInt64 := 0
+  addr : UInt64 := 0
+  bitset : UInt64 := 0xFFFFFFFF
+deriving DecidableEq, Repr, Inhabited
+
+/-- A single AArch64 Linux user process managed by the initial `UserMachine` model. -/
+structure Process where
+  machine : MachineState := {}
+  brkBase : UInt64 := 0x10000000
+  brkCurrent : UInt64 := 0x10000000
+  mmapNext : UInt64 := 0x20000000
+  exitCode : Option UInt64 := none
+  signals : SignalState := {}
+  vdso : VdsoState := {}
+  handlers : List (Nat × SignalAction) := []
+  altStack : SigAltStack := {}
+  pid : UInt64 := 1
+  tid : UInt64 := 1
+  threads : List Thread := []
+deriving Inhabited
+
+/-- AArch64 Linux signal frame state saved on stack delivery. -/
+structure SignalFrame where
+  signo : Nat
+  savedPc : UInt64
+  savedSp : UInt64
+  savedBlocked : SigSet
+deriving DecidableEq, Repr, Inhabited
+
+def Process.deliverNextSignal (p : Process) : Option (SignalFrame × Process) :=
+  match p.signals.takeDeliverable with
+  | (none, _) => none
+  | (some signo, sigs') =>
+      let frame : SignalFrame :=
+        { signo := signo, savedPc := p.machine.cpu.pc, savedSp := p.machine.cpu.sp,
+          savedBlocked := p.signals.blocked }
+      let p' := { p with signals := { sigs' with blocked := sigs'.blocked ||| sigBit signo } }
+      some (frame, p')
+
+def Process.restoreSignalFrame (p : Process) (frame : SignalFrame) : Process :=
+  { p with
+      machine := { p.machine with cpu := { p.machine.cpu with
+        pc := frame.savedPc, sp := frame.savedSp } }
+      signals := { p.signals with blocked := frame.savedBlocked } }
+
+def SignalFrame.memorySize : Nat := 32
+
+def SignalFrame.writeToMemory (frame : SignalFrame) (mem : Memory) (addr : UInt64) : Memory :=
+  let mem := mem.write64 addr (UInt64.ofNat frame.signo)
+  let mem := mem.write64 (addr + 8) frame.savedPc
+  let mem := mem.write64 (addr + 16) frame.savedSp
+  mem.write64 (addr + 24) frame.savedBlocked
+
+def SignalFrame.readFromMemory (mem : Memory) (addr : UInt64) : SignalFrame :=
+  { signo := (mem.read64 addr).toNat,
+    savedPc := mem.read64 (addr + 8),
+    savedSp := mem.read64 (addr + 16),
+    savedBlocked := mem.read64 (addr + 24) }
+
+private def writeCStringBytes (mem : Memory) (addr : UInt64) : List UInt8 → Memory
+  | [] => mem
+  | b :: bs => writeCStringBytes (mem.write8 addr b) (addr + 1) bs
+
+private def writeStrings (mem : Memory) (cursor : UInt64) :
+    List String → Memory × UInt64 × List UInt64
+  | [] => (mem, cursor, [])
+  | s :: ss =>
+      let bytes := s.toUTF8.toList
+      let len := bytes.length + 1
+      let addr := cursor - UInt64.ofNat len
+      let mem1 := writeCStringBytes mem addr bytes
+      let mem1 := mem1.write8 (addr + UInt64.ofNat bytes.length) 0
+      let (mem2, cursor2, addrs) := writeStrings mem1 addr ss
+      (mem2, cursor2, addr :: addrs)
+
+/-- Set up a minimal Linux initial stack with argv/envp strings and pointer arrays. -/
+def setupUserStack (mem : Memory) (argv envp : List String) (sp : UInt64) :
+    Memory × UInt64 :=
+  let (mem1, cursor1, argvAddrs) := writeStrings mem sp argv
+  let (mem2, cursor2, envpAddrs) := writeStrings mem1 cursor1 envp
+  -- align down to 16 bytes before pushing pointers
+  let base := cursor2 &&& ~~~(0xF : UInt64)
+  let rec pushList (m : Memory) (a : UInt64) : List UInt64 → Memory × UInt64
+    | [] => (m, a)
+    | x :: xs =>
+        let a' := a - 8
+        let m' := m.write64 a' x
+        pushList m' a' xs
+  let (mem3, ptr1) := pushList mem2 base (envpAddrs ++ [0])
+  let (mem4, ptr2) := pushList mem3 ptr1 (argvAddrs ++ [0])
+  let spFinal := (ptr2 - 8) &&& ~~~(0xF : UInt64)
+  let mem5 := mem4.write64 spFinal (UInt64.ofNat argv.length)
+  (mem5, spFinal)
+
+private def matchesBytes (mem : Memory) (a : UInt64) : List UInt8 → Bool
+  | [] => mem.read8 a == 0
+  | b :: bs => (mem.read8 a == b) && matchesBytes mem (a + 1) bs
+
+private def scanString (mem : Memory) (sp : UInt64) (bytes : List UInt8) :
+    Nat → Nat → Option UInt64
+  | 0, _ => none
+  | fuel + 1, off =>
+      let cur := sp + UInt64.ofNat off
+      if matchesBytes mem cur bytes then some cur else scanString mem sp bytes fuel (off + 1)
+
+def addressOfString (mem : Memory) (sp : UInt64) (target : String) : Option UInt64 :=
+  scanString mem sp target.toUTF8.toList 4096 0
+
+/-- Replace the process image with a freshly loaded ELF image and initial stack. -/
+def Process.execve (p : Process) (image : Arm64User.Elf.Image)
+    (argv envp : List String) : Process :=
+  let (mem, sp) := setupUserStack image.mem argv envp image.sp
+  let vdso := ({ p.vdso with base := 0x7FFF_0000, valid := true } : VdsoState)
+  let mem := vdso.writePage mem
+  { p with
+      machine := { p.machine with
+        cpu := { ({} : State) with pc := image.entry, sp := sp, mem := mem },
+        sys := { p.machine.sys with currentEl := .el0, pstate := { el := .el0 } } },
+      vdso := vdso,
+      brkBase := 0x10000000,
+      brkCurrent := 0x10000000,
+      mmapNext := 0x20000000,
+      tid := p.pid,
+      threads := [] }
+
+def Process.installSigaction (p : Process) (signo : Nat) (action : SignalAction) : Process :=
+  { p with handlers := (signo, action) :: p.handlers.filter (fun e => e.1 != signo) }
+
+def Process.sigactionFor (p : Process) (signo : Nat) : SignalAction :=
+  match p.handlers.find? (fun e => e.1 == signo) with
+  | some e => e.2
+  | none => {}
+
+def Process.registerSignalHandler (p : Process) (signo : Nat)
+    (handler : UInt64) : Process :=
+  p.installSigaction signo { handler := handler }
+
+def Process.handlerFor (p : Process) (signo : Nat) : Option UInt64 :=
+  (p.handlers.find? (fun e => e.1 == signo)).map (fun e => e.2.handler)
+
+/-- Deliver the next signal by writing a frame on the user/alternate stack and jumping to its handler. -/
+def Process.deliverSignalToHandler (p : Process) : Option (SignalFrame × Process) :=
+  match p.signals.takeDeliverable with
+  | (none, _) => none
+  | (some signo, sigs') =>
+      let action := p.sigactionFor signo
+      if action.handler == sigDfl || action.handler == sigIgn then none
+      else
+        let oldSp := p.machine.cpu.sp
+        let useAlt := (action.flags &&& saOnStack) != 0 &&
+          p.altStack.size != 0 && p.altStack.flags != ssDisable
+        let baseSp := if useAlt then p.altStack.sp + p.altStack.size else oldSp
+        let frameAddr := (baseSp - UInt64.ofNat SignalFrame.memorySize) &&& ~~~(0xF : UInt64)
+        let frame : SignalFrame :=
+          { signo := signo, savedPc := p.machine.cpu.pc, savedSp := oldSp,
+            savedBlocked := p.signals.blocked }
+        let mem := frame.writeToMemory p.machine.cpu.mem frameAddr
+        let cpu := { p.machine.cpu with pc := action.handler, sp := frameAddr, mem := mem }
+        let p' :=
+          { p with
+              machine := { p.machine with cpu := cpu },
+              signals := { sigs' with
+                blocked := sigs'.blocked ||| sigBit signo ||| action.mask } }
+        some (frame, p')
+
+/-- Return from a signal handler using the frame stored at `frameAddr`. -/
+def Process.returnFromSignalHandler (p : Process) (frameAddr : UInt64) : Process :=
+  let frame := SignalFrame.readFromMemory p.machine.cpu.mem frameAddr
+  { p with
+      machine := { p.machine with
+        cpu := { p.machine.cpu with pc := frame.savedPc, sp := frame.savedSp } },
+      signals := { p.signals with blocked := frame.savedBlocked } }
+
+def Process.installVdso (p : Process) (base : UInt64) : Process :=
+  { p with vdso := p.vdso.install base }
+
+def Process.installVdsoPage (p : Process) (base : UInt64) : Process :=
+  let vdso := p.vdso.install base
+  let mem := vdso.writePage p.machine.cpu.mem
+  { p with vdso := vdso, machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+
+def Process.raiseSignal (p : Process) (signo : Nat) : Process :=
+  { p with signals := p.signals.raise signo }
+
+def Process.blockSignal (p : Process) (signo : Nat) : Process :=
+  { p with signals := p.signals.block signo }
+
+def pageAlignUp (n : UInt64) : UInt64 :=
+  (n + 0xFFF) &&& ~~~(0xFFF : UInt64)
+
+def Process.applyBrk (p : Process) (addr : UInt64) : Process × UInt64 :=
+  if addr == 0 then
+    (p, p.brkCurrent)
+  else if addr < p.brkBase then
+    (p, p.brkCurrent)
+  else
+    let p' := { p with brkCurrent := addr }
+    (p', addr)
+
+def Process.applyMmap (p : Process) (addr len prot flags fd offset : UInt64) : Process × UInt64 :=
+  let _ := prot
+  let _ := flags
+  let _ := fd
+  let _ := offset
+  let size := pageAlignUp (if len == 0 then 1 else len)
+  let base := if addr != 0 then addr else p.mmapNext
+  let next := pageAlignUp (base + size)
+  ({ p with mmapNext := next }, base)
+
+/-- Clone a thread/process state, writing parent/child tid words when requested. -/
+def Process.cloneThread (p : Process) (newTid flags childStack parentTid childTid tls : UInt64) : Process :=
+  let mem := p.machine.cpu.mem
+  let mem :=
+    if (flags &&& cloneParentSetTid) != 0 && parentTid != 0 then
+      mem.write32 parentTid newTid.toUInt32
+    else mem
+  let mem :=
+    if (flags &&& (cloneChildSetTid ||| cloneChildClearTid)) != 0 && childTid != 0 then
+      mem.write32 childTid newTid.toUInt32
+    else mem
+  let childSp := if childStack != 0 then childStack else p.machine.cpu.sp
+  let clearTid :=
+    if (flags &&& cloneChildClearTid) != 0 && childTid != 0 then some childTid else none
+  let th : Thread :=
+    { tid := newTid, pc := p.machine.cpu.pc, sp := childSp, tls := tls,
+      clearChildTid := clearTid }
+  let p' := { p with machine := { p.machine with
+    cpu := { p.machine.cpu with mem := mem } } }
+  if (flags &&& Arm64User.Linux.cloneThread) != 0 then
+    { p' with threads := p'.threads ++ [th] }
+  else p'
+
+/-- Pure syscall dispatcher; IO syscalls (read/write) are completed by the runner. -/
+def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
+  match sys with
+  | .brk addr => p.applyBrk addr
+  | .mmap addr len prot flags fd offset =>
+      let (p', res) := p.applyMmap addr len prot flags fd offset
+      (p', res)
+  | .munmap _ _ => (p, 0)
+  | .mprotect _ _ _ => (p, 0)
+  | .close _ => (p, 0)
+  | .execve _ _ _ => (p, errnoValue enosys)
+  | .uname buf =>
+      -- "arm" prefix; full `new_utsname` filling belongs to the Linux ABI phase.
+      let mem := p.machine.cpu.mem.write32 (buf + 2) (0x6D7261 : UInt32)
+      let cpu := { p.machine.cpu with mem := mem }
+      let machine := { p.machine with cpu := cpu }
+      ({ p with machine := machine }, 0)
+  | .getpid => (p, p.pid)
+  | .gettid => (p, p.tid)
+  | .clone _ _ _ _ _ => (p, errnoValue enosys)
+  | .futex _ _ _ _ _ _ => (p, errnoValue enosys)
+  | .getppid => (p, 0)
+  | .getuid => (p, 0)
+  | .geteuid => (p, 0)
+  | .kill pid signo =>
+      let _ := pid
+      ({ p with signals := p.signals.raise signo.toNat }, 0)
+  | .rtSigaction signo act oldact =>
+      if signo == 0 || signo >= 64 then (p, errnoValue einval)
+      else
+        let oldAct := p.sigactionFor signo.toNat
+        let mem := p.machine.cpu.mem
+        let mem :=
+          if oldact != 0 then
+            let mem := mem.write64 oldact oldAct.handler
+            let mem := mem.write64 (oldact + 8) oldAct.flags
+            let mem := mem.write64 (oldact + 16) oldAct.restorer
+            mem.write64 (oldact + 24) oldAct.mask
+          else mem
+        let pAct :=
+          if act != 0 then
+            let action : SignalAction :=
+              { handler := mem.read64 act,
+                flags := mem.read64 (act + 8),
+                restorer := mem.read64 (act + 16),
+                mask := mem.read64 (act + 24) }
+            p.installSigaction signo.toNat action
+          else p
+        ({ pAct with machine := { pAct.machine with
+            cpu := { pAct.machine.cpu with mem := mem } } }, 0)
+  | .sigaltstack ss oldss =>
+      let mem0 := p.machine.cpu.mem
+      let mem1 :=
+        if oldss != 0 then
+          let mem := mem0.write64 oldss p.altStack.sp
+          let mem := mem.write32 (oldss + 8) p.altStack.flags.toUInt32
+          mem.write64 (oldss + 16) p.altStack.size
+        else mem0
+      let alt' :=
+        if ss == 0 then p.altStack
+        else
+          let sp := mem1.read64 ss
+          let flags := (mem1.read32 (ss + 8)).toUInt64
+          let size := mem1.read64 (ss + 16)
+          if flags == ssDisable then {} else { sp := sp, size := size, flags := flags }
+      ({ p with
+          altStack := alt',
+          machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem1 } } }, 0)
+  | .rtSigprocmask how set oldset =>
+      let _ := oldset
+      let mask := p.machine.cpu.mem.read64 set
+      let blocked :=
+        if how == 0 then p.signals.blocked ||| mask
+        else if how == 1 then p.signals.blocked &&& ~~~mask
+        else if how == 2 then mask
+        else p.signals.blocked
+      ({ p with signals := { p.signals with blocked := blocked } }, 0)
+  | .exit code => ({ p with exitCode := some code }, 0)
+  | .exitGroup code => ({ p with exitCode := some code }, 0)
+  | .clockGettime _ ts =>
+      let mem := p.machine.cpu.mem.write64 ts (1700000000 : UInt64)
+      let mem := mem.write64 (ts + 8) (123 : UInt64)
+      let cpu := { p.machine.cpu with mem := mem }
+      ({ p with machine := { p.machine with cpu := cpu } }, 0)
+  | .rtSigreturn =>
+      let frameAddr := p.machine.cpu.sp
+      let p' := p.returnFromSignalHandler frameAddr
+      (p', 0)
+  | .unknown _ _ _ _ => (p, errnoValue enosys)
+  | _ => (p, errnoValue enosys)
+
+/-- Process/thread table with futex wait queues used by the Linux ABI model. -/
+structure ProcessTable where
+  nextPid : UInt64 := 1
+  nextTid : UInt64 := 1
+  entries : List (UInt64 × Process) := []
+  futexWaiters : List FutexWaiter := []
+deriving Inhabited
+
+def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
+  let pid := t.nextPid
+  let p' := { p with pid := pid, tid := pid }
+  let nextTid := if t.nextTid <= pid then pid + 1 else t.nextTid
+  ({ t with nextPid := pid + 1, nextTid := nextTid,
+            entries := t.entries ++ [(pid, p')] }, pid)
+
+def ProcessTable.find? (t : ProcessTable) (pid : UInt64) : Option Process :=
+  (t.entries.find? (fun e => e.1 == pid)).map (·.2)
+
+def ProcessTable.execve (t : ProcessTable) (pid : UInt64)
+    (image : Arm64User.Elf.Image) (argv envp : List String) : Option ProcessTable :=
+  match t.find? pid with
+  | none => none
+  | some p =>
+      some { t with entries := t.entries.map (fun e =>
+        if e.1 == pid then (e.1, p.execve image argv envp) else e) }
+
+def ProcessTable.fork (t : ProcessTable) (pid : UInt64) : Option (ProcessTable × UInt64) :=
+  match t.find? pid with
+  | none => none
+  | some p => some (t.spawn p)
+
+def ProcessTable.hasPendingSignal (t : ProcessTable) (pid : UInt64) (signo : Nat) : Bool :=
+  match t.find? pid with
+  | some p => (p.signals.pending &&& sigBit signo) != 0
+  | none => false
+
+def ProcessTable.deliverSignal (t : ProcessTable) (pid : UInt64) (signo : Nat) : ProcessTable :=
+  { t with entries := t.entries.map (fun e =>
+      if e.1 == pid then (e.1, e.2.raiseSignal signo) else e) }
+
+/-- Clone a thread inside a process (CLONE_THREAD) or create a new process entry. -/
+def ProcessTable.cloneThread (t : ProcessTable) (pid flags childStack parentTid childTid tls : UInt64) :
+    Option (ProcessTable × UInt64) :=
+  match t.find? pid with
+  | none => none
+  | some p =>
+      let tid := t.nextTid
+      let p' := p.cloneThread tid flags childStack parentTid childTid tls
+      if (flags &&& Arm64User.Linux.cloneThread) != 0 then
+        let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+        some ({ t with nextTid := tid + 1, entries := entries' }, tid)
+      else
+        let childMachine :=
+          { p'.machine with cpu := { p'.machine.cpu with
+              sp := if childStack != 0 then childStack else p.machine.cpu.sp } }
+        let child : Process :=
+          { p' with pid := tid, tid := tid, threads := [], machine := childMachine }
+        let entries' :=
+          (t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)) ++ [(tid, child)]
+        let nextPid := if t.nextPid <= tid then tid + 1 else t.nextPid
+        some ({ t with nextPid := nextPid, nextTid := tid + 1, entries := entries' }, tid)
+
+/-- Look up a thread by tid across all process entries. -/
+def ProcessTable.findThread? (t : ProcessTable) (tid : UInt64) : Option (UInt64 × Thread) :=
+  match t.entries.find? (fun e => e.2.tid == tid || e.2.threads.any (fun th => th.tid == tid)) with
+  | none => none
+  | some (pid, p) =>
+      if p.tid == tid then
+        some (pid, { tid := p.tid, pc := p.machine.cpu.pc, sp := p.machine.cpu.sp,
+                     tls := 0, clearChildTid := none })
+      else (p.threads.find? (fun th => th.tid == tid)).map (fun th => (pid, th))
+
+/-- Validate the futex word and enqueue a waiter. -/
+def ProcessTable.futexWait (t : ProcessTable) (pid tid addr expected bitset : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let word := (p.machine.cpu.mem.read32 addr).toUInt64
+      if word != (expected &&& 0xFFFFFFFF) then (t, errnoValue eagain)
+      else
+        ({ t with futexWaiters := t.futexWaiters ++
+            [{ tid := tid, addr := addr, bitset := bitset }] }, 0)
+
+def futexWakeSplit : List FutexWaiter → UInt64 → UInt64 → UInt64 →
+    List FutexWaiter × List FutexWaiter
+  | [], _, _, _ => ([], [])
+  | w :: ws, addr, bitset, limit =>
+      if limit > 0 && w.addr == addr && (w.bitset &&& bitset) != 0 then
+        let (rest, woken) := futexWakeSplit ws addr bitset (limit - 1)
+        (rest, w :: woken)
+      else
+        let (rest, woken) := futexWakeSplit ws addr bitset limit
+        (w :: rest, woken)
+
+/-- Wake up to `limit` futex waiters and return the woken list for scheduling. -/
+def ProcessTable.futexWakeWaiters (t : ProcessTable) (addr bitset limit : UInt64) :
+    ProcessTable × List FutexWaiter :=
+  let (rest, woken) := futexWakeSplit t.futexWaiters addr bitset limit
+  ({ t with futexWaiters := rest }, woken)
+
+/-- Wake up to `limit` futex waiters matching `addr` and `bitset`. -/
+def ProcessTable.futexWake (t : ProcessTable) (addr bitset limit : UInt64) :
+    ProcessTable × UInt64 :=
+  let (t', woken) := t.futexWakeWaiters addr bitset limit
+  (t', woken.length.toUInt64)
+
+/-- Linux futex syscall dispatcher supporting WAIT/WAKE and bitset variants. -/
+def ProcessTable.applyFutex (t : ProcessTable) (pid uaddr op val timeout uaddr2 val3 : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := timeout
+  let _ := uaddr2
+  let cmd := futexCmd op
+  if cmd == Arm64User.Linux.futexWait || cmd == Arm64User.Linux.futexWaitBitset then
+    let bitset := if cmd == Arm64User.Linux.futexWaitBitset then val3 else 0xFFFFFFFF
+    let tid := match t.find? pid with | some p => p.tid | none => pid
+    t.futexWait pid tid uaddr val bitset
+  else if cmd == Arm64User.Linux.futexWake || cmd == Arm64User.Linux.futexWakeBitset then
+    let bitset := if cmd == Arm64User.Linux.futexWakeBitset then val3 else 0xFFFFFFFF
+    t.futexWake uaddr bitset val
+  else (t, errnoValue einval)
+
+/-- Process-table level Linux syscall dispatcher adding clone/futex/gettid. -/
+def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match sys with
+      | .clone flags childStack parentTid childTid tls =>
+          match t.cloneThread pid flags childStack parentTid childTid tls with
+          | some (t', r) => (t', r)
+          | none => (t, errnoValue esrch)
+      | .futex uaddr op val timeout uaddr2 val3 =>
+          t.applyFutex pid uaddr op val timeout uaddr2 val3
+      | .gettid => (t, p.tid)
+      | _ =>
+          let (p', r) := p.applySyscall sys
+          let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+          ({ t with entries := entries' }, r)
+
+end Arm64User.Machine

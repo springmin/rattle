@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+name = "arm64"
+defaultTargets = ["Arm64", "Arm64Example"]
+leanOptions = { autoImplicit = false }
+
+[[lean_lib]]
+name = "Arm64"
+globs = ["Arm64.*"]
+
+[[lean_lib]]
+name = "Arm64Example"
+srcDir = "../example"
+globs = ["Arm64Example.+"]

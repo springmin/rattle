@@ -1,0 +1,2052 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64.Syntax.Instr
+import Arm64.State.FpSimd
+import Arm64.Decode.Decode
+
+namespace Arm64
+
+private def imm21Parts (imm : UInt32) : UInt32 × UInt32 :=
+  ((imm &&& 3) <<< 29, ((imm >>> 2) &&& 0x7FFFF) <<< 5)
+
+private def pairPrefix (base : UInt32) (rt rt2 rn : Reg) (imm7 : UInt32) : UInt32 :=
+  base ||| ((imm7 &&& 0x7F) <<< 15) ||| (rt2.val.toUInt32 <<< 10)
+    ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+
+private def selectEncode (op op2 : UInt32) (rd rn rm : Reg) (cond : Cond) : UInt32 :=
+  (0x9A800000 : UInt32) ||| (op <<< 30) ||| (rm.val.toUInt32 <<< 16)
+    ||| (condBits cond <<< 12) ||| (op2 <<< 10)
+    ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
+private def dp2Encode (opcode : UInt32) (rd rn rm : Reg) : UInt32 :=
+  (0x9AC00000 : UInt32) ||| (opcode <<< 10) ||| (rm.val.toUInt32 <<< 16)
+    ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
+private def oneSourceEncode (opcode : UInt32) (rd rn : Reg) : UInt32 :=
+  (0xDAC00000 : UInt32) ||| (opcode <<< 10)
+    ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
+private def addShiftEncodeBits (shift : UInt32) : UInt32 :=
+  (((shift >>> 8) &&& 3) <<< 22) ||| ((shift &&& 0x3F) <<< 10)
+
+private def logicRegEncode (base : UInt32) (nbit : UInt32) (rd rn rm : Reg)
+    (kind : ShiftKind) (amount : UInt32) : UInt32 :=
+  base ||| (shiftKindBits kind <<< 22) ||| (nbit <<< 21) ||| ((amount &&& 0x3F) <<< 10)
+    ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
+
+private def vecSizeQBit (size : VecSize) : UInt32 :=
+  if vecSizeIsQ size then (0x40000000 : UInt32) else 0
+
+private def vecSizeField (size : VecSize) : UInt32 :=
+  match size with
+  | .b16 | .b8 => 0
+  | .h8 | .h4 => 1
+  | .s4 | .s2 => 2
+  | .d2 => 3
+
+private def vec3SameEncode (base : UInt32) (size : VecSize) (rd rn rm : Reg) : UInt32 :=
+  base ||| vecSizeQBit size ||| (vecSizeField size <<< 22)
+    ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
+
+private def vecFpSizeFields (size : VecSize) : UInt32 :=
+  vecSizeQBit size ||| (if size = .d2 then (0x00400000 : UInt32) else 0)
+
+private def vecFp3SameEncode (base : UInt32) (size : VecSize) (rd rn rm : Reg) : UInt32 :=
+  base ||| vecFpSizeFields size
+    ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
+private def vecFpUnaryEncode (base : UInt32) (size : VecSize) (rd rn : Reg) : UInt32 :=
+  base ||| vecFpSizeFields size ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
+/-- Encode the modelled A64 instruction subset to its 32-bit little-endian machine word. -/
+def encode (i : Instr) : UInt32 :=
+  match i with
+  | .nop => (0xD503201F : UInt32)
+  | .movz rd imm hw =>
+      (0xD2800000 : UInt32) ||| ((hw &&& 3) <<< 21) ||| ((imm &&& 0xFFFF) <<< 5) ||| rd.val.toUInt32
+  | .movk rd imm hw =>
+      (0xF2800000 : UInt32) ||| ((hw &&& 3) <<< 21) ||| ((imm &&& 0xFFFF) <<< 5) ||| rd.val.toUInt32
+  | .movn rd imm hw =>
+      (0x92800000 : UInt32) ||| ((hw &&& 3) <<< 21) ||| ((imm &&& 0xFFFF) <<< 5) ||| rd.val.toUInt32
+  | .movzW rd imm hw =>
+      (0x52800000 : UInt32) ||| ((hw &&& 1) <<< 21) ||| ((imm &&& 0xFFFF) <<< 5) ||| rd.val.toUInt32
+  | .movkW rd imm hw =>
+      (0x72800000 : UInt32) ||| ((hw &&& 1) <<< 21) ||| ((imm &&& 0xFFFF) <<< 5) ||| rd.val.toUInt32
+  | .movnW rd imm hw =>
+      (0x12800000 : UInt32) ||| ((hw &&& 1) <<< 21) ||| ((imm &&& 0xFFFF) <<< 5) ||| rd.val.toUInt32
+  | .adr rd imm21 =>
+      let (lo, hi) := imm21Parts imm21
+      (0x10000000 : UInt32) ||| lo ||| hi ||| rd.val.toUInt32
+  | .adrp rd imm21 =>
+      let (lo, hi) := imm21Parts imm21
+      (0x90000000 : UInt32) ||| lo ||| hi ||| rd.val.toUInt32
+  | .addWImm rd rn imm shift12 =>
+      (0x11000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .addsWImm rd rn imm shift12 =>
+      (0x31000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subWImm rd rn imm shift12 =>
+      (0x51000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subsWImm rd rn imm shift12 =>
+      (0x71000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .cmpWImm rn imm shift12 =>
+      (0x71000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| (31 : UInt32)
+  | .addImm rd rn imm shift12 =>
+      (0x91000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .addsImm rd rn imm shift12 =>
+      (0xB1000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subImm rd rn imm shift12 =>
+      (0xD1000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subsImm rd rn imm shift12 =>
+      (0xF1000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .cmpImm rn imm shift12 =>
+      (0xF1000000 : UInt32) ||| (if shift12 then (1 : UInt32) <<< 22 else (0 : UInt32))
+        ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| (31 : UInt32)
+  | .addWReg rd rn rm shift =>
+      (0x0B000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .addsWReg rd rn rm shift =>
+      (0x2B000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subWReg rd rn rm shift =>
+      (0x4B000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subsWReg rd rn rm shift =>
+      (0x6B000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .cmpWReg rn rm shift =>
+      (0x6B000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| (31 : UInt32)
+  | .addReg rd rn rm shift =>
+      (0x8B000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .addsReg rd rn rm shift =>
+      (0xAB000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subReg rd rn rm shift =>
+      (0xCB000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .subsReg rd rn rm shift =>
+      (0xEB000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .cmpReg rn rm shift =>
+      (0xEB000000 : UInt32) ||| addShiftEncodeBits shift ||| (rm.val.toUInt32 <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| (31 : UInt32)
+  | .movReg rd rm =>
+      (0xAA0003E0 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| rd.val.toUInt32
+  | .movWReg rd rm =>
+      (0x2A0003E0 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| rd.val.toUInt32
+  | .andWReg rd rn rm kind amount => logicRegEncode (0x0A000000 : UInt32) 0 rd rn rm kind amount
+  | .orrWReg rd rn rm kind amount => logicRegEncode (0x2A000000 : UInt32) 0 rd rn rm kind amount
+  | .eorWReg rd rn rm kind amount => logicRegEncode (0x4A000000 : UInt32) 0 rd rn rm kind amount
+  | .andsWReg rd rn rm kind amount => logicRegEncode (0x6A000000 : UInt32) 0 rd rn rm kind amount
+  | .andReg rd rn rm kind amount => logicRegEncode (0x8A000000 : UInt32) 0 rd rn rm kind amount
+  | .bicReg rd rn rm kind amount => logicRegEncode (0x8A000000 : UInt32) 1 rd rn rm kind amount
+  | .bicWReg rd rn rm kind amount => logicRegEncode (0x0A000000 : UInt32) 1 rd rn rm kind amount
+  | .ornWReg rd rn rm kind amount => logicRegEncode (0x2A000000 : UInt32) 1 rd rn rm kind amount
+  | .eonWReg rd rn rm kind amount => logicRegEncode (0x4A000000 : UInt32) 1 rd rn rm kind amount
+  | .bicsWReg rd rn rm kind amount => logicRegEncode (0x6A000000 : UInt32) 1 rd rn rm kind amount
+  | .orrReg rd rn rm kind amount => logicRegEncode (0xAA000000 : UInt32) 0 rd rn rm kind amount
+  | .ornReg rd rn rm kind amount => logicRegEncode (0xAA000000 : UInt32) 1 rd rn rm kind amount
+  | .eorReg rd rn rm kind amount => logicRegEncode (0xCA000000 : UInt32) 0 rd rn rm kind amount
+  | .eonReg rd rn rm kind amount => logicRegEncode (0xCA000000 : UInt32) 1 rd rn rm kind amount
+  | .andsReg rd rn rm kind amount => logicRegEncode (0xEA000000 : UInt32) 0 rd rn rm kind amount
+  | .bicsReg rd rn rm kind amount => logicRegEncode (0xEA000000 : UInt32) 1 rd rn rm kind amount
+  | .madd rd rn rm ra =>
+      (0x9B000000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .msub rd rn rm ra =>
+      (0x9B008000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .madd32 rd rn rm ra =>
+      (0x1B000000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .msub32 rd rn rm ra =>
+      (0x1B008000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .umulh rd rn rm =>
+      (0x9BC07C00 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .smulh rd rn rm =>
+      (0x9B407C00 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .extr rd rn rm lsb =>
+      (0x93C00000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| ((lsb &&& 0x3F) <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .extrW rd rn rm lsb =>
+      (0x13800000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| ((lsb &&& 0x3F) <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .csel rd rn rm cond => selectEncode (0 : UInt32) 0 rd rn rm cond
+  | .csinc rd rn rm cond => selectEncode 0 1 rd rn rm cond
+  | .csinv rd rn rm cond => selectEncode 1 0 rd rn rm cond
+  | .csneg rd rn rm cond => selectEncode 1 1 rd rn rm cond
+  | .faddS rd rn rm =>
+      (0x1E202800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fsubS rd rn rm =>
+      (0x1E203800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmulS rd rn rm =>
+      (0x1E200800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fdivS rd rn rm =>
+      (0x1E201800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fminmaxS op rd rn rm =>
+      (match op with
+       | .fmax => (0x1E204800 : UInt32)
+       | .fmin => (0x1E205800 : UInt32)
+       | .fmaxnm => (0x1E206800 : UInt32)
+       | .fminnm => (0x1E207800 : UInt32))
+        ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmovGprToS rd rn =>
+      (0x1E270000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmovSToGpr rd rn =>
+      (0x1E260000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintS mode rd rn =>
+      (match mode with
+       | .n => (0x1E244000 : UInt32)
+       | .p => (0x1E24C000 : UInt32)
+       | .m => (0x1E254000 : UInt32)
+       | .z => (0x1E25C000 : UInt32)
+       | .a => (0x1E264000 : UInt32)
+       | .x => (0x1E274000 : UInt32)
+       | .i => (0x1E27C000 : UInt32))
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtIntS mode rd rn =>
+      (match mode with
+       | .ns => (0x9E200000 : UInt32)
+       | .nu => (0x9E210000 : UInt32)
+       | .ps => (0x9E280000 : UInt32)
+       | .pu => (0x9E290000 : UInt32)
+       | .ms => (0x9E300000 : UInt32)
+       | .mu => (0x9E310000 : UInt32)
+       | .as => (0x9E240000 : UInt32)
+       | .au => (0x9E250000 : UInt32))
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fabsS rd rn => (0x1E20C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fnegS rd rn => (0x1E214000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fsqrtS rd rn => (0x1E21C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcmpS rn rm =>
+      (0x1E202000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
+  | .fcmpZeroS rn =>
+      (0x1E202008 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+  | .scvtfS rd rn =>
+      (0x9E220000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtzsS rd rn =>
+      (0x9E380000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtzuS rd rn =>
+      (0x9E390000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtsd rd rn =>
+      (0x1E22C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtds rd rn =>
+      (0x1E624000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintN rd rn => (0x1E644000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintP rd rn => (0x1E64C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintM rd rn => (0x1E654000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintZ rd rn => (0x1E65C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintA rd rn => (0x1E664000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintX rd rn => (0x1E674000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .frintI rd rn => (0x1E67C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtns rd rn => (0x9E600000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtnu rd rn => (0x9E610000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtps rd rn => (0x9E680000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtpu rd rn => (0x9E690000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtms rd rn => (0x9E700000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtmu rd rn => (0x9E710000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtas rd rn => (0x9E640000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtau rd rn => (0x9E650000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fadd rd rn rm =>
+      (0x1E602800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fsub rd rn rm =>
+      (0x1E603800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmul rd rn rm =>
+      (0x1E600800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fdiv rd rn rm =>
+      (0x1E601800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fabs rd rn => (0x1E60C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fneg rd rn => (0x1E614000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fsqrt rd rn => (0x1E61C000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmax rd rn rm =>
+      (0x1E604800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmin rd rn rm =>
+      (0x1E605800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmaxnm rd rn rm =>
+      (0x1E606800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fminnm rd rn rm =>
+      (0x1E607800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmadd rd rn rm ra =>
+      (0x1F400000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmsub rd rn rm ra =>
+      (0x1F408000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fnmadd rd rn rm ra =>
+      (0x1F600000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fnmsub rd rn rm ra =>
+      (0x1F608000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmaddS rd rn rm ra =>
+      (0x1F000000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmsubS rd rn rm ra =>
+      (0x1F008000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fnmaddS rd rn rm ra =>
+      (0x1F200000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fnmsubS rd rn rm ra =>
+      (0x1F208000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcmp rn rm =>
+      (0x1E602000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
+  | .fcmpZero rn =>
+      (0x1E602008 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+  | .fmovReg rd rn =>
+      (0x1E604000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmovGprToFp rd rn =>
+      (0x9E670000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fmovFpToGpr rd rn =>
+      (0x9E660000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .scvtf rd rn =>
+      (0x9E620000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtzs rd rn =>
+      (0x9E780000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .fcvtzu rd rn =>
+      (0x9E790000 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vadd16b rd rn rm =>
+      (0x4E208400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vsub16b rd rn rm =>
+      (0x6E208400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vadd8b rd rn rm =>
+      (0x0E208400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vsub8b rd rn rm =>
+      (0x2E208400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vadd4s rd rn rm =>
+      (0x4EA08400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vsub4s rd rn rm =>
+      (0x6EA08400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vmul4s rd rn rm =>
+      (0x4EA09C00 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vadd2d rd rn rm =>
+      (0x4EE08400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vsub2d rd rn rm =>
+      (0x6EE08400 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .addpD rd rn =>
+      (0x5EF1B800 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .saddw2d rd rn rm =>
+      (0x0EA01000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .saddw2dHigh rd rn rm =>
+      (0x4EA01000 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vdup16b rd rn =>
+      (0x4E010C00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vdup4s rd rn =>
+      (0x4E040C00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vzero16b rd =>
+      (0x4F00E400 : UInt32) ||| rd.val.toUInt32
+  | .vzero2d rd =>
+      (0x6F00E400 : UInt32) ||| rd.val.toUInt32
+  | .vand16b rd rn rm =>
+      (0x4E201C00 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vbic16b rd rn rm =>
+      (0x4E601C00 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .veor rd rn rm =>
+      (0x6E201C00 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vorr rd rn rm =>
+      (0x4EA01C00 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vAddSize size rd rn rm =>
+      vec3SameEncode (0x0E208400 : UInt32) size rd rn rm
+  | .vSubSize size rd rn rm =>
+      vec3SameEncode (0x2E208400 : UInt32) size rd rn rm
+  | .vMulSize size rd rn rm =>
+      vec3SameEncode (0x0E209C00 : UInt32) size rd rn rm
+  | .vMinMax size op rd rn rm =>
+      let base : UInt32 :=
+        match op with
+        | .smax => 0x0E206400
+        | .smin => 0x0E206C00
+        | .umax => 0x2E206400
+        | .umin => 0x2E206C00
+      vec3SameEncode base size rd rn rm
+  | .vCmp size op rd rn rm =>
+      let base : UInt32 :=
+        match op with
+        | .cmeq => 0x2E208C00
+        | .cmtst => 0x0E208C00
+        | .cmgt => 0x0E203400
+        | .cmge => 0x0E203C00
+        | .cmhi => 0x2E203400
+        | .cmhs => 0x2E203C00
+      vec3SameEncode base size rd rn rm
+  | .vMla size sub rd rn rm =>
+      vec3SameEncode (if sub then (0x2E209400 : UInt32) else (0x0E209400 : UInt32)) size rd rn rm
+  | .vUnary size op rd rn =>
+      let base : UInt32 :=
+        match op with
+        | .abs => 0x0E20B800
+        | .neg => 0x2E20B800
+        | .not => 0x2E205800
+      base ||| vecSizeQBit size ||| (vecSizeField size <<< 22)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vMovi size imm8 shift rd =>
+      let imm := imm8 &&& 0xFF
+      let base : UInt32 := if size = .d2 then 0x2F000400 else 0x0F000400
+      let cmode : UInt32 :=
+        match size with
+        | .b16 | .b8 | .d2 => 0xE
+        | .h8 | .h4 => if shift == 8 then 0xA else 0x8
+        | .s4 | .s2 => (shift / 4) &&& 0xF
+      base ||| vecSizeQBit size ||| ((imm &&& 0xE0) <<< 11) ||| ((imm &&& 0x1F) <<< 5)
+        ||| (cmode <<< 12) ||| rd.val.toUInt32
+  | .vFp op =>
+      match op with
+      | .bin size kind rd rn rm =>
+          let base : UInt32 :=
+            match kind with
+            | .fadd => 0x0E20D400
+            | .fsub => 0x0EA0D400
+            | .fmul => 0x2E20DC00
+            | .fdiv => 0x2E20FC00
+            | .fmax => 0x0E20F400
+            | .fmin => 0x0EA0F400
+            | .fmaxnm => 0x0E20C400
+            | .fminnm => 0x0EA0C400
+          vecFp3SameEncode base size rd rn rm
+      | .unary size kind rd rn =>
+          let base : UInt32 :=
+            match kind with
+            | .fabs => 0x0EA0F800
+            | .fneg => 0x2EA0F800
+            | .fsqrt => 0x2EA1F800
+          vecFpUnaryEncode base size rd rn
+      | .mla size sub rd rn rm =>
+          vecFp3SameEncode (if sub then (0x0EA0CC00 : UInt32) else (0x0E20CC00 : UInt32)) size rd rn rm
+      | .cvt size kind rd rn =>
+          let base : UInt32 :=
+            match kind with
+            | .scvtf => 0x0E21D800
+            | .ucvtf => 0x2E21D800
+            | .fcvtzs => 0x0EA1B800
+            | .fcvtzu => 0x2EA1B800
+          vecFpUnaryEncode base size rd rn
+      | .rint size mode rd rn =>
+          let base : UInt32 :=
+            match mode with
+            | .n => 0x0E218800
+            | .p => 0x0EA18800
+            | .m => 0x0E219800
+            | .z => 0x0EA19800
+            | .a => 0x2E218800
+            | .x => 0x2E219800
+            | .i => 0x2EA19800
+          vecFpUnaryEncode base size rd rn
+      | .cvtInt size mode rd rn =>
+          let base : UInt32 :=
+            match mode with
+            | .ns => 0x0E21A800
+            | .nu => 0x2E21A800
+            | .ps => 0x0EA1A800
+            | .pu => 0x2EA1A800
+            | .ms => 0x0E21B800
+            | .mu => 0x2E21B800
+            | .as => 0x0E21C800
+            | .au => 0x2E21C800
+          vecFpUnaryEncode base size rd rn
+      | .cmp size kind rd rn rm =>
+          let base : UInt32 :=
+            match kind with
+            | .fcmeq => 0x0E20E400
+            | .fcmgt => 0x2EA0E400
+            | .fcmge => 0x2E20E400
+            | .facgt => 0x2EA0EC00
+          vecFp3SameEncode base size rd rn rm
+      | .misc mop =>
+          match mop with
+          | .bitSelect kind rd rn rm =>
+              let base : UInt32 :=
+                match kind with
+                | .bsl => 0x6E601C00
+                | .bit => 0x6EA01C00
+                | .bif => 0x6EE01C00
+              base ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .dupLane size index rd rn =>
+              let tz : Nat :=
+                match size with
+                | .b16 | .b8 => 0
+                | .h8 | .h4 => 1
+                | .s4 | .s2 => 2
+                | .d2 => 3
+              let imm5 := (index.toNat <<< (tz + 1)) ||| (1 <<< tz)
+              let base : UInt32 := 0x0E000400
+              base ||| vecSizeQBit size ||| (UInt32.ofNat (imm5 &&& 0x1F) <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .fmovVecImm size imm8 rd =>
+              let imm := imm8 &&& 0xFF
+              let base : UInt32 := if size = .d2 then 0x2F00F400 else 0x0F00F400
+              base ||| (if size = .s4 || size = .d2 then (0x40000000 : UInt32) else 0)
+                ||| ((imm &&& 0xE0) <<< 11) ||| ((imm &&& 0x1F) <<< 5) ||| rd.val.toUInt32
+          | .fmovScalarImm isDouble imm8 rd =>
+              let base : UInt32 := if isDouble then 0x1E601000 else 0x1E201000
+              base ||| ((imm8 &&& 0xFF) <<< 13) ||| rd.val.toUInt32
+          | .fcsel isDouble rd rn rm cond =>
+              let base : UInt32 := if isDouble then 0x1E600C00 else 0x1E200C00
+              base ||| (rm.val.toUInt32 <<< 16) ||| (condBits cond <<< 12)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .fcvtIntW mode srcDouble rd rn =>
+              let base : UInt32 :=
+                match mode with
+                | .ns => 0x1E200000
+                | .nu => 0x1E210000
+                | .as => 0x1E240000
+                | .au => 0x1E250000
+                | .ps => 0x1E280000
+                | .pu => 0x1E290000
+                | .ms => 0x1E300000
+                | .mu => 0x1E310000
+                | .zs => 0x1E380000
+                | .zu => 0x1E390000
+              let base := if srcDouble then base ||| 0x00400000 else base
+              base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .condSelW kind rd rn rm cond =>
+              let op : UInt32 :=
+                match kind with
+                | .csel => 0 | .csinc => 0 | .csinv => 1 | .csneg => 1
+              let op2 : UInt32 :=
+                match kind with
+                | .csel => 0 | .csinc => 1 | .csinv => 0 | .csneg => 1
+              (0x1A800000 : UInt32) ||| (op <<< 30) ||| (rm.val.toUInt32 <<< 16)
+                ||| (condBits cond <<< 12) ||| (op2 <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .moviScalarD imm8 rd =>
+              let imm := imm8 &&& 0xFF
+              (0x2F00E400 : UInt32) ||| ((imm &&& 0xE0) <<< 11)
+                ||| ((imm &&& 0x1F) <<< 5) ||| rd.val.toUInt32
+          | .readLane signed size index dest64 rd rn =>
+              let tz : Nat :=
+                match size with
+                | .b16 | .b8 => 0
+                | .h8 | .h4 => 1
+                | .s4 | .s2 => 2
+                | .d2 => 3
+              let imm5 := (index.toNat <<< (tz + 1)) ||| (1 <<< tz)
+              let base : UInt32 := if signed then 0x0E002C00 else 0x0E003C00
+              let base := if dest64 then base ||| 0x40000000 else base
+              base ||| (UInt32.ofNat (imm5 &&& 0x1F) <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .insLaneGpr size index rd rn =>
+              let tz : Nat :=
+                match size with
+                | .b16 | .b8 => 0
+                | .h8 | .h4 => 1
+                | .s4 | .s2 => 2
+                | .d2 => 3
+              let imm5 := (index.toNat <<< (tz + 1)) ||| (1 <<< tz)
+              (0x4E001C00 : UInt32) ||| (UInt32.ofNat (imm5 &&& 0x1F) <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .insLaneVec size dstIndex srcIndex rd rn =>
+              let tz : Nat :=
+                match size with
+                | .b16 | .b8 => 0
+                | .h8 | .h4 => 1
+                | .s4 | .s2 => 2
+                | .d2 => 3
+              let imm5 := (dstIndex.toNat <<< (tz + 1)) ||| (1 <<< tz)
+              let bytesPer := vecSizeBits size / 8
+              let srcByte := srcIndex.toNat * bytesPer
+              (0x6E000400 : UInt32) ||| (UInt32.ofNat (imm5 &&& 0x1F) <<< 16)
+                ||| (UInt32.ofNat (srcByte &&& 0xF) <<< 11)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .perm kind size rd rn rm =>
+              let base : UInt32 :=
+                match kind with
+                | .uzp1 => 0x0E001800
+                | .uzp2 => 0x0E005800
+                | .zip1 => 0x0E003800
+                | .zip2 => 0x0E007800
+                | .trn1 => 0x0E002800
+                | .trn2 => 0x0E006800
+              vec3SameEncode base size rd rn rm
+          | .fcvtl high rd rn =>
+              let base : UInt32 := if high then 0x4E617800 else 0x0E617800
+              base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .fcvtn high rd rn =>
+              let base : UInt32 := if high then 0x4E616800 else 0x0E616800
+              base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .widenShift unsigned high srcBits shift rd rn =>
+              let imm7 := (srcBits + shift) &&& 0x7F
+              (0x0F00A400 : UInt32)
+                ||| (if unsigned then (0x20000000 : UInt32) else 0)
+                ||| (if high then (0x40000000 : UInt32) else 0)
+                ||| ((imm7 &&& 0x7F) <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .simdScalarCvt op isDouble rd rn =>
+              let base : UInt32 :=
+                match op, isDouble with
+                | .scvtf, false => 0x5E21D800
+                | .ucvtf, false => 0x7E21D800
+                | .fcvtzs, false => 0x5EA1B800
+                | .fcvtzu, false => 0x7EA1B800
+                | .scvtf, true => 0x5E61D800
+                | .ucvtf, true => 0x7E61D800
+                | .fcvtzs, true => 0x5EE1B800
+                | .fcvtzu, true => 0x7EE1B800
+              base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .tbz isNz rt bit imm14 =>
+              let base : UInt32 := if isNz then 0x37000000 else 0x36000000
+              let hi : UInt32 := if bit >= 32 then (0x80000000 : UInt32) else 0
+              base ||| hi ||| ((bit &&& 0x1F) <<< 19) ||| ((imm14 &&& 0x3FFF) <<< 5)
+                ||| rt.val.toUInt32
+          | .addCarry isSub setFlags is64 rd rn rm =>
+              let base : UInt32 := 0x1A000000
+              let sf : UInt32 := if is64 then 0x80000000 else 0
+              let op : UInt32 := if isSub then 0x40000000 else 0
+              let sbit : UInt32 := if setFlags then 0x20000000 else 0
+              base ||| sf ||| op ||| sbit ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .bitsOp is64 op rd rn =>
+              let base : UInt32 :=
+                match is64, op with
+                | true, .clz => 0xDAC01000
+                | true, .cls => 0xDAC01400
+                | true, .rbit => 0xDAC00000
+                | true, .rev16 => 0xDAC00400
+                | true, .rev32 => 0xDAC00800
+                | true, .rev => 0xDAC00C00
+                | false, .clz => 0x5AC01000
+                | false, .cls => 0x5AC01400
+                | false, .rbit => 0x5AC00000
+                | false, .rev16 => 0x5AC00400
+                | false, .rev32 => 0x5AC00800
+                | false, .rev => 0x5AC00800
+              base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .ldp32 mode rt rt2 rn imm7 =>
+              let base : UInt32 :=
+                match mode with
+                | .offset => 0x29400000
+                | .pre => 0x29C00000
+                | .post => 0x28C00000
+              pairPrefix base rt rt2 rn imm7
+          | .stp32 mode rt rt2 rn imm7 =>
+              let base : UInt32 :=
+                match mode with
+                | .offset => 0x29000000
+                | .pre => 0x29800000
+                | .post => 0x28800000
+              pairPrefix base rt rt2 rn imm7
+          | .ldurSigned bits rt rn imm9 =>
+              let base : UInt32 :=
+                if bits == 8 then 0x38800000
+                else if bits == 16 then 0x78800000
+                else 0xB8800000
+              base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .sturSized bits rt rn imm9 =>
+              let base : UInt32 := if bits == 8 then 0x38000000 else 0x78000000
+              base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .structSingle isLoad numRegs size isPost rm rt rn =>
+              let opcode : UInt32 :=
+                if numRegs == 1 then 0x7000
+                else if numRegs == 2 then 0xA000
+                else if numRegs == 3 then 0x6000
+                else 0x2000
+              let base : UInt32 := (0x0C000000 : UInt32) ||| vecSizeQBit size
+                ||| (if isLoad then (0x00400000 : UInt32) else 0)
+                ||| (if isPost then (0x00800000 : UInt32) else 0)
+              base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
+                ||| opcode ||| (vecSizeField size <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .structPair isLoad size isPost rm rt rn =>
+              let base : UInt32 := (0x0C000000 : UInt32) ||| vecSizeQBit size
+                ||| (if isLoad then (0x00400000 : UInt32) else 0)
+                ||| (if isPost then (0x00800000 : UInt32) else 0)
+              base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
+                ||| (0x8000 : UInt32) ||| (vecSizeField size <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .memRegOffset bits isLoad rt rn rm option scaled =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x38200800 : UInt32) ||| (sz <<< 30)
+                ||| (if isLoad then (0x00400000 : UInt32) else 0)
+                ||| (rm.val.toUInt32 <<< 16) ||| ((option &&& 7) <<< 13)
+                ||| (if scaled then (0x1000 : UInt32) else 0)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .svePtrue bits pattern pd =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x2518E000 : UInt32) ||| (sz <<< 22)
+                ||| ((pattern &&& 0x1F) <<< 5) ||| (pd &&& 0xF)
+          | .svePfalse pd =>
+              (0x2518E400 : UInt32) ||| (pd &&& 0xF)
+          | .sveLoadReplicate bits zt rn pg imm6 =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x84408000 : UInt32) ||| (sz <<< 13) ||| (sz <<< 23)
+                ||| (rn.val.toUInt32 <<< 5) ||| ((pg &&& 7) <<< 10)
+                ||| ((imm6 &&& 0x3F) <<< 16) ||| zt.val.toUInt32
+          | .sveMovGpr bits zd rs =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x05203800 : UInt32) ||| (sz <<< 22)
+                ||| (rs.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .svePerm kind bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let base : UInt32 :=
+                match kind with
+                | .zip1 => 0x05206000
+                | .zip2 => 0x05206400
+                | .uzp1 => 0x05206800
+                | .uzp2 => 0x05206C00
+                | .trn1 => 0x05207000
+                | .trn2 => 0x05207400
+              base ||| (sz <<< 22) ||| (zm.val.toUInt32 <<< 16)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveRev bits zd zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x05383800 : UInt32) ||| (sz <<< 22)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveSel bits pg zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x0520C000 : UInt32) ||| (sz <<< 22) ||| (zm.val.toUInt32 <<< 16)
+                ||| ((pg &&& 0xF) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveCntp bits xd pg pn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x25208000 : UInt32) ||| (sz <<< 22) ||| ((pg &&& 0xF) <<< 10)
+                ||| ((pn &&& 0x1F) <<< 5) ||| xd.val.toUInt32
+          | .sveRdvl xd imm6 =>
+              (0x04BF5000 : UInt32) ||| ((imm6 &&& 0x3F) <<< 5)
+                ||| xd.val.toUInt32
+          | .sveAddvl xd xn imm6 =>
+              (0x04205000 : UInt32) ||| (xn.val.toUInt32 <<< 16)
+                ||| ((imm6 &&& 0x3F) <<< 5) ||| xd.val.toUInt32
+          | .sveSatArith kind bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 :=
+                match kind with
+                | .sqadd => 0
+                | .uqadd => 1
+                | .sqsub => 2
+                | .uqsub => 3
+              (0x04201000 : UInt32) ||| (sz <<< 22) ||| (op <<< 10)
+                ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveUnpk signed high bits zd zn =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              let op5 : UInt32 :=
+                (if signed then (16 : UInt32) else 18) + (if high then 1 else 0)
+              (0x05203800 : UInt32) ||| ((op5 &&& 0x1F) <<< 16)
+                ||| (sz <<< 22) ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveCount isIncDec isDec bits rd pattern mulMinus1 =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x0420E000 : UInt32) ||| (sz <<< 22)
+                ||| (if isIncDec then (1 : UInt32) <<< 20 else 0)
+                ||| ((mulMinus1 &&& 0xF) <<< 16)
+                ||| (if isDec then (1 : UInt32) <<< 10 else 0)
+                ||| ((pattern &&& 0x1F) <<< 5) ||| rd.val.toUInt32
+          | .sveContigScalar isStore bits zt rn rm pg =>
+              let base : UInt32 :=
+                if isStore then
+                  (if bits == 8 then 0xE4004000
+                   else if bits == 16 then 0xE4A04000
+                   else if bits == 32 then 0xE5404000 else 0xE5E04000)
+                else
+                  (if bits == 8 then 0xA4004000
+                   else if bits == 16 then 0xA4A04000
+                   else if bits == 32 then 0xA5404000 else 0xA5E04000)
+              base ||| (rm.val.toUInt32 <<< 16) ||| ((pg &&& 7) <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+          | .sveFpFma kind bits pg zd zn zm =>
+              let op : UInt32 :=
+                match kind with
+                | .fmla => 0
+                | .fmls => 1
+                | .fmad => 4
+                | .fmsb => 5
+              (0x65A00000 : UInt32) ||| (if bits == 64 then (1 : UInt32) <<< 22 else 0)
+                ||| (op <<< 13) ||| (zm.val.toUInt32 <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveFpCmp kind bits pd pg zn zm =>
+              let op : UInt32 :=
+                match kind with
+                | .ge => 0
+                | .gt => 1
+                | .eq => 2
+                | .ne => 3
+                | .acge => 5
+                | .acgt => 7
+              (0x65804000 : UInt32) ||| (if bits == 64 then (1 : UInt32) <<< 22 else 0)
+                ||| (if (op &&& 1) != 0 then (1 : UInt32) <<< 4 else 0)
+                ||| (if (op &&& 2) != 0 then (1 : UInt32) <<< 13 else 0)
+                ||| (if (op &&& 4) != 0 then (1 : UInt32) <<< 15 else 0)
+                ||| (zm.val.toUInt32 <<< 16) ||| ((pg &&& 7) <<< 10)
+                ||| (zn.val.toUInt32 <<< 5) ||| (pd &&& 0xF)
+          | .sveArith isSub bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04200000 : UInt32) ||| (sz <<< 22)
+                ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32 ||| (if isSub then (0x400 : UInt32) else 0)
+          | .sveLogic kind zd zn zm =>
+              let base : UInt32 :=
+                match kind with
+                | .and => 0x04203000
+                | .orr => 0x04603000
+                | .eor => 0x04A03000
+              base ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveContig isStore bits zt rn pg =>
+              let base : UInt32 :=
+                if isStore then
+                  (if bits == 8 then 0xE400E000
+                   else if bits == 16 then 0xE4A0E000
+                   else if bits == 32 then 0xE540E000 else 0xE5E0E000)
+                else
+                  (if bits == 8 then 0xA400A000
+                   else if bits == 16 then 0xA4A0A000
+                   else if bits == 32 then 0xA540A000 else 0xA5E0A000)
+              base ||| ((pg &&& 7) <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+          | .sveContigNt isStore bits zt rn pg =>
+              let base : UInt32 :=
+                if isStore then
+                  (if bits == 8 then 0xE410E000
+                   else if bits == 16 then 0xE490E000
+                   else if bits == 32 then 0xE510E000 else 0xE590E000)
+                else
+                  (if bits == 8 then 0xA400E000
+                   else if bits == 16 then 0xA480E000
+                   else if bits == 32 then 0xA500E000 else 0xA580E000)
+              base ||| ((pg &&& 7) <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+          | .sveContigNtOff isStore bits zt rn pg imm4 =>
+              let base : UInt32 :=
+                if isStore then
+                  (if bits == 8 then 0xE410E000
+                   else if bits == 16 then 0xE490E000
+                   else if bits == 32 then 0xE510E000 else 0xE590E000)
+                else
+                  (if bits == 8 then 0xA400E000
+                   else if bits == 16 then 0xA480E000
+                   else if bits == 32 then 0xA500E000 else 0xA580E000)
+              base ||| ((imm4 &&& 0xF) <<< 16) ||| ((pg &&& 7) <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+          | .sveContigNtScalar isStore bits zt rn rm pg =>
+              let base : UInt32 :=
+                if isStore then
+                  (if bits == 8 then 0xE4006000
+                   else if bits == 16 then 0xE4806000
+                   else if bits == 32 then 0xE5006000 else 0xE5806000)
+                else
+                  (if bits == 8 then 0xA400C000
+                   else if bits == 16 then 0xA480C000
+                   else if bits == 32 then 0xA500C000 else 0xA580C000)
+              base ||| (rm.val.toUInt32 <<< 16) ||| ((pg &&& 7) <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+          | .atomicLoad bits rt rn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x08DFFC00 : UInt32) ||| (sz <<< 30)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .atomicStore bits rt rn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x089FFC00 : UInt32) ||| (sz <<< 30)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .atomicExclLoad bits acquire rt rn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x085F7C00 : UInt32) ||| (sz <<< 30)
+                ||| (if acquire then (0x8000 : UInt32) else 0)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .atomicExclStore bits release ws rt rn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x08007C00 : UInt32) ||| (sz <<< 30)
+                ||| (if release then (0x8000 : UInt32) else 0)
+                ||| (ws.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
+                ||| rt.val.toUInt32
+          | .svePredLogic op pd pg pn pm =>
+              let base : UInt32 :=
+                match op with
+                | .and => 0x25004000
+                | .orr => 0x25804000
+                | .eor => 0x25004200
+                | .bic => 0x25004010
+              base ||| ((pm &&& 0xF) <<< 16) ||| ((pg &&& 0xF) <<< 10)
+                ||| ((pn &&& 0xF) <<< 5) ||| (pd &&& 0xF)
+          | .sveReduceAdd unsigned bits dd pg zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04002000 : UInt32) ||| (sz <<< 22)
+                ||| (if unsigned then (0x10000 : UInt32) else 0)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| dd.val.toUInt32
+          | .svePredBin pg bits op zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let opc : UInt32 :=
+                match op with
+                | .add => 0
+                | .sub => 1
+                | .smax => 8
+                | .umax => 9
+                | .smin => 0xA
+                | .umin => 0xB
+                | .orr => 0x18
+                | .eor => 0x19
+                | .and => 0x1A
+              (0x04000000 : UInt32) ||| (sz <<< 22) ||| (opc <<< 16)
+                ||| ((pg &&& 0xF) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveImmArith isSub shift8 bits zd imm8 =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x2520C000 : UInt32) ||| (sz <<< 22)
+                ||| (if isSub then (0x00010000 : UInt32) else 0)
+                ||| (if shift8 then (0x2000 : UInt32) else 0)
+                ||| ((imm8 &&& 0xFF) <<< 5) ||| zd.val.toUInt32
+          | .sveAbd unsigned bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := if unsigned then 0x0D else 0x0C
+              (0x04000000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .svePmul zd zn zm =>
+              (0x04206400 : UInt32) ||| (zm.val.toUInt32 <<< 16)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveTbl numTables zd zn zm =>
+              let op : UInt32 := if numTables == 1 then 4 else 2
+              (0x05202000 : UInt32) ||| (op <<< 10)
+                ||| (zn.val.toUInt32 <<< 5) ||| (zm.val.toUInt32 <<< 16)
+                ||| zd.val.toUInt32
+          | .sveTbx bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x05202C00 : UInt32) ||| (sz <<< 22)
+                ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveRshl unsigned bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := if unsigned then 3 else 2
+              (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveRoundShift unsigned bits pg zd amount =>
+              let enc : UInt32 :=
+                if bits == 8 || bits == 16 then 16 - amount
+                else if bits == 32 then 32 - amount
+                else 64 - amount
+              let baseSz : UInt32 :=
+                if bits == 8 || bits == 16 then 0
+                else if bits == 32 then (1 : UInt32) <<< 22
+                else (2 : UInt32) <<< 22
+              let high64 : UInt32 :=
+                if bits == 64 then ((enc >>> 5) &&& 1) <<< 22 else 0
+              let op : UInt32 := if unsigned then 0x0D else 0x0C
+              (0x04008000 : UInt32) ||| baseSz ||| high64 ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10)
+                ||| ((if bits == 16 then ((enc &&& 0xF) ||| 0x10) else (enc &&& 0x1F)) <<< 5)
+                ||| zd.val.toUInt32
+          | .sveVarShift kind bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 :=
+                match kind with
+                | .asr => 0x10
+                | .lsr => 0x11
+                | .lsl => 0x13
+              (0x04008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveIntReduce signed isMax bits pd pg zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 :=
+                if signed && isMax then 8
+                else if !signed && isMax then 9
+                else if signed && !isMax then 10
+                else 11
+              (0x04002000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| pd.val.toUInt32
+          | .sveMovPredImm bits zd imm8 shift8 pg =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x05104000 : UInt32) ||| (sz <<< 22)
+                ||| (if shift8 then (0x2000 : UInt32) else 0)
+                ||| ((pg &&& 7) <<< 16) ||| ((imm8 &&& 0xFF) <<< 5)
+                ||| zd.val.toUInt32
+          | .sveMovPredGpr bits zd rm pg =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x0528A000 : UInt32) ||| (sz <<< 22)
+                ||| ((pg &&& 7) <<< 10) ||| (rm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveGather isStore bits signedIdx scaled pg zt rn zm =>
+              let base : UInt32 :=
+                if bits == 32 then
+                  (if isStore then 0xE5408000 else 0x85004000)
+                else
+                  (if isStore then 0xE580A000 else 0xC5C0C000)
+              let signBit : UInt32 :=
+                if bits == 32 && signedIdx then
+                  (if isStore then 0x00004000 else 0x00400000)
+                else 0
+              let scaleBit : UInt32 := if scaled then 0x00200000 else 0
+              base ||| signBit ||| scaleBit ||| ((pg &&& 7) <<< 10)
+                ||| (zm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
+                ||| zt.val.toUInt32
+          | .sveSetffr => (0x252C9000 : UInt32)
+          | .sveWrffr pn =>
+              (0x25289000 : UInt32) ||| ((pn &&& 0xF) <<< 5)
+          | .sveRdffr pd pg predicated =>
+              let base : UInt32 := if predicated then 0x2518F000 else 0x2519F000
+              let pgPart : UInt32 :=
+                if predicated then ((pg &&& 0xF) <<< 5) else 0
+              base ||| (pd &&& 0xF) ||| pgPart
+          | .sveLast isAfter bits pd pg zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := if isAfter then 2 else 3
+              (0x05208000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| pd.val.toUInt32
+          | .sveBitReduce kind bits pd pg zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 :=
+                match kind with
+                | .orr => 0x18
+                | .eor => 0x19
+                | .and => 0x1A
+              (0x04002000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| pd.val.toUInt32
+          | .sveFpAddAcc size pd pg zm =>
+              let sz : UInt32 := if size == .d2 then 3 else 2
+              (0x65182000 : UInt32) ||| (sz <<< 22)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| pd.val.toUInt32
+          | .sveFpReduce op size pd pg zn =>
+              let sz : UInt32 := if size == .d2 then 3 else 2
+              let opcode : UInt32 :=
+                match op with
+                | .fadd => 0
+                | .fmaxnm => 4
+                | .fminnm => 5
+                | .fmax => 6
+                | .fmin => 7
+                | _ => 0
+              (0x65002000 : UInt32) ||| (sz <<< 22) ||| (opcode <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| pd.val.toUInt32
+          | .sveFpCross op sFromD pg zd zn =>
+              let opcode : UInt32 :=
+                match op with
+                | .fcvt => if sFromD then 0x0A else 0x0B
+                | .scvtf => if sFromD then 0x14 else 0x10
+                | .ucvtf => if sFromD then 0x15 else 0x11
+                | .fcvtzs => if sFromD then 0x18 else 0x1C
+                | .fcvtzu => if sFromD then 0x19 else 0x1D
+              (0x6500A000 : UInt32) ||| ((3 : UInt32) <<< 22) ||| (opcode <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveFpRint mode size pg zd zn =>
+              let sz : UInt32 := if size == .d2 then 3 else 2
+              let op : UInt32 :=
+                match mode with
+                | .n => 0x00 | .p => 0x01 | .m => 0x02 | .z => 0x03
+                | .a => 0x04 | .x => 0x06 | .i => 0x07
+              (0x6500A000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveFpCvt kind size pg zd zn =>
+              let sz : UInt32 := if size == .d2 then 3 else 2
+              let op : UInt32 :=
+                (match kind with
+                 | .scvtf => 0x14 | .ucvtf => 0x15
+                 | .fcvtzs => 0x1C | .fcvtzu => 0x1D)
+                + (if size == .d2 then 2 else 0)
+              (0x6500A000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveFpUnary op size pg zd zn =>
+              let sz : UInt32 := if size == .d2 then 3 else 2
+              let base : UInt32 :=
+                match op with
+                | .fabs => 0x041CA000
+                | .fneg => 0x041DA000
+                | .fsqrt => 0x650DA000
+              base ||| (sz <<< 22) ||| ((pg &&& 7) <<< 10)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveUnaryInt op bits pg zd zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let base : UInt32 :=
+                match op with
+                | .sabs => 0x0416A000
+                | .sneg => 0x0417A000
+                | .scls => 0x0418A000
+                | .sclz => 0x0419A000
+                | .scnt => 0x041AA000
+                | .snot => 0x041EA000
+                | .srbit => 0x05278000
+              base ||| (sz <<< 22) ||| ((pg &&& 7) <<< 10)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveExtend unsigned srcBits bits pg zd zn =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              let baseOp : UInt32 :=
+                if srcBits == 8 then 16 else if srcBits == 16 then 18 else 20
+              let opCode : UInt32 := baseOp ||| (if unsigned then 1 else 0)
+              (0x0400A000 : UInt32) ||| (sz <<< 22) ||| (opCode <<< 16) |||
+                ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveDupM n immr imms zd =>
+              (0x05C00000 : UInt32) ||| ((n &&& 1) <<< 17)
+                ||| ((immr &&& 0x3F) <<< 11) ||| ((imms &&& 0x3F) <<< 5)
+                ||| zd.val.toUInt32
+          | .sveImmMinMax signed isMax bits zd imm8 =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 :=
+                (if signed then 0 else 0x10000) |||
+                (if isMax then 0 else 0x20000)
+              (0x2528C000 : UInt32) ||| (sz <<< 22) ||| op
+                ||| ((imm8 &&& 0xFF) <<< 5) ||| zd.val.toUInt32
+          | .sveMovImm bits zd imm8 shift8 =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x2538C000 : UInt32) ||| (sz <<< 22)
+                ||| (if shift8 then (0x2000 : UInt32) else 0)
+                ||| ((imm8 &&& 0xFF) <<< 5) ||| zd.val.toUInt32
+          | .sveContigOff isStore bits zt rn pg imm4 =>
+              let base : UInt32 :=
+                if isStore then
+                  (if bits == 8 then 0xE400E000
+                   else if bits == 16 then 0xE4A0E000
+                   else if bits == 32 then 0xE540E000 else 0xE5E0E000)
+                else
+                  (if bits == 8 then 0xA400A000
+                   else if bits == 16 then 0xA4A0A000
+                   else if bits == 32 then 0xA540A000 else 0xA5E0A000)
+              base ||| ((imm4 &&& 0xF) <<< 16) ||| ((pg &&& 7) <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+          | .svePtest pg pn =>
+              (0x2550C000 : UInt32) ||| ((pg &&& 0xF) <<< 10)
+                ||| ((pn &&& 0xF) <<< 5)
+          | .sveWhile signed orEqual bits pd rn rm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x25201400 : UInt32) ||| (sz <<< 22)
+                ||| (if signed then 0 else (0x800 : UInt32))
+                ||| (if orEqual then (0x10 : UInt32) else 0)
+                ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
+                ||| (pd &&& 0xF)
+          | .sveIndex bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04204C00 : UInt32) ||| (sz <<< 22)
+                ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveShift kind bits zd zn amount =>
+              let opBits : UInt32 :=
+                match kind with
+                | .asr => 0
+                | .lsr => 0x400
+                | .lsl => 0xC00
+              let base : UInt32 :=
+                if bits == 8 then 0x04289000
+                else if bits == 16 then 0x04309000
+                else if bits == 32 then 0x04609000
+                else 0x04A09000
+              let encAmt : UInt32 :=
+                if kind == .lsl then amount else bits - amount
+              let immField : UInt32 :=
+                if bits == 8 then (encAmt &&& 7) <<< 16
+                else if bits == 16 then (encAmt &&& 15) <<< 16
+                else if bits == 32 then (encAmt &&& 31) <<< 16
+                else ((encAmt &&& 31) <<< 16) ||| (((encAmt >>> 5) &&& 1) <<< 22)
+              base ||| opBits ||| immField
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveMul bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04206000 : UInt32) ||| (sz <<< 22)
+                ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveFpPredBin size op pg zd zm =>
+              let base : UInt32 :=
+                if size == .d2 then 0x65C08000 else 0x65808000
+              let opBits : UInt32 :=
+                match op with
+                | .fdiv => 13
+                | .fmax => 6
+                | .fmin => 7
+                | .fmaxnm => 4
+                | .fminnm => 5
+                | _ => 0
+              base ||| (opBits <<< 16) ||| (zm.val.toUInt32 <<< 5)
+                ||| ((pg &&& 7) <<< 10) ||| zd.val.toUInt32
+          | .sveFpBin size op zd zn zm =>
+              let base : UInt32 :=
+                if size == .d2 then 0x65C00000 else 0x65800000
+              let opBits : UInt32 :=
+                match op with
+                | .fadd => 0
+                | .fsub => 0x400
+                | .fmul => 0x800
+                | _ => 0
+              base ||| opBits ||| (zm.val.toUInt32 <<< 16)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveCmp kind bits pd pg zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let base : UInt32 :=
+                match kind with
+                | .eq => 0x2400A000
+                | .ne => 0x2400A010
+                | .gt => 0x24008010
+                | .ge => 0x24008000
+                | .hi => 0x24000010
+                | .hs => 0x24000000
+              base ||| (sz <<< 22) ||| (zn.val.toUInt32 <<< 5)
+                ||| (zm.val.toUInt32 <<< 16) ||| ((pg &&& 7) <<< 10)
+                ||| (pd &&& 0xF)
+          | .sveDiv unsigned bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04140000 : UInt32) ||| (sz <<< 22)
+                ||| (if unsigned then (0x10000 : UInt32) else 0)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveDupLane bits zd zn index =>
+              let szLog : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let imm : UInt32 :=
+                (index <<< (szLog + 1)) ||| ((1 : UInt32) <<< szLog)
+              (0x05202000 : UInt32) ||| ((imm &&& 0x1F) <<< 16)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveDot signed zd zn zm =>
+              (0x44800000 : UInt32) |||
+                (if signed then (0 : UInt32) else (1 : UInt32) <<< 10) |||
+                zd.val.toUInt32 ||| (zn.val.toUInt32 <<< 5) |||
+                (zm.val.toUInt32 <<< 16)
+          | .sveMatch negate pd pg zn zm =>
+              (0x45208000 : UInt32) |||
+                (if negate then (1 : UInt32) <<< 4 else (0 : UInt32)) |||
+                (pd &&& (0xF : UInt32)) ||| (zn.val.toUInt32 <<< 5) |||
+                ((pg &&& (0xF : UInt32)) <<< 10) ||| (zm.val.toUInt32 <<< 16)
+          | .sveNarrowShift round top bits zd zn amount =>
+              let sz : UInt32 := if bits == 8 then 0 else 1
+              let baseShift : UInt32 := if sz == 0 then 16 else 32
+              let enc : UInt32 := baseShift - amount
+              let op : UInt32 := (if round then (2 : UInt32) else 0) |||
+                (if top then (1 : UInt32) else 0)
+              (0x45201000 : UInt32) ||| (sz <<< 22) ||| (enc <<< 16) |||
+                (op <<< 10) ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveAddhn round top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 1 else if bits == 16 then 2 else 3
+              let op : UInt32 :=
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (if round then (1 : UInt32) <<< 11 else 0)
+              (0x45206000 : UInt32) ||| (sz <<< 22) ||| op |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveSubhn round top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 1 else if bits == 16 then 2 else 3
+              let op : UInt32 :=
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (if round then (1 : UInt32) <<< 11 else 0)
+              (0x45207000 : UInt32) ||| (sz <<< 22) ||| op |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveSatAcc usqadd bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := if usqadd then 0x1D else 0x1C
+              (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16) |||
+                ((pg &&& (7 : UInt32)) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveSqUnary neg bits pg zd zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x4408A000 : UInt32) ||| (sz <<< 22) |||
+                (if neg then (1 : UInt32) <<< 16 else 0) |||
+                ((pg &&& (7 : UInt32)) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveHadd signed round bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := (16 : UInt32) |||
+                (if round then (4 : UInt32) else 0) |||
+                (if signed then (0 : UInt32) else 1)
+              (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16) |||
+                ((pg &&& (7 : UInt32)) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveHsub signed reversed bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := (18 : UInt32) |||
+                (if reversed then (4 : UInt32) else 0) |||
+                (if signed then (0 : UInt32) else 1)
+              (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16) |||
+                ((pg &&& (7 : UInt32)) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .svePair kind bits pg zd zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 :=
+                match kind with
+                | .add => 17
+                | .smax => 20
+                | .umax => 21
+                | .smin => 22
+                | .umin => 23
+              (0x4400A000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16) |||
+                ((pg &&& (7 : UInt32)) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveAddLongPair unsigned bits pg zd zn =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x4404A000 : UInt32) ||| (sz <<< 22) |||
+                (if unsigned then (1 : UInt32) <<< 16 else 0) |||
+                ((pg &&& (7 : UInt32)) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .svePmull top bits zd zn zm =>
+              let sz : UInt32 := if bits == 16 then 1 else 3
+              (0x45006800 : UInt32) ||| (sz <<< 22) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveAba unsigned bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x4500F800 : UInt32) ||| (sz <<< 22) |||
+                (if unsigned then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveAbal unsigned top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x4500C000 : UInt32) ||| (sz <<< 22) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (if unsigned then (1 : UInt32) <<< 11 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveSqxtn kind top bits zd zn =>
+              let sizeBits : UInt32 :=
+                if bits == 8 then (1 : UInt32) <<< 19
+                else if bits == 16 then (1 : UInt32) <<< 20
+                else (1 : UInt32) <<< 22
+              let op : UInt32 :=
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (match kind with
+                 | .sqxtn => 0
+                 | .uqxtn => (1 : UInt32) <<< 11
+                 | .sqxtun => (1 : UInt32) <<< 12)
+              (0x45204000 : UInt32) ||| sizeBits ||| op |||
+                (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveMla isSub bits pg zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (if isSub then (0x04006000 : UInt32) else 0x04004000)
+                ||| (sz <<< 22) ||| (zm.val.toUInt32 <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveMulh signed bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04206000 : UInt32) ||| (sz <<< 22)
+                ||| (if signed then (0x800 : UInt32) else 0xC00)
+                ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveSqdmulh rounding bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04207000 : UInt32) ||| (sz <<< 22) |||
+                (if rounding then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveSqrdml isSub bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x44007000 : UInt32) ||| (sz <<< 22) |||
+                (if isSub then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveMlal unsigned subtract top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x44004000 : UInt32) ||| (sz <<< 22) |||
+                (if subtract then (1 : UInt32) <<< 12 else 0) |||
+                (if unsigned then (1 : UInt32) <<< 11 else 0) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveMull unsigned top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x45007000 : UInt32) ||| (sz <<< 22) |||
+                (if unsigned then (1 : UInt32) <<< 11 else 0) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveSqdmlal subtract top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x44006000 : UInt32) ||| (sz <<< 22) |||
+                (if subtract then (1 : UInt32) <<< 11 else 0) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveSqdmull top bits zd zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x45006000 : UInt32) ||| (sz <<< 22) |||
+                (if top then (1 : UInt32) <<< 10 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
+          | .sveExt zd zm index =>
+              (0x05200000 : UInt32)
+                ||| ((index &&& 7) <<< 10)
+                ||| (((index >>> 3) &&& 0x1F) <<< 16)
+                ||| (zm.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveEor3 zd zm zk =>
+              (0x04203800 : UInt32) ||| (zm.val.toUInt32 <<< 16)
+                ||| (zk.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveBitwise kind zd zm zk =>
+              let base : UInt32 :=
+                match kind with
+                | .bsl => 0x04203C00
+                | .bsl1n => 0x04603C00
+                | .bsl2n => 0x04A03C00
+                | .nbsl => 0x04E03C00
+                | .bcax => 0x04603800
+              base ||| (zm.val.toUInt32 <<< 16) ||| (zk.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
+          | .sveMovprfx bits pg merge zd zn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x04102000 : UInt32) ||| (sz <<< 22) ||| (zn.val.toUInt32 <<< 5)
+                ||| ((pg &&& 7) <<< 10) ||| (if merge then (1 : UInt32) <<< 16 else 0)
+                ||| zd.val.toUInt32
+          | .smeControl start sm za =>
+              (0xD503407F : UInt32)
+                ||| (if start then (0x100 : UInt32) else 0)
+                ||| (if sm then (0x200 : UInt32) else 0)
+                ||| (if za then (0x400 : UInt32) else 0)
+          | .smeZeroZa => (0xC00800FF : UInt32)
+          | .smeZeroZt0 => (0xC0480001 : UInt32)
+          | .smeMova toZa bits vertical tile wv imm pg z =>
+              let szLog : Nat :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let sz := UInt32.ofNat szLog
+              let immBits := 4 - szLog
+              let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+              let comb : UInt32 := ((tile &&& 0xF) <<< UInt32.ofNat immBits)
+                ||| (imm &&& immMask)
+              let wvBits : UInt32 :=
+                if wv.val >= 12 && wv.val < 16 then (wv.val - 12).toUInt32 else 0
+              let common : UInt32 := (0xC0000000 : UInt32) ||| (sz <<< 22)
+                ||| (if vertical then (0x8000 : UInt32) else 0)
+                ||| (wvBits <<< 13) ||| ((pg &&& 7) <<< 10)
+              if toZa then
+                common ||| (z.val.toUInt32 <<< 5) ||| comb
+              else
+                common ||| (0x20000 : UInt32) ||| (comb <<< 5)
+                  ||| z.val.toUInt32
+          | .smeMovaz bits vertical tile wv imm z =>
+              let szLog : Nat :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let sz := UInt32.ofNat szLog
+              let immBits := 4 - szLog
+              let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+              let comb : UInt32 := ((tile &&& 0xF) <<< UInt32.ofNat immBits)
+                ||| (imm &&& immMask)
+              let wvBits : UInt32 :=
+                if wv.val >= 12 && wv.val < 16 then (wv.val - 12).toUInt32 else 0
+              (0xC0000000 : UInt32) ||| (0x20000 : UInt32) ||| (sz <<< 22)
+                ||| (if vertical then (0x8000 : UInt32) else 0)
+                ||| (wvBits <<< 13) ||| (0x200 : UInt32)
+                ||| (comb <<< 5) ||| z.val.toUInt32
+          | .smeZtMem isLoad rn =>
+              (if isLoad then (0xE11F8000 : UInt32) else (0xE13F8000 : UInt32))
+                ||| (rn.val.toUInt32 <<< 5)
+          | .smeAddZa vertical tile pg1 pg2 z =>
+              (0xC0900000 : UInt32)
+                ||| (if vertical then (0x10000 : UInt32) else 0)
+                ||| (tile &&& (3 : UInt32)) ||| (z.val.toUInt32 <<< 5)
+                ||| ((pg1 &&& 7) <<< 10) ||| ((pg2 &&& 7) <<< 13)
+          | .smeLuti is4 bits count imm zd zn =>
+              let base : UInt32 :=
+                if count == 1 then 0xC0CC0000
+                else if count == 2 then 0xC08C4000
+                else 0xC08C8000
+              let base :=
+                if is4 then (base &&& ~~~(0x40000 : UInt32)) ||| 0x20000 else base
+              let sizeBits : UInt32 :=
+                if bits == 16 then 0x1000 else if bits == 32 then 0x2000 else 0
+              let immShift : Nat :=
+                if count == 1 then 14 else if count == 2 then 15 else 16
+              let immMask : UInt32 :=
+                if is4 && count == 4 then 1 else 3
+              base ||| sizeBits ||| ((imm &&& immMask) <<< UInt32.ofNat immShift)
+                ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .smeFpMopa isSub tile pg1 pg2 zn zm =>
+              (0x80800000 : UInt32) ||| (if isSub then (0x10 : UInt32) else 0)
+                ||| (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13)
+                ||| ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| (tile &&& 3)
+          | .smeBfMopa isSub tile pg1 pg2 zn zm =>
+              (0x81800000 : UInt32) ||| (if isSub then (0x10 : UInt32) else 0)
+                ||| (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13)
+                ||| ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| (tile &&& 3)
+          | .smeMopa signed1 signed2 srcBits tile pg1 pg2 zn zm =>
+              (0xA0800000 : UInt32)
+                ||| (if signed1 then 0 else (0x01000000 : UInt32))
+                ||| (if signed2 then 0 else (0x00200000 : UInt32))
+                ||| (if srcBits == 16 then (8 : UInt32) else 0)
+                ||| (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13)
+                ||| ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                ||| (tile &&& (3 : UInt32))
+          | .smeZaMem isLoad bits vertical tile wv imm pg rn =>
+              let szLog : Nat :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let sz := UInt32.ofNat szLog
+              let immBits := 4 - szLog
+              let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+              let comb : UInt32 := ((tile &&& 0xF) <<< UInt32.ofNat immBits)
+                ||| (imm &&& immMask)
+              let wvBits : UInt32 :=
+                if wv.val >= 12 && wv.val < 16 then (wv.val - 12).toUInt32 else 0
+              (0xE01F0000 : UInt32) ||| (sz <<< 22)
+                ||| (if isLoad then 0 else (0x200000 : UInt32))
+                ||| (if vertical then (0x8000 : UInt32) else 0)
+                ||| (wvBits <<< 13) ||| ((pg &&& 7) <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| comb
+          | .atomicOp bits op acquire release rs rt rn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let opc : UInt32 :=
+                match op with
+                | .ldadd => 0
+                | .ldclr => 1
+                | .ldeor => 2
+                | .ldset => 3
+                | .ldsmax => 4
+                | .ldsmin => 5
+                | .ldumax => 6
+                | .ldumin => 7
+                | .swp => 8
+              (0x38200000 : UInt32) ||| (sz <<< 30)
+                ||| (if acquire then (0x00800000 : UInt32) else 0)
+                ||| (if release then (0x00400000 : UInt32) else 0)
+                ||| (rs.val.toUInt32 <<< 16) ||| (opc <<< 12)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .atomicCas bits acquire release rs rt rn =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x08A07C00 : UInt32) ||| (sz <<< 30)
+                ||| (if acquire then (0x00400000 : UInt32) else 0)
+                ||| (if release then (0x00008000 : UInt32) else 0)
+                ||| (rs.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .structGroup isLoad numRegs size isPost rm rt rn =>
+              let opcode : UInt32 := if numRegs == 3 then 0x4000 else 0x0000
+              let base : UInt32 := (0x0C000000 : UInt32) ||| vecSizeQBit size
+                ||| (if isLoad then (0x00400000 : UInt32) else 0)
+                ||| (if isPost then (0x00800000 : UInt32) else 0)
+              base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
+                ||| opcode ||| (vecSizeField size <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .structReplicate numRegs size isPost rm rt rn =>
+              let opcode : UInt32 :=
+                if numRegs == 1 || numRegs == 2 then 0xC000 else 0xE000
+              let evenBit : UInt32 :=
+                if numRegs == 2 || numRegs == 4 then 0x00200000 else 0
+              let base : UInt32 := (0x0D000000 : UInt32) ||| vecSizeQBit size
+                ||| (0x00400000 : UInt32)
+                ||| (if isPost then (0x00800000 : UInt32) else 0)
+              base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
+                ||| evenBit ||| opcode ||| (vecSizeField size <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .pairwiseLong unsigned accumulate srcBits isQ rd rn =>
+              let base : UInt32 :=
+                if accumulate then
+                  (if unsigned then 0x2E206800 else 0x0E206800)
+                else
+                  (if unsigned then 0x2E202800 else 0x0E202800)
+              let sf : UInt32 :=
+                if srcBits == 8 then 0 else if srcBits == 16 then 1 else 2
+              base ||| (if isQ then (0x40000000 : UInt32) else 0)
+                ||| (sf <<< 22) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .cnt size rd rn =>
+              (0x0E205800 : UInt32) ||| vecSizeQBit size
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .revBlock blockBits size rd rn =>
+              let base : UInt32 :=
+                if blockBits == 64 then 0x0E200800
+                else if blockBits == 32 then 0x2E200800
+                else 0x0E201800
+              base ||| vecSizeQBit size ||| (vecSizeField size <<< 22)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .satBin size op rd rn rm =>
+              let base : UInt32 :=
+                match op with
+                | .sqadd => 0x0E200C00
+                | .uqadd => 0x2E200C00
+                | .sqsub => 0x0E202C00
+                | .uqsub => 0x2E202C00
+                | .sabd => 0x0E207400
+                | .uabd => 0x2E207400
+              base ||| vecSizeQBit size ||| (vecSizeField size <<< 22)
+                ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .logicImmW kind rd rn n immr imms =>
+              let base : UInt32 :=
+                match kind with
+                | .and => 0x12000000
+                | .orr => 0x32000000
+                | .eor => 0x52000000
+                | .ands => 0x72000000
+              base ||| ((n &&& 1) <<< 22) ||| ((immr &&& 0x3F) <<< 16)
+                ||| ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .mulLong isSigned isSub rd rn rm ra =>
+              let base : UInt32 :=
+                if isSigned then (if isSub then 0x9B208000 else 0x9B200000)
+                else (if isSub then 0x9BA08000 else 0x9BA00000)
+              base ||| (rm.val.toUInt32 <<< 16) ||| (ra.val.toUInt32 <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .ldpsw mode rt rt2 rn imm7 =>
+              let base : UInt32 :=
+                match mode with
+                | .offset => 0x69400000
+                | .pre => 0x69C00000
+                | .post => 0x68C00000
+              pairPrefix base rt rt2 rn imm7
+          | .barrierOp kind option =>
+              let base : UInt32 :=
+                match kind with
+                | .dmb => 0xD50330BF
+                | .dsb => 0xD503309F
+                | .isb => 0xD50330DF
+              base ||| ((option &&& 0xF) <<< 8)
+          | .clrex imm =>
+              (0xD503305F : UInt32) ||| ((imm &&& 0xF) <<< 8)
+          | .hint imm =>
+              (0xD503201F : UInt32) ||| ((imm &&& 0x7F) <<< 5)
+          | .hvc imm16 =>
+              (0xD4000002 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
+          | .smc imm16 =>
+              (0xD4000003 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
+          | .addExt is64 isSub setFlags rd rn rm option shift =>
+              let base : UInt32 := (0x0B200000 : UInt32)
+                ||| (if is64 then (0x80000000 : UInt32) else 0)
+                ||| (if isSub then (0x40000000 : UInt32) else 0)
+                ||| (if setFlags then (0x20000000 : UInt32) else 0)
+              base ||| (rm.val.toUInt32 <<< 16) ||| ((option &&& 7) <<< 13)
+                ||| ((shift &&& 7) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .ccmpReg is64 isCmn rn rm nzcv cond =>
+              let base : UInt32 :=
+                if is64 then (if isCmn then 0xBA400000 else 0xFA400000)
+                else (if isCmn then 0x3A400000 else 0x7A400000)
+              base ||| (rm.val.toUInt32 <<< 16) ||| (condBits cond <<< 12)
+                ||| (rn.val.toUInt32 <<< 5) ||| (nzcv &&& 0xF)
+          | .ccmpImm is64 isCmn rn imm5 nzcv cond =>
+              let base : UInt32 :=
+                if is64 then (if isCmn then 0xBA400800 else 0xFA400800)
+                else (if isCmn then 0x3A400800 else 0x7A400800)
+              base ||| ((imm5 &&& 0x1F) <<< 16) ||| (condBits cond <<< 12)
+                ||| (rn.val.toUInt32 <<< 5) ||| (nzcv &&& 0xF)
+          | .scalarCvtW unsigned isDouble rd rn =>
+              let base : UInt32 :=
+                match unsigned, isDouble with
+                | false, false => 0x1E220000
+                | true, false => 0x1E230000
+                | false, true => 0x1E620000
+                | true, true => 0x1E630000
+              base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .pairQLoad mode rt rt2 rn imm7 =>
+              let base : UInt32 :=
+                match mode with
+                | .post => 0xACC00000
+                | _ => 0xADC00000
+              pairPrefix base rt rt2 rn imm7
+          | .pairQStore mode rt rt2 rn imm7 =>
+              let base : UInt32 :=
+                match mode with
+                | .post => 0xAC800000
+                | _ => 0xAD800000
+              pairPrefix base rt rt2 rn imm7
+          | .addp size rd rn rm =>
+              vec3SameEncode (0x0E20BC00 : UInt32) size rd rn rm
+          | .faddp size rd rn rm =>
+              vecFp3SameEncode (0x2E20D400 : UInt32) size rd rn rm
+          | .ext size index rd rn rm =>
+              let base : UInt32 := if size = .b16 then 0x6E000000 else 0x2E000000
+              base ||| ((index &&& 0xF) <<< 11) ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .vBitwiseQ0 kind rd rn rm =>
+              let base : UInt32 :=
+                if kind == 0 then 0x0E201C00
+                else if kind == 1 then 0x0EA01C00
+                else if kind == 2 then 0x2E201C00
+                else 0x0E601C00
+              base ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .vshll high srcBits rd rn =>
+              let sz : UInt32 :=
+                if srcBits == 8 then 0 else if srcBits == 16 then 1 else 2
+              (0x2E213800 : UInt32)
+                ||| (if high then (0x40000000 : UInt32) else 0)
+                ||| (sz <<< 22) ||| (rn.val.toUInt32 <<< 5)
+                ||| rd.val.toUInt32
+          | .vxtn high destBits rd rn =>
+              let sz : UInt32 :=
+                if destBits == 8 then 0 else if destBits == 16 then 1 else 2
+              (0x0E212800 : UInt32)
+                ||| (if high then (0x40000000 : UInt32) else 0)
+                ||| (sz <<< 22) ||| (rn.val.toUInt32 <<< 5)
+                ||| rd.val.toUInt32
+          | .vShiftVec unsigned size rd rn rm =>
+              let sizeField : UInt32 :=
+                match size with
+                | .b8 | .b16 => 0
+                | .h4 | .h8 => 1
+                | .s2 | .s4 => 2
+                | .d2 => 3
+              (0x0E204400 : UInt32)
+                ||| (if unsigned then (0x20000000 : UInt32) else 0)
+                ||| (if vecSizeIsQ size then (0x40000000 : UInt32) else 0)
+                ||| (sizeField <<< 22) ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .vdupGpr bits rd rn =>
+              let imm5 : UInt32 :=
+                if bits == 8 then 1 else if bits == 16 then 2
+                else if bits == 32 then 4 else 8
+              (0x4E000C00 : UInt32) ||| (imm5 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | .byteMemIndexed isLoad signed dest64 bits mode rt rn imm9 =>
+              let szBit : UInt32 := if bits == 16 then 0x40000000 else 0
+              let opBits : UInt32 :=
+                if !isLoad then 0
+                else if !signed then 1
+                else if dest64 then 2 else 3
+              let modeBits : UInt32 :=
+                match mode with
+                | .unscaled => 0
+                | .post => 1
+                | .pre => 3
+              (0x38000000 : UInt32) ||| szBit ||| (opBits <<< 22)
+                ||| ((imm9 &&& 0x1FF) <<< 12) ||| (modeBits <<< 10)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .qUnscaled isLoad rt rn imm9 =>
+              (if isLoad then (0x3CC00000 : UInt32) else (0x3C800000 : UInt32))
+                ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5)
+                ||| rt.val.toUInt32
+          | .fpLoad isDouble mode rt rn imm9 =>
+              let base : UInt32 :=
+                match mode with
+                | .unscaled => 0xBC400000
+                | .post => 0xBC400400
+                | .pre => 0xBC400C00
+              let base := if isDouble then base ||| 0x40000000 else base
+              base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .fpStore isDouble mode rt rn imm9 =>
+              let base : UInt32 :=
+                match mode with
+                | .unscaled => 0xBC000000
+                | .post => 0xBC000400
+                | .pre => 0xBC000C00
+              let base := if isDouble then base ||| 0x40000000 else base
+              base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .fpRegOffset bits isLoad rt rn rm option scaled =>
+              let qBit : UInt32 := if bits == 128 then (1 : UInt32) <<< 23 else 0
+              let sizeBits : UInt32 :=
+                if bits == 32 then (2 : UInt32) <<< 30
+                else if bits == 64 then (3 : UInt32) <<< 30
+                else 0
+              (0x3C200800 : UInt32) ||| qBit ||| sizeBits
+                ||| (if isLoad then (1 : UInt32) <<< 22 else 0)
+                ||| (rm.val.toUInt32 <<< 16) ||| ((option &&& 7) <<< 13)
+                ||| (if scaled then (1 : UInt32) <<< 12 else 0)
+                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .reduce kind size rd rn =>
+              match kind with
+              | .fmaxv | .fminv | .fmaxnmv | .fminnmv =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .fmaxv => 0x6E30F800
+                    | .fminv => 0x6EB0F800
+                    | .fmaxnmv => 0x6E30C800
+                    | .fminnmv => 0x6EB0C800
+                    | _ => 0
+                  base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | _ =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .addv => (0x0E300000 : UInt32) ||| ((0x6e : UInt32) <<< 10)
+                    | .smaxv => (0x0E300000 : UInt32) ||| ((0x2a : UInt32) <<< 10)
+                    | .sminv => (0x0E300000 : UInt32) ||| ((0x6a : UInt32) <<< 10)
+                    | .umaxv => (0x2E300000 : UInt32) ||| ((0x2a : UInt32) <<< 10)
+                    | .uminv => (0x2E300000 : UInt32) ||| ((0x6a : UInt32) <<< 10)
+                    | _ => 0
+                  let sizeCode : UInt32 :=
+                    match size with
+                    | .b16 | .b8 => 0
+                    | .h8 | .h4 => 1
+                    | .s4 | .s2 => 2
+                    | .d2 => 3
+                  let qbit : UInt32 := if vecSizeIsQ size then 0x40000000 else 0
+                  base ||| qbit ||| (sizeCode <<< 22)
+                    ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .vShiftImm size op shift rd rn =>
+      let bits := vecSizeBits size
+      let base : UInt32 :=
+        match op with
+        | .shl => 0x0F005400
+        | .sshr => 0x0F000400
+        | .ushr => 0x2F000400
+        | .ssra => 0x0F001400
+        | .usra => 0x2F001400
+        | .srsra => 0x0F003400
+        | .ursra => 0x2F003400
+      let imm7 : Nat :=
+        match op with
+        | .shl => bits + shift.toNat
+        | _ => 2 * bits - shift.toNat
+      base ||| vecSizeQBit size ||| (UInt32.ofNat (imm7 &&& 0x7F) <<< 16)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .ubfm rd rn immr imms =>
+      (0xD3400000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) ||| ((imms &&& 0x3F) <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .sbfm rd rn immr imms =>
+      (0x93400000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) ||| ((imms &&& 0x3F) <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .ubfmW rd rn immr imms =>
+      (0x53000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) ||| ((imms &&& 0x3F) <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .sbfmW rd rn immr imms =>
+      (0x13000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) ||| ((imms &&& 0x3F) <<< 10)
+        ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .andImm rd rn n immr imms =>
+      (0x92000000 : UInt32) ||| ((n &&& 1) <<< 22) ||| ((immr &&& 0x3F) <<< 16)
+        ||| ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .orrImm rd rn n immr imms =>
+      (0xB2000000 : UInt32) ||| ((n &&& 1) <<< 22) ||| ((immr &&& 0x3F) <<< 16)
+        ||| ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .eorImm rd rn n immr imms =>
+      (0xD2000000 : UInt32) ||| ((n &&& 1) <<< 22) ||| ((immr &&& 0x3F) <<< 16)
+        ||| ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .andsImm rd rn n immr imms =>
+      (0xF2000000 : UInt32) ||| ((n &&& 1) <<< 22) ||| ((immr &&& 0x3F) <<< 16)
+        ||| ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+  | .udiv rd rn rm => dp2Encode 2 rd rn rm
+  | .sdiv rd rn rm => dp2Encode 3 rd rn rm
+  | .lslv rd rn rm => dp2Encode 8 rd rn rm
+  | .lsrv rd rn rm => dp2Encode 9 rd rn rm
+  | .asrv rd rn rm => dp2Encode 10 rd rn rm
+  | .rorv rd rn rm => dp2Encode 11 rd rn rm
+  | .clz rd rn => oneSourceEncode 4 rd rn
+  | .rbit rd rn => oneSourceEncode 0 rd rn
+  | .rev16 rd rn => oneSourceEncode 1 rd rn
+  | .rev32 rd rn => oneSourceEncode 2 rd rn
+  | .rev rd rn => oneSourceEncode 3 rd rn
+  | .mrs rd id => id.code ||| rd.val.toUInt32
+  | .msr id rn => (id.code &&& 0xFFDFFFFF) ||| rn.val.toUInt32
+  | .eret => (0xD69F03E0 : UInt32)
+  | .b imm26 => (0x14000000 : UInt32) ||| (imm26 &&& 0x03FFFFFF)
+  | .bl imm26 => (0x94000000 : UInt32) ||| (imm26 &&& 0x03FFFFFF)
+  | .br rn => (0xD61F0000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+  | .blr rn => (0xD63F0000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+  | .bCond cond imm19 =>
+      (0x54000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| condBits cond
+  | .cbz rt imm19 =>
+      (0xB4000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
+  | .cbnz rt imm19 =>
+      (0xB5000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
+  | .cbz32 rt imm19 =>
+      (0x34000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
+  | .cbnz32 rt imm19 =>
+      (0x35000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
+  | .ldrLiteral64 rt imm19 =>
+      (0x58000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
+  | .ldrLiteral32 rt imm19 =>
+      (0x18000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
+  | .ldrQ rt rn imm12 =>
+      (0x3DC00000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .strQ rt rn imm12 =>
+      (0x3D800000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrD rt rn imm12 =>
+      (0xFD400000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .strD rt rn imm12 =>
+      (0xFD000000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrS rt rn imm12 =>
+      (0xBD400000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .strS rt rn imm12 =>
+      (0xBD000000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr64 rt rn imm12 =>
+      (0xF9400000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str64 rt rn imm12 =>
+      (0xF9000000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr32 rt rn imm12 =>
+      (0xB9400000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str32 rt rn imm12 =>
+      (0xB9000000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrb rt rn imm12 =>
+      (0x39400000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .strb rt rn imm12 =>
+      (0x39000000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrh rt rn imm12 =>
+      (0x79400000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .strh rt rn imm12 =>
+      (0x79000000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrsb64 rt rn imm12 =>
+      (0x39800000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrsh64 rt rn imm12 =>
+      (0x79800000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrsw rt rn imm12 =>
+      (0xB9800000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrswPost rt rn imm9 =>
+      (0xB8800400 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrswPre rt rn imm9 =>
+      (0xB8800C00 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr64Reg rt rn rm =>
+      (0xF8606800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str64Reg rt rn rm =>
+      (0xF8206800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr32Reg rt rn rm =>
+      (0xB8606800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str32Reg rt rn rm =>
+      (0xB8206800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrbReg rt rn rm =>
+      (0x38606800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .strbReg rt rn rm =>
+      (0x38206800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldrhReg rt rn rm =>
+      (0x78606800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .strhReg rt rn rm =>
+      (0x78206800 : UInt32) ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr64Post rt rn imm9 =>
+      (0xF8400400 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str64Post rt rn imm9 =>
+      (0xF8000400 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr64Pre rt rn imm9 =>
+      (0xF8400C00 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str64Pre rt rn imm9 =>
+      (0xF8000C00 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr32Post rt rn imm9 =>
+      (0xB8400400 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str32Post rt rn imm9 =>
+      (0xB8000400 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldr32Pre rt rn imm9 =>
+      (0xB8400C00 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .str32Pre rt rn imm9 =>
+      (0xB8000C00 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldar64 rt rn => (0xC8DFFC00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .stlr64 rt rn => (0xC89FFC00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldxr64 rt rn => (0xC85F7C00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .stxr64 ws rt rn =>
+      (0xC8007C00 : UInt32) ||| (ws.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldar32 rt rn => (0x88DFFC00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .stlr32 rt rn => (0x889FFC00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldxr32 rt rn => (0x885F7C00 : UInt32) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .stxr32 ws rt rn =>
+      (0x88007C00 : UInt32) ||| (ws.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldadd64 rs rt rn =>
+      (0xF8200000 : UInt32) ||| (rs.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldadd32 rs rt rn =>
+      (0xB8200000 : UInt32) ||| (rs.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .cas64 rs rt rn =>
+      (0xC8A07C00 : UInt32) ||| (rs.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .cas32 rs rt rn =>
+      (0x88A07C00 : UInt32) ||| (rs.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldur64 rt rn imm9 =>
+      (0xF8400000 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .stur64 rt rn imm9 =>
+      (0xF8000000 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldur32 rt rn imm9 =>
+      (0xB8400000 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .stur32 rt rn imm9 =>
+      (0xB8000000 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+  | .ldpQ rt rt2 rn imm7 => pairPrefix (0xAD400000 : UInt32) rt rt2 rn imm7
+  | .stpQ rt rt2 rn imm7 => pairPrefix (0xAD000000 : UInt32) rt rt2 rn imm7
+  | .ldp64 rt rt2 rn imm7 => pairPrefix (0xA9400000 : UInt32) rt rt2 rn imm7
+  | .stp64 rt rt2 rn imm7 => pairPrefix (0xA9000000 : UInt32) rt rt2 rn imm7
+  | .ldp64Pre rt rt2 rn imm7 => pairPrefix (0xA9C00000 : UInt32) rt rt2 rn imm7
+  | .stp64Pre rt rt2 rn imm7 => pairPrefix (0xA9800000 : UInt32) rt rt2 rn imm7
+  | .ldp64Post rt rt2 rn imm7 => pairPrefix (0xA8C00000 : UInt32) rt rt2 rn imm7
+  | .stp64Post rt rt2 rn imm7 => pairPrefix (0xA8800000 : UInt32) rt rt2 rn imm7
+  | .svc imm16 =>
+      (0xD4000001 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
+  | .ret rn =>
+      (0xD65F0000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+
+end Arm64

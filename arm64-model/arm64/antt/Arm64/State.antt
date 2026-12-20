@@ -1,0 +1,496 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+
+-- AArch64 NZCV condition flags.
+pub record Flags : Type 0 where
+  pub n : Bool
+  pub z : Bool
+  pub c : Bool
+  pub v : Bool
+
+-- Register file: a function from the 32 architectural register slots to 64-bit words.
+pub record RegFile : Type 0 where
+  r : ℕ → ℕ
+
+-- Minimal SVE state mirroring Lean's `Arm64.State.SveState`.
+pub record SveState : Type 0 where
+  vl : ℕ
+  z : ℕ → ℕ → ℕ
+  p : ℕ → ℕ
+
+-- Minimal SME state: SVCR enable flags and a ZA array.
+pub record SmeState : Type 0 where
+  sm : Bool
+  zaActive : Bool
+  za : ℕ → ℕ
+  zt0 : ℕ → ℕ
+
+-- Minimal machine state mirroring Lean's `Arm64.State`.
+pub record State : Type 0 where
+  regs : RegFile
+  sp : ℕ
+  pc : ℕ
+  flags : Flags
+  sve : SveState
+  sme : SmeState
+
+-- AArch64 security states (mirrors Lean `SecurityState`).
+pub data SecurityState : Type 0 where
+  secure : SecurityState
+  nonSecure : SecurityState
+  root : SecurityState
+
+-- System registers used by the EL0-EL3 exception/MMU model.
+pub record SystemRegs : Type 0 where
+  spEl0 : ℕ
+  spEl1 : ℕ
+  elrEl1 : ℕ
+  esrEl1 : ℕ
+  farEl1 : ℕ
+  vbarEl1 : ℕ
+  sctlrEl1 : ℕ
+  ttbr0El1 : ℕ
+  ttbr1El1 : ℕ
+  mairEl1 : ℕ
+  tcrEl1 : ℕ
+  cntvoffEl2 : ℕ
+  cnthctlEl2 : ℕ
+  sctlrEl2 : ℕ
+  ttbr0El2 : ℕ
+  tcrEl2 : ℕ
+  mairEl2 : ℕ
+  vpidrEl2 : ℕ
+  ichHcrEl2 : ℕ
+  ichVmcrEl2 : ℕ
+  scrEl3 : ℕ
+  vbarEl3 : ℕ
+  elrEl3 : ℕ
+  esrEl3 : ℕ
+  farEl3 : ℕ
+  sctlrEl3 : ℕ
+  ttbr0El3 : ℕ
+  tcrEl3 : ℕ
+  mairEl3 : ℕ
+  security : SecurityState
+
+-- Extended system register identifiers (AArch64 MRS/MSR encodings).
+pub data SysRegId : Type 0 where
+  spEl0 : SysRegId
+  spEl1 : SysRegId
+  nzcv : SysRegId
+  daif : SysRegId
+  currentEl : SysRegId
+  spsel : SysRegId
+  cntvoffEl2 : SysRegId
+  cnthctlEl2 : SysRegId
+  sctlrEl2 : SysRegId
+  ttbr0El2 : SysRegId
+  tcrEl2 : SysRegId
+  mairEl2 : SysRegId
+  vpidrEl2 : SysRegId
+  ichHcrEl2 : SysRegId
+  ichVmcrEl2 : SysRegId
+  ichLr0El2 : SysRegId
+  ichLr1El2 : SysRegId
+  ichLr2El2 : SysRegId
+  ichLr3El2 : SysRegId
+  iccRprEl1 : SysRegId
+  iccHppir1El1 : SysRegId
+  iccDirEl1 : SysRegId
+  svcr : SysRegId
+  scrEl3 : SysRegId
+  vbarEl3 : SysRegId
+  elrEl3 : SysRegId
+  spsrEl3 : SysRegId
+  esrEl3 : SysRegId
+  farEl3 : SysRegId
+  sctlrEl3 : SysRegId
+  ttbr0El3 : SysRegId
+  tcrEl3 : SysRegId
+  mairEl3 : SysRegId
+
+abbrev pub sysRegCode : SysRegId → ℕ
+sysRegCode spEl0 = 0xD5384100
+sysRegCode spEl1 = 0xD53C4100
+sysRegCode nzcv = 0xD53B4200
+sysRegCode daif = 0xD53B4220
+sysRegCode currentEl = 0xD5384240
+sysRegCode spsel = 0xD5384200
+sysRegCode cntvoffEl2 = 0xD53CE060
+sysRegCode cnthctlEl2 = 0xD53CE100
+sysRegCode sctlrEl2 = 0xD53C1000
+sysRegCode ttbr0El2 = 0xD53C2000
+sysRegCode tcrEl2 = 0xD53C2040
+sysRegCode mairEl2 = 0xD53CA200
+sysRegCode vpidrEl2 = 0xD53C0000
+sysRegCode ichHcrEl2 = 0xD53CCB00
+sysRegCode ichVmcrEl2 = 0xD53CCBE0
+sysRegCode ichLr0El2 = 0xD53CCC00
+sysRegCode ichLr1El2 = 0xD53CCC20
+sysRegCode ichLr2El2 = 0xD53CCC40
+sysRegCode ichLr3El2 = 0xD53CCC60
+sysRegCode iccRprEl1 = 0xD538CB60
+sysRegCode iccHppir1El1 = 0xD538CC40
+sysRegCode iccDirEl1 = 0xD538CB20
+sysRegCode svcr = 0xD53B4240
+sysRegCode scrEl3 = 0xD53E1100
+sysRegCode vbarEl3 = 0xD53EC000
+sysRegCode elrEl3 = 0xD53E4020
+sysRegCode spsrEl3 = 0xD53E4000
+sysRegCode esrEl3 = 0xD53E5200
+sysRegCode farEl3 = 0xD53E6000
+sysRegCode sctlrEl3 = 0xD53E1000
+sysRegCode ttbr0El3 = 0xD53E2000
+sysRegCode tcrEl3 = 0xD53E2040
+sysRegCode mairEl3 = 0xD53EA200
+
+-- SCR_EL3 routing bits used by the EL3 exception path.
+abbrev pub scrNsBit : ℕ
+scrNsBit = 1
+abbrev pub scrIrqBit : ℕ
+scrIrqBit = 2
+abbrev pub scrFiqBit : ℕ
+scrFiqBit = 4
+abbrev pub scrEaBit : ℕ
+scrEaBit = 8
+
+-- CNTHCTL_EL2 trap enable bits for physical/virtual timer and counter.
+abbrev pub cnthctlEl1PctenBit : ℕ
+cnthctlEl1PctenBit = 1
+abbrev pub cnthctlEl1PcenBit : ℕ
+cnthctlEl1PcenBit = 2
+abbrev pub cnthctlEl1TvtBit : ℕ
+cnthctlEl1TvtBit = 8192
+abbrev pub cnthctlEl1TvctBit : ℕ
+cnthctlEl1TvctBit = 16384
+
+-- HCR_EL2 forced virtual interrupt request bits.
+abbrev pub hcrViBit : ℕ
+hcrViBit = 128
+abbrev pub hcrVfBit : ℕ
+hcrVfBit = 64
+abbrev pub gicIarSpuriousId : ℕ
+gicIarSpuriousId = 1023
+abbrev pub gicMaxIrq : ℕ
+gicMaxIrq = 64
+abbrev pub lrStatePendingBit : ℕ
+lrStatePendingBit = 1
+abbrev pub lrStateActiveBit : ℕ
+lrStateActiveBit = 2
+abbrev pub ichHcrEnBit : ℕ
+ichHcrEnBit = 1
+abbrev pub ichHcrUieBit : ℕ
+ichHcrUieBit = 2
+abbrev pub ichHcrLrEnpieBit : ℕ
+ichHcrLrEnpieBit = 4
+abbrev pub ichHcrNpieBit : ℕ
+ichHcrNpieBit = 8
+abbrev pub gicDefaultPriority : ℕ
+gicDefaultPriority = 128
+abbrev pub gicGroup1All : ℕ
+gicGroup1All = 0xFFFFFFFFFFFFFFFF
+abbrev pub gicIgrpenEnableBit : ℕ
+gicIgrpenEnableBit = 1
+abbrev pub gicSgiLast : ℕ
+gicSgiLast = 15
+abbrev pub gicPpiLast : ℕ
+gicPpiLast = 31
+abbrev pub gicSpiFirst : ℕ
+gicSpiFirst = 32
+abbrev pub gicSpiLast : ℕ
+gicSpiLast = 63
+abbrev pub gicSpiCount : ℕ
+gicSpiCount = 32
+abbrev pub gicdCtlrOffset : ℕ
+gicdCtlrOffset = 0
+abbrev pub gicdIgrouprOffset : ℕ
+gicdIgrouprOffset = 128
+abbrev pub gicdIsenablerOffset : ℕ
+gicdIsenablerOffset = 256
+abbrev pub gicdIpriorityrOffset : ℕ
+gicdIpriorityrOffset = 1024
+abbrev pub gicdIrouterOffset : ℕ
+gicdIrouterOffset = 24576
+abbrev pub gicdIrouterStride : ℕ
+gicdIrouterStride = 8
+abbrev pub gicrWakerOffset : ℕ
+gicrWakerOffset = 20
+abbrev pub gicrSgiBase : ℕ
+gicrSgiBase = 65536
+abbrev pub gicrIsenabler0Offset : ℕ
+gicrIsenabler0Offset = 65792
+abbrev pub gicrIpriorityr0Offset : ℕ
+gicrIpriorityr0Offset = 66560
+abbrev pub gicRunningPriorityIdle : ℕ
+gicRunningPriorityIdle = 255
+abbrev pub gicRunningPriorityActiveDefault : ℕ
+gicRunningPriorityActiveDefault = 128
+abbrev pub gicMaxCpuTargets : ℕ
+gicMaxCpuTargets = 64
+abbrev pub iccCtlrEoiModeBit : ℕ
+iccCtlrEoiModeBit = 2
+pub data ItsCommandKind : Type 0 where
+  mapd : ItsCommandKind
+  mapc : ItsCommandKind
+  mapti : ItsCommandKind
+  movi : ItsCommandKind
+  inv : ItsCommandKind
+  discard : ItsCommandKind
+  clearLpi : ItsCommandKind
+  vmapp : ItsCommandKind
+  vmapti : ItsCommandKind
+  vmovi : ItsCommandKind
+  vmovp : ItsCommandKind
+  vinvall : ItsCommandKind
+  vsgi : ItsCommandKind
+abbrev pub gicItsCommandStride : ℕ
+gicItsCommandStride = 32
+abbrev pub gicItsCmdMapdOp : ℕ
+gicItsCmdMapdOp = 8
+abbrev pub gicItsCmdMapcOp : ℕ
+gicItsCmdMapcOp = 9
+abbrev pub gicItsCmdMaptiOp : ℕ
+gicItsCmdMaptiOp = 10
+abbrev pub gicItsCmdMoviOp : ℕ
+gicItsCmdMoviOp = 1
+abbrev pub gicItsCmdInvOp : ℕ
+gicItsCmdInvOp = 12
+abbrev pub gicItsCmdDiscardOp : ℕ
+gicItsCmdDiscardOp = 15
+abbrev pub gicItsCmdClearOp : ℕ
+gicItsCmdClearOp = 4
+abbrev pub gicItsCmdSyncOp : ℕ
+gicItsCmdSyncOp = 5
+abbrev pub gicItsCmdVmoviOp : ℕ
+gicItsCmdVmoviOp = 0x21
+abbrev pub gicItsCmdVmovpOp : ℕ
+gicItsCmdVmovpOp = 0x22
+abbrev pub gicItsCmdVsgiOp : ℕ
+gicItsCmdVsgiOp = 0x23
+abbrev pub gicItsCmdVmappOp : ℕ
+gicItsCmdVmappOp = 0x29
+abbrev pub gicItsCmdVmaptiOp : ℕ
+gicItsCmdVmaptiOp = 0x2A
+abbrev pub gicItsCmdVinvalOp : ℕ
+gicItsCmdVinvalOp = 0x2D
+abbrev pub gicItsCmdIntOp : ℕ
+gicItsCmdIntOp = 0x03
+abbrev pub gicItsCmdInvallOp : ℕ
+gicItsCmdInvallOp = 0x0D
+abbrev pub gicItsCmdMovallOp : ℕ
+gicItsCmdMovallOp = 0x0E
+abbrev pub gicItsCmdVmapiOp : ℕ
+gicItsCmdVmapiOp = 0x2B
+abbrev pub gicrVptDirtyBit : ℕ
+gicrVptDirtyBit = 0x1000000000000000
+abbrev pub gicrVptPendingLastBit : ℕ
+gicrVptPendingLastBit = 0x2000000000000000
+abbrev pub gicrVptIdaiBit : ℕ
+gicrVptIdaiBit = 0x4000000000000000
+abbrev pub gicLpiTableAlignMask : ℕ
+gicLpiTableAlignMask = 0xFFFFFFFFFFFFF000
+abbrev pub gicLpiPendingBitsPerByte : ℕ
+gicLpiPendingBitsPerByte = 8
+abbrev pub gicItsCmdDeviceShift : ℕ
+gicItsCmdDeviceShift = 32
+abbrev pub gicItsBaserOffset : ℕ
+gicItsBaserOffset = 256
+abbrev pub gicItsBaserIndirectBit : ℕ
+gicItsBaserIndirectBit = 62
+abbrev pub gicItsBaserTypeShift : ℕ
+gicItsBaserTypeShift = 56
+abbrev pub gicItsBaserEntrySizeShift : ℕ
+gicItsBaserEntrySizeShift = 48
+abbrev pub gicItsBaserPageSizeShift : ℕ
+gicItsBaserPageSizeShift = 8
+abbrev pub gicItsBaserDeviceType : ℕ
+gicItsBaserDeviceType = 1
+abbrev pub gicItsBaserCollectionType : ℕ
+gicItsBaserCollectionType = 4
+abbrev pub gicItsBaserVpeType : ℕ
+gicItsBaserVpeType = 2
+abbrev pub gicItsBaserValidBit : ℕ
+gicItsBaserValidBit = 0x8000000000000000
+abbrev pub gicItsBaserBaseMask : ℕ
+gicItsBaserBaseMask = 0x0000FFFFFFFFF000
+abbrev pub gicItsBaserCollectionOffset : ℕ
+gicItsBaserCollectionOffset = 264
+abbrev pub gicItsBaserVpeOffset : ℕ
+gicItsBaserVpeOffset = 272
+abbrev pub gicItsDteValidBit : ℕ
+gicItsDteValidBit = 1
+abbrev pub gicItsDteEventBitsShift : ℕ
+gicItsDteEventBitsShift = 1
+abbrev pub gicItsDteSizeMask : ℕ
+gicItsDteSizeMask = 31
+abbrev pub gicItsDteIttShift : ℕ
+gicItsDteIttShift = 6
+abbrev pub gicItsDteIttMask : ℕ
+gicItsDteIttMask = 0xFFFFFFFFFFF
+abbrev pub gicItsDteIttFieldMask : ℕ
+gicItsDteIttFieldMask = 0x3FFFFFFFFFFC0
+abbrev pub gicItsCteValidBit : ℕ
+gicItsCteValidBit = 1
+abbrev pub gicItsCteRdbaseShift : ℕ
+gicItsCteRdbaseShift = 1
+abbrev pub gicItsCteRdbaseMask : ℕ
+gicItsCteRdbaseMask = 0xFFFF
+abbrev pub gicItsVteValidBit : ℕ
+gicItsVteValidBit = 1
+abbrev pub gicItsVteSizeShift : ℕ
+gicItsVteSizeShift = 1
+abbrev pub gicItsVteSizeMask : ℕ
+gicItsVteSizeMask = 31
+abbrev pub gicItsVteAddrShift : ℕ
+gicItsVteAddrShift = 6
+abbrev pub gicItsVteAddrMask : ℕ
+gicItsVteAddrMask = 0xFFFFFFFFF
+abbrev pub gicItsVteRdbaseShift : ℕ
+gicItsVteRdbaseShift = 42
+abbrev pub gicItsMapdSizeMask : ℕ
+gicItsMapdSizeMask = 31
+abbrev pub gicItsMapdIttShift : ℕ
+gicItsMapdIttShift = 8
+abbrev pub gicItsMapdIttFieldMask : ℕ
+gicItsMapdIttFieldMask = 0xFFFFFFFFFFF00
+abbrev pub gicItsMapcRdbaseShift : ℕ
+gicItsMapcRdbaseShift = 16
+abbrev pub gicItsMapcIcidMask : ℕ
+gicItsMapcIcidMask = 0xFFFF
+abbrev pub gicItsIteValidBit : ℕ
+gicItsIteValidBit = 1
+abbrev pub gicItsIteInttypeShift : ℕ
+gicItsIteInttypeShift = 1
+abbrev pub gicItsItePhysicalInttype : ℕ
+gicItsItePhysicalInttype = 2
+abbrev pub gicItsIteIntidShift : ℕ
+gicItsIteIntidShift = 2
+abbrev pub gicItsIteIntidMask : ℕ
+gicItsIteIntidMask = 0xFFFFFF
+abbrev pub gicItsIteIcidShift : ℕ
+gicItsIteIcidShift = 32
+abbrev pub gicItsIteVpeidShift : ℕ
+gicItsIteVpeidShift = 48
+abbrev pub gicItsIteStride : ℕ
+gicItsIteStride = 12
+abbrev pub gicItsIteDoorbellOffset : ℕ
+gicItsIteDoorbellOffset = 8
+abbrev pub gicItsIteDoorbellSpurious : ℕ
+gicItsIteDoorbellSpurious = 1023
+abbrev pub gicItsVmappAllocBit : ℕ
+gicItsVmappAllocBit = 8
+abbrev pub gicItsVmappPtzBit : ℕ
+gicItsVmappPtzBit = 9
+abbrev pub gicItsVmappVconfShift : ℕ
+gicItsVmappVconfShift = 16
+abbrev pub gicItsVmappVconfMask : ℕ
+gicItsVmappVconfMask = 0xFFFFFFFFF
+abbrev pub gicItsVmappVpeidShift : ℕ
+gicItsVmappVpeidShift = 32
+abbrev pub gicItsVmappRdbaseShift : ℕ
+gicItsVmappRdbaseShift = 16
+abbrev pub gicItsVmappValidBit : ℕ
+gicItsVmappValidBit = 0x8000000000000000
+abbrev pub gicItsVmappVptSizeMask : ℕ
+gicItsVmappVptSizeMask = 0xFF
+abbrev pub gicItsVmappVptAddrShift : ℕ
+gicItsVmappVptAddrShift = 16
+abbrev pub gicItsVmaptiVpeidShift : ℕ
+gicItsVmaptiVpeidShift = 32
+abbrev pub gicItsVmaptiVintidMask : ℕ
+gicItsVmaptiVintidMask = 0xFFFFFFFF
+abbrev pub gicItsVmaptiDoorbellShift : ℕ
+gicItsVmaptiDoorbellShift = 32
+abbrev pub gicItsVmoviVpeidShift : ℕ
+gicItsVmoviVpeidShift = 32
+abbrev pub gicItsVmoviDbValidBit : ℕ
+gicItsVmoviDbValidBit = 1
+abbrev pub gicItsVmoviDoorbellShift : ℕ
+gicItsVmoviDoorbellShift = 32
+abbrev pub gicItsVmovpSeqnumShift : ℕ
+gicItsVmovpSeqnumShift = 32
+abbrev pub gicItsVmovpItsListMask : ℕ
+gicItsVmovpItsListMask = 0xFFFF
+abbrev pub gicItsVmovpVpeidShift : ℕ
+gicItsVmovpVpeidShift = 32
+abbrev pub gicItsVmovpDbBit : ℕ
+gicItsVmovpDbBit = 0x8000000000000000
+abbrev pub gicItsVmovpDefaultDoorbellMask : ℕ
+gicItsVmovpDefaultDoorbellMask = 0xFFFFFFFF
+abbrev pub gicItsVinvalVpeidShift : ℕ
+gicItsVinvalVpeidShift = 32
+abbrev pub gicItsVsgiSgiShift : ℕ
+gicItsVsgiSgiShift = 32
+abbrev pub gicItsVsgiSgiMask : ℕ
+gicItsVsgiSgiMask = 0xF
+abbrev pub gicItsVsgiPriorityShift : ℕ
+gicItsVsgiPriorityShift = 20
+abbrev pub gicItsVsgiPriorityMask : ℕ
+gicItsVsgiPriorityMask = 0xF
+abbrev pub gicItsVsgiGroupBit : ℕ
+gicItsVsgiGroupBit = 10
+abbrev pub gicItsVsgiClearBit : ℕ
+gicItsVsgiClearBit = 9
+abbrev pub gicItsVsgiEnableBit : ℕ
+gicItsVsgiEnableBit = 8
+abbrev pub gicItsVsgiVpeidShift : ℕ
+gicItsVsgiVpeidShift = 32
+abbrev pub gicLpiFirstIntid : ℕ
+gicLpiFirstIntid = 8192
+abbrev pub gicLpiConfigEnableBit : ℕ
+gicLpiConfigEnableBit = 1
+abbrev pub gicLpiConfigPriorityMask : ℕ
+gicLpiConfigPriorityMask = 252
+abbrev pub gicVirtTimerPpi : ℕ
+gicVirtTimerPpi = 27
+abbrev pub gicItsEnableBit : ℕ
+gicItsEnableBit = 1
+abbrev pub gicItsQuiescentBit : ℕ
+gicItsQuiescentBit = 2
+abbrev pub gicItsCtlrOffset : ℕ
+gicItsCtlrOffset = 0
+abbrev pub gicItsCbaserOffset : ℕ
+gicItsCbaserOffset = 128
+abbrev pub gicItsCwriterOffset : ℕ
+gicItsCwriterOffset = 136
+abbrev pub gicItsCreadrOffset : ℕ
+gicItsCreadrOffset = 144
+abbrev pub gicItsCreadrStalledBit : ℕ
+gicItsCreadrStalledBit = 1
+abbrev pub gicVsgiDefaultPriority : ℕ
+gicVsgiDefaultPriority = 0xF0
+abbrev pub gicVsgiPriorityNibbleShift : ℕ
+gicVsgiPriorityNibbleShift = 4
+abbrev pub gicrPropbaserOffset : ℕ
+gicrPropbaserOffset = 112
+abbrev pub gicrPendbaserOffset : ℕ
+gicrPendbaserOffset = 120
+abbrev pub gicrVlpiOffset : ℕ
+gicrVlpiOffset = 0x20000
+abbrev pub gicrVpropbaserOffset : ℕ
+gicrVpropbaserOffset = 0x20070
+abbrev pub gicrVpendbaserOffset : ℕ
+gicrVpendbaserOffset = 0x20078
+abbrev pub gicrVpropIdbitsMask : ℕ
+gicrVpropIdbitsMask = 0x1F
+abbrev pub gicrVpropAddrShift : ℕ
+gicrVpropAddrShift = 12
+abbrev pub gicrVpropAddrMask : ℕ
+gicrVpropAddrMask = 0x000FFFFFFFFFF000
+abbrev pub gicrVpendAddrShift : ℕ
+gicrVpendAddrShift = 16
+abbrev pub gicrVpendAddrMask : ℕ
+gicrVpendAddrMask = 0x000FFFFFFFFF0000
+abbrev pub gicrVpendDirtyBit : ℕ
+gicrVpendDirtyBit = 60
+abbrev pub gicrVpendPendingLastBit : ℕ
+gicrVpendPendingLastBit = 61
+abbrev pub gicrVpendIdaiBit : ℕ
+gicrVpendIdaiBit = 62
+abbrev pub gicrVpendValidBit : ℕ
+gicrVpendValidBit = 0x8000000000000000
+
+pub record MachineState : Type 0 where
+  cpu : State
+  sys : SystemRegs
