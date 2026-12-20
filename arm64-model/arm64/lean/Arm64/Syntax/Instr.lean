@@ -329,6 +329,7 @@ inductive MiscOp where
   | sveMul (bits : UInt32) (zd zn zm : Reg)
   | sveFpBin (size : VecSize) (op : VecFpBinKind) (zd zn zm : Reg)
   | sveFpPredBin (size : VecSize) (op : VecFpBinKind) (pg : UInt32) (zd zm : Reg)
+  | sveFpPair (op : VecFpBinKind) (size : VecSize) (pg : UInt32) (zd zm : Reg)
   | sveCmp (kind : SveCmpKind) (bits : UInt32) (pd pg : UInt32) (zn zm : Reg)
   | sveCmpImm (kind : SveCmpKind) (unsigned : Bool) (bits pd pg : UInt32)
       (zn : Reg) (imm : UInt32)
@@ -379,6 +380,8 @@ inductive MiscOp where
   | sveSplice (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveClast (after : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveIncDecP (isDec : Bool) (bits : UInt32) (xd : Reg) (pg : UInt32)
+  | sveIncDecPSat (unsigned isDec : Bool) (bits : UInt32) (xd : Reg) (pg : UInt32)
+  | sveIncDecPVecSat (unsigned isDec : Bool) (bits : UInt32) (zd : Reg) (pg : UInt32)
   | sveFexpa (bits : UInt32) (zd zn : Reg)
   | sveAesRound (decrypt : Bool) (zd zm : Reg)
   | sveAesMix (inverse : Bool) (zd : Reg)
@@ -465,6 +468,7 @@ inductive SysRegId where
   | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0
   | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntfrqEl0
   | dczidEl0
+  | idAa64Pfr0El1 | idAa64Mmfr0El1 | idAa64Isar0El1
   | hcrEl2 | vttbrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2
   | esrEl2 | farEl2 | spEl2
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
@@ -498,6 +502,9 @@ def SysRegId.code : SysRegId → UInt32
   | .cntvCtlEl0 => 0xD53BE320
   | .cntfrqEl0 => 0xD53BE000
   | .dczidEl0 => 0xD53B00E0
+  | .idAa64Pfr0El1 => 0xD5380400
+  | .idAa64Mmfr0El1 => 0xD5380700
+  | .idAa64Isar0El1 => 0xD5380600
   | .hcrEl2 => 0xD53C1100
   | .vttbrEl2 => 0xD53C2100
   | .vtcrEl2 => 0xD53C2140

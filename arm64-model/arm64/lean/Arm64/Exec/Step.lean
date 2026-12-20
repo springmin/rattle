@@ -3303,6 +3303,17 @@ def sveIncDecPVal (isDec : Bool) (old : UInt64) (count : Nat) : UInt64 :=
   let delta := UInt64.ofNat count
   if isDec then old - delta else old + delta
 
+def sveIncDecPSatVal (unsigned isDec : Bool) (old : UInt64) (count : Nat) : UInt64 :=
+  if unsigned then
+    let delta := UInt64.ofNat count
+    if isDec then (if old < delta then 0 else old - delta)
+    else (if old > (0xFFFFFFFFFFFFFFFF : UInt64) - delta then 0xFFFFFFFFFFFFFFFF else old + delta)
+  else
+    let delta : Int := Int.ofNat count
+    let oldI := u64ToInt old
+    let v := if isDec then oldI - delta else oldI + delta
+    sveClampSigned v 64
+
 def svePredCount (bits vl : Nat) (pred : PReg) : Nat :=
   let lanes := vl / bits
   let eb := bits / 8
@@ -3311,6 +3322,28 @@ def svePredCount (bits vl : Nat) (pred : PReg) : Nat :=
     | fuel + 1, i, acc =>
         go fuel (i + 1) (if svePredLane pred eb i then acc + 1 else acc)
   go lanes 0 0
+
+def sveIncDecPVecSatZ (unsigned isDec : Bool) (bits vl : Nat)
+    (pred : PReg) (zd : ZReg) : ZReg :=
+  let count := svePredCount bits vl pred
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let delta : UInt64 := UInt64.ofNat count
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let old := zd.getLane bits i &&& mask
+        let v :=
+          if unsigned then
+            if isDec then (if old < delta then 0 else old - delta)
+            else if old > mask - delta then mask else old + delta
+          else
+            let oldI := laneSignedN old bits
+            let deltaI : Int := Int.ofNat count
+            let nv := if isDec then oldI - deltaI else oldI + deltaI
+            sveClampSigned nv bits
+        go fuel (i + 1) (acc.setLane bits i (v &&& mask))
+  go lanes 0 zd
 
 def sveClastZ (after : Bool) (bits vl : Nat) (pred : PReg)
     (zd zm : ZReg) : ZReg :=
@@ -3682,6 +3715,26 @@ def sveFpPredBinZ (bits vl : Nat) (op : VecFpBinKind) (pred : PReg)
           let b := zm.getLane bits i
           let r := vecFpBinLane size op d b
           go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+def sveFpPairZ (bits vl : Nat) (op : VecFpBinKind) (pred : PReg)
+    (zd zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let src := if i % 2 == 0 then zd else zm
+          let j := i / 2
+          let a := src.getLane bits (2 * j)
+          let b := src.getLane bits (2 * j + 1)
+          let r := (vecFpBinLane size op a b) &&& mask
+          go fuel (i + 1) (acc.setLane bits i r)
         else go fuel (i + 1) acc
   go lanes 0 zd
 
@@ -5229,6 +5282,11 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveFpPredBinZ (vecSizeBits size) s.sve.vl op pred
                 (s.sve.getZ zd) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
+          | .sveFpPair op size pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFpPairZ (vecSizeBits size) s.sve.vl op pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
           | .sveCmp kind bits pd pg zn zm =>
               let pred := s.sve.getP pg.toNat
               let r := sveCmpMask kind bits.toNat s.sve.vl pred
@@ -5411,6 +5469,15 @@ def exec (s : State) (i : Instr) : Outcome :=
                 (s.sve.getP pg.toNat)
               let v := sveIncDecPVal isDec (s.getReg xd) count
               .running (next.setReg xd v)
+          | .sveIncDecPSat unsigned isDec bits xd pg =>
+              let count := svePredCount bits.toNat s.sve.vl
+                (s.sve.getP pg.toNat)
+              let v := sveIncDecPSatVal unsigned isDec (s.getReg xd) count
+              .running (next.setReg xd v)
+          | .sveIncDecPVecSat unsigned isDec bits zd pg =>
+              let z := sveIncDecPVecSatZ unsigned isDec bits.toNat s.sve.vl
+                (s.sve.getP pg.toNat) (s.sve.getZ zd)
+              .running { next with sve := s.sve.setZ zd z }
           | .sveFexpa bits zd zn =>
               let z := sveFexpaZ bits.toNat s.sve.vl (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd z }

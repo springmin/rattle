@@ -1492,6 +1492,21 @@ def encode (i : Instr) : UInt32 :=
                 | .fminnm => 5
               base ||| (opBits <<< 16) ||| (zm.val.toUInt32 <<< 5)
                 ||| ((pg &&& 7) <<< 10) ||| zd.val.toUInt32
+          | .sveFpPair op size pg zd zm =>
+              let sz : UInt32 :=
+                if size == .d2 then 3
+                else if size == .h8 || size == .h4 then 1 else 2
+              let opcode : UInt32 :=
+                match op with
+                | .fadd => 0x10
+                | .fmaxnm => 0x14
+                | .fminnm => 0x15
+                | .fmax => 0x16
+                | .fmin => 0x17
+                | _ => 0
+              (0x64108000 : UInt32) ||| (sz <<< 22) ||| (opcode <<< 16)
+                ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                ||| zd.val.toUInt32
           | .sveFpBin size op zd zn zm =>
               let base : UInt32 :=
                 if size == .d2 then 0x65C00000
@@ -1889,6 +1904,19 @@ def encode (i : Instr) : UInt32 :=
               (0x252C8800 : UInt32) ||| (sz <<< 22)
                 ||| (if isDec then (0x10000 : UInt32) else 0)
                 ||| ((pg &&& 7) <<< 5) ||| xd.val.toUInt32
+          | .sveIncDecPSat unsigned isDec bits xd pg =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let op : UInt32 := (if unsigned then 9 else 8) + (if isDec then 2 else 0)
+              (0x25208C00 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 5) ||| xd.val.toUInt32
+          | .sveIncDecPVecSat unsigned isDec bits zd pg =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              let op : UInt32 := (if unsigned then 9 else 8) + (if isDec then 2 else 0)
+              (0x25208000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                ||| ((pg &&& 7) <<< 5) ||| zd.val.toUInt32
           | .sveFexpa bits zd zn =>
               (0x04A0B800 : UInt32)
                 ||| (if bits == 64 then (1 : UInt32) <<< 22 else 0)

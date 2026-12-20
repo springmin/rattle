@@ -77,6 +77,9 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53BE320 then some .cntvCtlEl0
   else if base = 0xD53BE000 then some .cntfrqEl0
   else if base = 0xD53B00E0 then some .dczidEl0
+  else if base = 0xD5380400 then some .idAa64Pfr0El1
+  else if base = 0xD5380700 then some .idAa64Mmfr0El1
+  else if base = 0xD5380600 then some .idAa64Isar0El1
   else if base = 0xD53C1100 then some .hcrEl2
   else if base = 0xD53C2100 then some .vttbrEl2
   else if base = 0xD53C2140 then some .vtcrEl2
@@ -1088,6 +1091,27 @@ def decode? (w : UInt32) : Option Instr :=
     let isDec := ((w >>> 16) &&& 1) != 0
     some (.vFp (.misc (.sveIncDecP isDec bits
       (regField w 0) (field w 5 3))))
+  else if (w &&& 0xFF38FF00) = 0x25288C00 then
+    let op := field w 16 4
+    if op < 8 || op > 11 then none
+    else
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let unsigned := op == 9 || op == 11
+      let isDec := op == 10 || op == 11
+      some (.vFp (.misc (.sveIncDecPSat unsigned isDec bits
+        (regField w 0) (field w 5 3))))
+  else if (w &&& 0xFF38FF00) = 0x25288000 then
+    let op := field w 16 4
+    let sz := field w 22 2
+    if op < 8 || op > 11 || sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let unsigned := op == 9 || op == 11
+      let isDec := op == 10 || op == 11
+      some (.vFp (.misc (.sveIncDecPVecSat unsigned isDec bits
+        (regField w 0) (field w 5 3))))
   else if (w &&& 0xFFBFFC00) = 0x04A0B800 then
     let bits : UInt32 := if ((w >>> 22) &&& 1) != 0 then 64 else 32
     some (.vFp (.misc (.sveFexpa bits (regField w 0) (regField w 5))))
@@ -1722,6 +1746,24 @@ def decode? (w : UInt32) : Option Instr :=
       | some op =>
           let size : VecSize := if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
           some (.vFp (.misc (.sveFpPredBin size op
+            (field w 10 3) (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20E000) = 0x64008000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let opBits := field w 16 5
+      let op? : Option VecFpBinKind :=
+        if opBits == 0x10 then some .fadd
+        else if opBits == 0x14 then some .fmaxnm
+        else if opBits == 0x15 then some .fminnm
+        else if opBits == 0x16 then some .fmax
+        else if opBits == 0x17 then some .fmin
+        else none
+      match op? with
+      | none => none
+      | some op =>
+          let size : VecSize := if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
+          some (.vFp (.misc (.sveFpPair op size
             (field w 10 3) (regField w 0) (regField w 5))))
   else if (w &&& 0xFF200000) = 0x24200000 then
     let sz := field w 22 2

@@ -49,6 +49,9 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .cntvCtlEl0 => m.vtimer.cntpCtl
   | .cntfrqEl0 => m.timer.cntfrqEl0
   | .dczidEl0 => m.sys.dczidEl0
+  | .idAa64Pfr0El1 => m.sys.idAa64Pfr0El1
+  | .idAa64Mmfr0El1 => m.sys.idAa64Mmfr0El1
+  | .idAa64Isar0El1 => m.sys.idAa64Isar0El1
   | .hcrEl2 => m.sys.hcrEl2
   | .vttbrEl2 => m.sys.vttbrEl2
   | .vtcrEl2 => m.sys.vtcrEl2
@@ -155,7 +158,7 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
       let t := { m.vtimer with cntpCtl := v }
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
-  | .dczidEl0 => m
+  | .dczidEl0 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 => m
   | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v } }
   | .vttbrEl2 => { m with sys := { m.sys with vttbrEl2 := v }, tlb := m.tlb.invalidateAll }
   | .vtcrEl2 => { m with sys := { m.sys with vtcrEl2 := v }, tlb := m.tlb.invalidateAll }

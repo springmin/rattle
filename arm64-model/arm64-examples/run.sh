@@ -1260,6 +1260,30 @@ set +e; "$runner" --vl 256 "$tmp/sve140"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve140 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve140: exit=$rc"
 
+# sve141: SVE FP16 pairwise FADDP/FMAXP/FMINP/FMAXNMP/FMINNMP at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve141.S" "$tmp/sve141"
+set +e; "$runner" "$tmp/sve141"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve141 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve141: exit=$rc"
+
+# sve142: SVE FP16 pairwise FADDP/FMAXP/FMINP/FMAXNMP/FMINNMP at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve142.S" "$tmp/sve142"
+set +e; "$runner" --vl 256 "$tmp/sve142"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve142 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve142: exit=$rc"
+
+# sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
+set +e; "$runner" "$tmp/sve143"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve143 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve143: exit=$rc"
+
+# sve144: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve144.S" "$tmp/sve144"
+set +e; "$runner" --vl 256 "$tmp/sve144"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve144 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve144: exit=$rc"
+
 # sme1: SME SMSTART/SMSTOP control and ZERO {ZA}
 build_arch armv9-a+sme "$here/sve/sme1.S" "$tmp/sme1"
 set +e; "$runner" "$tmp/sme1"; rc=$?; set -e

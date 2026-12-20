@@ -70,6 +70,9 @@ structure SystemRegs where
   vbarEl1 : UInt64 := 0
   sctlrEl1 : UInt64 := 0
   dczidEl0 : UInt64 := 0x4
+  idAa64Pfr0El1 : UInt64 := 0x0000000000000001
+  idAa64Mmfr0El1 : UInt64 := 0
+  idAa64Isar0El1 : UInt64 := 0
   actlrEl1 : UInt64 := 0
   ttbr0El1 : UInt64 := 0
   ttbr1El1 : UInt64 := 0
@@ -154,6 +157,9 @@ def hcrTgeBit : UInt64 := (1 : UInt64) <<< 27
 
 /-- HCR_EL2 DC ZVA trap bit: trap EL0/EL1 DC ZVA to EL2. -/
 def hcrTdzBit : UInt64 := (1 : UInt64) <<< 28
+
+/-- HCR_EL2 TID3 trap bit: trap EL1 ID group 3 reads to EL2. -/
+def hcrTid3Bit : UInt64 := (1 : UInt64) <<< 18
 
 def smcTrapsToEl2 (m : MachineState) : Bool :=
   m.sys.currentEl == .el1 && (m.sys.hcrEl2 &&& hcrTscBit) != 0
@@ -364,6 +370,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 => .el0
+  | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
@@ -408,6 +415,9 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
         if (isWrite && tvm) || (!isWrite && trvm) then .toEl2 else .none
       else if el == .el1 && id == .actlrEl1 &&
           (m.sys.hcrEl2 &&& hcrTacrBit) != 0 then .toEl2
+      else if el == .el1 &&
+          (id == .idAa64Pfr0El1 || id == .idAa64Mmfr0El1 || id == .idAa64Isar0El1) &&
+          (m.sys.hcrEl2 &&& hcrTid3Bit) != 0 then .toEl2
       else .none
   | .el0 => .none
   | .el0Timer =>

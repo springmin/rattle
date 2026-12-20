@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1609 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1640 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (215 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -180,7 +180,8 @@ Implemented in `arm64/lean`:
   and TTLB EL2 trap with ESR_EL2, DC ZVA block zeroing with DCZID_EL0.BS
   configurable block size (default BS=4, 64 bytes), SCTLR_EL1.DZE controlling
   EL0 DC ZVA undefined-instruction exceptions, HCR_EL2.TDZ trapping EL0/EL1
-  DC ZVA to EL2 with SYS ESR_EL2 syndrome, and MMU-aware DC ZVA translation/
+  DC ZVA to EL2 with SYS ESR_EL2 syndrome, HCR_EL2.TID3 trapping EL1 reads of
+  ID_AA64PFR0_EL1/ID_AA64MMFR0_EL1/ID_AA64ISAR0_EL1 to EL2, and MMU-aware DC ZVA translation/
   permission data aborts,
   HCR_EL2.TWI/TWE trapping EL1 WFI/WFE
   to EL2 with ESR_EL2, SCR_EL3.TWI/TWE trapping WFI/WFE from EL2/EL1/EL0
@@ -216,7 +217,9 @@ Implemented in `arm64/lean`:
   FMAXNM/FMINNM with merge predicates, NaN-propagating FMAX/FMIN and
   number-selecting FMAXNM/FMINNM, SVE
   MOV (immediate) with optional LSL #8 and integer SMAX/SMIN/UMAX/UMIN
-  immediate forms, and SVE2 DUPM 32/64-bit logical bitmask-immediate
+  immediate forms, SVE2 saturating predicate-count scalar and vector
+  increments/decrements SQINCP/UQINCP/SQDECP/UQDECP with 8/16/32/64-bit
+  scalar saturation and 16/32/64-bit vector lane saturation, and SVE2 DUPM 32/64-bit logical bitmask-immediate
   replication (including DecodeBitMasks validation), GICv3 ICC_HPPIR1_EL1
   highest-priority-pending, ICC_RPR_EL1 running-priority, and ICC_DIR_EL1
   deactivation registers with guest vGIC list-register support,
@@ -233,7 +236,9 @@ Implemented in `arm64/lean`:
   SVE predicated floating-point unary FABS/FNEG/FSQRT for H/S/D elements
   (including FP16 sign-bit operations and IEEE half-precision square root), and
   predicated FP rounding (FRINTN/P/M/Z/A/X/I, including FP16 half-precision
-  rounding with sign-preserving zero results) plus signed/unsigned
+  rounding with sign-preserving zero results) plus SVE pairwise FP16
+  FADDP/FMAXP/FMINP/FMAXNMP/FMINNMP with alternating Zd/Zm pair selection
+  and merge predicates, plus signed/unsigned
   int-to-FP/FP-to-int conversions for H/S/D elements, including FP16
   SCVTF/UCVTF and saturating truncating FCVTZS/FCVTZU (NaN to zero,
   signed/unsigned saturation bounds), and cross-size S<->D

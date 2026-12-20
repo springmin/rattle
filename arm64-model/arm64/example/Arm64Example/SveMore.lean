@@ -12922,3 +12922,235 @@ theorem sve_fp_reduce_h_vl256_semantics :
     sveFpReduce .fmax 16 256 full src = 0x4000 ∧
     sveFpReduce .fmin 16 256 full src = 0x0000 := by
   native_decide
+
+/-! SVE FP16 pairwise FADDP/FMAXP/FMINP/FMAXNMP/FMINNMP. -/
+
+theorem sve_faddp_h_encodes :
+    encode (.vFp (.misc (.sveFpPair .fadd .h8 0 (x 0) (x 1)))) = 0x64508020 := by
+  decide +kernel
+
+theorem sve_fmaxp_h_encodes :
+    encode (.vFp (.misc (.sveFpPair .fmax .h8 0 (x 0) (x 1)))) = 0x64568020 := by
+  decide +kernel
+
+theorem sve_fminp_h_encodes :
+    encode (.vFp (.misc (.sveFpPair .fmin .h8 0 (x 0) (x 1)))) = 0x64578020 := by
+  decide +kernel
+
+theorem sve_fmaxnmp_h_encodes :
+    encode (.vFp (.misc (.sveFpPair .fmaxnm .h8 0 (x 0) (x 1)))) = 0x64548020 := by
+  decide +kernel
+
+theorem sve_fminnmp_h_encodes :
+    encode (.vFp (.misc (.sveFpPair .fminnm .h8 0 (x 0) (x 1)))) = 0x64558020 := by
+  decide +kernel
+
+theorem sve_faddp_s_encodes :
+    encode (.vFp (.misc (.sveFpPair .fadd .s4 0 (x 0) (x 1)))) = 0x64908020 := by
+  decide +kernel
+
+theorem sve_faddp_d_encodes :
+    encode (.vFp (.misc (.sveFpPair .fadd .d2 0 (x 0) (x 1)))) = 0x64D08020 := by
+  decide +kernel
+
+theorem sve_fmaxp_h_partial_encodes :
+    encode (.vFp (.misc (.sveFpPair .fmax .h8 3 (x 5) (x 10)))) = 0x64568D45 := by
+  decide +kernel
+
+theorem sve_fminnmp_h_z31_encodes :
+    encode (.vFp (.misc (.sveFpPair .fminnm .h8 7 (x 31) (x 31)))) = 0x64559FFF := by
+  decide +kernel
+
+theorem sve_faddp_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPair .fadd .h8 2 (x 4) (x 9))))) =
+      some (.vFp (.misc (.sveFpPair .fadd .h8 2 (x 4) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fmaxp_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPair .fmax .h8 3 (x 5) (x 10))))) =
+      some (.vFp (.misc (.sveFpPair .fmax .h8 3 (x 5) (x 10)))) := by
+  decide +kernel
+
+theorem sve_fminp_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPair .fmin .h8 4 (x 6) (x 12))))) =
+      some (.vFp (.misc (.sveFpPair .fmin .h8 4 (x 6) (x 12)))) := by
+  decide +kernel
+
+theorem sve_fmaxnmp_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPair .fmaxnm .h8 5 (x 7) (x 9))))) =
+      some (.vFp (.misc (.sveFpPair .fmaxnm .h8 5 (x 7) (x 9)))) := by
+  decide +kernel
+
+theorem sve_fminnmp_h_roundtrip :
+    decode? (encode (.vFp (.misc (.sveFpPair .fminnm .h8 6 (x 8) (x 10))))) =
+      some (.vFp (.misc (.sveFpPair .fminnm .h8 6 (x 8) (x 10)))) := by
+  decide +kernel
+
+def sveFpPairA : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x3C00).setLane 16 1 0x4000)
+    |>.setLane 16 2 0x4200).setLane 16 3 0x4400)
+    |>.setLane 16 4 0x4500).setLane 16 5 0x4600)
+    |>.setLane 16 6 0x4700).setLane 16 7 0x4800
+
+def sveFpPairB : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x4900).setLane 16 1 0x4A00)
+    |>.setLane 16 2 0x4B00).setLane 16 3 0x4C00)
+    |>.setLane 16 4 0x4D00).setLane 16 5 0x4E00)
+    |>.setLane 16 6 0x4F00).setLane 16 7 0x5000
+
+theorem sve_fp_pair_h_semantics :
+    let full := svePtrueMask 31 16 128
+    let a := sveFpPairZ 16 128 .fadd full sveFpPairA sveFpPairB
+    let mx := sveFpPairZ 16 128 .fmax full sveFpPairA sveFpPairB
+    let mn := sveFpPairZ 16 128 .fmin full sveFpPairA sveFpPairB
+    let mxn := sveFpPairZ 16 128 .fmaxnm full sveFpPairA sveFpPairB
+    let mnn := sveFpPairZ 16 128 .fminnm full sveFpPairA sveFpPairB
+    a.getLane 16 0 = 0x4200 ∧ a.getLane 16 1 = 0x4D80 ∧
+    a.getLane 16 2 = 0x4700 ∧ a.getLane 16 3 = 0x4F80 ∧
+    a.getLane 16 6 = 0x4B80 ∧ a.getLane 16 7 = 0x5380 ∧
+    mx.getLane 16 0 = 0x4000 ∧ mx.getLane 16 1 = 0x4A00 ∧
+    mx.getLane 16 2 = 0x4400 ∧ mx.getLane 16 6 = 0x4800 ∧
+    mx.getLane 16 7 = 0x5000 ∧
+    mn.getLane 16 0 = 0x3C00 ∧ mn.getLane 16 1 = 0x4900 ∧
+    mn.getLane 16 2 = 0x4200 ∧
+    mxn.getLane 16 0 = 0x4000 ∧ mxn.getLane 16 1 = 0x4A00 ∧
+    mnn.getLane 16 0 = 0x3C00 ∧ mnn.getLane 16 1 = 0x4900 := by
+  native_decide
+
+theorem sve_fp_pair_h_partial_semantics :
+    let part := svePtrueMask 3 16 128
+    let a := sveFpPairZ 16 128 .fadd part sveFpPairA sveFpPairB
+    let mx := sveFpPairZ 16 128 .fmax part sveFpPairA sveFpPairB
+    a.getLane 16 0 = 0x4200 ∧ a.getLane 16 1 = 0x4D80 ∧
+    a.getLane 16 2 = 0x4700 ∧ a.getLane 16 3 = 0x4400 ∧
+    a.getLane 16 7 = 0x4800 ∧
+    mx.getLane 16 0 = 0x4000 ∧ mx.getLane 16 1 = 0x4A00 ∧
+    mx.getLane 16 2 = 0x4400 ∧ mx.getLane 16 3 = 0x4400 := by
+  native_decide
+
+theorem sve_fp_pair_h_vl256_semantics :
+    let full := svePtrueMask 31 16 256
+    let a := (((ZReg.zero.setLane 16 8 0x3C00).setLane 16 9 0x4000)
+      |>.setLane 16 10 0x4200).setLane 16 11 0x4400
+    let b := (((ZReg.zero.setLane 16 8 0x4900).setLane 16 9 0x4A00)
+      |>.setLane 16 10 0x4B00).setLane 16 11 0x4C00
+    let r := sveFpPairZ 16 256 .fadd full a b
+    r.getLane 16 8 = 0x4200 ∧ r.getLane 16 9 = 0x4D80 ∧
+    r.getLane 16 10 = 0x4700 ∧ r.getLane 16 11 = 0x4F80 ∧
+    r.getLane 16 0 = 0x0000 := by
+  native_decide
+
+/-! SVE2 saturating predicate-count increments/decrements SQINCP/UQINCP/SQDECP/UQDECP. -/
+
+theorem sve_sqincp_scalar_encodes :
+    encode (.vFp (.misc (.sveIncDecPSat false false 16 (x 5) 3))) = 0x25688C65 := by
+  decide +kernel
+
+theorem sve_uqincp_scalar_encodes :
+    encode (.vFp (.misc (.sveIncDecPSat true false 16 (x 5) 3))) = 0x25698C65 := by
+  decide +kernel
+
+theorem sve_sqdecp_scalar_encodes :
+    encode (.vFp (.misc (.sveIncDecPSat false true 16 (x 5) 3))) = 0x256A8C65 := by
+  decide +kernel
+
+theorem sve_uqdecp_scalar_encodes :
+    encode (.vFp (.misc (.sveIncDecPSat true true 16 (x 5) 3))) = 0x256B8C65 := by
+  decide +kernel
+
+theorem sve_sqincp_scalar_b_encodes :
+    encode (.vFp (.misc (.sveIncDecPSat false false 8 (x 0) 0))) = 0x25288C00 := by
+  decide +kernel
+
+theorem sve_sqincp_scalar_d_encodes :
+    encode (.vFp (.misc (.sveIncDecPSat false false 64 (x 0) 0))) = 0x25E88C00 := by
+  decide +kernel
+
+theorem sve_sqincp_vec_encodes :
+    encode (.vFp (.misc (.sveIncDecPVecSat false false 16 (x 5) 3))) = 0x25688065 := by
+  decide +kernel
+
+theorem sve_uqincp_vec_encodes :
+    encode (.vFp (.misc (.sveIncDecPVecSat true false 16 (x 5) 3))) = 0x25698065 := by
+  decide +kernel
+
+theorem sve_sqdecp_vec_encodes :
+    encode (.vFp (.misc (.sveIncDecPVecSat false true 16 (x 5) 3))) = 0x256A8065 := by
+  decide +kernel
+
+theorem sve_uqdecp_vec_encodes :
+    encode (.vFp (.misc (.sveIncDecPVecSat true true 16 (x 5) 3))) = 0x256B8065 := by
+  decide +kernel
+
+theorem sve_sqincp_vec_s_encodes :
+    encode (.vFp (.misc (.sveIncDecPVecSat false false 32 (x 0) 0))) = 0x25A88000 := by
+  decide +kernel
+
+theorem sve_uqdecp_vec_d_encodes :
+    encode (.vFp (.misc (.sveIncDecPVecSat true true 64 (x 0) 0))) = 0x25EB8000 := by
+  decide +kernel
+
+theorem sve_sat_scalar_roundtrip :
+    decode? (encode (.vFp (.misc (.sveIncDecPSat false false 16 (x 5) 3)))) =
+      some (.vFp (.misc (.sveIncDecPSat false false 16 (x 5) 3))) ∧
+    decode? (encode (.vFp (.misc (.sveIncDecPSat true true 32 (x 7) 5)))) =
+      some (.vFp (.misc (.sveIncDecPSat true true 32 (x 7) 5))) := by
+  decide +kernel
+
+theorem sve_sat_vec_roundtrip :
+    decode? (encode (.vFp (.misc (.sveIncDecPVecSat false false 16 (x 5) 3)))) =
+      some (.vFp (.misc (.sveIncDecPVecSat false false 16 (x 5) 3))) ∧
+    decode? (encode (.vFp (.misc (.sveIncDecPVecSat true true 64 (x 9) 7)))) =
+      some (.vFp (.misc (.sveIncDecPVecSat true true 64 (x 9) 7))) := by
+  decide +kernel
+
+theorem sve_inc_dec_p_sat_scalar_semantics :
+    sveIncDecPSatVal false false 100 3 = 103 ∧
+    sveIncDecPSatVal false true 100 3 = 97 ∧
+    sveIncDecPSatVal false false 0x7FFFFFFFFFFFFFFF 3 = 0x7FFFFFFFFFFFFFFF ∧
+    sveIncDecPSatVal false true 0x8000000000000000 3 = 0x8000000000000000 ∧
+    sveIncDecPSatVal true false 100 3 = 103 ∧
+    sveIncDecPSatVal true true 100 3 = 97 ∧
+    sveIncDecPSatVal true false 0xFFFFFFFFFFFFFFFF 3 = 0xFFFFFFFFFFFFFFFF ∧
+    sveIncDecPSatVal true true 0 3 = 0 := by
+  decide +kernel
+
+def sveIncDecPSrc : ZReg :=
+  (((((((ZReg.zero.setLane 16 0 0x7FF8).setLane 16 1 0x7FFF)
+    |>.setLane 16 2 0x8000).setLane 16 3 0x8001)
+    |>.setLane 16 4 0xFFFA).setLane 16 5 0xFFFF)
+    |>.setLane 16 6 0x0000).setLane 16 7 0x000A
+
+theorem sve_inc_dec_p_vec_sat_semantics :
+    let pred3 := svePtrueMask 3 16 128
+    let si := sveIncDecPVecSatZ false false 16 128 pred3 sveIncDecPSrc
+    let ui := sveIncDecPVecSatZ true false 16 128 pred3 sveIncDecPSrc
+    let sd := sveIncDecPVecSatZ false true 16 128 pred3 sveIncDecPSrc
+    let ud := sveIncDecPVecSatZ true true 16 128 pred3 sveIncDecPSrc
+    si.getLane 16 0 = 0x7FFB ∧ si.getLane 16 1 = 0x7FFF ∧
+    si.getLane 16 2 = 0x8003 ∧ si.getLane 16 3 = 0x8004 ∧
+    si.getLane 16 4 = 0xFFFD ∧ si.getLane 16 5 = 0x0002 ∧
+    si.getLane 16 6 = 0x0003 ∧ si.getLane 16 7 = 0x000D ∧
+    ui.getLane 16 0 = 0x7FFB ∧ ui.getLane 16 1 = 0x8002 ∧
+    ui.getLane 16 4 = 0xFFFD ∧ ui.getLane 16 5 = 0xFFFF ∧
+    ui.getLane 16 7 = 0x000D ∧
+    sd.getLane 16 0 = 0x7FF5 ∧ sd.getLane 16 1 = 0x7FFC ∧
+    sd.getLane 16 2 = 0x8000 ∧ sd.getLane 16 3 = 0x8000 ∧
+    sd.getLane 16 4 = 0xFFF7 ∧ sd.getLane 16 5 = 0xFFFC ∧
+    sd.getLane 16 6 = 0xFFFD ∧ sd.getLane 16 7 = 0x0007 ∧
+    ud.getLane 16 0 = 0x7FF5 ∧ ud.getLane 16 1 = 0x7FFC ∧
+    ud.getLane 16 2 = 0x7FFD ∧ ud.getLane 16 3 = 0x7FFE ∧
+    ud.getLane 16 4 = 0xFFF7 ∧
+    ud.getLane 16 5 = 0xFFFC ∧ ud.getLane 16 6 = 0x0000 ∧
+    ud.getLane 16 7 = 0x0007 := by
+  native_decide
+
+theorem sve_inc_dec_p_vec_sat_vl256_semantics :
+    let src := (((ZReg.zero.setLane 16 8 0x7FFF).setLane 16 9 0x8000)
+      |>.setLane 16 15 0xFFFE).setLane 16 0 0xFFFF
+    let r := sveIncDecPVecSatZ false false 16 256
+      (svePtrueMask 3 16 256) src
+    r.getLane 16 0 = 0x0002 ∧ r.getLane 16 8 = 0x7FFF ∧
+    r.getLane 16 9 = 0x8003 ∧ r.getLane 16 15 = 0x0001 ∧
+    r.getLane 16 1 = 0x0003 := by
+  native_decide

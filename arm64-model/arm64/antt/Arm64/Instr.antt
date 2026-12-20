@@ -390,6 +390,7 @@ pub data Instr : Type 0 where
   sveMul : ℕ → Reg → Reg → Reg → Instr
   sveFpBin : VecSize → VecFpBinKind → Reg → Reg → Reg → Instr
   sveFpPredBin : VecSize → VecFpBinKind → ℕ → Reg → Reg → Instr
+  sveFpPair : VecFpBinKind → VecSize → ℕ → Reg → Reg → Instr
   sveCmp : SveCmpKind → ℕ → ℕ → ℕ → Reg → Reg → Instr
   sveCmpImm : SveCmpKind → Bool → ℕ → ℕ → ℕ → Reg → ℕ → Instr
   sveCmpWide : SveCmpKind → ℕ → ℕ → ℕ → Reg → Reg → Instr
@@ -438,6 +439,8 @@ pub data Instr : Type 0 where
   sveSplice : ℕ → ℕ → Reg → Reg → Instr
   sveClast : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveIncDecP : Bool → ℕ → Reg → ℕ → Instr
+  sveIncDecPSat : Bool → Bool → ℕ → Reg → ℕ → Instr
+  sveIncDecPVecSat : Bool → Bool → ℕ → Reg → ℕ → Instr
   sveFexpa : ℕ → Reg → Reg → Instr
   sveAesRound : Bool → Reg → Reg → Instr
   sveAesMix : Bool → Reg → Instr
@@ -536,6 +539,18 @@ abbrev pub sveFpPredMulOp : ℕ
 sveFpPredMulOp = 2
 abbrev pub sveFpPredDivOp : ℕ
 sveFpPredDivOp = 13
+abbrev pub sveFpPairBase : ℕ
+sveFpPairBase = 0x64008000
+abbrev pub sveFpPairAddOp : ℕ
+sveFpPairAddOp = 0x10
+abbrev pub sveFpPairMaxnmOp : ℕ
+sveFpPairMaxnmOp = 0x14
+abbrev pub sveFpPairMinmOp : ℕ
+sveFpPairMinmOp = 0x15
+abbrev pub sveFpPairMaxOp : ℕ
+sveFpPairMaxOp = 0x16
+abbrev pub sveFpPairMinOp : ℕ
+sveFpPairMinOp = 0x17
 abbrev pub sveFpPredMaxOp : ℕ
 sveFpPredMaxOp = 6
 abbrev pub sveFpPredMinOp : ℕ
@@ -876,6 +891,20 @@ abbrev pub sveIncDecPDecBit : ℕ
 sveIncDecPDecBit = 16
 abbrev pub sveIncDecPPgShift : ℕ
 sveIncDecPPgShift = 5
+abbrev pub sveIncDecPSatBase : ℕ
+sveIncDecPSatBase = 0x25208C00
+abbrev pub sveIncDecPVecSatBase : ℕ
+sveIncDecPVecSatBase = 0x25208000
+abbrev pub sveIncDecPSatMask : ℕ
+sveIncDecPSatMask = 0xFF30FF00
+abbrev pub sveIncDecSatSqIncOp : ℕ
+sveIncDecSatSqIncOp = 8
+abbrev pub sveIncDecSatUqIncOp : ℕ
+sveIncDecSatUqIncOp = 9
+abbrev pub sveIncDecSatSqDecOp : ℕ
+sveIncDecSatSqDecOp = 10
+abbrev pub sveIncDecSatUqDecOp : ℕ
+sveIncDecSatUqDecOp = 11
 abbrev pub sveFexpaBase : ℕ
 sveFexpaBase = 0x04A0B800
 abbrev pub sveFexpaMask : ℕ
