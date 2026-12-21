@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2793 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2829 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -553,7 +553,12 @@ Implemented in `arm64/lean`:
   1/2/4 groups in zzv form and 2/4 in zzw form (4/8/16 ZA rows), 8/16-bit
   to 32/64-bit widening with signed/unsigned 4-way multiply-add/subtract,
   4-row alignment and off2/o1 vector-select encoding, encode/decode and
-  CheckStreamingSVEAndZAEnabled access traps,
+  CheckStreamingSVEAndZAEnabled access traps, SME2 ZA indexed
+  quad-vector-group widening SMLALL/UMLALL/SMLSLL/UMLSLL over 1/2/4 groups
+  with per-128-bit-segment indexed byte/halfword selection from Zm,
+  4-bit split index for 32-bit elements and 3-bit split index for 64-bit
+  elements, 4-row alignment and off2/o1 vector-select encoding,
+  encode/decode and CheckStreamingSVEAndZAEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
   Data Abort routing with ELR/FAR/ESR, subsequent-lane and LDNF1 fault

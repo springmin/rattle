@@ -2942,6 +2942,66 @@ def encode (i : Instr) : UInt32 :=
                                   UInt32.ofNat ((zm.val / 4) % 8) <<< 18)
                         base ||| szBit ||| uBit ||| sBit ||| wvBits ||| offBits |||
                           znBits ||| zmBits
+              | .zaQuadIdx kind bits nreg wv offset zn zm index =>
+                  let base? : Option UInt32 :=
+                    if bits == 32 then
+                      if nreg == 1 then some 0xC1000000
+                      else if nreg == 2 then some 0xC1100000
+                      else if nreg == 4 then some 0xC1108000
+                      else none
+                    else if bits == 64 then
+                      if nreg == 1 then some 0xC1800000
+                      else if nreg == 2 then some 0xC1900000
+                      else if nreg == 4 then some 0xC1908000
+                      else none
+                    else none
+                  let maxIndex : UInt32 := if bits == 32 then 15 else 7
+                  let uBit : UInt32 :=
+                    match kind with
+                    | .umlal | .umlsl => 0x10
+                    | _ => 0
+                  let sBit : UInt32 :=
+                    match kind with
+                    | .smlsl | .umlsl => 0x8
+                    | _ => 0
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if index > maxIndex then 0
+                      else
+                        let wvBits : UInt32 :=
+                          if wv.val >= 8 && wv.val < 12 then
+                            (wv.val - 8).toUInt32 <<< 13
+                          else 0
+                        let offBits : UInt32 :=
+                          if nreg == 1 then (offset / 4) &&& 3
+                          else (offset / 4) &&& 1
+                        let zmBits : UInt32 :=
+                          UInt32.ofNat (zm.val % 16) <<< 16
+                        let znBits : UInt32 :=
+                          if nreg == 1 then
+                            UInt32.ofNat (zn.val % 32) <<< 5
+                          else if nreg == 2 then
+                            UInt32.ofNat ((zn.val / 2) % 16) <<< 6
+                          else
+                            UInt32.ofNat ((zn.val / 4) % 8) <<< 7
+                        let idxBits : UInt32 :=
+                          if nreg == 1 then
+                            if bits == 32 then
+                              (((index >>> 3) &&& 1) <<< 15) |||
+                                ((index &&& 7) <<< 10)
+                            else
+                              (((index >>> 2) &&& 1) <<< 15) |||
+                                ((index &&& 3) <<< 10)
+                          else
+                            if bits == 32 then
+                              (((index >>> 2) &&& 3) <<< 10) |||
+                                ((index &&& 3) <<< 1)
+                            else
+                              (((index >>> 2) &&& 1) <<< 10) |||
+                                ((index &&& 3) <<< 1)
+                        base ||| uBit ||| sBit ||| wvBits ||| offBits |||
+                          znBits ||| zmBits ||| idxBits
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
                     zt.val.toUInt32

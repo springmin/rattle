@@ -401,6 +401,43 @@ def decodeSmeZaQuad? (w : UInt32) (form : SmeZaDotForm)
   some (.vFp (.misc (.smeZtOp
     (.zaQuad kind form bits nreg wv offset zn zm))))
 
+/-- Decode SME2 ZA indexed quad-vector-group widening SMLALL/UMLALL/
+    SMLSLL/UMLSLL over 1/2/4 groups with one indexed halfword/byte from Zm. -/
+def decodeSmeZaQuadIdx? (w : UInt32) (bits nreg : UInt32) : Option Instr :=
+  let isSub := ((w >>> 3) &&& 1) != 0
+  let isUnsigned := ((w >>> 4) &&& 1) != 0
+  let kind : SmeZaWideKind :=
+    match isUnsigned, isSub with
+    | false, false => .smlal
+    | true, false => .umlal
+    | false, true => .smlsl
+    | true, true => .umlsl
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset : UInt32 :=
+    if nreg == 1 then ((w >>> 0) &&& 3) <<< 2
+    else ((w >>> 0) &&& 1) <<< 2
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let zn : Reg :=
+    if nreg == 1 then
+      x ((w >>> 5) &&& 0x1F).toNat
+    else if nreg == 2 then
+      x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else
+      x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let index : UInt32 :=
+    if nreg == 1 then
+      if bits == 32 then
+        (((w >>> 15) &&& 1) <<< 3) ||| ((w >>> 10) &&& 7)
+      else
+        (((w >>> 15) &&& 1) <<< 2) ||| ((w >>> 10) &&& 3)
+    else
+      if bits == 32 then
+        (((w >>> 10) &&& 3) <<< 2) ||| ((w >>> 1) &&& 3)
+      else
+        (((w >>> 10) &&& 1) <<< 2) ||| ((w >>> 1) &&& 3)
+  some (.vFp (.misc (.smeZtOp
+    (.zaQuadIdx kind bits nreg wv offset zn zm index))))
+
 /-- Decode SME2 multi-vector ZIP/UZP: two destination registers from two
     single source vectors, or four destination registers from a four-vector
     source group, including the 128-bit element class. -/
@@ -1320,6 +1357,18 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaQuad? w .zzw 2
   else if (w &&& 0xFFA39C66) = 0xC1A10000 then
     decodeSmeZaQuad? w .zzw 4
+  else if (w &&& 0xFFF00004) = 0xC1000000 then
+    decodeSmeZaQuadIdx? w 32 1
+  else if (w &&& 0xFFF01004) = 0xC1800000 then
+    decodeSmeZaQuadIdx? w 64 1
+  else if (w &&& 0xFFF09020) = 0xC1100000 then
+    decodeSmeZaQuadIdx? w 32 2
+  else if (w &&& 0xFFF09820) = 0xC1900000 then
+    decodeSmeZaQuadIdx? w 64 2
+  else if (w &&& 0xFFF09060) = 0xC1108000 then
+    decodeSmeZaQuadIdx? w 32 4
+  else if (w &&& 0xFFF09860) = 0xC1908000 then
+    decodeSmeZaQuadIdx? w 64 4
   else if (w &&& 0xFFF09C00) = 0xC1600C00 then
     decodeSmeZaWide? w .zzv 1
   else if (w &&& 0xFFF09C04) = 0xC1600800 then
