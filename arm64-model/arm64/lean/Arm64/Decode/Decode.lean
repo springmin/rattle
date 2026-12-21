@@ -600,6 +600,12 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeControl start sm za)))
   else if w = 0xC00800FF then some (.vFp (.misc .smeZeroZa))
   else if w = 0xC0480001 then some (.vFp (.misc .smeZeroZt0))
+  else if (w &&& 0xFFFFCFE0) = 0xC04F03E0 then
+    some (.vFp (.misc (.smeZtOp (.movVector (field w 12 2) (regField w 0)))))
+  else if (w &&& 0xFFFF8FE0) = 0xC04E03E0 then
+    some (.vFp (.misc (.smeZtOp (.movToTable (field w 12 3) (regField w 0)))))
+  else if (w &&& 0xFFFF8FE0) = 0xC04C03E0 then
+    some (.vFp (.misc (.smeZtOp (.movFromTable (field w 12 3) (regField w 0)))))
   else if (w &&& 0xFFFF0C00) = 0xC0CC0000 then
     let imm := field w 14 2
     some (.vFp (.misc (.smeLuti false
@@ -650,7 +656,10 @@ def decode? (w : UInt32) : Option Instr :=
       (field w 10 3) (field w 13 3) (regField w 5))))
   else if (w &&& 0xFF1FFC1F) = 0xE11F8000 then
     let isLoad := ((w >>> 21) &&& (1 : UInt32)) == 0
-    some (.vFp (.misc (.smeZtMem isLoad (regField w 5))))
+    if isLoad then
+      some (.vFp (.misc (.smeZtOp (.loadMem (regField w 5)))))
+    else
+      some (.vFp (.misc (.smeZtOp (.storeMem (regField w 5)))))
   else if (w &&& 0xFE00E000) = 0xA4006000 then
     match sveFaultLoadKind? (field w 21 4) with
     | none => none

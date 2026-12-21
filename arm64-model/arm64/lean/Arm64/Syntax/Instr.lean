@@ -196,6 +196,14 @@ inductive SveBfDotOp where
   | indexed (index : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeZtOp where
+  | loadMem (rn : Reg)
+  | storeMem (rn : Reg)
+  | movVector (imm : UInt32) (zt : Reg)
+  | movToTable (imm : UInt32) (rt : Reg)
+  | movFromTable (imm : UInt32) (rt : Reg)
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveFmmlaKind where
   | f32 | f64 | f16f32
 deriving DecidableEq, Repr, Inhabited
@@ -456,7 +464,7 @@ inductive MiscOp where
       (wv : Reg) (imm : UInt32) (pg : UInt32) (rn : Reg)
   | smeMovaz (bits : UInt32) (vertical : Bool) (tile : UInt32)
       (wv : Reg) (imm : UInt32) (z : Reg)
-  | smeZtMem (isLoad : Bool) (rn : Reg)
+  | smeZtOp (op : SmeZtOp)
   | smeAddZa (vertical : Bool) (tile : UInt32) (pg1 pg2 : UInt32) (z : Reg)
   | smeMopa (signed1 signed2 : Bool) (srcBits : UInt32) (tile : UInt32)
       (pg1 pg2 : UInt32) (zn zm : Reg)

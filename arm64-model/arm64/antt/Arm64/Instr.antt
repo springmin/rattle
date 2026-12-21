@@ -503,7 +503,7 @@ pub data Instr : Type 0 where
   smeMova : Bool → ℕ → Bool → ℕ → Reg → ℕ → ℕ → Reg → Instr
   smeZaMem : Bool → ℕ → Bool → ℕ → Reg → ℕ → ℕ → Reg → Instr
   smeMovaz : ℕ → Bool → ℕ → Reg → ℕ → Reg → Instr
-  smeZtMem : Bool → Reg → Instr
+  smeZtOp : ℕ → ℕ → Reg → Instr
   smeAddZa : Bool → ℕ → ℕ → ℕ → Reg → Instr
   smeMopa : Bool → Bool → ℕ → ℕ → ℕ → ℕ → Reg → Reg → Instr
   smeFpMopa : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
@@ -1714,6 +1714,26 @@ abbrev pub smeZtLoadBase : ℕ
 smeZtLoadBase = 0xE11F8000
 abbrev pub smeZtStoreBase : ℕ
 smeZtStoreBase = 0xE13F8000
+abbrev pub smeZtLoadKind : ℕ
+smeZtLoadKind = 0
+abbrev pub smeZtStoreKind : ℕ
+smeZtStoreKind = 1
+abbrev pub smeZtMovVectorKind : ℕ
+smeZtMovVectorKind = 2
+abbrev pub smeZtMovToTableKind : ℕ
+smeZtMovToTableKind = 3
+abbrev pub smeZtMovFromTableKind : ℕ
+smeZtMovFromTableKind = 4
+abbrev pub smeMovtVectorBase : ℕ
+smeMovtVectorBase = 0xC04F03E0
+abbrev pub smeMovtVectorMask : ℕ
+smeMovtVectorMask = 0xFFFFCFE0
+abbrev pub smeMovtToTableBase : ℕ
+smeMovtToTableBase = 0xC04E03E0
+abbrev pub smeMovtFromTableBase : ℕ
+smeMovtFromTableBase = 0xC04C03E0
+abbrev pub smeMovtScalarMask : ℕ
+smeMovtScalarMask = 0xFFFF8FE0
 abbrev pub smeAddhaBase : ℕ
 smeAddhaBase = 0xC0900000
 abbrev pub smeAddvaBase : ℕ

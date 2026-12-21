@@ -379,11 +379,11 @@ theorem sme_movaz_full_encodes :
   decide +kernel
 
 theorem sme_zt0_load_encodes :
-    encode (.vFp (.misc (.smeZtMem true (x 0)))) = 0xE11F8000 := by
+    encode (.vFp (.misc (.smeZtOp (.loadMem (x 0))))) = 0xE11F8000 := by
   decide +kernel
 
 theorem sme_zt0_store_encodes :
-    encode (.vFp (.misc (.smeZtMem false (x 7)))) = 0xE13F80E0 := by
+    encode (.vFp (.misc (.smeZtOp (.storeMem (x 7))))) = 0xE13F80E0 := by
   decide +kernel
 
 theorem sme_movaz_roundtrip :
@@ -392,13 +392,13 @@ theorem sme_movaz_roundtrip :
   decide +kernel
 
 theorem sme_zt0_load_roundtrip :
-    decode? (encode (.vFp (.misc (.smeZtMem true (x 7))))) =
-      some (.vFp (.misc (.smeZtMem true (x 7)))) := by
+    decode? (encode (.vFp (.misc (.smeZtOp (.loadMem (x 7)))))) =
+      some (.vFp (.misc (.smeZtOp (.loadMem (x 7))))) := by
   decide +kernel
 
 theorem sme_zt0_store_roundtrip :
-    decode? (encode (.vFp (.misc (.smeZtMem false (x 5))))) =
-      some (.vFp (.misc (.smeZtMem false (x 5)))) := by
+    decode? (encode (.vFp (.misc (.smeZtOp (.storeMem (x 5)))))) =
+      some (.vFp (.misc (.smeZtOp (.storeMem (x 5))))) := by
   decide +kernel
 
 theorem sme_zt0_store_load_word :

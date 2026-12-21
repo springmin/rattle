@@ -2185,9 +2185,21 @@ def encode (i : Instr) : UInt32 :=
                 ||| (if vertical then (0x8000 : UInt32) else 0)
                 ||| (wvBits <<< 13) ||| (0x200 : UInt32)
                 ||| (comb <<< 5) ||| z.val.toUInt32
-          | .smeZtMem isLoad rn =>
-              (if isLoad then (0xE11F8000 : UInt32) else (0xE13F8000 : UInt32))
-                ||| (rn.val.toUInt32 <<< 5)
+          | .smeZtOp op =>
+              match op with
+              | .loadMem rn =>
+                  (0xE11F8000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+              | .storeMem rn =>
+                  (0xE13F8000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+              | .movVector imm zt =>
+                  (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
+                    zt.val.toUInt32
+              | .movToTable imm rt =>
+                  (0xC04E03E0 : UInt32) ||| ((imm &&& 7) <<< 12) |||
+                    rt.val.toUInt32
+              | .movFromTable imm rt =>
+                  (0xC04C03E0 : UInt32) ||| ((imm &&& 7) <<< 12) |||
+                    rt.val.toUInt32
           | .smeAddZa vertical tile pg1 pg2 z =>
               (0xC0900000 : UInt32)
                 ||| (if vertical then (0x10000 : UInt32) else 0)

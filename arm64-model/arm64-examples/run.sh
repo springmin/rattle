@@ -1555,6 +1555,18 @@ set +e; "$runner" "$tmp/sme9"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sme9 failed: exit=$rc" >&2; exit 1; }
 echo "ok sme9: exit=$rc"
 
+# sme10: SME2 MOVT ZT0 vector/scalar table transfers at VL=128
+build_arch armv9-a+sme "$here/sve/sme10.S" "$tmp/sme10"
+set +e; "$runner" "$tmp/sme10"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme10 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme10: exit=$rc"
+
+# sme11: SME2 MOVT ZT0 vector/scalar table transfers at VL=256
+build_arch armv9-a+sme "$here/sve/sme11.S" "$tmp/sme11"
+set +e; "$runner" --vl 256 "$tmp/sme11"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme11 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme11: exit=$rc"
+
 # signal_sve: SVE Z/P context save/restore across signal delivery (VL=256)
 build_arch armv8.1-a+sve "$here/signals/signal_sve.S" "$tmp/signal_sve"
 set +e; "$runner" --vl 256 "$tmp/signal_sve"; rc=$?; set -e

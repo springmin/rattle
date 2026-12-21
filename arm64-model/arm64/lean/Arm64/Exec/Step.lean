@@ -4878,6 +4878,26 @@ def smeStoreZt0Mem (zt0 : ZReg) (mem : Memory) (addr : UInt64) : Memory :=
         go fuel (i + 1) (acc.write64 (addr + UInt64.ofNat (8 * i)) v)
   go 8 0 mem
 
+def smeMovtVectorZ (zt0 z : ZReg) (imm vl : Nat) : ZReg :=
+  let tsize := min vl 512
+  if tsize == 0 then zt0
+  else
+    let offset := imm % (512 / tsize)
+    let byteBase := offset * (tsize / 8)
+    let count := tsize / 8
+    let start := if imm == 0 then ZReg.zero else zt0
+    let rec go : Nat → Nat → ZReg → ZReg
+      | 0, _, acc => acc
+      | n + 1, i, acc =>
+          go n (i + 1) (acc.setLane 8 (byteBase + i) (z.getLane 8 i))
+    go count 0 start
+
+def smeMovtToTable (zt0 : ZReg) (off : Nat) (v : UInt64) : ZReg :=
+  zt0.setWord (off % 8) v
+
+def smeMovtFromTable (zt0 : ZReg) (off : Nat) : UInt64 :=
+  zt0.getWord (off % 8)
+
 def smeGetTileElem (sme : SmeState) (vl : Nat) (tile r c : Nat) : UInt64 :=
   let lanes := vl / 32
   let row := tile * lanes + r
@@ -6591,14 +6611,27 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z' := smeMovazZ vertical bits.toNat s.sve.vl tile.toNat
                 wvVal imm.toNat s.sme
               .running { next with sve := s.sve.setZ z z' }
-          | .smeZtMem isLoad rn =>
-              let addr := s.getReg rn
-              if isLoad then
-                let zt := smeLoadZt0Z s.mem addr
-                .running { next with sme := { s.sme with zt0 := zt } }
-              else
-                let mem' := smeStoreZt0Mem s.sme.zt0 s.mem addr
-                .running { next with mem := mem' }
+          | .smeZtOp op =>
+              match op with
+              | .loadMem rn =>
+                  let addr := s.getReg rn
+                  let zt := smeLoadZt0Z s.mem addr
+                  .running { next with sme := { s.sme with zt0 := zt } }
+              | .storeMem rn =>
+                  let addr := s.getReg rn
+                  let mem' := smeStoreZt0Mem s.sme.zt0 s.mem addr
+                  .running { next with mem := mem' }
+              | .movVector imm zt =>
+                  let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)
+                    imm.toNat s.sve.vl
+                  .running { next with sme := { s.sme with zt0 := zt' } }
+              | .movToTable imm rt =>
+                  let zt' := smeMovtToTable s.sme.zt0 imm.toNat
+                    (s.getReg rt)
+                  .running { next with sme := { s.sme with zt0 := zt' } }
+              | .movFromTable imm rt =>
+                  let v := smeMovtFromTable s.sme.zt0 imm.toNat
+                  .running (next.setReg rt v)
           | .smeAddZa vertical tile pg1 pg2 z =>
               let pred1 := s.sve.getP pg1.toNat
               let pred2 := s.sve.getP pg2.toNat
