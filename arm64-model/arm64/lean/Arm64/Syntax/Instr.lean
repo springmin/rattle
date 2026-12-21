@@ -754,6 +754,8 @@ inductive SysRegId where
   | pmcrEl0 | pmcntensetEl0 | pmcntenclrEl0 | pmovsclrEl0 | pmovssetEl0
   | pmswincEl0 | pmselrEl0 | pmceid0El0 | pmceid1El0 | pmccntrEl0
   | pmccfiltrEl0 | pmuserenrEl0
+  | pmevcntr (n : UInt32) | pmevtyper (n : UInt32)
+  | pmxevcntrEl0 | pmxevtyperEl0
   | pmintensetEl1 | pmintenclrEl1 | pmmirEl1
   | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
   | pfarEl1 | erxgsrEl1 | rcwSmaskEl1
@@ -870,6 +872,10 @@ def SysRegId.code : SysRegId → UInt32
   | .hfgrtr2El2 => 0xD53C3140
   | .hfgwtr2El2 => 0xD53C3160
   | .hfgitr2El2 => 0xD53C31E0
+  | .pmevcntr n => (0xD53BE800 : UInt32) + ((n &&& 0x1F) <<< 5)
+  | .pmevtyper n => (0xD53BEC00 : UInt32) + ((n &&& 0x1F) <<< 5)
+  | .pmxevcntrEl0 => 0xD53B9D40
+  | .pmxevtyperEl0 => 0xD53B9D20
   | .pmcrEl0 => 0xD53B9C00
   | .pmcntensetEl0 => 0xD53B9C20
   | .pmcntenclrEl0 => 0xD53B9C40

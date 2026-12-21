@@ -1084,3 +1084,60 @@ abbrev pub hfgitr2TsbcsyncBit : ℕ
 hfgitr2TsbcsyncBit = 0
 abbrev pub hfgitr2NdccivapsBit : ℕ
 hfgitr2NdccivapsBit = 1
+
+abbrev pub pmevcntr0Code : ℕ
+pmevcntr0Code = 0xD53BE800
+abbrev pub pmevcntr30Code : ℕ
+pmevcntr30Code = 0xD53BEBC0
+abbrev pub pmevtyper0Code : ℕ
+pmevtyper0Code = 0xD53BEC00
+abbrev pub pmevtyper30Code : ℕ
+pmevtyper30Code = 0xD53BEFC0
+abbrev pub pmxevcntrEl0Code : ℕ
+pmxevcntrEl0Code = 0xD53B9D40
+abbrev pub pmxevtyperEl0Code : ℕ
+pmxevtyperEl0Code = 0xD53B9D20
+abbrev pub pmuNumEventCounters : ℕ
+pmuNumEventCounters = 31
+abbrev pub pmuEventCounterIs32Bits : ℕ
+pmuEventCounterIs32Bits = 0xFFFFFFFF
+abbrev pub pmuEventCounterMask : ℕ
+pmuEventCounterMask = 0x7FFFFFFF
+abbrev pub pmuCycleCounterBit : ℕ
+pmuCycleCounterBit = 0x80000000
+abbrev pub pmuAllCounterMask : ℕ
+pmuAllCounterMask = 0xFFFFFFFF
+abbrev pub pmuEventTypeMask : ℕ
+pmuEventTypeMask = 0xFFFF
+abbrev pub pmuPmcrEnableBit : ℕ
+pmuPmcrEnableBit = 1
+abbrev pub pmuPmcrResetEventsBit : ℕ
+pmuPmcrResetEventsBit = 2
+abbrev pub pmuPmcrResetCycleBit : ℕ
+pmuPmcrResetCycleBit = 4
+abbrev pub pmuPmcrDividerBit : ℕ
+pmuPmcrDividerBit = 8
+abbrev pub pmuPmcrExportBit : ℕ
+pmuPmcrExportBit = 16
+abbrev pub pmuPmcrDisableCycleBit : ℕ
+pmuPmcrDisableCycleBit = 32
+abbrev pub pmuPmcrLongCycleBit : ℕ
+pmuPmcrLongCycleBit = 64
+abbrev pub pmuPmcrLongEventBit : ℕ
+pmuPmcrLongEventBit = 128
+abbrev pub pmuPmcrWritableMask : ℕ
+pmuPmcrWritableMask = 0xFF
+abbrev pub pmuPmcrNumShift : ℕ
+pmuPmcrNumShift = 11
+abbrev pub pmuPmcrNumField : ℕ
+pmuPmcrNumField = 0xF800
+abbrev pub pmuSwIncrEvent : ℕ
+pmuSwIncrEvent = 0
+abbrev pub pmuInstrRetiredEvent : ℕ
+pmuInstrRetiredEvent = 8
+abbrev pub pmuCpuCyclesEvent : ℕ
+pmuCpuCyclesEvent = 0x11
+abbrev pub pmuIrqNum : ℕ
+pmuIrqNum = 23
+abbrev pub pmuPmuserenrWritableMask : ℕ
+pmuPmuserenrWritableMask = 0xF

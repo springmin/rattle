@@ -77,6 +77,13 @@ structure Fgt2Regs where
   mdstepopEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- PMU event counter/event type storage and clock-divider phase. -/
+structure PmuEventState where
+  counters : List UInt64 := List.replicate 31 0
+  types : List UInt64 := List.replicate 31 0
+  dividerAccum : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- System registers needed by the initial EL1 exception/MMU model. -/
 structure SystemRegs where
   currentEl : ExceptionLevel := .el1
@@ -179,6 +186,7 @@ structure SystemRegs where
   pmccfiltrEl0 : UInt64 := 0
   pmuserenrEl0 : UInt64 := 0
   pmintensetEl1 : UInt64 := 0
+  pmuEvents : PmuEventState := {}
   mdscrEl1 : UInt64 := 0
   oslarEl1 : UInt64 := 0
   osdlrEl1 : UInt64 := 0
@@ -219,6 +227,188 @@ structure MachineState where
       virtual timer/vGIC interrupt injection separately. -/
   virtGuestMode : Bool := false
 deriving Inhabited
+
+/-- PMUv3 constants for PMCR_EL0, event counters, cycle counter and PPI IRQ. -/
+def pmuNumEventCounters : Nat := 31
+def pmuCycleCounterIdx : Nat := 31
+def pmuEventCounterIs32Bits : UInt64 := 0xFFFFFFFF
+def pmuEventCounterMask : UInt64 := 0x7FFFFFFF
+def pmuCycleCounterBit : UInt64 := 0x80000000
+def pmuAllCounterMask : UInt64 := 0xFFFFFFFF
+def pmuEventTypeMask : UInt64 := 0xFFFF
+def pmuPmcrEnableBit : UInt64 := 1
+def pmuPmcrResetEventsBit : UInt64 := 2
+def pmuPmcrResetCycleBit : UInt64 := 4
+def pmuPmcrDividerBit : UInt64 := 8
+def pmuPmcrExportBit : UInt64 := 16
+def pmuPmcrDisableCycleBit : UInt64 := 32
+def pmuPmcrLongCycleBit : UInt64 := 64
+def pmuPmcrLongEventBit : UInt64 := 128
+def pmuPmcrWritableMask : UInt64 := 0xFF
+def pmuPmcrNumShift : Nat := 11
+def pmuPmcrNumField : UInt64 := (31 : UInt64) <<< 11
+def pmuSwIncrEvent : UInt64 := 0x0000
+def pmuInstrRetiredEvent : UInt64 := 0x0008
+def pmuCpuCyclesEvent : UInt64 := 0x0011
+def pmuIrqNum : Nat := 23
+def pmuPmuserenrWritableMask : UInt64 := 0xF
+
+private def pmuListSetAux : List UInt64 → Nat → UInt64 → List UInt64
+  | [], _, _ => []
+  | _ :: xs, 0, v => v :: xs
+  | x :: xs, n + 1, v => x :: pmuListSetAux xs n v
+
+def PmuEventState.counter (p : PmuEventState) (n : Nat) : UInt64 :=
+  p.counters.getD n 0
+
+def PmuEventState.setCounter (p : PmuEventState) (n : Nat) (v : UInt64) : PmuEventState :=
+  { p with counters := pmuListSetAux p.counters n v }
+
+def PmuEventState.eventType (p : PmuEventState) (n : Nat) : UInt64 :=
+  p.types.getD n 0
+
+def PmuEventState.setEventType (p : PmuEventState) (n : Nat) (v : UInt64) : PmuEventState :=
+  { p with types := pmuListSetAux p.types n v }
+
+def readPmuPmcr (m : MachineState) : UInt64 :=
+  (m.sys.pmcrEl0 &&& pmuPmcrWritableMask) ||| pmuPmcrNumField
+
+def pmuEventCounterMaskFor (m : MachineState) (v : UInt64) : UInt64 :=
+  if (m.sys.pmcrEl0 &&& pmuPmcrLongEventBit) != 0 then v
+  else v &&& pmuEventCounterIs32Bits
+
+def pmuSetEventCounter (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
+  if idx < pmuNumEventCounters then
+    { m with sys := { m.sys with
+        pmuEvents := m.sys.pmuEvents.setCounter idx (pmuEventCounterMaskFor m v) } }
+  else m
+
+def pmuEventCounterValue (m : MachineState) (idx : Nat) : UInt64 :=
+  m.sys.pmuEvents.counter idx
+
+def pmuSetEventType (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
+  if idx < pmuNumEventCounters then
+    { m with sys := { m.sys with
+        pmuEvents := m.sys.pmuEvents.setEventType idx v } }
+  else m
+
+def pmuSetCounterValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
+  if idx == pmuCycleCounterIdx then
+    { m with sys := { m.sys with pmccntrEl0 := v } }
+  else pmuSetEventCounter m idx v
+
+def pmuCounterValue (m : MachineState) (idx : Nat) : UInt64 :=
+  if idx == pmuCycleCounterIdx then m.sys.pmccntrEl0
+  else pmuEventCounterValue m idx
+
+def pmuSetOverflow (m : MachineState) (idx : Nat) : MachineState :=
+  { m with sys := { m.sys with
+      pmovssetEl0 := m.sys.pmovssetEl0 |||
+        ((1 : UInt64) <<< UInt64.ofNat idx) } }
+
+def pmuIncrementCounter (m : MachineState) (idx : Nat) (amount : UInt64) : MachineState :=
+  if amount == 0 then m
+  else if idx == pmuCycleCounterIdx then
+    let old := m.sys.pmccntrEl0
+    let new := old + amount
+    let overflow :=
+      if (m.sys.pmcrEl0 &&& pmuPmcrLongCycleBit) != 0 then new < old
+      else
+        let oldLo := old &&& pmuEventCounterIs32Bits
+        let newLo := (oldLo + amount) &&& pmuEventCounterIs32Bits
+        newLo < oldLo
+    let m1 := { m with sys := { m.sys with pmccntrEl0 := new } }
+    if overflow then pmuSetOverflow m1 pmuCycleCounterIdx else m1
+  else if idx < pmuNumEventCounters then
+    if (m.sys.pmcrEl0 &&& pmuPmcrLongEventBit) != 0 then
+      let old := pmuEventCounterValue m idx
+      let new := old + amount
+      let overflow := new < old
+      let m1 := pmuSetEventCounter m idx new
+      if overflow then pmuSetOverflow m1 idx else m1
+    else
+      let old := pmuEventCounterValue m idx &&& pmuEventCounterIs32Bits
+      let sum := old + amount
+      let new := sum &&& pmuEventCounterIs32Bits
+      let overflow := sum > pmuEventCounterIs32Bits
+      let m1 := pmuSetEventCounter m idx new
+      if overflow then pmuSetOverflow m1 idx else m1
+  else m
+
+private def pmuIncrementActiveAux (active event amount : UInt64)
+    (i fuel : Nat) (m : MachineState) : MachineState :=
+  match fuel with
+  | 0 => m
+  | f + 1 =>
+      let bit := (1 : UInt64) <<< UInt64.ofNat i
+      let m' :=
+        if (active &&& bit) != 0 &&
+            (m.sys.pmuEvents.eventType i &&& pmuEventTypeMask) == event then
+          pmuIncrementCounter m i amount
+        else m
+      pmuIncrementActiveAux active event amount (i + 1) f m'
+
+def pmuIncrementEventCounters (m : MachineState) (mask event amount : UInt64) : MachineState :=
+  if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 || amount == 0 then m
+  else
+    let active :=
+      mask &&& m.sys.pmcntensetEl0 &&& pmuEventCounterMask
+    pmuIncrementActiveAux active event amount 0 pmuNumEventCounters m
+
+/-- Advance PMU cycle/event counters for one architectural tick. The PMCR.D
+    divider scales PMCCNTR_EL0 ticks by 64 and tracks the phase remainder. -/
+def pmuAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
+  if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 then m
+  else
+    let (cycleInc, accum) :=
+      if (m.sys.pmcrEl0 &&& pmuPmcrDividerBit) != 0 then
+        let total := m.sys.pmuEvents.dividerAccum + delta
+        (total / 64, total % 64)
+      else (delta, 0)
+    let m0 := { m with sys := { m.sys with
+      pmuEvents := { m.sys.pmuEvents with dividerAccum := accum } } }
+    let m1 :=
+      if (m.sys.pmcntensetEl0 &&& pmuCycleCounterBit) != 0 then
+        pmuIncrementCounter m0 pmuCycleCounterIdx cycleInc
+      else m0
+    let m2 := pmuIncrementEventCounters m1 pmuAllCounterMask
+      pmuCpuCyclesEvent delta
+    pmuIncrementEventCounters m2 pmuAllCounterMask
+      pmuInstrRetiredEvent delta
+
+def pmuInterruptPending (m : MachineState) : Bool :=
+  (m.sys.pmovssetEl0 &&& m.sys.pmintensetEl1 &&& pmuAllCounterMask) != 0
+
+def pmuRaiseIrqIfPending (m : MachineState) : MachineState :=
+  if pmuInterruptPending m then
+    { m with gic := m.gic.raiseIrq pmuIrqNum }
+  else m
+
+/-- Write PMCR_EL0 with its writable mask, P/C reset side effects, and
+    read-as-zero P/C reset bits. -/
+def writePmcrEl0 (m : MachineState) (v : UInt64) : MachineState :=
+  let w := v &&& pmuPmcrWritableMask
+  let resetEvents := (w &&& pmuPmcrResetEventsBit) != 0
+  let resetCycle := (w &&& pmuPmcrResetCycleBit) != 0
+  let stored := w &&& ~~~(pmuPmcrResetEventsBit ||| pmuPmcrResetCycleBit)
+  let pmu1 :=
+    if resetEvents then
+      { m.sys.pmuEvents with counters := List.replicate 31 0,
+                              dividerAccum := 0 }
+    else m.sys.pmuEvents
+  let ovs1 :=
+    if resetEvents then m.sys.pmovssetEl0 &&& ~~~pmuEventCounterMask
+    else m.sys.pmovssetEl0
+  let ovs2 :=
+    if resetCycle then ovs1 &&& ~~~pmuCycleCounterBit else ovs1
+  let cyc := if resetCycle then 0 else m.sys.pmccntrEl0
+  { m with sys := { m.sys with
+      pmcrEl0 := stored, pmuEvents := pmu1,
+      pmovssetEl0 := ovs2, pmccntrEl0 := cyc } }
+
+def writePmswincEl0 (m : MachineState) (v : UInt64) : MachineState :=
+  let m1 := { m with sys := { m.sys with pmswincEl0 := v } }
+  pmuIncrementEventCounters m1 (v &&& pmuEventCounterMask) pmuSwIncrEvent 1
 
 /-- SCR_EL3 routing bits modelled by the secure exception path. -/
 def scrNsBit : UInt64 := 1
@@ -1262,7 +1452,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
   | .pmccfiltrEl0 | .pmuserenrEl0
-  | .pmicntrEl0 | .pmicfiltrEl0 => .el0
+  | .pmicntrEl0 | .pmicfiltrEl0
+  | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0 => .el0
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0

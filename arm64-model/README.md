@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3565 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3621 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -591,6 +591,15 @@ Implemented in `arm64/lean`:
   narrowing into preserved top/even bytes with FPMR F8S1/F8S2/F8D,
   LSCALE/LSCALE2/NSCALE/OSC controls, encode/decode, SVE/FPMR access
   checks and Arm64Example/SveFp8Cvt.lean,
+  PMUv3 counter state machine: PMCR_EL0 writable mask and read-as-zero P/C
+  reset pulses (event/cycle counter and overflow resets), N field reporting
+  31 event counters, PMEVCNTR0-30/PMEVTYPER0-30 direct and
+  PMXEVCNTR/PMXEVTYPER PMSELR-indexed accesses, PMCR.E and PMCNTENSET gating,
+  CPU_CYCLES/INST_RETIRED event counting, PMCR.D 64-cycle cycle-counter
+  divider with phase accumulator, PMSWINC selected-counter software
+  increments matching SW_INCR event type, 32/64-bit LP/LC overflow flags in
+  PMOVSSET/PMOVSCLR, PMINTENSET/PMINTENCLR and PMU PPI 23 interrupt pending
+  delivery, with Arm64Example/PmuState.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

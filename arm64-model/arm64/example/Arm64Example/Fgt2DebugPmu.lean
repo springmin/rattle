@@ -259,7 +259,7 @@ theorem fgt_debug_pmu_register_traps :
     rPmcrWriteTrap.sys.currentEl = .el2 ∧
     rPmcrWriteTrap.sys.esrEl2 = esrForSysRegTrap .pmcrEl0 true (x 1) ∧
     rPmcrWriteTrap.sys.pmcrEl0 = 0 ∧
-    rPmcrWriteOk.sys.pmcrEl0 = 5 ∧
+    rPmcrWriteOk.sys.pmcrEl0 = 1 ∧
     rPmcrReadNoTrap.sys.currentEl = .el0 ∧
     rPmcrReadNoTrap.cpu.pc = 0x2004 ∧
     rPmswincTrap.sys.currentEl = .el2 ∧
@@ -310,7 +310,7 @@ theorem pmu_debug_read_write_semantics :
     readSysReg s13 .pmccntrEl0 = 0x1122334455667788 ∧
     readSysReg s13 .pmccfiltrEl0 = 0x80000000 ∧
     readSysReg s13 .pmuserenrEl0 = 1 ∧
-    readSysReg s13 .pmcrEl0 = 0x420 ∧
+    readSysReg s13 .pmcrEl0 = 0xF820 ∧
     readSysReg s13 .mdscrEl1 = 0x4002 ∧
     readSysReg s13 .osdlrEl1 = 7 ∧
     readSysReg s13 .dbgprcrEl1 = 0x1234 ∧

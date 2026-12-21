@@ -132,17 +132,29 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .hfgwtr2El2 => m.sys.hfgwtr2El2 &&& hfgwtr2El2ValidMask
   | .hfgitr2El2 => m.sys.hfgitr2El2 &&& hfgitr2El2ValidMask
   | .fgwte3El3 => m.sys.fgwte3El3 &&& fgwte3El3ValidMask
-  | .pmcrEl0 => m.sys.pmcrEl0
-  | .pmcntensetEl0 | .pmcntenclrEl0 => m.sys.pmcntensetEl0
-  | .pmovsclrEl0 | .pmovssetEl0 => m.sys.pmovssetEl0
+  | .pmcrEl0 => readPmuPmcr m
+  | .pmcntensetEl0 | .pmcntenclrEl0 =>
+      m.sys.pmcntensetEl0 &&& pmuAllCounterMask
+  | .pmovsclrEl0 | .pmovssetEl0 =>
+      m.sys.pmovssetEl0 &&& pmuAllCounterMask
   | .pmswincEl0 => m.sys.pmswincEl0
-  | .pmselrEl0 => m.sys.pmselrEl0
+  | .pmselrEl0 => m.sys.pmselrEl0 &&& 0x1F
   | .pmceid0El0 | .pmceid1El0 => 0
   | .pmccntrEl0 => m.sys.pmccntrEl0
   | .pmccfiltrEl0 => m.sys.pmccfiltrEl0
-  | .pmuserenrEl0 => m.sys.pmuserenrEl0
-  | .pmintensetEl1 | .pmintenclrEl1 => m.sys.pmintensetEl1
+  | .pmuserenrEl0 => m.sys.pmuserenrEl0 &&& pmuPmuserenrWritableMask
+  | .pmintensetEl1 | .pmintenclrEl1 =>
+      m.sys.pmintensetEl1 &&& pmuAllCounterMask
   | .pmmirEl1 => 0
+  | .pmevcntr n => pmuEventCounterValue m n.toNat
+  | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
+  | .pmxevcntrEl0 =>
+      let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
+      pmuCounterValue m idx
+  | .pmxevtyperEl0 =>
+      let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
+      if idx == pmuCycleCounterIdx then m.sys.pmccfiltrEl0
+      else m.sys.pmuEvents.eventType idx
   | .mdscrEl1 => m.sys.mdscrEl1
   | .oslarEl1 => m.sys.oslarEl1
   | .oslsrEl1 => 0
@@ -368,25 +380,43 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .fgwte3El3 =>
       { m with sys := { m.sys with
           fgwte3El3 := m.sys.fgwte3El3 ||| (v &&& fgwte3El3ValidMask) } }
-  | .pmcrEl0 => { m with sys := { m.sys with pmcrEl0 := v } }
+  | .pmcrEl0 => writePmcrEl0 m v
   | .pmcntensetEl0 =>
-      { m with sys := { m.sys with pmcntensetEl0 := m.sys.pmcntensetEl0 ||| v } }
+      { m with sys := { m.sys with
+          pmcntensetEl0 := m.sys.pmcntensetEl0 ||| (v &&& pmuAllCounterMask) } }
   | .pmcntenclrEl0 =>
-      { m with sys := { m.sys with pmcntensetEl0 := m.sys.pmcntensetEl0 &&& ~~~v } }
+      { m with sys := { m.sys with
+          pmcntensetEl0 := m.sys.pmcntensetEl0 &&& ~~~(v &&& pmuAllCounterMask) } }
   | .pmovssetEl0 =>
-      { m with sys := { m.sys with pmovssetEl0 := m.sys.pmovssetEl0 ||| v } }
+      { m with sys := { m.sys with
+          pmovssetEl0 := m.sys.pmovssetEl0 ||| (v &&& pmuAllCounterMask) } }
   | .pmovsclrEl0 =>
-      { m with sys := { m.sys with pmovssetEl0 := m.sys.pmovssetEl0 &&& ~~~v } }
-  | .pmswincEl0 => { m with sys := { m.sys with pmswincEl0 := v } }
+      { m with sys := { m.sys with
+          pmovssetEl0 := m.sys.pmovssetEl0 &&& ~~~(v &&& pmuAllCounterMask) } }
+  | .pmswincEl0 => writePmswincEl0 m v
   | .pmselrEl0 => { m with sys := { m.sys with pmselrEl0 := v &&& 0x1F } }
   | .pmccntrEl0 => { m with sys := { m.sys with pmccntrEl0 := v } }
   | .pmccfiltrEl0 => { m with sys := { m.sys with pmccfiltrEl0 := v } }
-  | .pmuserenrEl0 => { m with sys := { m.sys with pmuserenrEl0 := v } }
+  | .pmuserenrEl0 =>
+      { m with sys := { m.sys with
+          pmuserenrEl0 := v &&& pmuPmuserenrWritableMask } }
   | .pmceid0El0 | .pmceid1El0 | .pmmirEl1 | .oslsrEl1 => m
   | .pmintensetEl1 =>
-      { m with sys := { m.sys with pmintensetEl1 := m.sys.pmintensetEl1 ||| v } }
+      { m with sys := { m.sys with
+          pmintensetEl1 := m.sys.pmintensetEl1 ||| (v &&& pmuAllCounterMask) } }
   | .pmintenclrEl1 =>
-      { m with sys := { m.sys with pmintensetEl1 := m.sys.pmintensetEl1 &&& ~~~v } }
+      { m with sys := { m.sys with
+          pmintensetEl1 := m.sys.pmintensetEl1 &&& ~~~(v &&& pmuAllCounterMask) } }
+  | .pmevcntr n => pmuSetEventCounter m n.toNat v
+  | .pmevtyper n => pmuSetEventType m n.toNat v
+  | .pmxevcntrEl0 =>
+      let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
+      pmuSetCounterValue m idx v
+  | .pmxevtyperEl0 =>
+      let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
+      if idx == pmuCycleCounterIdx then
+        { m with sys := { m.sys with pmccfiltrEl0 := v } }
+      else pmuSetEventType m idx v
   | .mdscrEl1 => { m with sys := { m.sys with mdscrEl1 := v } }
   | .oslarEl1 => { m with sys := { m.sys with oslarEl1 := v } }
   | .osdlrEl1 => { m with sys := { m.sys with osdlrEl1 := v } }

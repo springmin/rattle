@@ -47,12 +47,14 @@ def deliverPendingVirtualInterrupt (m : MachineState) : MachineState :=
     HCR_EL2.VI/VF/VSE forced virtual interrupts are delivered after physical
     interrupts are serviced. -/
 def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
-  let timer' := m.timer.advance delta
-  let vtimer' := m.vtimer.advance delta
-  let m0 := syncPhysicalTimerStatus { m with timer := timer', vtimer := vtimer' }
+  let mPmu := pmuRaiseIrqIfPending (pmuAdvanceTick m delta)
+  let timer' := mPmu.timer.advance delta
+  let vtimer' := mPmu.vtimer.advance delta
+  let m0 := syncPhysicalTimerStatus
+    { mPmu with timer := timer', vtimer := vtimer' }
   let gic1 := if physicalTimerPending m0 then m0.gic.raiseIrq 30 else m0.gic
   let m1 := { m0 with gic := gic1 }
-  if m.virtGuestMode then
+  if mPmu.virtGuestMode then
     deliverPendingIrq m1
   else
     let gic2 :=
