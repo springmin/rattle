@@ -2877,3 +2877,12 @@ abbrev pub smeFpMop4ZmShift : ℕ
 smeFpMop4ZmShift = 17
 abbrev pub smeFpMop4ZmBase : ℕ
 smeFpMop4ZmBase = 16
+
+abbrev pub smeFp8Mop4Base16 : ℕ
+smeFp8Mop4Base16 = 0x80200008
+abbrev pub smeFp8Mop4Base32 : ℕ
+smeFp8Mop4Base32 = 0x80200000
+abbrev pub smeFp8Mop4Mask16 : ℕ
+smeFp8Mop4Mask16 = 0xFFE1FC3E
+abbrev pub smeFp8Mop4Mask32 : ℕ
+smeFp8Mop4Mask32 = 0xFFE1FC3C

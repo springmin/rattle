@@ -554,6 +554,16 @@ def decodeSmeFpMop4? (w : UInt32) (isBf widening : Bool)
   some (.vFp (.misc (.smeZtOp
     (.fpMop4 isBf isSub widening srcBits bits nreg mreg zn zm da))))
 
+/-- Decode SME2 FP8 MOP4 quarter-tile outer products FMOP4A (widening 2-way
+    FP8->FP16 and widening 4-way FP8->FP32). -/
+def decodeSmeFp8Mop4? (w : UInt32) (bits : UInt32) : Option Instr :=
+  let nreg : UInt32 := if ((w >>> 9) &&& (1 : UInt32)) != 0 then 2 else 1
+  let mreg : UInt32 := if ((w >>> 20) &&& (1 : UInt32)) != 0 then 2 else 1
+  let zn := x (((w >>> 6) &&& 7).toNat * 2)
+  let zm := x (16 + ((w >>> 17) &&& 7).toNat * 2)
+  let da : UInt32 := if bits == 16 then w &&& 1 else w &&& 3
+  some (.vFp (.misc (.smeZtOp (.fp8Mop4 bits nreg mreg zn zm da))))
+
 /-- Decode SME2 floating-point/BFloat16 sparse TMOP (FTMOPA/BFTMOPA)
     non-widening .H/.S and widening 2-way 16->32 classes. -/
 def decodeSmeTmopFp? (w : UInt32) (kind : SmeTmopFpKind) : Option Instr :=
@@ -1721,6 +1731,10 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeFpMop4? w false true 16 32
   else if (w &&& 0xFFE1FC2C) = 0x81000000 then
     decodeSmeFpMop4? w true true 16 32
+  else if (w &&& 0xFFE1FC3E) = 0x80200008 then
+    decodeSmeFp8Mop4? w 16
+  else if (w &&& 0xFFE1FC3C) = 0x80200000 then
+    decodeSmeFp8Mop4? w 32
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

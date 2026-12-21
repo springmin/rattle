@@ -179,6 +179,10 @@ def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
 def scrTerrBit : UInt64 := (1 : UInt64) <<< 15
 def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
 def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
+def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
+
+/-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
+def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
 
 /-- ESR value for an AArch64 undefined instruction exception. -/
 def esrForUndefinedInstruction : UInt32 := 0x02000000
@@ -893,6 +897,7 @@ inductive AccessTrapKind where
   | fpAccess
   | sveAccess
   | sme (etype : SmeAccessTrapType)
+  | undefinedInstruction
 deriving DecidableEq, Repr, Inhabited
 
 /-- An access trap plus the architectural target EL passed to the trap helper. -/
@@ -995,6 +1000,27 @@ def checkSmeAndZaEnabledTarget (m : MachineState) : Option AccessTrap :=
         some { kind := .sme .inactiveZA, target := m.sys.currentEl }
       else none
 
+/-- CheckFPMREnabled: indirect FPMR accesses are undefined when SCTLR_ELx/
+    HCRX_EL2/SCR_EL3.EnFPM are disabled at the current execution regime. -/
+def checkFpmrEnabledTarget (m : MachineState) : Option AccessTrap :=
+  let el := m.sys.currentEl
+  let inHost0 := elIsInHost m .el0
+  let target : ExceptionLevel :=
+    if el == .el3 then .el3 else if el == .el2 then .el2 else .el1
+  let undef : AccessTrap := { kind := .undefinedInstruction, target := target }
+  if el == .el0 && !inHost0 &&
+      (m.sys.sctlrEl1 &&& sctlrEnfpmBit) == 0 then
+    some undef
+  else if el == .el0 && inHost0 &&
+      (m.sys.sctlrEl2 &&& sctlrEnfpmBit) == 0 then
+    some undef
+  else if (el == .el0 || el == .el1) && !(el == .el0 && inHost0) &&
+      (!isHcrxEl2Enabled m || (m.sys.hcrxEl2 &&& hcrxEnfpmBit) == 0) then
+    some undef
+  else if el != .el3 && (m.sys.scrEl3 &&& scrEnfpmBit) == 0 then
+    some undef
+  else none
+
 /-- CheckSMEZT0Enabled: ZA active and SMCR_EL1/2/3.EZT0 availability. -/
 def checkSmeZt0EnabledTarget (m : MachineState) : Option AccessTrap :=
   let el := m.sys.currentEl
@@ -1074,6 +1100,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
         m.sys.currentEl == .el0 && target0 == .el1 && effectiveTge m
     | .sveAccess => target0 == .el1 && effectiveTge m
     | .fpAccess => target0 == .el1 && effectiveTge m
+    | .undefinedInstruction => false
   let target := if routeToEl2 then .el2 else target0
   let esr :=
     match trap.kind with
@@ -1081,6 +1108,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
     | .sveAccess => esrForSveAccessTrap
     | .fpAccess =>
         if routeToEl2 then (0 : UInt32) else esrForFpAccessTrap
+    | .undefinedInstruction => esrForUndefinedInstruction
   let source :=
     if m.sys.currentEl == target then svcSource m.sys.pstate else .lowerA64
   match target with

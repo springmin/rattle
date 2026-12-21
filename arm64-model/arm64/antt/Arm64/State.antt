@@ -870,3 +870,10 @@ gicrVpendValidBit = 0x8000000000000000
 pub record MachineState : Type 0 where
   cpu : State
   sys : SystemRegs
+
+abbrev pub scrEnfpmBit : ℕ
+scrEnfpmBit = 0x4000000000000
+abbrev pub sctlrEnfpmBit : ℕ
+sctlrEnfpmBit = 0x400000000
+abbrev pub hcrxEnfpmBit : ℕ
+hcrxEnfpmBit = 0x800000

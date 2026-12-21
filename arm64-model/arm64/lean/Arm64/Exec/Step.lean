@@ -7117,6 +7117,46 @@ def smeFpMop4State (isBf isSub widening : Bool) (srcBits bits nreg mreg vl
   else
     smeFpMop4NonWide isBf isSub bits vl nreg mreg zn zm da sve sme
 
+/-- Execute SME2 FP8 MOP4 quarter-tile outer products with FPMR-selected
+    FP8 formats/scaling. -/
+def smeFp8Mop4State (bits vl nreg mreg zn zm da : Nat) (fpmr : UInt64)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let hvsize := vl / 2
+  let dim := hvsize / bits
+  if dim == 0 then sme
+  else
+    let mask := laneMaskN bits
+    let E := bits / 8
+    let rec goOut (out fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let rowHv := out / 2
+          let colHv := out % 2
+          let rowBase := rowHv * dim
+          let colBase := colHv * dim
+          let op1 := sve.getZ (x (zn + (if nreg == 2 then colHv else 0)))
+          let op2 := sve.getZ (x (zm + (if mreg == 2 then rowHv else 0)))
+          let rec goRow (row fuelR : Nat) (accR : SmeState) : SmeState :=
+            match fuelR with
+            | 0 => accR
+            | fr + 1 =>
+                let rowIdx := rowBase + row
+                let rec goCol (col fuelC : Nat) (accC : SmeState) : SmeState :=
+                  match fuelC with
+                  | 0 => accC
+                  | fc + 1 =>
+                      let colIdx := colBase + col
+                      let rowop := op1.getLane bits rowIdx &&& mask
+                      let colop := op2.getLane bits colIdx &&& mask
+                      let old := smeGetTileElemE sme bits da rowIdx colIdx &&& mask
+                      let res := fp8DotAddLane bits E old rowop colop fpmr &&& mask
+                      goCol (col + 1) fc
+                        (smeSetTileElemE accC bits da rowIdx colIdx res)
+                goRow (row + 1) fr (goCol 0 dim accR)
+          goOut (out + 1) f (goRow 0 dim acc)
+    goOut 0 4 sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -9059,6 +9099,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sme' := smeFpMop4State isBf isSub widening
                     srcBits.toNat bits.toNat nreg.toNat mreg.toNat s.sve.vl
                     zn.val zm.val da.toNat s.sve s.sme
+                  .running { next with sme := sme' }
+              | .fp8Mop4 bits nreg mreg zn zm da =>
+                  let sme' := smeFp8Mop4State bits.toNat s.sve.vl
+                    nreg.toNat mreg.toNat zn.val zm.val da.toNat s.fpmr
+                    s.sve s.sme
                   .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat

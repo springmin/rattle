@@ -234,6 +234,8 @@ def zfmSystemState (vl : Nat) (sve : SveState) (sme : SmeState)
     sys := { currentEl := .el1, pstate := { el := .el1, i := true },
              cpacrEl1 := smcpacr, cptrEl3 := 0x1100, smcrEl1 := smcr,
              smcrEl2 := 0x4000000F, smcrEl3 := 0x4000000F,
+             scrEl3 := scrHxenBit ||| scrEnfpmBit,
+             hcrxEl2 := hcrxEnfpmBit,
              vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
 
 def zfmSystemRun (m : MachineState) : MachineState :=

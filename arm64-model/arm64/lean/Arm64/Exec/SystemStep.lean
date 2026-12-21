@@ -255,6 +255,9 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveAndZaEnabledTarget m
       | .fpMop4 _ _ _ _ _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
+      | .fp8Mop4 _ _ _ _ _ _ =>
+          firstAccessTrap (checkFpmrEnabledTarget m)
+            (checkStreamingSveAndZaEnabledTarget m)
       | .strided _ _ _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
       | .multiVec _ _ _ _ _ _ =>
@@ -271,8 +274,12 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveEnabledTarget m
       | .zaArith _ _ _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
-      | .zaDot _ _ _ _ _ _ _ _ =>
-          checkStreamingSveAndZaEnabledTarget m
+      | .zaDot kind _ _ _ _ _ _ _ =>
+          match kind with
+          | .fp8dot16 | .fp8dot32 =>
+              firstAccessTrap (checkFpmrEnabledTarget m)
+                (checkStreamingSveAndZaEnabledTarget m)
+          | _ => checkStreamingSveAndZaEnabledTarget m
       | .zaFma _ _ _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
       | .zaFpArith _ _ _ _ _ _ =>
@@ -292,11 +299,14 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .zaQuadIdx _ _ _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
       | .zaFp8DotIdx _ _ _ _ _ _ _ =>
-          checkStreamingSveAndZaEnabledTarget m
+          firstAccessTrap (checkFpmrEnabledTarget m)
+            (checkStreamingSveAndZaEnabledTarget m)
       | .zaFmlall _ _ _ _ _ _ =>
-          checkStreamingSveAndZaEnabledTarget m
+          firstAccessTrap (checkFpmrEnabledTarget m)
+            (checkStreamingSveAndZaEnabledTarget m)
       | .zaFmlallIdx _ _ _ _ _ _ =>
-          checkStreamingSveAndZaEnabledTarget m
+          firstAccessTrap (checkFpmrEnabledTarget m)
+            (checkStreamingSveAndZaEnabledTarget m)
       | .movVector _ _ =>
           firstAccessTrap (checkStreamingSveEnabledTarget m)
             (checkSmeZt0EnabledTarget m)

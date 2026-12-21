@@ -226,6 +226,8 @@ def zf8SystemState (sm za : Bool) (cpacr smcr fpmr : UInt64)
     sys := { currentEl := .el1, pstate := { el := .el1, i := true },
              cpacrEl1 := cpacr, cptrEl3 := 0x1100, smcrEl1 := smcr,
              smcrEl2 := 0x4000000F, smcrEl3 := 0x4000000F,
+             scrEl3 := scrHxenBit ||| scrEnfpmBit,
+             hcrxEl2 := hcrxEnfpmBit,
              vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
 
 def zf8SystemRun (m : MachineState) : MachineState :=

@@ -2370,6 +2370,27 @@ def encode (i : Instr) : UInt32 :=
                           (UInt32.ofNat ((zn.val / 2) % 8) <<< 6) |||
                           (UInt32.ofNat (((zm.val - 16) / 2) % 8) <<< 17) |||
                           da
+              | .fp8Mop4 bits nreg mreg zn zm da =>
+                  let base? : Option UInt32 :=
+                    if bits == 16 then some 0x80200008
+                    else if bits == 32 then some 0x80200000
+                    else none
+                  let daMax : UInt32 := if bits == 16 then 2 else 4
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if (nreg != 1 && nreg != 2) ||
+                          (mreg != 1 && mreg != 2) then 0
+                      else if zn.val % 2 != 0 || zn.val >= 16 ||
+                          zm.val < 16 || zm.val % 2 != 0 ||
+                          zm.val >= 32 || da >= daMax then 0
+                      else
+                        base |||
+                          (if nreg == 2 then (0x200 : UInt32) else 0) |||
+                          (if mreg == 2 then (0x100000 : UInt32) else 0) |||
+                          (UInt32.ofNat ((zn.val / 2) % 8) <<< 6) |||
+                          (UInt32.ofNat (((zm.val - 16) / 2) % 8) <<< 17) |||
+                          da
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else
