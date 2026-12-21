@@ -1465,6 +1465,18 @@ set +e; "$runner" --vl 256 "$tmp/sve175"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve175 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve175: exit=$rc"
 
+# sve176: SVE2 BFDOT/BFMMLA non-IEEE BF16 round-to-odd and flush edges at VL=128
+build_arch armv8.6-a+sve2+bf16 "$here/sve/sve176.S" "$tmp/sve176"
+set +e; "$runner" "$tmp/sve176"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve176 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve176: exit=$rc"
+
+# sve177: SVE2 BFDOT/BFMMLA non-IEEE BF16 round-to-odd and flush edges at VL=256
+build_arch armv8.6-a+sve2+bf16 "$here/sve/sve177.S" "$tmp/sve177"
+set +e; "$runner" --vl 256 "$tmp/sve177"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve177 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve177: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

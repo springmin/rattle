@@ -810,8 +810,99 @@ def sveFcaddZ (rot270 : Bool) (bits vl : Nat) (pred : PReg)
   go lanes 0 zd
 
 
-def bf16LaneF32 (z : ZReg) (i : Nat) : Float32 :=
-  float32Bits (bf16ToFloat32Bits (z.getLane 16 i &&& 0xFFFF).toUInt32)
+/-- BFloat16 unpack with fixed flush-to-zero and NaN classification.
+    `bits` is 16 for BFloat16 sources and 32 for intermediate single values. -/
+def unpackBfPart (bits : Nat) (x : UInt64) : FmaParts :=
+  let mask : UInt64 := if bits == 16 then 0xFFFF else 0xFFFFFFFF
+  let x := x &&& mask
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let fbits : Nat := bits - 9
+  let sign := (x &&& signBit) != 0
+  let ef := ((x >>> UInt64.ofNat fbits) &&& (0xFF : UInt64)).toNat
+  let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fbits) - 1
+  let frac := (x &&& fracMask).toNat
+  if ef == 0xFF then
+    if frac == 0 then { cls := 2, sign := sign, mant := 0, exp := 0 }
+    else { cls := 3, sign := sign, mant := 0, exp := 0 }
+  else if ef == 0 then
+    { cls := 1, sign := sign, mant := 0, exp := 0 }
+  else
+    { cls := 0, sign := sign, mant := ((1 : Nat) <<< fbits) + frac,
+      exp := (ef : Int) - 127 - (fbits : Int) }
+
+/-- Non-IEEE BFloat16 computation rounding to FP32 with Round-to-Odd and
+    fixed flush-to-zero behavior. -/
+def bfRoundOdd32 (sign : Bool) (mag : Nat) (exp : Int) : UInt64 :=
+  let signBit : UInt64 := (0x80000000 : UInt64)
+  let sbit := if sign then signBit else 0
+  if mag == 0 then sbit
+  else
+    let k := Nat.log2 mag
+    let e : Int := (k : Int) + exp
+    if e < -126 then sbit
+    else if e >= 128 then sbit ||| (0x7F800000 : UInt64)
+    else
+      let q : Nat :=
+        if k <= 23 then mag <<< (23 - k)
+        else
+          let sh := k - 23
+          let base := mag >>> sh
+          let remMask := ((1 : Nat) <<< sh) - 1
+          let inexact := (mag &&& remMask) != 0
+          if inexact && base % 2 == 0 then base + 1 else base
+      let biased : UInt64 := UInt64.ofNat ((e + 127).toNat)
+      sbit ||| (biased <<< 23) ||| (UInt64.ofNat q &&& (0x7FFFFF : UInt64))
+
+/-- BF16 multiplication producing a non-IEEE FP32 result (BFMulH). -/
+def bfMulH (x y : UInt64) : UInt64 :=
+  let a := unpackBfPart 16 x
+  let b := unpackBfPart 16 y
+  let qnan : UInt64 := 0x7FC00000
+  let infBits : UInt64 := 0x7F800000
+  let signBit : UInt64 := 0x80000000
+  let sign := a.sign != b.sign
+  if a.cls == 3 || b.cls == 3 then qnan
+  else if (a.cls == 2 && b.cls == 1) || (a.cls == 1 && b.cls == 2) then qnan
+  else if a.cls == 2 || b.cls == 2 then
+    (if sign then signBit else 0) ||| infBits
+  else if a.cls == 1 || b.cls == 1 then
+    if sign then signBit else 0
+  else bfRoundOdd32 sign (a.mant * b.mant) (a.exp + b.exp)
+
+/-- BFloat16 addition over FP32 intermediates (FPAdd_BF16). -/
+def bfAdd32 (x y : UInt64) : UInt64 :=
+  let a := unpackBfPart 32 x
+  let b := unpackBfPart 32 y
+  let qnan : UInt64 := 0x7FC00000
+  let infBits : UInt64 := 0x7F800000
+  let signBit : UInt64 := 0x80000000
+  if a.cls == 3 || b.cls == 3 then qnan
+  else if a.cls == 2 && b.cls == 2 then
+    if a.sign != b.sign then qnan
+    else (if a.sign then signBit else 0) ||| infBits
+  else if a.cls == 2 then
+    (if a.sign then signBit else 0) ||| infBits
+  else if b.cls == 2 then
+    (if b.sign then signBit else 0) ||| infBits
+  else if a.cls == 1 && b.cls == 1 then
+    if a.sign && b.sign then signBit else 0
+  else if a.cls == 1 then y &&& (0xFFFFFFFF : UInt64)
+  else if b.cls == 1 then x &&& (0xFFFFFFFF : UInt64)
+  else
+    let eMin := min a.exp b.exp
+    let ma := a.mant <<< (a.exp - eMin).toNat
+    let mb := b.mant <<< (b.exp - eMin).toNat
+    if a.sign == b.sign then
+      bfRoundOdd32 a.sign (ma + mb) eMin
+    else if ma > mb then
+      bfRoundOdd32 a.sign (ma - mb) eMin
+    else if mb > ma then
+      bfRoundOdd32 b.sign (mb - ma) eMin
+    else 0
+
+/-- BFDotAdd: accumulate a pair of BF16 products into an FP32 element. -/
+def bfDotAdd (addend a b c d : UInt64) : UInt64 :=
+  bfAdd32 addend (bfAdd32 (bfMulH a c) (bfMulH b d))
 
 def sveBfDotZ (vl : Nat) (zd zn zm : ZReg) : ZReg :=
   let lanes := vl / 32
@@ -819,13 +910,11 @@ def sveBfDotZ (vl : Nat) (zd zn zm : ZReg) : ZReg :=
     | 0, _, acc => acc
     | fuel + 1, i, acc =>
         let idx := 2 * i
-        let a0 := bf16LaneF32 zn idx
-        let a1 := bf16LaneF32 zn (idx + 1)
-        let b0 := bf16LaneF32 zm idx
-        let b1 := bf16LaneF32 zm (idx + 1)
-        let d := float32Bits (acc.getLane 32 i).toUInt32
-        let r : Float32 := d + ((a0 * b0) + (a1 * b1))
-        go fuel (i + 1) (acc.setLane 32 i (bitsFloat32 r).toUInt64)
+        let d := acc.getLane 32 i &&& (0xFFFFFFFF : UInt64)
+        let r := bfDotAdd d
+          (zn.getLane 16 idx) (zn.getLane 16 (idx + 1))
+          (zm.getLane 16 idx) (zm.getLane 16 (idx + 1))
+        go fuel (i + 1) (acc.setLane 32 i r)
   go lanes 0 zd
 
 def sveBfMmlaZ (vl : Nat) (zd zn zm : ZReg) : ZReg :=
@@ -841,13 +930,15 @@ def sveBfMmlaZ (vl : Nat) (zd zn zm : ZReg) : ZReg :=
               let col := lane % 2
               let nBase := base + row * 4
               let mBase := base + col * 4
-              let p0 := bf16LaneF32 zn nBase * bf16LaneF32 zm mBase
-              let p1 := bf16LaneF32 zn (nBase + 1) * bf16LaneF32 zm (mBase + 1)
-              let p2 := bf16LaneF32 zn (nBase + 2) * bf16LaneF32 zm (mBase + 2)
-              let p3 := bf16LaneF32 zn (nBase + 3) * bf16LaneF32 zm (mBase + 3)
-              let d := float32Bits (a.getLane 32 (b * 4 + lane)).toUInt32
-              let r : Float32 := d + (((p0 + p1) + p2) + p3)
-              goLane f (lane + 1) (a.setLane 32 (b * 4 + lane) (bitsFloat32 r).toUInt64)
+              let outIdx := b * 4 + lane
+              let s0 := a.getLane 32 outIdx &&& (0xFFFFFFFF : UInt64)
+              let s1 := bfDotAdd s0
+                (zn.getLane 16 nBase) (zn.getLane 16 (nBase + 1))
+                (zm.getLane 16 mBase) (zm.getLane 16 (mBase + 1))
+              let s2 := bfDotAdd s1
+                (zn.getLane 16 (nBase + 2)) (zn.getLane 16 (nBase + 3))
+                (zm.getLane 16 (mBase + 2)) (zm.getLane 16 (mBase + 3))
+              goLane f (lane + 1) (a.setLane 32 outIdx s2)
         goBlock fuel (b + 1) (goLane 4 0 acc)
   goBlock blocks 0 zd
 

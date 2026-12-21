@@ -333,6 +333,15 @@ abbrev pub sveFfrLaneBytesS : ℕ
 sveFfrLaneBytesS = 4
 abbrev pub sveFfrLaneBytesD : ℕ
 sveFfrLaneBytesD = 8
+-- Non-IEEE BFloat16 computation behavior constants.
+abbrev pub bf16ExponentBits : ℕ
+bf16ExponentBits = 8
+abbrev pub bf16FractionBits : ℕ
+bf16FractionBits = 7
+abbrev pub bf16RoundOdd : ℕ
+bf16RoundOdd = 1
+abbrev pub bf16FlushZero : ℕ
+bf16FlushZero = 1
 
 -- HCR_EL2 WFI/WFE trap bits and trapped wait ESR base.
 abbrev pub hcrTwiBit : ℕ
