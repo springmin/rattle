@@ -518,6 +518,10 @@ pub data Instr : Type 0 where
   svePmovVec : ℕ → ℕ → Reg → ℕ → Instr
   svePsel : ℕ → ℕ → ℕ → ℕ → ℕ → Reg → Instr
   sveRevd : Bool → ℕ → Reg → Reg → Instr
+  svePfirst : ℕ → ℕ → Instr
+  svePnext : ℕ → ℕ → ℕ → Instr
+  sveCtermeq : ℕ → Reg → Reg → Instr
+  sveWhileMem : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3551,3 +3555,56 @@ sveRevdPgShift = 0xA
 
 abbrev pub sveRevdZnShift : ℕ
 sveRevdZnShift = 5
+abbrev pub svePfirstBase : ℕ
+svePfirstBase = 0x2558C000
+
+abbrev pub svePfirstMask : ℕ
+svePfirstMask = 0xFFFFFE10
+
+abbrev pub svePfirstPgShift : ℕ
+svePfirstPgShift = 5
+
+abbrev pub svePnextBase : ℕ
+svePnextBase = 0x2519C400
+
+abbrev pub svePnextMask : ℕ
+svePnextMask = 0xFF3FFE10
+
+abbrev pub svePnextSizeShift : ℕ
+svePnextSizeShift = 0x16
+
+abbrev pub svePnextPvShift : ℕ
+svePnextPvShift = 5
+
+abbrev pub sveCtermeqBase : ℕ
+sveCtermeqBase = 0x25A02000
+
+abbrev pub sveCtermeqMask : ℕ
+sveCtermeqMask = 0xFFA0FC1F
+
+abbrev pub sveCtermeqSzShift : ℕ
+sveCtermeqSzShift = 0x16
+
+abbrev pub sveCtermeqRmShift : ℕ
+sveCtermeqRmShift = 0x10
+
+abbrev pub sveCtermeqRnShift : ℕ
+sveCtermeqRnShift = 5
+
+abbrev pub sveWhileMemReadBase : ℕ
+sveWhileMemReadBase = 0x25203010
+
+abbrev pub sveWhileMemWriteBase : ℕ
+sveWhileMemWriteBase = 0x25203000
+
+abbrev pub sveWhileMemMask : ℕ
+sveWhileMemMask = 0xFF20FC10
+
+abbrev pub sveWhileMemSizeShift : ℕ
+sveWhileMemSizeShift = 0x16
+
+abbrev pub sveWhileMemRmShift : ℕ
+sveWhileMemRmShift = 0x10
+
+abbrev pub sveWhileMemRnShift : ℕ
+sveWhileMemRnShift = 5

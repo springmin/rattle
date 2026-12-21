@@ -2471,6 +2471,38 @@ def encode (i : Instr) : UInt32 :=
                       if zeroing then 0x052EA000 else 0x052E8000
                     base ||| ((pg &&& 7) <<< 10) |||
                       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+              | .svePfirst pg pdn =>
+                  if pg > 15 || pdn > 15 then 0
+                  else (0x2558C000 : UInt32) |||
+                    ((pg &&& 0xF) <<< 5) ||| (pdn &&& 0xF)
+              | .svePnext bits pv pdn =>
+                  if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
+                      pv > 15 || pdn > 15 then 0
+                  else
+                    let sz : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    (0x2519C400 : UInt32) ||| (sz <<< 22) |||
+                      ((pv &&& 0xF) <<< 5) ||| (pdn &&& 0xF)
+              | .sveCtermeq bits rn rm =>
+                  if (bits != 32 && bits != 64) ||
+                      rn.val >= 32 || rm.val >= 32 then 0
+                  else
+                    let szBit : UInt32 := if bits == 64 then 1 else 0
+                    (0x25A02000 : UInt32) ||| (szBit <<< 22) |||
+                      (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
+              | .sveWhileMem isRead bits pd rn rm =>
+                  if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
+                      pd > 15 || rn.val >= 32 || rm.val >= 32 then 0
+                  else
+                    let sz : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    let base : UInt32 :=
+                      if isRead then 0x25203010 else 0x25203000
+                    base ||| (sz <<< 22) |||
+                      (rm.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| (pd &&& 0xF)
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

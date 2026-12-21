@@ -1880,6 +1880,32 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFFFE000) = 0x052EA000 then
     some (.vFp (.misc (.smeZtOp (.sveRevd true
       (field w 10 3) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFE10) = 0x2558C000 then
+    some (.vFp (.misc (.smeZtOp (.svePfirst
+      (field w 5 4) (field w 0 4)))))
+  else if (w &&& 0xFF3FFE10) = 0x2519C400 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.svePnext bits
+      (field w 5 4) (field w 0 4)))))
+  else if (w &&& 0xFFA0FC1F) = 0x25A02000 then
+    let bits : UInt32 :=
+      if ((w >>> 22) &&& 1) == 0 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveCtermeq bits
+      (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC10) = 0x25203010 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveWhileMem true bits
+      (field w 0 4) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC10) = 0x25203000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveWhileMem false bits
+      (field w 0 4) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

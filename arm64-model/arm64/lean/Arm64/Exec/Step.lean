@@ -2964,6 +2964,115 @@ def sveRevdZ (zeroing : Bool) (vl : Nat) (pred : PReg)
         else go (e + 1) f acc
   go 0 elements (if zeroing then ZReg.zero else zd)
 
+def sveFirstActiveIdxPred (pred : PReg) (psize elements : Nat) : Nat :=
+  let rec go (e fuel : Nat) : Nat :=
+    match fuel with
+    | 0 => elements
+    | f + 1 =>
+        if svePredLane pred psize e then e else go (e + 1) f
+  go 0 elements
+
+def sveLastActiveIdxPred (pred : PReg) (psize elements : Nat) : Option Nat :=
+  let rec go (e fuel : Nat) (acc : Option Nat) : Option Nat :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        go (e + 1) f (if svePredLane pred psize e then some e else acc)
+  go 0 elements none
+
+def svePredFirstActiveBit (mask result : PReg)
+    (psize elements : Nat) : Bool :=
+  let rec go (e fuel : Nat) : Bool :=
+    match fuel with
+    | 0 => false
+    | f + 1 =>
+        if svePredLane mask psize e then svePredLane result psize e
+        else go (e + 1) f
+  go 0 elements
+
+def svePredNoneActiveBoth (mask result : PReg)
+    (psize elements : Nat) : Bool :=
+  let rec go (e fuel : Nat) : Bool :=
+    match fuel with
+    | 0 => true
+    | f + 1 =>
+        if svePredLane mask psize e && svePredLane result psize e then false
+        else go (e + 1) f
+  go 0 elements
+
+def svePredLastActiveBit (mask result : PReg)
+    (psize elements : Nat) : Bool :=
+  let rec go (e fuel : Nat) : Bool :=
+    match fuel with
+    | 0 => false
+    | f + 1 =>
+        if svePredLane mask psize e then svePredLane result psize e
+        else go (e - 1) f
+  if elements == 0 then false else go (elements - 1) elements
+
+def svePredTestFlags (mask result : PReg) (esize vl : Nat) : Flags :=
+  let psize := esize / 8
+  let elements := vl / esize
+  { n := svePredFirstActiveBit mask result psize elements
+    z := svePredNoneActiveBoth mask result psize elements
+    c := !svePredLastActiveBit mask result psize elements
+    v := false }
+
+def svePfirstMask (vl : Nat) (pg pdn : PReg) : PReg :=
+  let elements := vl / 8
+  let first := sveFirstActiveIdxPred pg 1 elements
+  if first < elements then pdn.setBit first else pdn
+
+def svePnextMask (bits vl : Nat) (pv pdn : PReg) : PReg :=
+  let elements := vl / bits
+  let psize := bits / 8
+  let start :=
+    match sveLastActiveIdxPred pdn psize elements with
+    | none => 0
+    | some i => i + 1
+  let rec find (i fuel : Nat) : Nat :=
+    match fuel with
+    | 0 => elements
+    | f + 1 =>
+        if i >= elements then elements
+        else if svePredLane pv psize i then i
+        else find (i + 1) f
+  let next := find start elements
+  if next < elements then (PReg.zero.setBit (next * psize)) else PReg.zero
+
+def sveFloorDivPos (a : Int) (b : Nat) : Int :=
+  if a >= 0 then a / Int.ofNat b
+  else - (((-a) + Int.ofNat b - 1) / Int.ofNat b)
+
+def sveWhileMemMask (isRead : Bool) (bits vl : Nat)
+    (rnVal rmVal : UInt64) : PReg :=
+  let elements := vl / bits
+  let psize := bits / 8
+  if isRead then
+    let a := rnVal.toNat
+    let b := rmVal.toNat
+    let diff := (if b >= a then b - a else a - b) / psize
+    let rec goRead (e fuel : Nat) (acc : PReg) : PReg :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let acc' :=
+            if diff == 0 || e < diff then acc.setBit (e * psize) else acc
+          goRead (e + 1) f acc'
+    goRead 0 elements PReg.zero
+  else
+    let delta : Int := (rmVal.toNat : Int) - (rnVal.toNat : Int)
+    let diff := sveFloorDivPos delta psize
+    let rec goWrite (e fuel : Nat) (acc : PReg) : PReg :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let acc' :=
+            if diff <= 0 || (e : Int) < diff then acc.setBit (e * psize)
+            else acc
+          goWrite (e + 1) f acc'
+    goWrite 0 elements PReg.zero
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -10612,6 +10721,36 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveRevdZ zeroing s.sve.vl pred
                     (s.sve.getZ zd) (s.sve.getZ zn)
                   .running { next with sve := s.sve.setZ zd z }
+              | .svePfirst pg pdn =>
+                  let mask := s.sve.getP pg.toNat
+                  let old := s.sve.getP pdn.toNat
+                  let result := svePfirstMask s.sve.vl mask old
+                  let flags := svePredTestFlags mask result 8 s.sve.vl
+                  .running { next with
+                    sve := s.sve.setP pdn.toNat result, flags := flags }
+              | .svePnext bits pv pdn =>
+                  let mask := s.sve.getP pv.toNat
+                  let old := s.sve.getP pdn.toNat
+                  let result := svePnextMask bits.toNat s.sve.vl mask old
+                  let flags := svePredTestFlags mask result
+                    bits.toNat s.sve.vl
+                  .running { next with
+                    sve := s.sve.setP pdn.toNat result, flags := flags }
+              | .sveCtermeq bits rn rm =>
+                  let mask := laneMaskN bits.toNat
+                  let eq := (s.getReg rn &&& mask) == (s.getReg rm &&& mask)
+                  let flags := { next.flags with
+                    n := eq
+                    v := if eq then false else !next.flags.c }
+                  .running (next.setFlags flags)
+              | .sveWhileMem isRead bits pd rn rm =>
+                  let result := sveWhileMemMask isRead bits.toNat s.sve.vl
+                    (s.getReg rn) (s.getReg rm)
+                  let allMask := svePtrueMask 31 bits.toNat s.sve.vl
+                  let flags := svePredTestFlags allMask result
+                    bits.toNat s.sve.vl
+                  .running { next with
+                    sve := s.sve.setP pd.toNat result, flags := flags }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

@@ -459,6 +459,10 @@ def sveMiscNonStreaming? : MiscOp → Option Bool
   | .smeZtOp (.svePmovVec _ _ _ _) => some false
   | .smeZtOp (.svePsel _ _ _ _ _ _) => some false
   | .smeZtOp (.sveRevd _ _ _ _) => some false
+  | .smeZtOp (.svePfirst _ _) => some false
+  | .smeZtOp (.svePnext _ _ _) => some false
+  | .smeZtOp (.sveCtermeq _ _ _) => some false
+  | .smeZtOp (.sveWhileMem _ _ _ _ _) => some false
   | _ => none
 
 /-- Access-check classification for decoded SVE/SME instructions. -/
@@ -509,6 +513,10 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .svePmovVec _ _ _ _ => checkSveEnabledTarget m
       | .svePsel _ _ _ _ _ _ => checkSveEnabledTarget m
       | .sveRevd _ _ _ _ => checkSveEnabledTarget m
+      | .svePfirst _ _ => checkSveEnabledTarget m
+      | .svePnext _ _ _ => checkSveEnabledTarget m
+      | .sveCtermeq _ _ _ => checkSveEnabledTarget m
+      | .sveWhileMem _ _ _ _ _ => checkSveEnabledTarget m
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)

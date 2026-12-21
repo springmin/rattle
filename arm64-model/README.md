@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3895 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3931 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -649,6 +649,12 @@ Implemented in `arm64/lean`:
   register index plus imm modulo element count, and predicated REVD
   doubleword reversal with merging/zeroing forms, encode/decode,
   SVE/streaming access checks and Arm64Example/SvePredMove.lean,
+  SVE predicate loop-control PFIRST first-active set-in-place,
+  PNEXT next-active scan after last active element with zeroing,
+  CTERMEQ 32/64-bit termination compare with NZCV N/V update,
+  WHILERW/WHILEWR read/write range predicate generation with abs/floor
+  division and PredTest NZCV flags, encode/decode, SVE/streaming access
+  checks and Arm64Example/SvePredLoop.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,
