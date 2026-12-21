@@ -6009,6 +6009,50 @@ def smeFp8WidenState (kind : SmeFp8WidenKind) (vl zd zn : Nat)
   let (r1, r2) := go 0 lanes ZReg.zero ZReg.zero
   (sve.setZ (x zd) r1).setZ (x (zd + 1)) r2
 
+/-- Execute SME2 multi-vector FP16-to-FP32 widening conversions FCVT
+    (contiguous split) and FCVTL (two-way deinterleaved). -/
+def smeFpCvtWidenState (kind : SmeFpCvtWidenKind) (vl zd zn : Nat)
+    (sve : SveState) : SveState :=
+  let src := sve.getZ (x zn)
+  let lanes := vl / 32
+  let conv (h : UInt64) : UInt64 :=
+    (fp16ToFloat32Bits (h &&& 0xFFFF).toUInt32).toUInt64 &&& 0xFFFFFFFF
+  let rec go (i fuel : Nat) (a b : ZReg) : ZReg × ZReg :=
+    match fuel with
+    | 0 => (a, b)
+    | f + 1 =>
+        let idx1 := if kind == .fcvtl then 2 * i else i
+        let idx2 := if kind == .fcvtl then 2 * i + 1 else lanes + i
+        let a' := a.setLane 32 i (conv (src.getLane 16 idx1))
+        let b' := b.setLane 32 i (conv (src.getLane 16 idx2))
+        go (i + 1) f a' b'
+  let (r1, r2) := go 0 lanes ZReg.zero ZReg.zero
+  (sve.setZ (x zd) r1).setZ (x (zd + 1)) r2
+
+/-- Execute SME2 multi-vector FP32-to-FP16/BFloat16 narrowing conversions
+    FCVTN (interleaved FP16), BFCVT (contiguous BF16) and BFCVTN
+    (interleaved BF16). -/
+def smeFpCvtNarrowState (kind : SmeFpCvtNarrowKind) (vl zd zn : Nat)
+    (sve : SveState) : SveState :=
+  let elements := vl / 32
+  let a := sve.getZ (x zn)
+  let b := sve.getZ (x (zn + 1))
+  let isBf := kind == .bfcvt || kind == .bfcvtn
+  let interleave := kind == .fcvtn || kind == .bfcvtn
+  let conv (x : UInt64) : UInt64 :=
+    if isBf then (f32ToBf16Bits x.toUInt32).toUInt64 &&& 0xFFFF
+    else (f32ToFp16Bits x.toUInt32).toUInt64 &&& 0xFFFF
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let r1 := conv (a.getLane 32 e)
+        let r2 := conv (b.getLane 32 e)
+        let i1 := if interleave then 2 * e else e
+        let i2 := if interleave then 2 * e + 1 else elements + e
+        go (e + 1) f ((acc.setLane 16 i1 r1).setLane 16 i2 r2)
+  sve.setZ (x zd) (go 0 elements ZReg.zero)
+
 /-- Execute SME2 ZA FP8 dot-product over selected ZA rows. -/
 def smeZaFp8DotVec (bits vl : Nat) (fpmr : UInt64)
     (a b old : ZReg) : ZReg :=
@@ -9691,6 +9735,14 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .fp8Widen kind zd zn =>
                   let sve' := smeFp8WidenState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
+                  .running { next with sve := sve' }
+              | .fpCvtWiden kind zd zn =>
+                  let sve' := smeFpCvtWidenState kind s.sve.vl
+                    zd.val zn.val s.sve
+                  .running { next with sve := sve' }
+              | .fpCvtNarrow kind zd zn =>
+                  let sve' := smeFpCvtNarrowState kind s.sve.vl
+                    zd.val zn.val s.sve
                   .running { next with sve := sve' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat

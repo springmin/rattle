@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3332 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3346 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -536,6 +536,12 @@ Implemented in `arm64/lean`:
   FP16, 6-bit for BFloat16), RNE conversion with subnormal/NaN/Infinity/
   signed-zero handling, encode/decode, CheckFPMREnabled plus
   CheckStreamingSVEEnabled access traps and Arm64Example/SmeFp8Widen.lean,
+  SME2 multi-vector FP16-to-FP32 widening conversions FCVT/FCVTL
+  (contiguous split and two-way deinterleaved) and FP32-to-FP16/BFloat16
+  narrowing conversions FCVTN/BFCVT/BFCVTN (interleaved or contiguous
+  destination lanes, RNE rounding, subnormal/overflow/NaN/infinity/signed-zero
+  handling, encode/decode and CheckStreamingSVEEnabled access traps with
+  Arm64Example/SmeFpCvt.lean),
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

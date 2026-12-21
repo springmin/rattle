@@ -3009,6 +3009,21 @@ smeFp8WidenBf2LBase = 0xC1E6E001
 abbrev pub smeFp8WidenMask : ℕ
 smeFp8WidenMask = 0xFFFFFC01
 
+abbrev pub smeFpCvtWidenFcvtBase : ℕ
+smeFpCvtWidenFcvtBase = 0xC1A0E000
+abbrev pub smeFpCvtWidenFcvtlBase : ℕ
+smeFpCvtWidenFcvtlBase = 0xC1A0E001
+abbrev pub smeFpCvtWidenMask : ℕ
+smeFpCvtWidenMask = 0xFFFFFC01
+abbrev pub smeFpCvtNarrowFcvtnBase : ℕ
+smeFpCvtNarrowFcvtnBase = 0xC120E020
+abbrev pub smeFpCvtNarrowBfcvtBase : ℕ
+smeFpCvtNarrowBfcvtBase = 0xC160E000
+abbrev pub smeFpCvtNarrowBfcvtnBase : ℕ
+smeFpCvtNarrowBfcvtnBase = 0xC160E020
+abbrev pub smeFpCvtNarrowMask : ℕ
+smeFpCvtNarrowMask = 0xFFFFFC20
+
 abbrev pub tsbEncoding : ℕ
 tsbEncoding = 0xD503225F
 abbrev pub dcCivapsBase : ℕ
