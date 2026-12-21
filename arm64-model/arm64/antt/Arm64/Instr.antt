@@ -2968,3 +2968,16 @@ abbrev pub smeFvdotFp16Base : ℕ
 smeFvdotFp16Base = 0xC1500008
 abbrev pub smeFvdotFp16Mask : ℕ
 smeFvdotFp16Mask = 0xFFF09038
+
+abbrev pub smeFcvtFp16Base : ℕ
+smeFcvtFp16Base = 0xC124E000
+abbrev pub smeBfcvtFp16Base : ℕ
+smeBfcvtFp16Base = 0xC164E000
+abbrev pub smeFcvtFp32Base : ℕ
+smeFcvtFp32Base = 0xC134E000
+abbrev pub smeFcvtnFp32Base : ℕ
+smeFcvtnFp32Base = 0xC134E020
+abbrev pub smeFp8CvtMask2 : ℕ
+smeFp8CvtMask2 = 0xFFFFFC20
+abbrev pub smeFp8CvtMask4 : ℕ
+smeFp8CvtMask4 = 0xFFFFFC60

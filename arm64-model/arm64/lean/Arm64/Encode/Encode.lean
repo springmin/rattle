@@ -2475,6 +2475,23 @@ def encode (i : Instr) : UInt32 :=
                       ((wv.val - 8).toUInt32 <<< 13) ||| idxBits |||
                       (UInt32.ofNat ((zn.val / 2) % 16) <<< 6) |||
                       (offset &&& 7)
+              | .fp8Cvt kind zd zn =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .fcvt16 => 0xC124E000
+                    | .bfcvt16 => 0xC164E000
+                    | .fcvt32 => 0xC134E000
+                    | .fcvtn32 => 0xC134E020
+                  let two := kind == .fcvt16 || kind == .bfcvt16
+                  if zd.val >= 32 || zn.val >= 32 then 0
+                  else if two then
+                    if zn.val % 2 != 0 then 0
+                    else base ||| (UInt32.ofNat (zn.val / 2) <<< 6) |||
+                      zd.val.toUInt32
+                  else
+                    if zn.val % 4 != 0 then 0
+                    else base ||| (UInt32.ofNat (zn.val / 4) <<< 7) |||
+                      zd.val.toUInt32
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else

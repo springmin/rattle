@@ -5786,6 +5786,148 @@ def fp8DotAddLane (M E : Nat) (addend op1 op2 fpmr : UInt64) : UInt64 :=
         let mag : Nat := if neg then (-total).toNat else total.toNat
         roundFpDotMag M satoflo neg mag eMin
 
+def fp8BitsOfFormat (fmt : Fp8Format) : Nat × Int :=
+  match fmt with
+  | .e4m3 => (3, -6)
+  | _ => (2, -14)
+
+def fp8SignByte (sign : Bool) : UInt64 :=
+  if sign then 0x80 else 0
+
+def fp8DefaultNaN (fmt : Fp8Format) : UInt64 :=
+  match fmt with
+  | .e4m3 => 0x7F
+  | .e5m2 => 0x7E
+  | .unsupported => 0xFF
+
+def fp8InfinityBits (fmt : Fp8Format) (sign : Bool) : UInt64 :=
+  fp8SignByte sign |||
+    match fmt with
+    | .e4m3 => 0x7F
+    | .e5m2 => 0x7C
+    | .unsupported => 0xFF
+
+def fp8MaxNormalBits (fmt : Fp8Format) (sign : Bool) : UInt64 :=
+  fp8SignByte sign |||
+    match fmt with
+    | .e4m3 => 0x7E
+    | .e5m2 => 0x7B
+    | .unsupported => 0xFF
+
+/-- FP8Round: round an exact binary magnitude `mant * 2^exp` to an 8-bit
+    floating-point format with round-to-nearest-even and OSC saturation. -/
+def fp8RoundBits (fmt : Fp8Format) (sign : Bool) (mant : Nat) (exp : Int)
+    (osc : Bool) : UInt64 :=
+  let (F, minExp) : Nat × Int := fp8BitsOfFormat fmt
+  let E : Nat := if fmt == .e4m3 then 4 else 5
+  let k := Nat.log2 mant
+  let exponent : Int := exp + (k : Int)
+  let biasedRaw : Int := exponent - minExp + 1
+  let biasedExp : Int := if biasedRaw < 0 then 0 else biasedRaw
+  let roundShift (shift : Nat) : Nat :=
+    if shift >= 64 then 0 else fmaRoundShift mant shift
+  let q : Nat :=
+    if biasedExp == 0 then
+      let shift : Int := exp - minExp + (F : Int)
+      if shift >= 0 then
+        if shift.toNat > 64 then 0 else mant <<< shift.toNat
+      else roundShift (-shift).toNat
+    else
+      let shift : Int := (F : Int) - (k : Int)
+      if shift >= 0 then
+        if shift.toNat > 64 then 0 else mant <<< shift.toNat
+      else roundShift (-shift).toNat
+  let (biasedExp1, q1) : Int × Nat :=
+    if biasedExp == 0 then
+      if q == ((1 : Nat) <<< F) then (1, q) else (biasedExp, q)
+    else if q >= ((1 : Nat) <<< (F + 1)) then
+      (biasedExp + 1, (1 : Nat) <<< F)
+    else (biasedExp, q)
+  let overflow : Bool :=
+    if fmt == .e4m3 then
+      biasedExp1 >= 16 || (biasedExp1 == 15 && q1 == 15)
+    else biasedExp1 >= 31
+  if overflow then
+    if osc then fp8MaxNormalBits fmt sign else fp8InfinityBits fmt sign
+  else
+    let fracMask : Nat := ((1 : Nat) <<< F) - 1
+    let expMask : Nat := ((1 : Nat) <<< E) - 1
+    fp8SignByte sign |||
+      (UInt64.ofNat (biasedExp1.toNat &&& expMask) <<< UInt64.ofNat F) |||
+      UInt64.ofNat (q1 &&& fracMask)
+
+/-- FPConvertFP8: convert FP16/FP32 to FP8 using FPMR.F8D, NSCALE and OSC. -/
+def fp8ConvertFromBits (bits : Nat) (op fpmr : UInt64) : UInt64 :=
+  let fmt := fp8DecodeFormat ((fpmr >>> 6) &&& 7)
+  let osc := ((fpmr >>> 15) &&& 1) != 0
+  let parts := unpackFmaPart bits op
+  match fmt with
+  | .unsupported => 0xFF
+  | _ =>
+      if parts.cls == 3 then fp8DefaultNaN fmt
+      else if parts.cls == 2 then
+        if osc then fp8MaxNormalBits fmt parts.sign
+        else fp8InfinityBits fmt parts.sign
+      else if parts.cls == 1 then fp8SignByte parts.sign
+      else
+        let raw := ((fpmr >>> 24) &&&
+          (if bits == 16 then (0x1F : UInt64) else 0xFF)).toNat
+        let scale : Int :=
+          if bits == 16 then
+            (if raw >= 16 then (raw : Int) - 32 else (raw : Int))
+          else
+            (if raw >= 128 then (raw : Int) - 256 else (raw : Int))
+        fp8RoundBits fmt parts.sign parts.mant (parts.exp + scale) osc
+
+/-- BFConvertFP8: BFloat16 to FP8 via FP32 container conversion. -/
+def bfConvertFP8Bits (op16 fpmr : UInt64) : UInt64 :=
+  fp8ConvertFromBits 32 (((op16 &&& 0xFFFF) <<< 16) &&& 0xFFFFFFFF) fpmr
+
+def smeFp8Cvt2State (isBf : Bool) (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  let elements := vl / 16
+  let a := sve.getZ (x zn)
+  let b := sve.getZ (x (zn + 1))
+  let conv (e : Nat) (op : ZReg) : UInt64 :=
+    let v := op.getLane 16 e &&& 0xFFFF
+    if isBf then bfConvertFP8Bits v fpmr else fp8ConvertFromBits 16 v fpmr
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let acc1 := acc.setLane 8 e (conv e a)
+        let acc2 := acc1.setLane 8 (elements + e) (conv e b)
+        go (e + 1) f acc2
+  sve.setZ (x zd) (go 0 elements ZReg.zero)
+
+def smeFp8Cvt4State (interleave : Bool) (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  let elements := vl / 32
+  let ops : List ZReg :=
+    [sve.getZ (x zn), sve.getZ (x (zn + 1)),
+     sve.getZ (x (zn + 2)), sve.getZ (x (zn + 3))]
+  let rec goK (e fuel k : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let op := ops.getD k ZReg.zero
+        let val := fp8ConvertFromBits 32 (op.getLane 32 e) fpmr
+        let outIdx := if interleave then 4 * e + k else k * elements + e
+        goK e f (k + 1) (acc.setLane 8 outIdx val)
+  let rec goE (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 => goE (e + 1) f (goK e 4 0 acc)
+  sve.setZ (x zd) (goE 0 elements ZReg.zero)
+
+/-- Execute SVE multi-vector FP8 narrowing FCVT/BFCVT/FCVTN. -/
+def smeFp8CvtState (kind : SmeFp8CvtKind) (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  if kind == .fcvt16 || kind == .bfcvt16 then
+    smeFp8Cvt2State (kind == .bfcvt16) vl zd zn fpmr sve
+  else
+    smeFp8Cvt4State (kind == .fcvtn32) vl zd zn fpmr sve
+
 /-- Execute SME2 ZA FP8 dot-product over selected ZA rows. -/
 def smeZaFp8DotVec (bits vl : Nat) (fpmr : UInt64)
     (a b old : ZReg) : ZReg :=
@@ -9411,6 +9553,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     offset.toNat zn.val zm.val index.toNat s.fpmr
                     s.sve s.sme
                   .running { next with sme := sme' }
+              | .fp8Cvt kind zd zn =>
+                  let sve' := smeFp8CvtState kind s.sve.vl
+                    zd.val zn.val s.fpmr s.sve
+                  .running { next with sve := sve' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat
                   let nregN := nreg.toNat

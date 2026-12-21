@@ -621,6 +621,18 @@ def decodeSmeFvdot? (w : UInt32) (kind : SmeFvdotKind) : Option Instr :=
         (((w >>> 10) &&& 1) <<< 1) ||| ((w >>> 3) &&& 1)
   some (.vFp (.misc (.smeZtOp (.fvdot kind wv offset zn zm index))))
 
+/-- Decode SVE multi-vector FP8 narrowing conversions FCVT/BFCVT two-register
+    and FCVT/FCVTN four-register forms. -/
+def decodeSmeFp8Cvt2? (w : UInt32) (kind : SmeFp8CvtKind) : Option Instr :=
+  let zn := x ((((w >>> 6) &&& 0xF).toNat) * 2)
+  let zd := regField w 0
+  some (.vFp (.misc (.smeZtOp (.fp8Cvt kind zd zn))))
+
+def decodeSmeFp8Cvt4? (w : UInt32) (kind : SmeFp8CvtKind) : Option Instr :=
+  let zn := x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let zd := regField w 0
+  some (.vFp (.misc (.smeZtOp (.fp8Cvt kind zd zn))))
+
 /-- Decode SME2 FP8 sparse TMOP (FTMOPA widening 2-way FP8->FP16 and
     widening 4-way FP8->FP32). -/
 def decodeSmeFp8Tmop? (w : UInt32) (bits : UInt32) : Option Instr :=
@@ -1857,6 +1869,14 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeFvdot? w .t32
   else if (w &&& 0xFFF09038) = 0xC1500008 then
     decodeSmeFvdot? w .f16f32
+  else if (w &&& 0xFFFFFC20) = 0xC124E000 then
+    decodeSmeFp8Cvt2? w .fcvt16
+  else if (w &&& 0xFFFFFC20) = 0xC164E000 then
+    decodeSmeFp8Cvt2? w .bfcvt16
+  else if (w &&& 0xFFFFFC60) = 0xC134E000 then
+    decodeSmeFp8Cvt4? w .fcvt32
+  else if (w &&& 0xFFFFFC60) = 0xC134E020 then
+    decodeSmeFp8Cvt4? w .fcvtn32
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

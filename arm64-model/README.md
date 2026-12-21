@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3131 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3143 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -619,6 +619,8 @@ Implemented in `arm64/lean`:
   FMLAL (FP8 to FP16) multiple-and-single-vector (1/2/4 double-vector groups),
   multiple-vector (2/4), and indexed (1/2/4) forms with W8-W11 selection,
   even two-vector offsets, 128-bit segment byte indexing and FPMR controls,
+  SVE multi-vector FP8 narrowing conversions FCVT/BFCVT (FP16/BF16->FP8) and
+  FCVT/FCVTN (FP32->FP8) with FPMR.F8D/NSCALE/OSC scaling and saturation,
   per-instruction non-streaming SVE classification (sveMiscNonStreaming?
   with CheckNonStreamingSVEEnabled FA64 streaming traps): FEXPA/COMPACT/FFR,
   vector ZIP/UZP/TRN, AES/SM4/RAX1, HISTCNT/HISTSEG/MATCH, bit-permute,
