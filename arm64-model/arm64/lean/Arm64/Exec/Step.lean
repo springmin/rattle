@@ -2792,6 +2792,86 @@ def sveQvPermZ (kind : SveQvPermKind) (bits vl : Nat)
   | .tblq => sveQvTblZ false bits vl zd zn zm
   | .tbxq => sveQvTblZ true bits vl zd zn zm
 
+def sveQMemVecLoad (mem : Memory) (base : ZReg) (offset : UInt64)
+    (pred : PReg) (vl : Nat) : ZReg :=
+  let elements := vl / 128
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        if svePredLane pred 16 e then
+          let addr := base.getWord (2 * e) + offset
+          let lo := readLeAux mem addr 8 0
+          let hi := readLeAux mem (addr + 8) 8 0
+          go (e + 1) f (((acc.setWord (2 * e) lo).setWord (2 * e + 1) hi))
+        else go (e + 1) f acc
+  go 0 elements ZReg.zero
+
+def sveQMemVecStore (z : ZReg) (mem : Memory) (base : ZReg)
+    (offset : UInt64) (pred : PReg) (vl : Nat) : Memory :=
+  let elements := vl / 128
+  let rec go (e fuel : Nat) (acc : Memory) : Memory :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        if svePredLane pred 16 e then
+          let addr := base.getWord (2 * e) + offset
+          let acc := writeLeAux acc addr (z.getWord (2 * e)) 8 0
+          let acc := writeLeAux acc (addr + 8) (z.getWord (2 * e + 1)) 8 0
+          go (e + 1) f acc
+        else go (e + 1) f acc
+  go 0 elements mem
+
+def sveQContigLoadReg (mem : Memory) (addr : UInt64) (pred : PReg)
+    (nreg vl r : Nat) : ZReg :=
+  let elements := vl / 128
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        if svePredLane pred 16 e then
+          let a := addr + UInt64.ofNat ((e * nreg + r) * 16)
+          let lo := readLeAux mem a 8 0
+          let hi := readLeAux mem (a + 8) 8 0
+          go (e + 1) f (((acc.setWord (2 * e) lo).setWord (2 * e + 1) hi))
+        else go (e + 1) f acc
+  go 0 elements ZReg.zero
+
+def sveQContigStoreReg (z : ZReg) (mem : Memory) (addr : UInt64)
+    (pred : PReg) (nreg vl r : Nat) : Memory :=
+  let elements := vl / 128
+  let rec go (e fuel : Nat) (acc : Memory) : Memory :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        if svePredLane pred 16 e then
+          let a := addr + UInt64.ofNat ((e * nreg + r) * 16)
+          let acc := writeLeAux acc a (z.getWord (2 * e)) 8 0
+          let acc := writeLeAux acc (a + 8) (z.getWord (2 * e + 1)) 8 0
+          go (e + 1) f acc
+        else go (e + 1) f acc
+  go 0 elements mem
+
+def sveQContigLoadState (mem : Memory) (addr : UInt64) (pred : PReg)
+    (nreg vl zt : Nat) (st : SveState) : SveState :=
+  let rec go (r fuel : Nat) (acc : SveState) : SveState :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let z := sveQContigLoadReg mem addr pred nreg vl r
+        go (r + 1) f (acc.setZ (x (zt + r)) z)
+  go 0 nreg st
+
+def sveQContigStoreState (st : SveState) (mem : Memory) (addr : UInt64)
+    (pred : PReg) (nreg vl zt : Nat) : Memory :=
+  let rec go (r fuel : Nat) (acc : Memory) : Memory :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let z := st.getZ (x (zt + r))
+        go (r + 1) f (sveQContigStoreReg z acc addr pred nreg vl r)
+  go 0 nreg mem
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -10385,6 +10465,32 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveQvPermZ kind bits.toNat s.sve.vl
                     (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zd z }
+              | .sveQMemVec isStore zt zn rm pg =>
+                  let pred := s.sve.getP pg.toNat
+                  let base := s.sve.getZ zn
+                  let offset := s.getReg rm
+                  if isStore then
+                    let mem' := sveQMemVecStore (s.sve.getZ zt) s.mem
+                      base offset pred s.sve.vl
+                    .running { next with mem := mem' }
+                  else
+                    let z := sveQMemVecLoad s.mem base offset pred s.sve.vl
+                    .running { next with sve := s.sve.setZ zt z }
+              | .sveQContigMulti isStore nreg zt rn pg isReg offset imm4 =>
+                  let vlBytes := s.sve.vl / 8
+                  let addr := s.getReg rn true +
+                    (if isReg then lsl64 (s.getReg offset) 4
+                     else UInt64.ofInt (sextBits imm4 4 *
+                       Int.ofNat (nreg.toNat * vlBytes)))
+                  let pred := s.sve.getP pg.toNat
+                  if isStore then
+                    let mem' := sveQContigStoreState s.sve s.mem addr pred
+                      nreg.toNat s.sve.vl zt.val
+                    .running { next with mem := mem' }
+                  else
+                    let sve' := sveQContigLoadState s.mem addr pred
+                      nreg.toNat s.sve.vl zt.val s.sve
+                    .running { next with sve := sve' }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

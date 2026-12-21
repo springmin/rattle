@@ -511,6 +511,8 @@ pub data Instr : Type 0 where
   sveDupq : ℕ → ℕ → Reg → Reg → Instr
   sveExtq : ℕ → Reg → Reg → Instr
   sveQvPerm : SveQvPermKind → ℕ → Reg → Reg → Reg → Instr
+  sveQMemVec : Bool → Reg → Reg → Reg → ℕ → Instr
+  sveQContigMulti : Bool → ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3376,3 +3378,37 @@ abbrev pub sveQvTblqBase : ℕ
 sveQvTblqBase = 0x4400F800
 abbrev pub sveQvTbxqBase : ℕ
 sveQvTbxqBase = 0x05203400
+abbrev pub sveQMemVecMask : ℕ
+sveQMemVecMask = 0xFFE0E000
+abbrev pub sveQMemRmShift : ℕ
+sveQMemRmShift = 16
+abbrev pub sveQMemPgShift : ℕ
+sveQMemPgShift = 10
+abbrev pub sveQMemZnShift : ℕ
+sveQMemZnShift = 5
+abbrev pub sveLd1qBase : ℕ
+sveLd1qBase = 0xC400A000
+abbrev pub sveSt1qBase : ℕ
+sveSt1qBase = 0xE4202000
+abbrev pub sveQContigImmMask : ℕ
+sveQContigImmMask = 0xFFF0E000
+abbrev pub sveQContigRegMask : ℕ
+sveQContigRegMask = 0xFFE0E000
+abbrev pub sveQContigImm4Shift : ℕ
+sveQContigImm4Shift = 16
+abbrev pub sveQContigPgShift : ℕ
+sveQContigPgShift = 10
+abbrev pub sveQContigRnShift : ℕ
+sveQContigRnShift = 5
+abbrev pub sveQContigLoadImmBase : ℕ
+sveQContigLoadImmBase = 0xA410E000
+abbrev pub sveQContigLoadRegBase : ℕ
+sveQContigLoadRegBase = 0xA4208000
+abbrev pub sveQContigStoreImmBase : ℕ
+sveQContigStoreImmBase = 0xE4000000
+abbrev pub sveQContigStoreRegBase : ℕ
+sveQContigStoreRegBase = 0xE4200000
+abbrev pub sveQContigLoadNregShift : ℕ
+sveQContigLoadNregShift = 23
+abbrev pub sveQContigStoreNregShift : ℕ
+sveQContigStoreNregShift = 22

@@ -1720,6 +1720,72 @@ def decode? (w : UInt32) : Option Instr :=
       let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
       some (.vFp (.misc (.smeZtOp (.sveQv .fmin bits (field w 10 3)
         (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFE0E000) = 0xC400A000 then
+    some (.vFp (.misc (.smeZtOp (.sveQMemVec false
+      (regField w 0) (regField w 5) (regField w 16) (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xE4202000 then
+    some (.vFp (.misc (.smeZtOp (.sveQMemVec true
+      (regField w 0) (regField w 5) (regField w 16) (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xA4A08000 then
+    if field w 16 5 == 31 then none
+    else
+      some (.vFp (.misc (.smeZtOp (.sveQContigMulti false 2
+        (regField w 0) (regField w 5) (field w 10 3) true
+        (regField w 16) 0))))
+  else if (w &&& 0xFFE0E000) = 0xA5208000 then
+    if field w 16 5 == 31 then none
+    else
+      some (.vFp (.misc (.smeZtOp (.sveQContigMulti false 3
+        (regField w 0) (regField w 5) (field w 10 3) true
+        (regField w 16) 0))))
+  else if (w &&& 0xFFE0E000) = 0xA5A08000 then
+    if field w 16 5 == 31 then none
+    else
+      some (.vFp (.misc (.smeZtOp (.sveQContigMulti false 4
+        (regField w 0) (regField w 5) (field w 10 3) true
+        (regField w 16) 0))))
+  else if (w &&& 0xFFE0E000) = 0xE4600000 then
+    if field w 16 5 == 31 then none
+    else
+      some (.vFp (.misc (.smeZtOp (.sveQContigMulti true 2
+        (regField w 0) (regField w 5) (field w 10 3) true
+        (regField w 16) 0))))
+  else if (w &&& 0xFFE0E000) = 0xE4A00000 then
+    if field w 16 5 == 31 then none
+    else
+      some (.vFp (.misc (.smeZtOp (.sveQContigMulti true 3
+        (regField w 0) (regField w 5) (field w 10 3) true
+        (regField w 16) 0))))
+  else if (w &&& 0xFFE0E000) = 0xE4E00000 then
+    if field w 16 5 == 31 then none
+    else
+      some (.vFp (.misc (.smeZtOp (.sveQContigMulti true 4
+        (regField w 0) (regField w 5) (field w 10 3) true
+        (regField w 16) 0))))
+  else if (w &&& 0xFFF0E000) = 0xA490E000 then
+    some (.vFp (.misc (.smeZtOp (.sveQContigMulti false 2
+      (regField w 0) (regField w 5) (field w 10 3) false
+      (x 0) (field w 16 4)))))
+  else if (w &&& 0xFFF0E000) = 0xA510E000 then
+    some (.vFp (.misc (.smeZtOp (.sveQContigMulti false 3
+      (regField w 0) (regField w 5) (field w 10 3) false
+      (x 0) (field w 16 4)))))
+  else if (w &&& 0xFFF0E000) = 0xA590E000 then
+    some (.vFp (.misc (.smeZtOp (.sveQContigMulti false 4
+      (regField w 0) (regField w 5) (field w 10 3) false
+      (x 0) (field w 16 4)))))
+  else if (w &&& 0xFFF0E000) = 0xE4400000 then
+    some (.vFp (.misc (.smeZtOp (.sveQContigMulti true 2
+      (regField w 0) (regField w 5) (field w 10 3) false
+      (x 0) (field w 16 4)))))
+  else if (w &&& 0xFFF0E000) = 0xE4800000 then
+    some (.vFp (.misc (.smeZtOp (.sveQContigMulti true 3
+      (regField w 0) (regField w 5) (field w 10 3) false
+      (x 0) (field w 16 4)))))
+  else if (w &&& 0xFFF0E000) = 0xE4C00000 then
+    some (.vFp (.misc (.smeZtOp (.sveQContigMulti true 4
+      (regField w 0) (regField w 5) (field w 10 3) false
+      (x 0) (field w 16 4)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

@@ -2350,6 +2350,33 @@ def encode (i : Instr) : UInt32 :=
                         base ||| (sz <<< 22) |||
                           (zm.val.toUInt32 <<< 16) |||
                           (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+              | .sveQMemVec isStore zt zn rm pg =>
+                  if pg > 7 || zt.val >= 32 || zn.val >= 32 || rm.val >= 32
+                  then 0
+                  else
+                    let base : UInt32 :=
+                      if isStore then 0xE4202000 else 0xC400A000
+                    base ||| (rm.val.toUInt32 <<< 16) |||
+                      ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                      zt.val.toUInt32
+              | .sveQContigMulti isStore nreg zt rn pg isReg offset imm4 =>
+                  if nreg < 2 || nreg > 4 || pg > 7 ||
+                      zt.val >= 32 || rn.val >= 32 ||
+                      (isReg && offset.val >= 31) || (!isReg && imm4 > 15)
+                  then 0
+                  else
+                    let base : UInt32 :=
+                      if isStore then
+                        (if isReg then (0xE4200000 : UInt32) + ((nreg - 1) <<< 22)
+                         else (0xE4000000 : UInt32) + ((nreg - 1) <<< 22))
+                      else
+                        (if isReg then (0xA4208000 : UInt32) + ((nreg - 1) <<< 23)
+                         else (0xA410E000 : UInt32) + ((nreg - 1) <<< 23))
+                    base |||
+                      (if isReg then (offset.val.toUInt32 <<< 16)
+                       else ((imm4 &&& 0xF) <<< 16)) |||
+                      ((pg &&& 7) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
+                      zt.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>
