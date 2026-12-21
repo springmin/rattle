@@ -69,6 +69,7 @@ structure SystemRegs where
   farEl1 : UInt64 := 0
   vbarEl1 : UInt64 := 0
   sctlrEl1 : UInt64 := 0
+  cpacrEl1 : UInt64 := 0
   dczidEl0 : UInt64 := 0x4
   idAa64Pfr0El1 : UInt64 := 0x0000000000000001
   idAa64Mmfr0El1 : UInt64 := 0
@@ -108,6 +109,7 @@ structure SystemRegs where
   mairEl1 : UInt64 := 0
   tcrEl1 : UInt64 := 0
   hcrEl2 : UInt64 := 0
+  cptrEl2 : UInt64 := 0
   vttbrEl2 : UInt64 := 0
   vtcrEl2 : UInt64 := 0
   vbarEl2 : UInt64 := 0
@@ -303,6 +305,87 @@ def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=
   | .el2 => effectiveHcrE2H m
   | .el0 => effectiveHcrE2H m && effectiveTge m
   | _ => false
+
+/-- CPACR_EL1/CPTR_EL2 field encodings. -/
+def cpacrFpenBits (v : UInt64) : UInt64 := (v >>> 20) &&& 3
+def cpacrZenBits (v : UInt64) : UInt64 := (v >>> 16) &&& 3
+def cpacrSmenBits (v : UInt64) : UInt64 := (v >>> 24) &&& 3
+
+/-- CPTR_EL2 uses the VHE FPEN/ZEN/SMEN layout when HCR_EL2.E2H=1,
+    otherwise the classic TFP/TZ/TSM trap-bit layout. -/
+def cptrEl2FormatVhe (m : MachineState) : Bool := effectiveHcrE2H m
+
+def cptrEl2FpField (m : MachineState) : UInt64 :=
+  if effectiveHcrE2H m then cpacrFpenBits m.sys.cptrEl2
+  else if (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 10)) != 0 then 0 else 3
+
+def cptrEl2ZenField (m : MachineState) : UInt64 :=
+  if effectiveHcrE2H m then cpacrZenBits m.sys.cptrEl2
+  else if (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 8)) != 0 then 0 else 3
+
+def cptrEl2SmenField (m : MachineState) : UInt64 :=
+  if effectiveHcrE2H m then cpacrSmenBits m.sys.cptrEl2
+  else if (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 12)) != 0 then 0 else 3
+
+/-- Decode the two-enable field convention shared by CPACR_EL1 and the
+    VHE-format CPTR_EL2. -/
+def accessFieldDisabled (field : UInt64) (el0Trapped : Bool) : Bool :=
+  if (field &&& 1) == 0 then true
+  else el0Trapped && (field &&& 2) == 0
+
+def cpacrEl1FpDisabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  accessFieldDisabled (cpacrFpenBits m.sys.cpacrEl1) (el == .el0)
+
+def cpacrEl1ZenDisabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  accessFieldDisabled (cpacrZenBits m.sys.cpacrEl1) (el == .el0)
+
+def cpacrEl1SmenDisabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  accessFieldDisabled (cpacrSmenBits m.sys.cpacrEl1) (el == .el0)
+
+def cptrEl2FpDisabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  if effectiveHcrE2H m then
+    accessFieldDisabled (cpacrFpenBits m.sys.cptrEl2)
+      (el == .el0 && effectiveTge m)
+  else (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 10)) != 0
+
+def cptrEl2ZenDisabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  if effectiveHcrE2H m then
+    accessFieldDisabled (cpacrZenBits m.sys.cptrEl2)
+      (el == .el0 && effectiveTge m)
+  else (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 8)) != 0
+
+def cptrEl2SmenDisabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  if effectiveHcrE2H m then
+    accessFieldDisabled (cpacrSmenBits m.sys.cptrEl2)
+      (el == .el0 && effectiveTge m)
+  else (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 12)) != 0
+
+/-- Combined CPACR_EL1/CPTR_EL2 permission checks for FP/SIMD, SVE and SME. -/
+def fpAccessEnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  let cpacrChecked := (el == .el0 || el == .el1) &&
+    !(el == .el0 && elIsInHost m .el0)
+  if cpacrChecked && cpacrEl1FpDisabledAt m el then false
+  else if (el == .el0 || el == .el1 || el == .el2) &&
+      cptrEl2FpDisabledAt m el then false
+  else true
+
+def sveAccessEnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  let cpacrChecked := (el == .el0 || el == .el1) &&
+    !(el == .el0 && elIsInHost m .el0)
+  if cpacrChecked &&
+      (cpacrEl1ZenDisabledAt m el || cpacrEl1FpDisabledAt m el) then false
+  else if (el == .el0 || el == .el1 || el == .el2) &&
+      (cptrEl2ZenDisabledAt m el || cptrEl2FpDisabledAt m el) then false
+  else true
+
+def smeAccessEnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  let cpacrChecked := (el == .el0 || el == .el1) &&
+    !(el == .el0 && elIsInHost m .el0)
+  if cpacrChecked &&
+      (cpacrEl1SmenDisabledAt m el || cpacrEl1FpDisabledAt m el) then false
+  else if (el == .el0 || el == .el1 || el == .el2) &&
+      (cptrEl2SmenDisabledAt m el || cptrEl2FpDisabledAt m el) then false
+  else true
 
 /-- EL2 is executing in host mode with HCR_EL2.E2H=1. -/
 def vheActive (m : MachineState) : Bool :=
@@ -513,12 +596,12 @@ def sysRegClass : SysRegId → SysRegClass
   | .erxAddrEl1 | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
-  | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1
+  | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1 | .cpacrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 => .el1
-  | .hcrEl2 | .vttbrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
+  | .hcrEl2 | .cptrEl2 | .vttbrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
@@ -536,6 +619,20 @@ def el0TimerAccessAllowed (sys : SystemRegs) (id : SysRegId) (isWrite : Bool) : 
   | .cntvctEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VctenBit) != 0
   | .cntpCvalEl0 | .cntpCtlEl0 => (sys.cntkctlEl1 &&& cntkctlEl0PtenBit) != 0
   | .cntvCvalEl0 | .cntvCtlEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VtenBit) != 0
+  | .cntfrqEl0 => !isWrite
+  | _ => true
+
+/-- HCR_EL2.E2H&TGE host EL0 timer/counter access uses the CNTHCTL_EL2
+    E2H layout (EL0PCTEN/VCTEN bits 0/1, EL0PTEN/VTEN bits 9/8). -/
+def hostEl0TimerAccessAllowed (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  match id with
+  | .cntpctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0PctenBit) != 0
+  | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0VctenBit) != 0
+  | .cntpCvalEl0 | .cntpCtlEl0 =>
+      (m.sys.cnthctlEl2 &&& cnthctlEl0PtenBit) != 0
+  | .cntvCvalEl0 | .cntvCtlEl0 =>
+      (m.sys.cnthctlEl2 &&& cnthctlEl0VtenBit) != 0
   | .cntfrqEl0 => !isWrite
   | _ => true
 
@@ -602,22 +699,29 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
         else .none
       else .none
   | .el0Timer =>
-      let hvm := (m.sys.hcrEl2 &&& hcrVmBit) != 0
-      let el2Trap :=
-        if hvm && (el == .el0 || el == .el1) then
-          match id with
-          | .cntpctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1PctenBit) == 0
-          | .cntpCvalEl0 | .cntpCtlEl0 =>
-              (m.sys.cnthctlEl2 &&& cnthctlEl1PcenBit) == 0
-          | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1TvctBit) != 0
-          | .cntvCvalEl0 | .cntvCtlEl0 =>
-              (m.sys.cnthctlEl2 &&& cnthctlEl1TvtBit) != 0
-          | .cntfrqEl0 => false
-          | _ => false
-        else false
-      if el2Trap then .toEl2
-      else if el == .el0 && !(el0TimerAccessAllowed m.sys id isWrite) then .toEl1
-      else .none
+      if el == .el0 && elIsInHost m .el0 then
+        if hostEl0TimerAccessAllowed m id isWrite then .none else .toEl2
+      else
+        let hvm := (m.sys.hcrEl2 &&& hcrVmBit) != 0
+        let physCounterBit : UInt64 :=
+          if effectiveHcrE2H m then cnthctlEl1PctenE2hBit else cnthctlEl1PctenBit
+        let physTimerBit : UInt64 :=
+          if effectiveHcrE2H m then cnthctlEl1PtenE2hBit else cnthctlEl1PcenBit
+        let el2Trap :=
+          if hvm && (el == .el0 || el == .el1) then
+            match id with
+            | .cntpctEl0 => (m.sys.cnthctlEl2 &&& physCounterBit) == 0
+            | .cntpCvalEl0 | .cntpCtlEl0 =>
+                (m.sys.cnthctlEl2 &&& physTimerBit) == 0
+            | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1TvctBit) != 0
+            | .cntvCvalEl0 | .cntvCtlEl0 =>
+                (m.sys.cnthctlEl2 &&& cnthctlEl1TvtBit) != 0
+            | .cntfrqEl0 => false
+            | _ => false
+          else false
+        if el2Trap then .toEl2
+        else if el == .el0 && !(el0TimerAccessAllowed m.sys id isWrite) then .toEl1
+        else .none
 
 /-- Take the synchronous exception caused by an EL0 `SVC #imm16`. -/
 def svcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=

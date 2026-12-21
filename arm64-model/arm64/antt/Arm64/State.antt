@@ -87,6 +87,8 @@ pub data SysRegId : Type 0 where
   cntvoffEl2 : SysRegId
   cnthctlEl2 : SysRegId
   sctlrEl2 : SysRegId
+  cpacrEl1 : SysRegId
+  cptrEl2 : SysRegId
   ttbr0El2 : SysRegId
   tcrEl2 : SysRegId
   mairEl2 : SysRegId
@@ -190,6 +192,8 @@ sysRegCode spsel = 0xD5384200
 sysRegCode cntvoffEl2 = 0xD53CE060
 sysRegCode cnthctlEl2 = 0xD53CE100
 sysRegCode sctlrEl2 = 0xD53C1000
+sysRegCode cpacrEl1 = 0xD5381040
+sysRegCode cptrEl2 = 0xD53C1140
 sysRegCode ttbr0El2 = 0xD53C2000
 sysRegCode tcrEl2 = 0xD53C2040
 sysRegCode mairEl2 = 0xD53CA200
@@ -319,6 +323,30 @@ abbrev pub hcrTerrBit : ℕ
 hcrTerrBit = 0x1000000000
 abbrev pub hcrTeaBit : ℕ
 hcrTeaBit = 0x2000000000
+abbrev pub cpacrFpenShift : ℕ
+cpacrFpenShift = 20
+abbrev pub cpacrZenShift : ℕ
+cpacrZenShift = 16
+abbrev pub cpacrSmenShift : ℕ
+cpacrSmenShift = 24
+abbrev pub cptrTfpBit : ℕ
+cptrTfpBit = 0x400
+abbrev pub cptrTzBit : ℕ
+cptrTzBit = 0x100
+abbrev pub cptrTsmBit : ℕ
+cptrTsmBit = 0x1000
+abbrev pub cnthctlEl0PctenBit : ℕ
+cnthctlEl0PctenBit = 1
+abbrev pub cnthctlEl0VctenBit : ℕ
+cnthctlEl0VctenBit = 2
+abbrev pub cnthctlEl0PtenBit : ℕ
+cnthctlEl0PtenBit = 0x200
+abbrev pub cnthctlEl0VtenBit : ℕ
+cnthctlEl0VtenBit = 0x100
+abbrev pub cnthctlEl1PctenE2hBit : ℕ
+cnthctlEl1PctenE2hBit = 0x400
+abbrev pub cnthctlEl1PtenE2hBit : ℕ
+cnthctlEl1PtenE2hBit = 0x800
 abbrev pub hcrE2hBit : ℕ
 hcrE2hBit = 0x400000000
 abbrev pub syncExternalAbortFaultStatus : ℕ

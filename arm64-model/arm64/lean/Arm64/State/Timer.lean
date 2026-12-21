@@ -62,6 +62,14 @@ def cnthctlEl1PcenBit : UInt64 := 2
 def cnthctlEl1TvtBit : UInt64 := (1 : UInt64) <<< 13
 def cnthctlEl1TvctBit : UInt64 := (1 : UInt64) <<< 14
 
+/-- CNTHCTL_EL2 VHE/E2H field bits. -/
+def cnthctlEl0PctenBit : UInt64 := 1
+def cnthctlEl0VctenBit : UInt64 := 2
+def cnthctlEl0PtenBit : UInt64 := (1 : UInt64) <<< 9
+def cnthctlEl0VtenBit : UInt64 := (1 : UInt64) <<< 8
+def cnthctlEl1PctenE2hBit : UInt64 := (1 : UInt64) <<< 10
+def cnthctlEl1PtenE2hBit : UInt64 := (1 : UInt64) <<< 11
+
 def hcrVmBit : UInt64 := 1
 
 end Arm64

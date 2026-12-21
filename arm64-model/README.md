@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1956 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1982 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -207,7 +207,11 @@ Implemented in `arm64/lean`:
   fallback precedence plus Data Abort ESR DFSC 0x10, HCR_EL2.E2H and
   ELIsInHost(VHE) state predicates with EL2 host-mode EL1-to-EL2 system
   register bank redirection (SCTLR/TTBR0/TCR/MAIR/VBAR/ELR/SPSR/ESR/FAR/
-  SP_EL1/CNTKCTL) and VHE TGE host EL0-to-EL2 ERET/exception transitions,
+  SP_EL1/CNTKCTL), VHE TGE host EL0-to-EL2 ERET/exception transitions,
+  CPACR_EL1/CPTR_EL2 registers with non-VHE TFP/TZ/TSM and VHE E2H
+  FPEN/ZEN/SMEN format switching, combined FP/SVE/SME access checks,
+  VHE host EL0 timer/counter control through CNTHCTL_EL2 EL0 enable bits
+  and E2H relocation of EL1 physical counter/timer control bits,
   additional TLBI VAAE1/VALE1/VAALE1 and IS variants with TTLB traps,
   ASID-tagged TLB entries and TLBI ASIDE1/ASIDE1IS ASID invalidation,
   HCR_EL2.VSE virtual SError injection to guests with PSTATE.A masking,
