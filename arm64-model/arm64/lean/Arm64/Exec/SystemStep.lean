@@ -526,6 +526,13 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .vSm4e _ _ => checkFpEnabledTarget m
       | .vSm4ekey _ _ _ => checkFpEnabledTarget m
       | .vPmull _ _ _ _ _ => checkFpEnabledTarget m
+      | .vSha1Round _ _ _ _ => checkFpEnabledTarget m
+      | .vSha1H _ _ => checkFpEnabledTarget m
+      | .vSha1Su0 _ _ _ => checkFpEnabledTarget m
+      | .vSha1Su1 _ _ => checkFpEnabledTarget m
+      | .vSha256Hash _ _ _ _ => checkFpEnabledTarget m
+      | .vSha256Su0 _ _ => checkFpEnabledTarget m
+      | .vSha256Su1 _ _ _ => checkFpEnabledTarget m
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)

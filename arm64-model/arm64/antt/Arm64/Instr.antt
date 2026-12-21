@@ -529,6 +529,13 @@ pub data Instr : Type 0 where
   vSm4e : Reg → Reg → Instr
   vSm4ekey : Reg → Reg → Reg → Instr
   vPmull : Bool → Bool → Reg → Reg → Reg → Instr
+  vSha1Round : ℕ → Reg → Reg → Reg → Instr
+  vSha1H : Reg → Reg → Instr
+  vSha1Su0 : Reg → Reg → Reg → Instr
+  vSha1Su1 : Reg → Reg → Instr
+  vSha256Hash : Bool → Reg → Reg → Reg → Instr
+  vSha256Su0 : Reg → Reg → Instr
+  vSha256Su1 : Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3702,3 +3709,44 @@ vPmullVmShift = 0x10
 
 abbrev pub vPmullVnShift : ℕ
 vPmullVnShift = 5
+abbrev pub vShaRoundMask : ℕ
+vShaRoundMask = 0xFFE0FC00
+
+abbrev pub vSha1CBase : ℕ
+vSha1CBase = 0x5E000000
+
+abbrev pub vSha1PBase : ℕ
+vSha1PBase = 0x5E001000
+
+abbrev pub vSha1MBase : ℕ
+vSha1MBase = 0x5E002000
+
+abbrev pub vSha1Su0Base : ℕ
+vSha1Su0Base = 0x5E003000
+
+abbrev pub vSha256HBase : ℕ
+vSha256HBase = 0x5E004000
+
+abbrev pub vSha256H2Base : ℕ
+vSha256H2Base = 0x5E005000
+
+abbrev pub vSha256Su1Base : ℕ
+vSha256Su1Base = 0x5E006000
+
+abbrev pub vShaSingleMask : ℕ
+vShaSingleMask = 0xFFFFFC00
+
+abbrev pub vSha1HBase : ℕ
+vSha1HBase = 0x5E280800
+
+abbrev pub vSha1Su1Base : ℕ
+vSha1Su1Base = 0x5E281800
+
+abbrev pub vSha256Su0Base : ℕ
+vSha256Su0Base = 0x5E282800
+
+abbrev pub vShaVmShift : ℕ
+vShaVmShift = 0x10
+
+abbrev pub vShaVnShift : ℕ
+vShaVnShift = 5

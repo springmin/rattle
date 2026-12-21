@@ -1965,6 +1965,36 @@ def decode? (w : UInt32) : Option Instr :=
       let wide : Bool := sz == 3
       some (.vFp (.misc (.smeZtOp (.vPmull q wide
         (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E000000 then
+    some (.vFp (.misc (.smeZtOp (.vSha1Round .sha1c
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E001000 then
+    some (.vFp (.misc (.smeZtOp (.vSha1Round .sha1p
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E002000 then
+    some (.vFp (.misc (.smeZtOp (.vSha1Round .sha1m
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E003000 then
+    some (.vFp (.misc (.smeZtOp (.vSha1Su0
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E004000 then
+    some (.vFp (.misc (.smeZtOp (.vSha256Hash false
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E005000 then
+    some (.vFp (.misc (.smeZtOp (.vSha256Hash true
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E006000 then
+    some (.vFp (.misc (.smeZtOp (.vSha256Su1
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFFFFC00) = 0x5E280800 then
+    some (.vFp (.misc (.smeZtOp (.vSha1H
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x5E281800 then
+    some (.vFp (.misc (.smeZtOp (.vSha1Su1
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x5E282800 then
+    some (.vFp (.misc (.smeZtOp (.vSha256Su0
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

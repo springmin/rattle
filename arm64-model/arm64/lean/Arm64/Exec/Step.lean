@@ -3116,6 +3116,142 @@ def vregToZreg (v : VReg) : ZReg :=
 
 def zregToVreg (z : ZReg) : VReg :=
   { lo := z.getWord 0, hi := z.getWord 1 }
+def vWord32 (v : VReg) (i : Nat) : UInt64 :=
+  (vregToZreg v).getLane 32 i &&& (0xFFFFFFFF : UInt64)
+
+def vFromWords32 (w0 w1 w2 w3 : UInt64) : VReg :=
+  let z := (((ZReg.zero.setLane 32 0 w0).setLane 32 1 w1).setLane 32 2 w2).setLane 32 3 w3
+  zregToVreg z
+
+def rotl32 (x : UInt64) (n : Nat) : UInt64 :=
+  let v := x &&& (0xFFFFFFFF : UInt64)
+  ((v <<< UInt64.ofNat n) ||| (v >>> UInt64.ofNat (32 - n))) &&&
+    (0xFFFFFFFF : UInt64)
+
+def rotr32 (x : UInt64) (n : Nat) : UInt64 :=
+  let v := x &&& (0xFFFFFFFF : UInt64)
+  ((v >>> UInt64.ofNat n) ||| (v <<< UInt64.ofNat (32 - n))) &&&
+    (0xFFFFFFFF : UInt64)
+
+def shaChoose (x y z : UInt64) : UInt64 :=
+  ((((y ^^^ z) &&& x) ^^^ z)) &&& (0xFFFFFFFF : UInt64)
+
+def shaMajority (x y z : UInt64) : UInt64 :=
+  ((x &&& y) ||| ((x ||| y) &&& z)) &&& (0xFFFFFFFF : UInt64)
+
+def shaParity (x y z : UInt64) : UInt64 :=
+  (x ^^^ y ^^^ z) &&& (0xFFFFFFFF : UInt64)
+
+def sha256Sigma0 (x : UInt64) : UInt64 :=
+  (rotr32 x 2 ^^^ rotr32 x 13 ^^^ rotr32 x 22) &&& (0xFFFFFFFF : UInt64)
+
+def sha256Sigma1 (x : UInt64) : UInt64 :=
+  (rotr32 x 6 ^^^ rotr32 x 11 ^^^ rotr32 x 25) &&& (0xFFFFFFFF : UInt64)
+
+def sha256Sigma0Small (x : UInt64) : UInt64 :=
+  (rotr32 x 7 ^^^ rotr32 x 18 ^^^
+    ((x &&& (0xFFFFFFFF : UInt64)) >>> 3)) &&& (0xFFFFFFFF : UInt64)
+
+def sha256Sigma1Small (x : UInt64) : UInt64 :=
+  (rotr32 x 17 ^^^ rotr32 x 19 ^^^
+    ((x &&& (0xFFFFFFFF : UInt64)) >>> 10)) &&& (0xFFFFFFFF : UInt64)
+
+def vSha1RoundResult (kind : VSha1Kind) (vd vn vm : VReg) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let x0 := vWord32 vd 0
+  let x1 := vWord32 vd 1
+  let x2 := vWord32 vd 2
+  let x3 := vWord32 vd 3
+  let y := vWord32 vn 0
+  let rec go (e fuel : Nat) (a b c d eee : UInt64) : VReg :=
+    match fuel with
+    | 0 => vFromWords32 a b c d
+    | f + 1 =>
+        let t :=
+          match kind with
+          | .sha1c => shaChoose b c d
+          | .sha1p => shaParity b c d
+          | .sha1m => shaMajority b c d
+        let y' := (eee + rotl32 a 5 + t + vWord32 vm e) &&& mask
+        let b' := rotl32 b 30
+        go (e + 1) f y' a b' c d
+  go 0 4 x0 x1 x2 x3 y
+
+def vSha1HResult (vn : VReg) : VReg :=
+  { lo := rotl32 (vWord32 vn 0) 30, hi := 0 }
+
+def vSha1Su0Result (vd vn vm : VReg) : VReg :=
+  { lo := vd.hi ^^^ vd.lo ^^^ vm.lo
+    hi := vn.lo ^^^ vd.hi ^^^ vm.hi }
+
+def vSha1Su1Result (vd vn : VReg) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let newLo := (vn.lo >>> 32) ||| (vn.hi <<< 32)
+  let newHi := vn.hi >>> 32
+  let tLo := vd.lo ^^^ newLo
+  let tHi := vd.hi ^^^ newHi
+  let t0 := tLo &&& mask
+  let t1 := (tLo >>> 32) &&& mask
+  let t2 := tHi &&& mask
+  let t3 := (tHi >>> 32) &&& mask
+  vFromWords32 (rotl32 t0 1) (rotl32 t1 1) (rotl32 t2 1)
+    (rotl32 t3 1 ^^^ rotl32 t0 2)
+
+def vSha256Hash (x y w : VReg) (part1 : Bool) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let x0 := vWord32 x 0
+  let x1 := vWord32 x 1
+  let x2 := vWord32 x 2
+  let x3 := vWord32 x 3
+  let y0 := vWord32 y 0
+  let y1 := vWord32 y 1
+  let y2 := vWord32 y 2
+  let y3 := vWord32 y 3
+  let rec go (e fuel : Nat)
+      (a b c d u v z t : UInt64) : VReg :=
+    match fuel with
+    | 0 =>
+        if part1 then vFromWords32 a b c d else vFromWords32 u v z t
+    | f + 1 =>
+        let chs := shaChoose u v z
+        let maj := shaMajority a b c
+        let tt := (t + sha256Sigma1 u + chs + vWord32 w e) &&& mask
+        let d' := (tt + d) &&& mask
+        let t' := (tt + sha256Sigma0 a + maj) &&& mask
+        go (e + 1) f t' a b c d' u v z
+  go 0 4 x0 x1 x2 x3 y0 y1 y2 y3
+
+def vSha256Su0Result (vd vn : VReg) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let d0 := vWord32 vd 0
+  let d1 := vWord32 vd 1
+  let d2 := vWord32 vd 2
+  let d3 := vWord32 vd 3
+  let n0 := vWord32 vn 0
+  vFromWords32
+    ((sha256Sigma0Small d1 + d0) &&& mask)
+    ((sha256Sigma0Small d2 + d1) &&& mask)
+    ((sha256Sigma0Small d3 + d2) &&& mask)
+    ((sha256Sigma0Small n0 + d3) &&& mask)
+
+def vSha256Su1Result (vd vn vm : VReg) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let d0 := vWord32 vd 0
+  let d1 := vWord32 vd 1
+  let d2 := vWord32 vd 2
+  let d3 := vWord32 vd 3
+  let n1 := vWord32 vn 1
+  let n2 := vWord32 vn 2
+  let n3 := vWord32 vn 3
+  let m0 := vWord32 vm 0
+  let m2 := vWord32 vm 2
+  let m3 := vWord32 vm 3
+  let r0 := (sha256Sigma1Small m2 + d0 + n1) &&& mask
+  let r1 := (sha256Sigma1Small m3 + d1 + n2) &&& mask
+  let r2 := (sha256Sigma1Small r0 + d2 + n3) &&& mask
+  let r3 := (sha256Sigma1Small r1 + d3 + m0) &&& mask
+  vFromWords32 r0 r1 r2 r3
+
 
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
@@ -8806,6 +8942,13 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSm4e _ _) => true
   | .smeZtOp (.vSm4ekey _ _ _) => true
   | .smeZtOp (.vPmull _ _ _ _ _) => true
+  | .smeZtOp (.vSha1Round _ _ _ _) => true
+  | .smeZtOp (.vSha1H _ _) => true
+  | .smeZtOp (.vSha1Su0 _ _ _) => true
+  | .smeZtOp (.vSha1Su1 _ _) => true
+  | .smeZtOp (.vSha256Hash _ _ _ _) => true
+  | .smeZtOp (.vSha256Su0 _ _) => true
+  | .smeZtOp (.vSha256Su1 _ _ _) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -8844,6 +8987,13 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSm4e _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSm4ekey _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vPmull _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha1Round _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha1H _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha1Su0 _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha1Su1 _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha256Hash _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha256Su0 _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha256Su1 _ _ _))) => true
   | _ => false
 
 /-- SVE/SME MiscOps whose execution depends on CurrentVL. -/
@@ -10854,6 +11004,36 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vPmull q wide vd vn vm =>
                   let out := vPmullResult q wide
                     (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSha1Round kind qd sn vm =>
+                  let out := vSha1RoundResult kind
+                    (s.fp.getV qd) (s.fp.getV sn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV qd out }
+              | .vSha1H sd sn =>
+                  let out := vSha1HResult (s.fp.getV sn)
+                  .running { next with fp := s.fp.setV sd out }
+              | .vSha1Su0 vd vn vm =>
+                  let out := vSha1Su0Result
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSha1Su1 vd vn =>
+                  let out := vSha1Su1Result (s.fp.getV vd) (s.fp.getV vn)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSha256Hash isH2 qd qn vm =>
+                  let out :=
+                    if isH2 then
+                      vSha256Hash (s.fp.getV qn) (s.fp.getV qd)
+                        (s.fp.getV vm) false
+                    else
+                      vSha256Hash (s.fp.getV qd) (s.fp.getV qn)
+                        (s.fp.getV vm) true
+                  .running { next with fp := s.fp.setV qd out }
+              | .vSha256Su0 vd vn =>
+                  let out := vSha256Su0Result (s.fp.getV vd) (s.fp.getV vn)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSha256Su1 vd vn vm =>
+                  let out := vSha256Su1Result
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl

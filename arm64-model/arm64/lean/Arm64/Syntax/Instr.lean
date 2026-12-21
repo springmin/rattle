@@ -297,6 +297,10 @@ inductive SveQvKind where
   | fadd | fmax | fmin | fmaxnm | fminnm
 deriving DecidableEq, Repr, Inhabited
 
+inductive VSha1Kind where
+  | sha1c | sha1p | sha1m
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveQvPermKind where
   | zipq1 | zipq2 | uzpq1 | uzpq2 | tblq | tbxq
 deriving DecidableEq, Repr, Inhabited
@@ -390,6 +394,13 @@ inductive SmeZtOp where
   | vSm4e (vd vn : Reg)
   | vSm4ekey (zd vn vm : Reg)
   | vPmull (q wide : Bool) (vd vn vm : Reg)
+  | vSha1Round (kind : VSha1Kind) (qd sn vm : Reg)
+  | vSha1H (sd sn : Reg)
+  | vSha1Su0 (vd vn vm : Reg)
+  | vSha1Su1 (vd vn : Reg)
+  | vSha256Hash (isH2 : Bool) (qd qn vm : Reg)
+  | vSha256Su0 (vd vn : Reg)
+  | vSha256Su1 (vd vn vm : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3991 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4019 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -670,6 +670,13 @@ Implemented in `arm64/lean`:
   8x8->16 bit lanes) and 1Q/2D (64x64->128 carryless) with lower/upper
   Q-half selection, encode/decode, FP access checks and FA64 streaming
   gating, and Arm64Example/AdvSimdPmull.lean,
+  AdvSIMD SHA1/SHA256 crypto: SHA1C/P/M pure SHA1 round groups with
+  choose/parity/majority functions and 5-word state rotation, SHA1H
+  rotate-left-30, SHA1SU0/SHA1SU1 message-schedule update, SHA256H/H2
+  four-round SHA-256 compression groups with Sigma/choose/majority and
+  8-word state rotation, SHA256SU0/SHA256SU1 message-schedule updates,
+  encode/decode, FP access checks and FA64 streaming gating, and
+  Arm64Example/AdvSimdSha.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

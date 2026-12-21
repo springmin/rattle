@@ -2564,6 +2564,45 @@ def encode (i : Instr) : UInt32 :=
                       (if wide then (3 : UInt32) <<< 22 else 0) |||
                       (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSha1Round kind qd sn vm =>
+                  if qd.val >= 32 || sn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .sha1c => 0x5E000000
+                      | .sha1p => 0x5E001000
+                      | .sha1m => 0x5E002000
+                    base ||| (vm.val.toUInt32 <<< 16) |||
+                      (sn.val.toUInt32 <<< 5) ||| qd.val.toUInt32
+              | .vSha1H sd sn =>
+                  if sd.val >= 32 || sn.val >= 32 then 0
+                  else (0x5E280800 : UInt32) |||
+                    (sn.val.toUInt32 <<< 5) ||| sd.val.toUInt32
+              | .vSha1Su0 vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else (0x5E003000 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSha1Su1 vd vn =>
+                  if vd.val >= 32 || vn.val >= 32 then 0
+                  else (0x5E281800 : UInt32) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSha256Hash isH2 qd qn vm =>
+                  if qd.val >= 32 || qn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if isH2 then 0x5E005000 else 0x5E004000
+                    base ||| (vm.val.toUInt32 <<< 16) |||
+                      (qn.val.toUInt32 <<< 5) ||| qd.val.toUInt32
+              | .vSha256Su0 vd vn =>
+                  if vd.val >= 32 || vn.val >= 32 then 0
+                  else (0x5E282800 : UInt32) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSha256Su1 vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else (0x5E006000 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>
