@@ -2352,6 +2352,40 @@ def encode (i : Instr) : UInt32 :=
                             UInt32.ofNat (zd.val / 4) <<< 2
                         (0xC1200000 : UInt32) ||| (msz <<< 22) ||| zmBits |||
                           opLow ||| nregBit ||| znBits ||| zdBits
+              | .clamp kind bits nreg zd zn zm =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else
+                    let msz? : Option UInt32 :=
+                      match kind with
+                      | .fclamp =>
+                          if bits == 16 then some 1
+                          else if bits == 32 then some 2
+                          else if bits == 64 then some 3 else none
+                      | .bfclamp => if bits == 16 then some 0 else none
+                      | .sclamp | .uclamp =>
+                          if bits == 8 then some 0
+                          else if bits == 16 then some 1
+                          else if bits == 32 then some 2
+                          else if bits == 64 then some 3 else none
+                    match msz? with
+                    | none => 0
+                    | some msz =>
+                        let opLow : UInt32 :=
+                          match kind with
+                          | .fclamp | .bfclamp => 0xC000
+                          | .sclamp => 0xC400
+                          | .uclamp => 0xC401
+                        let nregBit : UInt32 :=
+                          if nreg == 4 then 0x800 else 0
+                        let zdBits : UInt32 :=
+                          if nreg == 2 then
+                            UInt32.ofNat (zd.val / 2) <<< 1
+                          else
+                            UInt32.ofNat (zd.val / 4) <<< 2
+                        let znBits : UInt32 := zn.val.toUInt32 <<< 5
+                        let zmBits : UInt32 := zm.val.toUInt32 <<< 16
+                        (0xC1200000 : UInt32) ||| (msz <<< 22) ||| zmBits |||
+                          znBits ||| opLow ||| nregBit ||| zdBits
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
                     zt.val.toUInt32

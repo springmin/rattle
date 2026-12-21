@@ -227,6 +227,10 @@ inductive SmeMultiVec3Op where
   | fmul | bfmul
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeClampKind where
+  | fclamp | sclamp | uclamp | bfclamp
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -235,6 +239,8 @@ inductive SmeZtOp where
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)
       (dn zm : Reg)
   | multiVec3 (zzw : Bool) (op : SmeMultiVec3Op) (bits nreg : UInt32)
+      (zd zn zm : Reg)
+  | clamp (kind : SmeClampKind) (bits nreg : UInt32)
       (zd zn zm : Reg)
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)

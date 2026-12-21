@@ -5203,6 +5203,59 @@ def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
   | .bfminnm => bf16OpLane .fminnm av bv &&& mask
   | .bfscale => bfscaleLane av bv &&& mask
 
+/-- SME2 multi-vector clamp element semantics. The destination lane is the
+    third operand: min(max(Zn, Zd), Zm) with FP no-NaN, signed/unsigned
+    integer, or BFloat16 rules. -/
+def smeClampLane (kind : SmeClampKind) (bits : Nat)
+    (a b d : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let av := a &&& mask
+  let bv := b &&& mask
+  let dv := d &&& mask
+  match kind with
+  | .fclamp =>
+      let size := sveVecSizeOfBits bits
+      let hi := vecFpBinLane size .fmaxnm av dv
+      (vecFpBinLane size .fminnm hi bv) &&& mask
+  | .bfclamp =>
+      let hi := bf16OpLane .fmaxnm av dv
+      bf16OpLane .fminnm hi bv &&& mask
+  | .sclamp =>
+      let e1 := laneSignedN av bits
+      let e2 := laneSignedN bv bits
+      let e3 := laneSignedN dv bits
+      signedLaneToBits (min (max e1 e3) e2) bits &&& mask
+  | .uclamp =>
+      let e1 := av.toNat
+      let e2 := bv.toNat
+      let e3 := dv.toNat
+      UInt64.ofNat (min (max e1 e3) e2) &&& mask
+
+def smeClampLaneZ (kind : SmeClampKind) (bits vl : Nat)
+    (zn zm zd : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v := smeClampLane kind bits
+          (zn.getLane bits i) (zm.getLane bits i) (zd.getLane bits i)
+        go fuel (i + 1) (acc.setLane bits i v)
+  go lanes 0 ZReg.zero
+
+/-- Execute an SME2 multi-vector clamp over a 2/4-register destination group
+    initialized from the old destination values, with single Zn and Zm. -/
+def smeClampState (kind : SmeClampKind) (bits nreg vl zd zn zm : Nat)
+    (sve : SveState) : SveState :=
+  let rec go : Nat → Nat → SveState → SveState
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let op1 := sve.getZ (x zn)
+        let op2 := sve.getZ (x zm)
+        let op3 := sve.getZ (x (zd + r))
+        let z := smeClampLaneZ kind bits vl op1 op2 op3
+        go fuel (r + 1) (acc.setZ (x (zd + r)) z)
+  go nreg 0 sve
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7423,6 +7476,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with sve := sve' }
               | .multiVec3 zzw op bits nreg zd zn zm =>
                   let sve' := smeMultiVec3State zzw op bits.toNat nreg.toNat
+                    s.sve.vl zd.val zn.val zm.val s.sve
+                  .running { next with sve := sve' }
+              | .clamp kind bits nreg zd zn zm =>
+                  let sve' := smeClampState kind bits.toNat nreg.toNat
                     s.sve.vl zd.val zn.val zm.val s.sve
                   .running { next with sve := sve' }
               | .movVector imm zt =>

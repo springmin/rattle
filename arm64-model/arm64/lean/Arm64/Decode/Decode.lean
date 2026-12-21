@@ -80,6 +80,39 @@ def decodeSmeMultiVec? (w : UInt32) (zzw : Bool)
         x (((w >>> 16) &&& 0xF).toNat)
     some (.vFp (.misc (.smeZtOp (.multiVec zzw actualOp bits nreg dn zm))))
 
+/-- Decode an SME2 multi-vector clamp instruction: destination group Zd used
+    as the third operand, with single source vectors Zn and Zm. -/
+def decodeSmeClamp? (w : UInt32) (kind : SmeClampKind) : Option Instr :=
+  let nreg : UInt32 := if ((w >>> 11) &&& 1) != 0 then 4 else 2
+  let msz := (w >>> 22) &&& 3
+  if nreg == 4 && ((w >>> 1) &&& 1) != 0 then none
+  else
+    let (actualKind, bits) : SmeClampKind × UInt32 :=
+      match kind with
+      | .fclamp =>
+          if msz == 0 then (.bfclamp, 16)
+          else
+            let b : UInt32 := if msz == 1 then 16 else if msz == 2 then 32 else 64
+            (.fclamp, b)
+      | .sclamp =>
+          let b : UInt32 :=
+            if msz == 0 then 8 else if msz == 1 then 16
+            else if msz == 2 then 32 else 64
+          (.sclamp, b)
+      | .uclamp =>
+          let b : UInt32 :=
+            if msz == 0 then 8 else if msz == 1 then 16
+            else if msz == 2 then 32 else 64
+          (.uclamp, b)
+      | .bfclamp => (.bfclamp, 16)
+    let zdField : Nat :=
+      if nreg == 2 then (((w >>> 1) &&& 0xF).toNat)
+      else (((w >>> 2) &&& 0x7).toNat)
+    let zd := x (zdField * nreg.toNat)
+    let zn := x (((w >>> 5) &&& 0x1F).toNat)
+    let zm := x (((w >>> 16) &&& 0x1F).toNat)
+    some (.vFp (.misc (.smeZtOp (.clamp actualKind bits nreg zd zn zm))))
+
 /-- Decode SME2p2 multi-vector FP multiply with distinct destination, first
     source and second source register groups. -/
 def decodeSmeMultiVecFmul? (w : UInt32) (zzw : Bool) : Option Instr :=
@@ -782,6 +815,12 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeMultiVecFmul? w false
   else if (w &&& 0xFF20FC21) = 0xC120E400 then
     decodeSmeMultiVecFmul? w true
+  else if (w &&& 0xFF20F401) = 0xC120C000 then
+    decodeSmeClamp? w .fclamp
+  else if (w &&& 0xFF20F401) = 0xC120C400 then
+    decodeSmeClamp? w .sclamp
+  else if (w &&& 0xFF20F401) = 0xC120C401 then
+    decodeSmeClamp? w .uclamp
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)

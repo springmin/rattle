@@ -1749,6 +1749,32 @@ abbrev pub smeMultiVecBfMulMask : ℕ
 smeMultiVecBfMulMask = 0xFFE0FC21
 abbrev pub smeMultiVecBfElementBits : ℕ
 smeMultiVecBfElementBits = 16
+abbrev pub smeClampFBase : ℕ
+smeClampFBase = 0xC120C000
+abbrev pub smeClampSBase : ℕ
+smeClampSBase = 0xC120C400
+abbrev pub smeClampUBase : ℕ
+smeClampUBase = 0xC120C401
+abbrev pub smeClampBfBase : ℕ
+smeClampBfBase = 0xC120C000
+abbrev pub smeClampMask : ℕ
+smeClampMask = 0xFF20F401
+abbrev pub smeClampBfMask : ℕ
+smeClampBfMask = 0xFFE0F401
+abbrev pub smeClampFourRegBit : ℕ
+smeClampFourRegBit = 0x800
+abbrev pub smeClampSizeShift : ℕ
+smeClampSizeShift = 22
+abbrev pub smeClampZmShift : ℕ
+smeClampZmShift = 16
+abbrev pub smeClampZnShift : ℕ
+smeClampZnShift = 5
+abbrev pub smeClampZdTwoShift : ℕ
+smeClampZdTwoShift = 1
+abbrev pub smeClampZdFourShift : ℕ
+smeClampZdFourShift = 2
+abbrev pub smeClampRegFieldMask : ℕ
+smeClampRegFieldMask = 31
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ
