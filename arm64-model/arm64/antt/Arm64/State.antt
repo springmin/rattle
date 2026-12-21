@@ -488,6 +488,8 @@ abbrev pub smcrEzt0Bit : ℕ
 smcrEzt0Bit = 0x40000000
 abbrev pub smcrFa64Bit : ℕ
 smcrFa64Bit = 0x80000000
+abbrev pub userSmcrDefault : ℕ
+userSmcrDefault = 0xC000000F
 abbrev pub cptrEl3EzBit : ℕ
 cptrEl3EzBit = 0x100
 abbrev pub cptrEl3TfpBit : ℕ

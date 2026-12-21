@@ -118,6 +118,11 @@ def AddrRange.contains (r : AddrRange) (addr : UInt64) (bytes : Nat) : Bool :=
   let e := s + r.size.toNat
   a >= s && a + bytes <= e
 
+/-- SMCR_ELx fields shared by system and pure user-mode State models. -/
+def smcrLenMask : UInt64 := 0xF
+def smcrEzt0Bit : UInt64 := (1 : UInt64) <<< 30
+def smcrFa64Bit : UInt64 := (1 : UInt64) <<< 31
+
 structure State where
   regs : RegFile := RegFile.zero
   sp : UInt64 := 0
@@ -130,10 +135,27 @@ structure State where
   exitCode : Int := 0
   sve : SveState := {}
   sme : SmeState := {}
+  /-- User-mode SMCR_EL1 configuration: LEN[3:0], EZT0[30], FA64[31].
+      Defaults to max VL with FA64 enabled for the pure model/runner. -/
+  smcrEl1 : UInt64 := 0xC000000F
   /-- If non-empty, only these ranges are readable; empty preserves unrestricted
       flat-memory behavior for the pure model. -/
   readRanges : List AddrRange := []
 deriving Inhabited
+
+/-- Effective streaming SVE vector length for pure/user-mode State execution. -/
+def State.effectiveStreamingVl (s : State) : Nat :=
+  min s.sve.vl (((s.smcrEl1 &&& smcrLenMask).toNat + 1) * 128)
+
+/-- Full-A64/NEON availability in streaming mode from SMCR_EL1.FA64. -/
+def State.isFullA64Enabled (s : State) : Bool :=
+  (s.smcrEl1 &&& smcrFa64Bit) != 0
+
+/-- User-mode runner SMCR_EL1 initialization from the configured SVE VL:
+    LEN=VL/128-1 clamped to 4 bits, with FA64 and EZT0 enabled. -/
+def userSmcrEl1ForVl (vl : Nat) : UInt64 :=
+  smcrEzt0Bit ||| smcrFa64Bit |||
+    UInt64.ofNat (if vl >= 128 then ((vl / 128 - 1) % 16) else 0)
 
 def State.memReadable (s : State) (addr : UInt64) (bytes : Nat) : Bool :=
   s.readRanges.isEmpty || s.readRanges.any (fun r => r.contains addr bytes)

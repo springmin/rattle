@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2159 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2161 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -468,7 +468,13 @@ Implemented in `arm64/lean`:
   effective non-streaming SVE VL selection for EL0/EL1 non-host execution,
   CNTPOFF_EL2 offset condition (CNTHCTL_EL2.ECV + SCR_EL3.ECVEn + !host-EL0),
   physical timer ISTATUS/pending with offset, counter/TVAL offset views and
-  offset-aware TVAL writes with tick-time ISTATUS synchronization
+  offset-aware TVAL writes with tick-time ISTATUS synchronization,
+  user-mode / pure State SMCR_EL1 and FA64 semantics: State.smcrEl1 tracks
+  LEN/EZT0/FA64, State.effectiveStreamingVl caps streaming SVE VL by
+  (LEN+1)*128, exec/step apply effective streaming VL and restore base VL,
+  full-A64/NEON instructions fault in streaming mode when FA64=0 while scalar
+  A64 remains allowed, and runner initializes SMCR_EL1.LEN from --vl with
+  FA64/EZT0 enabled while preserving it across execve
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

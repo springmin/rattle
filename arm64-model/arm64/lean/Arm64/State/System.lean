@@ -560,10 +560,7 @@ def cptrEl2SmenField (m : MachineState) : UInt64 :=
   if effectiveHcrE2H m then cpacrSmenBits m.sys.cptrEl2
   else if (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 12)) != 0 then 0 else 3
 
-/-- SMCR_ELx fields and CPTR_EL3 trap/enable bits. -/
-def smcrLenMask : UInt64 := 0xF
-def smcrEzt0Bit : UInt64 := (1 : UInt64) <<< 30
-def smcrFa64Bit : UInt64 := (1 : UInt64) <<< 31
+/-- CPTR_EL3 trap/enable bits. -/
 def cptrEl3EzBit : UInt64 := (1 : UInt64) <<< 8
 def cptrEl3TfpBit : UInt64 := (1 : UInt64) <<< 10
 def cptrEl3EsmBit : UInt64 := (1 : UInt64) <<< 12

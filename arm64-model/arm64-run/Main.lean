@@ -751,9 +751,10 @@ private def wakeFutexWaiters (threads : Array RunnerThread) (addr : UInt64)
 private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let restorerAddr : UInt64 := 0x10000
   let restorerMem := writeRestorerStub img.mem restorerAddr
+  let initialSmcr : UInt64 := userSmcrEl1ForVl vl
   let initial : State :=
     { regs := RegFile.zero, sp := img.sp, pc := img.entry, mem := restorerMem,
-      sve := { vl := vl } }
+      sve := { vl := vl }, smcrEl1 := initialSmcr }
   let initialRegions : List MemRegion := imageRegions img restorerAddr
   let initialProcess : RunnerProcess :=
     { pid := 1, parentPid := 0, pgid := 1, sid := 1, vmId := 1, mem := restorerMem,
@@ -1451,7 +1452,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           let newRegions := imageRegions newImg restorerAddr
                           let newCpu : State :=
                             { regs := RegFile.zero, sp := newSp, pc := newImg.entry,
-                              mem := stackMem, sve := { vl := t0.cpu.sve.vl } }
+                              mem := stackMem, sve := { vl := t0.cpu.sve.vl },
+                              smcrEl1 := t0.cpu.smcrEl1 }
                           let newVmId := nextTid
                           nextTid := nextTid + 1
                           proc := { proc with
