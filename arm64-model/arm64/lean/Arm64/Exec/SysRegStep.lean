@@ -126,6 +126,28 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .hdfgrtrEl2 => m.sys.hdfgrtrEl2 &&& hdfgrtrEl2ValidMask
   | .hdfgwtrEl2 => m.sys.hdfgwtrEl2 &&& hdfgwtrEl2ValidMask
   | .hfgitrEl2 => m.sys.hfgitrEl2 &&& hfgitrEl2ValidMask
+  | .hdfgrtr2El2 => m.sys.hdfgrtr2El2 &&& hdfgrtr2El2ValidMask
+  | .hdfgwtr2El2 => m.sys.hdfgwtr2El2 &&& hdfgwtr2El2ValidMask
+  | .hfgrtr2El2 => m.sys.hfgrtr2El2 &&& hfgrtr2El2ValidMask
+  | .hfgwtr2El2 => m.sys.hfgwtr2El2 &&& hfgwtr2El2ValidMask
+  | .hfgitr2El2 => m.sys.hfgitr2El2 &&& hfgitr2El2ValidMask
+  | .fgwte3El3 => m.sys.fgwte3El3 &&& fgwte3El3ValidMask
+  | .pmcrEl0 => m.sys.pmcrEl0
+  | .pmcntensetEl0 | .pmcntenclrEl0 => m.sys.pmcntensetEl0
+  | .pmovsclrEl0 | .pmovssetEl0 => m.sys.pmovssetEl0
+  | .pmswincEl0 => m.sys.pmswincEl0
+  | .pmselrEl0 => m.sys.pmselrEl0
+  | .pmceid0El0 | .pmceid1El0 => 0
+  | .pmccntrEl0 => m.sys.pmccntrEl0
+  | .pmccfiltrEl0 => m.sys.pmccfiltrEl0
+  | .pmuserenrEl0 => m.sys.pmuserenrEl0
+  | .pmintensetEl1 | .pmintenclrEl1 => m.sys.pmintensetEl1
+  | .pmmirEl1 => 0
+  | .mdscrEl1 => m.sys.mdscrEl1
+  | .oslarEl1 => m.sys.oslarEl1
+  | .oslsrEl1 => 0
+  | .osdlrEl1 => m.sys.osdlrEl1
+  | .dbgprcrEl1 => m.sys.dbgprcrEl1
   | .iccIar1El1 => 1023
   | .iccEoir1El1 => 0
   | .iccPmrEl1 => m.gic.priorityMask.toUInt64
@@ -316,6 +338,37 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .hdfgrtrEl2 => { m with sys := { m.sys with hdfgrtrEl2 := v &&& hdfgrtrEl2ValidMask } }
   | .hdfgwtrEl2 => { m with sys := { m.sys with hdfgwtrEl2 := v &&& hdfgwtrEl2ValidMask } }
   | .hfgitrEl2 => { m with sys := { m.sys with hfgitrEl2 := v &&& hfgitrEl2ValidMask } }
+  | .hdfgrtr2El2 => { m with sys := { m.sys with hdfgrtr2El2 := v &&& hdfgrtr2El2ValidMask } }
+  | .hdfgwtr2El2 => { m with sys := { m.sys with hdfgwtr2El2 := v &&& hdfgwtr2El2ValidMask } }
+  | .hfgrtr2El2 => { m with sys := { m.sys with hfgrtr2El2 := v &&& hfgrtr2El2ValidMask } }
+  | .hfgwtr2El2 => { m with sys := { m.sys with hfgwtr2El2 := v &&& hfgwtr2El2ValidMask } }
+  | .hfgitr2El2 => { m with sys := { m.sys with hfgitr2El2 := v &&& hfgitr2El2ValidMask } }
+  | .fgwte3El3 =>
+      { m with sys := { m.sys with
+          fgwte3El3 := m.sys.fgwte3El3 ||| (v &&& fgwte3El3ValidMask) } }
+  | .pmcrEl0 => { m with sys := { m.sys with pmcrEl0 := v } }
+  | .pmcntensetEl0 =>
+      { m with sys := { m.sys with pmcntensetEl0 := m.sys.pmcntensetEl0 ||| v } }
+  | .pmcntenclrEl0 =>
+      { m with sys := { m.sys with pmcntensetEl0 := m.sys.pmcntensetEl0 &&& ~~~v } }
+  | .pmovssetEl0 =>
+      { m with sys := { m.sys with pmovssetEl0 := m.sys.pmovssetEl0 ||| v } }
+  | .pmovsclrEl0 =>
+      { m with sys := { m.sys with pmovssetEl0 := m.sys.pmovssetEl0 &&& ~~~v } }
+  | .pmswincEl0 => { m with sys := { m.sys with pmswincEl0 := v } }
+  | .pmselrEl0 => { m with sys := { m.sys with pmselrEl0 := v &&& 0x1F } }
+  | .pmccntrEl0 => { m with sys := { m.sys with pmccntrEl0 := v } }
+  | .pmccfiltrEl0 => { m with sys := { m.sys with pmccfiltrEl0 := v } }
+  | .pmuserenrEl0 => { m with sys := { m.sys with pmuserenrEl0 := v } }
+  | .pmceid0El0 | .pmceid1El0 | .pmmirEl1 | .oslsrEl1 => m
+  | .pmintensetEl1 =>
+      { m with sys := { m.sys with pmintensetEl1 := m.sys.pmintensetEl1 ||| v } }
+  | .pmintenclrEl1 =>
+      { m with sys := { m.sys with pmintensetEl1 := m.sys.pmintensetEl1 &&& ~~~v } }
+  | .mdscrEl1 => { m with sys := { m.sys with mdscrEl1 := v } }
+  | .oslarEl1 => { m with sys := { m.sys with oslarEl1 := v } }
+  | .osdlrEl1 => { m with sys := { m.sys with osdlrEl1 := v } }
+  | .dbgprcrEl1 => { m with sys := { m.sys with dbgprcrEl1 := v } }
   | .iccEoir1El1 =>
       let irq := v.toNat
       { m with gic := m.gic.eoi irq }

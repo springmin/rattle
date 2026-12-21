@@ -92,6 +92,32 @@ pub data SysRegId : Type 0 where
   hdfgrtrEl2 : SysRegId
   hdfgwtrEl2 : SysRegId
   hfgitrEl2 : SysRegId
+  hdfgrtr2El2 : SysRegId
+  hdfgwtr2El2 : SysRegId
+  hfgrtr2El2 : SysRegId
+  hfgwtr2El2 : SysRegId
+  hfgitr2El2 : SysRegId
+  pmcrEl0 : SysRegId
+  pmcntensetEl0 : SysRegId
+  pmcntenclrEl0 : SysRegId
+  pmovsclrEl0 : SysRegId
+  pmovssetEl0 : SysRegId
+  pmswincEl0 : SysRegId
+  pmselrEl0 : SysRegId
+  pmceid0El0 : SysRegId
+  pmceid1El0 : SysRegId
+  pmccntrEl0 : SysRegId
+  pmccfiltrEl0 : SysRegId
+  pmuserenrEl0 : SysRegId
+  pmintensetEl1 : SysRegId
+  pmintenclrEl1 : SysRegId
+  pmmirEl1 : SysRegId
+  mdscrEl1 : SysRegId
+  oslarEl1 : SysRegId
+  oslsrEl1 : SysRegId
+  osdlrEl1 : SysRegId
+  dbgprcrEl1 : SysRegId
+  fgwte3El3 : SysRegId
   tfsrEl2 : SysRegId
   contextidrEl1 : SysRegId
   afsr0El1 : SysRegId
@@ -227,6 +253,32 @@ sysRegCode hfgwtrEl2 = 0xD53C11A0
 sysRegCode hdfgrtrEl2 = 0xD53C3180
 sysRegCode hdfgwtrEl2 = 0xD53C31A0
 sysRegCode hfgitrEl2 = 0xD53C11C0
+sysRegCode hdfgrtr2El2 = 0xD53C3100
+sysRegCode hdfgwtr2El2 = 0xD53C3120
+sysRegCode hfgrtr2El2 = 0xD53C3140
+sysRegCode hfgwtr2El2 = 0xD53C3160
+sysRegCode hfgitr2El2 = 0xD53C31E0
+sysRegCode fgwte3El3 = 0xD53E11A0
+sysRegCode pmcrEl0 = 0xD53B9C00
+sysRegCode pmcntensetEl0 = 0xD53B9C20
+sysRegCode pmcntenclrEl0 = 0xD53B9C40
+sysRegCode pmovsclrEl0 = 0xD53B9C60
+sysRegCode pmovssetEl0 = 0xD53B9E60
+sysRegCode pmswincEl0 = 0xD53B9C80
+sysRegCode pmselrEl0 = 0xD53B9CA0
+sysRegCode pmceid0El0 = 0xD53B9CC0
+sysRegCode pmceid1El0 = 0xD53B9CE0
+sysRegCode pmccntrEl0 = 0xD53B9D00
+sysRegCode pmccfiltrEl0 = 0xD53BEFE0
+sysRegCode pmuserenrEl0 = 0xD53B9E00
+sysRegCode pmintensetEl1 = 0xD5389E20
+sysRegCode pmintenclrEl1 = 0xD5389E40
+sysRegCode pmmirEl1 = 0xD5389EC0
+sysRegCode mdscrEl1 = 0xD5300240
+sysRegCode oslarEl1 = 0xD5301080
+sysRegCode oslsrEl1 = 0xD5301180
+sysRegCode osdlrEl1 = 0xD5301380
+sysRegCode dbgprcrEl1 = 0xD5301480
 sysRegCode tfsrEl2 = 0xD53C5600
 sysRegCode contextidrEl1 = 0xD538D020
 sysRegCode afsr0El1 = 0xD5385100
@@ -927,3 +979,32 @@ abbrev pub hfgitrTlbiVmalle1Bit : ℕ
 hfgitrTlbiVmalle1Bit = 42
 abbrev pub hfgitrTlbiVae1Bit : ℕ
 hfgitrTlbiVae1Bit = 43
+
+abbrev pub scrFgten2Bit : ℕ
+scrFgten2Bit = 0x800000000000000
+abbrev pub hdfgrtr2El2ValidMask : ℕ
+hdfgrtr2El2ValidMask = 0x1DFFFFF
+abbrev pub hdfgwtr2El2ValidMask : ℕ
+hdfgwtr2El2ValidMask = 0x1F9FFBF
+abbrev pub hfgrtr2El2ValidMask : ℕ
+hfgrtr2El2ValidMask = 0x7FFF
+abbrev pub hfgwtr2El2ValidMask : ℕ
+hfgwtr2El2ValidMask = 0x7FFD
+abbrev pub hfgitr2El2ValidMask : ℕ
+hfgitr2El2ValidMask = 0x3
+abbrev pub fgwte3El3ValidMask : ℕ
+fgwte3El3ValidMask = 0x7FFFFF
+abbrev pub hdfgrtrMdscrEl1Bit : ℕ
+hdfgrtrMdscrEl1Bit = 4
+abbrev pub hdfgrtrPmccntrEl0Bit : ℕ
+hdfgrtrPmccntrEl0Bit = 15
+abbrev pub hdfgrtrPmcntensetEl0Bit : ℕ
+hdfgrtrPmcntensetEl0Bit = 16
+abbrev pub hdfgrtrPmuserenrEl0Bit : ℕ
+hdfgrtrPmuserenrEl0Bit = 57
+abbrev pub hdfgwtrOslarEl1Bit : ℕ
+hdfgwtrOslarEl1Bit = 8
+abbrev pub hdfgwtrPmswincEl0Bit : ℕ
+hdfgwtrPmswincEl0Bit = 20
+abbrev pub hdfgwtrPmcrEl0Bit : ℕ
+hdfgwtrPmcrEl0Bit = 21

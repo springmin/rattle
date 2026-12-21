@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3192 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3246 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -470,6 +470,17 @@ Implemented in `arm64/lean`:
   SVC_EL0/SVC_EL1, ERET (priority over NV), DC ZVA, TLBI VMALLE1/VAE1 and
   ASIDE1/VAAE1/VALE1/VAALE1 inline/IS variants, and DC/IC cache maintenance
   operations with end-to-end tests,
+  FEAT_FGT2 and debug/PMU fine-grained traps: HDFGRTR2_EL2/HDFGWTR2_EL2/
+  HFGRTR2_EL2/HFGWTR2_EL2/HFGITR2_EL2 and FGWTE3_EL3 (W1S) MRS/MSR
+  encodings, field masks, SCR_EL3.FGTEn2 gating of EL2 FGT2-register access
+  (EL3 trap when disabled) and EL0/EL1 access traps to EL2, plus modeled PMU
+  and debug system registers PMCR_EL0/PMCNTENSET_EL0/PMCNTENCLR_EL0/
+  PMINTENSET_EL1/PMINTENCLR_EL1/PMOVSSET_EL0/PMOVSCLR_EL0/PMSELR_EL0/
+  PMSWINC_EL0/PMCCNTR_EL0/PMCCFILTR_EL0/PMUSERENR_EL0/PMCEID0_EL0/
+  PMCEID1_EL0/PMMIR_EL1/MDSCR_EL1/OSLAR_EL1/OSLSR_EL1/OSDLR_EL1/
+  DBGPRCR_EL1 with set/clear/storage semantics and HDFGRTR_EL2/HDFGWTR_EL2
+  read/write fine-grained traps (including write-only PMCR/PMSWINC/OSLAR
+  bits, FGTEn and host-EL0 gating, and debug W1S FGWTE3_EL3),
   HCRX_EL2/HSTR_EL2/ZCR_EL1/CNTPOFF_EL2 behavioral slices: HCRX_EL2
   implemented-bit write mask (0x5C0DFFF) and SCR_EL3.HXEn gating of
   IsHCRXEL2Enabled/effective HCRX bits, HCRX_EL2.TMEA virtual SError routing

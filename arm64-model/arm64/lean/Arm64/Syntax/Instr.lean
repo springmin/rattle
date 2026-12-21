@@ -699,6 +699,12 @@ inductive SysRegId where
   | esrEl2 | farEl2 | spEl2
   | tpidrEl2 | vmpidrEl2 | cntpoffEl2 | hcrxEl2 | hstrEl2 | tfsrEl2
   | hfgrtrEl2 | hfgwtrEl2 | hdfgrtrEl2 | hdfgwtrEl2 | hfgitrEl2
+  | hdfgrtr2El2 | hdfgwtr2El2 | hfgrtr2El2 | hfgwtr2El2 | hfgitr2El2
+  | pmcrEl0 | pmcntensetEl0 | pmcntenclrEl0 | pmovsclrEl0 | pmovssetEl0
+  | pmswincEl0 | pmselrEl0 | pmceid0El0 | pmceid1El0 | pmccntrEl0
+  | pmccfiltrEl0 | pmuserenrEl0
+  | pmintensetEl1 | pmintenclrEl1 | pmmirEl1
+  | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
@@ -709,6 +715,7 @@ inductive SysRegId where
   | fpmr
   | scrEl3 | vbarEl3 | elrEl3 | spsrEl3 | esrEl3 | farEl3
   | sctlrEl3 | ttbr0El3 | tcrEl3 | mairEl3 | cptrEl3 | smcrEl3
+  | fgwte3El3
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -801,6 +808,31 @@ def SysRegId.code : SysRegId → UInt32
   | .hdfgrtrEl2 => 0xD53C3180
   | .hdfgwtrEl2 => 0xD53C31A0
   | .hfgitrEl2 => 0xD53C11C0
+  | .hdfgrtr2El2 => 0xD53C3100
+  | .hdfgwtr2El2 => 0xD53C3120
+  | .hfgrtr2El2 => 0xD53C3140
+  | .hfgwtr2El2 => 0xD53C3160
+  | .hfgitr2El2 => 0xD53C31E0
+  | .pmcrEl0 => 0xD53B9C00
+  | .pmcntensetEl0 => 0xD53B9C20
+  | .pmcntenclrEl0 => 0xD53B9C40
+  | .pmovsclrEl0 => 0xD53B9C60
+  | .pmswincEl0 => 0xD53B9C80
+  | .pmselrEl0 => 0xD53B9CA0
+  | .pmceid0El0 => 0xD53B9CC0
+  | .pmceid1El0 => 0xD53B9CE0
+  | .pmccntrEl0 => 0xD53B9D00
+  | .pmccfiltrEl0 => 0xD53BEFE0
+  | .pmuserenrEl0 => 0xD53B9E00
+  | .pmovssetEl0 => 0xD53B9E60
+  | .pmintensetEl1 => 0xD5389E20
+  | .pmintenclrEl1 => 0xD5389E40
+  | .pmmirEl1 => 0xD5389EC0
+  | .mdscrEl1 => 0xD5300240
+  | .oslarEl1 => 0xD5301080
+  | .oslsrEl1 => 0xD5301180
+  | .osdlrEl1 => 0xD5301380
+  | .dbgprcrEl1 => 0xD5301480
   | .tfsrEl2 => 0xD53C5600
   | .iccIar1El1 => 0xD538CC00
   | .iccEoir1El1 => 0xD538CC20
@@ -849,6 +881,7 @@ def SysRegId.code : SysRegId → UInt32
   | .ttbr0El3 => 0xD53E2000
   | .tcrEl3 => 0xD53E2040
   | .mairEl3 => 0xD53EA200
+  | .fgwte3El3 => 0xD53E11A0
 
 inductive ShiftKind where
   | lsl | lsr | asr | ror
