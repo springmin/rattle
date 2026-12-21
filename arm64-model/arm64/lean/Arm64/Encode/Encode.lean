@@ -2273,6 +2273,54 @@ def encode (i : Instr) : UInt32 :=
                             UInt32.ofNat (dn.val / 4) <<< 2
                         base ||| ((index &&& 3) <<< 19) ||| dnBits |||
                           (zm.val.toUInt32 <<< 5)
+              | .sveFp8Cvt kind zd zn =>
+                  if zd.val >= 32 || zn.val >= 32 then 0
+                  else
+                    match kind with
+                    | .f1cvt =>
+                        (0x65083000 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .f2cvt =>
+                        (0x65083400 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .bf1cvt =>
+                        (0x65083800 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .bf2cvt =>
+                        (0x65083C00 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .f1cvtlt =>
+                        (0x65093000 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .f2cvtlt =>
+                        (0x65093400 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .bf1cvtlt =>
+                        (0x65093800 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .bf2cvtlt =>
+                        (0x65093C00 : UInt32) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .fcvtn =>
+                        if zn.val % 2 != 0 then 0
+                        else (0x650A3000 : UInt32) |||
+                          (UInt32.ofNat (zn.val / 2) <<< 6) |||
+                          zd.val.toUInt32
+                    | .fcvtnb =>
+                        if zn.val % 2 != 0 then 0
+                        else (0x650A3400 : UInt32) |||
+                          (UInt32.ofNat (zn.val / 2) <<< 6) |||
+                          zd.val.toUInt32
+                    | .bfcvtn =>
+                        if zn.val % 2 != 0 then 0
+                        else (0x650A3800 : UInt32) |||
+                          (UInt32.ofNat (zn.val / 2) <<< 6) |||
+                          zd.val.toUInt32
+                    | .fcvtnt =>
+                        if zn.val % 2 != 0 then 0
+                        else (0x650A3C00 : UInt32) |||
+                          (UInt32.ofNat (zn.val / 2) <<< 6) |||
+                          zd.val.toUInt32
               | .mop4 kind bits srcBits nreg mreg zn zm da =>
                   let u1 : Bool :=
                     match kind with

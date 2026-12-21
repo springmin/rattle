@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3532 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3565 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -584,6 +584,13 @@ Implemented in `arm64/lean`:
   index clamping, AES ShiftRows/SubBytes/MixColumns (and inverse operations)
   with encode/decode, non-streaming SVE/FA64 access checks and
   Arm64Example/SveAes2.lean,
+  SVE single-vector FP8 widening conversions F1CVT/F2CVT/BF1CVT/BF2CVT
+  (even source bytes) and F1CVTLT/F2CVTLT/BF1CVTLT/BF2CVTLT (odd source
+  bytes) to FP16/BFloat16, narrowing FCVTN/BFCVTN interleaved FP8 results
+  from aligned FP16/BF16 source pairs, and FCVTNT/FCVTNB FP32 pair
+  narrowing into preserved top/even bytes with FPMR F8S1/F8S2/F8D,
+  LSCALE/LSCALE2/NSCALE/OSC controls, encode/decode, SVE/FPMR access
+  checks and Arm64Example/SveFp8Cvt.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

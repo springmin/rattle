@@ -6009,6 +6009,106 @@ def smeFp8WidenState (kind : SmeFp8WidenKind) (vl zd zn : Nat)
   let (r1, r2) := go 0 lanes ZReg.zero ZReg.zero
   (sve.setZ (x zd) r1).setZ (x (zd + 1)) r2
 
+def sveFp8CvtIsBf : SveFp8CvtKind → Bool
+  | .bf1cvt | .bf2cvt | .bf1cvtlt | .bf2cvtlt | .bfcvtn => true
+  | _ => false
+
+def sveFp8CvtIsSrc2 : SveFp8CvtKind → Bool
+  | .f2cvt | .f2cvtlt | .bf2cvt | .bf2cvtlt => true
+  | _ => false
+
+def sveFp8CvtIsTop : SveFp8CvtKind → Bool
+  | .f1cvtlt | .f2cvtlt | .bf1cvtlt | .bf2cvtlt => true
+  | _ => false
+
+/-- SVE single-vector FP8 widening conversion (F1CVT/F2CVT/BF1CVT/BF2CVT
+    from even bytes and F1CVTLT/F2CVTLT/BF1CVTLT/BF2CVTLT from odd bytes). -/
+def sveFp8WidenState (kind : SveFp8CvtKind) (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  let src := sve.getZ (x zn)
+  let lanes := vl / 16
+  let isBf := sveFp8CvtIsBf kind
+  let isSrc2 := sveFp8CvtIsSrc2 kind
+  let isTop := sveFp8CvtIsTop kind
+  let conv (byte : UInt64) : UInt64 :=
+    if isBf then fp8ConvertBFBits isSrc2 byte fpmr
+    else fp8ConvertFPBits isSrc2 byte fpmr
+  let rec go (i fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let idx := 2 * i + (if isTop then 1 else 0)
+        go (i + 1) f (acc.setLane 16 i (conv (src.getLane 8 idx)))
+  sve.setZ (x zd) (go 0 lanes ZReg.zero)
+
+/-- SVE single-vector FCVTN/BFCVTN: convert two FP16/BF16 source vectors
+    into interleaved FP8 destination bytes. -/
+def sveFp8NarrowHalfState (isBf : Bool) (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  let src1 := sve.getZ (x zn)
+  let src2 := sve.getZ (x (zn + 1))
+  let lanes := vl / 16
+  let conv (x16 : UInt64) : UInt64 :=
+    if isBf then bfConvertFP8Bits x16 fpmr
+    else fp8ConvertFromBits 16 x16 fpmr
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let r1 := conv (src1.getLane 16 e)
+        let r2 := conv (src2.getLane 16 e)
+        go (e + 1) f
+          ((acc.setLane 8 (2 * e) r1).setLane 8 (2 * e + 1) r2)
+  sve.setZ (x zd) (go 0 lanes ZReg.zero)
+
+/-- SVE single-vector FCVTNT: convert two FP32 source vectors into odd
+    FP8 destination bytes while preserving even bytes of Zd. -/
+def sveFp8NarrowTopState (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  let src1 := sve.getZ (x zn)
+  let src2 := sve.getZ (x (zn + 1))
+  let old := sve.getZ (x zd)
+  let lanes := vl / 32
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let r1 := fp8ConvertFromBits 32 (src1.getLane 32 e) fpmr
+        let r2 := fp8ConvertFromBits 32 (src2.getLane 32 e) fpmr
+        go (e + 1) f
+          ((acc.setLane 8 (4 * e + 1) r1).setLane 8 (4 * e + 3) r2)
+  sve.setZ (x zd) (go 0 lanes old)
+
+/-- SVE single-vector FCVTNB: convert two FP32 source vectors into even
+    FP8 destination bytes and zero the odd bytes. -/
+def sveFp8NarrowBottomState (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  let src1 := sve.getZ (x zn)
+  let src2 := sve.getZ (x (zn + 1))
+  let lanes := vl / 32
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let r1 := fp8ConvertFromBits 32 (src1.getLane 32 e) fpmr
+        let r2 := fp8ConvertFromBits 32 (src2.getLane 32 e) fpmr
+        go (e + 1) f
+          ((acc.setLane 8 (4 * e) r1).setLane 8 (4 * e + 2) r2)
+  sve.setZ (x zd) (go 0 lanes ZReg.zero)
+
+/-- Execute SVE single-vector FP8 conversions F1CVT/F2CVT/BF1CVT/BF2CVT,
+    F1CVTLT/F2CVTLT/BF1CVTLT/BF2CVTLT, FCVTN/BFCVTN and FCVTNB/FCVTNT. -/
+def sveFp8CvtState (kind : SveFp8CvtKind) (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  match kind with
+  | .f1cvt | .f2cvt | .f1cvtlt | .f2cvtlt
+  | .bf1cvt | .bf2cvt | .bf1cvtlt | .bf2cvtlt =>
+      sveFp8WidenState kind vl zd zn fpmr sve
+  | .fcvtn => sveFp8NarrowHalfState false vl zd zn fpmr sve
+  | .bfcvtn => sveFp8NarrowHalfState true vl zd zn fpmr sve
+  | .fcvtnt => sveFp8NarrowTopState vl zd zn fpmr sve
+  | .fcvtnb => sveFp8NarrowBottomState vl zd zn fpmr sve
+
 /-- Execute SME2 multi-vector FP16-to-FP32 widening conversions FCVT
     (contiguous split) and FCVTL (two-way deinterleaved). -/
 def smeFpCvtWidenState (kind : SmeFpCvtWidenKind) (vl zd zn : Nat)
@@ -10039,6 +10139,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with sve := sve' }
               | .fp8Widen kind zd zn =>
                   let sve' := smeFp8WidenState kind s.sve.vl
+                    zd.val zn.val s.fpmr s.sve
+                  .running { next with sve := sve' }
+              | .sveFp8Cvt kind zd zn =>
+                  let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
                   .running { next with sve := sve' }
               | .fpCvtWiden kind zd zn =>

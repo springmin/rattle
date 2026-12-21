@@ -300,6 +300,12 @@ inductive SmeFp8WidenKind where
   | bf1cvt | bf2cvt | bf1cvtl | bf2cvtl
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveFp8CvtKind where
+  | f1cvt | f2cvt | f1cvtlt | f2cvtlt
+  | bf1cvt | bf2cvt | bf1cvtlt | bf2cvtlt
+  | fcvtn | bfcvtn | fcvtnt | fcvtnb
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeFpCvtWidenKind where
   | fcvt | fcvtl
 deriving DecidableEq, Repr, Inhabited
@@ -349,6 +355,7 @@ inductive SmeZtOp where
       (zn zm : Reg) (index : UInt32)
   | fp8Cvt (kind : SmeFp8CvtKind) (zd zn : Reg)
   | fp8Widen (kind : SmeFp8WidenKind) (zd zn : Reg)
+  | sveFp8Cvt (kind : SveFp8CvtKind) (zd zn : Reg)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
   | satNarrow (kind : SmeSatNarrowKind) (nreg esize : UInt32) (zd zn : Reg)

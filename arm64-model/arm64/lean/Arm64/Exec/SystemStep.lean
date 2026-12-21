@@ -497,6 +497,9 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .fp8Widen _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveEnabledTarget m)
+      | .sveFp8Cvt _ _ _ =>
+          firstAccessTrap (checkFpmrEnabledTarget m)
+            (checkSveEnabledTarget m)
       | .fpCvtWiden _ _ _ =>
           checkStreamingSveEnabledTarget m
       | .fpCvtNarrow _ _ _ =>

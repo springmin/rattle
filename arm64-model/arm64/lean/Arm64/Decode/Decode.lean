@@ -741,6 +741,22 @@ def decodeSmeFp8Widen? (w : UInt32) (kind : SmeFp8WidenKind) : Option Instr :=
   let zd := x ((((w >>> 1) &&& 0xF).toNat) * 2)
   some (.vFp (.misc (.smeZtOp (.fp8Widen kind zd zn))))
 
+/-- Decode SVE single-vector FP8 widening conversions F1CVT/F2CVT,
+    BF1CVT/BF2CVT (even source bytes) and top F1CVTLT/F2CVTLT/
+    BF1CVTLT/BF2CVTLT (odd source bytes). -/
+def decodeSveFp8Widen? (w : UInt32) (kind : SveFp8CvtKind) : Option Instr :=
+  let zn := regField w 5
+  let zd := regField w 0
+  some (.vFp (.misc (.smeZtOp (.sveFp8Cvt kind zd zn))))
+
+/-- Decode SVE single-vector FP8 narrowing conversions with an aligned
+    two-register source pair: FCVTN/BFCVTN (FP16/BF16 inputs) and
+    FCVTNB/FCVTNT (FP32 inputs). -/
+def decodeSveFp8Narrow? (w : UInt32) (kind : SveFp8CvtKind) : Option Instr :=
+  let zn := x ((((w >>> 6) &&& (0xF : UInt32)).toNat) * 2)
+  let zd := regField w 0
+  some (.vFp (.misc (.smeZtOp (.sveFp8Cvt kind zd zn))))
+
 /-- Decode SME2 multi-vector half-to-single widening FCVT/FCVTL. -/
 def decodeSmeFpCvtWiden? (w : UInt32) (kind : SmeFpCvtWidenKind) : Option Instr :=
   let zn := x (((w >>> 5) &&& (0x1F : UInt32)).toNat)
@@ -2587,6 +2603,30 @@ def decode? (w : UInt32) : Option Instr :=
           else if op == 2 then .eq else .ne
         some (.vFp (.misc (.sveFpCmpZero kind bits (field w 0 4)
           (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x65083000 then
+    decodeSveFp8Widen? w .f1cvt
+  else if (w &&& 0xFFFFFC00) = 0x65083400 then
+    decodeSveFp8Widen? w .f2cvt
+  else if (w &&& 0xFFFFFC00) = 0x65083800 then
+    decodeSveFp8Widen? w .bf1cvt
+  else if (w &&& 0xFFFFFC00) = 0x65083C00 then
+    decodeSveFp8Widen? w .bf2cvt
+  else if (w &&& 0xFFFFFC00) = 0x65093000 then
+    decodeSveFp8Widen? w .f1cvtlt
+  else if (w &&& 0xFFFFFC00) = 0x65093400 then
+    decodeSveFp8Widen? w .f2cvtlt
+  else if (w &&& 0xFFFFFC00) = 0x65093800 then
+    decodeSveFp8Widen? w .bf1cvtlt
+  else if (w &&& 0xFFFFFC00) = 0x65093C00 then
+    decodeSveFp8Widen? w .bf2cvtlt
+  else if (w &&& 0xFFFFFC20) = 0x650A3000 then
+    decodeSveFp8Narrow? w .fcvtn
+  else if (w &&& 0xFFFFFC20) = 0x650A3400 then
+    decodeSveFp8Narrow? w .fcvtnb
+  else if (w &&& 0xFFFFFC20) = 0x650A3800 then
+    decodeSveFp8Narrow? w .bfcvtn
+  else if (w &&& 0xFFFFFC20) = 0x650A3C00 then
+    decodeSveFp8Narrow? w .fcvtnt
   else if (w &&& 0xFF20E000) = 0x65002000 then
     let op := field w 16 5
     let kind? : Option VecFpBinKind :=

@@ -150,6 +150,20 @@ pub data SveFpFmaKind : Type 0 where
   fnmad : SveFpFmaKind
   fnmsb : SveFpFmaKind
 
+pub data SveFp8CvtKind : Type 0 where
+  f1cvt : SveFp8CvtKind
+  f2cvt : SveFp8CvtKind
+  f1cvtlt : SveFp8CvtKind
+  f2cvtlt : SveFp8CvtKind
+  bf1cvt : SveFp8CvtKind
+  bf2cvt : SveFp8CvtKind
+  bf1cvtlt : SveFp8CvtKind
+  bf2cvtlt : SveFp8CvtKind
+  fcvtn : SveFp8CvtKind
+  bfcvtn : SveFp8CvtKind
+  fcvtnt : SveFp8CvtKind
+  fcvtnb : SveFp8CvtKind
+
 pub data SveFpCmpKind : Type 0 where
   eq : SveFpCmpKind
   ne : SveFpCmpKind
@@ -469,6 +483,7 @@ pub data Instr : Type 0 where
   sveBfDot : Bool → ℕ → Reg → Reg → Reg → Instr
   sveBfMmla : Reg → Reg → Reg → Instr
   sveBfCvt : Bool → ℕ → Reg → Reg → Instr
+  sveFp8Cvt : SveFp8CvtKind → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3235,3 +3250,36 @@ abbrev pub sveAes2FourRegBit : ℕ
 sveAes2FourRegBit = 0x40000
 abbrev pub sveAes2IndexShift : ℕ
 sveAes2IndexShift = 19
+
+abbrev pub sveFp8WidenMask : ℕ
+sveFp8WidenMask = 0xFFFFFC00
+abbrev pub sveFp8NarrowMask : ℕ
+sveFp8NarrowMask = 0xFFFFFC20
+abbrev pub sveFp8CvtZnShift : ℕ
+sveFp8CvtZnShift = 5
+abbrev pub sveFp8CvtPairZnShift : ℕ
+sveFp8CvtPairZnShift = 6
+abbrev pub sveFp8CvtF1Base : ℕ
+sveFp8CvtF1Base = 0x65083000
+abbrev pub sveFp8CvtF2Base : ℕ
+sveFp8CvtF2Base = 0x65083400
+abbrev pub sveFp8CvtBf1Base : ℕ
+sveFp8CvtBf1Base = 0x65083800
+abbrev pub sveFp8CvtBf2Base : ℕ
+sveFp8CvtBf2Base = 0x65083C00
+abbrev pub sveFp8CvtF1TopBase : ℕ
+sveFp8CvtF1TopBase = 0x65093000
+abbrev pub sveFp8CvtF2TopBase : ℕ
+sveFp8CvtF2TopBase = 0x65093400
+abbrev pub sveFp8CvtBf1TopBase : ℕ
+sveFp8CvtBf1TopBase = 0x65093800
+abbrev pub sveFp8CvtBf2TopBase : ℕ
+sveFp8CvtBf2TopBase = 0x65093C00
+abbrev pub sveFp8CvtFcvtNBase : ℕ
+sveFp8CvtFcvtNBase = 0x650A3000
+abbrev pub sveFp8CvtBfcvtNBase : ℕ
+sveFp8CvtBfcvtNBase = 0x650A3800
+abbrev pub sveFp8CvtFcvtNtBase : ℕ
+sveFp8CvtFcvtNtBase = 0x650A3C00
+abbrev pub sveFp8CvtFcvtNbBase : ℕ
+sveFp8CvtFcvtNbBase = 0x650A3400
