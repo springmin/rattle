@@ -2898,3 +2898,6 @@ abbrev pub smeFp8TmopMask16 : ℕ
 smeFp8TmopMask16 = 0xFFE0E00E
 abbrev pub smeFp8TmopMask32 : ℕ
 smeFp8TmopMask32 = 0xFFE0E00C
+
+abbrev pub sveZip1Base : ℕ
+sveZip1Base = 0x05206000
