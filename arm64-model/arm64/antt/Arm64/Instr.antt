@@ -2103,6 +2103,42 @@ abbrev pub smeZaFmaIdxZnFourShift : ℕ
 smeZaFmaIdxZnFourShift = 7
 abbrev pub smeZaFmaIdxZmShift : ℕ
 smeZaFmaIdxZmShift = 16
+abbrev pub smeZaFmlalZzvOneBase : ℕ
+smeZaFmlalZzvOneBase = 0xC1200C00
+abbrev pub smeZaFmlalZzvTwoBase : ℕ
+smeZaFmlalZzvTwoBase = 0xC1200800
+abbrev pub smeZaFmlalZzvFourBase : ℕ
+smeZaFmlalZzvFourBase = 0xC1300800
+abbrev pub smeZaFmlalZzwTwoBase : ℕ
+smeZaFmlalZzwTwoBase = 0xC1A00800
+abbrev pub smeZaFmlalZzwFourBase : ℕ
+smeZaFmlalZzwFourBase = 0xC1A10800
+abbrev pub smeZaFmlalZzvOneMask : ℕ
+smeZaFmlalZzvOneMask = 0xFFF09C10
+abbrev pub smeZaFmlalZzvTwoMask : ℕ
+smeZaFmlalZzvTwoMask = 0xFFF09C14
+abbrev pub smeZaFmlalZzvFourMask : ℕ
+smeZaFmlalZzvFourMask = 0xFFF09C14
+abbrev pub smeZaFmlalZzwTwoMask : ℕ
+smeZaFmlalZzwTwoMask = 0xFFE19C34
+abbrev pub smeZaFmlalZzwFourMask : ℕ
+smeZaFmlalZzwFourMask = 0xFFE39C74
+abbrev pub smeZaFmlalSubBit : ℕ
+smeZaFmlalSubBit = 0x8
+abbrev pub smeZaFdotZzvTwoBase : ℕ
+smeZaFdotZzvTwoBase = 0xC1201000
+abbrev pub smeZaFdotZzvFourBase : ℕ
+smeZaFdotZzvFourBase = 0xC1301000
+abbrev pub smeZaFdotZzwTwoBase : ℕ
+smeZaFdotZzwTwoBase = 0xC1A01000
+abbrev pub smeZaFdotZzwFourBase : ℕ
+smeZaFdotZzwFourBase = 0xC1A11000
+abbrev pub smeZaFdotZzvMask : ℕ
+smeZaFdotZzvMask = 0xFFF09C18
+abbrev pub smeZaFdotZzwTwoMask : ℕ
+smeZaFdotZzwTwoMask = 0xFFE19C38
+abbrev pub smeZaFdotZzwFourMask : ℕ
+smeZaFdotZzwFourMask = 0xFFE39C78
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ
