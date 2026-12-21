@@ -7766,6 +7766,92 @@ def smeFvdotState (kind : SmeFvdotKind) (vl wvVal offset zn zm index : Nat)
           go fuel (r + 1) (smeSetRow acc row res)
     go nrow 0 sme
 
+/-- Vertical integer dot-product row body for SVDOT/UVDOT/SUVDOT/USVDOT. -/
+def smeVdotIntVec (signedA signedB : Bool) (nrow esize vl r index : Nat)
+    (sve : SveState) (zn : Nat) (b old : ZReg) : ZReg :=
+  let srcBits := esize / nrow
+  let elements := vl / esize
+  let stride := 128 / esize
+  let dstMask := laneMaskN esize
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let segBase := e - (e % stride)
+        let s := segBase + index
+        let oldBits := old.getLane esize e &&& dstMask
+        let rec sumI (i fuelI : Nat) (sum : Int) : Int :=
+          match fuelI with
+          | 0 => sum
+          | fi + 1 =>
+              let op := sve.getZ (x (zn + i))
+              let raw1 := op.getLane srcBits (nrow * e + r)
+              let raw2 := b.getLane srcBits (nrow * s + i)
+              let v1 : Int :=
+                if signedA then laneSignedN raw1 srcBits else (raw1.toNat : Int)
+              let v2 : Int :=
+                if signedB then laneSignedN raw2 srcBits else (raw2.toNat : Int)
+              sumI (i + 1) fi (sum + v1 * v2)
+        let total := sumI 0 nrow (oldBits.toNat : Int)
+        let res := signedLaneToBits total esize &&& dstMask
+        go (e + 1) f (acc.setLane esize e res)
+  go 0 elements ZReg.zero
+
+/-- Vertical BFloat16 dot-product row body for BFVDOT. -/
+def smeVdotBfVec (vl r index : Nat) (a b c old : ZReg) : ZReg :=
+  let elements := vl / 32
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let s := (e - (e % 4)) + index
+        let a1 := a.getLane 16 (2 * e + r) &&& 0xFFFF
+        let b1 := b.getLane 16 (2 * e + r) &&& 0xFFFF
+        let c1 := c.getLane 16 (2 * s) &&& 0xFFFF
+        let c2 := c.getLane 16 (2 * s + 1) &&& 0xFFFF
+        let oldBits := old.getLane 32 e &&& 0xFFFFFFFF
+        let res := bfDotAdd oldBits a1 b1 c1 c2 &&& 0xFFFFFFFF
+        go (e + 1) f (acc.setLane 32 e res)
+  go 0 elements ZReg.zero
+
+/-- Execute SME2 vertical dot products SVDOT/UVDOT/SUVDOT/USVDOT
+    (4-way 8/16-bit and 2-way 16-bit) and BFVDOT over ZA vector rows. -/
+def smeVdotState (kind : SmeVdotKind) (vl wvVal offset zn zm index : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let nrow : Nat :=
+    match kind with | .svdot2 | .uvdot2 | .bfvdot => 2 | _ => 4
+  let esize : Nat :=
+    match kind with | .svdot64 | .uvdot64 => 64 | _ => 32
+  let isBf : Bool := match kind with | .bfvdot => true | _ => false
+  let signedA : Bool :=
+    match kind with
+    | .uvdot32 | .usvdot32 | .uvdot64 | .uvdot2 => false
+    | _ => true
+  let signedB : Bool :=
+    match kind with
+    | .uvdot32 | .suvdot32 | .uvdot64 | .uvdot2 => false
+    | _ => true
+  let vstride := vectors / nrow
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let idxSrc := sve.getZ (x zm)
+    let a1 := sve.getZ (x zn)
+    let a2 := sve.getZ (x (zn + 1))
+    let rec go (r fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let row := vec0 + r * vstride
+          let old := smeGetRow acc row
+          let res :=
+            if isBf then smeVdotBfVec vl r index a1 a2 idxSrc old
+            else smeVdotIntVec signedA signedB nrow esize vl r index
+              sve zn idxSrc old
+          go (r + 1) f (smeSetRow acc row res)
+    go 0 nrow sme
+
 /-- FP8-to-FP16 FMLAL non-indexed vector-row body. -/
 def smeZaFmlalF8Vec (vl idx : Nat) (fpmr : UInt64)
     (a b old : ZReg) : ZReg :=
@@ -9816,6 +9902,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sme' := smeFvdotState kind s.sve.vl wvVal
                     offset.toNat zn.val zm.val index.toNat s.fpmr
                     s.sve s.sme
+                  .running { next with sme := sme' }
+              | .vdot kind wv offset zn zm index =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeVdotState kind s.sve.vl wvVal
+                    offset.toNat zn.val zm.val index.toNat s.sve s.sme
                   .running { next with sme := sme' }
               | .fp8Cvt kind zd zn =>
                   let sve' := smeFp8CvtState kind s.sve.vl

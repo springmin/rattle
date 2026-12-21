@@ -3070,6 +3070,31 @@ smeSatShiftNarrowUqrshr4Base = 0xC120D820
 abbrev pub smeSatShiftNarrowUqrshrn4Base : ℕ
 smeSatShiftNarrowUqrshrn4Base = 0xC120DC20
 
+abbrev pub smeVdotMask32 : ℕ
+smeVdotMask32 = 0xFFF09078
+abbrev pub smeVdotMask64 : ℕ
+smeVdotMask64 = 0xFFF09878
+abbrev pub smeVdotMask2 : ℕ
+smeVdotMask2 = 0xFFF09038
+abbrev pub smeVdotSv32Base : ℕ
+smeVdotSv32Base = 0xC1508020
+abbrev pub smeVdotUv32Base : ℕ
+smeVdotUv32Base = 0xC1508030
+abbrev pub smeVdotUsv32Base : ℕ
+smeVdotUsv32Base = 0xC1508028
+abbrev pub smeVdotSuv32Base : ℕ
+smeVdotSuv32Base = 0xC1508038
+abbrev pub smeVdotSv64Base : ℕ
+smeVdotSv64Base = 0xC1D08808
+abbrev pub smeVdotUv64Base : ℕ
+smeVdotUv64Base = 0xC1D08818
+abbrev pub smeVdotSv2Base : ℕ
+smeVdotSv2Base = 0xC1500020
+abbrev pub smeVdotUv2Base : ℕ
+smeVdotUv2Base = 0xC1500030
+abbrev pub smeVdotBfBase : ℕ
+smeVdotBfBase = 0xC1500018
+
 abbrev pub tsbEncoding : ℕ
 tsbEncoding = 0xD503225F
 abbrev pub dcCivapsBase : ℕ

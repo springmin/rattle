@@ -285,6 +285,12 @@ inductive SmeFvdotKind where
   | f16 | b32 | t32 | f16f32
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeVdotKind where
+  | svdot32 | uvdot32 | suvdot32 | usvdot32
+  | svdot64 | uvdot64
+  | svdot2 | uvdot2 | bfvdot
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeFp8CvtKind where
   | fcvt16 | bfcvt16 | fcvt32 | fcvtn32
 deriving DecidableEq, Repr, Inhabited
@@ -335,6 +341,8 @@ inductive SmeZtOp where
   | fp8Mopa (bits : UInt32) (tile : UInt32) (pg1 pg2 : UInt32)
       (zn zm : Reg)
   | fvdot (kind : SmeFvdotKind) (wv : Reg) (offset : UInt32)
+      (zn zm : Reg) (index : UInt32)
+  | vdot (kind : SmeVdotKind) (wv : Reg) (offset : UInt32)
       (zn zm : Reg) (index : UInt32)
   | fp8Cvt (kind : SmeFp8CvtKind) (zd zn : Reg)
   | fp8Widen (kind : SmeFp8WidenKind) (zd zn : Reg)

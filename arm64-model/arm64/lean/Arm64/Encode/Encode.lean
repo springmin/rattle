@@ -2475,6 +2475,32 @@ def encode (i : Instr) : UInt32 :=
                       ((wv.val - 8).toUInt32 <<< 13) ||| idxBits |||
                       (UInt32.ofNat ((zn.val / 2) % 16) <<< 6) |||
                       (offset &&& 7)
+              | .vdot kind wv offset zn zm index =>
+                  let (base, fourReg, maxIndex) : UInt32 × Bool × UInt32 :=
+                    match kind with
+                    | .svdot32 => (0xC1508020, true, 3)
+                    | .uvdot32 => (0xC1508030, true, 3)
+                    | .usvdot32 => (0xC1508028, true, 3)
+                    | .suvdot32 => (0xC1508038, true, 3)
+                    | .svdot64 => (0xC1D08808, true, 1)
+                    | .uvdot64 => (0xC1D08818, true, 1)
+                    | .svdot2 => (0xC1500020, false, 3)
+                    | .uvdot2 => (0xC1500030, false, 3)
+                    | .bfvdot => (0xC1500018, false, 3)
+                  if wv.val < 8 || wv.val >= 12 || offset > 7 ||
+                      zm.val >= 16 || index > maxIndex || zn.val >= 32 then 0
+                  else if fourReg && zn.val % 4 != 0 then 0
+                  else if !fourReg && zn.val % 2 != 0 then 0
+                  else
+                    let znBits : UInt32 :=
+                      if fourReg then
+                        UInt32.ofNat (zn.val / 4) <<< 7
+                      else
+                        UInt32.ofNat (zn.val / 2) <<< 6
+                    base ||| (zm.val.toUInt32 <<< 16) |||
+                      ((wv.val - 8).toUInt32 <<< 13) |||
+                      ((index &&& 3) <<< 10) |||
+                      znBits ||| (offset &&& 7)
               | .fp8Cvt kind zd zn =>
                   let base : UInt32 :=
                     match kind with

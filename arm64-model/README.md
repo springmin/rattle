@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3390 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3414 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -555,6 +555,13 @@ Implemented in `arm64/lean`:
   four-register 8/16-bit destinations), rounded arithmetic/floor division,
   signed/unsigned saturation, tsize=00 reserved decoding, encode/decode,
   CheckStreamingSVEEnabled access traps and Arm64Example/SmeSatShiftNarrow.lean,
+  SME2 multi-vector vertical dot products SVDOT/UVDOT/SUVDOT/USVDOT
+  (4-way 8-bit to 32-bit and 16-bit to 64-bit, 2-way 16-bit to 32-bit) and
+  BFVDOT (2-way BF16 to FP32) over ZA vector rows with W8-W11 selection,
+  offsets, indexed 128-bit segment source pairs, signed/unsigned/mixed
+  element combinations, ZA 32/64-bit wrap accumulation, BF16 pair dot
+  addition, encode/decode, CheckStreamingSVEAndZAEnabled access traps and
+  Arm64Example/SmeVdot.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

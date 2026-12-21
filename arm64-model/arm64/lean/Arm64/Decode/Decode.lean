@@ -624,6 +624,25 @@ def decodeSmeFp8Mopa? (w : UInt32) (bits : UInt32) : Option Instr :=
   let da : UInt32 := if bits == 16 then w &&& 1 else w &&& 3
   some (.vFp (.misc (.smeZtOp (.fp8Mopa bits da pg1 pg2 zn zm))))
 
+/-- Decode SME2 vertical dot products SVDOT/UVDOT/SUVDOT/USVDOT
+    (4-way 8/16-bit and 2-way 16-bit) and BFVDOT. -/
+def decodeSmeVdot? (w : UInt32) (kind : SmeVdotKind) : Option Instr :=
+  let wv := x (8 + ((w >>> 13) &&& (3 : UInt32)).toNat)
+  let offset : UInt32 := w &&& (7 : UInt32)
+  let zm := x ((w >>> 16) &&& (0xF : UInt32)).toNat
+  let isFour : Bool :=
+    match kind with
+    | .svdot2 | .uvdot2 | .bfvdot => false
+    | _ => true
+  let zn :=
+    if isFour then x ((((w >>> 7) &&& (0x7 : UInt32)).toNat) * 4)
+    else x ((((w >>> 6) &&& (0xF : UInt32)).toNat) * 2)
+  let index : UInt32 :=
+    match kind with
+    | .svdot64 | .uvdot64 => (w >>> 10) &&& (1 : UInt32)
+    | _ => (w >>> 10) &&& (3 : UInt32)
+  some (.vFp (.misc (.smeZtOp (.vdot kind wv offset zn zm index))))
+
 /-- Decode SME2 FP8 vertical dot products FVDOT (FP8->FP16), FVDOTB and
     FVDOTT (FP8->FP32) over ZA vector rows with one indexed source pair. -/
 def decodeSmeFvdot? (w : UInt32) (kind : SmeFvdotKind) : Option Instr :=
@@ -2004,6 +2023,24 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeFp8Mopa? w 16
   else if (w &&& 0xFFE0001C) = 0x80A00000 then
     decodeSmeFp8Mopa? w 32
+  else if (w &&& 0xFFF09078) = 0xC1508020 then
+    decodeSmeVdot? w .svdot32
+  else if (w &&& 0xFFF09078) = 0xC1508030 then
+    decodeSmeVdot? w .uvdot32
+  else if (w &&& 0xFFF09078) = 0xC1508028 then
+    decodeSmeVdot? w .usvdot32
+  else if (w &&& 0xFFF09078) = 0xC1508038 then
+    decodeSmeVdot? w .suvdot32
+  else if (w &&& 0xFFF09878) = 0xC1D08808 then
+    decodeSmeVdot? w .svdot64
+  else if (w &&& 0xFFF09878) = 0xC1D08818 then
+    decodeSmeVdot? w .uvdot64
+  else if (w &&& 0xFFF09038) = 0xC1500020 then
+    decodeSmeVdot? w .svdot2
+  else if (w &&& 0xFFF09038) = 0xC1500030 then
+    decodeSmeVdot? w .uvdot2
+  else if (w &&& 0xFFF09038) = 0xC1500018 then
+    decodeSmeVdot? w .bfvdot
   else if (w &&& 0xFFF09030) = 0xC1D01020 then
     decodeSmeFvdot? w .f16
   else if (w &&& 0xFFF09830) = 0xC1D00800 then
