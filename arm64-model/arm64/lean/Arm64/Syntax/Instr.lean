@@ -296,6 +296,8 @@ inductive SmeZtOp where
   | stmopa (kind : SmeStmopaKind) (srcBits : UInt32)
       (zn zm zk : Reg) (index da : UInt32)
   | tmop (kind : SmeTmopFpKind) (zn zm zk : Reg) (index da : UInt32)
+  | fpMop4 (isBf isSub widening : Bool) (srcBits bits nreg mreg : UInt32)
+      (zn zm : Reg) (da : UInt32)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)

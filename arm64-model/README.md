@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3011 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -587,6 +587,12 @@ Implemented in `arm64/lean`:
   (1-in-2 control selection and FPMulAdd_ZA fused accumulate), BFTMOPA .H,
   and widening 2-way FTMOPA/BFTMOPA (FP16/BF16 to FP32 FPDotAdd_ZA/BFDotAdd)
   with indexed control segments, encode/decode and
+  CheckStreamingSVEAndZAEnabled access traps, SME2 floating-point/BFloat16
+  MOP4 quarter-tile outer products FMOP4A/FMOP4S (.H/.S/.D non-widening and
+  FP16-to-FP32 widening 2-way) and BFMOP4A/BFMOP4S (.H non-widening and
+  BF16-to-FP32 widening 2-way), four-quadrant outprod register selection with
+  nreg/mreg 1/2, Zn even 0-14, Zm even 16-30 and ZAda tile selection,
+  signed accumulate/subtract semantics, encode/decode and
   CheckStreamingSVEAndZAEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission

@@ -537,6 +537,23 @@ def decodeSmeStmopa? (w : UInt32) (kind : SmeStmopaKind)
   some (.vFp (.misc (.smeZtOp
     (.stmopa kind srcBits zn zm zk index da))))
 
+/-- Decode SME2 floating-point/BFloat16 MOP4 quarter-tile outer products
+    FMOP4A/FMOP4S (non-widening .H/.S/.D) and BFMOP4A/BFMOP4S (.H), plus
+    widening 2-way FP16/BF16->FP32 variants. -/
+def decodeSmeFpMop4? (w : UInt32) (isBf widening : Bool)
+    (srcBits bits : UInt32) : Option Instr :=
+  let isSub := ((w >>> 4) &&& (1 : UInt32)) != 0
+  let nreg : UInt32 := if ((w >>> 9) &&& (1 : UInt32)) != 0 then 2 else 1
+  let mreg : UInt32 := if ((w >>> 20) &&& (1 : UInt32)) != 0 then 2 else 1
+  let zn := x (((w >>> 6) &&& 7).toNat * 2)
+  let zm := x (16 + ((w >>> 17) &&& 7).toNat * 2)
+  let da : UInt32 :=
+    if bits == 64 then w &&& 7
+    else if bits == 32 then w &&& 3
+    else w &&& 1
+  some (.vFp (.misc (.smeZtOp
+    (.fpMop4 isBf isSub widening srcBits bits nreg mreg zn zm da))))
+
 /-- Decode SME2 floating-point/BFloat16 sparse TMOP (FTMOPA/BFTMOPA)
     non-widening .H/.S and widening 2-way 16->32 classes. -/
 def decodeSmeTmopFp? (w : UInt32) (kind : SmeTmopFpKind) : Option Instr :=
@@ -1692,6 +1709,18 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeTmopFp? w .ftmopaW
   else if (w &&& 0xFFE0E00C) = 0x81400000 then
     decodeSmeTmopFp? w .bftmopaW
+  else if (w &&& 0xFFE1FC2E) = 0x81000008 then
+    decodeSmeFpMop4? w false false 16 16
+  else if (w &&& 0xFFE1FC2E) = 0x81200008 then
+    decodeSmeFpMop4? w true false 16 16
+  else if (w &&& 0xFFE1FC2C) = 0x80000000 then
+    decodeSmeFpMop4? w false false 32 32
+  else if (w &&& 0xFFE1FC28) = 0x80C00008 then
+    decodeSmeFpMop4? w false false 64 64
+  else if (w &&& 0xFFE1FC2C) = 0x81200000 then
+    decodeSmeFpMop4? w false true 16 32
+  else if (w &&& 0xFFE1FC2C) = 0x81000000 then
+    decodeSmeFpMop4? w true true 16 32
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

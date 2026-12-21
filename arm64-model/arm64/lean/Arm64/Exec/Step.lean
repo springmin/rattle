@@ -7022,6 +7022,101 @@ def smeTmopFpState (kind : SmeTmopFpKind) (vl zn zm zk index da : Nat)
   | .ftmopaW => smeTmopFpWide false vl zn zm zk index da sve sme
   | .bftmopaW => smeTmopFpWide true vl zn zm zk index da sve sme
 
+/-- Non-widening FMOP4A/S and BFMOP4A/S quarter-tile outer products. -/
+def smeFpMop4NonWide (isBf isSub : Bool) (bits vl nreg mreg zn zm da : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let hvsize := vl / 2
+  let dim := hvsize / bits
+  if dim == 0 then sme
+  else
+    let mask := laneMaskN bits
+    let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+    let rec goOut (out fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let rowHv := out / 2
+          let colHv := out % 2
+          let rowBase := rowHv * dim
+          let colBase := colHv * dim
+          let op1 := sve.getZ (x (zn + (if nreg == 2 then colHv else 0)))
+          let op2 := sve.getZ (x (zm + (if mreg == 2 then rowHv else 0)))
+          let rec goRow (row fuelR : Nat) (accR : SmeState) : SmeState :=
+            match fuelR with
+            | 0 => accR
+            | fr + 1 =>
+                let rowIdx := rowBase + row
+                let rec goCol (col fuelC : Nat) (accC : SmeState) : SmeState :=
+                  match fuelC with
+                  | 0 => accC
+                  | fc + 1 =>
+                      let colIdx := colBase + col
+                      let elem1 := op1.getLane bits rowIdx &&& mask
+                      let elem2 := op2.getLane bits colIdx &&& mask
+                      let e1 := if isSub then elem1 ^^^ signBit else elem1
+                      let old := smeGetTileElemE sme bits da rowIdx colIdx &&& mask
+                      let res :=
+                        if isBf then bfFmaBits old e1 elem2 &&& mask
+                        else fmaBits bits old e1 elem2 &&& mask
+                      goCol (col + 1) fc
+                        (smeSetTileElemE accC bits da rowIdx colIdx res)
+                goRow (row + 1) fr (goCol 0 dim accR)
+          goOut (out + 1) f (goRow 0 dim acc)
+    goOut 0 4 sme
+
+/-- Widening 2-way FP16/BF16 FMOP4A/S quarter-tile outer products to FP32. -/
+def smeFpMop4Wide (isBf isSub : Bool) (vl nreg mreg zn zm da : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let hvsize := vl / 2
+  let dim := hvsize / 32
+  if dim == 0 then sme
+  else
+    let rec goOut (out fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let rowHv := out / 2
+          let colHv := out % 2
+          let rowBase := rowHv * dim
+          let colBase := colHv * dim
+          let op1 := sve.getZ (x (zn + (if nreg == 2 then colHv else 0)))
+          let op2 := sve.getZ (x (zm + (if mreg == 2 then rowHv else 0)))
+          let rec goRow (row fuelR : Nat) (accR : SmeState) : SmeState :=
+            match fuelR with
+            | 0 => accR
+            | fr + 1 =>
+                let rowIdx := rowBase + row
+                let rec goCol (col fuelC : Nat) (accC : SmeState) : SmeState :=
+                  match fuelC with
+                  | 0 => accC
+                  | fc + 1 =>
+                      let colIdx := colBase + col
+                      let e0a := op1.getLane 16 (2 * rowIdx) &&& 0xFFFF
+                      let e1a := op1.getLane 16 (2 * rowIdx + 1) &&& 0xFFFF
+                      let e0 := if isSub then e0a ^^^ (0x8000 : UInt64) else e0a
+                      let e1 := if isSub then e1a ^^^ (0x8000 : UInt64) else e1a
+                      let f0 := op2.getLane 16 (2 * colIdx) &&& 0xFFFF
+                      let f1 := op2.getLane 16 (2 * colIdx + 1) &&& 0xFFFF
+                      let old := smeGetTileElemE sme 32 da rowIdx colIdx &&& 0xFFFFFFFF
+                      let res :=
+                        if isBf then bfDotAdd old e0 e1 f0 f1 &&& 0xFFFFFFFF
+                        else
+                          let prod := fpDotF16Lane e0 e1 f0 f1 &&& 0xFFFFFFFF
+                          vecFpBinLane .s4 .fadd old prod &&& 0xFFFFFFFF
+                      goCol (col + 1) fc
+                        (smeSetTileElemE accC 32 da rowIdx colIdx res)
+                goRow (row + 1) fr (goCol 0 dim accR)
+          goOut (out + 1) f (goRow 0 dim acc)
+    goOut 0 4 sme
+
+/-- Execute SME2 floating-point/BFloat16 MOP4 quarter-tile outer products. -/
+def smeFpMop4State (isBf isSub widening : Bool) (srcBits bits nreg mreg vl
+    zn zm da : Nat) (sve : SveState) (sme : SmeState) : SmeState :=
+  if widening then
+    smeFpMop4Wide isBf isSub vl nreg mreg zn zm da sve sme
+  else
+    smeFpMop4NonWide isBf isSub bits vl nreg mreg zn zm da sve sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -8959,6 +9054,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .tmop kind zn zm zk index da =>
                   let sme' := smeTmopFpState kind s.sve.vl
                     zn.val zm.val zk.val index.toNat da.toNat s.sve s.sme
+                  .running { next with sme := sme' }
+              | .fpMop4 isBf isSub widening srcBits bits nreg mreg zn zm da =>
+                  let sme' := smeFpMop4State isBf isSub widening
+                    srcBits.toNat bits.toNat nreg.toNat mreg.toNat s.sve.vl
+                    zn.val zm.val da.toNat s.sve s.sme
                   .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat

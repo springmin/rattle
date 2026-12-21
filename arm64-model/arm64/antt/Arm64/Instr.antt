@@ -2846,3 +2846,34 @@ abbrev pub smeTmopFpIndexShift : ℕ
 smeTmopFpIndexShift = 4
 abbrev pub smeTmopFpZkBase : ℕ
 smeTmopFpZkBase = 20
+
+abbrev pub smeFpMop4FpHBase : ℕ
+smeFpMop4FpHBase = 0x81000008
+abbrev pub smeFpMop4BfHBase : ℕ
+smeFpMop4BfHBase = 0x81200008
+abbrev pub smeFpMop4FpSBase : ℕ
+smeFpMop4FpSBase = 0x80000000
+abbrev pub smeFpMop4FpDBase : ℕ
+smeFpMop4FpDBase = 0x80C00008
+abbrev pub smeFpMop4FpWBase : ℕ
+smeFpMop4FpWBase = 0x81200000
+abbrev pub smeFpMop4BfWBase : ℕ
+smeFpMop4BfWBase = 0x81000000
+abbrev pub smeFpMop4MaskH : ℕ
+smeFpMop4MaskH = 0xFFE1FC2E
+abbrev pub smeFpMop4MaskS : ℕ
+smeFpMop4MaskS = 0xFFE1FC2C
+abbrev pub smeFpMop4MaskD : ℕ
+smeFpMop4MaskD = 0xFFE1FC28
+abbrev pub smeFpMop4SubBit : ℕ
+smeFpMop4SubBit = 0x10
+abbrev pub smeFpMop4NregBit : ℕ
+smeFpMop4NregBit = 0x200
+abbrev pub smeFpMop4MregBit : ℕ
+smeFpMop4MregBit = 0x100000
+abbrev pub smeFpMop4ZnShift : ℕ
+smeFpMop4ZnShift = 6
+abbrev pub smeFpMop4ZmShift : ℕ
+smeFpMop4ZmShift = 17
+abbrev pub smeFpMop4ZmBase : ℕ
+smeFpMop4ZmBase = 16
