@@ -599,4 +599,34 @@ def sveAesMixZ (inverse : Bool) (vl : Nat) (zn : ZReg) : ZReg :=
         goBlock fuel (b + 1) (goCol 4 0 acc)
   goBlock blocks 0 ZReg.zero
 
+
+/-- Build the per-128-bit-segment key vector for AESEMC/AESDIMC: each
+    512-bit group selects one 128-bit key segment indexed by `index`. -/
+def sveAes2KeyZ (vl index : Nat) (zm : ZReg) : ZReg :=
+  let segments := vl / 128
+  let effIndex :=
+    if vl == 128 then 0
+    else if vl == 256 then index % 2
+    else index % 4
+  let rec copySeg (s keySeg b fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let v := zm.getLane 8 (keySeg * 16 + b) &&& (0xFF : UInt64)
+        copySeg s keySeg (b + 1) f (acc.setLane 8 (s * 16 + b) v)
+  let rec go (s fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let keyIdx := (s - s % 4) + effIndex
+        go (s + 1) f (copySeg s keyIdx 0 16 acc)
+  go 0 segments ZReg.zero
+
+/-- AESEMC/AESDIMC multi-vector round: AddRoundKey using the indexed key
+    segment, then ShiftRows/SubBytes and MixColumns (or inverse operations
+    when `decrypt` is true). -/
+def sveAes2Z (decrypt : Bool) (vl index : Nat) (zn zm : ZReg) : ZReg :=
+  let key := sveAes2KeyZ vl index zm
+  sveAesMixZ decrypt vl (sveAesRoundZ decrypt vl zn key)
+
 end Arm64

@@ -481,6 +481,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
             (checkStreamingSveAndZaEnabledTarget m)
       | .bmop _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
+      | .aes2 _ _ _ _ _ =>
+          checkNonStreamingSveEnabledTarget m
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)

@@ -2862,6 +2862,26 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFBFFC00) = 0x04A0B800 then
     let bits : UInt32 := if ((w >>> 22) &&& 1) != 0 then 64 else 32
     some (.vFp (.misc (.sveFexpa bits (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE7FC01) = 0x4523E800 then
+    let dn := x ((((w >>> 1) &&& (0xF : UInt32)).toNat) * 2)
+    let zm := regField w 5
+    let index : UInt32 := (w >>> 19) &&& 3
+    some (.vFp (.misc (.smeZtOp (.aes2 false 2 dn zm index))))
+  else if (w &&& 0xFFE7FC03) = 0x4527E800 then
+    let dn := x ((((w >>> 2) &&& (0x7 : UInt32)).toNat) * 4)
+    let zm := regField w 5
+    let index : UInt32 := (w >>> 19) &&& 3
+    some (.vFp (.misc (.smeZtOp (.aes2 false 4 dn zm index))))
+  else if (w &&& 0xFFE7FC01) = 0x4523EC00 then
+    let dn := x ((((w >>> 1) &&& (0xF : UInt32)).toNat) * 2)
+    let zm := regField w 5
+    let index : UInt32 := (w >>> 19) &&& 3
+    some (.vFp (.misc (.smeZtOp (.aes2 true 2 dn zm index))))
+  else if (w &&& 0xFFE7FC03) = 0x4527EC00 then
+    let dn := x ((((w >>> 2) &&& (0x7 : UInt32)).toNat) * 4)
+    let zm := regField w 5
+    let index : UInt32 := (w >>> 19) &&& 3
+    some (.vFp (.misc (.smeZtOp (.aes2 true 4 dn zm index))))
   else if (w &&& 0xFFFFFC00) = 0x4522E000 then
     some (.vFp (.misc (.sveAesRound false (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x4522E400 then

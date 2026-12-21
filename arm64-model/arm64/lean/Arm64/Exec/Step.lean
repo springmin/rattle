@@ -7954,6 +7954,19 @@ def smeVdotState (kind : SmeVdotKind) (vl wvVal offset zn zm index : Nat)
           go (r + 1) f (smeSetRow acc row res)
     go 0 nrow sme
 
+/-- Execute multi-vector AESEMC/AESDIMC over 2/4 Z registers. -/
+def sveAes2State (decrypt : Bool) (nreg vl dn zm index : Nat)
+    (sve : SveState) : SveState :=
+  let key := sve.getZ (x zm)
+  let rec go (r fuel : Nat) (acc : SveState) : SveState :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let a := sve.getZ (x (dn + r))
+        let res := sveAes2Z decrypt vl index a key
+        go (r + 1) f (acc.setZ (x (dn + r)) res)
+  go 0 nreg sve
+
 /-- FP8-to-FP16 FMLAL non-indexed vector-row body. -/
 def smeZaFmlalF8Vec (vl idx : Nat) (fpmr : UInt64)
     (a b old : ZReg) : ZReg :=
@@ -10000,6 +10013,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sme' := smeBmopa isSub s.sve.vl tile.toNat
                     pred1 pred2 (s.sve.getZ zn) (s.sve.getZ zm) s.sme
                   .running { next with sme := sme' }
+              | .aes2 decrypt nreg dn zm index =>
+                  let sve' := sveAes2State decrypt nreg.toNat s.sve.vl
+                    dn.val zm.val index.toNat s.sve
+                  .running { next with sve := sve' }
               | .fp8Mopa bits tile pg1 pg2 zn zm =>
                   let sme' := smeFp8MopaState bits.toNat s.sve.vl
                     tile.toNat pg1.toNat pg2.toNat zn.val zm.val s.fpmr

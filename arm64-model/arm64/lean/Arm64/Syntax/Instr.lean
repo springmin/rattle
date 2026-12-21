@@ -342,6 +342,7 @@ inductive SmeZtOp where
       (zn zm : Reg)
   | bmop (isSub : Bool) (tile : UInt32) (pg1 pg2 : UInt32)
       (zn zm : Reg)
+  | aes2 (decrypt : Bool) (nreg : UInt32) (dn zm : Reg) (index : UInt32)
   | fvdot (kind : SmeFvdotKind) (wv : Reg) (offset : UInt32)
       (zn zm : Reg) (index : UInt32)
   | vdot (kind : SmeVdotKind) (wv : Reg) (offset : UInt32)

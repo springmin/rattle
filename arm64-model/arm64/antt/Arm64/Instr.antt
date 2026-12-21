@@ -452,6 +452,7 @@ pub data Instr : Type 0 where
   sveIncDecPVecSat : Bool → Bool → ℕ → Reg → ℕ → Instr
   sveFexpa : ℕ → Reg → Reg → Instr
   sveAesRound : Bool → Reg → Reg → Instr
+  sveAes2 : Bool → ℕ → Reg → Reg → ℕ → Instr
   sveAesMix : Bool → Reg → Instr
   sveSm4e : Reg → Reg → Instr
   sveSm4ekey : Reg → Reg → Reg → Instr
@@ -3215,3 +3216,22 @@ abbrev pub smeStridedNtLoadRegBase : ℕ
 smeStridedNtLoadRegBase = 0xA1000008
 abbrev pub smeStridedNtStoreRegBase : ℕ
 smeStridedNtStoreRegBase = 0xA1200008
+
+abbrev pub sveAes2EmcTwoBase : ℕ
+sveAes2EmcTwoBase = 0x4523E800
+abbrev pub sveAes2EmcFourBase : ℕ
+sveAes2EmcFourBase = 0x4527E800
+abbrev pub sveAes2DimcTwoBase : ℕ
+sveAes2DimcTwoBase = 0x4523EC00
+abbrev pub sveAes2DimcFourBase : ℕ
+sveAes2DimcFourBase = 0x4527EC00
+abbrev pub sveAes2TwoMask : ℕ
+sveAes2TwoMask = 0xFFE7FC01
+abbrev pub sveAes2FourMask : ℕ
+sveAes2FourMask = 0xFFE7FC03
+abbrev pub sveAes2DecryptBit : ℕ
+sveAes2DecryptBit = 10
+abbrev pub sveAes2FourRegBit : ℕ
+sveAes2FourRegBit = 0x40000
+abbrev pub sveAes2IndexShift : ℕ
+sveAes2IndexShift = 19

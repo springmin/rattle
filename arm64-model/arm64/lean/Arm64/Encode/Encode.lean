@@ -2252,6 +2252,27 @@ def encode (i : Instr) : UInt32 :=
                     (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13) |||
                     ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                     (tile &&& 3)
+              | .aes2 decrypt nreg dn zm index =>
+                  let base? : Option UInt32 :=
+                    if nreg == 2 then
+                      some (if decrypt then 0x4523EC00 else 0x4523E800)
+                    else if nreg == 4 then
+                      some (if decrypt then 0x4527EC00 else 0x4527E800)
+                    else none
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      let align := if nreg == 2 then 2 else 4
+                      if dn.val >= 32 || dn.val % align != 0 ||
+                          zm.val >= 32 || index > 3 then 0
+                      else
+                        let dnBits : UInt32 :=
+                          if nreg == 2 then
+                            UInt32.ofNat (dn.val / 2) <<< 1
+                          else
+                            UInt32.ofNat (dn.val / 4) <<< 2
+                        base ||| ((index &&& 3) <<< 19) ||| dnBits |||
+                          (zm.val.toUInt32 <<< 5)
               | .mop4 kind bits srcBits nreg mreg zn zm da =>
                   let u1 : Bool :=
                     match kind with
