@@ -2641,6 +2641,39 @@ def encode (i : Instr) : UInt32 :=
                               else
                                 UInt32.ofNat ((zm.val / 4) % 8) <<< 18
                         base ||| wvBits ||| offBits ||| znBits ||| zmBits
+              | .zaFpArith kind bits nreg wv offset zm =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else
+                    let base? : Option UInt32 :=
+                      match kind with
+                      | .fadd | .fsub =>
+                          if bits != 32 && bits != 64 then none
+                          else
+                            let szBit : UInt32 :=
+                              if bits == 64 then (1 : UInt32) <<< 22 else 0
+                            let subBit : UInt32 :=
+                              match kind with | .fsub => 8 | _ => 0
+                            some ((if nreg == 2 then 0xC1A01C00
+                                   else 0xC1A11C00) ||| szBit ||| subBit)
+                      | .bfadd =>
+                          if bits != 16 then none
+                          else
+                            some (if nreg == 2 then 0xC1E41C00
+                                  else 0xC1E51C00)
+                    match base? with
+                    | none => 0
+                    | some base =>
+                        let wvBits : UInt32 :=
+                          if wv.val >= 8 && wv.val < 12 then
+                            (wv.val - 8).toUInt32 <<< 13
+                          else 0
+                        let offBits : UInt32 := offset &&& 7
+                        let zmBits : UInt32 :=
+                          if nreg == 2 then
+                            UInt32.ofNat ((zm.val / 2) % 16) <<< 6
+                          else
+                            UInt32.ofNat ((zm.val / 4) % 8) <<< 7
+                        base ||| wvBits ||| offBits ||| zmBits
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
                     zt.val.toUInt32

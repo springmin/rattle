@@ -1993,6 +1993,34 @@ abbrev pub smeZaFmaFmlsZzvBit : ℕ
 smeZaFmaFmlsZzvBit = 0x8
 abbrev pub smeZaFmaFmlsZzwBit : ℕ
 smeZaFmaFmlsZzwBit = 0x10
+abbrev pub smeZaFpArithAddTwoBase : ℕ
+smeZaFpArithAddTwoBase = 0xC1A01C00
+abbrev pub smeZaFpArithAddFourBase : ℕ
+smeZaFpArithAddFourBase = 0xC1A11C00
+abbrev pub smeZaFpArithSubTwoBase : ℕ
+smeZaFpArithSubTwoBase = 0xC1A01C08
+abbrev pub smeZaFpArithSubFourBase : ℕ
+smeZaFpArithSubFourBase = 0xC1A11C08
+abbrev pub smeZaFpArithBfaddTwoBase : ℕ
+smeZaFpArithBfaddTwoBase = 0xC1E41C00
+abbrev pub smeZaFpArithBfaddFourBase : ℕ
+smeZaFpArithBfaddFourBase = 0xC1E51C00
+abbrev pub smeZaFpArithTwoMask : ℕ
+smeZaFpArithTwoMask = 0xFFBF9C38
+abbrev pub smeZaFpArithFourMask : ℕ
+smeZaFpArithFourMask = 0xFFBF9C78
+abbrev pub smeZaFpArithBfaddTwoMask : ℕ
+smeZaFpArithBfaddTwoMask = 0xFFFF9C38
+abbrev pub smeZaFpArithBfaddFourMask : ℕ
+smeZaFpArithBfaddFourMask = 0xFFFF9C78
+abbrev pub smeZaFpArithSzBit : ℕ
+smeZaFpArithSzBit = 0x400000
+abbrev pub smeZaFpArithSubBit : ℕ
+smeZaFpArithSubBit = 0x8
+abbrev pub smeZaFpArithZmTwoShift : ℕ
+smeZaFpArithZmTwoShift = 6
+abbrev pub smeZaFpArithZmFourShift : ℕ
+smeZaFpArithZmFourShift = 7
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

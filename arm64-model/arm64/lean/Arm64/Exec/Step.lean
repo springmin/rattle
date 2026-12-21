@@ -5671,6 +5671,46 @@ def smeZaFmaState (kind : SmeZaFmaKind) (form : SmeZaDotForm)
           go fuel (r + 1) (smeSetRow acc row res)
     go nreg 0 sme
 
+/-- Element-wise floating-point addition/subtraction into a ZA row for
+    FADD/FSUB (F32/F64) and BFADD (BFloat16) ZA instructions. -/
+def smeZaFpArithVec (kind : SmeZaFpArithKind) (bits vl : Nat)
+    (a b : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let size := sveVecSizeOfBits bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let av := a.getLane bits i &&& mask
+        let bv := b.getLane bits i &&& mask
+        let r :=
+          match kind with
+          | .fadd => vecFpBinLane size .fadd av bv
+          | .fsub => vecFpBinLane size .fsub av bv
+          | .bfadd => bf16OpLane .fadd av bv
+        go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA single-vector FADD/FSUB/BFADD (zw): each selected ZA
+    row is combined with the corresponding Z register of the source group. -/
+def smeZaFpArithState (kind : SmeZaFpArithKind)
+    (bits nreg vl wvVal offset zm : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let row := vec0 + r * vstride
+          let a := smeGetRow sme row
+          let b := sve.getZ (x (zm + r))
+          let res := smeZaFpArithVec kind bits vl a b
+          go fuel (r + 1) (smeSetRow acc row res)
+    go nreg 0 sme
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7931,6 +7971,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
                   let sme' := smeZaFmaState kind form bits.toNat nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaFpArith kind bits nreg wv offset zm =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaFpArithState kind bits.toNat nreg.toNat
+                    s.sve.vl wvVal offset.toNat zm.val s.sve s.sme
                   .running { next with sme := sme' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)

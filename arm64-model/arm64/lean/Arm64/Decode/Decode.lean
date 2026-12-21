@@ -208,6 +208,25 @@ def decodeSmeZaFma? (w : UInt32) (isBf isHalf : Bool)
             x ((((w >>> 18) &&& 0x7).toNat) * 4))
   some (.vFp (.misc (.smeZtOp (.zaFma kind form bits nreg wv offset zn zm))))
 
+/-- Decode SME2 ZA single-vector floating-point FADD/FSUB (F32/F64) and
+    BFADD in zw form over 2/4 ZA rows with a matching source Z group. -/
+def decodeSmeZaFpArith? (w : UInt32) (isBf : Bool)
+    (nreg : UInt32) : Option Instr :=
+  let kind : SmeZaFpArithKind :=
+    if isBf then .bfadd
+    else if ((w >>> 3) &&& 1) != 0 then .fsub else .fadd
+  let bits : UInt32 :=
+    if isBf then 16
+    else if ((w >>> 22) &&& 1) != 0 then 64 else 32
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset := (w >>> 0) &&& 7
+  let zm : Reg :=
+    if nreg == 2 then
+      x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else
+      x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  some (.vFp (.misc (.smeZtOp (.zaFpArith kind bits nreg wv offset zm))))
+
 /-- Decode SME2 multi-vector ZIP/UZP: two destination registers from two
     single source vectors, or four destination registers from a four-vector
     source group, including the 128-bit element class. -/
@@ -1057,6 +1076,18 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFma? w true false .zzw 2 4
   else if (w &&& 0xFFE39C68) = 0xC1E11008 then
     decodeSmeZaFma? w true false .zzw 4 4
+  else if (w &&& 0xFFBF9C38) = 0xC1A01C00 then
+    decodeSmeZaFpArith? w false 2
+  else if (w &&& 0xFFBF9C38) = 0xC1A01C08 then
+    decodeSmeZaFpArith? w false 2
+  else if (w &&& 0xFFBF9C78) = 0xC1A11C00 then
+    decodeSmeZaFpArith? w false 4
+  else if (w &&& 0xFFBF9C78) = 0xC1A11C08 then
+    decodeSmeZaFpArith? w false 4
+  else if (w &&& 0xFFFF9C38) = 0xC1E41C00 then
+    decodeSmeZaFpArith? w true 2
+  else if (w &&& 0xFFFF9C78) = 0xC1E51C00 then
+    decodeSmeZaFpArith? w true 4
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)
