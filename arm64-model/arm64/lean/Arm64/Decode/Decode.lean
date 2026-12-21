@@ -375,6 +375,47 @@ def decodeSmeZaFmlalIdx? (w : UInt32) (nreg : UInt32) : Option Instr :=
   some (.vFp (.misc (.smeZtOp
     (.zaFmlalIdx kind nreg wv offset zn zm index))))
 
+/-- Decode SME2 ZA widening FP8-to-FP16 FMLAL over 1/2/4 ZA
+    double-vector groups in zzv form or 2/4 in zzw form. -/
+def decodeSmeZaFmlalF8? (w : UInt32) (form : SmeZaDotForm)
+    (nreg : UInt32) : Option Instr :=
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset : UInt32 :=
+    if nreg == 1 then (w &&& 7) <<< 1 else (w &&& 3) <<< 1
+  let (zn, zm) : Reg × Reg :=
+    match form with
+    | .zzv =>
+        (x ((w >>> 5) &&& 0x1F).toNat,
+          x ((w >>> 16) &&& 0xF).toNat)
+    | .zzw =>
+        if nreg == 2 then
+          (x ((((w >>> 6) &&& 0xF).toNat) * 2),
+            x ((((w >>> 17) &&& 0xF).toNat) * 2))
+        else
+          (x ((((w >>> 7) &&& 0x7).toNat) * 4),
+            x ((((w >>> 18) &&& 0x7).toNat) * 4))
+  some (.vFp (.misc (.smeZtOp (.zaFmlalF8 form nreg wv offset zn zm))))
+
+/-- Decode SME2 ZA indexed FP8-to-FP16 FMLAL over 1/2/4 double-vector
+    groups with one indexed byte from Zm per 128-bit segment. -/
+def decodeSmeZaFmlalF8Idx? (w : UInt32) (nreg : UInt32) : Option Instr :=
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset : UInt32 :=
+    if nreg == 1 then (w &&& 7) <<< 1 else (w &&& 3) <<< 1
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let zn : Reg :=
+    if nreg == 1 then x ((w >>> 5) &&& 0x1F).toNat
+    else if nreg == 2 then x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let index : UInt32 :=
+    if nreg == 1 then
+      (((w >>> 15) &&& 1) <<< 3) ||| (((w >>> 10) &&& 3) <<< 1) |||
+        ((w >>> 3) &&& 1)
+    else
+      (((w >>> 10) &&& 3) <<< 2) ||| ((w >>> 2) &&& 3)
+  some (.vFp (.misc (.smeZtOp
+    (.zaFmlalF8Idx nreg wv offset zn zm index))))
+
 /-- Decode SME2 ZA indexed FP16 2-way dot-product FDOT over 2/4 single-vector
     rows with one indexed 32-bit element pair from Zm per 128-bit segment. -/
 def decodeSmeZaFdotIdx? (w : UInt32) (nreg : UInt32) : Option Instr :=
@@ -1543,6 +1584,22 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFmaIdx? w false false 64 2
   else if (w &&& 0xFFF09868) = 0xC1D08000 then
     decodeSmeZaFmaIdx? w false false 64 4
+  else if (w &&& 0xFFF09C18) = 0xC1300C00 then
+    decodeSmeZaFmlalF8? w .zzv 1
+  else if (w &&& 0xFFF09C1C) = 0xC1200804 then
+    decodeSmeZaFmlalF8? w .zzv 2
+  else if (w &&& 0xFFF09C1C) = 0xC1300804 then
+    decodeSmeZaFmlalF8? w .zzv 4
+  else if (w &&& 0xFFE19C3C) = 0xC1A00820 then
+    decodeSmeZaFmlalF8? w .zzw 2
+  else if (w &&& 0xFFE39C7C) = 0xC1A10820 then
+    decodeSmeZaFmlalF8? w .zzw 4
+  else if (w &&& 0xFFF01010) = 0xC1C00000 then
+    decodeSmeZaFmlalF8Idx? w 1
+  else if (w &&& 0xFFF09030) = 0xC1901030 then
+    decodeSmeZaFmlalF8Idx? w 2
+  else if (w &&& 0xFFF09070) = 0xC1909020 then
+    decodeSmeZaFmlalF8Idx? w 4
   else if (w &&& 0xFFF09C10) = 0xC1200C00 then
     decodeSmeZaFmlal? w .zzv 1
   else if (w &&& 0xFFF09C14) = 0xC1200800 then

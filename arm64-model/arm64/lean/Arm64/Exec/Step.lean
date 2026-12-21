@@ -7342,6 +7342,93 @@ def smeFvdotState (kind : SmeFvdotKind) (vl wvVal offset zn zm index : Nat)
           go fuel (r + 1) (smeSetRow acc row res)
     go nrow 0 sme
 
+/-- FP8-to-FP16 FMLAL non-indexed vector-row body. -/
+def smeZaFmlalF8Vec (vl idx : Nat) (fpmr : UInt64)
+    (a b old : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let k := 2 * e + idx
+        let av := a.getLane 8 k &&& 0xFF
+        let bv := b.getLane 8 k &&& 0xFF
+        let oldBits := old.getLane 16 e &&& 0xFFFF
+        let r := fp8DotAddLane 16 1 oldBits av bv fpmr &&& 0xFFFF
+        go fuel (e + 1) (acc.setLane 16 e r)
+  go lanes 0 ZReg.zero
+
+/-- FP8-to-FP16 indexed FMLAL vector-row body. -/
+def smeZaFmlalF8IdxVec (vl idx index : Nat) (fpmr : UInt64)
+    (a b old : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let segBase := e - (e % 8)
+        let s := 2 * segBase + index
+        let av := a.getLane 8 (2 * e + idx) &&& 0xFF
+        let bv := b.getLane 8 s &&& 0xFF
+        let oldBits := old.getLane 16 e &&& 0xFFFF
+        let r := fp8DotAddLane 16 1 oldBits av bv fpmr &&& 0xFFFF
+        go fuel (e + 1) (acc.setLane 16 e r)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA widening FP8-to-FP16 FMLAL over 1/2/4 ZA
+    double-vector groups in zzv form or 2/4 in zzw form. -/
+def smeZaFmlalF8State (form : SmeZaDotForm) (nreg vl wvVal offset zn zm : Nat)
+    (fpmr : UInt64) (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let vecBase := vec0 - (vec0 % 2)
+    let rec goR : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let rowBase := vecBase + r * vstride
+          let (a, b) : ZReg × ZReg :=
+            match form with
+            | .zzv =>
+                (sve.getZ (x ((zn + r) % 32)), sve.getZ (x zm))
+            | .zzw =>
+                (sve.getZ (x (zn + r)), sve.getZ (x (zm + r)))
+          let rec goI : Nat → Nat → SmeState → SmeState
+            | 0, _, st => st
+            | f + 1, i, st =>
+                let row := rowBase + i
+                let old := smeGetRow sme row
+                let res := smeZaFmlalF8Vec vl i fpmr a b old
+                goI f (i + 1) (smeSetRow st row res)
+          goR fuel (r + 1) (goI 2 0 acc)
+    goR nreg 0 sme
+
+/-- Execute SME2 ZA indexed FP8-to-FP16 FMLAL over 1/2/4 double-vector
+    groups with one indexed byte from Zm per 128-bit segment. -/
+def smeZaFmlalF8IdxState (nreg vl wvVal offset zn zm index : Nat)
+    (fpmr : UInt64) (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let vecBase := vec0 - (vec0 % 2)
+    let rec goR : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let rowBase := vecBase + r * vstride
+          let a := sve.getZ (x ((zn + r) % 32))
+          let b := sve.getZ (x zm)
+          let rec goI : Nat → Nat → SmeState → SmeState
+            | 0, _, st => st
+            | f + 1, i, st =>
+                let row := rowBase + i
+                let old := smeGetRow sme row
+                let res := smeZaFmlalF8IdxVec vl i index fpmr a b old
+                goI f (i + 1) (smeSetRow st row res)
+          goR fuel (r + 1) (goI 2 0 acc)
+    goR nreg 0 sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -9387,6 +9474,17 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
                   let sme' := smeZaFmlalState kind form nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaFmlalF8 form nreg wv offset zn zm =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaFmlalF8State form nreg.toNat s.sve.vl
+                    wvVal offset.toNat zn.val zm.val s.fpmr s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaFmlalF8Idx nreg wv offset zn zm index =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaFmlalF8IdxState nreg.toNat s.sve.vl
+                    wvVal offset.toNat zn.val zm.val index.toNat s.fpmr
+                    s.sve s.sme
                   .running { next with sme := sme' }
               | .zaFmlalIdx kind nreg wv offset zn zm index =>
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat

@@ -2930,3 +2930,36 @@ abbrev pub smeFvdotMask16 : ℕ
 smeFvdotMask16 = 0xFFF09030
 abbrev pub smeFvdotMask32 : ℕ
 smeFvdotMask32 = 0xFFF09830
+
+abbrev pub smeFmlalF8V1Base : ℕ
+smeFmlalF8V1Base = 0xC1300C00
+abbrev pub smeFmlalF8V2Base : ℕ
+smeFmlalF8V2Base = 0xC1200804
+abbrev pub smeFmlalF8V4Base : ℕ
+smeFmlalF8V4Base = 0xC1300804
+abbrev pub smeFmlalF8W2Base : ℕ
+smeFmlalF8W2Base = 0xC1A00820
+abbrev pub smeFmlalF8W4Base : ℕ
+smeFmlalF8W4Base = 0xC1A10820
+abbrev pub smeFmlalF8I1Base : ℕ
+smeFmlalF8I1Base = 0xC1C00000
+abbrev pub smeFmlalF8I2Base : ℕ
+smeFmlalF8I2Base = 0xC1901030
+abbrev pub smeFmlalF8I4Base : ℕ
+smeFmlalF8I4Base = 0xC1909020
+abbrev pub smeFmlalF8MaskV1 : ℕ
+smeFmlalF8MaskV1 = 0xFFF09C18
+abbrev pub smeFmlalF8MaskV2 : ℕ
+smeFmlalF8MaskV2 = 0xFFF09C1C
+abbrev pub smeFmlalF8MaskV4 : ℕ
+smeFmlalF8MaskV4 = 0xFFF09C1C
+abbrev pub smeFmlalF8MaskW2 : ℕ
+smeFmlalF8MaskW2 = 0xFFE19C3C
+abbrev pub smeFmlalF8MaskW4 : ℕ
+smeFmlalF8MaskW4 = 0xFFE39C7C
+abbrev pub smeFmlalF8MaskI1 : ℕ
+smeFmlalF8MaskI1 = 0xFFF01010
+abbrev pub smeFmlalF8MaskI2 : ℕ
+smeFmlalF8MaskI2 = 0xFFF09030
+abbrev pub smeFmlalF8MaskI4 : ℕ
+smeFmlalF8MaskI4 = 0xFFF09070

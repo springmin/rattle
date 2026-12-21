@@ -3085,6 +3085,86 @@ def encode (i : Instr) : UInt32 :=
                               (UInt32.ofNat ((zn.val / 4) % 8) <<< 7,
                                 UInt32.ofNat ((zm.val / 4) % 8) <<< 18)
                       base ||| sBit ||| wvBits ||| offBits ||| znBits ||| zmBits
+              | .zaFmlalF8 form nreg wv offset zn zm =>
+                  let wvOk := wv.val >= 8 && wv.val < 12
+                  let base? : Option UInt32 :=
+                    match form with
+                    | .zzv =>
+                        if nreg == 1 then some 0xC1300C00
+                        else if nreg == 2 then some 0xC1200804
+                        else if nreg == 4 then some 0xC1300804
+                        else none
+                    | .zzw =>
+                        if nreg == 2 then some 0xC1A00820
+                        else if nreg == 4 then some 0xC1A10820
+                        else none
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if !wvOk || offset % 2 != 0 || offset > 14 ||
+                          zn.val >= 32 || zm.val >= 32 then 0
+                      else
+                        let wvBits : UInt32 :=
+                          (wv.val - 8).toUInt32 <<< 13
+                        let offField : UInt32 :=
+                          if nreg == 1 then (offset / 2) &&& 7
+                          else (offset / 2) &&& 3
+                        match form with
+                        | .zzv =>
+                            base ||| (zm.val.toUInt32 <<< 16) ||| wvBits |||
+                              (zn.val.toUInt32 <<< 5) ||| offField
+                        | .zzw =>
+                            if nreg == 2 then
+                              if zn.val % 2 != 0 || zm.val % 2 != 0 then 0
+                              else
+                                base ||| ((zm.val / 2).toUInt32 <<< 17) |||
+                                  wvBits |||
+                                  ((zn.val / 2).toUInt32 <<< 6) ||| offField
+                            else
+                              if zn.val % 4 != 0 || zm.val % 4 != 0 then 0
+                              else
+                                base ||| ((zm.val / 4).toUInt32 <<< 18) |||
+                                  wvBits |||
+                                  ((zn.val / 4).toUInt32 <<< 7) ||| offField
+              | .zaFmlalF8Idx nreg wv offset zn zm index =>
+                  let base? : Option UInt32 :=
+                    if nreg == 1 then some 0xC1C00000
+                    else if nreg == 2 then some 0xC1901030
+                    else if nreg == 4 then some 0xC1909020
+                    else none
+                  let maxIndex : UInt32 := 15
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if wv.val < 8 || wv.val >= 12 || offset % 2 != 0 ||
+                          offset > 14 || zm.val >= 16 || zn.val >= 32 ||
+                          index > maxIndex then 0
+                      else
+                        let wvBits : UInt32 :=
+                          (wv.val - 8).toUInt32 <<< 13
+                        let offField : UInt32 :=
+                          if nreg == 1 then (offset / 2) &&& 7
+                          else (offset / 2) &&& 3
+                        if nreg == 1 then
+                          base ||| (zm.val.toUInt32 <<< 16) |||
+                            (((index >>> 3) &&& 1) <<< 15) ||| wvBits |||
+                            (((index >>> 1) &&& 3) <<< 10) |||
+                            (zn.val.toUInt32 <<< 5) |||
+                            ((index &&& 1) <<< 3) ||| offField
+                        else if nreg == 2 then
+                          if zn.val % 2 != 0 then 0
+                          else
+                            base ||| (zm.val.toUInt32 <<< 16) ||| wvBits |||
+                              (((index >>> 2) &&& 3) <<< 10) |||
+                              ((zn.val / 2).toUInt32 <<< 6) |||
+                              ((index &&& 3) <<< 2) ||| offField
+                        else
+                          if zn.val % 4 != 0 then 0
+                          else
+                            base ||| (zm.val.toUInt32 <<< 16) ||| wvBits |||
+                              (((index >>> 2) &&& 3) <<< 10) |||
+                              ((zn.val / 4).toUInt32 <<< 7) |||
+                              ((index &&& 3) <<< 2) ||| offField
               | .zaFmlalIdx kind nreg wv offset zn zm index =>
                   let base? : Option UInt32 :=
                     if nreg == 1 then some 0xC1801000
