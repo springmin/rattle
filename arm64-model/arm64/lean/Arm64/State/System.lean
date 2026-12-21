@@ -76,6 +76,11 @@ structure SystemRegs where
   revidrEl1 : UInt64 := 0
   aidrEl1 : UInt64 := 0
   smidrEl1 : UInt64 := 0
+  ctrEl0 : UInt64 := 0
+  ccsidrEl1 : UInt64 := 0
+  clidrEl1 : UInt64 := 0
+  ccsidr2El1 : UInt64 := 0
+  csselrEl1 : UInt64 := 0
   actlrEl1 : UInt64 := 0
   ttbr0El1 : UInt64 := 0
   ttbr1El1 : UInt64 := 0
@@ -166,6 +171,12 @@ def hcrTid3Bit : UInt64 := (1 : UInt64) <<< 18
 
 /-- HCR_EL2 TID1 trap bit: trap EL1 REVIDR_EL1/AIDR_EL1/SMIDR_EL1 reads to EL2. -/
 def hcrTid1Bit : UInt64 := (1 : UInt64) <<< 16
+
+/-- HCR_EL2 TID2 trap bit: trap EL1 cache ID registers and CTR_EL0 to EL2. -/
+def hcrTid2Bit : UInt64 := (1 : UInt64) <<< 17
+
+/-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
+def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
 
 def smcTrapsToEl2 (m : MachineState) : Bool :=
   m.sys.currentEl == .el1 && (m.sys.hcrEl2 &&& hcrTscBit) != 0
@@ -375,9 +386,10 @@ def sysRegClass : SysRegId → SysRegClass
   | .svcr => .el0
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntfrqEl0 => .el0Timer
-  | .dczidEl0 => .el0
+  | .dczidEl0 | .ctrEl0 => .el0
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
-  | .revidrEl1 | .aidrEl1 | .smidrEl1 => .el1
+  | .revidrEl1 | .aidrEl1 | .smidrEl1
+  | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
@@ -428,8 +440,19 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
       else if el == .el1 &&
           (id == .revidrEl1 || id == .aidrEl1 || id == .smidrEl1) &&
           (m.sys.hcrEl2 &&& hcrTid1Bit) != 0 then .toEl2
+      else if el == .el1 &&
+          (id == .ccsidrEl1 || id == .clidrEl1 || id == .ccsidr2El1 || id == .csselrEl1) &&
+          (m.sys.hcrEl2 &&& hcrTid2Bit) != 0 then .toEl2
       else .none
-  | .el0 => .none
+  | .el0 =>
+      if id == .ctrEl0 then
+        if el == .el0 then
+          if (m.sys.sctlrEl1 &&& sctlrUctBit) == 0 then .toEl1
+          else if (m.sys.hcrEl2 &&& hcrTid2Bit) != 0 then .toEl2
+          else .none
+        else if el == .el1 && (m.sys.hcrEl2 &&& hcrTid2Bit) != 0 then .toEl2
+        else .none
+      else .none
   | .el0Timer =>
       let hvm := (m.sys.hcrEl2 &&& hcrVmBit) != 0
       let el2Trap :=

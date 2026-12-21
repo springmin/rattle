@@ -105,6 +105,11 @@ pub data SysRegId : Type 0 where
   revidrEl1 : SysRegId
   aidrEl1 : SysRegId
   smidrEl1 : SysRegId
+  ctrEl0 : SysRegId
+  ccsidrEl1 : SysRegId
+  clidrEl1 : SysRegId
+  ccsidr2El1 : SysRegId
+  csselrEl1 : SysRegId
   iccRprEl1 : SysRegId
   iccHppir1El1 : SysRegId
   iccDirEl1 : SysRegId
@@ -129,6 +134,11 @@ sysRegCode idAa64Isar0El1 = 0xD5380600
 sysRegCode revidrEl1 = 0xD53800C0
 sysRegCode aidrEl1 = 0xD53900E0
 sysRegCode smidrEl1 = 0xD53900C0
+sysRegCode ctrEl0 = 0xD53B0020
+sysRegCode ccsidrEl1 = 0xD5390000
+sysRegCode clidrEl1 = 0xD5390020
+sysRegCode ccsidr2El1 = 0xD5390040
+sysRegCode csselrEl1 = 0xD53A0000
 sysRegCode spEl0 = 0xD5384100
 sysRegCode spEl1 = 0xD53C4100
 sysRegCode nzcv = 0xD53B4200
@@ -243,6 +253,12 @@ hcrTid3Bit = 0x40000
 -- HCR_EL2 ID group 1 read trap bit (REVIDR_EL1/AIDR_EL1/SMIDR_EL1).
 abbrev pub hcrTid1Bit : ℕ
 hcrTid1Bit = 0x10000
+-- HCR_EL2 ID group 2 / cache-ID trap bit.
+abbrev pub hcrTid2Bit : ℕ
+hcrTid2Bit = 0x20000
+-- SCTLR_EL1.UCT bit for EL0 CTR_EL0 access.
+abbrev pub sctlrUctBit : ℕ
+sctlrUctBit = 0x8000
 
 -- HCR_EL2 WFI/WFE trap bits and trapped wait ESR base.
 abbrev pub hcrTwiBit : ℕ
