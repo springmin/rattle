@@ -196,6 +196,12 @@ inductive SveBfDotOp where
   | indexed (index : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveSelKind where
+  | single (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
+  | multi (bits : UInt32) (nreg : UInt32) (pn : UInt32)
+      (zd zn zm : Reg)
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -275,7 +281,7 @@ inductive MiscOp where
   | atomicStore (bits : UInt32) (rt rn : Reg)
   | atomicExclLoad (bits : UInt32) (acquire : Bool) (rt rn : Reg)
   | atomicExclStore (bits : UInt32) (release : Bool) (ws rt rn : Reg)
-  | svePtrue (bits pattern pd : UInt32)
+  | svePtrue (counter : Bool) (bits pattern pd : UInt32)
   | svePfalse (pd : UInt32)
   | sveLoadReplicate (bits : UInt32) (zt rn : Reg) (pg imm6 : UInt32)
   | sveLoadReplicateExt (signed : Bool) (srcBits bits : UInt32)
@@ -443,7 +449,7 @@ inductive MiscOp where
   | sveMovprfxUnpred (zd zn : Reg)
   | svePerm (kind : SvePermKind) (bits : UInt32) (zd zn zm : Reg)
   | sveRev (bits : UInt32) (zd zn : Reg)
-  | sveSel (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
+  | sveSel (kind : SveSelKind)
   | sveCntp (bits : UInt32) (xd : Reg) (pg pn : UInt32)
   | sveRdvl (xd : Reg) (imm6 : UInt32)
   | sveAddvl (xd xn : Reg) (imm6 : UInt32)

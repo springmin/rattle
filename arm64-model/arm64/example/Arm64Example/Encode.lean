@@ -1344,13 +1344,13 @@ theorem casal_x_roundtrip :
       some (.vFp (.misc (.atomicCas 64 true true (x 1) (x 2) (x 3)))) := by decide +kernel
 
 theorem sve_ptrue_s_all_encodes :
-    encode (.vFp (.misc (.svePtrue 32 31 0))) = 0x2598E3E0 := by decide +kernel
+    encode (.vFp (.misc (.svePtrue false 32 31 0))) = 0x2598E3E0 := by decide +kernel
 theorem sve_ptrue_b_all_encodes :
-    encode (.vFp (.misc (.svePtrue 8 31 0))) = 0x2518E3E0 := by decide +kernel
+    encode (.vFp (.misc (.svePtrue false 8 31 0))) = 0x2518E3E0 := by decide +kernel
 theorem sve_ptrue_p1_s_encodes :
-    encode (.vFp (.misc (.svePtrue 32 31 1))) = 0x2598E3E1 := by decide +kernel
+    encode (.vFp (.misc (.svePtrue false 32 31 1))) = 0x2598E3E1 := by decide +kernel
 theorem sve_ptrue_s_vl2_encodes :
-    encode (.vFp (.misc (.svePtrue 32 2 0))) = 0x2598E040 := by decide +kernel
+    encode (.vFp (.misc (.svePtrue false 32 2 0))) = 0x2598E040 := by decide +kernel
 theorem sve_mov_z0_s_w1_encodes :
     encode (.vFp (.misc (.sveMovGpr 32 (x 0) (x 1)))) = 0x05A03820 := by decide +kernel
 theorem sve_mov_z1_d_x2_encodes :
@@ -1395,11 +1395,11 @@ theorem sve_ld1w_z1_p1_x2_encodes :
     encode (.vFp (.misc (.sveContig false 32 (x 1) (x 2) 1))) = 0xA540A441 := by decide +kernel
 
 theorem sve_ptrue_s_all_roundtrip :
-    decode? (encode (.vFp (.misc (.svePtrue 32 31 0)))) =
-      some (.vFp (.misc (.svePtrue 32 31 0))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.svePtrue false 32 31 0)))) =
+      some (.vFp (.misc (.svePtrue false 32 31 0))) := by decide +kernel
 theorem sve_ptrue_s_vl2_roundtrip :
-    decode? (encode (.vFp (.misc (.svePtrue 32 2 1)))) =
-      some (.vFp (.misc (.svePtrue 32 2 1))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.svePtrue false 32 2 1)))) =
+      some (.vFp (.misc (.svePtrue false 32 2 1))) := by decide +kernel
 theorem sve_mov_z0_s_w1_roundtrip :
     decode? (encode (.vFp (.misc (.sveMovGpr 32 (x 0) (x 1))))) =
       some (.vFp (.misc (.sveMovGpr 32 (x 0) (x 1)))) := by decide +kernel

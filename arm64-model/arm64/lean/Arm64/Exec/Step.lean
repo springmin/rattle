@@ -4460,6 +4460,81 @@ def sveRevZ (bits vl : Nat) (zn : ZReg) : ZReg :=
           go fuel (i + 1) (acc.setLane bits i (zn.getLane bits (lanes - 1 - i)))
     go lanes 0 ZReg.zero
 
+def smeFloorLog2 (n : Nat) : Nat :=
+  let rec go : Nat → Nat → Nat → Nat
+    | 0, _, acc => acc
+    | fuel + 1, m, acc =>
+        if m < 2 then acc else go fuel (m / 2) (acc + 1)
+  go 64 n 0
+
+/-- Decode a 16-bit predicate-as-counter value into (count, log2(element
+    bytes), invert), following Arm `CounterToPredicate`. -/
+def smePredCountInfo (raw : UInt64) (vl : Nat) :
+    Option (Nat × Nat × Bool) :=
+  let low := (raw &&& 0xF).toNat
+  if low == 0 then none
+  else
+    let pLog2 :=
+      if low % 2 == 1 then 0
+      else if (low / 2) % 2 == 1 then 1
+      else if (low / 4) % 2 == 1 then 2
+      else 3
+    let maxbit := smeFloorLog2 ((vl / 8) * 4)
+    let maxMask : UInt64 :=
+      ((1 : UInt64) <<< UInt64.ofNat (maxbit + 1)) - 1
+    let count :=
+      ((raw &&& maxMask) >>> UInt64.ofNat (pLog2 + 1)).toNat
+    let invert := ((raw >>> 15) &&& 1) != 0
+    some (count, pLog2, invert)
+
+def counterToPredicateActive (raw : UInt64) (vl elemBits idx : Nat) : Bool :=
+  match smePredCountInfo raw vl with
+  | none => false
+  | some (count, pLog2, invert) =>
+      let psize := 1 <<< pLog2
+      let vpsize := max 1 (elemBits / 8)
+      let cElem := (idx * vpsize) / psize
+      let active := cElem < count
+      if invert then !active else active
+
+/-- Arm `EncodePredCount` for a predicate-as-counter value. -/
+def encodePredCount (esizeBits elements count : Nat) (invert : Bool) : UInt64 :=
+  if count == 0 then 0
+  else
+    let pLog2 :=
+      if esizeBits == 8 then 0 else if esizeBits == 16 then 1
+      else if esizeBits == 32 then 2 else 3
+    let effInvert := invert || (!invert && count == elements)
+    let c :=
+      if invert then elements - count
+      else if count == elements then 0 else count
+    let pred :=
+      ((((UInt64.ofNat c) <<< 1) ||| 1) <<< UInt64.ofNat pLog2) |||
+        (if effInvert then (1 : UInt64) <<< 15 else 0)
+    pred &&& 0xFFFF
+
+def sveSelMultiReg (bits vl : Nat) (raw : UInt64) (r : Nat)
+    (zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v :=
+          if counterToPredicateActive raw vl bits (r * lanes + i)
+          then zn.getLane bits i else zm.getLane bits i
+        go fuel (i + 1) (acc.setLane bits i v)
+  go lanes 0 ZReg.zero
+
+def sveSelMultiState (bits nreg vl : Nat) (raw : UInt64)
+    (zd zn zm : Reg) (sve : SveState) : SveState :=
+  let rec go : Nat → SveState → SveState
+    | 0, acc => acc
+    | r + 1, acc =>
+        let z := sveSelMultiReg bits vl raw r
+          (sve.getZ (x (zn.val + r))) (sve.getZ (x (zm.val + r)))
+        go r (acc.setZ (x (zd.val + r)) z)
+  go nreg sve
+
 def sveSelZ (bits vl : Nat) (pred : PReg) (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
   let eb := bits / 8
@@ -6494,11 +6569,16 @@ def exec (s : State) (i : Instr) : Outcome :=
           | .sveRev bits zd zn =>
               let z := sveRevZ bits.toNat s.sve.vl (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd z }
-          | .sveSel bits pg zd zn zm =>
+          | .sveSel (.single bits pg zd zn zm) =>
               let pred := s.sve.getP pg.toNat
               let z := sveSelZ bits.toNat s.sve.vl pred
                 (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
+          | .sveSel (.multi bits nreg pn zd zn zm) =>
+              let raw := (s.sve.getP pn.toNat).getWord 0 &&& 0xFFFF
+              let sve' := sveSelMultiState bits.toNat nreg.toNat s.sve.vl
+                raw zd zn zm s.sve
+              .running { next with sve := sve' }
           | .sveCntp bits xd pg pn =>
               let n := sveCntpVal bits.toNat s.sve.vl
                 (s.sve.getP pg.toNat) (s.sve.getP pn.toNat)
@@ -6859,9 +6939,15 @@ def exec (s : State) (i : Instr) : Outcome :=
                 else if bits == 32 then
                   .running { next with mem := s.mem.write32 addr (s.getReg rt).toUInt32 }
                 else .running { next with mem := s.mem.write64 addr (s.getReg rt) }
-          | .svePtrue bits pattern pd =>
-              let mask := svePtrueMask pattern bits.toNat s.sve.vl
-              .running { next with sve := s.sve.setP pd.toNat mask }
+          | .svePtrue counter bits pattern pd =>
+              if counter then
+                let elements := s.sve.vl / bits.toNat
+                let raw := encodePredCount bits.toNat elements elements false
+                let mask := PReg.zero.setWord 0 raw
+                .running { next with sve := s.sve.setP pd.toNat mask }
+              else
+                let mask := svePtrueMask pattern bits.toNat s.sve.vl
+                .running { next with sve := s.sve.setP pd.toNat mask }
           | .svePfalse pd =>
               .running { next with sve := s.sve.setP pd.toNat PReg.zero }
           | .sveLoadReplicate bits zt rn pg imm6 =>

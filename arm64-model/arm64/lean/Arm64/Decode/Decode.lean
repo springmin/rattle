@@ -600,6 +600,18 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeControl start sm za)))
   else if w = 0xC00800FF then some (.vFp (.misc .smeZeroZa))
   else if w = 0xC0480001 then some (.vFp (.misc .smeZeroZt0))
+  else if (w &&& 0xFF21E021) = 0xC1208000 then
+    some (.vFp (.misc (.sveSel (.multi
+      (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)
+      (x ((field w 1 4).toNat * 2))
+      (x ((field w 6 4).toNat * 2))
+      (x ((field w 17 4).toNat * 2))))))
+  else if (w &&& 0xFF23E063) = 0xC1218000 then
+    some (.vFp (.misc (.sveSel (.multi
+      (sveElemBitsOf (field w 22 2)) 4 (8 + field w 10 3)
+      (x ((field w 2 3).toNat * 4))
+      (x ((field w 7 3).toNat * 4))
+      (x ((field w 18 3).toNat * 4))))))
   else if (w &&& 0xFFFFCFE0) = 0xC04F03E0 then
     some (.vFp (.misc (.smeZtOp (.movVector (field w 12 2) (regField w 0)))))
   else if (w &&& 0xFFFF8FE0) = 0xC04E03E0 then
@@ -1154,11 +1166,14 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFE60E000) = 0x8400C000 then
     some (.vFp (.misc (.svePrefetch true (field w 0 5) (field w 23 2)
       (field w 10 3) (regField w 5) (regField w 16) 0)))
+  else if (w &&& 0xFF3FFFF8) = 0x25207810 then
+    some (.vFp (.misc (.svePtrue true (sveElemBitsOf (field w 22 2)) 0
+      (8 + field w 0 3))))
   else if (w &&& 0xFF3FFC10) = 0x2518E000 then
     let bits := field w 22 2
     let elemBits : UInt32 :=
       if bits == 0 then 8 else if bits == 1 then 16 else if bits == 2 then 32 else 64
-    some (.vFp (.misc (.svePtrue elemBits (field w 5 5) (field w 0 4))))
+    some (.vFp (.misc (.svePtrue false elemBits (field w 5 5) (field w 0 4))))
   else if (w &&& 0xFE60C000) = 0xA4000000 then
     let sz : UInt32 := (if ((w >>> 23) &&& 1) != 0 then (1 : UInt32) else 0) |||
       (if ((w >>> 24) &&& 1) != 0 then (2 : UInt32) else 0)
@@ -1383,8 +1398,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.svePerm .trn2 (sveElemBitsOf (field w 22 2))
       (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFF20C000) = 0x0520C000 then
-    some (.vFp (.misc (.sveSel (sveElemBitsOf (field w 22 2)) (field w 10 4)
-      (regField w 0) (regField w 5) (regField w 16))))
+    some (.vFp (.misc (.sveSel (.single (sveElemBitsOf (field w 22 2))
+      (field w 10 4) (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFF20FC00) = 0x05203800 then
     let op5 := field w 16 5
     let sz := field w 22 2

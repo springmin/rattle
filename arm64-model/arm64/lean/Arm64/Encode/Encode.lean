@@ -674,12 +674,16 @@ def encode (i : Instr) : UInt32 :=
                 ||| (rm.val.toUInt32 <<< 16) ||| ((option &&& 7) <<< 13)
                 ||| (if scaled then (0x1000 : UInt32) else 0)
                 ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
-          | .svePtrue bits pattern pd =>
+          | .svePtrue counter bits pattern pd =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
-              (0x2518E000 : UInt32) ||| (sz <<< 22)
-                ||| ((pattern &&& 0x1F) <<< 5) ||| (pd &&& 0xF)
+              if counter then
+                (0x25207810 : UInt32) ||| (sz <<< 22) |||
+                  (((pd - 8) &&& 7))
+              else
+                (0x2518E000 : UInt32) ||| (sz <<< 22)
+                  ||| ((pattern &&& 0x1F) <<< 5) ||| (pd &&& 0xF)
           | .svePfalse pd =>
               (0x2518E400 : UInt32) ||| (pd &&& 0xF)
           | .sveLoadReplicate bits zt rn pg imm6 =>
@@ -756,13 +760,29 @@ def encode (i : Instr) : UInt32 :=
                 else if bits == 32 then 2 else 3
               (0x05383800 : UInt32) ||| (sz <<< 22)
                 ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
-          | .sveSel bits pg zd zn zm =>
+          | .sveSel (.single bits pg zd zn zm) =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
               (0x0520C000 : UInt32) ||| (sz <<< 22) ||| (zm.val.toUInt32 <<< 16)
                 ||| ((pg &&& 0xF) <<< 10) ||| (zn.val.toUInt32 <<< 5)
                 ||| zd.val.toUInt32
+          | .sveSel (.multi bits nreg pn zd zn zm) =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              if nreg == 2 then
+                (0xC1208000 : UInt32) ||| (sz <<< 22)
+                  ||| ((zm.val.toUInt32 / 2) <<< 17)
+                  ||| (((pn - 8) &&& 7) <<< 10)
+                  ||| ((zn.val.toUInt32 / 2) <<< 6)
+                  ||| ((zd.val.toUInt32 / 2) <<< 1)
+              else
+                (0xC1218000 : UInt32) ||| (sz <<< 22)
+                  ||| ((zm.val.toUInt32 / 4) <<< 18)
+                  ||| (((pn - 8) &&& 7) <<< 10)
+                  ||| ((zn.val.toUInt32 / 4) <<< 7)
+                  ||| ((zd.val.toUInt32 / 4) <<< 2)
           | .sveCntp bits xd pg pn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1

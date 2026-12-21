@@ -336,7 +336,7 @@ pub data Instr : Type 0 where
   structReplicate : ℕ → VecSize → Bool → Reg → Reg → Reg → Instr
   atomicOp : ℕ → AtomicOp → Bool → Bool → Reg → Reg → Reg → Instr
   atomicCas : ℕ → Bool → Bool → Reg → Reg → Reg → Instr
-  svePtrue : ℕ → ℕ → ℕ → Instr
+  svePtrue : Bool → ℕ → ℕ → ℕ → Instr
   sveMovGpr : ℕ → Reg → Reg → Instr
   sveArith : Bool → ℕ → Reg → Reg → Reg → Instr
   sveLogic : SveLogicKind → Reg → Reg → Reg → Instr
@@ -485,7 +485,7 @@ pub data Instr : Type 0 where
   smeZeroZt0 : Instr
   svePerm : SvePermKind → ℕ → Reg → Reg → Reg → Instr
   sveRev : ℕ → Reg → Reg → Instr
-  sveSel : ℕ → ℕ → Reg → Reg → Reg → Instr
+  sveSel : Bool → ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCntp : ℕ → Reg → ℕ → ℕ → Instr
   sveRdvl : Reg → ℕ → Instr
   sveAddvl : Reg → Reg → ℕ → Instr
@@ -1531,6 +1531,26 @@ abbrev pub sveRevBase : ℕ
 sveRevBase = 0x05383800
 abbrev pub sveSelBase : ℕ
 sveSelBase = 0x0520C000
+abbrev pub sveSelMulti2Base : ℕ
+sveSelMulti2Base = 0xC1208000
+abbrev pub sveSelMulti4Base : ℕ
+sveSelMulti4Base = 0xC1218000
+abbrev pub sveSelMulti2Mask : ℕ
+sveSelMulti2Mask = 0xFF21E021
+abbrev pub sveSelMulti4Mask : ℕ
+sveSelMulti4Mask = 0xFF23E063
+abbrev pub sveSelMulti2Regs : ℕ
+sveSelMulti2Regs = 2
+abbrev pub sveSelMulti4Regs : ℕ
+sveSelMulti4Regs = 4
+abbrev pub svePtrueCounterBase : ℕ
+svePtrueCounterBase = 0x25207810
+abbrev pub svePtrueCounterMask : ℕ
+svePtrueCounterMask = 0xFF3FFFF8
+abbrev pub sveCounterInvertBit : ℕ
+sveCounterInvertBit = 0x8000
+abbrev pub sveCounterMaxRawMask : ℕ
+sveCounterMaxRawMask = 0xFFFF
 abbrev pub sveCntpBase : ℕ
 sveCntpBase = 0x25208000
 abbrev pub sveRdvlBase : ℕ

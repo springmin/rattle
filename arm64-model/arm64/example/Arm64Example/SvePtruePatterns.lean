@@ -71,10 +71,10 @@ def svePtrueExecState (vl : Nat) (_pattern : UInt32) (_pd : UInt32) : State :=
   { pc := 0x2000, sve := { vl := vl } }
 
 theorem sve_ptrue_exec_mul3_and_pow2 :
-    let s := match exec (svePtrueExecState 128 30 1) (.vFp (.misc (.svePtrue 8 30 1))) with
+    let s := match exec (svePtrueExecState 128 30 1) (.vFp (.misc (.svePtrue false 8 30 1))) with
       | .running s => s
       | _ => {}
-    let t := match exec (svePtrueExecState 384 0 2) (.vFp (.misc (.svePtrue 8 0 2))) with
+    let t := match exec (svePtrueExecState 384 0 2) (.vFp (.misc (.svePtrue false 8 0 2))) with
       | .running s => s
       | _ => {}
     s.pc = 0x2004 ∧

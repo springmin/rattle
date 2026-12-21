@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1902 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1922 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -379,6 +379,9 @@ Implemented in `arm64/lean`:
   LD1B/H/W/D and ST1B/H/W/D to/from ZA slices, SME2 MOVAZ and ZT0 LDR/STR,
   SME2 MOVT ZT0 from vector (VL-modulo indexed 128/256/512-bit segments with
   imm-zero clearing) and scalar MOVT between X registers and 512-bit ZT0,
+  SVE2p1/SME2 PTRUE predicate-as-counter encoding and SME2 multi-vector SEL
+  for two/four consecutive Z registers using exact CounterToPredicate count,
+  invert, element-size block expansion and cross-element-size semantics,
   SME ADDHA/ADDVA vector-to-ZA-tile accumulation, SME2 SMOPA/UMOPA/SUMOPA/USMOPA
   8/16-bit to 32-bit outer-product accumulation into ZA tiles, SME FMOPA/FMOPS
   32-bit floating-point outer-product accumulate/subtract into ZA .S tiles (merge

@@ -1567,6 +1567,18 @@ set +e; "$runner" --vl 256 "$tmp/sme11"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sme11 failed: exit=$rc" >&2; exit 1; }
 echo "ok sme11: exit=$rc"
 
+# sme12: SME2 multi-vector SEL and PTRUE predicate-as-counter at VL=128
+build_arch armv9-a+sme "$here/sve/sme12.S" "$tmp/sme12"
+set +e; "$runner" "$tmp/sme12"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme12 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme12: exit=$rc"
+
+# sme13: SME2 multi-vector SEL and PTRUE predicate-as-counter at VL=256
+build_arch armv9-a+sme "$here/sve/sme13.S" "$tmp/sme13"
+set +e; "$runner" --vl 256 "$tmp/sme13"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme13 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme13: exit=$rc"
+
 # signal_sve: SVE Z/P context save/restore across signal delivery (VL=256)
 build_arch armv8.1-a+sve "$here/signals/signal_sve.S" "$tmp/signal_sve"
 set +e; "$runner" --vl 256 "$tmp/signal_sve"; rc=$?; set -e

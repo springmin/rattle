@@ -681,7 +681,7 @@ theorem sve_rev_s_encodes :
   decide +kernel
 
 theorem sve_sel_s_encodes :
-    encode (.vFp (.misc (.sveSel 32 3 (x 5) (x 10) (x 20)))) = 0x05B4CD45 := by
+    encode (.vFp (.misc (.sveSel (.single 32 3 (x 5) (x 10) (x 20))))) = 0x05B4CD45 := by
   decide +kernel
 
 theorem sve_cntp_b_encodes :
@@ -756,8 +756,8 @@ theorem sve_rev_d_roundtrip :
   decide +kernel
 
 theorem sve_sel_b_roundtrip :
-    decode? (encode (.vFp (.misc (.sveSel 8 5 (x 1) (x 2) (x 3))))) =
-      some (.vFp (.misc (.sveSel 8 5 (x 1) (x 2) (x 3)))) := by
+    decode? (encode (.vFp (.misc (.sveSel (.single 8 5 (x 1) (x 2) (x 3)))))) =
+      some (.vFp (.misc (.sveSel (.single 8 5 (x 1) (x 2) (x 3))))) := by
   decide +kernel
 
 theorem sve_cntp_d_roundtrip :
@@ -1169,7 +1169,7 @@ theorem sve_pfalse_roundtrip :
 
 def svePfalseRun : State :=
   let s0 : State := { pc := 0 }
-  let s1 := match exec s0 (.vFp (.misc (.svePtrue 8 31 3))) with | .running s => s | _ => s0
+  let s1 := match exec s0 (.vFp (.misc (.svePtrue false 8 31 3))) with | .running s => s | _ => s0
   match exec s1 (.vFp (.misc (.svePfalse 3))) with | .running s => s | _ => s1
 
 theorem sve_pfalse_clears_predicate :
