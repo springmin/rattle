@@ -1945,6 +1945,54 @@ abbrev pub smeZaDotZmZzwTwoShift : ℕ
 smeZaDotZmZzwTwoShift = 17
 abbrev pub smeZaDotZmZzwFourShift : ℕ
 smeZaDotZmZzwFourShift = 18
+abbrev pub smeZaFmaRegZzvTwoBase : ℕ
+smeZaFmaRegZzvTwoBase = 0xC1201800
+abbrev pub smeZaFmaRegZzvFourBase : ℕ
+smeZaFmaRegZzvFourBase = 0xC1301800
+abbrev pub smeZaFmaRegZzwTwoBase : ℕ
+smeZaFmaRegZzwTwoBase = 0xC1A01800
+abbrev pub smeZaFmaRegZzwFourBase : ℕ
+smeZaFmaRegZzwFourBase = 0xC1A11800
+abbrev pub smeZaFmaHalfZzvTwoBase : ℕ
+smeZaFmaHalfZzvTwoBase = 0xC1201C00
+abbrev pub smeZaFmaHalfZzvFourBase : ℕ
+smeZaFmaHalfZzvFourBase = 0xC1301C00
+abbrev pub smeZaFmaHalfZzwTwoBase : ℕ
+smeZaFmaHalfZzwTwoBase = 0xC1A01008
+abbrev pub smeZaFmaHalfZzwFourBase : ℕ
+smeZaFmaHalfZzwFourBase = 0xC1A11008
+abbrev pub smeZaFmaBfZzvTwoBase : ℕ
+smeZaFmaBfZzvTwoBase = 0xC1601C00
+abbrev pub smeZaFmaBfZzvFourBase : ℕ
+smeZaFmaBfZzvFourBase = 0xC1701C00
+abbrev pub smeZaFmaBfZzwTwoBase : ℕ
+smeZaFmaBfZzwTwoBase = 0xC1E01008
+abbrev pub smeZaFmaBfZzwFourBase : ℕ
+smeZaFmaBfZzwFourBase = 0xC1E11008
+abbrev pub smeZaFmaRegZzvMask : ℕ
+smeZaFmaRegZzvMask = 0xFFB09C10
+abbrev pub smeZaFmaRegZzwTwoMask : ℕ
+smeZaFmaRegZzwTwoMask = 0xFFA19C30
+abbrev pub smeZaFmaRegZzwFourMask : ℕ
+smeZaFmaRegZzwFourMask = 0xFFA39C70
+abbrev pub smeZaFmaHalfZzvMask : ℕ
+smeZaFmaHalfZzvMask = 0xFFF09C10
+abbrev pub smeZaFmaHalfZzwTwoMask : ℕ
+smeZaFmaHalfZzwTwoMask = 0xFFE19C28
+abbrev pub smeZaFmaHalfZzwFourMask : ℕ
+smeZaFmaHalfZzwFourMask = 0xFFE39C68
+abbrev pub smeZaFmaBfZzvMask : ℕ
+smeZaFmaBfZzvMask = 0xFFF09C10
+abbrev pub smeZaFmaBfZzwTwoMask : ℕ
+smeZaFmaBfZzwTwoMask = 0xFFE19C28
+abbrev pub smeZaFmaBfZzwFourMask : ℕ
+smeZaFmaBfZzwFourMask = 0xFFE39C68
+abbrev pub smeZaFmaSzBit : ℕ
+smeZaFmaSzBit = 0x400000
+abbrev pub smeZaFmaFmlsZzvBit : ℕ
+smeZaFmaFmlsZzvBit = 0x8
+abbrev pub smeZaFmaFmlsZzwBit : ℕ
+smeZaFmaFmlsZzwBit = 0x10
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

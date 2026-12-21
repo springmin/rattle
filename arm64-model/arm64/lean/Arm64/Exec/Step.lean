@@ -853,6 +853,95 @@ def bfRoundOdd32 (sign : Bool) (mag : Nat) (exp : Int) : UInt64 :=
       let biased : UInt64 := UInt64.ofNat ((e + 127).toNat)
       sbit ||| (biased <<< 23) ||| (UInt64.ofNat q &&& (0x7FFFFF : UInt64))
 
+/-- BFloat16 fused multiply-add (BFMulAdd_ZA/BFMulAdd) with single rounding
+    to BFloat16 and default-NaN handling. -/
+def bfUnpackFmaPart (x : UInt64) : FmaParts :=
+  let x := x &&& (0xFFFF : UInt64)
+  let sign := (x &&& (0x8000 : UInt64)) != 0
+  let ef := ((x >>> 7) &&& 0xFF).toNat
+  let frac := (x &&& 0x7F).toNat
+  if ef == 0xFF then
+    if frac == 0 then { cls := 2, sign := sign, mant := 0, exp := 0 }
+    else { cls := 3, sign := sign, mant := 0, exp := 0 }
+  else if ef == 0 && frac == 0 then
+    { cls := 1, sign := sign, mant := 0, exp := 0 }
+  else if ef == 0 then
+    { cls := 0, sign := sign, mant := frac,
+      exp := (1 : Int) - 127 - 7 }
+  else
+    { cls := 0, sign := sign, mant := 128 + frac,
+      exp := (ef : Int) - 127 - 7 }
+
+def bfFmaRoundMag (sign : Bool) (mag : Nat) (exp : Int) : UInt64 :=
+  let signBit : UInt64 := (0x8000 : UInt64)
+  let sbit := if sign then signBit else 0
+  if mag == 0 then sbit
+  else
+    let k := Nat.log2 mag
+    let eLead : Int := (k : Int) + exp
+    if eLead > 127 then sbit ||| (0x7F80 : UInt64)
+    else if eLead >= -126 then
+      let q0 : Nat :=
+        if k >= 7 then fmaRoundShift mag (k - 7)
+        else mag <<< (7 - k)
+      let lim := (1 : Nat) <<< 8
+      let q1 : Nat := if q0 == lim then ((1 : Nat) <<< 7) else q0
+      let e1 : Int := if q0 == lim then eLead + 1 else eLead
+      if e1 > 127 then sbit ||| (0x7F80 : UInt64)
+      else
+        let expField : UInt64 := UInt64.ofNat ((e1 + 127).toNat)
+        let frac : UInt64 := UInt64.ofNat (q1 - ((1 : Nat) <<< 7))
+        sbit ||| (expField <<< 7) ||| frac
+    else
+      let shiftSub : Int := exp - (-126 : Int) + 7
+      let q : Nat :=
+        if shiftSub >= 0 then mag <<< shiftSub.toNat
+        else fmaRoundShift mag (-shiftSub).toNat
+      if q >= ((1 : Nat) <<< 7) then
+        sbit ||| ((1 : UInt64) <<< 7)
+      else
+        sbit ||| UInt64.ofNat q
+
+def bfFmaBits (addend x y : UInt64) : UInt64 :=
+  let signBit : UInt64 := (0x8000 : UInt64)
+  let infBits : UInt64 := (0x7F80 : UInt64)
+  let a := bfUnpackFmaPart x
+  let b := bfUnpackFmaPart y
+  let c := bfUnpackFmaPart addend
+  let qnan : UInt64 := 0x7FC0
+  if a.cls == 3 || b.cls == 3 || c.cls == 3 then qnan
+  else
+    let prodSign := a.sign != b.sign
+    let prodZero := a.cls == 1 || b.cls == 1
+    let prodInf := a.cls == 2 || b.cls == 2
+    if prodInf && prodZero then qnan
+    else if prodInf && c.cls == 2 then
+      if prodSign != c.sign then qnan
+      else (if prodSign then signBit else 0) ||| infBits
+    else if prodInf then
+      (if prodSign then signBit else 0) ||| infBits
+    else if c.cls == 2 then
+      (if c.sign then signBit else 0) ||| infBits
+    else if prodZero && c.cls == 1 then
+      if prodSign && c.sign then signBit else 0
+    else if prodZero then addend &&& (0xFFFF : UInt64)
+    else
+      let pMant := a.mant * b.mant
+      let pExp := a.exp + b.exp
+      if c.cls == 1 then
+        bfFmaRoundMag prodSign pMant pExp
+      else
+        let eMin := min pExp c.exp
+        let pMag := pMant <<< (pExp - eMin).toNat
+        let cMag := c.mant <<< (c.exp - eMin).toNat
+        if prodSign == c.sign then
+          bfFmaRoundMag prodSign (pMag + cMag) eMin
+        else if pMag > cMag then
+          bfFmaRoundMag prodSign (pMag - cMag) eMin
+        else if cMag > pMag then
+          bfFmaRoundMag c.sign (cMag - pMag) eMin
+        else 0
+
 /-- BF16 multiplication producing a non-IEEE FP32 result (BFMulH). -/
 def bfMulH (x y : UInt64) : UInt64 :=
   let a := unpackBfPart 16 x
@@ -5530,6 +5619,58 @@ def smeZaDotState (kind : SmeZaDotKind) (form : SmeZaDotForm)
           go fuel (r + 1) (smeSetRow acc row res)
     go nreg 0 sme
 
+/-- Element-wise fused multiply-add into a ZA row for FMLA/FMLS
+    (F16/F32/F64) and BFMLA/BFMLS. -/
+def smeZaFmaVec (kind : SmeZaFmaKind) (bits vl : Nat)
+    (a b old : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let isBf : Bool :=
+    match kind with
+    | .bfmla | .bfmls => true
+    | _ => false
+  let isNeg : Bool :=
+    match kind with
+    | .fmls | .fmlsHalf | .bfmls => true
+    | _ => false
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let av := a.getLane bits i &&& mask
+        let bv := b.getLane bits i &&& mask
+        let ov := old.getLane bits i &&& mask
+        let an := if isNeg then av ^^^ signBit else av
+        let r :=
+          if isBf then bfFmaBits ov an bv
+          else fmaBits bits ov an bv
+        go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA single-vector FMLA/FMLS/BFMLA/BFMLS over selected ZA rows. -/
+def smeZaFmaState (kind : SmeZaFmaKind) (form : SmeZaDotForm)
+    (bits nreg vl wvVal offset zn zm : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let row := vec0 + r * vstride
+          let (a, b) : ZReg × ZReg :=
+            match form with
+            | .zzv =>
+                (sve.getZ (x ((zn + r) % 32)), sve.getZ (x zm))
+            | .zzw =>
+                (sve.getZ (x (zn + r)), sve.getZ (x (zm + r)))
+          let old := smeGetRow sme row
+          let res := smeZaFmaVec kind bits vl a b old
+          go fuel (r + 1) (smeSetRow acc row res)
+    go nreg 0 sme
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7784,6 +7925,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .zaDot kind form bits nreg wv offset zn zm =>
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
                   let sme' := smeZaDotState kind form bits.toNat nreg.toNat
+                    s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaFma kind form bits nreg wv offset zn zm =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaFmaState kind form bits.toNat nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
                   .running { next with sme := sme' }
               | .movVector imm zt =>
