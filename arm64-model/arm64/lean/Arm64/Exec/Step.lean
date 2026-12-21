@@ -2566,6 +2566,22 @@ def sveDupLaneZ (bits vl : Nat) (zn : ZReg) (index : UInt32) : ZReg :=
     | fuel + 1, i, acc => go fuel (i + 1) (acc.setLane bits i v)
   go lanes 0 ZReg.zero
 
+def sveMadZ (isSub : Bool) (bits vl : Nat) (pred : PReg)
+    (zdn zm za : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let product := (acc.getLane bits i * zm.getLane bits i) &&& mask
+          let addend := za.getLane bits i
+          let r := if isSub then (addend - product) &&& mask else (addend + product) &&& mask
+          go fuel (i + 1) (acc.setLane bits i r)
+        else go fuel (i + 1) acc
+  go lanes 0 zdn
+
 def sveMlaZ (isSub : Bool) (bits vl : Nat) (pred : PReg)
     (zd zn zm : ZReg) : ZReg :=
   let mask := laneMaskN bits
@@ -5638,6 +5654,11 @@ def exec (s : State) (i : Instr) : Outcome :=
           | .sveDupLane bits zd zn index =>
               let z := sveDupLaneZ bits.toNat s.sve.vl (s.sve.getZ zn) index
               .running { next with sve := s.sve.setZ zd z }
+          | .sveMad isSub bits pg zdn zm za =>
+              let pred := s.sve.getP pg.toNat
+              let r := sveMadZ isSub bits.toNat s.sve.vl pred
+                (s.sve.getZ zdn) (s.sve.getZ zm) (s.sve.getZ za)
+              .running { next with sve := s.sve.setZ zdn r }
           | .sveMla isSub bits pg zd zn zm =>
               let pred := s.sve.getP pg.toNat
               let r := sveMlaZ isSub bits.toNat s.sve.vl pred

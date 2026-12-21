@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1756 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1768 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -230,7 +230,9 @@ Implemented in `arm64/lean`:
   double-to-single round-to-odd conversion, SVE2 FCMLA complex multiply-add
   with #0/#90/#180/#270 immediate rotations for H/S/D and per-lane predicate
   merge, SVE FSCALE floating-point exponent adjustment with signed scale,
-  subnormal tie-to-even rounding, overflow/underflow and NaN handling, SVE2 FRECPX reciprocal-exponent
+  subnormal tie-to-even rounding, overflow/underflow and NaN handling, SVE MAD/MSB
+  multiply-add/subtract to multiplicand for B/H/S/D with predicate merge and
+  modulo wraparound, SVE2 FRECPX reciprocal-exponent
   for H/S/D with NaN/infinity/zero/subnormal handling, SVE2 FLOGB base-2
   logarithm exponent extraction H/S/D (normal, subnormal, zero, infinity and
   default NaN; runner-verified because QEMU 8.2.2 returns raw integer exponent

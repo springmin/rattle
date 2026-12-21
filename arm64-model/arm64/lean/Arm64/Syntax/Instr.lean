@@ -348,6 +348,7 @@ inductive MiscOp where
   | sveFmulx (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveFdivr (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveMla (isSub : Bool) (bits : UInt32) (pg : UInt32) (zd zn zm : Reg)
+  | sveMad (isSub : Bool) (bits : UInt32) (pg : UInt32) (zdn zm za : Reg)
   | sveDot (signed : Bool) (zd zn zm : Reg)
   | sveMatch (negate : Bool) (pd pg : UInt32) (zn zm : Reg)
   | sveNarrowShift (round top : Bool) (bits : UInt32) (zd zn : Reg) (amount : UInt32)

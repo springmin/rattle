@@ -1839,6 +1839,14 @@ def encode (i : Instr) : UInt32 :=
                  | .sqxtun => (1 : UInt32) <<< 12)
               (0x45204000 : UInt32) ||| sizeBits ||| op |||
                 (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveMad isSub bits pg zdn zm za =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x0400C000 : UInt32) ||| (sz <<< 22) |||
+                (if isSub then (1 : UInt32) <<< 13 else 0) |||
+                (zm.val.toUInt32 <<< 16) ||| ((pg &&& 7) <<< 10) |||
+                (za.val.toUInt32 <<< 5) ||| zdn.val.toUInt32
           | .sveMla isSub bits pg zd zn zm =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1

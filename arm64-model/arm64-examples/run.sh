@@ -1380,6 +1380,18 @@ set +e; "$runner" --vl 256 "$tmp/sve162"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve162 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve162: exit=$rc"
 
+# sve163: SVE MAD/MSB multiply-add/subtract to multiplicand at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve163.S" "$tmp/sve163"
+set +e; "$runner" "$tmp/sve163"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve163 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve163: exit=$rc"
+
+# sve164: SVE MAD/MSB multiply-add/subtract to multiplicand at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve164.S" "$tmp/sve164"
+set +e; "$runner" --vl 256 "$tmp/sve164"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve164 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve164: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

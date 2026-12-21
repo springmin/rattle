@@ -1578,6 +1578,13 @@ def decode? (w : UInt32) : Option Instr :=
     let unsigned := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.sveDiv unsigned bits (field w 10 3)
       (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20C000) = 0x0400C000 then
+    let isSub := ((w >>> 13) &&& (1 : UInt32)) != 0
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.sveMad isSub bits (field w 10 3)
+      (regField w 0) (regField w 16) (regField w 5))))
   else if (w &&& 0xFF20E000) = 0x04004000 || (w &&& 0xFF20E000) = 0x04006000 then
     let isSub := (w &&& 0xFF20E000) = 0x04006000
     let sz := field w 22 2

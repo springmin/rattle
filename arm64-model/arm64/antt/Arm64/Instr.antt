@@ -407,6 +407,7 @@ pub data Instr : Type 0 where
   sveFmulx : ℕ → ℕ → Reg → Reg → Instr
   sveFdivr : ℕ → ℕ → Reg → Reg → Instr
   sveMla : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
+  sveMad : Bool → ℕ → ℕ → Reg → Reg → Reg → Reg → Instr
   sveDot : Bool → Reg → Reg → Reg → Instr
   sveMatch : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveNarrowShift : Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
@@ -602,6 +603,18 @@ abbrev pub sveDupLaneBase : ℕ
 sveDupLaneBase = 0x05202000
 abbrev pub sveMlaBase : ℕ
 sveMlaBase = 0x04004000
+abbrev pub sveMadBase : ℕ
+sveMadBase = 0x0400C000
+abbrev pub sveMadMask : ℕ
+sveMadMask = 0xFF20C000
+abbrev pub sveMadSubBit : ℕ
+sveMadSubBit = 13
+abbrev pub sveMadZaShift : ℕ
+sveMadZaShift = 5
+abbrev pub sveMadZmShift : ℕ
+sveMadZmShift = 16
+abbrev pub sveMadSizeShift : ℕ
+sveMadSizeShift = 22
 abbrev pub sveDotBase : ℕ
 sveDotBase = 0x44800000
 abbrev pub sveDotMask : ℕ
