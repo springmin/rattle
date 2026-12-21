@@ -175,6 +175,9 @@ def hcrTid1Bit : UInt64 := (1 : UInt64) <<< 16
 /-- HCR_EL2 TID2 trap bit: trap EL1 cache ID registers and CTR_EL0 to EL2. -/
 def hcrTid2Bit : UInt64 := (1 : UInt64) <<< 17
 
+/-- HCR_EL2 TSW trap bit: trap EL1 DC ISW/CSW/CISW cache set/way ops to EL2. -/
+def hcrTswBit : UInt64 := (1 : UInt64) <<< 22
+
 /-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
 def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
 

@@ -306,6 +306,7 @@ pub data Instr : Type 0 where
   tlbi : Bool → Bool → Reg → Instr
   tlbiOp : ℕ → Bool → Reg → Instr
   dcZva : Reg → Instr
+  dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
   fmovHToGpr : Bool → Reg → Reg → Instr
   ret : Reg → Instr
@@ -1713,6 +1714,14 @@ abbrev pub dcZvaMask : ℕ
 dcZvaMask = 0xFFFFFFE0
 abbrev pub dcZvaBlockBytes : ℕ
 dcZvaBlockBytes = 64
+abbrev pub dcSetWayIswBase : ℕ
+dcSetWayIswBase = 0xD5087640
+abbrev pub dcSetWayCswBase : ℕ
+dcSetWayCswBase = 0xD5087A40
+abbrev pub dcSetWayCiswBase : ℕ
+dcSetWayCiswBase = 0xD5087E40
+abbrev pub dcSetWayMask : ℕ
+dcSetWayMask = 0xFFFFFFE0
 abbrev pub fmovGprToHBaseW : ℕ
 fmovGprToHBaseW = 0x1EE70000
 abbrev pub fmovGprToHBaseX : ℕ

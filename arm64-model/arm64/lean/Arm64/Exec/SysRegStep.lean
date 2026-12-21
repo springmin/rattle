@@ -329,6 +329,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       .running (tickAndService (executeTlbiOp m s op2 isInner rt) 1)
   | .dcZva s rt =>
       .running (tickAndService (executeDcZva m s rt) 1)
+  | .dcSetWay s op rt =>
+      .running (tickAndService (executeDcSetWay m s op rt) 1)
   | .wait s isWfe =>
       .running (tickAndService (executeWait m s isWfe) 1)
 

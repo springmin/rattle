@@ -26,6 +26,7 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .tlbi _ _ _ _ => .fault "TLBI requires the system-state executor"
     | .tlbiOp _ _ _ _ => .fault "TLBI requires the system-state executor"
     | .dcZva s' rt => run? (dcZvaState s' rt) n
+    | .dcSetWay s' _ _ => run? s' n
     | .wait s' _ => run? s' n
     | .svc s' _ =>
         let nr := s'.getReg (x 8)

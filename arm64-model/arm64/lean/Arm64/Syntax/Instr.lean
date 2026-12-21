@@ -456,6 +456,7 @@ inductive MiscOp where
   | tlbi (isVa isInner : Bool) (rt : Reg)
   | tlbiOp (op2 : UInt32) (isInner : Bool) (rt : Reg)
   | dcZva (rt : Reg)
+  | dcSetWay (op : UInt32) (rt : Reg)
   | fmovGprToH (is64 : Bool) (rd rn : Reg)
   | fmovHToGpr (is64 : Bool) (rd rn : Reg)
 deriving DecidableEq, Repr, Inhabited

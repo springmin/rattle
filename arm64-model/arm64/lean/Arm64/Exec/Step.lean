@@ -20,6 +20,7 @@ inductive Outcome where
   | tlbi (s : State) (isVa isInner : Bool) (rt : Reg)
   | tlbiOp (s : State) (op2 : UInt32) (isInner : Bool) (rt : Reg)
   | dcZva (s : State) (rt : Reg)
+  | dcSetWay (s : State) (op : UInt32) (rt : Reg)
   | wait (s : State) (isWfe : Bool)
 
 /-- Default DC ZVA block size (DCZID_EL0.BS = 4 gives 64 bytes). -/
@@ -6641,6 +6642,8 @@ def exec (s : State) (i : Instr) : Outcome :=
               .tlbiOp next op2 isInner rt
           | .dcZva rt =>
               .dcZva next rt
+          | .dcSetWay op rt =>
+              .dcSetWay next op rt
           | .fmovGprToH is64 rd rn =>
               let v := (s.getReg rn) &&& 0xFFFF
               .running { next with fp := s.fp.setH rd v.toUInt32 }

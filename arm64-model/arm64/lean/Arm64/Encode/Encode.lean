@@ -2439,6 +2439,12 @@ def encode (i : Instr) : UInt32 :=
                 rt.val.toUInt32
           | .dcZva rt =>
               (0xD50B7420 : UInt32) ||| (rt.val.toUInt32 &&& 31)
+          | .dcSetWay op rt =>
+              let base : UInt32 :=
+                if op == 0 then 0xD5087640
+                else if op == 1 then 0xD5087A40
+                else 0xD5087E40
+              base ||| (rt.val.toUInt32 &&& 31)
           | .fmovGprToH is64 rd rn =>
               (if is64 then (0x9EE70000 : UInt32) else (0x1EE70000 : UInt32))
                 ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32

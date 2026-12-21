@@ -940,6 +940,19 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               waitingWait4 := threadWait4
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
+        | .dcSetWay s' _ _ =>
+            proc := { proc with mem := s'.mem }
+            processes := propagateVm processes proc
+            threads := threads.set! idx { threads[idx]! with
+              cpu := s'
+              signals := threadSignals
+              sigMeta := threadSigMeta
+              sigQueue := threadSigQueue
+              altStack := threadAlt
+              waitingFutex := threadWaiting
+              waitingWait4 := threadWait4
+              restartPc := threadRestartPc }
+            current := (idx + 1) % threads.size
         | .wait s' _ =>
             proc := { proc with mem := s'.mem }
             processes := propagateVm processes proc

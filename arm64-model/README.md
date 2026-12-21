@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1734 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1744 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -184,7 +184,8 @@ Implemented in `arm64/lean`:
   ID_AA64PFR0_EL1/ID_AA64MMFR0_EL1/ID_AA64ISAR0_EL1 to EL2, HCR_EL2.TID1
   trapping EL1 REVIDR_EL1/AIDR_EL1/SMIDR_EL1 reads to EL2, HCR_EL2.TID2
   trapping EL1 CCSIDR_EL1/CLIDR_EL1/CCSIDR2_EL1/CSSELR_EL1 and CTR_EL0 with
-  SCTLR_EL1.UCT EL0-to-EL1 precedence, and MMU-aware DC ZVA translation/
+  SCTLR_EL1.UCT EL0-to-EL1 precedence, DC ISW/CSW/CISW set/way cache maintenance
+  with EL0-EL1 and HCR_EL2.TSW EL1-EL2 trap precedence, and MMU-aware DC ZVA translation/
   permission data aborts,
   HCR_EL2.TWI/TWE trapping EL1 WFI/WFE
   to EL2 with ESR_EL2, SCR_EL3.TWI/TWE trapping WFI/WFE from EL2/EL1/EL0

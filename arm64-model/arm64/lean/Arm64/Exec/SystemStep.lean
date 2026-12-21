@@ -125,6 +125,31 @@ def executeDcZva (m : MachineState) (s : State) (rt : Reg) : MachineState :=
     let addr := s.getReg rt &&& alignMask
     dcZvaMmuZero m' addr (blockBytes / 4)
 
+/-- ESR_EL2 value for a trapped DC ISW/CSW/CISW system instruction (EC=0x18).
+    Op0=1, Op1=0, CRn=7, CRm=6/10/14, Op2=2. -/
+def esrForDcSetWayTrap (op : UInt32) (rt : Reg) : UInt32 :=
+  let crm : UInt32 := if op == 0 then 6 else if op == 1 then 10 else 14
+  let iss : UInt32 :=
+    (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
+    ((7 : UInt32) <<< 14) ||| (crm <<< 10) ||| ((2 : UInt32) <<< 7) |||
+    rt.val.toUInt32
+  (0x62000000 : UInt32) ||| iss
+
+/-- Whether HCR_EL2.TSW traps set/way cache maintenance from EL1. -/
+def dcSetWayTrapsToEl2 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 && (m.sys.hcrEl2 &&& hcrTswBit) != 0
+
+/-- Execute DC ISW/CSW/CISW. EL0 traps to EL1; HCR_EL2.TSW traps EL1 to
+    EL2; otherwise the set/way cache hint is a no-op in this cacheless model. -/
+def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
+    (rt : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  if m'.sys.currentEl == .el0 then
+    takeException m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
+  else if dcSetWayTrapsToEl2 m' then
+    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
+  else m'
+
 /-- Execute one instruction in the machine+system-register state. SVC enters EL1,
     ERET returns, and timer/GIC interrupts are serviced after the instruction. -/
 def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
@@ -142,6 +167,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
       .running (advance (executeTlbiOp m s op2 isInner rt))
   | .dcZva s rt =>
       .running (advance (executeDcZva m s rt))
+  | .dcSetWay s op rt =>
+      .running (advance (executeDcSetWay m s op rt))
   | .wait s isWfe =>
       .running (advance (executeWait m s isWfe))
   | .svc s imm =>
