@@ -88,7 +88,9 @@ pub data SysRegId : Type 0 where
   cnthctlEl2 : SysRegId
   sctlrEl2 : SysRegId
   cpacrEl1 : SysRegId
+  smcrEl1 : SysRegId
   cptrEl2 : SysRegId
+  smcrEl2 : SysRegId
   ttbr0El2 : SysRegId
   tcrEl2 : SysRegId
   mairEl2 : SysRegId
@@ -144,6 +146,8 @@ pub data SysRegId : Type 0 where
   esrEl3 : SysRegId
   farEl3 : SysRegId
   sctlrEl3 : SysRegId
+  cptrEl3 : SysRegId
+  smcrEl3 : SysRegId
   ttbr0El3 : SysRegId
   tcrEl3 : SysRegId
   mairEl3 : SysRegId
@@ -193,7 +197,9 @@ sysRegCode cntvoffEl2 = 0xD53CE060
 sysRegCode cnthctlEl2 = 0xD53CE100
 sysRegCode sctlrEl2 = 0xD53C1000
 sysRegCode cpacrEl1 = 0xD5381040
+sysRegCode smcrEl1 = 0xD53812C0
 sysRegCode cptrEl2 = 0xD53C1140
+sysRegCode smcrEl2 = 0xD53C12C0
 sysRegCode ttbr0El2 = 0xD53C2000
 sysRegCode tcrEl2 = 0xD53C2040
 sysRegCode mairEl2 = 0xD53CA200
@@ -215,6 +221,8 @@ sysRegCode spsrEl3 = 0xD53E4000
 sysRegCode esrEl3 = 0xD53E5200
 sysRegCode farEl3 = 0xD53E6000
 sysRegCode sctlrEl3 = 0xD53E1000
+sysRegCode cptrEl3 = 0xD53E1140
+sysRegCode smcrEl3 = 0xD53E12C0
 sysRegCode ttbr0El3 = 0xD53E2000
 sysRegCode tcrEl3 = 0xD53E2040
 sysRegCode mairEl3 = 0xD53EA200
@@ -406,6 +414,22 @@ abbrev pub sveAccessTrapEsrBase : ℕ
 sveAccessTrapEsrBase = 0x66000000
 abbrev pub fpAccessTrapEsrBase : ℕ
 fpAccessTrapEsrBase = 0x1E000000
+
+-- SMCR_ELx / CPTR_EL3 fields and SVE state reset FPSR.
+abbrev pub svcrResetFpsr : ℕ
+svcrResetFpsr = 0x0800009F
+abbrev pub smcrLenMask : ℕ
+smcrLenMask = 0xF
+abbrev pub smcrEzt0Bit : ℕ
+smcrEzt0Bit = 0x40000000
+abbrev pub smcrFa64Bit : ℕ
+smcrFa64Bit = 0x80000000
+abbrev pub cptrEl3EzBit : ℕ
+cptrEl3EzBit = 0x100
+abbrev pub cptrEl3TfpBit : ℕ
+cptrEl3TfpBit = 0x400
+abbrev pub cptrEl3EsmBit : ℕ
+cptrEl3EsmBit = 0x1000
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ

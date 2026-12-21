@@ -33,10 +33,10 @@
 .endm
 _start:
     sub sp, sp, #512
-    ptrue p0.d
     mov w12, #2
     mov w13, #1
     smstart
+    ptrue p0.d
 
     ADDR x0, src0
     ld1d {z0.d}, p0/z, [x0]

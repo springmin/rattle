@@ -519,7 +519,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive SysRegId where
   | actlrEl1
-  | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1 | cpacrEl1
+  | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0
   | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntfrqEl0
@@ -532,7 +532,7 @@ inductive SysRegId where
   | erxAddrEl1 | erxMisc0El1 | erxMisc1El1 | erxMisc2El1 | erxMisc3El1
   | erxPfGfEl1 | erxPfGctlEl1 | erxPfGcdnEl1
   | ctrEl0 | ccsidrEl1 | clidrEl1 | ccsidr2El1 | csselrEl1
-  | hcrEl2 | vttbrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2
+  | hcrEl2 | vttbrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2
   | esrEl2 | farEl2 | spEl2
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
@@ -542,7 +542,7 @@ inductive SysRegId where
   | ichHcrEl2 | ichVmcrEl2 | ichLr0El2 | ichLr1El2 | ichLr2El2 | ichLr3El2
   | svcr
   | scrEl3 | vbarEl3 | elrEl3 | spsrEl3 | esrEl3 | farEl3
-  | sctlrEl3 | ttbr0El3 | tcrEl3 | mairEl3
+  | sctlrEl3 | ttbr0El3 | tcrEl3 | mairEl3 | cptrEl3 | smcrEl3
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -553,6 +553,7 @@ def SysRegId.code : SysRegId → UInt32
   | .tcrEl1 => 0xD5382040
   | .mairEl1 => 0xD538A200
   | .cpacrEl1 => 0xD5381040
+  | .smcrEl1 => 0xD53812C0
   | .vbarEl1 => 0xD538C000
   | .elrEl1 => 0xD5384020
   | .spsrEl1 => 0xD5384000
@@ -600,6 +601,7 @@ def SysRegId.code : SysRegId → UInt32
   | .csselrEl1 => 0xD53A0000
   | .hcrEl2 => 0xD53C1100
   | .cptrEl2 => 0xD53C1140
+  | .smcrEl2 => 0xD53C12C0
   | .vttbrEl2 => 0xD53C2100
   | .vtcrEl2 => 0xD53C2140
   | .vbarEl2 => 0xD53CC000
@@ -649,6 +651,8 @@ def SysRegId.code : SysRegId → UInt32
   | .esrEl3 => 0xD53E5200
   | .farEl3 => 0xD53E6000
   | .sctlrEl3 => 0xD53E1000
+  | .cptrEl3 => 0xD53E1140
+  | .smcrEl3 => 0xD53E12C0
   | .ttbr0El3 => 0xD53E2000
   | .tcrEl3 => 0xD53E2040
   | .mairEl3 => 0xD53EA200

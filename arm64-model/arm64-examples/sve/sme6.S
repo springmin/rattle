@@ -21,9 +21,9 @@
 .endm
 _start:
     sub sp, sp, #128
+    smstart
     ptrue p0.b
     ptrue p1.s
-    smstart
 
     // Load 64-byte ZT0 table where table[i] = i.
     ADDR x1, zt0_data

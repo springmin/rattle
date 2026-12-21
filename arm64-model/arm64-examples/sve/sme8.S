@@ -26,11 +26,11 @@
 .endm
 _start:
     sub sp, sp, #256
+    mov w12, #0
+    smstart
     ptrue p0.h
     ptrue p1.h
     ptrue p2.s
-    mov w12, #0
-    smstart
 
     ADDR x1, bf_a
     ld1h {z2.h}, p0/z, [x1]

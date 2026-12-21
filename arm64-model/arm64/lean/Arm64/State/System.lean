@@ -70,6 +70,7 @@ structure SystemRegs where
   vbarEl1 : UInt64 := 0
   sctlrEl1 : UInt64 := 0
   cpacrEl1 : UInt64 := 0
+  smcrEl1 : UInt64 := 0x40000000
   dczidEl0 : UInt64 := 0x4
   idAa64Pfr0El1 : UInt64 := 0x0000000000000001
   idAa64Mmfr0El1 : UInt64 := 0
@@ -110,6 +111,7 @@ structure SystemRegs where
   tcrEl1 : UInt64 := 0
   hcrEl2 : UInt64 := 0
   cptrEl2 : UInt64 := 0
+  smcrEl2 : UInt64 := 0x40000000
   vttbrEl2 : UInt64 := 0
   vtcrEl2 : UInt64 := 0
   vbarEl2 : UInt64 := 0
@@ -124,6 +126,8 @@ structure SystemRegs where
   esrEl3 : UInt32 := 0
   farEl3 : UInt64 := 0
   sctlrEl3 : UInt64 := 0
+  cptrEl3 : UInt64 := 0x1100
+  smcrEl3 : UInt64 := 0x40000000
   ttbr0El3 : UInt64 := 0
   tcrEl3 : UInt64 := 0
   mairEl3 : UInt64 := 0
@@ -327,6 +331,14 @@ def cptrEl2SmenField (m : MachineState) : UInt64 :=
   if effectiveHcrE2H m then cpacrSmenBits m.sys.cptrEl2
   else if (m.sys.cptrEl2 &&& ((1 : UInt64) <<< 12)) != 0 then 0 else 3
 
+/-- SMCR_ELx fields and CPTR_EL3 trap/enable bits. -/
+def smcrLenMask : UInt64 := 0xF
+def smcrEzt0Bit : UInt64 := (1 : UInt64) <<< 30
+def smcrFa64Bit : UInt64 := (1 : UInt64) <<< 31
+def cptrEl3EzBit : UInt64 := (1 : UInt64) <<< 8
+def cptrEl3TfpBit : UInt64 := (1 : UInt64) <<< 10
+def cptrEl3EsmBit : UInt64 := (1 : UInt64) <<< 12
+
 /-- Decode the two-enable field convention shared by CPACR_EL1 and the
     VHE-format CPTR_EL2. -/
 def accessFieldDisabled (field : UInt64) (el0Trapped : Bool) : Bool :=
@@ -399,6 +411,7 @@ def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
     | .ttbr0El1 => .ttbr0El2
     | .tcrEl1 => .tcrEl2
     | .mairEl1 => .mairEl2
+    | .smcrEl1 => .smcrEl2
     | .vbarEl1 => .vbarEl2
     | .elrEl1 => .elrEl2
     | .spsrEl1 => .spsrEl2
@@ -634,6 +647,10 @@ def checkSmeEnabledTarget (m : MachineState) : Option AccessTrap :=
     some { kind := .sme .accessTrap, target := .el2 }
   else if cptrCheckedAt el && cptrEl2FpDisabledAt m el then
     some { kind := .fpAccess, target := .el2 }
+  else if (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then
+    some { kind := .sme .accessTrap, target := .el3 }
+  else if (m.sys.cptrEl3 &&& cptrEl3TfpBit) != 0 then
+    some { kind := .fpAccess, target := .el3 }
   else none
 
 /-- CheckOriginalSVEEnabled: CPACR_EL1/CPTR_EL2 ZEN and FPEN availability. -/
@@ -647,6 +664,10 @@ def checkOriginalSveEnabledTarget (m : MachineState) : Option AccessTrap :=
     some { kind := .sveAccess, target := .el2 }
   else if cptrCheckedAt el && cptrEl2FpDisabledAt m el then
     some { kind := .fpAccess, target := .el2 }
+  else if (m.sys.cptrEl3 &&& cptrEl3EzBit) == 0 then
+    some { kind := .sveAccess, target := .el3 }
+  else if (m.sys.cptrEl3 &&& cptrEl3TfpBit) != 0 then
+    some { kind := .fpAccess, target := .el3 }
   else none
 
 /-- CheckSVEEnabled: streaming uses SME checks, non-streaming uses SVE checks. -/
@@ -681,10 +702,17 @@ def checkSmeAndZaEnabledTarget (m : MachineState) : Option AccessTrap :=
         some { kind := .sme .inactiveZA, target := m.sys.currentEl }
       else none
 
-/-- CheckSMEZT0Enabled: ZA must be active (ZT0 enable fields are not yet modeled). -/
+/-- CheckSMEZT0Enabled: ZA active and SMCR_EL1/2/3.EZT0 availability. -/
 def checkSmeZt0EnabledTarget (m : MachineState) : Option AccessTrap :=
+  let el := m.sys.currentEl
   if !m.cpu.sme.zaActive then
     some { kind := .sme .inactiveZA, target := m.sys.currentEl }
+  else if cpacrCheckedAt m el && (m.sys.smcrEl1 &&& smcrEzt0Bit) == 0 then
+    some { kind := .sme .inaccessibleZT0, target := .el1 }
+  else if cptrCheckedAt el && (m.sys.smcrEl2 &&& smcrEzt0Bit) == 0 then
+    some { kind := .sme .inaccessibleZT0, target := .el2 }
+  else if (m.sys.smcrEl3 &&& smcrEzt0Bit) == 0 then
+    some { kind := .sme .inaccessibleZT0, target := .el3 }
   else none
 
 /-- Take an access trap, implementing the SME/SVE/FP route-to-EL2 rules and
@@ -731,18 +759,18 @@ def sysRegClass : SysRegId → SysRegClass
   | .erxAddrEl1 | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
-  | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1 | .cpacrEl1
+  | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 => .el1
-  | .hcrEl2 | .cptrEl2 | .vttbrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
+  | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
   | .ichLr2El2 | .ichLr3El2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
-  | .sctlrEl3 | .ttbr0El3 | .tcrEl3 | .mairEl3 => .el3
+  | .sctlrEl3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3

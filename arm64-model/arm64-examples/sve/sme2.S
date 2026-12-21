@@ -21,9 +21,9 @@
 .endm
 _start:
     sub sp, sp, #128
-    ptrue p0.s
     mov w12, #0
     smstart
+    ptrue p0.s
 
     // Z -> ZA (horizontal row 0) then ZA -> Z roundtrip.
     ADDR x1, vec_a

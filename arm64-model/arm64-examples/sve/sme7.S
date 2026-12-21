@@ -26,10 +26,10 @@
 .endm
 _start:
     sub sp, sp, #256
-    ptrue p0.s
-    ptrue p1.s
     mov w12, #0
     smstart
+    ptrue p0.s
+    ptrue p1.s
 
     ADDR x1, floats_a
     ld1w {z2.s}, p0/z, [x1]

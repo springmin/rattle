@@ -36,8 +36,8 @@
 .endm
 _start:
     sub sp, sp, #384
-    ptrue p0.b
     smstart
+    ptrue p0.b
     ADDR x0, vec_a
     ld1b {z0.b}, p0/z, [x0]
     LOADZT zt_init

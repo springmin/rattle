@@ -23,12 +23,12 @@
 .endm
 _start:
     sub sp, sp, #256
-    ptrue p0.s
     mov w12, #0
     mov w13, #3
     mov w14, #1
     mov w15, #0
     smstart
+    ptrue p0.s
 
     ADDR x0, vec_a
     ld1w {z2.s}, p0/z, [x0]

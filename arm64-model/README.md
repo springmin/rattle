@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2046 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2064 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -412,7 +412,12 @@ Implemented in `arm64/lean`:
   handling, streaming/ZA state traps, SME access-trap ESR (EC=0x1D,
   ISS[2:0] trap types), SVE/FP access-trap ESRs, and architectural
   route-to-EL2/EL1/EL3 exception entry for trapped instruction execution in
-  the system step
+  the system step,
+  SMSTART/SMSTOP and SVCR writes implementing ResetSVEState (Z/P/FFR zeroing
+  and FPSR=0x0800009F on SM transitions) and ResetSMEState (ZA and ZT0 clearing
+  when enabling ZA), SMCR_EL1/EL2/EL3 (LEN/FA64/EZT0) and CPTR_EL3 (EZ/ESM/TFP)
+  registers with VHE SMCR_EL1-to-SMCR_EL2 redirection, SMCR_ELx.EZT0 ZT0 access
+  traps, and CPTR_EL3 access-trap routing
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

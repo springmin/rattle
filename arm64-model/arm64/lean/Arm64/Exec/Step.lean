@@ -6829,12 +6829,14 @@ def exec (s : State) (i : Instr) : Outcome :=
                 (s.sve.getZ zn)
               .running { next with sve := s.sve.setP pd.toNat r }
           | .smeControl start sm za =>
-              let sme := s.sme
-              let sme' := {
-                sme with
-                sm := if sm then start else sme.sm
-                zaActive := if za then start else sme.zaActive }
-              .running { next with sme := sme' }
+              let cur := s.sme.svcr
+              let mask : UInt64 :=
+                (if sm then (1 : UInt64) else 0) |||
+                (if za then (2 : UInt64) else 0)
+              let value := (cur &&& ~~~mask) ||| (if start then mask else 0)
+              let updated := s.writeSvcr value
+              .running { next with
+                sve := updated.sve, fp := updated.fp, sme := updated.sme }
           | .smeZeroZa =>
               .running { next with sme := s.sme.zeroZa }
           | .smeZeroZt0 =>

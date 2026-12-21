@@ -104,6 +104,13 @@ structure SveState where
   ffr : PReg := PReg.zero
 deriving Inhabited
 
+/-- ResetSVEState: zero Z/P/FFR while retaining the configured VL. -/
+def SveState.reset (s : SveState) : SveState :=
+  { s with
+      z := fun _ => ZReg.zero
+      p := fun _ => PReg.zero
+      ffr := PReg.zero }
+
 def SveState.getZ (s : SveState) (r : Reg) : ZReg := s.z r
 
 def SveState.setZ (s : SveState) (r : Reg) (v : ZReg) : SveState :=

@@ -21,9 +21,9 @@
 .endm
 _start:
     sub sp, sp, #128
-    ptrue p0.s
     mov w12, #0
     smstart
+    ptrue p0.s
 
     // Write ZA horizontal slice row 0 with regular MOVA, read it back with MOVAZ.
     ADDR x1, vec_a

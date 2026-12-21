@@ -26,10 +26,10 @@
 .endm
 _start:
     sub sp, sp, #128
-    ptrue p0.b
-    ptrue p1.s
     mov w12, #0
     smstart
+    ptrue p0.b
+    ptrue p1.s
 
     // SMOPA .B: A=1..16, B=all ones -> row sums 10,26,42,58 in every column.
     ADDR x1, a16

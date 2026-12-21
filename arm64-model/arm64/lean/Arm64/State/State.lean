@@ -150,4 +150,24 @@ def State.setReg (s : State) (r : Reg) (v : UInt64) (useSp : Bool := false) : St
 def State.setFlags (s : State) (f : Flags) : State :=
   { s with flags := f }
 
+/-- Architectural SVCR write / SetPSTATE_SM / SetPSTATE_ZA semantics:
+    changing SM resets SVE Z/P/FFR and sets FPSR to 0x0800009F; changing ZA
+    from inactive to active clears the ZA array and ZT0. -/
+def State.writeSvcr (s : State) (value : UInt64) : State :=
+  let newSm := (value &&& (1 : UInt64)) != 0
+  let newZa := (value &&& (2 : UInt64)) != 0
+  let smChanged := newSm != s.sme.sm
+  let zaChanged := newZa != s.sme.zaActive
+  let sve' := if smChanged then s.sve.reset else s.sve
+  let fp' :=
+    if smChanged then { s.fp with fpsr := (0x0800009F : UInt32) } else s.fp
+  let sme' :=
+    if zaChanged && newZa then
+      { s.sme with za := fun _ => ZReg.zero, zt0 := ZReg.zero }
+    else s.sme
+  { s with
+      sve := sve'
+      fp := fp'
+      sme := { sme' with sm := newSm, zaActive := newZa } }
+
 end Arm64

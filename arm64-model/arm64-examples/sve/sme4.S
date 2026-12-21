@@ -36,9 +36,9 @@
 .endm
 _start:
     sub sp, sp, #128
-    ptrue p0.s
     mov w12, #0
     smstart
+    ptrue p0.s
 
     // ADDHA: add horizontal vector Z to every row of tile ZA0.
     LOAD_TILE
