@@ -493,6 +493,10 @@ inductive SysRegId where
   | idAa64Pfr0El1 | idAa64Mmfr0El1 | idAa64Isar0El1
   | revidrEl1 | aidrEl1 | smidrEl1
   | idPfr0El1 | impDefCrn11El1 | impDefCrn15El1
+  | lorSaEl1 | lorEaEl1 | lorNEl1 | lorCEl1 | lorIdEl1
+  | errIdrEl1 | errSelrEl1 | erxFrEl1 | erxCtlrEl1 | erxStatusEl1
+  | erxAddrEl1 | erxMisc0El1 | erxMisc1El1 | erxMisc2El1 | erxMisc3El1
+  | erxPfGfEl1 | erxPfGctlEl1 | erxPfGcdnEl1
   | ctrEl0 | ccsidrEl1 | clidrEl1 | ccsidr2El1 | csselrEl1
   | hcrEl2 | vttbrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2
   | esrEl2 | farEl2 | spEl2
@@ -536,6 +540,24 @@ def SysRegId.code : SysRegId → UInt32
   | .idPfr0El1 => 0xD5380100
   | .impDefCrn11El1 => 0xD538B000
   | .impDefCrn15El1 => 0xD538F000
+  | .lorSaEl1 => 0xD538A400
+  | .lorEaEl1 => 0xD538A420
+  | .lorNEl1 => 0xD538A440
+  | .lorCEl1 => 0xD538A460
+  | .lorIdEl1 => 0xD538A4E0
+  | .errIdrEl1 => 0xD5385300
+  | .errSelrEl1 => 0xD5385320
+  | .erxFrEl1 => 0xD5385400
+  | .erxCtlrEl1 => 0xD5385420
+  | .erxStatusEl1 => 0xD5385440
+  | .erxAddrEl1 => 0xD5385460
+  | .erxPfGfEl1 => 0xD5385480
+  | .erxPfGctlEl1 => 0xD53854A0
+  | .erxPfGcdnEl1 => 0xD53854C0
+  | .erxMisc0El1 => 0xD5385500
+  | .erxMisc1El1 => 0xD5385520
+  | .erxMisc2El1 => 0xD5385540
+  | .erxMisc3El1 => 0xD5385560
   | .ctrEl0 => 0xD53B0020
   | .ccsidrEl1 => 0xD5390000
   | .clidrEl1 => 0xD5390020

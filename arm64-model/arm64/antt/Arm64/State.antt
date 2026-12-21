@@ -105,6 +105,27 @@ pub data SysRegId : Type 0 where
   revidrEl1 : SysRegId
   aidrEl1 : SysRegId
   smidrEl1 : SysRegId
+  idPfr0El1 : SysRegId
+  impDefCrn11El1 : SysRegId
+  impDefCrn15El1 : SysRegId
+  lorSaEl1 : SysRegId
+  lorEaEl1 : SysRegId
+  lorNEl1 : SysRegId
+  lorCEl1 : SysRegId
+  lorIdEl1 : SysRegId
+  errIdrEl1 : SysRegId
+  errSelrEl1 : SysRegId
+  erxFrEl1 : SysRegId
+  erxCtlrEl1 : SysRegId
+  erxStatusEl1 : SysRegId
+  erxAddrEl1 : SysRegId
+  erxPfGfEl1 : SysRegId
+  erxPfGctlEl1 : SysRegId
+  erxPfGcdnEl1 : SysRegId
+  erxMisc0El1 : SysRegId
+  erxMisc1El1 : SysRegId
+  erxMisc2El1 : SysRegId
+  erxMisc3El1 : SysRegId
   ctrEl0 : SysRegId
   ccsidrEl1 : SysRegId
   clidrEl1 : SysRegId
@@ -134,6 +155,27 @@ sysRegCode idAa64Isar0El1 = 0xD5380600
 sysRegCode revidrEl1 = 0xD53800C0
 sysRegCode aidrEl1 = 0xD53900E0
 sysRegCode smidrEl1 = 0xD53900C0
+sysRegCode idPfr0El1 = 0xD5380100
+sysRegCode impDefCrn11El1 = 0xD538B000
+sysRegCode impDefCrn15El1 = 0xD538F000
+sysRegCode lorSaEl1 = 0xD538A400
+sysRegCode lorEaEl1 = 0xD538A420
+sysRegCode lorNEl1 = 0xD538A440
+sysRegCode lorCEl1 = 0xD538A460
+sysRegCode lorIdEl1 = 0xD538A4E0
+sysRegCode errIdrEl1 = 0xD5385300
+sysRegCode errSelrEl1 = 0xD5385320
+sysRegCode erxFrEl1 = 0xD5385400
+sysRegCode erxCtlrEl1 = 0xD5385420
+sysRegCode erxStatusEl1 = 0xD5385440
+sysRegCode erxAddrEl1 = 0xD5385460
+sysRegCode erxPfGfEl1 = 0xD5385480
+sysRegCode erxPfGctlEl1 = 0xD53854A0
+sysRegCode erxPfGcdnEl1 = 0xD53854C0
+sysRegCode erxMisc0El1 = 0xD5385500
+sysRegCode erxMisc1El1 = 0xD5385520
+sysRegCode erxMisc2El1 = 0xD5385540
+sysRegCode erxMisc3El1 = 0xD5385560
 sysRegCode ctrEl0 = 0xD53B0020
 sysRegCode ccsidrEl1 = 0xD5390000
 sysRegCode clidrEl1 = 0xD5390020
@@ -190,6 +232,10 @@ abbrev pub scrTwiBit : ℕ
 scrTwiBit = 0x1000
 abbrev pub scrTweBit : ℕ
 scrTweBit = 0x2000
+abbrev pub scrTlorBit : ℕ
+scrTlorBit = 0x4000
+abbrev pub scrTerrBit : ℕ
+scrTerrBit = 0x8000
 abbrev pub sctlrNtwiBit : ℕ
 sctlrNtwiBit = 0x10000
 abbrev pub sctlrDzeBit : ℕ
@@ -267,6 +313,12 @@ abbrev pub hcrTpcpBit : ℕ
 hcrTpcpBit = 0x800000
 abbrev pub hcrTpuBit : ℕ
 hcrTpuBit = 0x1000000
+abbrev pub hcrTlorBit : ℕ
+hcrTlorBit = 0x800000000
+abbrev pub hcrTerrBit : ℕ
+hcrTerrBit = 0x1000000000
+abbrev pub hcrTeaBit : ℕ
+hcrTeaBit = 0x2000000000
 abbrev pub sctlrUciBit : ℕ
 sctlrUciBit = 0x4000000
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.

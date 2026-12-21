@@ -79,6 +79,24 @@ structure SystemRegs where
   idPfr0El1 : UInt64 := 0
   impDefCrn11El1 : UInt64 := 0
   impDefCrn15El1 : UInt64 := 0
+  lorSaEl1 : UInt64 := 0
+  lorEaEl1 : UInt64 := 0
+  lorNEl1 : UInt64 := 0
+  lorCEl1 : UInt64 := 0
+  lorIdEl1 : UInt64 := 0
+  errIdrEl1 : UInt64 := 0
+  errSelrEl1 : UInt64 := 0
+  erxFrEl1 : UInt64 := 0
+  erxCtlrEl1 : UInt64 := 0
+  erxStatusEl1 : UInt64 := 0
+  erxAddrEl1 : UInt64 := 0
+  erxMisc0El1 : UInt64 := 0
+  erxMisc1El1 : UInt64 := 0
+  erxMisc2El1 : UInt64 := 0
+  erxMisc3El1 : UInt64 := 0
+  erxPfGfEl1 : UInt64 := 0
+  erxPfGctlEl1 : UInt64 := 0
+  erxPfGcdnEl1 : UInt64 := 0
   ctrEl0 : UInt64 := 0
   ccsidrEl1 : UInt64 := 0
   clidrEl1 : UInt64 := 0
@@ -133,6 +151,8 @@ def scrSmdBit : UInt64 := (1 : UInt64) <<< 7
 def scrHceBit : UInt64 := (1 : UInt64) <<< 8
 def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
+def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
+def scrTerrBit : UInt64 := (1 : UInt64) <<< 15
 
 /-- ESR value for an AArch64 undefined instruction exception. -/
 def esrForUndefinedInstruction : UInt32 := 0x02000000
@@ -192,6 +212,15 @@ def hcrTpcpBit : UInt64 := (1 : UInt64) <<< 23
 
 /-- HCR_EL2 TPU trap bit: trap cache maintenance to Point of Unification. -/
 def hcrTpuBit : UInt64 := (1 : UInt64) <<< 24
+
+/-- HCR_EL2 TLOR trap bit: trap LORegion register accesses to EL2. -/
+def hcrTlorBit : UInt64 := (1 : UInt64) <<< 35
+
+/-- HCR_EL2 TERR trap bit: trap RAS error-record register accesses to EL2. -/
+def hcrTerrBit : UInt64 := (1 : UInt64) <<< 36
+
+/-- HCR_EL2 TEA trap bit (external abort routing; defined constant). -/
+def hcrTeaBit : UInt64 := (1 : UInt64) <<< 37
 
 /-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
 def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
@@ -411,6 +440,10 @@ def sysRegClass : SysRegId → SysRegClass
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
   | .idPfr0El1 | .impDefCrn11El1 | .impDefCrn15El1
+  | .lorSaEl1 | .lorEaEl1 | .lorNEl1 | .lorCEl1 | .lorIdEl1
+  | .errIdrEl1 | .errSelrEl1 | .erxFrEl1 | .erxCtlrEl1 | .erxStatusEl1
+  | .erxAddrEl1 | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1
+  | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
@@ -438,6 +471,16 @@ def el0TimerAccessAllowed (sys : SystemRegs) (id : SysRegId) (isWrite : Bool) : 
   | .cntfrqEl0 => !isWrite
   | _ => true
 
+def isLorReg : SysRegId → Bool
+  | .lorSaEl1 | .lorEaEl1 | .lorNEl1 | .lorCEl1 | .lorIdEl1 => true
+  | _ => false
+
+def isRasReg : SysRegId → Bool
+  | .errIdrEl1 | .errSelrEl1 | .erxFrEl1 | .erxCtlrEl1 | .erxStatusEl1
+  | .erxAddrEl1 | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1
+  | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1 => true
+  | _ => false
+
 /-- Target EL for a trapped system-register access, if any. -/
 inductive SysRegTrapTarget where
   | none | toEl1 | toEl2 | toEl3
@@ -449,7 +492,17 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
   | .el3 => if el == .el3 then .none else .toEl3
   | .el2 => if el == .el0 || el == .el1 then .toEl2 else .none
   | .el1 =>
-      if el == .el0 then .toEl1
+      if isLorReg id then
+        if (el == .el0 || el == .el1) && (m.sys.hcrEl2 &&& hcrTlorBit) != 0 then .toEl2
+        else if el != .el3 && (m.sys.scrEl3 &&& scrTlorBit) != 0 then .toEl3
+        else if el == .el0 then .toEl1
+        else .none
+      else if isRasReg id then
+        if (el == .el0 || el == .el1) && (m.sys.hcrEl2 &&& hcrTerrBit) != 0 then .toEl2
+        else if el != .el3 && (m.sys.scrEl3 &&& scrTerrBit) != 0 then .toEl3
+        else if el == .el0 then .toEl1
+        else .none
+      else if el == .el0 then .toEl1
       else if el == .el1 && isEl1VmControlReg id then
         let tvm := (m.sys.hcrEl2 &&& hcrTvmBit) != 0
         let trvm := (m.sys.hcrEl2 &&& hcrTrvmBit) != 0

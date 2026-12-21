@@ -58,6 +58,24 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .idPfr0El1 => m.sys.idPfr0El1
   | .impDefCrn11El1 => m.sys.impDefCrn11El1
   | .impDefCrn15El1 => m.sys.impDefCrn15El1
+  | .lorSaEl1 => m.sys.lorSaEl1
+  | .lorEaEl1 => m.sys.lorEaEl1
+  | .lorNEl1 => m.sys.lorNEl1
+  | .lorCEl1 => m.sys.lorCEl1
+  | .lorIdEl1 => m.sys.lorIdEl1
+  | .errIdrEl1 => m.sys.errIdrEl1
+  | .errSelrEl1 => m.sys.errSelrEl1
+  | .erxFrEl1 => m.sys.erxFrEl1
+  | .erxCtlrEl1 => m.sys.erxCtlrEl1
+  | .erxStatusEl1 => m.sys.erxStatusEl1
+  | .erxAddrEl1 => m.sys.erxAddrEl1
+  | .erxMisc0El1 => m.sys.erxMisc0El1
+  | .erxMisc1El1 => m.sys.erxMisc1El1
+  | .erxMisc2El1 => m.sys.erxMisc2El1
+  | .erxMisc3El1 => m.sys.erxMisc3El1
+  | .erxPfGfEl1 => m.sys.erxPfGfEl1
+  | .erxPfGctlEl1 => m.sys.erxPfGctlEl1
+  | .erxPfGcdnEl1 => m.sys.erxPfGcdnEl1
   | .ctrEl0 => m.sys.ctrEl0
   | .ccsidrEl1 => m.sys.ccsidrEl1
   | .clidrEl1 => m.sys.clidrEl1
@@ -174,6 +192,24 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
   | .ctrEl0 | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 => m
   | .impDefCrn11El1 => { m with sys := { m.sys with impDefCrn11El1 := v } }
   | .impDefCrn15El1 => { m with sys := { m.sys with impDefCrn15El1 := v } }
+  | .lorSaEl1 => { m with sys := { m.sys with lorSaEl1 := v } }
+  | .lorEaEl1 => { m with sys := { m.sys with lorEaEl1 := v } }
+  | .lorNEl1 => { m with sys := { m.sys with lorNEl1 := v } }
+  | .lorCEl1 => { m with sys := { m.sys with lorCEl1 := v } }
+  | .lorIdEl1 => m
+  | .errIdrEl1 => m
+  | .errSelrEl1 => { m with sys := { m.sys with errSelrEl1 := v } }
+  | .erxFrEl1 => m
+  | .erxCtlrEl1 => { m with sys := { m.sys with erxCtlrEl1 := v } }
+  | .erxStatusEl1 => { m with sys := { m.sys with erxStatusEl1 := v } }
+  | .erxAddrEl1 => { m with sys := { m.sys with erxAddrEl1 := v } }
+  | .erxMisc0El1 => { m with sys := { m.sys with erxMisc0El1 := v } }
+  | .erxMisc1El1 => { m with sys := { m.sys with erxMisc1El1 := v } }
+  | .erxMisc2El1 => { m with sys := { m.sys with erxMisc2El1 := v } }
+  | .erxMisc3El1 => { m with sys := { m.sys with erxMisc3El1 := v } }
+  | .erxPfGfEl1 => m
+  | .erxPfGctlEl1 => { m with sys := { m.sys with erxPfGctlEl1 := v } }
+  | .erxPfGcdnEl1 => { m with sys := { m.sys with erxPfGcdnEl1 := v } }
   | .csselrEl1 => { m with sys := { m.sys with csselrEl1 := v } }
   | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v } }
   | .vttbrEl2 => { m with sys := { m.sys with vttbrEl2 := v }, tlb := m.tlb.invalidateAll }

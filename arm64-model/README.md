@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1852 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1866 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -188,8 +188,9 @@ Implemented in `arm64/lean`:
   with EL0-EL1 and HCR_EL2.TSW EL1-EL2 trap precedence, DC IVAC/CVAC/CVAU/
   CIVAC/CVAP/CVADP and IC IVAU/IALLU/IALLUIS cache maintenance with
   SCTLR_EL1.UCI EL0 gating and HCR_EL2.TPCP/TPU EL2 traps, HCR_EL2.TID0
-  ID_PFR0_EL1 and TIDCP implementation-defined system-register traps, and
-  MMU-aware DC ZVA translation/
+  ID_PFR0_EL1 and TIDCP implementation-defined system-register traps,
+  HCR_EL2/SCR_EL3 TLOR and TERR trap precedence for LORegion and RAS
+  error-record registers with EL0/EL1/EL2/EL3 routing, and MMU-aware DC ZVA translation/
   permission data aborts,
   HCR_EL2.TWI/TWE trapping EL1 WFI/WFE
   to EL2 with ESR_EL2, SCR_EL3.TWI/TWE trapping WFI/WFE from EL2/EL1/EL0
