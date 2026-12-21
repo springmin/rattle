@@ -904,6 +904,20 @@ def bfAdd32 (x y : UInt64) : UInt64 :=
 def bfDotAdd (addend a b c d : UInt64) : UInt64 :=
   bfAdd32 addend (bfAdd32 (bfMulH a c) (bfMulH b d))
 
+def sveBfDotIndexedZ (index vl : Nat) (zd zn zm : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let s := (i - i % 4) + index
+        let b0 := zm.getLane 16 (2 * s)
+        let b1 := zm.getLane 16 (2 * s + 1)
+        let d := acc.getLane 32 i &&& (0xFFFFFFFF : UInt64)
+        let r := bfDotAdd d
+          (zn.getLane 16 (2 * i)) (zn.getLane 16 (2 * i + 1)) b0 b1
+        go fuel (i + 1) (acc.setLane 32 i r)
+  go lanes 0 zd
+
 def sveBfDotZ (vl : Nat) (zd zn zm : ZReg) : ZReg :=
   let lanes := vl / 32
   let rec go : Nat → Nat → ZReg → ZReg
@@ -6403,9 +6417,14 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveFpWideningFmsZ bf16 top s.sve.vl
                 (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
-          | .sveBfDot zd zn zm =>
-              let z := sveBfDotZ s.sve.vl
-                (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+          | .sveBfDot op zd zn zm =>
+              let z :=
+                match op with
+                | .vectors => sveBfDotZ s.sve.vl
+                    (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+                | .indexed index =>
+                    sveBfDotIndexedZ index.toNat s.sve.vl
+                      (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
           | .sveBfMmla zd zn zm =>
               let z := sveBfMmlaZ s.sve.vl

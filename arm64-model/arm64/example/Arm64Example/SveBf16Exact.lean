@@ -69,7 +69,7 @@ def bfExExecState : State :=
                else ZReg.zero } }
 
 theorem sve_bfdot_exec :
-    let s := match exec bfExExecState (.vFp (.misc (.sveBfDot (x 0) (x 2) (x 3)))) with
+    let s := match exec bfExExecState (.vFp (.misc (.sveBfDot .vectors (x 0) (x 2) (x 3)))) with
       | .running s => s
       | _ => {}
     s.pc = 0x2004 ∧

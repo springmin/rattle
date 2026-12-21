@@ -465,7 +465,7 @@ pub data Instr : Type 0 where
   sveFcadd : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveFpWideningFma : Bool → Bool → Reg → Reg → Reg → Instr
   sveFpWideningFms : Bool → Bool → Reg → Reg → Reg → Instr
-  sveBfDot : Reg → Reg → Reg → Instr
+  sveBfDot : Bool → ℕ → Reg → Reg → Reg → Instr
   sveBfMmla : Reg → Reg → Reg → Instr
   sveBfCvt : Bool → ℕ → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
@@ -1069,6 +1069,10 @@ abbrev pub sveFpWideningFmsSubBit : ℕ
 sveFpWideningFmsSubBit = 13
 abbrev pub sveBfDotBase : ℕ
 sveBfDotBase = 0x64608000
+abbrev pub sveBfDotIndexedBase : ℕ
+sveBfDotIndexedBase = 0x64604000
+abbrev pub sveBfDotIndexedMask : ℕ
+sveBfDotIndexedMask = 0xFFE0FC00
 abbrev pub sveBfMmlaBase : ℕ
 sveBfMmlaBase = 0x6460E400
 abbrev pub sveBfMask : ℕ

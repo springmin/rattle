@@ -1334,8 +1334,11 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.sveFpWideningFms bf16 top
       (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFE0FC00) = 0x64608000 then
-    some (.vFp (.misc (.sveBfDot
+    some (.vFp (.misc (.sveBfDot .vectors
       (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x64604000 then
+    some (.vFp (.misc (.sveBfDot (.indexed (field w 19 2))
+      (regField w 0) (regField w 5) (x (field w 16 3).toNat))))
   else if (w &&& 0xFFE0FC00) = 0x6460E400 then
     some (.vFp (.misc (.sveBfMmla
       (regField w 0) (regField w 5) (regField w 16))))

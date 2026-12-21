@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1878 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1882 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -143,7 +143,8 @@ Implemented in `arm64/lean`:
   CADD/SQCADD with 90/270-degree rotation and signed saturating variants,
   SVE2 FP16/BF16 widening multiply-add FMLALB/FMLALT and
   BFMLALB/BFMLALT with exact half/bfloat16-to-FP32 conversion,
-  SVE2 BF16 dot product BFDOT and 2x2 matrix multiply-accumulate BFMMLA
+  SVE2 BF16 dot product BFDOT (vector and indexed element forms) and
+  2x2 matrix multiply-accumulate BFMMLA
   with exact non-IEEE BFloat16 round-to-odd rounding, fixed input/output
   flush-to-zero, sequential BFDotAdd accumulation and default NaN behavior,
   SVE2 BFCVT/BFCVTNT FP32-to-BF16 rounding narrow conversion with merge

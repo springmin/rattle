@@ -2093,10 +2093,16 @@ def encode (i : Instr) : UInt32 :=
                 (if top then (1 : UInt32) <<< 10 else 0) |||
                 (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
                 zd.val.toUInt32
-          | .sveBfDot zd zn zm =>
-              (0x64608000 : UInt32) |||
-                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
-                zd.val.toUInt32
+          | .sveBfDot op zd zn zm =>
+              match op with
+              | .vectors =>
+                  (0x64608000 : UInt32) |||
+                    (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
+              | .indexed index =>
+                  (0x64604000 : UInt32) ||| ((index &&& 3) <<< 19) |||
+                    ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                    (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
           | .sveBfMmla zd zn zm =>
               (0x6460E400 : UInt32) |||
                 (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||

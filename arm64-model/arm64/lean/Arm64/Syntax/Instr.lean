@@ -191,6 +191,11 @@ inductive SveTrigOp where
   | ftmad (imm : UInt32) (zdn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveBfDotOp where
+  | vectors
+  | indexed (index : UInt32)
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveFmmlaKind where
   | f32 | f64 | f16f32
 deriving DecidableEq, Repr, Inhabited
@@ -418,7 +423,7 @@ inductive MiscOp where
   | sveFcadd (rot270 : Bool) (bits : UInt32) (pg : UInt32) (zd zm : Reg)
   | sveFpWideningFma (bf16 top : Bool) (zd zn zm : Reg)
   | sveFpWideningFms (bf16 top : Bool) (zd zn zm : Reg)
-  | sveBfDot (zd zn zm : Reg)
+  | sveBfDot (op : SveBfDotOp) (zd zn zm : Reg)
   | sveBfMmla (zd zn zm : Reg)
   | sveBfCvt (nt : Bool) (pg : UInt32) (zd zn : Reg)
   | sveFpCvtNt (narrowBits : UInt32) (pg : UInt32) (zd zn : Reg)

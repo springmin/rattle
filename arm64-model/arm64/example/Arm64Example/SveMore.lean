@@ -7986,17 +7986,17 @@ theorem sve_fp_widening_fma_semantics :
 /-! SVE2 BF16 dot product BFDOT and matrix multiply-accumulate BFMMLA. -/
 
 theorem sve_bfdot_z0_encodes :
-    encode (.vFp (.misc (.sveBfDot (x 0) (x 2) (x 3)))) =
+    encode (.vFp (.misc (.sveBfDot .vectors (x 0) (x 2) (x 3)))) =
       0x64638040 := by
   decide +kernel
 
 theorem sve_bfdot_z5_encodes :
-    encode (.vFp (.misc (.sveBfDot (x 5) (x 10) (x 20)))) =
+    encode (.vFp (.misc (.sveBfDot .vectors (x 5) (x 10) (x 20)))) =
       0x64748145 := by
   decide +kernel
 
 theorem sve_bfdot_z31_encodes :
-    encode (.vFp (.misc (.sveBfDot (x 31) (x 31) (x 31)))) =
+    encode (.vFp (.misc (.sveBfDot .vectors (x 31) (x 31) (x 31)))) =
       0x647F83FF := by
   decide +kernel
 
@@ -8016,8 +8016,8 @@ theorem sve_bfmmla_z31_encodes :
   decide +kernel
 
 theorem sve_bfdot_roundtrip :
-    decode? (encode (.vFp (.misc (.sveBfDot (x 5) (x 10) (x 20))))) =
-      some (.vFp (.misc (.sveBfDot (x 5) (x 10) (x 20)))) := by
+    decode? (encode (.vFp (.misc (.sveBfDot .vectors (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveBfDot .vectors (x 5) (x 10) (x 20)))) := by
   decide +kernel
 
 theorem sve_bfmmla_roundtrip :

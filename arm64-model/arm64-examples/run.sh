@@ -1477,6 +1477,18 @@ set +e; "$runner" --vl 256 "$tmp/sve177"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve177 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve177: exit=$rc"
 
+# sve178: SVE2 BFDOT indexed element at VL=128
+build_arch armv8.6-a+sve2+bf16 "$here/sve/sve178.S" "$tmp/sve178"
+set +e; "$runner" "$tmp/sve178"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve178 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve178: exit=$rc"
+
+# sve179: SVE2 BFDOT indexed element at VL=256
+build_arch armv8.6-a+sve2+bf16 "$here/sve/sve179.S" "$tmp/sve179"
+set +e; "$runner" --vl 256 "$tmp/sve179"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve179 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve179: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e
