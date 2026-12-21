@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1982 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2030 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -401,8 +401,11 @@ Implemented in `arm64/lean`:
   32-bit floating-point outer-product accumulate/subtract into ZA .S tiles (merge
   predicates per row/column, VL-dependent tile dimensions), SME BFMOPA/BFMOPS
   BF16-to-FP32 outer-product accumulate/subtract (two BF16 products per 32-bit tile
-  element), and SME2 LUTI2/LUTI4 ZT0 lookup-table expansion with 1/2/4 destination
-  registers and 8/16/32-bit elements
+  element), SME2 multi-vector MOVA moving two/four consecutive Z registers to
+  and from horizontal/vertical ZA slices with group-aligned index rounding and
+  offset semantics, SME2p1 ZERO single/double/quad-vector groups across 1/2/4
+  ZA vector groups with VL-strided row selection, and SME2 LUTI2/LUTI4 ZT0
+  lookup-table expansion with 1/2/4 destination registers and 8/16/32-bit elements
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

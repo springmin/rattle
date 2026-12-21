@@ -2045,6 +2045,96 @@ def decode? (w : UInt32) : Option Instr :=
       | some kind =>
           some (.vFp (.misc (.sveCmpWide kind bits (field w 0 4)
             (field w 10 3) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFFF9FF8) = 0xC00C0000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 0 3
+    some (.vFp (.misc (.smeZtOp (.zeroZa 1 2 wv offset))))
+  else if (w &&& 0xFFFF9FF8) = 0xC00E0000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 0 3
+    some (.vFp (.misc (.smeZtOp (.zeroZa 1 4 wv offset))))
+  else if (w &&& 0xFFFF9FF8) = 0xC00C8000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := (field w 0 3) <<< 1
+    some (.vFp (.misc (.smeZtOp (.zeroZa 2 1 wv offset))))
+  else if (w &&& 0xFFFF9FFC) = 0xC00D0000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := (field w 0 2) <<< 1
+    some (.vFp (.misc (.smeZtOp (.zeroZa 2 2 wv offset))))
+  else if (w &&& 0xFFFF9FFC) = 0xC00D8000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := (field w 0 2) <<< 1
+    some (.vFp (.misc (.smeZtOp (.zeroZa 2 4 wv offset))))
+  else if (w &&& 0xFFFF9FFC) = 0xC00E8000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := (field w 0 2) <<< 2
+    some (.vFp (.misc (.smeZtOp (.zeroZa 4 1 wv offset))))
+  else if (w &&& 0xFFFF9FFE) = 0xC00F0000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := (field w 0 1) <<< 2
+    some (.vFp (.misc (.smeZtOp (.zeroZa 4 2 wv offset))))
+  else if (w &&& 0xFFFF9FFE) = 0xC00F8000 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := (field w 0 1) <<< 2
+    some (.vFp (.misc (.smeZtOp (.zeroZa 4 4 wv offset))))
+  else if (w &&& 0xFF3F1C38) = 0xC0040000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let immBits := 3 - sz.toNat
+    let comb := field w 0 3
+    let tile := comb >>> UInt32.ofNat immBits
+    let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+    let offset := (comb &&& immMask) <<< 1
+    let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+    let wv := x (12 + (field w 13 2).toNat)
+    let zBase := x ((field w 6 4).toNat * 2)
+    some (.vFp (.misc (.smeZtOp (.movaMulti true 2 bits vertical tile wv offset zBase))))
+  else if (w &&& 0xFF3F1C78) = 0xC0040400 then
+    let sz := field w 22 2
+    if sz != 3 && ((w >>> 2) &&& (1 : UInt32)) != 0 then none
+    else
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let combWidth : Nat := if sz == 3 then 3 else 2
+      let comb := field w 0 combWidth
+      let immBits : Nat := if sz.toNat >= 2 then 0 else 2 - sz.toNat
+      let tile := comb >>> UInt32.ofNat immBits
+      let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+      let offset := (comb &&& immMask) <<< 2
+      let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+      let wv := x (12 + (field w 13 2).toNat)
+      let zBase := x ((field w 7 3).toNat * 4)
+      some (.vFp (.misc (.smeZtOp (.movaMulti true 4 bits vertical tile wv offset zBase))))
+  else if (w &&& 0xFF3F1F01) = 0xC0060000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let immBits := 3 - sz.toNat
+    let comb := field w 5 3
+    let tile := comb >>> UInt32.ofNat immBits
+    let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+    let offset := (comb &&& immMask) <<< 1
+    let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+    let wv := x (12 + (field w 13 2).toNat)
+    let zBase := x ((field w 1 4).toNat * 2)
+    some (.vFp (.misc (.smeZtOp (.movaMulti false 2 bits vertical tile wv offset zBase))))
+  else if (w &&& 0xFF3F1F03) = 0xC0060400 then
+    let sz := field w 22 2
+    if sz != 3 && ((w >>> 7) &&& (1 : UInt32)) != 0 then none
+    else
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let combWidth : Nat := if sz == 3 then 3 else 2
+      let comb := field w 5 combWidth
+      let immBits : Nat := if sz.toNat >= 2 then 0 else 2 - sz.toNat
+      let tile := comb >>> UInt32.ofNat immBits
+      let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+      let offset := (comb &&& immMask) <<< 2
+      let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+      let wv := x (12 + (field w 13 2).toNat)
+      let zBase := x ((field w 2 3).toNat * 4)
+      some (.vFp (.misc (.smeZtOp (.movaMulti false 4 bits vertical tile wv offset zBase))))
   else if (w &&& 0xFF3F0000) = 0xC0020000 then
     let sz := field w 22 2
     let bits : UInt32 :=

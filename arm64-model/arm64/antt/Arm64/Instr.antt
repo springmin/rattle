@@ -504,6 +504,8 @@ pub data Instr : Type 0 where
   smeZaMem : Bool → ℕ → Bool → ℕ → Reg → ℕ → ℕ → Reg → Instr
   smeMovaz : ℕ → Bool → ℕ → Reg → ℕ → Reg → Instr
   smeZtOp : ℕ → ℕ → Reg → Instr
+  smeMovaMulti : Bool → ℕ → ℕ → Bool → ℕ → Reg → ℕ → Reg → Instr
+  smeZeroZaGroup : ℕ → ℕ → Reg → ℕ → Instr
   smeAddZa : Bool → ℕ → ℕ → ℕ → Reg → Instr
   smeMopa : Bool → Bool → ℕ → ℕ → ℕ → ℕ → Reg → Reg → Instr
   smeFpMopa : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
@@ -1782,6 +1784,54 @@ abbrev pub smeMovtFromTableBase : ℕ
 smeMovtFromTableBase = 0xC04C03E0
 abbrev pub smeMovtScalarMask : ℕ
 smeMovtScalarMask = 0xFFFF8FE0
+abbrev pub smeMovaMulti2ToZaBase : ℕ
+smeMovaMulti2ToZaBase = 0xC0040000
+abbrev pub smeMovaMulti2ToZaMask : ℕ
+smeMovaMulti2ToZaMask = 0xFF3F1C38
+abbrev pub smeMovaMulti4ToZaBase : ℕ
+smeMovaMulti4ToZaBase = 0xC0040400
+abbrev pub smeMovaMulti4ToZaMask : ℕ
+smeMovaMulti4ToZaMask = 0xFF3F1C78
+abbrev pub smeMovaMulti2ToZBase : ℕ
+smeMovaMulti2ToZBase = 0xC0060000
+abbrev pub smeMovaMulti2ToZMask : ℕ
+smeMovaMulti2ToZMask = 0xFF3F1F01
+abbrev pub smeMovaMulti4ToZBase : ℕ
+smeMovaMulti4ToZBase = 0xC0060400
+abbrev pub smeMovaMulti4ToZMask : ℕ
+smeMovaMulti4ToZMask = 0xFF3F1F03
+abbrev pub smeZeroZaSingleVg2Base : ℕ
+smeZeroZaSingleVg2Base = 0xC00C0000
+abbrev pub smeZeroZaSingleVg2Mask : ℕ
+smeZeroZaSingleVg2Mask = 0xFFFF9FF8
+abbrev pub smeZeroZaSingleVg4Base : ℕ
+smeZeroZaSingleVg4Base = 0xC00E0000
+abbrev pub smeZeroZaSingleVg4Mask : ℕ
+smeZeroZaSingleVg4Mask = 0xFFFF9FF8
+abbrev pub smeZeroZaDoubleBase : ℕ
+smeZeroZaDoubleBase = 0xC00C8000
+abbrev pub smeZeroZaDoubleMask : ℕ
+smeZeroZaDoubleMask = 0xFFFF9FF8
+abbrev pub smeZeroZaDoubleVg2Base : ℕ
+smeZeroZaDoubleVg2Base = 0xC00D0000
+abbrev pub smeZeroZaDoubleVg2Mask : ℕ
+smeZeroZaDoubleVg2Mask = 0xFFFF9FFC
+abbrev pub smeZeroZaDoubleVg4Base : ℕ
+smeZeroZaDoubleVg4Base = 0xC00D8000
+abbrev pub smeZeroZaDoubleVg4Mask : ℕ
+smeZeroZaDoubleVg4Mask = 0xFFFF9FFC
+abbrev pub smeZeroZaQuadBase : ℕ
+smeZeroZaQuadBase = 0xC00E8000
+abbrev pub smeZeroZaQuadMask : ℕ
+smeZeroZaQuadMask = 0xFFFF9FFC
+abbrev pub smeZeroZaQuadVg2Base : ℕ
+smeZeroZaQuadVg2Base = 0xC00F0000
+abbrev pub smeZeroZaQuadVg2Mask : ℕ
+smeZeroZaQuadVg2Mask = 0xFFFF9FFE
+abbrev pub smeZeroZaQuadVg4Base : ℕ
+smeZeroZaQuadVg4Base = 0xC00F8000
+abbrev pub smeZeroZaQuadVg4Mask : ℕ
+smeZeroZaQuadVg4Mask = 0xFFFF9FFE
 abbrev pub smeAddhaBase : ℕ
 smeAddhaBase = 0xC0900000
 abbrev pub smeAddvaBase : ℕ

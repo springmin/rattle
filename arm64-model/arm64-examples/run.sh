@@ -1591,6 +1591,18 @@ set +e; "$runner" --vl 256 "$tmp/sme15"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sme15 failed: exit=$rc" >&2; exit 1; }
 echo "ok sme15: exit=$rc"
 
+# sme16: SME2 multi-vector MOVA and ZERO single-vector groups at VL=128
+build_arch armv9-a+sme "$here/sve/sme16.S" "$tmp/sme16"
+set +e; "$runner" "$tmp/sme16"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme16 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme16: exit=$rc"
+
+# sme17: SME2 four-register 64-bit MOVA and ZERO double/quad-vector groups at VL=256
+build_arch armv9-a+sme "$here/sve/sme17.S" "$tmp/sme17"
+set +e; "$runner" --vl 256 "$tmp/sme17"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme17 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme17: exit=$rc"
+
 # signal_sve: SVE Z/P context save/restore across signal delivery (VL=256)
 build_arch armv8.1-a+sve "$here/signals/signal_sve.S" "$tmp/signal_sve"
 set +e; "$runner" --vl 256 "$tmp/signal_sve"; rc=$?; set -e

@@ -4905,30 +4905,125 @@ def smeRowSetElem (row : ZReg) (v : UInt64) (e col : Nat) : ZReg :=
         go n (k + 1) |>.setLane 8 (col + k) b
   go e 0
 
-def SmeState.getElem (sme : SmeState) (vertical : Bool) (bits vl : Nat)
-    (tile wvVal imm lane : Nat) : UInt64 :=
+/-- Access one element of a ZA slice. The physical ZA row layout follows
+    Arm ZAhslice: horizontal slice s of tile t is row t + s * (esize/8). -/
+def SmeState.getSliceElem (sme : SmeState) (vertical : Bool) (bits vl : Nat)
+    (tile slice lane : Nat) : UInt64 :=
   let e := bits / 8
   let lanes := vl / bits
   if lanes == 0 then 0
   else
-    let idx := (wvVal + imm) % lanes
-    let tileRow := tile * lanes
-    let row := if vertical then tileRow + (lane % lanes) else tileRow + (idx % lanes)
-    let col := if vertical then idx * e else lane * e
+    let sl := slice % lanes
+    let row :=
+      if vertical then tile + (lane % lanes) * e else tile + sl * e
+    let col := if vertical then sl * e else lane * e
     smeRowGetElem (smeGetRow sme row) e col
 
-def SmeState.setElem (sme : SmeState) (vertical : Bool) (bits vl : Nat)
-    (tile wvVal imm lane : Nat) (v : UInt64) : SmeState :=
+def SmeState.setSliceElem (sme : SmeState) (vertical : Bool) (bits vl : Nat)
+    (tile slice lane : Nat) (v : UInt64) : SmeState :=
   let e := bits / 8
   let lanes := vl / bits
   if lanes == 0 then sme
   else
-    let idx := (wvVal + imm) % lanes
-    let tileRow := tile * lanes
-    let row := if vertical then tileRow + (lane % lanes) else tileRow + (idx % lanes)
-    let col := if vertical then idx * e else lane * e
+    let sl := slice % lanes
+    let row :=
+      if vertical then tile + (lane % lanes) * e else tile + sl * e
+    let col := if vertical then sl * e else lane * e
     let z := smeRowSetElem (smeGetRow sme row) v e col
     smeSetRow sme row z
+
+def SmeState.getElem (sme : SmeState) (vertical : Bool) (bits vl : Nat)
+    (tile wvVal imm lane : Nat) : UInt64 :=
+  let lanes := vl / bits
+  if lanes == 0 then 0
+  else
+    let idx := (wvVal + imm) % lanes
+    sme.getSliceElem vertical bits vl tile idx lane
+
+def SmeState.setElem (sme : SmeState) (vertical : Bool) (bits vl : Nat)
+    (tile wvVal imm lane : Nat) (v : UInt64) : SmeState :=
+  let lanes := vl / bits
+  if lanes == 0 then sme
+  else
+    let idx := (wvVal + imm) % lanes
+    sme.setSliceElem vertical bits vl tile idx lane v
+
+/-- Write one complete ZA slice from a scalable vector. -/
+def smeMovaMultiWriteSlice (vertical : Bool) (bits vl : Nat)
+    (tile slice : Nat) (z : ZReg) (sme : SmeState) : SmeState :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → SmeState → SmeState
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v := z.getLane bits i
+        go fuel (i + 1) (acc.setSliceElem vertical bits vl tile slice i v)
+  go lanes 0 sme
+
+/-- Read one complete ZA slice into a scalable vector. -/
+def smeMovaMultiReadSlice (vertical : Bool) (bits vl : Nat)
+    (tile slice : Nat) (sme : SmeState) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v := sme.getSliceElem vertical bits vl tile slice i
+        go fuel (i + 1) (acc.setLane bits i v)
+  go lanes 0 ZReg.zero
+
+/-- SME2 multi-vector MOVA vector-to-tile: move 2 or 4 Z registers into
+    consecutive ZA slices, rounding the slice index down to a group boundary. -/
+def smeMovaMultiWrite (vertical : Bool) (bits vl nreg tile wvVal offset zBase : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let slices := vl / bits
+  if slices == 0 || nreg == 0 then sme
+  else if nreg == 4 && bits == 64 && vl < 256 then sme
+  else
+    let base := ((wvVal - (wvVal % nreg)) + offset) % slices
+    let rec go : Nat → SmeState → SmeState
+      | 0, acc => acc
+      | r + 1, acc =>
+          let slice := (base + r) % slices
+          let z := sve.getZ (x (zBase + r))
+          go r (smeMovaMultiWriteSlice vertical bits vl tile slice z acc)
+    go nreg sme
+
+/-- SME2 multi-vector MOVA tile-to-vector: move 2 or 4 consecutive ZA slices
+    into a Z register group. -/
+def smeMovaMultiRead (vertical : Bool) (bits vl nreg tile wvVal offset zBase : Nat)
+    (sve : SveState) (sme : SmeState) : SveState :=
+  let slices := vl / bits
+  if slices == 0 || nreg == 0 then sve
+  else if nreg == 4 && bits == 64 && vl < 256 then sve
+  else
+    let base := ((wvVal - (wvVal % nreg)) + offset) % slices
+    let rec go : Nat → SveState → SveState
+      | 0, acc => acc
+      | r + 1, acc =>
+          let slice := (base + r) % slices
+          let z := smeMovaMultiReadSlice vertical bits vl tile slice sme
+          go r (acc.setZ (x (zBase + r)) z)
+    go nreg sve
+
+/-- SME2/SME2p1 ZERO (single/double/quad-vector groups). -/
+def smeZeroZaGroups (vl nvec ngrp wvVal offset : Nat)
+    (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  if nvec == 0 || ngrp == 0 || vectors == 0 then sme
+  else
+    let vstride := vectors / ngrp
+    if vstride == 0 then sme
+    else
+      let vec0 := (wvVal + offset) % vstride
+      let vecBase := vec0 - (vec0 % nvec)
+      let rec zeroN : Nat → Nat → SmeState → SmeState
+        | 0, _, acc => acc
+        | n + 1, row, acc =>
+            zeroN n (row + 1) (smeSetRow acc row ZReg.zero)
+      let rec go : Nat → Nat → SmeState → SmeState
+        | 0, _, acc => acc
+        | g + 1, vec, acc =>
+            go g (vec + vstride) (zeroN nvec vec acc)
+      go ngrp vecBase sme
 
 def smeMovaReadZ (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
     (pred : PReg) (sme : SmeState) (zd : ZReg) : ZReg :=
@@ -5032,13 +5127,11 @@ def smeMovtFromTable (zt0 : ZReg) (off : Nat) : UInt64 :=
   zt0.getWord (off % 8)
 
 def smeGetTileElem (sme : SmeState) (vl : Nat) (tile r c : Nat) : UInt64 :=
-  let lanes := vl / 32
-  let row := tile * lanes + r
+  let row := tile + r * 4
   smeRowGetElem (smeGetRow sme row) 4 (c * 4)
 
 def smeSetTileElem (sme : SmeState) (vl : Nat) (tile r c : Nat) (v : UInt64) : SmeState :=
-  let lanes := vl / 32
-  let row := tile * lanes + r
+  let row := tile + r * 4
   let z := smeRowSetElem (smeGetRow sme row) v 4 (c * 4)
   smeSetRow sme row z
 
@@ -6795,6 +6888,23 @@ def exec (s : State) (i : Instr) : Outcome :=
               | .movFromTable imm rt =>
                   let v := smeMovtFromTable s.sme.zt0 imm.toNat
                   .running (next.setReg rt v)
+              | .movaMulti toZa nreg bits vertical tile wv imm z =>
+                  let wvVal := ((s.getReg wv) &&& (0xFFFFFFFF : UInt64)).toNat
+                  if toZa then
+                    let sme' := smeMovaMultiWrite vertical bits.toNat s.sve.vl
+                      nreg.toNat tile.toNat wvVal imm.toNat z.val
+                      s.sve s.sme
+                    .running { next with sme := sme' }
+                  else
+                    let sve' := smeMovaMultiRead vertical bits.toNat s.sve.vl
+                      nreg.toNat tile.toNat wvVal imm.toNat z.val
+                      s.sve s.sme
+                    .running { next with sve := sve' }
+              | .zeroZa nvec ngrp wv offset =>
+                  let wvVal := ((s.getReg wv) &&& (0xFFFFFFFF : UInt64)).toNat
+                  let sme' := smeZeroZaGroups s.sve.vl nvec.toNat ngrp.toNat
+                    wvVal offset.toNat s.sme
+                  .running { next with sme := sme' }
           | .smeAddZa vertical tile pg1 pg2 z =>
               let pred1 := s.sve.getP pg1.toNat
               let pred2 := s.sve.getP pg2.toNat

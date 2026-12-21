@@ -2247,6 +2247,101 @@ def encode (i : Instr) : UInt32 :=
               | .movFromTable imm rt =>
                   (0xC04C03E0 : UInt32) ||| ((imm &&& 7) <<< 12) |||
                     rt.val.toUInt32
+              | .movaMulti toZa nreg bits vertical tile wv imm z =>
+                  let szLog : Nat :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  let sz := UInt32.ofNat szLog
+                  let logN : Nat := if nreg == 4 then 2 else 1
+                  let immField := imm >>> UInt32.ofNat logN
+                  let wvBits : UInt32 :=
+                    if wv.val >= 12 && wv.val < 16 then
+                      (wv.val - 12).toUInt32
+                    else 0
+                  let tileMask : UInt32 :=
+                    if szLog == 0 then 0
+                    else ((1 : UInt32) <<< UInt32.ofNat szLog) - 1
+                  let common : UInt32 := (sz <<< 22)
+                    ||| (if vertical then (0x8000 : UInt32) else 0)
+                    ||| (wvBits <<< 13)
+                  if toZa then
+                    if nreg == 2 then
+                      let immBits : Nat := 3 - szLog
+                      let immMask : UInt32 :=
+                        ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+                      let comb : UInt32 :=
+                        ((tile &&& tileMask) <<< UInt32.ofNat immBits)
+                          ||| (immField &&& immMask)
+                      let znBits : UInt32 :=
+                        UInt32.ofNat ((z.val / 2) % 16)
+                      (0xC0040000 : UInt32) ||| common |||
+                        (znBits <<< 6) ||| (comb &&& 7)
+                    else if nreg == 4 then
+                      let combWidth : Nat := if szLog == 3 then 3 else 2
+                      let immBits : Nat := if szLog >= 2 then 0 else 2 - szLog
+                      let immMask : UInt32 :=
+                        ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+                      let comb : UInt32 :=
+                        ((tile &&& tileMask) <<< UInt32.ofNat immBits)
+                          ||| (immField &&& immMask)
+                      let lowMask : UInt32 := if combWidth == 3 then 7 else 3
+                      let znBits : UInt32 :=
+                        UInt32.ofNat ((z.val / 4) % 8)
+                      (0xC0040400 : UInt32) ||| common |||
+                        (znBits <<< 7) ||| (comb &&& lowMask)
+                    else 0
+                  else
+                    if nreg == 2 then
+                      let immBits : Nat := 3 - szLog
+                      let immMask : UInt32 :=
+                        ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+                      let comb : UInt32 :=
+                        ((tile &&& tileMask) <<< UInt32.ofNat immBits)
+                          ||| (immField &&& immMask)
+                      let zdBits : UInt32 :=
+                        UInt32.ofNat ((z.val / 2) % 16)
+                      (0xC0060000 : UInt32) ||| common |||
+                        ((comb &&& 7) <<< 5) ||| (zdBits <<< 1)
+                    else if nreg == 4 then
+                      let combWidth : Nat := if szLog == 3 then 3 else 2
+                      let immBits : Nat := if szLog >= 2 then 0 else 2 - szLog
+                      let immMask : UInt32 :=
+                        ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+                      let comb : UInt32 :=
+                        ((tile &&& tileMask) <<< UInt32.ofNat immBits)
+                          ||| (immField &&& immMask)
+                      let lowMask : UInt32 := if combWidth == 3 then 7 else 3
+                      let zdBits : UInt32 :=
+                        UInt32.ofNat ((z.val / 4) % 8)
+                      (0xC0060400 : UInt32) ||| common |||
+                        ((comb &&& lowMask) <<< 5) ||| (zdBits <<< 2)
+                    else 0
+              | .zeroZa nvec ngrp wv offset =>
+                  let wvBits : UInt32 :=
+                    if wv.val >= 8 && wv.val < 12 then
+                      (wv.val - 8).toUInt32
+                    else 0
+                  let base : UInt32 :=
+                    if nvec == 1 then
+                      (if ngrp == 2 then (0xC00C0000 : UInt32)
+                       else if ngrp == 4 then 0xC00E0000 else 0)
+                    else if nvec == 2 then
+                      (if ngrp == 1 then 0xC00C8000
+                       else if ngrp == 2 then 0xC00D0000
+                       else if ngrp == 4 then 0xC00D8000 else 0)
+                    else if nvec == 4 then
+                      (if ngrp == 1 then 0xC00E8000
+                       else if ngrp == 2 then 0xC00F0000
+                       else if ngrp == 4 then 0xC00F8000 else 0)
+                    else 0
+                  let shift : Nat :=
+                    if nvec == 4 then 2 else if nvec == 2 then 1 else 0
+                  let offField := offset >>> UInt32.ofNat shift
+                  let offMask : UInt32 :=
+                    if nvec == 1 then 7
+                    else if nvec == 2 then (if ngrp == 1 then 7 else 3)
+                    else (if ngrp == 1 then 3 else 1)
+                  base ||| (wvBits <<< 13) ||| (offField &&& offMask)
           | .smeAddZa vertical tile pg1 pg2 z =>
               (0xC0900000 : UInt32)
                 ||| (if vertical then (0x10000 : UInt32) else 0)

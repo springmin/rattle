@@ -216,6 +216,9 @@ inductive SmeZtOp where
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)
   | movFromTable (imm : UInt32) (rt : Reg)
+  | movaMulti (toZa : Bool) (nreg bits : UInt32) (vertical : Bool)
+      (tile : UInt32) (wv : Reg) (imm : UInt32) (z : Reg)
+  | zeroZa (nvec ngrp : UInt32) (wv : Reg) (offset : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where
