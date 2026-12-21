@@ -3365,6 +3365,40 @@ def vSha512Su1Result (vd vn vm : VReg) : VReg :=
   let sigLo := rotr64 x.lo 19 ^^^ rotr64 x.lo 61 ^^^ (x.lo >>> 6)
   { lo := w.lo + sigLo + y.lo, hi := w.hi + sigHi + y.hi }
 
+def mteTagExcluded (exclude tag : UInt64) : Bool :=
+  ((exclude >>> UInt64.ofNat (tag &&& 0xF).toNat) &&& 1) != 0
+
+def mteNextAllowedTag (exclude tag : UInt64) : UInt64 :=
+  let rec go (fuel : Nat) (t : UInt64) : UInt64 :=
+    match fuel with
+    | 0 => t &&& 0xF
+    | f + 1 =>
+        if mteTagExcluded exclude (t &&& 0xF) then go f ((t + 1) &&& 0xF)
+        else t &&& 0xF
+  go 16 (tag &&& 0xF)
+
+def mteChooseNonExcludedTag (tag offset exclude0 : UInt64) : UInt64 :=
+  let exclude := exclude0 &&& 0xFFFF
+  if exclude == 0xFFFF then 0
+  else
+    let rec go (fuel : Nat) (t off : UInt64) : UInt64 :=
+      match fuel with
+      | 0 => t &&& 0xF
+      | f + 1 =>
+          if off == 0 then mteNextAllowedTag exclude t
+          else
+            go f (mteNextAllowedTag exclude ((t + 1) &&& 0xF))
+              ((off - 1) &&& 0xF)
+    go 16 (tag &&& 0xF) (offset &&& 0xF)
+
+def mteChooseTagOrZero (s : State) (exclude0 : UInt64) :
+    UInt64 × State :=
+  let exclude := exclude0 &&& 0xFFFF
+  if !s.mteEnabled || exclude == 0xFFFF then (0, s)
+  else
+    let rtag := mteChooseNonExcludedTag ((s.rgsrEl1Tag + 1) &&& 0xF) 0 exclude
+    (rtag, { s with rgsrEl1Tag := rtag })
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -9285,6 +9319,11 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeMova _ _ _ _ _ _ _ _ => true
   | .smeZaMem _ _ _ _ _ _ _ _ _ => true
   | .smeMovaz _ _ _ _ _ _ => true
+  | .smeZtOp (.mteAddSubG _ _ _ _ _) => false
+  | .smeZtOp (.mteIrg _ _ _) => false
+  | .smeZtOp (.mteGmi _ _ _) => false
+  | .smeZtOp (.mteMem _ _ _ _ _ _) => false
+  | .smeZtOp (.mteStgp _ _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11182,6 +11221,78 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let out := vSha512Su1Result
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
+              | .mteAddSubG isSub imm6 imm4 rd rn =>
+                  let base := s.getReg rn true
+                  let offset := UInt64.ofNat (imm6.toNat * 16)
+                  let startTag := mteTagOfAddress base
+                  let rtag :=
+                    if !s.mteEnabled then 0
+                    else mteChooseNonExcludedTag startTag
+                      (UInt64.ofNat imm4.toNat) s.gcrEl1Exclude
+                  let raw := if isSub then base - offset else base + offset
+                  let res := mteAddressWithTag raw rtag
+                  .running (next.setReg rd res true)
+              | .mteIrg rd rn rm =>
+                  let base := s.getReg rn true
+                  let exReg := s.getReg rm false
+                  let exclude := (exReg ||| s.gcrEl1Exclude) &&& 0xFFFF
+                  let chosen := mteChooseTagOrZero s exclude
+                  let res := mteAddressWithTag base chosen.1
+                  let st := { next with rgsrEl1Tag := chosen.2.rgsrEl1Tag }
+                  .running (st.setReg rd res true)
+              | .mteGmi rd rn rm =>
+                  let address := s.getReg rn true
+                  let mask := s.getReg rm false
+                  let tag := mteTagOfAddress address
+                  let mask' := mask |||
+                    ((1 : UInt64) <<< UInt64.ofNat tag.toNat)
+                  .running (next.setReg rd mask' false)
+              | .mteMem kind post pre imm9 rt rn =>
+                  let base := s.getReg rn true
+                  let offset := UInt64.ofInt (sextBits imm9 9 * 16)
+                  let address := if post then base else base + offset
+                  let writeback := post || pre
+                  let wbAddr := base + offset
+                  match kind with
+                  | .ldg =>
+                      let aligned := mteGranuleAlign (base + offset)
+                      let tag := s.getMteTag aligned
+                      let old := s.getReg rt false
+                      let res := mteAddressWithTag old tag
+                      .running (next.setReg rt res false)
+                  | _ =>
+                      let data := s.getReg rt true
+                      let tag := mteTagOfAddress data
+                      let aligned := mteGranuleAlign address
+                      let mem' :=
+                        match kind with
+                        | .stzg => Memory.zeroBytes s.mem aligned 16
+                        | .stz2g => Memory.zeroBytes s.mem aligned (16 * 2)
+                        | _ => s.mem
+                      let st0 := { next with mem := mem' }
+                      let st1 := st0.setMteTag aligned tag
+                      let st2 :=
+                        match kind with
+                        | .st2g | .stz2g => st1.setMteTag (aligned + 16) tag
+                        | _ => st1
+                      let st3 :=
+                        if writeback then st2.setReg rn wbAddr true else st2
+                      .running st3
+              | .mteStgp post pre simm7 rt rt2 rn =>
+                  let base := s.getReg rn true
+                  let offset := UInt64.ofInt (sextBits simm7 7 * 16)
+                  let address := if post then base else base + offset
+                  let aligned := mteGranuleAlign address
+                  let v1 := s.getReg rt false
+                  let v2 := s.getReg rt2 false
+                  let mem1 := Memory.write64 s.mem aligned v1
+                  let mem2 := Memory.write64 mem1 (aligned + 8) v2
+                  let st0 := { next with mem := mem2 }
+                  let st1 := st0.setMteTag aligned (mteTagOfAddress address)
+                  let wbAddr := base + offset
+                  let st2 :=
+                    if post || pre then st1.setReg rn wbAddr true else st1
+                  .running st2
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4053 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4113 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -686,6 +686,13 @@ Implemented in `arm64/lean`:
   round groups with 64-bit sigma/majority and 128-bit state updates,
   SHA512SU0/SHA512SU1 message-schedule updates, encode/decode, FP access
   checks and FA64 streaming gating, and Arm64Example/AdvSimdSha512.lean,
+  MTE tag memory and tag-manipulation instructions: State allocation-tag
+  memory per 16-byte granule, ADDG/SUBG tag-offset address arithmetic with
+  GCR_EL1.Exclude and MTE enable, IRG deterministic non-excluded tag
+  insertion with RGSR state, GMI tag-bit mask insertion, STG/STZG/ST2G/
+  STZ2G and LDG tag load/store with post/pre/offset addressing and data
+  zeroing, STGP tagged doubleword pair store, encode/decode, tag helpers
+  and Arm64Example/MteTags.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

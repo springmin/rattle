@@ -2646,6 +2646,65 @@ def encode (i : Instr) : UInt32 :=
                   else (0xCE608800 : UInt32) |||
                     (vm.val.toUInt32 <<< 16) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .mteAddSubG isSub imm6 imm4 rd rn =>
+                  if imm6 > 0x3F || imm4 > 0xF ||
+                      rd.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if isSub then 0xD1800000 else 0x91800000
+                    base ||| ((imm6 &&& 0x3F) <<< 16) |||
+                      ((imm4 &&& 0xF) <<< 10) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .mteIrg rd rn rm =>
+                  if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
+                  else (0x9AC01000 : UInt32) |||
+                    (rm.val.toUInt32 <<< 16) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .mteGmi rd rn rm =>
+                  if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
+                  else (0x9AC01400 : UInt32) |||
+                    (rm.val.toUInt32 <<< 16) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .mteMem kind post pre imm9 rt rn =>
+                  if (post && pre) || imm9 > 0x1FF ||
+                      rt.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base? : Option UInt32 :=
+                      match kind with
+                      | .stg =>
+                          if post then some 0xD9200400
+                          else if pre then some 0xD9200C00
+                          else some 0xD9200800
+                      | .ldg =>
+                          if post || pre then none else some 0xD9600000
+                      | .stzg =>
+                          if post then some 0xD9600400
+                          else if pre then some 0xD9600C00
+                          else some 0xD9600800
+                      | .st2g =>
+                          if post then some 0xD9A00400
+                          else if pre then some 0xD9A00C00
+                          else some 0xD9A00800
+                      | .stz2g =>
+                          if post then some 0xD9E00400
+                          else if pre then some 0xD9E00C00
+                          else some 0xD9E00800
+                    match base? with
+                    | none => 0
+                    | some base =>
+                        base ||| ((imm9 &&& 0x1FF) <<< 12) |||
+                          (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .mteStgp post pre simm7 rt rt2 rn =>
+                  if (post && pre) || simm7 > 0x7F ||
+                      rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if post then 0x68800000
+                      else if pre then 0x69800000
+                      else 0x69000000
+                    base ||| ((simm7 &&& 0x7F) <<< 15) |||
+                      (rt2.val.toUInt32 <<< 10) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

@@ -305,6 +305,10 @@ inductive VSm3TtKind where
   | tt1a | tt1b | tt2a | tt2b
 deriving DecidableEq, Repr, Inhabited
 
+inductive MteMemKind where
+  | stg | stzg | st2g | stz2g | ldg
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveQvPermKind where
   | zipq1 | zipq2 | uzpq1 | uzpq2 | tblq | tbxq
 deriving DecidableEq, Repr, Inhabited
@@ -411,6 +415,12 @@ inductive SmeZtOp where
   | vSha512H (isH2 : Bool) (qd qn vm : Reg)
   | vSha512Su0 (vd vn : Reg)
   | vSha512Su1 (vd vn vm : Reg)
+  | mteAddSubG (isSub : Bool) (imm6 imm4 : UInt32) (rd rn : Reg)
+  | mteIrg (rd rn rm : Reg)
+  | mteGmi (rd rn rm : Reg)
+  | mteMem (kind : MteMemKind) (post pre : Bool) (imm9 : UInt32)
+      (rt rn : Reg)
+  | mteStgp (post pre : Bool) (simm7 : UInt32) (rt rt2 rn : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)

@@ -539,6 +539,11 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .vSha512H _ _ _ _ => checkFpEnabledTarget m
       | .vSha512Su0 _ _ => checkFpEnabledTarget m
       | .vSha512Su1 _ _ _ => checkFpEnabledTarget m
+      | .mteAddSubG _ _ _ _ _ => none
+      | .mteIrg _ _ _ => none
+      | .mteGmi _ _ _ => none
+      | .mteMem _ _ _ _ _ _ => none
+      | .mteStgp _ _ _ _ _ _ => none
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)

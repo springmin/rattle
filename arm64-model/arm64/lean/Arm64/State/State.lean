@@ -140,10 +140,40 @@ structure State where
   /-- User-mode SMCR_EL1 configuration: LEN[3:0], EZT0[30], FA64[31].
       Defaults to max VL with FA64 enabled for the pure model/runner. -/
   smcrEl1 : UInt64 := 0xC000000F
+  /-- MTE allocation-tag memory indexed by 16-byte tag granule number. -/
+  mtetags : UInt64 → UInt8 := fun _ => 0
+  /-- Aggregate MTE tag-access enable (modeled separately from SCTLR bits for now). -/
+  mteEnabled : Bool := false
+  /-- Modeled GCR_EL1.Exclude[15:0]. -/
+  gcrEl1Exclude : UInt64 := 0
+  /-- Modeled RGSR_EL1.TAG deterministic selection state for IRG. -/
+  rgsrEl1Tag : UInt64 := 0
   /-- If non-empty, only these ranges are readable; empty preserves unrestricted
       flat-memory behavior for the pure model. -/
   readRanges : List AddrRange := []
 deriving Inhabited
+
+/-- Allocation-tag bits [59:56] of a tagged address. -/
+def mteTagOfAddress (addr : UInt64) : UInt64 :=
+  (addr >>> 56) &&& 0xF
+
+/-- Replace allocation-tag bits [59:56] while preserving the rest of the address. -/
+def mteAddressWithTag (addr tag : UInt64) : UInt64 :=
+  (addr &&& ~~~((0xF : UInt64) <<< 56)) ||| ((tag &&& 0xF) <<< 56)
+
+/-- Align an address down to a 16-byte MTE tag granule. -/
+def mteGranuleAlign (addr : UInt64) : UInt64 :=
+  addr &&& ~~~(0xF : UInt64)
+
+/-- Read the allocation tag for the 16-byte granule containing `addr`. -/
+def State.getMteTag (s : State) (addr : UInt64) : UInt64 :=
+  (s.mtetags (addr >>> 4)).toUInt64 &&& 0xF
+
+/-- Write the allocation tag for the 16-byte granule containing `addr`. -/
+def State.setMteTag (s : State) (addr tag : UInt64) : State :=
+  let idx := addr >>> 4
+  { s with mtetags := fun i =>
+      if i = idx then UInt8.ofNat (tag &&& 0xF).toNat else s.mtetags i }
 
 /-- Effective streaming SVE vector length for pure/user-mode State execution. -/
 def State.effectiveStreamingVl (s : State) : Nat :=

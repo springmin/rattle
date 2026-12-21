@@ -542,6 +542,11 @@ pub data Instr : Type 0 where
   vSha512H : Bool → Reg → Reg → Reg → Instr
   vSha512Su0 : Reg → Reg → Instr
   vSha512Su1 : Reg → Reg → Reg → Instr
+  mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
+  mteIrg : Reg → Reg → Reg → Instr
+  mteGmi : Reg → Reg → Reg → Instr
+  mteMem : ℕ → Bool → Bool → ℕ → Reg → Reg → Instr
+  mteStgp : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3805,3 +3810,92 @@ vSha512HMask = 0xFFE0FC00
 
 abbrev pub vSha512Su0Mask : ℕ
 vSha512Su0Mask = 0xFFFFFC00
+abbrev pub mteAddGBase : ℕ
+mteAddGBase = 0x91800000
+
+abbrev pub mteSubGBase : ℕ
+mteSubGBase = 0xD1800000
+
+abbrev pub mteAddSubGMask : ℕ
+mteAddSubGMask = 0xFFC0C000
+
+abbrev pub mteImm6Shift : ℕ
+mteImm6Shift = 0x10
+
+abbrev pub mteImm4Shift : ℕ
+mteImm4Shift = 0xA
+
+abbrev pub mteIrgBase : ℕ
+mteIrgBase = 0x9AC01000
+
+abbrev pub mteGmiBase : ℕ
+mteGmiBase = 0x9AC01400
+
+abbrev pub mteTagRegMask : ℕ
+mteTagRegMask = 0xFFE0FC00
+
+abbrev pub mteTagRegRmShift : ℕ
+mteTagRegRmShift = 0x10
+
+abbrev pub mteStgPostBase : ℕ
+mteStgPostBase = 0xD9200400
+
+abbrev pub mteStgPreBase : ℕ
+mteStgPreBase = 0xD9200C00
+
+abbrev pub mteStgBase : ℕ
+mteStgBase = 0xD9200800
+
+abbrev pub mteLdgBase : ℕ
+mteLdgBase = 0xD9600000
+
+abbrev pub mteStzgPostBase : ℕ
+mteStzgPostBase = 0xD9600400
+
+abbrev pub mteStzgPreBase : ℕ
+mteStzgPreBase = 0xD9600C00
+
+abbrev pub mteStzgBase : ℕ
+mteStzgBase = 0xD9600800
+
+abbrev pub mteSt2gPostBase : ℕ
+mteSt2gPostBase = 0xD9A00400
+
+abbrev pub mteSt2gPreBase : ℕ
+mteSt2gPreBase = 0xD9A00C00
+
+abbrev pub mteSt2gBase : ℕ
+mteSt2gBase = 0xD9A00800
+
+abbrev pub mteStz2gPostBase : ℕ
+mteStz2gPostBase = 0xD9E00400
+
+abbrev pub mteStz2gPreBase : ℕ
+mteStz2gPreBase = 0xD9E00C00
+
+abbrev pub mteStz2gBase : ℕ
+mteStz2gBase = 0xD9E00800
+
+abbrev pub mteMemMask : ℕ
+mteMemMask = 0xFFE00C00
+
+abbrev pub mteImm9Shift : ℕ
+mteImm9Shift = 0xC
+
+abbrev pub mteStgpPostBase : ℕ
+mteStgpPostBase = 0x68800000
+
+abbrev pub mteStgpPreBase : ℕ
+mteStgpPreBase = 0x69800000
+
+abbrev pub mteStgpBase : ℕ
+mteStgpBase = 0x69000000
+
+abbrev pub mteStgpMask : ℕ
+mteStgpMask = 0xFFC00000
+
+abbrev pub mteStgpImmShift : ℕ
+mteStgpImmShift = 0xF
+
+abbrev pub mteStgpRt2Shift : ℕ
+mteStgpRt2Shift = 0xA
