@@ -5073,6 +5073,74 @@ def smeArrayMovaz (vl nreg wvVal offset zBase : Nat)
             go fuel (r + 1) ((vec + vstride) % vectors) sacc' macc'
       go nreg 0 vec0 sve sme
 
+/-- Address base for SME2 strided multi-vector LD1/ST1: immediate offsets are
+    signed imm4 values scaled by nreg * VL bytes; scalar-register offsets are
+    unsigned X[m] multiplied by the element byte size. -/
+def smeStridedBaseAddr (s : State) (rn : Reg) (off : SmeStrideOffset)
+    (bits nreg vl : Nat) : UInt64 :=
+  let base := s.getReg rn true
+  match off with
+  | .imm imm4 =>
+      let delta := sextBits imm4 4 * Int.ofNat (nreg * (vl / 8))
+      base + UInt64.ofInt delta
+  | .reg rm =>
+      base + s.getReg rm * UInt64.ofNat (bits / 8)
+
+/-- Load one vector of an SME2 strided multi-vector load. Elements selected by
+    the CounterToPredicate expansion of PNg are read and zero-extended into
+    their lanes; inactive elements are zero and do not touch memory. -/
+def smeStridedLoadReg (mem : Memory) (baseAddr : UInt64) (raw : UInt64)
+    (bits vl r : Nat) : ZReg :=
+  let eb := bits / 8
+  let lanes := vl / bits
+  let start := baseAddr + UInt64.ofNat (r * lanes * eb)
+  let rec go : Nat → Nat → UInt64 → ZReg → ZReg
+    | 0, _, _, acc => acc
+    | fuel + 1, e, cur, acc =>
+        let v :=
+          if counterToPredicateActive raw vl bits (r * lanes + e) then
+            readLeAux mem cur eb 0 &&& laneMaskN bits
+          else 0
+        go fuel (e + 1) (cur + UInt64.ofNat eb) (acc.setLane bits e v)
+  go lanes 0 start ZReg.zero
+
+def smeStridedLoadState (mem : Memory) (baseAddr : UInt64) (raw : UInt64)
+    (bits nreg vl rt : Nat) (sve : SveState) : SveState :=
+  let tstride := if nreg == 2 then 8 else 4
+  let rec go : Nat → Nat → SveState → SveState
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let z := smeStridedLoadReg mem baseAddr raw bits vl r
+        go fuel (r + 1) (acc.setZ (x (rt + r * tstride)) z)
+  go nreg 0 sve
+
+/-- Store one vector of an SME2 strided multi-vector store, writing only
+    active predicate elements and incrementing the contiguous address on every
+    element position. -/
+def smeStridedStoreReg (z : ZReg) (mem : Memory) (baseAddr : UInt64)
+    (raw : UInt64) (bits vl r : Nat) : Memory :=
+  let eb := bits / 8
+  let lanes := vl / bits
+  let start := baseAddr + UInt64.ofNat (r * lanes * eb)
+  let rec go : Nat → Nat → UInt64 → Memory → Memory
+    | 0, _, _, acc => acc
+    | fuel + 1, e, cur, acc =>
+        if counterToPredicateActive raw vl bits (r * lanes + e) then
+          let v := z.getLane bits e
+          go fuel (e + 1) (cur + UInt64.ofNat eb) (writeLeAux acc cur v eb 0)
+        else go fuel (e + 1) (cur + UInt64.ofNat eb) acc
+  go lanes 0 start mem
+
+def smeStridedStoreState (sve : SveState) (mem : Memory) (baseAddr : UInt64)
+    (raw : UInt64) (bits nreg vl rt : Nat) : Memory :=
+  let tstride := if nreg == 2 then 8 else 4
+  let rec go : Nat → Nat → Memory → Memory
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let z := sve.getZ (x (rt + r * tstride))
+        go fuel (r + 1) (smeStridedStoreReg z acc baseAddr raw bits vl r)
+  go nreg 0 mem
+
 /-- SME2/SME2p1 ZERO (single/double/quad-vector groups). -/
 def smeZeroZaGroups (vl nvec ngrp wvVal offset : Nat)
     (sme : SmeState) : SmeState :=
@@ -7217,6 +7285,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let addr := s.getReg rn
                   let mem' := smeStoreZt0Mem s.sme.zt0 s.mem addr
                   .running { next with mem := mem' }
+              | .strided isStore bits nreg pg rn rt off =>
+                  let bitsN := bits.toNat
+                  let nregN := nreg.toNat
+                  let baseAddr := smeStridedBaseAddr s rn off bitsN nregN s.sve.vl
+                  let raw := (s.sve.getP pg.toNat).getWord 0 &&& 0xFFFF
+                  if isStore then
+                    let mem' := smeStridedStoreState s.sve s.mem baseAddr raw
+                      bitsN nregN s.sve.vl rt.val
+                    .running { next with mem := mem' }
+                  else
+                    let sve' := smeStridedLoadState s.mem baseAddr raw
+                      bitsN nregN s.sve.vl rt.val s.sve
+                    .running { next with sve := sve' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)
                     imm.toNat s.sve.vl

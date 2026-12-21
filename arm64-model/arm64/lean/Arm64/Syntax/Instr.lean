@@ -210,9 +210,18 @@ inductive SvePredCountOp where
       (pn : UInt32) (rn rm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
+/-- Offset form for SME2 strided multi-vector loads/stores. The immediate
+    encoding stores the signed imm4 field in units of nreg * VL bytes. -/
+inductive SmeStrideOffset where
+  | imm (imm4 : UInt32)
+  | reg (rm : Reg)
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
+  | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
+      (rn rt : Reg) (off : SmeStrideOffset)
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)
   | movFromTable (imm : UInt32) (rt : Reg)

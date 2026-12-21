@@ -1605,6 +1605,30 @@ abbrev pub smeMovazArray4ToZBase : ℕ
 smeMovazArray4ToZBase = 0xC0060E00
 abbrev pub smeMovazArray4ToZMask : ℕ
 smeMovazArray4ToZMask = 0xFFFF9F03
+abbrev pub smeStridedLoadImmBase : ℕ
+smeStridedLoadImmBase = 0xA1400000
+abbrev pub smeStridedStoreImmBase : ℕ
+smeStridedStoreImmBase = 0xA1600000
+abbrev pub smeStridedLoadRegBase : ℕ
+smeStridedLoadRegBase = 0xA1000000
+abbrev pub smeStridedStoreRegBase : ℕ
+smeStridedStoreRegBase = 0xA1200000
+abbrev pub smeStridedImmMask : ℕ
+smeStridedImmMask = 0xFFF00008
+abbrev pub smeStridedRegMask : ℕ
+smeStridedRegMask = 0xFFE00008
+abbrev pub smeStridedFourRegBit : ℕ
+smeStridedFourRegBit = 0x8000
+abbrev pub smeStridedSizeShift : ℕ
+smeStridedSizeShift = 13
+abbrev pub smeStridedPgShift : ℕ
+smeStridedPgShift = 10
+abbrev pub smeStridedPgBase : ℕ
+smeStridedPgBase = 8
+abbrev pub smeStridedRnShift : ℕ
+smeStridedRnShift = 5
+abbrev pub smeStridedTBit : ℕ
+smeStridedTBit = 0x10
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

@@ -19,6 +19,26 @@ def sextBits (v : UInt32) (bits : Nat) : Int :=
   let x := v.toNat % mask
   if x >= 2 ^ (bits - 1) then (x : Int) - (mask : Int) else (x : Int)
 
+/-- Decode an SME2 strided multi-vector LD1/ST1 instruction after the
+    fixed load/store and immediate/register-offset opcode bits match. -/
+def decodeSmeStrided? (w : UInt32) (isStore isReg : Bool) : Option Instr :=
+  let nreg := if ((w >>> 15) &&& 1) != 0 then (4 : UInt32) else 2
+  if nreg == 4 && ((w >>> 2) &&& 1) != 0 then none
+  else
+    let msz := (w >>> 13) &&& 3
+    let bits : UInt32 :=
+      if msz == 0 then 8 else if msz == 1 then 16
+      else if msz == 2 then 32 else 64
+    let tBase : UInt32 := if ((w >>> 4) &&& 1) != 0 then 16 else 0
+    let zt : UInt32 :=
+      if nreg == 2 then (w &&& 7) else (w &&& 3)
+    let rt := x (tBase + zt).toNat
+    let pg : UInt32 := (8 : UInt32) + ((w >>> 10) &&& 7)
+    let rn := regField w 5
+    let off : SmeStrideOffset :=
+      if isReg then .reg (regField w 16) else .imm ((w >>> 16) &&& 0xF)
+    some (.vFp (.misc (.smeZtOp (.strided isStore bits nreg pg rn rt off))))
+
 def condOfNat? : Nat → Option Cond
   | 0 => some .eq
   | 1 => some .ne
@@ -627,6 +647,14 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeControl start sm za)))
   else if w = 0xC00800FF then some (.vFp (.misc .smeZeroZa))
   else if w = 0xC0480001 then some (.vFp (.misc .smeZeroZt0))
+  else if (w &&& 0xFFF00008) = 0xA1400000 then
+    decodeSmeStrided? w false false
+  else if (w &&& 0xFFF00008) = 0xA1600000 then
+    decodeSmeStrided? w true false
+  else if (w &&& 0xFFE00008) = 0xA1000000 then
+    decodeSmeStrided? w false true
+  else if (w &&& 0xFFE00008) = 0xA1200000 then
+    decodeSmeStrided? w true true
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)

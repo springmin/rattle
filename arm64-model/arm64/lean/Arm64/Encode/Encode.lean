@@ -2238,6 +2238,31 @@ def encode (i : Instr) : UInt32 :=
                   (0xE11F8000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
               | .storeMem rn =>
                   (0xE13F8000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+              | .strided isStore bits nreg pg rn rt off =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else
+                    let msz : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    let nregBit : UInt32 :=
+                      if nreg == 4 then 0x8000 else 0
+                    let tBit : UInt32 := if rt.val >= 16 then 0x10 else 0
+                    let ztBits : UInt32 :=
+                      if nreg == 4 then UInt32.ofNat (rt.val % 4)
+                      else UInt32.ofNat (rt.val % 8)
+                    let pgBits : UInt32 := (pg - 8) &&& 7
+                    let common : UInt32 := (msz <<< 13) ||| nregBit |||
+                      (pgBits <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
+                      tBit ||| ztBits
+                    match off with
+                    | .imm imm4 =>
+                        let high : UInt32 :=
+                          if isStore then 0xA1600000 else 0xA1400000
+                        high ||| ((imm4 &&& 0xF) <<< 16) ||| common
+                    | .reg rm =>
+                        let high : UInt32 :=
+                          if isStore then 0xA1200000 else 0xA1000000
+                        high ||| (rm.val.toUInt32 <<< 16) ||| common
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
                     zt.val.toUInt32
