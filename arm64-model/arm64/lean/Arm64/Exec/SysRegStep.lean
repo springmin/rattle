@@ -61,6 +61,16 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .tfsrEl1 => m.sys.mte.tfsrEl1
   | .gcrEl1 => m.sys.mte.gcrEl1 &&& gcrEl1WritableMask
   | .rgsrEl1 => m.sys.mte.rgsrEl1 &&& rgsrEl1SeedMask
+  | .apiaKeyLoEl1 => m.cpu.pauth.apiaLo
+  | .apiaKeyHiEl1 => m.cpu.pauth.apiaHi
+  | .apibKeyLoEl1 => m.cpu.pauth.apibLo
+  | .apibKeyHiEl1 => m.cpu.pauth.apibHi
+  | .apdaKeyLoEl1 => m.cpu.pauth.apdaLo
+  | .apdaKeyHiEl1 => m.cpu.pauth.apdaHi
+  | .apdbKeyLoEl1 => m.cpu.pauth.apdbLo
+  | .apdbKeyHiEl1 => m.cpu.pauth.apdbHi
+  | .apgaKeyLoEl1 => m.cpu.pauth.apgaLo
+  | .apgaKeyHiEl1 => m.cpu.pauth.apgaHi
   | .cntpctEl0 => physicalCounterValue m
   | .cntpCvalEl0 | .cntpCvalEl02 => m.timer.cntpCval
   | .cntpCtlEl0 | .cntpCtlEl02 => m.timer.cntpCtl
@@ -298,6 +308,26 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       mte := { m.sys.mte with gcrEl1 := v &&& gcrEl1WritableMask } } }
   | .rgsrEl1 => { m with sys := { m.sys with
       mte := { m.sys.mte with rgsrEl1 := v &&& rgsrEl1SeedMask } } }
+  | .apiaKeyLoEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apiaLo := v } } }
+  | .apiaKeyHiEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apiaHi := v } } }
+  | .apibKeyLoEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apibLo := v } } }
+  | .apibKeyHiEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apibHi := v } } }
+  | .apdaKeyLoEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apdaLo := v } } }
+  | .apdaKeyHiEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apdaHi := v } } }
+  | .apdbKeyLoEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apdbLo := v } } }
+  | .apdbKeyHiEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apdbHi := v } } }
+  | .apgaKeyLoEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apgaLo := v } } }
+  | .apgaKeyHiEl1 => { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with apgaHi := v } } }
   | .cntpctEl0 =>
       syncPhysicalTimerStatus
         { m with timer := { m.timer with cntpct := v } }
@@ -586,7 +616,7 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match mteTagFaultBeforeExecution? m with
   | some mTag => .running (tickAndService mTag 1)
   | none =>
-  match stepWithSystemVl (syncMteToCpu m) with
+  match stepWithSystemVl (syncPauthToCpu (syncMteToCpu m)) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r

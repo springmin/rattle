@@ -548,6 +548,8 @@ def scrHceBit : UInt64 := (1 : UInt64) <<< 8
 def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
 def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
+def scrApkBit : UInt64 := (1 : UInt64) <<< 16
+def scrApiBit : UInt64 := (1 : UInt64) <<< 17
 def scrAtaBit : UInt64 := (1 : UInt64) <<< 26
 def scrTerrBit : UInt64 := (1 : UInt64) <<< 15
 def scrFgtenBit : UInt64 := (1 : UInt64) <<< 27
@@ -560,6 +562,10 @@ def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
 def sctlrAta0Bit : UInt64 := (1 : UInt64) <<< 42
 def sctlrAtaBit : UInt64 := (1 : UInt64) <<< 43
+def sctlrEnDbBit : UInt64 := (1 : UInt64) <<< 13
+def sctlrEnDaBit : UInt64 := (1 : UInt64) <<< 27
+def sctlrEnIbBit : UInt64 := (1 : UInt64) <<< 30
+def sctlrEnIaBit : UInt64 := (1 : UInt64) <<< 31
 
 /-- Writable/implemented FPMR fields: F8S1[2:0], F8S2[5:3], F8D[8:6],
     OSM[14], OSC[15], LSCALE[22:16], NSCALE[31:24], LSCALE2[37:32]. -/
@@ -684,6 +690,8 @@ def hcrTeaBit : UInt64 := (1 : UInt64) <<< 37
 
 /-- HCR_EL2 E2H bit: Virtualization Host Extensions enable. -/
 def hcrE2hBit : UInt64 := (1 : UInt64) <<< 34
+def hcrApkBit : UInt64 := (1 : UInt64) <<< 40
+def hcrApiBit : UInt64 := (1 : UInt64) <<< 41
 def hcrAtaBit : UInt64 := (1 : UInt64) <<< 56
 def hcrNvBit : UInt64 := (1 : UInt64) <<< 42
 def hcrNv1Bit : UInt64 := (1 : UInt64) <<< 43
@@ -1154,6 +1162,66 @@ def syncMteFromCpu (m : MachineState) : MachineState :=
         rgsrEl1 := (m.sys.mte.rgsrEl1 &&& ~~~(0xF : UInt64)) |||
           (m.cpu.rgsrEl1Tag &&& 0xF) } } }
 
+/-- SCTLR_ELx supplying PAuth EnIA/EnIB/EnDA/EnDB for the current execution
+    regime (EL0 in host uses SCTLR_EL2, as in VHE). -/
+def pauthSctlrForEl (m : MachineState) : UInt64 :=
+  let el := m.sys.currentEl
+  if el == .el3 then m.sys.sctlrEl3
+  else if el == .el2 then m.sys.sctlrEl2
+  else if el == .el0 && elIsInHost m .el0 then m.sys.sctlrEl2
+  else m.sys.sctlrEl1
+
+def pauthEnableBit : PauthKeyKind → UInt64
+  | .ia => sctlrEnIaBit
+  | .ib => sctlrEnIbBit
+  | .da => sctlrEnDaBit
+  | .db => sctlrEnDbBit
+  | .ga => 0
+
+/-- Effective SCTLR EnIA/EnIB/EnDA/EnDB gate for a PAuth key class. PACGA has
+    no enable bit and is controlled only by the API trap. -/
+def pauthKeyEnabledAt (m : MachineState) (k : PauthKeyKind) : Bool :=
+  match k with
+  | .ga => true
+  | _ => (pauthSctlrForEl m &&& pauthEnableBit k) != 0
+
+/-- Copy architectural PAuth enable state into the pure execution State. -/
+def syncPauthToCpu (m : MachineState) : MachineState :=
+  let sctlr := pauthSctlrForEl m
+  { m with cpu := { m.cpu with
+      pauth := { m.cpu.pauth with
+        enIA := (sctlr &&& sctlrEnIaBit) != 0
+        enIB := (sctlr &&& sctlrEnIbBit) != 0
+        enDA := (sctlr &&& sctlrEnDaBit) != 0
+        enDB := (sctlr &&& sctlrEnDbBit) != 0 } } }
+
+/-- PAC instruction trap to EL2 via HCR_EL2.API (EL0 in host excluded). -/
+def pauthTrapEl2 (m : MachineState) : Bool :=
+  let el := m.sys.currentEl
+  ((el == .el0 && !elIsInHost m .el0) || el == .el1) &&
+    (m.sys.hcrEl2 &&& hcrApiBit) == 0
+
+/-- PAC instruction trap to EL3 via SCR_EL3.API. -/
+def pauthTrapEl3 (m : MachineState) : Bool :=
+  m.sys.currentEl != .el3 && (m.sys.scrEl3 &&& scrApiBit) == 0
+
+/-- Pre-execution trap target for a pointer-authentication instruction. -/
+def pauthTrapTarget? (m : MachineState) (op : PauthOp) : Option ExceptionLevel :=
+  match op with
+  | .xpaci | .xpacd => none
+  | .pacga =>
+      if pauthTrapEl2 m then some .el2
+      else if pauthTrapEl3 m then some .el3
+      else none
+  | _ =>
+      match op.keyKind? with
+      | none => none
+      | some k =>
+          if !pauthKeyEnabledAt m k then none
+          else if pauthTrapEl2 m then some .el2
+          else if pauthTrapEl3 m then some .el3
+          else none
+
 def hcrEl2ValidMask : UInt64 :=
   hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
     hcrVfBit ||| hcrViBit ||| hcrVseBit |||
@@ -1163,7 +1231,7 @@ def hcrEl2ValidMask : UInt64 :=
     hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
     ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
     hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit |||
-    hcrAtaBit
+    hcrApkBit ||| hcrApiBit ||| hcrAtaBit
 
 /-- AArch64_IsUnprivAccessPriv: whether an unprivileged load/store is treated
     as privileged at the current exception level (FEAT_NV1/NVx and VHE host). -/
@@ -1443,6 +1511,7 @@ inductive AccessTrapKind where
   | sveAccess
   | sme (etype : SmeAccessTrapType)
   | undefinedInstruction
+  | pacTrap
 deriving DecidableEq, Repr, Inhabited
 
 /-- An access trap plus the architectural target EL passed to the trap helper. -/
@@ -1467,6 +1536,13 @@ def esrForSveAccessTrap : UInt32 := 0x66000000
 
 /-- ESR value for an AdvSIMD/FP access trap: EC=0x07, IL=1. -/
 def esrForFpAccessTrap : UInt32 := 0x1E000000
+
+/-- ESR value for a PAuth instruction trap: EC=0x09, IL=1. -/
+def esrForPacTrap : UInt32 := 0x26000000
+
+/-- ESR value for a PAuth authentication failure exception: EC=0x1C, IL=1. -/
+def esrForPacFail (syndrome : UInt32) : UInt32 :=
+  (0x72000000 : UInt32) ||| (syndrome &&& 3)
 
 def cpacrCheckedAt (m : MachineState) (el : ExceptionLevel) : Bool :=
   (el == .el0 || el == .el1) && !(el == .el0 && elIsInHost m .el0)
@@ -1657,6 +1733,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
     | .sveAccess => target0 == .el1 && effectiveTge m
     | .fpAccess => target0 == .el1 && effectiveTge m
     | .undefinedInstruction => false
+    | .pacTrap => false
   let target := if routeToEl2 then .el2 else target0
   let esr :=
     match trap.kind with
@@ -1665,6 +1742,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
     | .fpAccess =>
         if routeToEl2 then (0 : UInt32) else esrForFpAccessTrap
     | .undefinedInstruction => esrForUndefinedInstruction
+    | .pacTrap => esrForPacTrap
   let source :=
     if m.sys.currentEl == target then svcSource m.sys.pstate else .lowerA64
   match target with
@@ -1701,6 +1779,9 @@ def sysRegClass : SysRegId → SysRegClass
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
   | .gcrEl1 | .rgsrEl1
+  | .apiaKeyLoEl1 | .apiaKeyHiEl1 | .apibKeyLoEl1 | .apibKeyHiEl1
+  | .apdaKeyLoEl1 | .apdaKeyHiEl1 | .apdbKeyLoEl1 | .apdbKeyHiEl1
+  | .apgaKeyLoEl1 | .apgaKeyHiEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1
@@ -1754,6 +1835,12 @@ def hostEl0TimerAccessAllowed (m : MachineState) (id : SysRegId)
 
 def isLorReg : SysRegId → Bool
   | .lorSaEl1 | .lorEaEl1 | .lorNEl1 | .lorCEl1 | .lorIdEl1 => true
+  | _ => false
+
+def isPauthKeyReg : SysRegId → Bool
+  | .apiaKeyLoEl1 | .apiaKeyHiEl1 | .apibKeyLoEl1 | .apibKeyHiEl1
+  | .apdaKeyLoEl1 | .apdaKeyHiEl1 | .apdbKeyLoEl1 | .apdbKeyHiEl1
+  | .apgaKeyLoEl1 | .apgaKeyHiEl1 => true
   | _ => false
 
 def isRasReg : SysRegId → Bool
@@ -2080,6 +2167,12 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
         else if el == .el1 && (m.sys.cptrEl2 &&& cptrTcpacBit) != 0 then .toEl2
         else if (el == .el1 || el == .el2) &&
             (m.sys.cptrEl3 &&& cptrTcpacBit) != 0 then .toEl3
+        else .none
+      else if isPauthKeyReg id then
+        if (el == .el0 || el == .el1) &&
+            (m.sys.hcrEl2 &&& hcrApkBit) == 0 then .toEl2
+        else if el != .el3 && (m.sys.scrEl3 &&& scrApkBit) == 0 then .toEl3
+        else if el == .el0 then .toEl1
         else .none
       else if isLorReg id then
         if (el == .el0 || el == .el1) && (m.sys.hcrEl2 &&& hcrTlorBit) != 0 then .toEl2

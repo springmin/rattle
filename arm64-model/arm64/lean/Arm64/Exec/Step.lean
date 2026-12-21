@@ -11293,6 +11293,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let st2 :=
                     if post || pre then st1.setReg rn wbAddr true else st1
                   .running st2
+              | .pauth op rd rn rm =>
+                  let v := s.pauth.execPauth op
+                    (s.getReg rd) (s.getReg rn true) (s.getReg rm)
+                  .running (next.setReg rd v)
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

@@ -265,6 +265,27 @@ pub data VecSize : Type 0 where
   d2 : VecSize
 
 -- A64 instruction subset corresponding to Lean `Arm64.Instr`.
+pub data PauthOp : Type 0 where
+  pacia : PauthOp
+  pacib : PauthOp
+  pacda : PauthOp
+  pacdb : PauthOp
+  autia : PauthOp
+  autib : PauthOp
+  autda : PauthOp
+  autdb : PauthOp
+  paciza : PauthOp
+  pacizb : PauthOp
+  pacdza : PauthOp
+  pacdzb : PauthOp
+  autiza : PauthOp
+  autizb : PauthOp
+  autdza : PauthOp
+  autdzb : PauthOp
+  xpaci : PauthOp
+  xpacd : PauthOp
+  pacga : PauthOp
+
 pub data Instr : Type 0 where
   nop : Instr
   movz : Reg → ℕ → ℕ → Instr
@@ -547,6 +568,7 @@ pub data Instr : Type 0 where
   mteGmi : Reg → Reg → Reg → Instr
   mteMem : ℕ → Bool → Bool → ℕ → Reg → Reg → Instr
   mteStgp : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  pauth : PauthOp → Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3899,3 +3921,59 @@ mteStgpImmShift = 0xF
 
 abbrev pub mteStgpRt2Shift : ℕ
 mteStgpRt2Shift = 0xA
+
+-- Pointer-authentication instruction encodings and fixed masks.
+abbrev pub pauthPacIABase : ℕ
+pauthPacIABase = 0xDAC10000
+abbrev pub pauthPacIBBase : ℕ
+pauthPacIBBase = 0xDAC10400
+abbrev pub pauthPacDABase : ℕ
+pauthPacDABase = 0xDAC10800
+abbrev pub pauthPacDBBase : ℕ
+pauthPacDBBase = 0xDAC10C00
+abbrev pub pauthAutIABase : ℕ
+pauthAutIABase = 0xDAC11000
+abbrev pub pauthAutIBBase : ℕ
+pauthAutIBBase = 0xDAC11400
+abbrev pub pauthAutDABase : ℕ
+pauthAutDABase = 0xDAC11800
+abbrev pub pauthAutDBBase : ℕ
+pauthAutDBBase = 0xDAC11C00
+abbrev pub pauthPacIZABase : ℕ
+pauthPacIZABase = 0xDAC123E0
+abbrev pub pauthPacIZBBase : ℕ
+pauthPacIZBBase = 0xDAC127E0
+abbrev pub pauthPacDZABase : ℕ
+pauthPacDZABase = 0xDAC12BE0
+abbrev pub pauthPacDZBBase : ℕ
+pauthPacDZBBase = 0xDAC12FE0
+abbrev pub pauthAutIZABase : ℕ
+pauthAutIZABase = 0xDAC133E0
+abbrev pub pauthAutIZBBase : ℕ
+pauthAutIZBBase = 0xDAC137E0
+abbrev pub pauthAutDZABase : ℕ
+pauthAutDZABase = 0xDAC13BE0
+abbrev pub pauthAutDZBBase : ℕ
+pauthAutDZBBase = 0xDAC13FE0
+abbrev pub pauthXpacIBase : ℕ
+pauthXpacIBase = 0xDAC143E0
+abbrev pub pauthXpacDBase : ℕ
+pauthXpacDBase = 0xDAC147E0
+abbrev pub pauthPacGABase : ℕ
+pauthPacGABase = 0x9AC03000
+abbrev pub pauthGenericMask : ℕ
+pauthGenericMask = 0xFFFFE000
+abbrev pub pauthZeroMask : ℕ
+pauthZeroMask = 0xFFFFE3E0
+abbrev pub pauthXpacMask : ℕ
+pauthXpacMask = 0xFFFFFBE0
+abbrev pub pauthPacGAMask : ℕ
+pauthPacGAMask = 0xFFE0FC00
+abbrev pub pauthRdShift : ℕ
+pauthRdShift = 0
+abbrev pub pauthRnShift : ℕ
+pauthRnShift = 5
+abbrev pub pauthRmShift : ℕ
+pauthRmShift = 16
+abbrev pub pauthOpShift : ℕ
+pauthOpShift = 10

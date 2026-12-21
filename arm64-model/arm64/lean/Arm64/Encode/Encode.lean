@@ -2705,6 +2705,46 @@ def encode (i : Instr) : UInt32 :=
                     base ||| ((simm7 &&& 0x7F) <<< 15) |||
                       (rt2.val.toUInt32 <<< 10) |||
                       (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .pauth op rd rn rm =>
+                  let base? : Option UInt32 :=
+                    match op with
+                    | .pacia => some 0xDAC10000
+                    | .pacib => some 0xDAC10400
+                    | .pacda => some 0xDAC10800
+                    | .pacdb => some 0xDAC10C00
+                    | .autia => some 0xDAC11000
+                    | .autib => some 0xDAC11400
+                    | .autda => some 0xDAC11800
+                    | .autdb => some 0xDAC11C00
+                    | .paciza => some 0xDAC123E0
+                    | .pacizb => some 0xDAC127E0
+                    | .pacdza => some 0xDAC12BE0
+                    | .pacdzb => some 0xDAC12FE0
+                    | .autiza => some 0xDAC133E0
+                    | .autizb => some 0xDAC137E0
+                    | .autdza => some 0xDAC13BE0
+                    | .autdzb => some 0xDAC13FE0
+                    | .xpaci => some 0xDAC143E0
+                    | .xpacd => some 0xDAC147E0
+                    | .pacga => some 0x9AC03000
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      match op with
+                      | .xpaci | .xpacd =>
+                          if rd.val >= 32 then 0
+                          else base ||| rd.val.toUInt32
+                      | .pacga =>
+                          if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
+                          else base ||| (rm.val.toUInt32 <<< 16) |||
+                            (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+                      | .paciza | .pacizb | .pacdza | .pacdzb
+                      | .autiza | .autizb | .autdza | .autdzb =>
+                          if rd.val >= 32 then 0
+                          else base ||| rd.val.toUInt32
+                      | _ =>
+                          if rd.val >= 32 || rn.val >= 32 then 0
+                          else base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

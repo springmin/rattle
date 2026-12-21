@@ -1028,6 +1028,16 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5385600 then some .tfsrEl1
   else if base = 0xD53810C0 then some .gcrEl1
   else if base = 0xD53810A0 then some .rgsrEl1
+  else if base = 0xD5382100 then some .apiaKeyLoEl1
+  else if base = 0xD5382120 then some .apiaKeyHiEl1
+  else if base = 0xD5382140 then some .apibKeyLoEl1
+  else if base = 0xD5382160 then some .apibKeyHiEl1
+  else if base = 0xD5382200 then some .apdaKeyLoEl1
+  else if base = 0xD5382220 then some .apdaKeyHiEl1
+  else if base = 0xD5382240 then some .apdbKeyLoEl1
+  else if base = 0xD5382260 then some .apdbKeyHiEl1
+  else if base = 0xD5382300 then some .apgaKeyLoEl1
+  else if base = 0xD5382320 then some .apgaKeyHiEl1
   else if base = 0xD53BE020 then some .cntpctEl0
   else if base = 0xD53BE240 then some .cntpCvalEl0
   else if base = 0xD53BE220 then some .cntpCtlEl0
@@ -1581,6 +1591,36 @@ def decode? (w : UInt32) : Option Instr :=
   if w = 0xD503201F then some .nop
   else if (w &&& 0xFFE0001F) = 0xD4200000 then
     some (.vFp (.misc (.smeZtOp (.brk ((w >>> 5) &&& 0xFFFF)))))
+  else if (w &&& 0xFFFFE000) = 0xDAC10000 then
+    let op : PauthOp :=
+      match field w 10 3 with
+      | 0 => .pacia
+      | 1 => .pacib
+      | 2 => .pacda
+      | 3 => .pacdb
+      | 4 => .autia
+      | 5 => .autib
+      | 6 => .autda
+      | _ => .autdb
+    some (.vFp (.misc (.smeZtOp (.pauth op (regField w 0) (regField w 5) (x 0)))))
+  else if (w &&& 0xFFFFE3E0) = 0xDAC123E0 then
+    let op : PauthOp :=
+      match field w 10 3 with
+      | 0 => .paciza
+      | 1 => .pacizb
+      | 2 => .pacdza
+      | 3 => .pacdzb
+      | 4 => .autiza
+      | 5 => .autizb
+      | 6 => .autdza
+      | _ => .autdzb
+    some (.vFp (.misc (.smeZtOp (.pauth op (regField w 0) (x 31) (x 0)))))
+  else if (w &&& 0xFFFFFBE0) = 0xDAC143E0 then
+    let op : PauthOp := if ((w >>> 10) &&& 1) == 0 then .xpaci else .xpacd
+    some (.vFp (.misc (.smeZtOp (.pauth op (regField w 0) (x 0) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x9AC03000 then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacga
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFF3FFC00) = 0x05243800 then
     let sz := field w 22 2
     let bits : UInt32 :=

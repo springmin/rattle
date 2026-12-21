@@ -544,6 +544,10 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .mteGmi _ _ _ => none
       | .mteMem _ _ _ _ _ _ => none
       | .mteStgp _ _ _ _ _ _ => none
+      | .pauth op _ _ _ =>
+          match pauthTrapTarget? m op with
+          | some target => some { kind := .pacTrap, target := target }
+          | none => none
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)
@@ -899,7 +903,7 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match mteTagFaultBeforeExecution? m with
   | some mTag => .running (advance mTag)
   | none =>
-  match stepWithSystemVl (syncMteToCpu m) with
+  match stepWithSystemVl (syncPauthToCpu (syncMteToCpu m)) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r

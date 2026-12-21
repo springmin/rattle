@@ -309,6 +309,19 @@ inductive MteMemKind where
   | stg | stzg | st2g | stz2g | ldg
 deriving DecidableEq, Repr, Inhabited
 
+inductive PauthKeyKind where
+  | ia | ib | da | db | ga
+deriving DecidableEq, Repr, Inhabited
+
+inductive PauthOp where
+  | pacia | pacib | pacda | pacdb
+  | autia | autib | autda | autdb
+  | paciza | pacizb | pacdza | pacdzb
+  | autiza | autizb | autdza | autdzb
+  | xpaci | xpacd
+  | pacga
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveQvPermKind where
   | zipq1 | zipq2 | uzpq1 | uzpq2 | tblq | tbxq
 deriving DecidableEq, Repr, Inhabited
@@ -421,6 +434,7 @@ inductive SmeZtOp where
   | mteMem (kind : MteMemKind) (post pre : Bool) (imm9 : UInt32)
       (rt rn : Reg)
   | mteStgp (post pre : Bool) (simm7 : UInt32) (rt rt2 rn : Reg)
+  | pauth (op : PauthOp) (rd rn rm : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
@@ -800,6 +814,9 @@ inductive SysRegId where
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
   | gcrEl1 | rgsrEl1
+  | apiaKeyLoEl1 | apiaKeyHiEl1 | apibKeyLoEl1 | apibKeyHiEl1
+  | apdaKeyLoEl1 | apdaKeyHiEl1 | apdbKeyLoEl1 | apdbKeyHiEl1
+  | apgaKeyLoEl1 | apgaKeyHiEl1
   | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0 | cntpTvalEl0
   | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntvTvalEl0 | cntfrqEl0
   | cntpTvalEl02 | cntpCtlEl02 | cntpCvalEl02
@@ -868,6 +885,16 @@ def SysRegId.code : SysRegId → UInt32
   | .tfsrEl1 => 0xD5385600
   | .gcrEl1 => 0xD53810C0
   | .rgsrEl1 => 0xD53810A0
+  | .apiaKeyLoEl1 => 0xD5382100
+  | .apiaKeyHiEl1 => 0xD5382120
+  | .apibKeyLoEl1 => 0xD5382140
+  | .apibKeyHiEl1 => 0xD5382160
+  | .apdaKeyLoEl1 => 0xD5382200
+  | .apdaKeyHiEl1 => 0xD5382220
+  | .apdbKeyLoEl1 => 0xD5382240
+  | .apdbKeyHiEl1 => 0xD5382260
+  | .apgaKeyLoEl1 => 0xD5382300
+  | .apgaKeyHiEl1 => 0xD5382320
   | .cntpctEl0 => 0xD53BE020
   | .cntpCvalEl0 => 0xD53BE240
   | .cntpCtlEl0 => 0xD53BE220

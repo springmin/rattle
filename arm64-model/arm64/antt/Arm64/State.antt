@@ -151,6 +151,16 @@ pub data SysRegId : Type 0 where
   tfsrEl1 : SysRegId
   gcrEl1 : SysRegId
   rgsrEl1 : SysRegId
+  apiaKeyLoEl1 : SysRegId
+  apiaKeyHiEl1 : SysRegId
+  apibKeyLoEl1 : SysRegId
+  apibKeyHiEl1 : SysRegId
+  apdaKeyLoEl1 : SysRegId
+  apdaKeyHiEl1 : SysRegId
+  apdbKeyLoEl1 : SysRegId
+  apdbKeyHiEl1 : SysRegId
+  apgaKeyLoEl1 : SysRegId
+  apgaKeyHiEl1 : SysRegId
   cntpTvalEl02 : SysRegId
   cntpCtlEl02 : SysRegId
   cntpCvalEl02 : SysRegId
@@ -336,6 +346,16 @@ sysRegCode zcrEl1 = 0xD5381200
 sysRegCode tfsrEl1 = 0xD5385600
 sysRegCode gcrEl1 = 0xD53810C0
 sysRegCode rgsrEl1 = 0xD53810A0
+sysRegCode apiaKeyLoEl1 = 0xD5382100
+sysRegCode apiaKeyHiEl1 = 0xD5382120
+sysRegCode apibKeyLoEl1 = 0xD5382140
+sysRegCode apibKeyHiEl1 = 0xD5382160
+sysRegCode apdaKeyLoEl1 = 0xD5382200
+sysRegCode apdaKeyHiEl1 = 0xD5382220
+sysRegCode apdbKeyLoEl1 = 0xD5382240
+sysRegCode apdbKeyHiEl1 = 0xD5382260
+sysRegCode apgaKeyLoEl1 = 0xD5382300
+sysRegCode apgaKeyHiEl1 = 0xD5382320
 sysRegCode cntpTvalEl02 = 0xD53DE200
 sysRegCode cntpCtlEl02 = 0xD53DE220
 sysRegCode cntpCvalEl02 = 0xD53DE240
@@ -408,6 +428,10 @@ abbrev pub scrHxenBit : ℕ
 scrHxenBit = 0x4000000000
 abbrev pub scrAtaBit : ℕ
 scrAtaBit = 0x4000000
+abbrev pub scrApkBit : ℕ
+scrApkBit = 0x10000
+abbrev pub scrApiBit : ℕ
+scrApiBit = 0x20000
 abbrev pub hcrxTmeaBit : ℕ
 hcrxTmeaBit = 0x1000
 abbrev pub hcrxEl2ValidMask : ℕ
@@ -537,6 +561,10 @@ abbrev pub hcrE2hBit : ℕ
 hcrE2hBit = 0x400000000
 abbrev pub hcrAtaBit : ℕ
 hcrAtaBit = 0x100000000000000
+abbrev pub hcrApkBit : ℕ
+hcrApkBit = 0x10000000000
+abbrev pub hcrApiBit : ℕ
+hcrApiBit = 0x20000000000
 abbrev pub syncExternalAbortFaultStatus : ℕ
 syncExternalAbortFaultStatus = 0x10
 abbrev pub dataAbortEsrBase : ℕ
@@ -551,6 +579,12 @@ abbrev pub dataAbortEsrTagCheckWriteBit : ℕ
 dataAbortEsrTagCheckWriteBit = 0x40
 abbrev pub dataAbortEsrTagCheckWrite : ℕ
 dataAbortEsrTagCheckWrite = 0x90000051
+abbrev pub esrForPacTrap : ℕ
+esrForPacTrap = 0x26000000
+abbrev pub esrForPacFailBase : ℕ
+esrForPacFailBase = 0x72000000
+abbrev pub pacFailSyndromeMask : ℕ
+pacFailSyndromeMask = 3
 abbrev pub sctlrUciBit : ℕ
 sctlrUciBit = 0x4000000
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.
@@ -667,7 +701,7 @@ nv2HdfgwtrOffset = 0x1D8
 abbrev pub eretTrapEsrBase : ℕ
 eretTrapEsrBase = 0x6A000000
 abbrev pub hcrEl2ValidMask : ℕ
-hcrEl2ValidMask = 0x1002C3C9FFFE1F9
+hcrEl2ValidMask = 0x1002F3C9FFFE1F9
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
@@ -1011,6 +1045,14 @@ abbrev pub sctlrAta0Bit : ℕ
 sctlrAta0Bit = 0x40000000000
 abbrev pub sctlrAtaBit : ℕ
 sctlrAtaBit = 0x80000000000
+abbrev pub sctlrEnDbBit : ℕ
+sctlrEnDbBit = 0x2000
+abbrev pub sctlrEnDaBit : ℕ
+sctlrEnDaBit = 0x8000000
+abbrev pub sctlrEnIbBit : ℕ
+sctlrEnIbBit = 0x40000000
+abbrev pub sctlrEnIaBit : ℕ
+sctlrEnIaBit = 0x80000000
 abbrev pub hcrxEnfpmBit : ℕ
 hcrxEnfpmBit = 0x800000
 
@@ -1257,3 +1299,17 @@ abbrev pub mteGranuleShift : ℕ
 mteGranuleShift = 4
 abbrev pub mteGranuleMask : ℕ
 mteGranuleMask = 0xFFFFFFFFFFFFFFF0
+
+-- Pointer-authentication PAC field and deterministic model constants.
+abbrev pub pauthBottomPacBit : ℕ
+pauthBottomPacBit = 48
+abbrev pub pauthLow48Mask : ℕ
+pauthLow48Mask = 0x0000FFFFFFFFFFFF
+abbrev pub pauthPacTopByteMask : ℕ
+pauthPacTopByteMask = 0xFF00000000000000
+abbrev pub pauthPacMidMask : ℕ
+pauthPacMidMask = 0x007F000000000000
+abbrev pub pauthRangeBit : ℕ
+pauthRangeBit = 0x80000000000000
+abbrev pub pauthErrorBitsMask : ℕ
+pauthErrorBitsMask = 0x6000000000000000
