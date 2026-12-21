@@ -672,6 +672,20 @@ def decodeSmeFpCvtNarrow? (w : UInt32) (kind : SmeFpCvtNarrowKind) : Option Inst
   let zd := regField w 0
   some (.vFp (.misc (.smeZtOp (.fpCvtNarrow kind zd zn))))
 
+/-- Decode two-register SME2 saturating extract-narrow SQCVT/SQCVTU/UQCVT. -/
+def decodeSmeSatNarrow2? (w : UInt32) (kind : SmeSatNarrowKind) : Option Instr :=
+  let zn := x ((((w >>> 6) &&& (0xF : UInt32)).toNat) * 2)
+  let zd := regField w 0
+  some (.vFp (.misc (.smeZtOp (.satNarrow kind 2 16 zd zn))))
+
+/-- Decode four-register SME2 saturating extract-narrow SQCVT/SQCVTN/
+    SQCVTU/SQCVTUN/UQCVT/UQCVTN with 8-bit or 16-bit destination lanes. -/
+def decodeSmeSatNarrow4? (w : UInt32) (kind : SmeSatNarrowKind) : Option Instr :=
+  let zn := x ((((w >>> 7) &&& (0x7 : UInt32)).toNat) * 4)
+  let zd := regField w 0
+  let esize : UInt32 := if ((w >>> 23) &&& (1 : UInt32)) != 0 then 16 else 8
+  some (.vFp (.misc (.smeZtOp (.satNarrow kind 4 esize zd zn))))
+
 /-- Decode SME2 FP8 sparse TMOP (FTMOPA widening 2-way FP8->FP16 and
     widening 4-way FP8->FP32). -/
 def decodeSmeFp8Tmop? (w : UInt32) (bits : UInt32) : Option Instr :=
@@ -1997,6 +2011,24 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeFpCvtNarrow? w .bfcvt
   else if (w &&& 0xFFFFFC20) = 0xC160E020 then
     decodeSmeFpCvtNarrow? w .bfcvtn
+  else if (w &&& 0xFFFFFC20) = 0xC123E000 then
+    decodeSmeSatNarrow2? w .sqcvt
+  else if (w &&& 0xFFFFFC20) = 0xC163E000 then
+    decodeSmeSatNarrow2? w .sqcvtu
+  else if (w &&& 0xFFFFFC20) = 0xC123E020 then
+    decodeSmeSatNarrow2? w .uqcvt
+  else if (w &&& 0xFF7FFC60) = 0xC133E000 then
+    decodeSmeSatNarrow4? w .sqcvt
+  else if (w &&& 0xFF7FFC60) = 0xC133E040 then
+    decodeSmeSatNarrow4? w .sqcvtn
+  else if (w &&& 0xFF7FFC60) = 0xC173E000 then
+    decodeSmeSatNarrow4? w .sqcvtu
+  else if (w &&& 0xFF7FFC60) = 0xC173E040 then
+    decodeSmeSatNarrow4? w .sqcvtun
+  else if (w &&& 0xFF7FFC60) = 0xC133E020 then
+    decodeSmeSatNarrow4? w .uqcvt
+  else if (w &&& 0xFF7FFC60) = 0xC133E060 then
+    decodeSmeSatNarrow4? w .uqcvtn
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

@@ -2523,6 +2523,41 @@ def encode (i : Instr) : UInt32 :=
                   if zd.val >= 32 || zn.val >= 32 || zn.val % 2 != 0 then 0
                   else base ||| (UInt32.ofNat (zn.val / 2) <<< 6) |||
                     zd.val.toUInt32
+              | .satNarrow kind nreg esize zd zn =>
+                  if nreg == 2 then
+                    if esize != 16 || zd.val >= 32 || zn.val >= 32 ||
+                        zn.val % 2 != 0 then 0
+                    else
+                      let base? : Option UInt32 :=
+                        match kind with
+                        | .sqcvt => some 0xC123E000
+                        | .sqcvtu => some 0xC163E000
+                        | .uqcvt => some 0xC123E020
+                        | _ => none
+                      match base? with
+                      | none => 0
+                      | some base =>
+                          base ||| (UInt32.ofNat (zn.val / 2) <<< 6) |||
+                            zd.val.toUInt32
+                  else if nreg == 4 then
+                    if (esize != 8 && esize != 16) || zd.val >= 32 ||
+                        zn.val >= 32 || zn.val % 4 != 0 then 0
+                    else
+                      let szBit : UInt32 := if esize == 16 then 0x800000 else 0
+                      let base? : Option UInt32 :=
+                        match kind with
+                        | .sqcvt => some 0xC133E000
+                        | .sqcvtn => some 0xC133E040
+                        | .sqcvtu => some 0xC173E000
+                        | .sqcvtun => some 0xC173E040
+                        | .uqcvt => some 0xC133E020
+                        | .uqcvtn => some 0xC133E060
+                      match base? with
+                      | none => 0
+                      | some base =>
+                          base ||| szBit |||
+                            (UInt32.ofNat (zn.val / 4) <<< 7) ||| zd.val.toUInt32
+                  else 0
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else

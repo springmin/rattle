@@ -6053,6 +6053,49 @@ def smeFpCvtNarrowState (kind : SmeFpCvtNarrowKind) (vl zd zn : Nat)
         go (e + 1) f ((acc.setLane 16 i1 r1).setLane 16 i2 r2)
   sve.setZ (x zd) (go 0 elements ZReg.zero)
 
+def smeSatNarrowSignedSrc : SmeSatNarrowKind → Bool
+  | .uqcvt | .uqcvtn => false
+  | _ => true
+
+def smeSatNarrowUnsignedDst : SmeSatNarrowKind → Bool
+  | .sqcvtu | .sqcvtun | .uqcvt | .uqcvtn => true
+  | _ => false
+
+def smeSatNarrowInterleaved : SmeSatNarrowKind → Bool
+  | .sqcvtn | .sqcvtun | .uqcvtn => true
+  | _ => false
+
+/-- Execute SME2 saturating extract-narrow conversions SQCVT/SQCVTU/UQCVT
+    (two or four source registers, contiguous split) and SQCVTN/SQCVTUN/
+    UQCVTN (four source registers, four-way interleaved). -/
+def smeSatNarrowState (kind : SmeSatNarrowKind) (nreg esize vl zd zn : Nat)
+    (sve : SveState) : SveState :=
+  let srcBits := nreg * esize
+  let elements := vl / srcBits
+  let signedSrc := smeSatNarrowSignedSrc kind
+  let unsignedDst := smeSatNarrowUnsignedDst kind
+  let interleave := smeSatNarrowInterleaved kind
+  let conv (op : ZReg) (e : Nat) : UInt64 :=
+    let raw := op.getLane srcBits e
+    let v : Int :=
+      if signedSrc then laneSignedN raw srcBits else (raw.toNat : Int)
+    if unsignedDst then sveClampUnsigned v esize else sveClampSigned v esize
+  let rec go (r fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let op := sve.getZ (x (zn + r))
+        let rec goE (e fuelE : Nat) (accE : ZReg) : ZReg :=
+          match fuelE with
+          | 0 => accE
+          | fe + 1 =>
+              let outIdx :=
+                if interleave then 4 * e + r else r * elements + e
+              goE (e + 1) fe
+                (accE.setLane esize outIdx (conv op e))
+        go (r + 1) f (goE 0 elements acc)
+  sve.setZ (x zd) (go 0 nreg ZReg.zero)
+
 /-- Execute SME2 ZA FP8 dot-product over selected ZA rows. -/
 def smeZaFp8DotVec (bits vl : Nat) (fpmr : UInt64)
     (a b old : ZReg) : ZReg :=
@@ -9743,6 +9786,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .fpCvtNarrow kind zd zn =>
                   let sve' := smeFpCvtNarrowState kind s.sve.vl
                     zd.val zn.val s.sve
+                  .running { next with sve := sve' }
+              | .satNarrow kind nreg esize zd zn =>
+                  let sve' := smeSatNarrowState kind nreg.toNat esize.toNat
+                    s.sve.vl zd.val zn.val s.sve
                   .running { next with sve := sve' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat
