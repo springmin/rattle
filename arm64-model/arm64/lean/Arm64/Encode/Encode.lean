@@ -2919,22 +2919,31 @@ def encode (i : Instr) : UInt32 :=
                   else
                     let base? : Option UInt32 :=
                       match kind with
-                      | .sdot | .udot =>
-                          if bits != 32 && bits != 64 then none
+                      | .sdot | .udot | .sudot | .usdot =>
+                          let isMixed := kind == .sudot || kind == .usdot
+                          if (isMixed && bits != 32) ||
+                              (!isMixed && bits != 32 && bits != 64) then none
+                          else if kind == .sudot && form == .zzw then none
                           else
                             let szBit : UInt32 :=
                               if bits == 64 then (1 : UInt32) <<< 22 else 0
                             let uBit : UInt32 :=
                               match kind with
-                              | .udot => 0x10
+                              | .udot | .sudot => 0x10
+                              | _ => 0
+                            let sBit : UInt32 :=
+                              match kind with
+                              | .sudot | .usdot => 0x8
                               | _ => 0
                             match form with
                             | .zzv =>
                                 some ((if nreg == 2 then 0xC1201400
-                                       else 0xC1301400) ||| szBit ||| uBit)
+                                       else 0xC1301400) ||| szBit ||| uBit |||
+                                  sBit)
                             | .zzw =>
                                 some ((if nreg == 2 then 0xC1A01400
-                                       else 0xC1A11400) ||| szBit ||| uBit)
+                                       else 0xC1A11400) ||| szBit ||| uBit |||
+                                  sBit)
                       | .bfdot =>
                           if bits != 32 then none
                           else
@@ -3000,6 +3009,36 @@ def encode (i : Instr) : UInt32 :=
                               else
                                 UInt32.ofNat ((zm.val / 4) % 8) <<< 18
                         base ||| wvBits ||| offBits ||| znBits ||| zmBits
+              | .zaDotIdx kind nreg wv offset zn zm index =>
+                  let base? : Option UInt32 :=
+                    match kind with
+                    | .sudot =>
+                        if nreg == 2 then some 0xC1501038
+                        else if nreg == 4 then some 0xC1509038
+                        else none
+                    | .usdot =>
+                        if nreg == 2 then some 0xC1501028
+                        else if nreg == 4 then some 0xC1509028
+                        else none
+                    | _ => none
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if index > 3 || wv.val < 8 || wv.val >= 12 then 0
+                      else
+                        let wvBits : UInt32 :=
+                          (wv.val - 8).toUInt32 <<< 13
+                        let offBits : UInt32 := offset &&& 7
+                        let zmBits : UInt32 :=
+                          UInt32.ofNat (zm.val % 16) <<< 16
+                        let znBits : UInt32 :=
+                          if nreg == 2 then
+                            UInt32.ofNat ((zn.val / 2) % 16) <<< 6
+                          else
+                            UInt32.ofNat ((zn.val / 4) % 8) <<< 7
+                        let idxBits : UInt32 := (index &&& 3) <<< 10
+                        base ||| wvBits ||| offBits ||| znBits ||| zmBits |||
+                          idxBits
               | .zaFma kind form bits nreg wv offset zn zm =>
                   if nreg != 2 && nreg != 4 then 0
                   else
@@ -3184,7 +3223,7 @@ def encode (i : Instr) : UInt32 :=
                         else none
                   let uBit : UInt32 :=
                     match kind with
-                    | .umlal | .umlsl => 0x10
+                    | .umlal | .umlsl | .sumlal => 0x10
                     | _ => 0
                   let sBit : UInt32 :=
                     match kind with
@@ -3505,6 +3544,9 @@ def encode (i : Instr) : UInt32 :=
                           idxBits
               | .zaQuad kind form bits nreg wv offset zn zm =>
                   if (bits != 32 && bits != 64) || nreg == 0 || nreg > 4 then 0
+                  else if (kind == .sumlal || kind == .usmlal) &&
+                      (bits != 32 || form != .zzv ||
+                        (kind == .sumlal && nreg == 1)) then 0
                   else
                     let base? : Option UInt32 :=
                       match form with
@@ -3521,11 +3563,15 @@ def encode (i : Instr) : UInt32 :=
                       if bits == 64 then (0x400000 : UInt32) else 0
                     let uBit : UInt32 :=
                       match kind with
-                      | .umlal | .umlsl => 0x10
+                      | .umlal | .umlsl | .sumlal => 0x10
                       | _ => 0
                     let sBit : UInt32 :=
                       match kind with
                       | .smlsl | .umlsl => 0x8
+                      | _ => 0
+                    let opBit : UInt32 :=
+                      match kind with
+                      | .sumlal | .usmlal => 0x4
                       | _ => 0
                     match base? with
                     | none => 0
@@ -3549,9 +3595,11 @@ def encode (i : Instr) : UInt32 :=
                               else
                                 (UInt32.ofNat ((zn.val / 4) % 8) <<< 7,
                                   UInt32.ofNat ((zm.val / 4) % 8) <<< 18)
-                        base ||| szBit ||| uBit ||| sBit ||| wvBits ||| offBits |||
-                          znBits ||| zmBits
+                        base ||| szBit ||| uBit ||| sBit ||| opBit |||
+                          wvBits ||| offBits ||| znBits ||| zmBits
               | .zaQuadIdx kind bits nreg wv offset zn zm index =>
+                  if (kind == .sumlal || kind == .usmlal) && bits != 32 then 0
+                  else
                   let base? : Option UInt32 :=
                     if bits == 32 then
                       if nreg == 1 then some 0xC1000000
@@ -3567,11 +3615,15 @@ def encode (i : Instr) : UInt32 :=
                   let maxIndex : UInt32 := if bits == 32 then 15 else 7
                   let uBit : UInt32 :=
                     match kind with
-                    | .umlal | .umlsl => 0x10
+                    | .umlal | .umlsl | .sumlal => 0x10
                     | _ => 0
                   let sBit : UInt32 :=
                     match kind with
                     | .smlsl | .umlsl => 0x8
+                    | _ => 0
+                  let opBit : UInt32 :=
+                    match kind with
+                    | .sumlal | .usmlal => if nreg == 1 then 0x4 else 0x20
                     | _ => 0
                   match base? with
                   | none => 0
@@ -3609,7 +3661,7 @@ def encode (i : Instr) : UInt32 :=
                             else
                               (((index >>> 2) &&& 1) <<< 10) |||
                                 ((index &&& 3) <<< 1)
-                        base ||| uBit ||| sBit ||| wvBits ||| offBits |||
+                        base ||| uBit ||| sBit ||| opBit ||| wvBits ||| offBits |||
                           znBits ||| zmBits ||| idxBits
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||

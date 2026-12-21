@@ -180,7 +180,12 @@ def decodeSmeZaDot? (w : UInt32) (isBf : Bool) (form : SmeZaDotForm)
     (nreg : UInt32) : Option Instr :=
   let kind : SmeZaDotKind :=
     if isBf then .bfdot
-    else if ((w >>> 4) &&& 1) != 0 then .udot else .sdot
+    else
+      match ((w >>> 4) &&& 1) != 0, ((w >>> 3) &&& 1) != 0 with
+      | false, false => .sdot
+      | true, false => .udot
+      | false, true => .usdot
+      | true, true => .sudot
   let bits : UInt32 :=
     if isBf then 32 else if ((w >>> 22) &&& 1) != 0 then 64 else 32
   let wv := x (8 + ((w >>> 13) &&& 3).toNat)
@@ -198,6 +203,19 @@ def decodeSmeZaDot? (w : UInt32) (isBf : Bool) (form : SmeZaDotForm)
           (x ((((w >>> 7) &&& 0x7).toNat) * 4),
             x ((((w >>> 18) &&& 0x7).toNat) * 4))
   some (.vFp (.misc (.smeZtOp (.zaDot kind form bits nreg wv offset zn zm))))
+
+/-- Decode SME2 ZA indexed mixed-sign byte dot products SUDOT/USDOT. -/
+def decodeSmeZaDotIdx? (w : UInt32) (kind : SmeZaDotKind)
+    (nreg : UInt32) : Option Instr :=
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset := w &&& 7
+  let zn : Reg :=
+    if nreg == 2 then x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let index : UInt32 := (w >>> 10) &&& 3
+  some (.vFp (.misc (.smeZtOp
+    (.zaDotIdx kind nreg wv offset zn zm index))))
 
 /-- Decode SME2 ZA FP8 dot-product FDOT (2-way to FP16 or 4-way to FP32)
     over 2/4 selected ZA rows in zzv/zzw forms. -/
@@ -483,6 +501,28 @@ def decodeSmeZaQuad? (w : UInt32) (form : SmeZaDotForm)
   some (.vFp (.misc (.smeZtOp
     (.zaQuad kind form bits nreg wv offset zn zm))))
 
+def decodeSmeZaQuadMixed? (w : UInt32) (form : SmeZaDotForm)
+    (nreg : UInt32) (kind : SmeZaWideKind) : Option Instr :=
+  let bits : UInt32 := 32
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset : UInt32 :=
+    if nreg == 1 then ((w >>> 0) &&& 3) <<< 2
+    else ((w >>> 0) &&& 1) <<< 2
+  let (zn, zm) : Reg × Reg :=
+    match form with
+    | .zzv =>
+        (x (((w >>> 5) &&& 0x1F).toNat),
+          x (((w >>> 16) &&& 0xF).toNat))
+    | .zzw =>
+        if nreg == 2 then
+          (x ((((w >>> 6) &&& 0xF).toNat) * 2),
+            x ((((w >>> 17) &&& 0xF).toNat) * 2))
+        else
+          (x ((((w >>> 7) &&& 0x7).toNat) * 4),
+            x ((((w >>> 18) &&& 0x7).toNat) * 4))
+  some (.vFp (.misc (.smeZtOp
+    (.zaQuad kind form bits nreg wv offset zn zm))))
+
 /-- Decode SME2 ZA indexed FP8 dot-product FDOT (2-way to FP16 or 4-way
     to FP32) over 2/4 selected ZA rows with one indexed pair/group from Zm. -/
 def decodeSmeZaFp8DotIdx? (w : UInt32) (bits nreg : UInt32) : Option Instr :=
@@ -579,6 +619,26 @@ def decodeSmeZaQuadIdx? (w : UInt32) (bits nreg : UInt32) : Option Instr :=
         (((w >>> 10) &&& 3) <<< 2) ||| ((w >>> 1) &&& 3)
       else
         (((w >>> 10) &&& 1) <<< 2) ||| ((w >>> 1) &&& 3)
+  some (.vFp (.misc (.smeZtOp
+    (.zaQuadIdx kind bits nreg wv offset zn zm index))))
+
+def decodeSmeZaQuadIdxMixed? (w : UInt32) (nreg : UInt32)
+    (kind : SmeZaWideKind) : Option Instr :=
+  let bits : UInt32 := 32
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset : UInt32 :=
+    if nreg == 1 then ((w >>> 0) &&& 3) <<< 2
+    else ((w >>> 0) &&& 1) <<< 2
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let zn : Reg :=
+    if nreg == 1 then x ((w >>> 5) &&& 0x1F).toNat
+    else if nreg == 2 then x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let index : UInt32 :=
+    if nreg == 1 then
+      (((w >>> 15) &&& 1) <<< 3) ||| ((w >>> 10) &&& 7)
+    else
+      (((w >>> 10) &&& 3) <<< 2) ||| ((w >>> 1) &&& 3)
   some (.vFp (.misc (.smeZtOp
     (.zaQuadIdx kind bits nreg wv offset zn zm index))))
 
@@ -1695,6 +1755,18 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaDot? w false .zzw 2
   else if (w &&& 0xFFA39C68) = 0xC1A11400 then
     decodeSmeZaDot? w false .zzw 4
+  else if (w &&& 0xFFF09C18) = 0xC1201418 then
+    decodeSmeZaDot? w false .zzv 2
+  else if (w &&& 0xFFF09C18) = 0xC1301418 then
+    decodeSmeZaDot? w false .zzv 4
+  else if (w &&& 0xFFF09C18) = 0xC1201408 then
+    decodeSmeZaDot? w false .zzv 2
+  else if (w &&& 0xFFF09C18) = 0xC1301408 then
+    decodeSmeZaDot? w false .zzv 4
+  else if (w &&& 0xFFE19C38) = 0xC1A01408 then
+    decodeSmeZaDot? w false .zzw 2
+  else if (w &&& 0xFFE39C78) = 0xC1A11408 then
+    decodeSmeZaDot? w false .zzw 4
   else if (w &&& 0xFFF09C18) = 0xC1201010 then
     decodeSmeZaDot? w true .zzv 2
   else if (w &&& 0xFFF09C18) = 0xC1301010 then
@@ -1809,6 +1881,14 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFp8Dot? w .zzw 32 2
   else if (w &&& 0xFFE39C78) = 0xC1A11030 then
     decodeSmeZaFp8Dot? w .zzw 32 4
+  else if (w &&& 0xFFF09038) = 0xC1501038 then
+    decodeSmeZaDotIdx? w .sudot 2
+  else if (w &&& 0xFFF09078) = 0xC1509038 then
+    decodeSmeZaDotIdx? w .sudot 4
+  else if (w &&& 0xFFF09038) = 0xC1501028 then
+    decodeSmeZaDotIdx? w .usdot 2
+  else if (w &&& 0xFFF09078) = 0xC1509028 then
+    decodeSmeZaDotIdx? w .usdot 4
   else if (w &&& 0xFFF09030) = 0xC1D00020 then
     decodeSmeZaFp8DotIdx? w 16 2
   else if (w &&& 0xFFF09070) = 0xC1109040 then
@@ -1843,6 +1923,16 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFdotIdx? w 2
   else if (w &&& 0xFFF09078) = 0xC1509008 then
     decodeSmeZaFdotIdx? w 4
+  else if (w &&& 0xFFF09C1C) = 0xC1200404 then
+    decodeSmeZaQuadMixed? w .zzv 1 .usmlal
+  else if (w &&& 0xFFF09C1E) = 0xC1200004 then
+    decodeSmeZaQuadMixed? w .zzv 2 .usmlal
+  else if (w &&& 0xFFF09C1E) = 0xC1300004 then
+    decodeSmeZaQuadMixed? w .zzv 4 .usmlal
+  else if (w &&& 0xFFF09C1E) = 0xC1200014 then
+    decodeSmeZaQuadMixed? w .zzv 2 .sumlal
+  else if (w &&& 0xFFF09C1E) = 0xC1300014 then
+    decodeSmeZaQuadMixed? w .zzv 4 .sumlal
   else if (w &&& 0xFFB09C04) = 0xC1200400 then
     decodeSmeZaQuad? w .zzv 1
   else if (w &&& 0xFFB09C06) = 0xC1200000 then
@@ -1853,6 +1943,18 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaQuad? w .zzw 2
   else if (w &&& 0xFFA39C66) = 0xC1A10000 then
     decodeSmeZaQuad? w .zzw 4
+  else if (w &&& 0xFFF0001C) = 0xC1000004 then
+    decodeSmeZaQuadIdxMixed? w 1 .usmlal
+  else if (w &&& 0xFFF09038) = 0xC1100020 then
+    decodeSmeZaQuadIdxMixed? w 2 .usmlal
+  else if (w &&& 0xFFF09078) = 0xC1108020 then
+    decodeSmeZaQuadIdxMixed? w 4 .usmlal
+  else if (w &&& 0xFFF0001C) = 0xC1000014 then
+    decodeSmeZaQuadIdxMixed? w 1 .sumlal
+  else if (w &&& 0xFFF09038) = 0xC1100030 then
+    decodeSmeZaQuadIdxMixed? w 2 .sumlal
+  else if (w &&& 0xFFF09078) = 0xC1108030 then
+    decodeSmeZaQuadIdxMixed? w 4 .sumlal
   else if (w &&& 0xFFF00004) = 0xC1000000 then
     decodeSmeZaQuadIdx? w 32 1
   else if (w &&& 0xFFF01004) = 0xC1800000 then

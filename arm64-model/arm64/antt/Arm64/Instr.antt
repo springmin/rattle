@@ -3135,3 +3135,72 @@ abbrev pub smeMultiVecFamaxTwoMask : ℕ
 smeMultiVecFamaxTwoMask = 0xFF21FFE1
 abbrev pub smeMultiVecFamaxFourMask : ℕ
 smeMultiVecFamaxFourMask = 0xFF23FFE3
+
+abbrev pub smeZaDotSudotZzvTwoBase : ℕ
+smeZaDotSudotZzvTwoBase = 0xC1201418
+abbrev pub smeZaDotSudotZzvFourBase : ℕ
+smeZaDotSudotZzvFourBase = 0xC1301418
+abbrev pub smeZaDotUsdotZzvTwoBase : ℕ
+smeZaDotUsdotZzvTwoBase = 0xC1201408
+abbrev pub smeZaDotUsdotZzvFourBase : ℕ
+smeZaDotUsdotZzvFourBase = 0xC1301408
+abbrev pub smeZaDotUsdotZzwTwoBase : ℕ
+smeZaDotUsdotZzwTwoBase = 0xC1A01408
+abbrev pub smeZaDotUsdotZzwFourBase : ℕ
+smeZaDotUsdotZzwFourBase = 0xC1A11408
+abbrev pub smeZaDotIdxSudotTwoBase : ℕ
+smeZaDotIdxSudotTwoBase = 0xC1501038
+abbrev pub smeZaDotIdxSudotFourBase : ℕ
+smeZaDotIdxSudotFourBase = 0xC1509038
+abbrev pub smeZaDotIdxUsdotTwoBase : ℕ
+smeZaDotIdxUsdotTwoBase = 0xC1501028
+abbrev pub smeZaDotIdxUsdotFourBase : ℕ
+smeZaDotIdxUsdotFourBase = 0xC1509028
+abbrev pub smeZaDotMixedBit : ℕ
+smeZaDotMixedBit = 0x8
+abbrev pub smeZaDotMixedZzvMask : ℕ
+smeZaDotMixedZzvMask = 0xFFF09C18
+abbrev pub smeZaDotMixedZzwTwoMask : ℕ
+smeZaDotMixedZzwTwoMask = 0xFFE19C38
+abbrev pub smeZaDotMixedZzwFourMask : ℕ
+smeZaDotMixedZzwFourMask = 0xFFE39C78
+abbrev pub smeZaDotIdxTwoMask : ℕ
+smeZaDotIdxTwoMask = 0xFFF09038
+abbrev pub smeZaDotIdxFourMask : ℕ
+smeZaDotIdxFourMask = 0xFFF09078
+abbrev pub smeZaQuadUsmlalZzvOneBase : ℕ
+smeZaQuadUsmlalZzvOneBase = 0xC1200404
+abbrev pub smeZaQuadUsmlalZzvTwoBase : ℕ
+smeZaQuadUsmlalZzvTwoBase = 0xC1200004
+abbrev pub smeZaQuadUsmlalZzvFourBase : ℕ
+smeZaQuadUsmlalZzvFourBase = 0xC1300004
+abbrev pub smeZaQuadSumlalZzvTwoBase : ℕ
+smeZaQuadSumlalZzvTwoBase = 0xC1200014
+abbrev pub smeZaQuadSumlalZzvFourBase : ℕ
+smeZaQuadSumlalZzvFourBase = 0xC1300014
+abbrev pub smeZaQuadIdxUsmlalOneBase : ℕ
+smeZaQuadIdxUsmlalOneBase = 0xC1000004
+abbrev pub smeZaQuadIdxUsmlalTwoBase : ℕ
+smeZaQuadIdxUsmlalTwoBase = 0xC1100020
+abbrev pub smeZaQuadIdxUsmlalFourBase : ℕ
+smeZaQuadIdxUsmlalFourBase = 0xC1108020
+abbrev pub smeZaQuadIdxSumlalOneBase : ℕ
+smeZaQuadIdxSumlalOneBase = 0xC1000014
+abbrev pub smeZaQuadIdxSumlalTwoBase : ℕ
+smeZaQuadIdxSumlalTwoBase = 0xC1100030
+abbrev pub smeZaQuadIdxSumlalFourBase : ℕ
+smeZaQuadIdxSumlalFourBase = 0xC1108030
+abbrev pub smeZaQuadMixedZzvOneMask : ℕ
+smeZaQuadMixedZzvOneMask = 0xFFF09C1C
+abbrev pub smeZaQuadMixedZzvMultiMask : ℕ
+smeZaQuadMixedZzvMultiMask = 0xFFF09C1E
+abbrev pub smeZaQuadIdxMixedOneMask : ℕ
+smeZaQuadIdxMixedOneMask = 0xFFF0001C
+abbrev pub smeZaQuadIdxMixedTwoMask : ℕ
+smeZaQuadIdxMixedTwoMask = 0xFFF09038
+abbrev pub smeZaQuadIdxMixedFourMask : ℕ
+smeZaQuadIdxMixedFourMask = 0xFFF09078
+abbrev pub smeZaQuadMixedOpBit : ℕ
+smeZaQuadMixedOpBit = 0x4
+abbrev pub smeZaQuadIdxMixedOpBit : ℕ
+smeZaQuadIdxMixedOpBit = 0x20

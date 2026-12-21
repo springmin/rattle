@@ -253,7 +253,7 @@ inductive SmeZaArithForm where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaDotKind where
-  | sdot | udot | bfdot | fdot | fp8dot16 | fp8dot32
+  | sdot | udot | sudot | usdot | bfdot | fdot | fp8dot16 | fp8dot32
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaDotForm where
@@ -269,7 +269,7 @@ inductive SmeZaFpArithKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaWideKind where
-  | smlal | umlal | smlsl | umlsl
+  | smlal | umlal | smlsl | umlsl | sumlal | usmlal
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaFmlalKind where
@@ -371,6 +371,8 @@ inductive SmeZtOp where
   | zaDot (kind : SmeZaDotKind) (form : SmeZaDotForm)
       (bits nreg : UInt32) (wv : Reg) (offset : UInt32)
       (zn zm : Reg)
+  | zaDotIdx (kind : SmeZaDotKind) (nreg : UInt32)
+      (wv : Reg) (offset : UInt32) (zn zm : Reg) (index : UInt32)
   | zaFma (kind : SmeZaFmaKind) (form : SmeZaDotForm)
       (bits nreg : UInt32) (wv : Reg) (offset : UInt32)
       (zn zm : Reg)

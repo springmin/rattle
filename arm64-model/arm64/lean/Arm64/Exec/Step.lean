@@ -5567,7 +5567,7 @@ def smeZaArithState (isSub : Bool) (form : SmeZaArithForm)
     go nreg 0 sme
 
 /-- Integer 4-way dot-product accumulation into ZA lanes for SDOT/UDOT. -/
-def smeZaDotIntVec (signed : Bool) (bits vl : Nat)
+def smeZaDotIntVec (signedA signedB : Bool) (bits vl : Nat)
     (a b old : ZReg) : ZReg :=
   let mask := laneMaskN bits
   let subBits := bits / 4
@@ -5583,9 +5583,9 @@ def smeZaDotIntVec (signed : Bool) (bits vl : Nat)
               let pa := a.getLane subBits (4 * e + i) &&& subMask
               let pb := b.getLane subBits (4 * e + i) &&& subMask
               let va : Int :=
-                if signed then laneSignedN pa subBits else (pa.toNat : Int)
+                if signedA then laneSignedN pa subBits else (pa.toNat : Int)
               let vb : Int :=
-                if signed then laneSignedN pb subBits else (pb.toNat : Int)
+                if signedB then laneSignedN pb subBits else (pb.toNat : Int)
               sum4 fuel (i + 1) (s + va * vb)
         let total := sum4 4 0 (oldBits.toNat : Int)
         let res := signedLaneToBits total bits &&& mask
@@ -6310,12 +6310,65 @@ def smeZaDotStateWithFpmr (fpmr : UInt64) (kind : SmeZaDotKind)
           let old := smeGetRow sme row
           let res :=
             match kind with
-            | .sdot => smeZaDotIntVec true bits vl a b old
-            | .udot => smeZaDotIntVec false bits vl a b old
+            | .sdot => smeZaDotIntVec true true bits vl a b old
+            | .udot => smeZaDotIntVec false false bits vl a b old
+            | .sudot => smeZaDotIntVec true false bits vl a b old
+            | .usdot => smeZaDotIntVec false true bits vl a b old
             | .bfdot => smeZaBfDotVec vl a b old
             | .fdot => smeZaFdotVec vl a b old
             | .fp8dot16 => smeZaFp8DotVec bits vl fpmr a b old
             | .fp8dot32 => smeZaFp8DotVec bits vl fpmr a b old
+          go fuel (r + 1) (smeSetRow acc row res)
+    go nreg 0 sme
+
+/-- Mixed-sign indexed integer dot-product row body for SUDOT/USDOT. -/
+def smeZaDotIntIdxVec (signedA signedB : Bool) (bits vl index : Nat)
+    (a b old : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let subBits := bits / 4
+  let subMask := laneMaskN subBits
+  let lanes := vl / bits
+  let eltPerSeg := 128 / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let segBase := e - (e % eltPerSeg)
+        let s := segBase + index
+        let oldBits := old.getLane bits e &&& mask
+        let rec sum4 : Nat → Nat → Int → Int
+          | 0, _, total => total
+          | fuel + 1, i, total =>
+              let pa := a.getLane subBits (4 * e + i) &&& subMask
+              let pb := b.getLane subBits (4 * s + i) &&& subMask
+              let va : Int :=
+                if signedA then laneSignedN pa subBits else (pa.toNat : Int)
+              let vb : Int :=
+                if signedB then laneSignedN pb subBits else (pb.toNat : Int)
+              sum4 fuel (i + 1) (total + va * vb)
+        let total := sum4 4 0 (oldBits.toNat : Int)
+        let res := signedLaneToBits total bits &&& mask
+        go fuel (e + 1) (acc.setLane bits e res)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA indexed mixed-sign byte dot products SUDOT/USDOT over
+    2/4 selected ZA rows. -/
+def smeZaDotIdxState (kind : SmeZaDotKind) (bits nreg vl wvVal offset zn zm index : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let b := sve.getZ (x zm)
+    let signedA : Bool := kind == .sudot
+    let signedB : Bool := kind == .usdot
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let row := vec0 + r * vstride
+          let a := sve.getZ (x (zn + r))
+          let old := smeGetRow sme row
+          let res := smeZaDotIntIdxVec signedA signedB bits vl index a b old
           go fuel (r + 1) (smeSetRow acc row res)
     go nreg 0 sme
 
@@ -6423,9 +6476,13 @@ def smeZaFpArithState (kind : SmeZaFpArithKind)
 def smeZaWideVec (kind : SmeZaWideKind) (vl idx : Nat)
     (a b old : ZReg) : ZReg :=
   let lanes := vl / 32
-  let signed : Bool :=
+  let signedA : Bool :=
     match kind with
-    | .smlal | .smlsl => true
+    | .smlal | .smlsl | .sumlal => true
+    | _ => false
+  let signedB : Bool :=
+    match kind with
+    | .smlal | .smlsl | .usmlal => true
     | _ => false
   let isSub : Bool :=
     match kind with
@@ -6438,9 +6495,9 @@ def smeZaWideVec (kind : SmeZaWideKind) (vl idx : Nat)
         let av := a.getLane 16 k &&& 0xFFFF
         let bv := b.getLane 16 k &&& 0xFFFF
         let va : Int :=
-          if signed then laneSignedN av 16 else (av.toNat : Int)
+          if signedA then laneSignedN av 16 else (av.toNat : Int)
         let vb : Int :=
-          if signed then laneSignedN bv 16 else (bv.toNat : Int)
+          if signedB then laneSignedN bv 16 else (bv.toNat : Int)
         let oldBits := old.getLane 32 e &&& 0xFFFFFFFF
         let prod := va * vb
         let oldInt : Int := (oldBits.toNat : Int)
@@ -6679,9 +6736,13 @@ def smeZaQuadVec (kind : SmeZaWideKind) (bits vl idx : Nat)
   let mask := laneMaskN bits
   let srcBits := bits / 4
   let srcMask := laneMaskN srcBits
-  let signed : Bool :=
+  let signedA : Bool :=
     match kind with
-    | .smlal | .smlsl => true
+    | .smlal | .smlsl | .sumlal => true
+    | _ => false
+  let signedB : Bool :=
+    match kind with
+    | .smlal | .smlsl | .usmlal => true
     | _ => false
   let isSub : Bool :=
     match kind with
@@ -6695,9 +6756,9 @@ def smeZaQuadVec (kind : SmeZaWideKind) (bits vl idx : Nat)
         let av := a.getLane srcBits k &&& srcMask
         let bv := b.getLane srcBits k &&& srcMask
         let va : Int :=
-          if signed then laneSignedN av srcBits else (av.toNat : Int)
+          if signedA then laneSignedN av srcBits else (av.toNat : Int)
         let vb : Int :=
-          if signed then laneSignedN bv srcBits else (bv.toNat : Int)
+          if signedB then laneSignedN bv srcBits else (bv.toNat : Int)
         let oldBits := old.getLane bits e &&& mask
         let prod := va * vb
         let oldInt : Int := (oldBits.toNat : Int)
@@ -6746,9 +6807,13 @@ def smeZaQuadIdxVec (kind : SmeZaWideKind) (bits vl idx index : Nat)
   let srcBits := bits / 4
   let srcMask := laneMaskN srcBits
   let eltPerSegment := 128 / bits
-  let signed : Bool :=
+  let signedA : Bool :=
     match kind with
-    | .smlal | .smlsl => true
+    | .smlal | .smlsl | .sumlal => true
+    | _ => false
+  let signedB : Bool :=
+    match kind with
+    | .smlal | .smlsl | .usmlal => true
     | _ => false
   let isSub : Bool :=
     match kind with
@@ -6764,9 +6829,9 @@ def smeZaQuadIdxVec (kind : SmeZaWideKind) (bits vl idx index : Nat)
         let av := a.getLane srcBits k &&& srcMask
         let bv := b.getLane srcBits s &&& srcMask
         let va : Int :=
-          if signed then laneSignedN av srcBits else (av.toNat : Int)
+          if signedA then laneSignedN av srcBits else (av.toNat : Int)
         let vb : Int :=
-          if signed then laneSignedN bv srcBits else (bv.toNat : Int)
+          if signedB then laneSignedN bv srcBits else (bv.toNat : Int)
         let oldBits := old.getLane bits e &&& mask
         let prod := va * vb
         let oldInt : Int := (oldBits.toNat : Int)
@@ -10030,6 +10095,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sme' := smeZaDotStateWithFpmr s.fpmr kind form
                     bits.toNat nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaDotIdx kind nreg wv offset zn zm index =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaDotIdxState kind 32 nreg.toNat s.sve.vl
+                    wvVal offset.toNat zn.val zm.val index.toNat s.sve s.sme
                   .running { next with sme := sme' }
               | .zaFma kind form bits nreg wv offset zn zm =>
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
