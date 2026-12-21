@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2479 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2523 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -513,6 +513,11 @@ Implemented in `arm64/lean`:
   array-plus-vector), W8-W11 vector-select plus 3-bit offset modulo
   VL-strided row count, 32/64-bit element wrap semantics, encode/decode
   and CheckStreamingSVEAndZAEnabled access traps (including ZA inactive),
+  SME2 ZA single-vector dot products SDOT/UDOT (4-way 8-bit or 16-bit
+  signed/unsigned dot accumulation into 32/64-bit ZA lanes) and BFDOT
+  (two-way BFloat16 dot accumulation into 32-bit ZA lanes) in zzv/zzw
+  forms over 2/4 selected ZA rows, W8-W11/off3 row selection, encode/decode
+  and CheckStreamingSVEAndZAEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
   Data Abort routing with ELR/FAR/ESR, subsequent-lane and LDNF1 fault

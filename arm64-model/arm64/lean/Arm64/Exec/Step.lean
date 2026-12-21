@@ -5461,6 +5461,75 @@ def smeZaArithState (isSub : Bool) (form : SmeZaArithForm)
           go fuel (r + 1) (smeSetRow acc row res)
     go nreg 0 sme
 
+/-- Integer 4-way dot-product accumulation into ZA lanes for SDOT/UDOT. -/
+def smeZaDotIntVec (signed : Bool) (bits vl : Nat)
+    (a b old : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let subBits := bits / 4
+  let subMask := laneMaskN subBits
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let oldBits := old.getLane bits e &&& mask
+        let rec sum4 : Nat → Nat → Int → Int
+          | 0, _, s => s
+          | fuel + 1, i, s =>
+              let pa := a.getLane subBits (4 * e + i) &&& subMask
+              let pb := b.getLane subBits (4 * e + i) &&& subMask
+              let va : Int :=
+                if signed then laneSignedN pa subBits else (pa.toNat : Int)
+              let vb : Int :=
+                if signed then laneSignedN pb subBits else (pb.toNat : Int)
+              sum4 fuel (i + 1) (s + va * vb)
+        let total := sum4 4 0 (oldBits.toNat : Int)
+        let res := signedLaneToBits total bits &&& mask
+        go fuel (e + 1) (acc.setLane bits e res)
+  go lanes 0 ZReg.zero
+
+/-- BFloat16 pairwise dot-product accumulation into 32-bit ZA lanes. -/
+def smeZaBfDotVec (vl : Nat) (a b old : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let s := old.getLane 32 e &&& 0xFFFFFFFF
+        let a0 := a.getLane 16 (2 * e) &&& 0xFFFF
+        let a1 := a.getLane 16 (2 * e + 1) &&& 0xFFFF
+        let b0 := b.getLane 16 (2 * e) &&& 0xFFFF
+        let b1 := b.getLane 16 (2 * e + 1) &&& 0xFFFF
+        let r := bfDotAdd s a0 a1 b0 b1 &&& 0xFFFFFFFF
+        go fuel (e + 1) (acc.setLane 32 e r)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA single-vector SDOT/UDOT/BFDOT over selected ZA rows. -/
+def smeZaDotState (kind : SmeZaDotKind) (form : SmeZaDotForm)
+    (bits nreg vl wvVal offset zn zm : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let row := vec0 + r * vstride
+          let (a, b) : ZReg × ZReg :=
+            match form with
+            | .zzv =>
+                (sve.getZ (x ((zn + r) % 32)), sve.getZ (x zm))
+            | .zzw =>
+                (sve.getZ (x (zn + r)), sve.getZ (x (zm + r)))
+          let old := smeGetRow sme row
+          let res :=
+            match kind with
+            | .sdot => smeZaDotIntVec true bits vl a b old
+            | .udot => smeZaDotIntVec false bits vl a b old
+            | .bfdot => smeZaBfDotVec vl a b old
+          go fuel (r + 1) (smeSetRow acc row res)
+    go nreg 0 sme
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7710,6 +7779,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     | .sub => true
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
                   let sme' := smeZaArithState isSub form bits.toNat nreg.toNat
+                    s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaDot kind form bits nreg wv offset zn zm =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaDotState kind form bits.toNat nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
                   .running { next with sme := sme' }
               | .movVector imm zt =>

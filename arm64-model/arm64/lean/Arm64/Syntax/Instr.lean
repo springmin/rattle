@@ -251,6 +251,14 @@ inductive SmeZaArithForm where
   | zzv | zzw | zw
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeZaDotKind where
+  | sdot | udot | bfdot
+deriving DecidableEq, Repr, Inhabited
+
+inductive SmeZaDotForm where
+  | zzv | zzw
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -267,6 +275,9 @@ inductive SmeZtOp where
   | zipUzp (kind : SmeZipUzpKind) (bits nreg : UInt32)
       (zd zn zm : Reg)
   | zaArith (kind : SmeZaArithKind) (form : SmeZaArithForm)
+      (bits nreg : UInt32) (wv : Reg) (offset : UInt32)
+      (zn zm : Reg)
+  | zaDot (kind : SmeZaDotKind) (form : SmeZaDotForm)
       (bits nreg : UInt32) (wv : Reg) (offset : UInt32)
       (zn zm : Reg)
   | movVector (imm : UInt32) (zt : Reg)

@@ -155,6 +155,31 @@ def decodeSmeZaArith? (w : UInt32) (form : SmeZaArithForm)
           (x 0, x ((((w >>> 7) &&& 0x7).toNat) * 4))
   some (.vFp (.misc (.smeZtOp (.zaArith kind form bits nreg wv offset zn zm))))
 
+/-- Decode SME2 ZA single-vector dot-product SDOT/UDOT/BFDOT over 2/4 ZA
+    rows selected by Wv+offset stride, using zzv or zzw vector sources. -/
+def decodeSmeZaDot? (w : UInt32) (isBf : Bool) (form : SmeZaDotForm)
+    (nreg : UInt32) : Option Instr :=
+  let kind : SmeZaDotKind :=
+    if isBf then .bfdot
+    else if ((w >>> 4) &&& 1) != 0 then .udot else .sdot
+  let bits : UInt32 :=
+    if isBf then 32 else if ((w >>> 22) &&& 1) != 0 then 64 else 32
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset := (w >>> 0) &&& 7
+  let (zn, zm) : Reg × Reg :=
+    match form with
+    | .zzv =>
+        (x (((w >>> 5) &&& 0x1F).toNat),
+          x (((w >>> 16) &&& 0xF).toNat))
+    | .zzw =>
+        if nreg == 2 then
+          (x ((((w >>> 6) &&& 0xF).toNat) * 2),
+            x ((((w >>> 17) &&& 0xF).toNat) * 2))
+        else
+          (x ((((w >>> 7) &&& 0x7).toNat) * 4),
+            x ((((w >>> 18) &&& 0x7).toNat) * 4))
+  some (.vFp (.misc (.smeZtOp (.zaDot kind form bits nreg wv offset zn zm))))
+
 /-- Decode SME2 multi-vector ZIP/UZP: two destination registers from two
     single source vectors, or four destination registers from a four-vector
     source group, including the 128-bit element class. -/
@@ -964,6 +989,22 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaArith? w .zw 2
   else if (w &&& 0xFFBF9C70) = 0xC1A11C10 then
     decodeSmeZaArith? w .zw 4
+  else if (w &&& 0xFFB09C08) = 0xC1201400 then
+    decodeSmeZaDot? w false .zzv 2
+  else if (w &&& 0xFFB09C08) = 0xC1301400 then
+    decodeSmeZaDot? w false .zzv 4
+  else if (w &&& 0xFFA19C28) = 0xC1A01400 then
+    decodeSmeZaDot? w false .zzw 2
+  else if (w &&& 0xFFA39C68) = 0xC1A11400 then
+    decodeSmeZaDot? w false .zzw 4
+  else if (w &&& 0xFFF09C18) = 0xC1201010 then
+    decodeSmeZaDot? w true .zzv 2
+  else if (w &&& 0xFFF09C18) = 0xC1301010 then
+    decodeSmeZaDot? w true .zzv 4
+  else if (w &&& 0xFFE19C38) = 0xC1A01010 then
+    decodeSmeZaDot? w true .zzw 2
+  else if (w &&& 0xFFE39C78) = 0xC1A11010 then
+    decodeSmeZaDot? w true .zzw 4
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)
