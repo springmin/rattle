@@ -2263,6 +2263,42 @@ def encode (i : Instr) : UInt32 :=
                         let high : UInt32 :=
                           if isStore then 0xA1200000 else 0xA1000000
                         high ||| (rm.val.toUInt32 <<< 16) ||| common
+              | .multiVec zzw op bits nreg dn zm =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else
+                    let opLow? : Option UInt32 :=
+                      match op with
+                      | .add => if zzw then none else some 0xA300
+                      | .smax => some (if zzw then 0xB000 else 0xA000)
+                      | .smin => some (if zzw then 0xB020 else 0xA020)
+                      | .umax => some (if zzw then 0xB001 else 0xA001)
+                      | .umin => some (if zzw then 0xB021 else 0xA021)
+                      | .sqdmulh => some (if zzw then 0xB400 else 0xA400)
+                      | .srshl => some (if zzw then 0xB220 else 0xA220)
+                      | .urshl => some (if zzw then 0xB221 else 0xA221)
+                    match opLow? with
+                    | none => 0
+                    | some opLow =>
+                        let msz : UInt32 :=
+                          if bits == 8 then 0 else if bits == 16 then 1
+                          else if bits == 32 then 2 else 3
+                        let nregBit : UInt32 :=
+                          if nreg == 4 then 0x800 else 0
+                        let dnBits : UInt32 :=
+                          if nreg == 2 then
+                            UInt32.ofNat (dn.val / 2) <<< 1
+                          else
+                            UInt32.ofNat (dn.val / 4) <<< 2
+                        let zmBits : UInt32 :=
+                          if zzw then
+                            if nreg == 2 then
+                              UInt32.ofNat (zm.val / 2) <<< 17
+                            else
+                              UInt32.ofNat (zm.val / 4) <<< 18
+                          else
+                            zm.val.toUInt32 <<< 16
+                        (0xC1200000 : UInt32) ||| (msz <<< 22) ||| zmBits |||
+                          opLow ||| nregBit ||| dnBits
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
                     zt.val.toUInt32

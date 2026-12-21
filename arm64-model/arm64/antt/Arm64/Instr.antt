@@ -1629,6 +1629,56 @@ abbrev pub smeStridedRnShift : ℕ
 smeStridedRnShift = 5
 abbrev pub smeStridedTBit : ℕ
 smeStridedTBit = 0x10
+abbrev pub smeMultiVecBase : ℕ
+smeMultiVecBase = 0xC1200000
+abbrev pub smeMultiVecZzvMask : ℕ
+smeMultiVecZzvMask = 0xFF30F7E1
+abbrev pub smeMultiVecZzwMask : ℕ
+smeMultiVecZzwMask = 0xFF21F7E1
+abbrev pub smeMultiVecFourRegBit : ℕ
+smeMultiVecFourRegBit = 0x800
+abbrev pub smeMultiVecSizeShift : ℕ
+smeMultiVecSizeShift = 22
+abbrev pub smeMultiVecZmZzvShift : ℕ
+smeMultiVecZmZzvShift = 16
+abbrev pub smeMultiVecZmZzwTwoShift : ℕ
+smeMultiVecZmZzwTwoShift = 17
+abbrev pub smeMultiVecZmZzwFourShift : ℕ
+smeMultiVecZmZzwFourShift = 18
+abbrev pub smeMultiVecDnTwoShift : ℕ
+smeMultiVecDnTwoShift = 1
+abbrev pub smeMultiVecDnFourShift : ℕ
+smeMultiVecDnFourShift = 2
+abbrev pub smeMultiVecAddZzvBase : ℕ
+smeMultiVecAddZzvBase = 0xC120A300
+abbrev pub smeMultiVecSmaxZzvBase : ℕ
+smeMultiVecSmaxZzvBase = 0xC120A000
+abbrev pub smeMultiVecSmaxZzwBase : ℕ
+smeMultiVecSmaxZzwBase = 0xC120B000
+abbrev pub smeMultiVecSminZzvBase : ℕ
+smeMultiVecSminZzvBase = 0xC120A020
+abbrev pub smeMultiVecSminZzwBase : ℕ
+smeMultiVecSminZzwBase = 0xC120B020
+abbrev pub smeMultiVecUmaxZzvBase : ℕ
+smeMultiVecUmaxZzvBase = 0xC120A001
+abbrev pub smeMultiVecUmaxZzwBase : ℕ
+smeMultiVecUmaxZzwBase = 0xC120B001
+abbrev pub smeMultiVecUminZzvBase : ℕ
+smeMultiVecUminZzvBase = 0xC120A021
+abbrev pub smeMultiVecUminZzwBase : ℕ
+smeMultiVecUminZzwBase = 0xC120B021
+abbrev pub smeMultiVecSqdmulhZzvBase : ℕ
+smeMultiVecSqdmulhZzvBase = 0xC120A400
+abbrev pub smeMultiVecSqdmulhZzwBase : ℕ
+smeMultiVecSqdmulhZzwBase = 0xC120B400
+abbrev pub smeMultiVecSrshlZzvBase : ℕ
+smeMultiVecSrshlZzvBase = 0xC120A220
+abbrev pub smeMultiVecSrshlZzwBase : ℕ
+smeMultiVecSrshlZzwBase = 0xC120B220
+abbrev pub smeMultiVecUrshlZzvBase : ℕ
+smeMultiVecUrshlZzvBase = 0xC120A221
+abbrev pub smeMultiVecUrshlZzwBase : ℕ
+smeMultiVecUrshlZzwBase = 0xC120B221
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

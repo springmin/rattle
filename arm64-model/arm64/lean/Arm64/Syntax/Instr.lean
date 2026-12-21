@@ -217,11 +217,17 @@ inductive SmeStrideOffset where
   | reg (rm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeMultiVecOp where
+  | add | smax | smin | umax | umin | sqdmulh | srshl | urshl
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
+  | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)
+      (dn zm : Reg)
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)
   | movFromTable (imm : UInt32) (rt : Reg)

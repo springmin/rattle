@@ -5141,6 +5141,75 @@ def smeStridedStoreState (sve : SveState) (mem : Memory) (baseAddr : UInt64)
         go fuel (r + 1) (smeStridedStoreReg z acc baseAddr raw bits vl r)
   go nreg 0 mem
 
+/-- Rounded variable right shift / left shift lane used by SME2 multi-vector
+    SRSHL/URSHL, matching ShiftSat clamping to (esize+1) and rounded right shifts. -/
+def smeMultiVecRshlLane (unsigned : Bool) (bits : Nat)
+    (a b : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let av := a &&& mask
+  let s := laneSignedN b bits
+  if s >= 0 then
+    let k := s.toNat
+    if k >= bits then 0 else (av <<< UInt64.ofNat k) &&& mask
+  else
+    let k := (-s).toNat
+    if unsigned then
+      if k > bits then 0
+      else
+        let half : Nat := (1 : Nat) <<< (k - 1)
+        let q := (av.toNat + half) / ((1 : Nat) <<< k)
+        UInt64.ofNat q &&& mask
+    else
+      if k >= bits then 0
+      else
+        let half : Nat := (1 : Nat) <<< (k - 1)
+        let q := floorDivIntNat
+          (laneSignedN av bits + (half : Int)) ((1 : Nat) <<< k)
+        signedLaneToBits q bits &&& mask
+
+/-- Element semantics of SME2 multi-vector integer arithmetic instructions. -/
+def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
+    (a b : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let av := a &&& mask
+  let bv := b &&& mask
+  match op with
+  | .add => (av + bv) &&& mask
+  | .smax =>
+      if laneSignedN av bits >= laneSignedN bv bits then av else bv
+  | .smin =>
+      if laneSignedN av bits <= laneSignedN bv bits then av else bv
+  | .umax => if av >= bv then av else bv
+  | .umin => if av <= bv then av else bv
+  | .sqdmulh =>
+      sveClampSigned (sveSqdmRaw false bits av bv) bits &&& mask
+  | .srshl => smeMultiVecRshlLane false bits av bv
+  | .urshl => smeMultiVecRshlLane true bits av bv
+
+def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
+    (zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v := smeMultiVecLane op bits
+          (zn.getLane bits i) (zm.getLane bits i)
+        go fuel (i + 1) (acc.setLane bits i v)
+  go lanes 0 ZReg.zero
+
+/-- Execute an SME2 multi-vector arithmetic op over a 2/4-register group;
+    `zzw` selects a matching second vector group instead of one shared Zm. -/
+def smeMultiVecState (zzw : Bool) (op : SmeMultiVecOp)
+    (bits nreg vl dn zm : Nat) (sve : SveState) : SveState :=
+  let rec go : Nat → Nat → SveState → SveState
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let a := sve.getZ (x (dn + r))
+        let b := sve.getZ (x (if zzw then zm + r else zm))
+        let z := smeMultiVecLaneZ op bits vl a b
+        go fuel (r + 1) (acc.setZ (x (dn + r)) z)
+  go nreg 0 sve
+
 /-- SME2/SME2p1 ZERO (single/double/quad-vector groups). -/
 def smeZeroZaGroups (vl nvec ngrp wvVal offset : Nat)
     (sme : SmeState) : SmeState :=
@@ -7298,6 +7367,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let sve' := smeStridedLoadState s.mem baseAddr raw
                       bitsN nregN s.sve.vl rt.val s.sve
                     .running { next with sve := sve' }
+              | .multiVec zzw op bits nreg dn zm =>
+                  let sve' := smeMultiVecState zzw op bits.toNat nreg.toNat
+                    s.sve.vl dn.val zm.val s.sve
+                  .running { next with sve := sve' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)
                     imm.toNat s.sve.vl

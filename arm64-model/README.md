@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2207 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2257 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -479,6 +479,11 @@ Implemented in `arm64/lean`:
   CounterToPredicate PNg expansion across nreg vectors, zeroing inactive
   load elements, active-only store writes, SP base and streaming-VL address
   scaling, encode/decode and CheckStreamingSVEEnabled access traps),
+  SME2 multi-vector integer arithmetic ADD/SMAX/SMIN/UMAX/UMIN/SQDMULH/
+  SRSHL/URSHL over two/four strided Z registers with single-vector or
+  matching-vector-group second operands, per-element wrap/signed/unsigned
+  min/max, saturating doubling multiply high and rounded variable shifts,
+  encode/decode and CheckStreamingSVEEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
   Data Abort routing with ELR/FAR/ESR, subsequent-lane and LDNF1 fault

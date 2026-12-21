@@ -248,6 +248,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
       | .strided _ _ _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
+      | .multiVec _ _ _ _ _ _ =>
+          checkStreamingSveEnabledTarget m
       | .movVector _ _ =>
           firstAccessTrap (checkStreamingSveEnabledTarget m)
             (checkSmeZt0EnabledTarget m)
