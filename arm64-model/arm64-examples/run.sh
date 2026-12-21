@@ -1344,6 +1344,18 @@ set +e; "$runner" --vl 256 "$tmp/sve156"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve156 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve156: exit=$rc"
 
+# sve157: SVE2 FLOGB floating-point base-2 logarithm exponent at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve157.S" "$tmp/sve157"
+set +e; "$runner" "$tmp/sve157"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve157 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve157: exit=$rc"
+
+# sve158: SVE2 FLOGB floating-point base-2 logarithm exponent at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve158.S" "$tmp/sve158"
+set +e; "$runner" --vl 256 "$tmp/sve158"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve158 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve158: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

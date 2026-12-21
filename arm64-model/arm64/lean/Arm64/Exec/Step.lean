@@ -1641,6 +1641,57 @@ def sveFpUnaryZ (bits vl : Nat) (op : VecFpUnaryKind) (pred : PReg)
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+def flogbLane (bits : Nat) (x : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let x := x &&& mask
+  let expBits : Nat := if bits == 16 then 5 else if bits == 32 then 8 else 11
+  let fracBits : Nat := bits - 1 - expBits
+  let bias : Nat := ((1 : Nat) <<< (expBits - 1)) - 1
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let expMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let sign := x &&& signBit
+  let exp := (x >>> UInt64.ofNat fracBits) &&& expMask
+  let frac := x &&& fracMask
+  let quietBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (fracBits - 1)
+  let posInf : UInt64 := expMask <<< UInt64.ofNat fracBits
+  let negInf : UInt64 := signBit ||| posInf
+  if exp == expMask then
+    if frac == 0 then posInf else posInf ||| quietBit
+  else if exp == 0 then
+    if frac == 0 then negInf
+    else
+      let k : Nat := 63 - (clz64 frac).toNat
+      let e : Int := (k : Int) - (fracBits : Int) - (bias : Int) + 1
+      if bits == 16 then
+        (f32ToFp16Bits (bitsFloat32 (Float.toFloat32 (Float.ofInt e)))).toUInt64
+      else if bits == 32 then
+        (bitsFloat32 (Float.toFloat32 (Float.ofInt e))).toUInt64
+      else
+        bitsFloat (Float.ofInt e)
+  else
+    let e : Int := (exp.toNat : Int) - (bias : Int)
+    if bits == 16 then
+      (f32ToFp16Bits (bitsFloat32 (Float.toFloat32 (Float.ofInt e)))).toUInt64
+    else if bits == 32 then
+      (bitsFloat32 (Float.toFloat32 (Float.ofInt e))).toUInt64
+    else
+      bitsFloat (Float.ofInt e)
+
+def sveFlogbZ (bits vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zn.getLane bits i &&& mask
+          let r := flogbLane bits a &&& mask
+          go fuel (i + 1) (acc.setLane bits i r)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
 def sveFrecpxZ (bits vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
   let mask := laneMaskN bits
   let lanes := vl / bits
@@ -5947,6 +5998,11 @@ def exec (s : State) (i : Instr) : Outcome :=
           | .sveFrecpx size pg zd zn =>
               let pred := s.sve.getP pg.toNat
               let z := sveFrecpxZ (vecSizeBits size) s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFlogb size pg zd zn =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFlogbZ (vecSizeBits size) s.sve.vl pred
                 (s.sve.getZ zd) (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd z }
           | .svePrefetch _ _ _ _ _ _ _ =>

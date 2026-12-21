@@ -1313,6 +1313,15 @@ def encode (i : Instr) : UInt32 :=
               (0x650CA000 : UInt32) ||| (sz <<< 22)
                 ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
                 ||| zd.val.toUInt32
+          | .sveFlogb size pg zd zn =>
+              let base : UInt32 :=
+                match size with
+                | .h8 | .h4 => 0x651AA000
+                | .s4 | .s2 => 0x651CA000
+                | .d2 => 0x651EA000
+                | _ => 0x651CA000
+              base ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
           | .svePrefetch isReg prfop kind pg rn rm imm6 =>
               if isReg then
                 (0x8400C000 : UInt32) ||| ((kind &&& 3) <<< 23) |||
