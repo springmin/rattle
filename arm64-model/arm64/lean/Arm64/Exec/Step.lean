@@ -5052,6 +5052,27 @@ def smeArrayMovaRead (vl nreg wvVal offset zBase : Nat)
               (acc.setZ (x (zBase + r)) z)
       go nreg 0 vec0 sve
 
+/-- SME2/SME2.1 MOVAZ array form: move nreg ZA single-vector groups into nreg
+    consecutive Z registers spaced by vstride, then zero each source ZA row. -/
+def smeArrayMovaz (vl nreg wvVal offset zBase : Nat)
+    (sve : SveState) (sme : SmeState) : SveState × SmeState :=
+  let vectors := vl / 8
+  if nreg == 0 || vectors == 0 then (sve, sme)
+  else
+    let vstride := vectors / nreg
+    if vstride == 0 then (sve, sme)
+    else
+      let vec0 := (wvVal + offset) % vstride
+      let rec go : Nat → Nat → Nat → SveState → SmeState → SveState × SmeState
+        | 0, _, _, sacc, macc => (sacc, macc)
+        | fuel + 1, r, vec, sacc, macc =>
+            let row := smeGetRow macc (vec % vectors)
+            let z := smeRowSliceVL row vl
+            let sacc' := sacc.setZ (x (zBase + r)) z
+            let macc' := smeSetRow macc (vec % vectors) ZReg.zero
+            go fuel (r + 1) ((vec + vstride) % vectors) sacc' macc'
+      go nreg 0 vec0 sve sme
+
 /-- SME2/SME2p1 ZERO (single/double/quad-vector groups). -/
 def smeZeroZaGroups (vl nvec ngrp wvVal offset : Nat)
     (sme : SmeState) : SmeState :=
@@ -5578,6 +5599,16 @@ def miscUsesStreamingVl : MiscOp → Bool
 
 def instrUsesStreamingVl : Instr → Bool
   | .vFp (.misc op) => miscUsesStreamingVl op
+  | _ => false
+
+/-- SME instructions that depend on the streaming SVL even when PSTATE.SM=0. -/
+def miscUsesStreamingSvl : MiscOp → Bool
+  | .smeZtOp (.rdSvl _ _) | .smeZtOp (.addSvl _ _ _)
+  | .smeZtOp (.addSpl _ _ _) => true
+  | _ => false
+
+def instrUsesStreamingSvl : Instr → Bool
+  | .vFp (.misc op) => miscUsesStreamingSvl op
   | _ => false
 
 def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
@@ -7219,6 +7250,22 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let sve' := smeArrayMovaRead s.sve.vl nreg.toNat wvVal
                       offset.toNat z.val s.sve s.sme
                     .running { next with sve := sve' }
+              | .movazArray nreg wv offset z =>
+                  let wvVal := ((s.getReg wv) &&& (0xFFFFFFFF : UInt64)).toNat
+                  let (sve', sme') := smeArrayMovaz s.sve.vl nreg.toNat wvVal
+                    offset.toNat z.val s.sve s.sme
+                  .running { next with sve := sve', sme := sme' }
+              | .rdSvl xd imm6 =>
+                  let delta := sextBits imm6 6 * Int.ofNat (s.effectiveStreamingVl / 8)
+                  .running (next.setReg xd (UInt64.ofInt delta))
+              | .addSvl xd xn imm6 =>
+                  let delta := sextBits imm6 6 * Int.ofNat (s.effectiveStreamingVl / 8)
+                  let base := s.getReg xn true
+                  .running (next.setReg xd (base + UInt64.ofInt delta) true)
+              | .addSpl xd xn imm6 =>
+                  let delta := sextBits imm6 6 * Int.ofNat (s.effectiveStreamingVl / 64)
+                  let base := s.getReg xn true
+                  .running (next.setReg xd (base + UInt64.ofInt delta) true)
               | .zeroZa nvec ngrp wv offset =>
                   let wvVal := ((s.getReg wv) &&& (0xFFFFFFFF : UInt64)).toNat
                   let sme' := smeZeroZaGroups s.sve.vl nvec.toNat ngrp.toNat

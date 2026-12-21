@@ -1587,6 +1587,24 @@ abbrev pub sveRdvlBase : ℕ
 sveRdvlBase = 0x04BF5000
 abbrev pub sveAddvlBase : ℕ
 sveAddvlBase = 0x04205000
+abbrev pub smeRdSvlBase : ℕ
+smeRdSvlBase = 0x04BF5800
+abbrev pub smeAddSvlBase : ℕ
+smeAddSvlBase = 0x04205800
+abbrev pub smeAddSplBase : ℕ
+smeAddSplBase = 0x04605800
+abbrev pub smeSvlFixedMask : ℕ
+smeSvlFixedMask = 0xFFFFF800
+abbrev pub smeSvlRnMask : ℕ
+smeSvlRnMask = 0xFFE0F800
+abbrev pub smeMovazArray2ToZBase : ℕ
+smeMovazArray2ToZBase = 0xC0060A00
+abbrev pub smeMovazArray2ToZMask : ℕ
+smeMovazArray2ToZMask = 0xFFFF9F01
+abbrev pub smeMovazArray4ToZBase : ℕ
+smeMovazArray4ToZBase = 0xC0060E00
+abbrev pub smeMovazArray4ToZMask : ℕ
+smeMovazArray4ToZMask = 0xFFFF9F03
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

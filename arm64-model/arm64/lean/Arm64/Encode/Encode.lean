@@ -2343,6 +2343,31 @@ def encode (i : Instr) : UInt32 :=
                       (0xC0060C00 : UInt32) ||| common |||
                         (off <<< 5) ||| (zdBits <<< 2)
                     else 0
+              | .rdSvl xd imm6 =>
+                  (0x04BF5800 : UInt32) ||| ((imm6 &&& 0x3F) <<< 5)
+                    ||| xd.val.toUInt32
+              | .addSvl xd xn imm6 =>
+                  (0x04205800 : UInt32) ||| (xn.val.toUInt32 <<< 16)
+                    ||| ((imm6 &&& 0x3F) <<< 5) ||| xd.val.toUInt32
+              | .addSpl xd xn imm6 =>
+                  (0x04605800 : UInt32) ||| (xn.val.toUInt32 <<< 16)
+                    ||| ((imm6 &&& 0x3F) <<< 5) ||| xd.val.toUInt32
+              | .movazArray nreg wv offset z =>
+                  let wvBits : UInt32 :=
+                    if wv.val >= 8 && wv.val < 12 then
+                      (wv.val - 8).toUInt32
+                    else 0
+                  let off := offset &&& 7
+                  let common : UInt32 := wvBits <<< 13
+                  if nreg == 2 then
+                    let zdBits : UInt32 := UInt32.ofNat ((z.val / 2) % 16)
+                    (0xC0060A00 : UInt32) ||| common |||
+                      (off <<< 5) ||| (zdBits <<< 1)
+                  else if nreg == 4 then
+                    let zdBits : UInt32 := UInt32.ofNat ((z.val / 4) % 8)
+                    (0xC0060E00 : UInt32) ||| common |||
+                      (off <<< 5) ||| (zdBits <<< 2)
+                  else 0
               | .zeroZa nvec ngrp wv offset =>
                   let wvBits : UInt32 :=
                     if wv.val >= 8 && wv.val < 12 then

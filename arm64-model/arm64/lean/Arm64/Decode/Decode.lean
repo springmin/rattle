@@ -1479,6 +1479,12 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.sveAddvl (regField w 0) (regField w 16) (field w 5 6))))
   else if (w &&& 0xFFFFF800) = 0x04BF5000 then
     some (.vFp (.misc (.sveRdvl (regField w 0) (field w 5 6))))
+  else if (w &&& 0xFFE0F800) = 0x04205800 then
+    some (.vFp (.misc (.smeZtOp (.addSvl (regField w 0) (regField w 16) (field w 5 6)))))
+  else if (w &&& 0xFFE0F800) = 0x04605800 then
+    some (.vFp (.misc (.smeZtOp (.addSpl (regField w 0) (regField w 16) (field w 5 6)))))
+  else if (w &&& 0xFFFFF800) = 0x04BF5800 then
+    some (.vFp (.misc (.smeZtOp (.rdSvl (regField w 0) (field w 5 6)))))
   else if (w &&& 0xFF3FC000) = 0x25208000 then
     some (.vFp (.misc (.svePredCount (.cntp
       (sveElemBitsOf (field w 22 2)) (regField w 0)
@@ -2102,6 +2108,16 @@ def decode? (w : UInt32) : Option Instr :=
     let wv := x (8 + (field w 13 2).toNat)
     let offset := (field w 0 1) <<< 2
     some (.vFp (.misc (.smeZtOp (.zeroZa 4 4 wv offset))))
+  else if (w &&& 0xFFFF9F01) = 0xC0060A00 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 5 3
+    let zBase := x ((field w 1 4).toNat * 2)
+    some (.vFp (.misc (.smeZtOp (.movazArray 2 wv offset zBase))))
+  else if (w &&& 0xFFFF9F03) = 0xC0060E00 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 5 3
+    let zBase := x ((field w 2 3).toNat * 4)
+    some (.vFp (.misc (.smeZtOp (.movazArray 4 wv offset zBase))))
   else if (w &&& 0xFFFF9F01) = 0xC0060800 then
     let wv := x (8 + (field w 13 2).toNat)
     let offset := field w 5 3

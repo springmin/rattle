@@ -220,6 +220,10 @@ inductive SmeZtOp where
       (tile : UInt32) (wv : Reg) (imm : UInt32) (z : Reg)
   | movaArray (toArray : Bool) (nreg : UInt32) (wv : Reg)
       (offset : UInt32) (z : Reg)
+  | movazArray (nreg : UInt32) (wv : Reg) (offset : UInt32) (z : Reg)
+  | rdSvl (xd : Reg) (imm6 : UInt32)
+  | addSvl (xd xn : Reg) (imm6 : UInt32)
+  | addSpl (xd xn : Reg) (imm6 : UInt32)
   | zeroZa (nvec ngrp : UInt32) (wv : Reg) (offset : UInt32)
 deriving DecidableEq, Repr, Inhabited
 

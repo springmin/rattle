@@ -257,6 +257,11 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveAndZaEnabledTarget m
       | .movaArray _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
+      | .movazArray _ _ _ _ =>
+          checkStreamingSveAndZaEnabledTarget m
+      | .rdSvl _ _ => checkSmeEnabledTarget m
+      | .addSvl _ _ _ => checkSmeEnabledTarget m
+      | .addSpl _ _ _ => checkSmeEnabledTarget m
       | .zeroZa _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeAddZa _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeMopa _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
@@ -431,23 +436,28 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
     then restore the configured base VL. -/
 def stepWithSystemVl (m : MachineState) : Outcome :=
   if m.cpu.halted then step m.cpu
-  else if !m.cpu.sme.sm then
-    let baseVl := m.cpu.sve.vl
-    let effVl := effectiveNonStreamingVl m
-    if effVl == baseVl then step m.cpu
-    else restoreOutcomeVl baseVl
-      (step { m.cpu with sve := { m.cpu.sve with vl := effVl } })
   else
     let baseVl := m.cpu.sve.vl
     let w := m.cpu.mem.read32 m.cpu.pc
     match decode? w with
     | some i =>
-        if instrUsesStreamingVl i then
+        if m.cpu.sme.sm then
+          if instrUsesStreamingVl i then
+            let mExec := { m with
+              cpu := { m.cpu with
+                sve := { m.cpu.sve with vl := effectiveStreamingVl m } } }
+            restoreOutcomeVl baseVl (step mExec.cpu)
+          else step m.cpu
+        else if instrUsesStreamingSvl i then
           let mExec := { m with
             cpu := { m.cpu with
               sve := { m.cpu.sve with vl := effectiveStreamingVl m } } }
           restoreOutcomeVl baseVl (step mExec.cpu)
-        else step m.cpu
+        else
+          let effVl := effectiveNonStreamingVl m
+          if effVl == baseVl then step m.cpu
+          else restoreOutcomeVl baseVl
+            (step { m.cpu with sve := { m.cpu.sve with vl := effVl } })
     | none => step m.cpu
 
 def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
