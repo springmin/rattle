@@ -548,6 +548,16 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           match pauthTrapTarget? m op with
           | some target => some { kind := .pacTrap, target := target }
           | none => none
+      | .pauthBranch op _ _ =>
+          match pauthBranchTrapTarget? m op.isKeyB with
+          | some target => some { kind := .pacTrap, target := target }
+          | none => none
+      | .pauthRet isEret isKeyB =>
+          if isEret then none
+          else
+            match pauthBranchTrapTarget? m isKeyB with
+            | some target => some { kind := .pacTrap, target := target }
+            | none => none
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)
@@ -910,6 +920,9 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | .eret s =>
       let m' := { m with cpu := { s with pc := s.pc - 4 } }
       .running (advance (eretSystem m'))
+  | .eretPac s keyB =>
+      let m' := { m with cpu := { s with pc := s.pc - 4 } }
+      .running (advance (eretPacSystem m' keyB))
   | .sysRead _ _ _ => .fault "MRS requires the extended system step"
   | .sysWrite _ _ _ => .fault "MSR requires the extended system step"
   | .tlbi s isVa isInner rt =>

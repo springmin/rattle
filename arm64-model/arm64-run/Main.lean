@@ -937,6 +937,9 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         | .eret _ =>
             IO.eprintln "arm64-run: ERET is not supported by the user-mode runner"
             return 1
+        | .eretPac _ _ =>
+            IO.eprintln "arm64-run: ERETAA/ERETAB is not supported by the user-mode runner"
+            return 1
         | .sysRead _ _ _ =>
             IO.eprintln "arm64-run: MRS is not supported by the user-mode runner"
             return 1

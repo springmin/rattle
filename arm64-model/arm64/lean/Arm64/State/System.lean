@@ -1195,6 +1195,13 @@ def syncPauthToCpu (m : MachineState) : MachineState :=
         enDA := (sctlr &&& sctlrEnDaBit) != 0
         enDB := (sctlr &&& sctlrEnDbBit) != 0 } } }
 
+/-- ESR value for a PAuth instruction trap: EC=0x09, IL=1. -/
+def esrForPacTrap : UInt32 := 0x26000000
+
+/-- ESR value for a PAuth authentication failure exception: EC=0x1C, IL=1. -/
+def esrForPacFail (syndrome : UInt32) : UInt32 :=
+  (0x72000000 : UInt32) ||| (syndrome &&& 3)
+
 /-- PAC instruction trap to EL2 via HCR_EL2.API (EL0 in host excluded). -/
 def pauthTrapEl2 (m : MachineState) : Bool :=
   let el := m.sys.currentEl
@@ -1221,6 +1228,15 @@ def pauthTrapTarget? (m : MachineState) (op : PauthOp) : Option ExceptionLevel :
           else if pauthTrapEl2 m then some .el2
           else if pauthTrapEl3 m then some .el3
           else none
+
+/-- Pre-execution PACTrap target for a branch-authentication instruction
+    using the IA (keyB=false) or IB (keyB=true) key. -/
+def pauthBranchTrapTarget? (m : MachineState) (keyB : Bool) : Option ExceptionLevel :=
+  let k : PauthKeyKind := if keyB then .ib else .ia
+  if !pauthKeyEnabledAt m k then none
+  else if pauthTrapEl2 m then some .el2
+  else if pauthTrapEl3 m then some .el3
+  else none
 
 def hcrEl2ValidMask : UInt64 :=
   hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
@@ -1452,10 +1468,15 @@ def takeSynchronousExternalAbort (m : MachineState)
   | .el0 => m
 
 /-- Return from exception: restore PC, PSTATE/NZCV/EL from EL3/EL2/EL1 banked state. -/
-def eret (m : MachineState) : MachineState :=
+def currentElElr (m : MachineState) : UInt64 :=
+  if m.sys.currentEl == .el3 then m.sys.elrEl3
+  else if m.sys.currentEl == .el2 then m.sys.elrEl2
+  else m.sys.elrEl1
+
+def eretWithTarget (m : MachineState) (target : UInt64) : MachineState :=
   if m.sys.currentEl == .el3 then
     let spsr := m.sys.spsrEl3
-    let cpu := { m.cpu with pc := m.sys.elrEl3, flags := spsr.toFlags }
+    let cpu := { m.cpu with pc := target, flags := spsr.toFlags }
     let security :=
       if spsr.el == .el3 then .secure else m.sys.lowerSecurity
     let sys :=
@@ -1463,14 +1484,17 @@ def eret (m : MachineState) : MachineState :=
     { m with cpu := cpu, sys := sys }
   else if m.sys.currentEl == .el2 then
     let spsr := m.sys.spsrEl2
-    let cpu := { m.cpu with pc := m.sys.elrEl2, flags := spsr.toFlags }
+    let cpu := { m.cpu with pc := target, flags := spsr.toFlags }
     let sys := { m.sys with currentEl := spsr.el, pstate := spsr }
     { m with cpu := cpu, sys := sys }
   else
     let spsr := m.sys.spsrEl1
-    let cpu := { m.cpu with pc := m.sys.elrEl1, flags := spsr.toFlags }
+    let cpu := { m.cpu with pc := target, flags := spsr.toFlags }
     let sys := { m.sys with currentEl := spsr.el, pstate := spsr }
     { m with cpu := cpu, sys := sys }
+
+def eret (m : MachineState) : MachineState :=
+  eretWithTarget m (currentElElr m)
 
 def eretFgtTrapsToEl2 (m : MachineState) : Bool :=
   m.sys.currentEl == .el1 && fgtActive m && hfgitrBit m 51
@@ -1481,6 +1505,32 @@ def eretSystem (m : MachineState) : MachineState :=
   else if eretTrapsToEl2 m then
     takeExceptionToEl2 m .synchronous .lowerA64 esrForEretTrap
   else eret m
+
+/-- ERETAA/ERETAB: FGT/ERET traps take precedence, then PACTrap, then the
+    authenticated ELR target is restored as the exception-return PC. -/
+def eretPacSystem (m : MachineState) (keyB : Bool) : MachineState :=
+  if eretFgtTrapsToEl2 m then
+    takeExceptionToEl2 m .synchronous .lowerA64 esrForEretTrap
+  else if eretTrapsToEl2 m then
+    takeExceptionToEl2 m .synchronous .lowerA64 esrForEretTrap
+  else
+    match pauthBranchTrapTarget? m keyB with
+    | some target =>
+        if target == .el3 then
+          takeExceptionToEl3 m .synchronous .lowerA64 esrForPacTrap
+        else if target == .el2 then
+          takeExceptionToEl2 m .synchronous .lowerA64 esrForPacTrap
+        else m
+    | none =>
+        let k : PauthKeyKind := if keyB then .ib else .ia
+        let elr := currentElElr m
+        let sp := m.cpu.getReg (x 31) true
+        let target :=
+          if pauthKeyEnabledAt m k then
+            pauthAuthPointer elr sp
+              (m.cpu.pauth.keyHi k) (m.cpu.pauth.keyLo k) k.keyNumber
+          else elr
+        eretWithTarget m target
 
 /-- Source group used by an SVC from the current exception level. -/
 def svcSource (p : PState) : ExceptionSource :=
@@ -1536,13 +1586,6 @@ def esrForSveAccessTrap : UInt32 := 0x66000000
 
 /-- ESR value for an AdvSIMD/FP access trap: EC=0x07, IL=1. -/
 def esrForFpAccessTrap : UInt32 := 0x1E000000
-
-/-- ESR value for a PAuth instruction trap: EC=0x09, IL=1. -/
-def esrForPacTrap : UInt32 := 0x26000000
-
-/-- ESR value for a PAuth authentication failure exception: EC=0x1C, IL=1. -/
-def esrForPacFail (syndrome : UInt32) : UInt32 :=
-  (0x72000000 : UInt32) ||| (syndrome &&& 3)
 
 def cpacrCheckedAt (m : MachineState) (el : ExceptionLevel) : Bool :=
   (el == .el0 || el == .el1) && !(el == .el0 && elIsInHost m .el0)
@@ -2314,17 +2357,17 @@ theorem exception_masks_daif (m : MachineState) :
 theorem eret_restores_pc (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).cpu.pc = m.cpu.pc := by
   by_cases h : exceptionTargetsEl3 m .irq
-  · simp [eret, takeException, h]
+  · simp [eret, eretWithTarget, currentElElr, takeException, h]
   · by_cases h2 : exceptionTargetsEl2 m .irq
-    · simp [eret, takeException, h, h2]
-    · simp [eret, takeException, takeExceptionToEl1, h, h2]
+    · simp [eret, eretWithTarget, currentElElr, takeException, h, h2]
+    · simp [eret, eretWithTarget, currentElElr, takeException, takeExceptionToEl1, h, h2]
 
 theorem eret_restores_el (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).sys.currentEl = m.sys.pstate.el := by
   by_cases h : exceptionTargetsEl3 m .irq
-  · simp [eret, takeException, h, PState.ofFlags]
+  · simp [eret, eretWithTarget, currentElElr, takeException, h, PState.ofFlags]
   · by_cases h2 : exceptionTargetsEl2 m .irq
-    · simp [eret, takeException, h, h2, PState.ofFlags]
-    · simp [eret, takeException, takeExceptionToEl1, h, h2, PState.ofFlags] <;> split <;> rfl
+    · simp [eret, eretWithTarget, currentElElr, takeException, h, h2, PState.ofFlags]
+    · simp [eret, eretWithTarget, currentElElr, takeException, takeExceptionToEl1, h, h2, PState.ofFlags] <;> split <;> rfl
 
 end Arm64

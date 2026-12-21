@@ -2727,6 +2727,19 @@ def encode (i : Instr) : UInt32 :=
                     | .xpaci => some 0xDAC143E0
                     | .xpacd => some 0xDAC147E0
                     | .pacga => some 0x9AC03000
+                    | .pacia1716 => some 0xD503211F
+                    | .pacib1716 => some 0xD503215F
+                    | .autia1716 => some 0xD503219F
+                    | .autib1716 => some 0xD50321DF
+                    | .paciasp => some 0xD503233F
+                    | .pacibsp => some 0xD503237F
+                    | .autiasp => some 0xD50323BF
+                    | .autibsp => some 0xD50323FF
+                    | .paciaz => some 0xD503231F
+                    | .pacibz => some 0xD503235F
+                    | .autiaz => some 0xD503239F
+                    | .autibz => some 0xD50323DF
+                    | .xpaclri => some 0xD50320FF
                   match base? with
                   | none => 0
                   | some base =>
@@ -2734,6 +2747,10 @@ def encode (i : Instr) : UInt32 :=
                       | .xpaci | .xpacd =>
                           if rd.val >= 32 then 0
                           else base ||| rd.val.toUInt32
+                      | .pacia1716 | .pacib1716 | .autia1716 | .autib1716
+                      | .paciasp | .pacibsp | .autiasp | .autibsp
+                      | .paciaz | .pacibz | .autiaz | .autibz
+                      | .xpaclri => base
                       | .pacga =>
                           if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
                           else base ||| (rm.val.toUInt32 <<< 16) |||
@@ -2745,6 +2762,27 @@ def encode (i : Instr) : UInt32 :=
                       | _ =>
                           if rd.val >= 32 || rn.val >= 32 then 0
                           else base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .pauthBranch op rn rm =>
+                  let base : UInt32 :=
+                    match op with
+                    | .braa => 0xD71F0800
+                    | .brab => 0xD71F0C00
+                    | .blraa => 0xD73F0800
+                    | .blrab => 0xD73F0C00
+                    | .braaz => 0xD61F081F
+                    | .brabz => 0xD61F0C1F
+                    | .blraaz => 0xD63F081F
+                    | .blrabz => 0xD63F0C1F
+                  if rn.val >= 32 || (!op.isZeroModifier && rm.val >= 32) then 0
+                  else if op.isZeroModifier then
+                    base ||| (rn.val.toUInt32 <<< 5)
+                  else
+                    base ||| (rn.val.toUInt32 <<< 5) ||| rm.val.toUInt32
+              | .pauthRet isEret isKeyB =>
+                  if isEret then
+                    if isKeyB then 0xD69F0FFF else 0xD69F0BFF
+                  else
+                    if isKeyB then 0xD65F0FFF else 0xD65F0BFF
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

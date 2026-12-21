@@ -623,6 +623,9 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   | .eret s =>
       let m' := { m with cpu := { s with pc := s.pc - 4 } }
       .running (tickAndService (eretSystem m') 1)
+  | .eretPac s keyB =>
+      let m' := { m with cpu := { s with pc := s.pc - 4 } }
+      .running (tickAndService (eretPacSystem m' keyB) 1)
   | .svc s imm =>
       let m' := { m with cpu := s }
       if takeSvc then

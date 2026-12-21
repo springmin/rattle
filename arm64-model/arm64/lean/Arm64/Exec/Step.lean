@@ -15,6 +15,7 @@ inductive Outcome where
   | hvc (s : State) (imm : UInt32)
   | smc (s : State) (imm : UInt32)
   | eret (s : State)
+  | eretPac (s : State) (keyB : Bool)
   | sysRead (s : State) (rd : Reg) (id : SysRegId)
   | sysWrite (s : State) (id : SysRegId) (rn : Reg)
   | tlbi (s : State) (isVa isInner : Bool) (rt : Reg)
@@ -9354,6 +9355,8 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
   | .hvc s imm => .hvc { s with sve := { s.sve with vl := vl } } imm
   | .smc s imm => .smc { s with sve := { s.sve with vl := vl } } imm
   | .eret s => .eret { s with sve := { s.sve with vl := vl } }
+  | .eretPac s keyB =>
+      .eretPac { s with sve := { s.sve with vl := vl } } keyB
   | .sysRead s rd id => .sysRead { s with sve := { s.sve with vl := vl } } rd id
   | .sysWrite s id rn => .sysWrite { s with sve := { s.sve with vl := vl } } id rn
   | .tlbi s isVa isInner rt =>
@@ -11297,6 +11300,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let v := s.pauth.execPauth op
                     (s.getReg rd) (s.getReg rn true) (s.getReg rm)
                   .running (next.setReg rd v)
+              | .pauthBranch op rn rm =>
+                  let ptr := s.getReg rn
+                  let modifier := if op.isZeroModifier then 0 else s.getReg rm true
+                  let target := s.pauth.branchAuthTarget op.isKeyB ptr modifier
+                  let st :=
+                    if op.isLink then next.setReg (x 30) (s.pc + 4) else next
+                  .running { st with pc := target }
+              | .pauthRet isEret isKeyB =>
+                  if isEret then .eretPac next isKeyB
+                  else
+                    let ptr := s.getReg (x 30)
+                    let sp := s.getReg (x 31) true
+                    let target := s.pauth.branchAuthTarget isKeyB ptr sp
+                    .running { next with pc := target }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

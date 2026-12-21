@@ -94,21 +94,26 @@ def pauthStripPointer (ptr : UInt64) : UInt64 :=
 
 /-- Key kind selected by an instruction. -/
 def PauthOp.keyKind? : PauthOp → Option PauthKeyKind
-  | .pacia | .autia | .paciza | .autiza => some .ia
-  | .pacib | .autib | .pacizb | .autizb => some .ib
+  | .pacia | .autia | .paciza | .autiza
+  | .pacia1716 | .autia1716 | .paciasp | .autiasp | .paciaz | .autiaz => some .ia
+  | .pacib | .autib | .pacizb | .autizb
+  | .pacib1716 | .autib1716 | .pacibsp | .autibsp | .pacibz | .autibz => some .ib
   | .pacda | .autda | .pacdza | .autdza => some .da
   | .pacdb | .autdb | .pacdzb | .autdzb => some .db
   | .pacga => some .ga
-  | .xpaci | .xpacd => none
+  | .xpaci | .xpacd | .xpaclri => none
 
 def PauthOp.isAuth : PauthOp → Bool
   | .autia | .autib | .autda | .autdb
-  | .autiza | .autizb | .autdza | .autdzb => true
+  | .autiza | .autizb | .autdza | .autdzb
+  | .autia1716 | .autib1716 | .autiasp | .autibsp
+  | .autiaz | .autibz => true
   | _ => false
 
 def PauthOp.isZeroModifier : PauthOp → Bool
   | .paciza | .pacizb | .pacdza | .pacdzb
-  | .autiza | .autizb | .autdza | .autdzb => true
+  | .autiza | .autizb | .autdza | .autdzb
+  | .paciaz | .pacibz | .autiaz | .autibz => true
   | _ => false
 
 def PauthKeyKind.keyNumber : PauthKeyKind → UInt64
@@ -136,6 +141,14 @@ def PauthState.keyEnabled (p : PauthState) : PauthKeyKind → Bool
   | .db => p.enDB
   | .ga => true
 
+/-- Authenticate a branch target for BRAA/BLRAA/RETAA/ERETAA-style
+    instructions, returning the raw pointer when the key class is disabled. -/
+def PauthState.branchAuthTarget (p : PauthState) (keyB : Bool)
+    (ptr modifier : UInt64) : UInt64 :=
+  let k : PauthKeyKind := if keyB then .ib else .ia
+  if !p.keyEnabled k then ptr
+  else pauthAuthPointer ptr modifier (p.keyHi k) (p.keyLo k) k.keyNumber
+
 /-- Sign or authenticate the pointer in `X[rd]` for PAC/AUT/XPAC/PACGA.
     `rdVal`, `rnVal` and `rmVal` are the source register values supplied by the
     caller (with Rn read via SP semantics where applicable).  Disabled key
@@ -144,7 +157,7 @@ def PauthState.execPauth (p : PauthState) (op : PauthOp)
     (rdVal rnVal rmVal : UInt64) : UInt64 :=
   let modifier := if op.isZeroModifier then 0 else rnVal
   match op with
-  | .xpaci | .xpacd => pauthStripPointer rdVal
+  | .xpaci | .xpacd | .xpaclri => pauthStripPointer rdVal
   | .pacga =>
       let pac := pauthComputePac rnVal rmVal p.apgaHi p.apgaLo
       (pac &&& (0xFFFFFFFF00000000 : UInt64))

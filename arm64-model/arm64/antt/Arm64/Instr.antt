@@ -285,6 +285,29 @@ pub data PauthOp : Type 0 where
   xpaci : PauthOp
   xpacd : PauthOp
   pacga : PauthOp
+  pacia1716 : PauthOp
+  pacib1716 : PauthOp
+  autia1716 : PauthOp
+  autib1716 : PauthOp
+  paciasp : PauthOp
+  pacibsp : PauthOp
+  autiasp : PauthOp
+  autibsp : PauthOp
+  paciaz : PauthOp
+  pacibz : PauthOp
+  autiaz : PauthOp
+  autibz : PauthOp
+  xpaclri : PauthOp
+
+pub data PauthBranchOp : Type 0 where
+  braa : PauthBranchOp
+  brab : PauthBranchOp
+  blraa : PauthBranchOp
+  blrab : PauthBranchOp
+  braaz : PauthBranchOp
+  brabz : PauthBranchOp
+  blraaz : PauthBranchOp
+  blrabz : PauthBranchOp
 
 pub data Instr : Type 0 where
   nop : Instr
@@ -569,6 +592,8 @@ pub data Instr : Type 0 where
   mteMem : ℕ → Bool → Bool → ℕ → Reg → Reg → Instr
   mteStgp : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   pauth : PauthOp → Reg → Reg → Reg → Instr
+  pauthBranch : PauthBranchOp → Reg → Reg → Instr
+  pauthRet : Bool → Bool → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3977,3 +4002,63 @@ abbrev pub pauthRmShift : ℕ
 pauthRmShift = 16
 abbrev pub pauthOpShift : ℕ
 pauthOpShift = 10
+
+-- PAuth hint aliases and branch-authentication encodings.
+abbrev pub pauthPacia1716Encoding : ℕ
+pauthPacia1716Encoding = 0xD503211F
+abbrev pub pauthPacib1716Encoding : ℕ
+pauthPacib1716Encoding = 0xD503215F
+abbrev pub pauthAutia1716Encoding : ℕ
+pauthAutia1716Encoding = 0xD503219F
+abbrev pub pauthAutib1716Encoding : ℕ
+pauthAutib1716Encoding = 0xD50321DF
+abbrev pub pauthPaciaspEncoding : ℕ
+pauthPaciaspEncoding = 0xD503233F
+abbrev pub pauthPacibspEncoding : ℕ
+pauthPacibspEncoding = 0xD503237F
+abbrev pub pauthAutiaspEncoding : ℕ
+pauthAutiaspEncoding = 0xD50323BF
+abbrev pub pauthAutibspEncoding : ℕ
+pauthAutibspEncoding = 0xD50323FF
+abbrev pub pauthPaciazEncoding : ℕ
+pauthPaciazEncoding = 0xD503231F
+abbrev pub pauthPacibzEncoding : ℕ
+pauthPacibzEncoding = 0xD503235F
+abbrev pub pauthAutiazEncoding : ℕ
+pauthAutiazEncoding = 0xD503239F
+abbrev pub pauthAutibzEncoding : ℕ
+pauthAutibzEncoding = 0xD50323DF
+abbrev pub pauthXpaclriEncoding : ℕ
+pauthXpaclriEncoding = 0xD50320FF
+abbrev pub pauthBraaBase : ℕ
+pauthBraaBase = 0xD71F0800
+abbrev pub pauthBrabBase : ℕ
+pauthBrabBase = 0xD71F0C00
+abbrev pub pauthBlraaBase : ℕ
+pauthBlraaBase = 0xD73F0800
+abbrev pub pauthBlrabBase : ℕ
+pauthBlrabBase = 0xD73F0C00
+abbrev pub pauthBraazBase : ℕ
+pauthBraazBase = 0xD61F081F
+abbrev pub pauthBrabzBase : ℕ
+pauthBrabzBase = 0xD61F0C1F
+abbrev pub pauthBlraazBase : ℕ
+pauthBlraazBase = 0xD63F081F
+abbrev pub pauthBlrabzBase : ℕ
+pauthBlrabzBase = 0xD63F0C1F
+abbrev pub pauthBranchMask : ℕ
+pauthBranchMask = 0xFFFFFC00
+abbrev pub pauthBranchZeroMask : ℕ
+pauthBranchZeroMask = 0xFFFFFC1F
+abbrev pub pauthBranchRnShift : ℕ
+pauthBranchRnShift = 5
+abbrev pub pauthBranchRmShift : ℕ
+pauthBranchRmShift = 0
+abbrev pub pauthRetaaEncoding : ℕ
+pauthRetaaEncoding = 0xD65F0BFF
+abbrev pub pauthRetabEncoding : ℕ
+pauthRetabEncoding = 0xD65F0FFF
+abbrev pub pauthEretaaEncoding : ℕ
+pauthEretaaEncoding = 0xD69F0BFF
+abbrev pub pauthEretabEncoding : ℕ
+pauthEretabEncoding = 0xD69F0FFF

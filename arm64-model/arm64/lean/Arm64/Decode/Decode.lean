@@ -1621,6 +1621,64 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE0FC00) = 0x9AC03000 then
     some (.vFp (.misc (.smeZtOp (.pauth .pacga
       (regField w 0) (regField w 5) (regField w 16)))))
+  else if w = 0xD503211F then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacia1716 (x 17) (x 16) (x 0)))))
+  else if w = 0xD503215F then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacib1716 (x 17) (x 16) (x 0)))))
+  else if w = 0xD503219F then
+    some (.vFp (.misc (.smeZtOp (.pauth .autia1716 (x 17) (x 16) (x 0)))))
+  else if w = 0xD50321DF then
+    some (.vFp (.misc (.smeZtOp (.pauth .autib1716 (x 17) (x 16) (x 0)))))
+  else if w = 0xD503233F then
+    some (.vFp (.misc (.smeZtOp (.pauth .paciasp (x 30) (x 31) (x 0)))))
+  else if w = 0xD503237F then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacibsp (x 30) (x 31) (x 0)))))
+  else if w = 0xD50323BF then
+    some (.vFp (.misc (.smeZtOp (.pauth .autiasp (x 30) (x 31) (x 0)))))
+  else if w = 0xD50323FF then
+    some (.vFp (.misc (.smeZtOp (.pauth .autibsp (x 30) (x 31) (x 0)))))
+  else if w = 0xD503231F then
+    some (.vFp (.misc (.smeZtOp (.pauth .paciaz (x 30) (x 0) (x 0)))))
+  else if w = 0xD503235F then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacibz (x 30) (x 0) (x 0)))))
+  else if w = 0xD503239F then
+    some (.vFp (.misc (.smeZtOp (.pauth .autiaz (x 30) (x 0) (x 0)))))
+  else if w = 0xD50323DF then
+    some (.vFp (.misc (.smeZtOp (.pauth .autibz (x 30) (x 0) (x 0)))))
+  else if w = 0xD50320FF then
+    some (.vFp (.misc (.smeZtOp (.pauth .xpaclri (x 30) (x 0) (x 0)))))
+  else if w = 0xD65F0BFF then
+    some (.vFp (.misc (.smeZtOp (.pauthRet false false))))
+  else if w = 0xD65F0FFF then
+    some (.vFp (.misc (.smeZtOp (.pauthRet false true))))
+  else if w = 0xD69F0BFF then
+    some (.vFp (.misc (.smeZtOp (.pauthRet true false))))
+  else if w = 0xD69F0FFF then
+    some (.vFp (.misc (.smeZtOp (.pauthRet true true))))
+  else if (w &&& 0xFFFFFC00) = 0xD71F0800 then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .braa
+      (regField w 5) (regField w 0)))))
+  else if (w &&& 0xFFFFFC00) = 0xD71F0C00 then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .brab
+      (regField w 5) (regField w 0)))))
+  else if (w &&& 0xFFFFFC00) = 0xD73F0800 then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .blraa
+      (regField w 5) (regField w 0)))))
+  else if (w &&& 0xFFFFFC00) = 0xD73F0C00 then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .blrab
+      (regField w 5) (regField w 0)))))
+  else if (w &&& 0xFFFFFC1F) = 0xD61F081F then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .braaz
+      (regField w 5) (x 31)))))
+  else if (w &&& 0xFFFFFC1F) = 0xD61F0C1F then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .brabz
+      (regField w 5) (x 31)))))
+  else if (w &&& 0xFFFFFC1F) = 0xD63F081F then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .blraaz
+      (regField w 5) (x 31)))))
+  else if (w &&& 0xFFFFFC1F) = 0xD63F0C1F then
+    some (.vFp (.misc (.smeZtOp (.pauthBranch .blrabz
+      (regField w 5) (x 31)))))
   else if (w &&& 0xFF3FFC00) = 0x05243800 then
     let sz := field w 22 2
     let bits : UInt32 :=

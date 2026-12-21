@@ -320,7 +320,28 @@ inductive PauthOp where
   | autiza | autizb | autdza | autdzb
   | xpaci | xpacd
   | pacga
+  | pacia1716 | pacib1716 | autia1716 | autib1716
+  | paciasp | pacibsp | autiasp | autibsp
+  | paciaz | pacibz | autiaz | autibz
+  | xpaclri
 deriving DecidableEq, Repr, Inhabited
+
+inductive PauthBranchOp where
+  | braa | brab | blraa | blrab
+  | braaz | brabz | blraaz | blrabz
+deriving DecidableEq, Repr, Inhabited
+
+def PauthBranchOp.isLink : PauthBranchOp → Bool
+  | .blraa | .blrab | .blraaz | .blrabz => true
+  | _ => false
+
+def PauthBranchOp.isKeyB : PauthBranchOp → Bool
+  | .brab | .blrab | .brabz | .blrabz => true
+  | _ => false
+
+def PauthBranchOp.isZeroModifier : PauthBranchOp → Bool
+  | .braaz | .brabz | .blraaz | .blrabz => true
+  | _ => false
 
 inductive SveQvPermKind where
   | zipq1 | zipq2 | uzpq1 | uzpq2 | tblq | tbxq
@@ -435,6 +456,8 @@ inductive SmeZtOp where
       (rt rn : Reg)
   | mteStgp (post pre : Bool) (simm7 : UInt32) (rt rt2 rn : Reg)
   | pauth (op : PauthOp) (rd rn rm : Reg)
+  | pauthBranch (op : PauthBranchOp) (rn rm : Reg)
+  | pauthRet (isEret isKeyB : Bool)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
