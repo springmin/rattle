@@ -113,6 +113,39 @@ def decodeSmeClamp? (w : UInt32) (kind : SmeClampKind) : Option Instr :=
     let zm := x (((w >>> 16) &&& 0x1F).toNat)
     some (.vFp (.misc (.smeZtOp (.clamp actualKind bits nreg zd zn zm))))
 
+/-- Decode an SME2 multi-vector FP/integer conversion or rounding instruction
+    over 2/4 consecutive S (32-bit) vector registers. -/
+def decodeSmeCvt? (w : UInt32) (kind : SmeCvtKind)
+    (nreg : UInt32) : Option Instr :=
+  let znField : Nat :=
+    if nreg == 2 then (((w >>> 6) &&& 0xF).toNat)
+    else (((w >>> 7) &&& 0x7).toNat)
+  let zdField : Nat :=
+    if nreg == 2 then (((w >>> 1) &&& 0xF).toNat)
+    else (((w >>> 2) &&& 0x7).toNat)
+  let zn := x (znField * nreg.toNat)
+  let zd := x (zdField * nreg.toNat)
+  some (.vFp (.misc (.smeZtOp (.cvt kind nreg zd zn))))
+
+/-- Decode SME2 multi-vector S/UUNPK widening unpack: 2 dest registers from
+    one source vector, or 4 dest registers from a 2-vector source group. -/
+def decodeSmeUnpk? (w : UInt32) (kind : SmeUnpkKind) : Option Instr :=
+  let msz := (w >>> 22) &&& 3
+  let nreg : UInt32 := if ((w >>> 20) &&& 1) != 0 then 4 else 2
+  if msz == 0 then none
+  else if nreg == 4 && (((w >>> 5) &&& 1) != 0 || ((w >>> 1) &&& 1) != 0) then none
+  else
+    let bits : UInt32 :=
+      if msz == 1 then 16 else if msz == 2 then 32 else 64
+    let zdField : Nat :=
+      if nreg == 2 then (((w >>> 1) &&& 0xF).toNat)
+      else (((w >>> 2) &&& 0x7).toNat)
+    let zd := x (zdField * nreg.toNat)
+    let zn : Reg :=
+      if nreg == 2 then x (((w >>> 5) &&& 0x1F).toNat)
+      else x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    some (.vFp (.misc (.smeZtOp (.unpk kind bits nreg zd zn))))
+
 /-- Decode SME2p2 multi-vector FP multiply with distinct destination, first
     source and second source register groups. -/
 def decodeSmeMultiVecFmul? (w : UInt32) (zzw : Bool) : Option Instr :=
@@ -821,6 +854,42 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeClamp? w .sclamp
   else if (w &&& 0xFF20F401) = 0xC120C401 then
     decodeSmeClamp? w .uclamp
+  else if (w &&& 0xFFFFFC21) = 0xC121E000 then
+    decodeSmeCvt? w .fcvtzs 2
+  else if (w &&& 0xFFFFFC63) = 0xC131E000 then
+    decodeSmeCvt? w .fcvtzs 4
+  else if (w &&& 0xFFFFFC21) = 0xC121E020 then
+    decodeSmeCvt? w .fcvtzu 2
+  else if (w &&& 0xFFFFFC63) = 0xC131E020 then
+    decodeSmeCvt? w .fcvtzu 4
+  else if (w &&& 0xFFFFFC21) = 0xC122E000 then
+    decodeSmeCvt? w .scvtf 2
+  else if (w &&& 0xFFFFFC63) = 0xC132E000 then
+    decodeSmeCvt? w .scvtf 4
+  else if (w &&& 0xFFFFFC21) = 0xC122E020 then
+    decodeSmeCvt? w .ucvtf 2
+  else if (w &&& 0xFFFFFC63) = 0xC132E020 then
+    decodeSmeCvt? w .ucvtf 4
+  else if (w &&& 0xFFFFFC21) = 0xC1ACE000 then
+    decodeSmeCvt? w .frinta 2
+  else if (w &&& 0xFFFFFC63) = 0xC1BCE000 then
+    decodeSmeCvt? w .frinta 4
+  else if (w &&& 0xFFFFFC21) = 0xC1AAE000 then
+    decodeSmeCvt? w .frintm 2
+  else if (w &&& 0xFFFFFC63) = 0xC1BAE000 then
+    decodeSmeCvt? w .frintm 4
+  else if (w &&& 0xFFFFFC21) = 0xC1A8E000 then
+    decodeSmeCvt? w .frintn 2
+  else if (w &&& 0xFFFFFC63) = 0xC1B8E000 then
+    decodeSmeCvt? w .frintn 4
+  else if (w &&& 0xFFFFFC21) = 0xC1A9E000 then
+    decodeSmeCvt? w .frintp 2
+  else if (w &&& 0xFFFFFC63) = 0xC1B9E000 then
+    decodeSmeCvt? w .frintp 4
+  else if (w &&& 0xFF2FFC01) = 0xC125E000 then
+    decodeSmeUnpk? w .sunpk
+  else if (w &&& 0xFF2FFC01) = 0xC125E001 then
+    decodeSmeUnpk? w .uunpk
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)

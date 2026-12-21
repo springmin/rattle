@@ -2386,6 +2386,52 @@ def encode (i : Instr) : UInt32 :=
                         let zmBits : UInt32 := zm.val.toUInt32 <<< 16
                         (0xC1200000 : UInt32) ||| (msz <<< 22) ||| zmBits |||
                           znBits ||| opLow ||| nregBit ||| zdBits
+              | .cvt kind nreg zd zn =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .fcvtzs => if nreg == 2 then 0xC121E000 else 0xC131E000
+                      | .fcvtzu => if nreg == 2 then 0xC121E020 else 0xC131E020
+                      | .scvtf => if nreg == 2 then 0xC122E000 else 0xC132E000
+                      | .ucvtf => if nreg == 2 then 0xC122E020 else 0xC132E020
+                      | .frinta => if nreg == 2 then 0xC1ACE000 else 0xC1BCE000
+                      | .frintm => if nreg == 2 then 0xC1AAE000 else 0xC1BAE000
+                      | .frintn => if nreg == 2 then 0xC1A8E000 else 0xC1B8E000
+                      | .frintp => if nreg == 2 then 0xC1A9E000 else 0xC1B9E000
+                    let znBits : UInt32 :=
+                      if nreg == 2 then
+                        UInt32.ofNat (zn.val / 2) <<< 6
+                      else
+                        UInt32.ofNat (zn.val / 4) <<< 7
+                    let zdBits : UInt32 :=
+                      if nreg == 2 then
+                        UInt32.ofNat (zd.val / 2) <<< 1
+                      else
+                        UInt32.ofNat (zd.val / 4) <<< 2
+                    base ||| znBits ||| zdBits
+              | .unpk kind bits nreg zd zn =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else if bits != 16 && bits != 32 && bits != 64 then 0
+                  else
+                    let msz : UInt32 :=
+                      if bits == 16 then 1 else if bits == 32 then 2 else 3
+                    let uBit : UInt32 :=
+                      match kind with
+                      | .sunpk => 0
+                      | .uunpk => 1
+                    let nregBit : UInt32 :=
+                      if nreg == 4 then 0x100000 else 0
+                    let znBits : UInt32 :=
+                      if nreg == 2 then zn.val.toUInt32 <<< 5
+                      else UInt32.ofNat (zn.val / 2) <<< 6
+                    let zdBits : UInt32 :=
+                      if nreg == 2 then
+                        UInt32.ofNat (zd.val / 2) <<< 1
+                      else
+                        UInt32.ofNat (zd.val / 4) <<< 2
+                    (0xC125E000 : UInt32) ||| (msz <<< 22) ||| nregBit |||
+                      uBit ||| znBits ||| zdBits
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
                     zt.val.toUInt32

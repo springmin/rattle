@@ -5256,6 +5256,68 @@ def smeClampState (kind : SmeClampKind) (bits nreg vl zd zn zm : Nat)
         go fuel (r + 1) (acc.setZ (x (zd + r)) z)
   go nreg 0 sve
 
+/-- SME2 multi-vector 32-bit S element conversion/rounding semantics. -/
+def smeCvtLane (kind : SmeCvtKind) (x : UInt64) : UInt64 :=
+  let r : UInt64 :=
+    match kind with
+    | .fcvtzs => vecFpCvtLane .s4 .fcvtzs x
+    | .fcvtzu => vecFpCvtLane .s4 .fcvtzu x
+    | .scvtf => vecFpCvtLane .s4 .scvtf x
+    | .ucvtf => vecFpCvtLane .s4 .ucvtf x
+    | .frinta => vecFpRintLane .s4 .a x
+    | .frintm => vecFpRintLane .s4 .m x
+    | .frintn => vecFpRintLane .s4 .n x
+    | .frintp => vecFpRintLane .s4 .p x
+  r &&& 0xFFFFFFFF
+
+def smeCvtZ (kind : SmeCvtKind) (vl : Nat) (zn : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1) (acc.setLane 32 i (smeCvtLane kind (zn.getLane 32 i)))
+  go lanes 0 ZReg.zero
+
+def smeCvtState (kind : SmeCvtKind) (nreg vl zd zn : Nat)
+    (sve : SveState) : SveState :=
+  let rec go : Nat → Nat → SveState → SveState
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let z := smeCvtZ kind vl (sve.getZ (x (zn + r)))
+        go fuel (r + 1) (acc.setZ (x (zd + r)) z)
+  go nreg 0 sve
+
+/-- Extend the low or high half of a source vector's elements into dest-size
+    lanes for SME2 multi-vector SUNPK/UUNPK. -/
+def smeUnpkHalfZ (unsigned : Bool) (bits vl : Nat)
+    (z : ZReg) (high : Bool) : ZReg :=
+  let hbits := bits / 2
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let base := if high then lanes else 0
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let raw := z.getLane hbits (base + i)
+        let v := if unsigned then raw &&& laneMaskN hbits
+          else signExtendN raw hbits
+        go fuel (i + 1) (acc.setLane bits i (v &&& mask))
+  go lanes 0 ZReg.zero
+
+def smeUnpkState (unsigned : Bool) (bits nreg vl zd zn : Nat)
+    (sve : SveState) : SveState :=
+  let sreg := nreg / 2
+  let rec go : Nat → Nat → SveState → SveState
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let src := sve.getZ (x (zn + r))
+        let lo := smeUnpkHalfZ unsigned bits vl src false
+        let hi := smeUnpkHalfZ unsigned bits vl src true
+        let acc1 := acc.setZ (x (zd + 2 * r)) lo
+        let acc2 := acc1.setZ (x (zd + 2 * r + 1)) hi
+        go fuel (r + 1) acc2
+  go sreg 0 sve
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7481,6 +7543,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .clamp kind bits nreg zd zn zm =>
                   let sve' := smeClampState kind bits.toNat nreg.toNat
                     s.sve.vl zd.val zn.val zm.val s.sve
+                  .running { next with sve := sve' }
+              | .cvt kind nreg zd zn =>
+                  let sve' := smeCvtState kind nreg.toNat s.sve.vl
+                    zd.val zn.val s.sve
+                  .running { next with sve := sve' }
+              | .unpk kind bits nreg zd zn =>
+                  let unsigned :=
+                    match kind with
+                    | .sunpk => false
+                    | .uunpk => true
+                  let sve' := smeUnpkState unsigned bits.toNat nreg.toNat
+                    s.sve.vl zd.val zn.val s.sve
                   .running { next with sve := sve' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)

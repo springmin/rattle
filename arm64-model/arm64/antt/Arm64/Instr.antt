@@ -1775,6 +1775,68 @@ abbrev pub smeClampZdFourShift : ℕ
 smeClampZdFourShift = 2
 abbrev pub smeClampRegFieldMask : ℕ
 smeClampRegFieldMask = 31
+abbrev pub smeCvtFcvtzsTwoBase : ℕ
+smeCvtFcvtzsTwoBase = 0xC121E000
+abbrev pub smeCvtFcvtzsFourBase : ℕ
+smeCvtFcvtzsFourBase = 0xC131E000
+abbrev pub smeCvtFcvtzuTwoBase : ℕ
+smeCvtFcvtzuTwoBase = 0xC121E020
+abbrev pub smeCvtFcvtzuFourBase : ℕ
+smeCvtFcvtzuFourBase = 0xC131E020
+abbrev pub smeCvtScvtfTwoBase : ℕ
+smeCvtScvtfTwoBase = 0xC122E000
+abbrev pub smeCvtScvtfFourBase : ℕ
+smeCvtScvtfFourBase = 0xC132E000
+abbrev pub smeCvtUcvtfTwoBase : ℕ
+smeCvtUcvtfTwoBase = 0xC122E020
+abbrev pub smeCvtUcvtfFourBase : ℕ
+smeCvtUcvtfFourBase = 0xC132E020
+abbrev pub smeCvtFrintaTwoBase : ℕ
+smeCvtFrintaTwoBase = 0xC1ACE000
+abbrev pub smeCvtFrintaFourBase : ℕ
+smeCvtFrintaFourBase = 0xC1BCE000
+abbrev pub smeCvtFrintmTwoBase : ℕ
+smeCvtFrintmTwoBase = 0xC1AAE000
+abbrev pub smeCvtFrintmFourBase : ℕ
+smeCvtFrintmFourBase = 0xC1BAE000
+abbrev pub smeCvtFrintnTwoBase : ℕ
+smeCvtFrintnTwoBase = 0xC1A8E000
+abbrev pub smeCvtFrintnFourBase : ℕ
+smeCvtFrintnFourBase = 0xC1B8E000
+abbrev pub smeCvtFrintpTwoBase : ℕ
+smeCvtFrintpTwoBase = 0xC1A9E000
+abbrev pub smeCvtFrintpFourBase : ℕ
+smeCvtFrintpFourBase = 0xC1B9E000
+abbrev pub smeCvtTwoMask : ℕ
+smeCvtTwoMask = 0xFFFFFC21
+abbrev pub smeCvtFourMask : ℕ
+smeCvtFourMask = 0xFFFFFC63
+abbrev pub smeCvtFourRegBit : ℕ
+smeCvtFourRegBit = 0x100000
+abbrev pub smeCvtZnTwoShift : ℕ
+smeCvtZnTwoShift = 6
+abbrev pub smeCvtZnFourShift : ℕ
+smeCvtZnFourShift = 7
+abbrev pub smeCvtZdTwoShift : ℕ
+smeCvtZdTwoShift = 1
+abbrev pub smeCvtZdFourShift : ℕ
+smeCvtZdFourShift = 2
+abbrev pub smeUnpkSunpkBase : ℕ
+smeUnpkSunpkBase = 0xC125E000
+abbrev pub smeUnpkUunpkBase : ℕ
+smeUnpkUunpkBase = 0xC125E001
+abbrev pub smeUnpkMask : ℕ
+smeUnpkMask = 0xFF2FFC01
+abbrev pub smeUnpkFourRegBit : ℕ
+smeUnpkFourRegBit = 0x100000
+abbrev pub smeUnpkZnTwoShift : ℕ
+smeUnpkZnTwoShift = 5
+abbrev pub smeUnpkZnFourShift : ℕ
+smeUnpkZnFourShift = 6
+abbrev pub smeUnpkZdTwoShift : ℕ
+smeUnpkZdTwoShift = 1
+abbrev pub smeUnpkZdFourShift : ℕ
+smeUnpkZdFourShift = 2
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

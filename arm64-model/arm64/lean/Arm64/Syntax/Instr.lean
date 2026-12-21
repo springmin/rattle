@@ -231,6 +231,14 @@ inductive SmeClampKind where
   | fclamp | sclamp | uclamp | bfclamp
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeCvtKind where
+  | fcvtzs | fcvtzu | scvtf | ucvtf | frinta | frintm | frintn | frintp
+deriving DecidableEq, Repr, Inhabited
+
+inductive SmeUnpkKind where
+  | sunpk | uunpk
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -242,6 +250,8 @@ inductive SmeZtOp where
       (zd zn zm : Reg)
   | clamp (kind : SmeClampKind) (bits nreg : UInt32)
       (zd zn zm : Reg)
+  | cvt (kind : SmeCvtKind) (nreg : UInt32) (zd zn : Reg)
+  | unpk (kind : SmeUnpkKind) (bits nreg : UInt32) (zd zn : Reg)
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)
   | movFromTable (imm : UInt32) (rt : Reg)
