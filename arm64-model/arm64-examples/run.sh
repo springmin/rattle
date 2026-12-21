@@ -299,6 +299,13 @@ set +e; "$runner" "$tmp/fp5"; rc=$?; set -e
 echo "ok fp5: exit=$rc"
 
 
+# fp6: strict single-rounding fused FMA edges for scalar S/D and AdvSIMD FMLA/FMLS
+build "$here/fp/fp6.S" "$tmp/fp6"
+set +e; "$runner" "$tmp/fp6"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp6 failed: exit=$rc" >&2; exit 1; }
+echo "ok fp6: exit=$rc"
+
+
 # vector4: vector arithmetic/minmax/compare/shift/unary/MLA on 8H/4H/2S/4S/16B/2D
 build "$here/vector/vector4.S" "$tmp/vector4"
 set +e; "$runner" "$tmp/vector4"; rc=$?; set -e
@@ -1439,6 +1446,12 @@ build_arch armv8.5-a+sve2 "$here/sve/sve172.S" "$tmp/sve172"
 set +e; "$runner" --vl 256 "$tmp/sve172"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve172 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve172: exit=$rc"
+
+# sve173: SVE2 FP16/BF16 widening fused FMA/FMS edge cases at VL=128
+build_arch armv8.6-a+sve2+bf16 "$here/sve/sve173.S" "$tmp/sve173"
+set +e; "$runner" "$tmp/sve173"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve173 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve173: exit=$rc"
 
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"

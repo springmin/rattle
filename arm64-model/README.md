@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1808 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1822 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -351,8 +351,10 @@ Implemented in `arm64/lean`:
   LD1B/H/W/D / ST1B/H/W/D register-offset addressing, SVE floating-point
   FMLA/FMLS/FMAD/FMSB/FNMLA/FNMLS/FNMAD/FNMSB merge-predicated FMA family
   for H/S/D with strict single-rounding fused addend+product via exact wide
-  significand alignment and round-to-nearest-even (including FP16 FMA and
-  negated-FMA forms with full/partial predicate coverage), SVE FP compare predicates
+  significand alignment and round-to-nearest-even, scalar S/D
+  FMADD/FMSUB/FNMADD/FNMSUB, AdvSIMD FMLA/FMLS 4S/2D, SVE FCMLA and
+  FP16/BF16 widening FMLAL/FMLSL on the same fused path (including FP16 FMA
+  and negated-FMA forms with full/partial predicate coverage), SVE FP compare predicates
   FCMEQ/FCMNE/FCMGE/FCMGT/FACGE/FACGT (32/64-bit), SVE scalar count/inc/dec
   CNTB/H/W/D, INCB/H/W/D, DECB/H/W/D with pattern and MUL VL immediates,
   FP/SIMD register-offset LDR/STR S/D/Q with UXTW/SXTW/LSL scaled options,

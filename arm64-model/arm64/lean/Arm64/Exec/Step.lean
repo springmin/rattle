@@ -454,6 +454,145 @@ def vecFpBinLane (size : VecSize) (op : VecFpBinKind) (x y : UInt64) : UInt64 :=
       (f32ToFp16Bits (bitsFloat32 r)).toUInt64
   | _ => 0
 
+structure FmaParts where
+  cls : Nat
+  sign : Bool
+  mant : Nat
+  exp : Int
+
+def fpFmaExpBits (bits : Nat) : Nat :=
+  if bits == 16 then 5 else if bits == 32 then 8 else 11
+
+def fpFmaFracBits (bits : Nat) : Nat :=
+  bits - 1 - fpFmaExpBits bits
+
+def fpFmaBias (bits : Nat) : Nat :=
+  ((1 : Nat) <<< (fpFmaExpBits bits - 1)) - 1
+
+def fpFmaInfBits (bits : Nat) : UInt64 :=
+  if bits == 16 then 0x7C00 else if bits == 32 then 0x7F800000
+  else 0x7FF0000000000000
+
+def fpFmaQnanBits (bits : Nat) : UInt64 :=
+  if bits == 16 then 0x7E00 else if bits == 32 then 0x7FC00000
+  else 0x7FF8000000000000
+
+def unpackFmaPart (bits : Nat) (x : UInt64) : FmaParts :=
+  let mask := laneMaskN bits
+  let x := x &&& mask
+  let ebits := fpFmaExpBits bits
+  let fbits := fpFmaFracBits bits
+  let bias := fpFmaBias bits
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let sign := (x &&& signBit) != 0
+  let expMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat ebits) - 1
+  let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fbits) - 1
+  let ef := ((x >>> UInt64.ofNat fbits) &&& expMask).toNat
+  let frac := (x &&& fracMask).toNat
+  if ef == expMask.toNat then
+    if frac == 0 then { cls := 2, sign := sign, mant := 0, exp := 0 }
+    else { cls := 3, sign := sign, mant := 0, exp := 0 }
+  else if ef == 0 && frac == 0 then
+    { cls := 1, sign := sign, mant := 0, exp := 0 }
+  else if ef == 0 then
+    { cls := 0, sign := sign, mant := frac,
+      exp := (1 : Int) - (bias : Int) - (fbits : Int) }
+  else
+    { cls := 0, sign := sign, mant := ((1 : Nat) <<< fbits) + frac,
+      exp := (ef : Int) - (bias : Int) - (fbits : Int) }
+
+def fmaRoundShift (m s : Nat) : Nat :=
+  if s == 0 then m
+  else
+    let div := (1 : Nat) <<< s
+    let q := m / div
+    let rem := m % div
+    let half := (1 : Nat) <<< (s - 1)
+    if rem > half || (rem == half && q % 2 == 1) then q + 1 else q
+
+def roundFmaMag (bits : Nat) (sign : Bool) (mag : Nat) (exp : Int) : UInt64 :=
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let sbit := if sign then signBit else 0
+  if mag == 0 then sbit
+  else
+    let ebits := fpFmaExpBits bits
+    let fbits := fpFmaFracBits bits
+    let bias := fpFmaBias bits
+    let minExp : Int := (1 : Int) - (bias : Int)
+    let maxExp : Int := (bias : Int)
+    let k := Nat.log2 mag
+    let eLead : Int := (k : Int) + exp
+    if eLead > maxExp then
+      sbit ||| fpFmaInfBits bits
+    else if eLead >= minExp then
+      let q0 : Nat :=
+        if k >= fbits then fmaRoundShift mag (k - fbits)
+        else mag <<< (fbits - k)
+      let lim := (1 : Nat) <<< (fbits + 1)
+      let q1 : Nat := if q0 == lim then ((1 : Nat) <<< fbits) else q0
+      let e1 : Int := if q0 == lim then eLead + 1 else eLead
+      if e1 > maxExp then sbit ||| fpFmaInfBits bits
+      else
+        let expField : UInt64 := UInt64.ofNat ((e1 + (bias : Int)).toNat)
+        let frac : UInt64 := UInt64.ofNat (q1 - ((1 : Nat) <<< fbits))
+        sbit ||| (expField <<< UInt64.ofNat fbits) ||| frac
+    else
+      let shiftSub : Int := exp - minExp + (fbits : Int)
+      let q : Nat :=
+        if shiftSub >= 0 then mag <<< shiftSub.toNat
+        else fmaRoundShift mag (-shiftSub).toNat
+      if q >= ((1 : Nat) <<< fbits) then
+        sbit ||| ((1 : UInt64) <<< UInt64.ofNat fbits)
+      else
+        sbit ||| UInt64.ofNat q
+
+def fmaBits (bits : Nat) (addend x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let a := unpackFmaPart bits x
+  let b := unpackFmaPart bits y
+  let c := unpackFmaPart bits addend
+  let qnan := fpFmaQnanBits bits
+  if a.cls == 3 || b.cls == 3 || c.cls == 3 then qnan
+  else
+    let prodSign := a.sign != b.sign
+    let prodZero := a.cls == 1 || b.cls == 1
+    let prodInf := a.cls == 2 || b.cls == 2
+    if prodInf && prodZero then qnan
+    else if prodInf && c.cls == 2 then
+      if prodSign != c.sign then qnan
+      else (if prodSign then signBit else 0) ||| fpFmaInfBits bits
+    else if prodInf then
+      (if prodSign then signBit else 0) ||| fpFmaInfBits bits
+    else if c.cls == 2 then
+      (if c.sign then signBit else 0) ||| fpFmaInfBits bits
+    else if prodZero && c.cls == 1 then
+      if prodSign && c.sign then signBit else 0
+    else if prodZero then addend &&& mask
+    else
+      let pMant := a.mant * b.mant
+      let pExp := a.exp + b.exp
+      if c.cls == 1 then
+        roundFmaMag bits prodSign pMant pExp
+      else
+        let eMin := min pExp c.exp
+        let pMag := pMant <<< (pExp - eMin).toNat
+        let cMag := c.mant <<< (c.exp - eMin).toNat
+        if prodSign == c.sign then
+          roundFmaMag bits prodSign (pMag + cMag) eMin
+        else if pMag > cMag then
+          roundFmaMag bits prodSign (pMag - cMag) eMin
+        else if cMag > pMag then
+          roundFmaMag bits c.sign (cMag - pMag) eMin
+        else 0
+
+def vecFpFmaLane (size : VecSize) (addend x y : UInt64) : UInt64 :=
+  match size with
+  | .h8 | .h4 => fmaBits 16 addend x y
+  | .s4 | .s2 => fmaBits 32 addend x y
+  | .d2 => fmaBits 64 addend x y
+  | _ => 0
+
 def f32ToBf16Bits (x : UInt32) : UInt32 :=
   let sign := (x >>> 16) &&& 0x8000
   let exp := (x >>> 23) &&& 0xFF
@@ -675,9 +814,9 @@ def sveFpWideningFmaZ (bf16 top : Bool) (vl : Nat)
           else fp16ToFloat32Bits a16
         let fbBits := if bf16 then bf16ToFloat32Bits b16
           else fp16ToFloat32Bits b16
-        let fd := float32Bits (acc.getLane 32 i).toUInt32
-        let r : Float32 := (float32Bits faBits) * (float32Bits fbBits) + fd
-        go fuel (i + 1) (acc.setLane 32 i (bitsFloat32 r).toUInt64)
+        let fdBits := (acc.getLane 32 i) &&& (0xFFFFFFFF : UInt64)
+        let r := vecFpFmaLane .s4 fdBits faBits.toUInt64 fbBits.toUInt64
+        go fuel (i + 1) (acc.setLane 32 i (r &&& (0xFFFFFFFF : UInt64)))
   go lanes 0 zd
 
 def sveFpWideningFmsZ (bf16 top : Bool) (vl : Nat)
@@ -693,9 +832,10 @@ def sveFpWideningFmsZ (bf16 top : Bool) (vl : Nat)
           else fp16ToFloat32Bits a16
         let fbBits := if bf16 then bf16ToFloat32Bits b16
           else fp16ToFloat32Bits b16
-        let fd := float32Bits (acc.getLane 32 i).toUInt32
-        let r : Float32 := fd - ((float32Bits faBits) * (float32Bits fbBits))
-        go fuel (i + 1) (acc.setLane 32 i (bitsFloat32 r).toUInt64)
+        let fdBits := (acc.getLane 32 i) &&& (0xFFFFFFFF : UInt64)
+        let negA := faBits ^^^ (0x80000000 : UInt32)
+        let r := vecFpFmaLane .s4 fdBits negA.toUInt64 fbBits.toUInt64
+        go fuel (i + 1) (acc.setLane 32 i (r &&& (0xFFFFFFFF : UInt64)))
   go lanes 0 zd
 
 def frecpxBits (bits : Nat) (x : UInt64) : UInt64 :=
@@ -1867,145 +2007,6 @@ def ftmadCoeff (bits : Nat) (idx : Nat) : UInt64 :=
     | 14 => 0x3E21EE96D2641B13
     | 15 => 0xBDA8F76380FBB401
     | _ => 0x0000000000000000
-
-structure FmaParts where
-  cls : Nat
-  sign : Bool
-  mant : Nat
-  exp : Int
-
-def fpFmaExpBits (bits : Nat) : Nat :=
-  if bits == 16 then 5 else if bits == 32 then 8 else 11
-
-def fpFmaFracBits (bits : Nat) : Nat :=
-  bits - 1 - fpFmaExpBits bits
-
-def fpFmaBias (bits : Nat) : Nat :=
-  ((1 : Nat) <<< (fpFmaExpBits bits - 1)) - 1
-
-def fpFmaInfBits (bits : Nat) : UInt64 :=
-  if bits == 16 then 0x7C00 else if bits == 32 then 0x7F800000
-  else 0x7FF0000000000000
-
-def fpFmaQnanBits (bits : Nat) : UInt64 :=
-  if bits == 16 then 0x7E00 else if bits == 32 then 0x7FC00000
-  else 0x7FF8000000000000
-
-def unpackFmaPart (bits : Nat) (x : UInt64) : FmaParts :=
-  let mask := laneMaskN bits
-  let x := x &&& mask
-  let ebits := fpFmaExpBits bits
-  let fbits := fpFmaFracBits bits
-  let bias := fpFmaBias bits
-  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
-  let sign := (x &&& signBit) != 0
-  let expMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat ebits) - 1
-  let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fbits) - 1
-  let ef := ((x >>> UInt64.ofNat fbits) &&& expMask).toNat
-  let frac := (x &&& fracMask).toNat
-  if ef == expMask.toNat then
-    if frac == 0 then { cls := 2, sign := sign, mant := 0, exp := 0 }
-    else { cls := 3, sign := sign, mant := 0, exp := 0 }
-  else if ef == 0 && frac == 0 then
-    { cls := 1, sign := sign, mant := 0, exp := 0 }
-  else if ef == 0 then
-    { cls := 0, sign := sign, mant := frac,
-      exp := (1 : Int) - (bias : Int) - (fbits : Int) }
-  else
-    { cls := 0, sign := sign, mant := ((1 : Nat) <<< fbits) + frac,
-      exp := (ef : Int) - (bias : Int) - (fbits : Int) }
-
-def fmaRoundShift (m s : Nat) : Nat :=
-  if s == 0 then m
-  else
-    let div := (1 : Nat) <<< s
-    let q := m / div
-    let rem := m % div
-    let half := (1 : Nat) <<< (s - 1)
-    if rem > half || (rem == half && q % 2 == 1) then q + 1 else q
-
-def roundFmaMag (bits : Nat) (sign : Bool) (mag : Nat) (exp : Int) : UInt64 :=
-  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
-  let sbit := if sign then signBit else 0
-  if mag == 0 then sbit
-  else
-    let ebits := fpFmaExpBits bits
-    let fbits := fpFmaFracBits bits
-    let bias := fpFmaBias bits
-    let minExp : Int := (1 : Int) - (bias : Int)
-    let maxExp : Int := (bias : Int)
-    let k := Nat.log2 mag
-    let eLead : Int := (k : Int) + exp
-    if eLead > maxExp then
-      sbit ||| fpFmaInfBits bits
-    else if eLead >= minExp then
-      let q0 : Nat :=
-        if k >= fbits then fmaRoundShift mag (k - fbits)
-        else mag <<< (fbits - k)
-      let lim := (1 : Nat) <<< (fbits + 1)
-      let q1 : Nat := if q0 == lim then ((1 : Nat) <<< fbits) else q0
-      let e1 : Int := if q0 == lim then eLead + 1 else eLead
-      if e1 > maxExp then sbit ||| fpFmaInfBits bits
-      else
-        let expField : UInt64 := UInt64.ofNat ((e1 + (bias : Int)).toNat)
-        let frac : UInt64 := UInt64.ofNat (q1 - ((1 : Nat) <<< fbits))
-        sbit ||| (expField <<< UInt64.ofNat fbits) ||| frac
-    else
-      let shiftSub : Int := exp - minExp + (fbits : Int)
-      let q : Nat :=
-        if shiftSub >= 0 then mag <<< shiftSub.toNat
-        else fmaRoundShift mag (-shiftSub).toNat
-      if q >= ((1 : Nat) <<< fbits) then
-        sbit ||| ((1 : UInt64) <<< UInt64.ofNat fbits)
-      else
-        sbit ||| UInt64.ofNat q
-
-def fmaBits (bits : Nat) (addend x y : UInt64) : UInt64 :=
-  let mask := laneMaskN bits
-  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
-  let a := unpackFmaPart bits x
-  let b := unpackFmaPart bits y
-  let c := unpackFmaPart bits addend
-  let qnan := fpFmaQnanBits bits
-  if a.cls == 3 || b.cls == 3 || c.cls == 3 then qnan
-  else
-    let prodSign := a.sign != b.sign
-    let prodZero := a.cls == 1 || b.cls == 1
-    let prodInf := a.cls == 2 || b.cls == 2
-    if prodInf && prodZero then qnan
-    else if prodInf && c.cls == 2 then
-      if prodSign != c.sign then qnan
-      else (if prodSign then signBit else 0) ||| fpFmaInfBits bits
-    else if prodInf then
-      (if prodSign then signBit else 0) ||| fpFmaInfBits bits
-    else if c.cls == 2 then
-      (if c.sign then signBit else 0) ||| fpFmaInfBits bits
-    else if prodZero && c.cls == 1 then
-      if prodSign && c.sign then signBit else 0
-    else if prodZero then addend &&& mask
-    else
-      let pMant := a.mant * b.mant
-      let pExp := a.exp + b.exp
-      if c.cls == 1 then
-        roundFmaMag bits prodSign pMant pExp
-      else
-        let eMin := min pExp c.exp
-        let pMag := pMant <<< (pExp - eMin).toNat
-        let cMag := c.mant <<< (c.exp - eMin).toNat
-        if prodSign == c.sign then
-          roundFmaMag bits prodSign (pMag + cMag) eMin
-        else if pMag > cMag then
-          roundFmaMag bits prodSign (pMag - cMag) eMin
-        else if cMag > pMag then
-          roundFmaMag bits c.sign (cMag - pMag) eMin
-        else 0
-
-def vecFpFmaLane (size : VecSize) (addend x y : UInt64) : UInt64 :=
-  match size with
-  | .h8 | .h4 => fmaBits 16 addend x y
-  | .s4 | .s2 => fmaBits 32 addend x y
-  | .d2 => fmaBits 64 addend x y
-  | _ => 0
 
 def ftmadLane (bits imm : Nat) (x y : UInt64) : UInt64 :=
   let mask := laneMaskN bits
@@ -4188,11 +4189,11 @@ def sveFcmlaZ (bits vl : Nat) (rot : UInt32) (pred : PReg)
         let addendI := acc.getLane bits (idx + 1)
         let r0 :=
           if svePredLane pred eb idx then
-            vecFpBinLane size .fadd addendR (vecFpBinLane size .fmul a bReal) &&& mask
+            vecFpFmaLane size addendR a bReal &&& mask
           else addendR
         let r1 :=
           if svePredLane pred eb (idx + 1) then
-            vecFpBinLane size .fadd addendI (vecFpBinLane size .fmul a bImag) &&& mask
+            vecFpFmaLane size addendI a bImag &&& mask
           else addendI
         let acc' := (acc.setLane bits idx r0).setLane bits (idx + 1) r1
         go fuel (p + 1) (idx + 2) acc'
@@ -5286,37 +5287,36 @@ def exec (s : State) (i : Instr) : Outcome :=
       let v := if Float.isNaN a then b else if Float.isNaN b then a else min a b
       .running { next with fp := s.fp.setD rd (Float.toBits v) }
   | .fmadd rd rn rm ra =>
-      let v := floatBits (s.fp.getD ra) + floatBits (s.fp.getD rn) * floatBits (s.fp.getD rm)
-      .running { next with fp := s.fp.setD rd (Float.toBits v) }
+      let v := fmaBits 64 (s.fp.getD ra) (s.fp.getD rn) (s.fp.getD rm)
+      .running { next with fp := s.fp.setD rd v }
   | .fmsub rd rn rm ra =>
-      let v := floatBits (s.fp.getD ra) - floatBits (s.fp.getD rn) * floatBits (s.fp.getD rm)
-      .running { next with fp := s.fp.setD rd (Float.toBits v) }
+      let v := fmaBits 64 (s.fp.getD ra) ((s.fp.getD rn) ^^^ (0x8000000000000000 : UInt64))
+        (s.fp.getD rm)
+      .running { next with fp := s.fp.setD rd v }
   | .fnmadd rd rn rm ra =>
-      let v := -(floatBits (s.fp.getD ra) + floatBits (s.fp.getD rn) * floatBits (s.fp.getD rm))
-      .running { next with fp := s.fp.setD rd (Float.toBits v) }
+      let v := fmaBits 64 ((s.fp.getD ra) ^^^ (0x8000000000000000 : UInt64))
+        ((s.fp.getD rn) ^^^ (0x8000000000000000 : UInt64)) (s.fp.getD rm)
+      .running { next with fp := s.fp.setD rd v }
   | .fnmsub rd rn rm ra =>
-      let v := (floatBits (s.fp.getD rn) * floatBits (s.fp.getD rm)) - floatBits (s.fp.getD ra)
-      .running { next with fp := s.fp.setD rd (Float.toBits v) }
+      let v := fmaBits 64 ((s.fp.getD ra) ^^^ (0x8000000000000000 : UInt64))
+        (s.fp.getD rn) (s.fp.getD rm)
+      .running { next with fp := s.fp.setD rd v }
   | .fmaddS rd rn rm ra =>
-      let a := Float32.toFloat (float32Bits (s.fp.getS rn))
-      let b := Float32.toFloat (float32Bits (s.fp.getS rm))
-      let c := Float32.toFloat (float32Bits (s.fp.getS ra))
-      .running { next with fp := s.fp.setS rd (Float32.toBits (Float.toFloat32 (c + a * b))) }
+      let v := fmaBits 32 ((s.fp.getS ra).toUInt64) ((s.fp.getS rn).toUInt64)
+        ((s.fp.getS rm).toUInt64)
+      .running { next with fp := s.fp.setS rd v.toUInt32 }
   | .fmsubS rd rn rm ra =>
-      let a := Float32.toFloat (float32Bits (s.fp.getS rn))
-      let b := Float32.toFloat (float32Bits (s.fp.getS rm))
-      let c := Float32.toFloat (float32Bits (s.fp.getS ra))
-      .running { next with fp := s.fp.setS rd (Float32.toBits (Float.toFloat32 (c - a * b))) }
+      let v := fmaBits 32 ((s.fp.getS ra).toUInt64)
+        (((s.fp.getS rn) ^^^ (0x80000000 : UInt32)).toUInt64) ((s.fp.getS rm).toUInt64)
+      .running { next with fp := s.fp.setS rd v.toUInt32 }
   | .fnmaddS rd rn rm ra =>
-      let a := Float32.toFloat (float32Bits (s.fp.getS rn))
-      let b := Float32.toFloat (float32Bits (s.fp.getS rm))
-      let c := Float32.toFloat (float32Bits (s.fp.getS ra))
-      .running { next with fp := s.fp.setS rd (Float32.toBits (Float.toFloat32 (-(c + a * b)))) }
+      let v := fmaBits 32 (((s.fp.getS ra) ^^^ (0x80000000 : UInt32)).toUInt64)
+        (((s.fp.getS rn) ^^^ (0x80000000 : UInt32)).toUInt64) ((s.fp.getS rm).toUInt64)
+      .running { next with fp := s.fp.setS rd v.toUInt32 }
   | .fnmsubS rd rn rm ra =>
-      let a := Float32.toFloat (float32Bits (s.fp.getS rn))
-      let b := Float32.toFloat (float32Bits (s.fp.getS rm))
-      let c := Float32.toFloat (float32Bits (s.fp.getS ra))
-      .running { next with fp := s.fp.setS rd (Float32.toBits (Float.toFloat32 (a * b - c))) }
+      let v := fmaBits 32 (((s.fp.getS ra) ^^^ (0x80000000 : UInt32)).toUInt64)
+        ((s.fp.getS rn).toUInt64) ((s.fp.getS rm).toUInt64)
+      .running { next with fp := s.fp.setS rd v.toUInt32 }
   | .fcmp rn rm =>
       let c := fpCompareFlags (s.fp.getD rn) (s.fp.getD rm)
       let flags : Flags := { n := c.n, z := c.z, c := c.c, v := c.v }
@@ -5498,9 +5498,12 @@ def exec (s : State) (i : Instr) : Outcome :=
           .running { next with fp := s.fp.setV rd r }
       | .mla size sub rd rn rm =>
           let acc := s.fp.getV rd
-          let prod := vecMap2 size (vecFpBinLane size .fmul) (s.fp.getV rn) (s.fp.getV rm)
-          let result := vecMap2 size (fun a p =>
-            vecFpBinLane size (if sub then .fsub else .fadd) a p) acc prod
+          let rhs := s.fp.getV rm
+          let f : UInt64 → UInt64 → UInt64 → UInt64 :=
+            fun a n m =>
+              vecFpFmaLane size a
+                (if sub then vecFpUnaryLane size .fneg n else n) m
+          let result := vecMap3 size f acc (s.fp.getV rn) rhs
           .running { next with fp := s.fp.setV rd result }
       | .cvt size kind rd rn =>
           let r := vecMap1 size (vecFpCvtLane size kind) (s.fp.getV rn)

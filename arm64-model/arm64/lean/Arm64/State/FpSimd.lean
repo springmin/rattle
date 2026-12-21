@@ -140,6 +140,24 @@ def mapLanesAux (bits : Nat) (f : UInt64 → UInt64 → UInt64) (a b : UInt64) :
       let r := (f x y) &&& laneMaskN bits
       mapLanesAux bits f a b fuel (i + 1) (acc ||| (r <<< UInt64.ofNat (bits * i)))
 
+def mapLanes3Aux (bits : Nat) (f : UInt64 → UInt64 → UInt64 → UInt64)
+    (a b c : UInt64) : Nat → Nat → UInt64 → UInt64
+  | 0, _, acc => acc
+  | fuel + 1, i, acc =>
+      let x := laneGetN a bits i
+      let y := laneGetN b bits i
+      let z := laneGetN c bits i
+      let r := (f x y z) &&& laneMaskN bits
+      mapLanes3Aux bits f a b c fuel (i + 1) (acc ||| (r <<< UInt64.ofNat (bits * i)))
+
+def vecMap3 (size : VecSize) (f : UInt64 → UInt64 → UInt64 → UInt64)
+    (a b c : VReg) : VReg :=
+  let bits := vecSizeBits size
+  let lanes := 64 / bits
+  let lo := mapLanes3Aux bits f a.lo b.lo c.lo lanes 0 0
+  let hi := if vecSizeIsQ size then mapLanes3Aux bits f a.hi b.hi c.hi lanes 0 0 else 0
+  { lo := lo, hi := hi }
+
 def vecMap2 (size : VecSize) (f : UInt64 → UInt64 → UInt64) (a b : VReg) : VReg :=
   let bits := vecSizeBits size
   let lanes := 64 / bits

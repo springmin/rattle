@@ -1611,6 +1611,21 @@ abbrev pub sveFpFmaBaseD : ℕ
 sveFpFmaBaseD = 0x65E00000
 abbrev pub sveFpFmaOpFmla : ℕ
 sveFpFmaOpFmla = 0
+-- Scalar FP FMA and AdvSIMD vector FMA/FMS encoding constants.
+abbrev pub fpFmaScalarSBase : ℕ
+fpFmaScalarSBase = 0x1F000000
+abbrev pub fpFmaScalarDBase : ℕ
+fpFmaScalarDBase = 0x1F400000
+abbrev pub fpFmaScalarSubBit : ℕ
+fpFmaScalarSubBit = 15
+abbrev pub fpFmaScalarNegBit : ℕ
+fpFmaScalarNegBit = 21
+abbrev pub neonFmaBase : ℕ
+neonFmaBase = 0x4E20CC00
+abbrev pub neonFmsBit : ℕ
+neonFmsBit = 23
+abbrev pub sveFpWideningFused : ℕ
+sveFpWideningFused = 1
 abbrev pub sveFpFmaOpFmls : ℕ
 sveFpFmaOpFmls = 1
 abbrev pub sveFpFmaOpFnmla : ℕ
