@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4113 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4149 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -693,6 +693,13 @@ Implemented in `arm64/lean`:
   STZ2G and LDG tag load/store with post/pre/offset addressing and data
   zeroing, STGP tagged doubleword pair store, encode/decode, tag helpers
   and Arm64Example/MteTags.lean,
+  MTE control state and tag checks: GCR_EL1/RGSR_EL1 MRS/MSR
+  encode/decode with writable masks and EL0 access traps, SCR_EL3.ATA,
+  HCR_EL2.ATA and SCTLR_ELx.ATA/ATA0 enable gating (including E2H/TGE
+  host-EL0), grouped MteRegs system storage, system-level control sync
+  for ADDG/SUBG/IRG, TagCheck data aborts (DFSC 0x11 with WnR) on scalar/FP
+  load/store and MMU paths, TranslationFault.tagCheck, and
+  Arm64Example/MteControlCheck.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

@@ -859,6 +859,24 @@ def debugExceptionBeforeExecution? (m : MachineState) : Option MachineState :=
                   else none
               | none => none
 
+/-- Pre-execution MTE tag check for ordinary scalar/FP load/store
+    instructions. Returns the state after entering the synchronous TagCheck
+    fault when an active granule tag does not match the logical address tag. -/
+def mteTagFaultBeforeExecution? (m : MachineState) : Option MachineState :=
+  if m.cpu.halted || !mteEnabledAt m then none
+  else
+    let w := m.cpu.mem.read32 m.cpu.pc
+    match decode? w with
+    | none => none
+    | some i =>
+        match instrWatchAccess? m.cpu i with
+        | none => none
+        | some (addr, size, isWrite) =>
+            if mteTagCheckPasses m addr size then none
+            else
+              some (takeException m .synchronous (svcSource m.sys.pstate)
+                (esrForTagCheckFault isWrite) addr)
+
 /-- Finish a normally executed instruction, taking a software-step debug
     exception when MDSCR_EL1.SS is active. -/
 def finishNormalStep (mBefore mAfter : MachineState) : SystemOutcome :=
@@ -878,8 +896,11 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match debugExceptionBeforeExecution? m with
   | some mDebug => .running (advance mDebug)
   | none =>
-  match stepWithSystemVl m with
-  | .running s => finishNormalStep m { m with cpu := s }
+  match mteTagFaultBeforeExecution? m with
+  | some mTag => .running (advance mTag)
+  | none =>
+  match stepWithSystemVl (syncMteToCpu m) with
+  | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

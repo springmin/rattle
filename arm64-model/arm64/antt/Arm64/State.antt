@@ -56,6 +56,8 @@ pub record SystemRegs : Type 0 where
   ttbr1El1 : ℕ
   mairEl1 : ℕ
   tcrEl1 : ℕ
+  gcrEl1 : ℕ
+  rgsrEl1 : ℕ
   cntvoffEl2 : ℕ
   cnthctlEl2 : ℕ
   sctlrEl2 : ℕ
@@ -147,6 +149,8 @@ pub data SysRegId : Type 0 where
   amairEl1 : SysRegId
   zcrEl1 : SysRegId
   tfsrEl1 : SysRegId
+  gcrEl1 : SysRegId
+  rgsrEl1 : SysRegId
   cntpTvalEl02 : SysRegId
   cntpCtlEl02 : SysRegId
   cntpCvalEl02 : SysRegId
@@ -330,6 +334,8 @@ sysRegCode afsr1El1 = 0xD5385120
 sysRegCode amairEl1 = 0xD538A300
 sysRegCode zcrEl1 = 0xD5381200
 sysRegCode tfsrEl1 = 0xD5385600
+sysRegCode gcrEl1 = 0xD53810C0
+sysRegCode rgsrEl1 = 0xD53810A0
 sysRegCode cntpTvalEl02 = 0xD53DE200
 sysRegCode cntpCtlEl02 = 0xD53DE220
 sysRegCode cntpCvalEl02 = 0xD53DE240
@@ -400,6 +406,8 @@ abbrev pub scrEcvenBit : ℕ
 scrEcvenBit = 0x10000000
 abbrev pub scrHxenBit : ℕ
 scrHxenBit = 0x4000000000
+abbrev pub scrAtaBit : ℕ
+scrAtaBit = 0x4000000
 abbrev pub hcrxTmeaBit : ℕ
 hcrxTmeaBit = 0x1000
 abbrev pub hcrxEl2ValidMask : ℕ
@@ -527,6 +535,8 @@ abbrev pub cnthctlEl1PtenE2hBit : ℕ
 cnthctlEl1PtenE2hBit = 0x800
 abbrev pub hcrE2hBit : ℕ
 hcrE2hBit = 0x400000000
+abbrev pub hcrAtaBit : ℕ
+hcrAtaBit = 0x100000000000000
 abbrev pub syncExternalAbortFaultStatus : ℕ
 syncExternalAbortFaultStatus = 0x10
 abbrev pub dataAbortEsrBase : ℕ
@@ -535,6 +545,12 @@ abbrev pub dataAbortEsrInvalidDescriptor : ℕ
 dataAbortEsrInvalidDescriptor = 0x90000004
 abbrev pub dataAbortEsrPermission : ℕ
 dataAbortEsrPermission = 0x9000000F
+abbrev pub dataAbortEsrTagCheck : ℕ
+dataAbortEsrTagCheck = 0x90000011
+abbrev pub dataAbortEsrTagCheckWriteBit : ℕ
+dataAbortEsrTagCheckWriteBit = 0x40
+abbrev pub dataAbortEsrTagCheckWrite : ℕ
+dataAbortEsrTagCheckWrite = 0x90000051
 abbrev pub sctlrUciBit : ℕ
 sctlrUciBit = 0x4000000
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.
@@ -651,7 +667,7 @@ nv2HdfgwtrOffset = 0x1D8
 abbrev pub eretTrapEsrBase : ℕ
 eretTrapEsrBase = 0x6A000000
 abbrev pub hcrEl2ValidMask : ℕ
-hcrEl2ValidMask = 0x2C3C9FFFE1F9
+hcrEl2ValidMask = 0x1002C3C9FFFE1F9
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
@@ -991,6 +1007,10 @@ abbrev pub scrEnfpmBit : ℕ
 scrEnfpmBit = 0x4000000000000
 abbrev pub sctlrEnfpmBit : ℕ
 sctlrEnfpmBit = 0x400000000
+abbrev pub sctlrAta0Bit : ℕ
+sctlrAta0Bit = 0x40000000000
+abbrev pub sctlrAtaBit : ℕ
+sctlrAtaBit = 0x80000000000
 abbrev pub hcrxEnfpmBit : ℕ
 hcrxEnfpmBit = 0x800000
 
@@ -1215,3 +1235,25 @@ abbrev pub mdcrEl3DebugMask : ℕ
 mdcrEl3DebugMask = 0x10600
 abbrev pub mdcrEl2ResetValue : ℕ
 mdcrEl2ResetValue = 31
+
+-- MTE control registers, tag memory and TagCheck fault definitions.
+abbrev pub gcrEl1ExcludeMask : ℕ
+gcrEl1ExcludeMask = 0xFFFF
+abbrev pub gcrEl1RrndBit : ℕ
+gcrEl1RrndBit = 0x10000
+abbrev pub gcrEl1WritableMask : ℕ
+gcrEl1WritableMask = 0x1FFFF
+abbrev pub rgsrEl1TagMask : ℕ
+rgsrEl1TagMask = 0xF
+abbrev pub rgsrEl1SeedShift : ℕ
+rgsrEl1SeedShift = 8
+abbrev pub rgsrEl1SeedMask : ℕ
+rgsrEl1SeedMask = 0x00FFFF0F
+abbrev pub mteTagShift : ℕ
+mteTagShift = 56
+abbrev pub mteTagMask : ℕ
+mteTagMask = 0xF
+abbrev pub mteGranuleShift : ℕ
+mteGranuleShift = 4
+abbrev pub mteGranuleMask : ℕ
+mteGranuleMask = 0xFFFFFFFFFFFFFFF0

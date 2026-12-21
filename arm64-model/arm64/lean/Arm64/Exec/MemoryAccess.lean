@@ -18,6 +18,11 @@ inductive AccessOutcome where
 def dataAbortEsrBase : UInt32 := 0x90000000
 def dataAbortEsrInvalidDescriptor : UInt32 := 0x90000004
 def dataAbortEsrPermission : UInt32 := 0x9000000F
+def dataAbortEsrTagCheck : UInt32 := 0x90000011
+
+/-- Data Abort ESR for an MTE TagCheck fault, including the WnR bit for stores. -/
+def dataAbortEsrTagCheckWrite (isWrite : Bool) : UInt32 :=
+  dataAbortEsrTagCheck ||| (if isWrite then (0x40 : UInt32) else 0)
 
 /-- Simplified data-abort ESR_EL1 for a stage-1 translation fault. -/
 def dataAbortEsr (f : TranslationFault) : UInt32 :=
@@ -28,6 +33,7 @@ def dataAbortEsr (f : TranslationFault) : UInt32 :=
     | .permission => 0x0F
     | .addressSize => 0x00
     | .externalAbort => 0x10
+    | .tagCheck => 0x11
   dataAbortEsrBase ||| dfsc
 
 /-- Route a translation/data fault, using SyncExternalAbortTarget (including

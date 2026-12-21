@@ -92,6 +92,14 @@ structure PmuEventState where
   dividerAccum : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- MTE control/status storage: GCR_EL1, RGSR_EL1 and TFSR_EL1. Grouped
+    to keep SystemRegs within the compiler's nested-constructor field limit. -/
+structure MteRegs where
+  gcrEl1 : UInt64 := 0x1FFFF
+  rgsrEl1 : UInt64 := 0
+  tfsrEl1 : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- System registers needed by the initial EL1 exception/MMU model. -/
 structure SystemRegs where
   currentEl : ExceptionLevel := .el1
@@ -119,7 +127,7 @@ structure SystemRegs where
   afsr1El1 : UInt64 := 0
   amairEl1 : UInt64 := 0
   zcrEl1 : UInt64 := 0xF
-  tfsrEl1 : UInt64 := 0
+  mte : MteRegs := {}
   sctlrEl1 : UInt64 := 0
   cpacrEl1 : UInt64 := 0
   smcrEl1 : UInt64 := 0x40000000
@@ -540,6 +548,7 @@ def scrHceBit : UInt64 := (1 : UInt64) <<< 8
 def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
 def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
+def scrAtaBit : UInt64 := (1 : UInt64) <<< 26
 def scrTerrBit : UInt64 := (1 : UInt64) <<< 15
 def scrFgtenBit : UInt64 := (1 : UInt64) <<< 27
 def scrFgten2Bit : UInt64 := (1 : UInt64) <<< 59
@@ -549,6 +558,8 @@ def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
+def sctlrAta0Bit : UInt64 := (1 : UInt64) <<< 42
+def sctlrAtaBit : UInt64 := (1 : UInt64) <<< 43
 
 /-- Writable/implemented FPMR fields: F8S1[2:0], F8S2[5:3], F8D[8:6],
     OSM[14], OSC[15], LSCALE[22:16], NSCALE[31:24], LSCALE2[37:32]. -/
@@ -673,6 +684,7 @@ def hcrTeaBit : UInt64 := (1 : UInt64) <<< 37
 
 /-- HCR_EL2 E2H bit: Virtualization Host Extensions enable. -/
 def hcrE2hBit : UInt64 := (1 : UInt64) <<< 34
+def hcrAtaBit : UInt64 := (1 : UInt64) <<< 56
 def hcrNvBit : UInt64 := (1 : UInt64) <<< 42
 def hcrNv1Bit : UInt64 := (1 : UInt64) <<< 43
 def hcrNv2Bit : UInt64 := (1 : UInt64) <<< 45
@@ -1085,6 +1097,63 @@ def nv2RegRedirect? (m : MachineState) (id : SysRegId) : Option SysRegId :=
     | _ => none
 
 /-- HCR_EL2 implemented/valid bit writable mask for this model. -/
+def gcrEl1ExcludeMask : UInt64 := 0xFFFF
+def gcrEl1RrndBit : UInt64 := (1 : UInt64) <<< 16
+def gcrEl1WritableMask : UInt64 := 0x1FFFF
+def rgsrEl1TagMask : UInt64 := 0xF
+def rgsrEl1SeedShift : Nat := 8
+def rgsrEl1SeedMask : UInt64 := 0x00FFFF0F
+
+def mteEnabledAt (m : MachineState) : Bool :=
+  let el := m.sys.currentEl
+  let hcr := m.sys.hcrEl2
+  let host0 := (hcr &&& hcrE2hBit) != 0 && (hcr &&& hcrTgeBit) != 0
+  let scrOk := el == .el3 || (m.sys.scrEl3 &&& scrAtaBit) != 0
+  let hcrOk :=
+    if el == .el0 || el == .el1 then
+      (hcr &&& hcrAtaBit) != 0 || host0
+    else true
+  let sctlrOk :=
+    if el == .el3 then (m.sys.sctlrEl3 &&& sctlrAtaBit) != 0
+    else if el == .el2 then (m.sys.sctlrEl2 &&& sctlrAtaBit) != 0
+    else if el == .el0 && host0 then
+      (m.sys.sctlrEl2 &&& sctlrAta0Bit) != 0
+    else if el == .el0 then (m.sys.sctlrEl1 &&& sctlrAta0Bit) != 0
+    else (m.sys.sctlrEl1 &&& sctlrAtaBit) != 0
+  scrOk && hcrOk && sctlrOk
+
+def mteTagCheckPasses (m : MachineState) (va : UInt64) (size : Nat) : Bool :=
+  if !mteEnabledAt m then true
+  else if size == 0 then true
+  else
+    let ltag := mteTagOfAddress va
+    let firstGran := mteGranuleAlign va
+    let lastGran := mteGranuleAlign (va + UInt64.ofNat (size - 1))
+    let count := ((lastGran - firstGran) >>> 4).toNat + 1
+    let rec go (g : UInt64) (fuel : Nat) : Bool :=
+      match fuel with
+      | 0 => true
+      | f + 1 =>
+          if g > lastGran then true
+          else if m.cpu.getMteTag g != ltag then false
+          else go (g + 16) f
+    go firstGran count
+
+def esrForTagCheckFault (isWrite : Bool) : UInt32 :=
+  (0x90000011 : UInt32) ||| (if isWrite then (0x40 : UInt32) else 0)
+
+def syncMteToCpu (m : MachineState) : MachineState :=
+  { m with cpu := { m.cpu with
+      mteEnabled := mteEnabledAt m
+      gcrEl1Exclude := m.sys.mte.gcrEl1 &&& 0xFFFF
+      rgsrEl1Tag := m.sys.mte.rgsrEl1 &&& 0xF } }
+
+def syncMteFromCpu (m : MachineState) : MachineState :=
+  { m with sys := { m.sys with
+      mte := { m.sys.mte with
+        rgsrEl1 := (m.sys.mte.rgsrEl1 &&& ~~~(0xF : UInt64)) |||
+          (m.cpu.rgsrEl1Tag &&& 0xF) } } }
+
 def hcrEl2ValidMask : UInt64 :=
   hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
     hcrVfBit ||| hcrViBit ||| hcrVseBit |||
@@ -1093,7 +1162,8 @@ def hcrEl2ValidMask : UInt64 :=
     hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
     hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
     ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
-    hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit
+    hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit |||
+    hcrAtaBit
 
 /-- AArch64_IsUnprivAccessPriv: whether an unprivileged load/store is treated
     as privileged at the current exception level (FEAT_NV1/NVx and VHE host). -/
@@ -1630,6 +1700,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
+  | .gcrEl1 | .rgsrEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1

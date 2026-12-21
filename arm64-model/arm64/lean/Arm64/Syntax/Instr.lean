@@ -799,6 +799,7 @@ inductive SysRegId where
   | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
+  | gcrEl1 | rgsrEl1
   | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0 | cntpTvalEl0
   | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntvTvalEl0 | cntfrqEl0
   | cntpTvalEl02 | cntpCtlEl02 | cntpCvalEl02
@@ -865,6 +866,8 @@ def SysRegId.code : SysRegId → UInt32
   | .amairEl1 => 0xD538A300
   | .zcrEl1 => 0xD5381200
   | .tfsrEl1 => 0xD5385600
+  | .gcrEl1 => 0xD53810C0
+  | .rgsrEl1 => 0xD53810A0
   | .cntpctEl0 => 0xD53BE020
   | .cntpCvalEl0 => 0xD53BE240
   | .cntpCtlEl0 => 0xD53BE220

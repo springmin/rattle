@@ -205,7 +205,7 @@ theorem nv2_remaining_memory_redirect_nvx7 :
     sZ.cpu.pc = 0x2004 ∧ sZ.cpu.getReg (x 0) = 0x3 ∧
     sZ.sys.zcrEl1 = 0xF ∧
     sTfsr.cpu.pc = 0x2004 ∧ sTfsr.cpu.mem.read64 0x70190 = 0x5555 ∧
-    sTfsr.sys.tfsrEl1 = 0 ∧
+    sTfsr.sys.mte.tfsrEl1 = 0 ∧
     sV.cpu.pc = 0x2004 ∧ sV.cpu.mem.read64 0x70088 = 0x6666 ∧
     sV.sys.vpidrEl2 = 0 := by
   native_decide
@@ -217,17 +217,17 @@ theorem tfsr_el2_nv2_register_redirect :
       0x2000 0xAA)
     let sR := rtabRun { (rtabBase .el1 hcr 0
         (Memory.zero.write32 0x2000 (encode (.mrs (x 0) .tfsrEl2)))) with
-      sys := { (rtabBase .el1 hcr 0).sys with tfsrEl1 := 0xBB } }
+      sys := { (rtabBase .el1 hcr 0).sys with mte := { (rtabBase .el1 hcr 0).sys.mte with tfsrEl1 := 0xBB } } }
     let sEl2 := rtabRun (rtabBase .el2 0 0
       (Memory.zero.write32 0x2000 (encode (.msr .tfsrEl2 (x 1))))
       0x2000 0xCC)
     let sTrap := rtabRun (rtabBase .el1 0 0
       (Memory.zero.write32 0x2000 (encode (.mrs (x 0) .tfsrEl2))))
-    sW.cpu.pc = 0x2004 ∧ sW.sys.tfsrEl1 = 0xAA ∧
+    sW.cpu.pc = 0x2004 ∧ sW.sys.mte.tfsrEl1 = 0xAA ∧
     sW.sys.tfsrEl2 = 0 ∧
     sR.cpu.pc = 0x2004 ∧ sR.cpu.getReg (x 0) = 0xBB ∧
     sEl2.cpu.pc = 0x2004 ∧ sEl2.sys.tfsrEl2 = 0xCC ∧
-    sEl2.sys.tfsrEl1 = 0 ∧
+    sEl2.sys.mte.tfsrEl1 = 0 ∧
     sTrap.sys.currentEl = .el2 ∧ sTrap.cpu.pc = 0x800400 ∧
     sTrap.sys.elrEl2 = 0x2004 ∧
     sTrap.sys.esrEl2 = esrForSysRegTrap .tfsrEl2 false (x 0) := by

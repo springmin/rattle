@@ -14,6 +14,7 @@ inductive TranslationFault where
   | permission
   | addressSize
   | externalAbort
+  | tagCheck
 deriving DecidableEq, Repr, Inhabited
 
 inductive AccessType where

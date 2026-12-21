@@ -58,7 +58,9 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .afsr1El1 => m.sys.afsr1El1
   | .amairEl1 => m.sys.amairEl1
   | .zcrEl1 => m.sys.zcrEl1
-  | .tfsrEl1 => m.sys.tfsrEl1
+  | .tfsrEl1 => m.sys.mte.tfsrEl1
+  | .gcrEl1 => m.sys.mte.gcrEl1 &&& gcrEl1WritableMask
+  | .rgsrEl1 => m.sys.mte.rgsrEl1 &&& rgsrEl1SeedMask
   | .cntpctEl0 => physicalCounterValue m
   | .cntpCvalEl0 | .cntpCvalEl02 => m.timer.cntpCval
   | .cntpCtlEl0 | .cntpCtlEl02 => m.timer.cntpCtl
@@ -290,7 +292,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .afsr1El1 => { m with sys := { m.sys with afsr1El1 := v } }
   | .amairEl1 => { m with sys := { m.sys with amairEl1 := v } }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
-  | .tfsrEl1 => { m with sys := { m.sys with tfsrEl1 := v } }
+  | .tfsrEl1 => { m with sys := { m.sys with
+      mte := { m.sys.mte with tfsrEl1 := v } } }
+  | .gcrEl1 => { m with sys := { m.sys with
+      mte := { m.sys.mte with gcrEl1 := v &&& gcrEl1WritableMask } } }
+  | .rgsrEl1 => { m with sys := { m.sys with
+      mte := { m.sys.mte with rgsrEl1 := v &&& rgsrEl1SeedMask } } }
   | .cntpctEl0 =>
       syncPhysicalTimerStatus
         { m with timer := { m.timer with cntpct := v } }
@@ -576,8 +583,11 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match debugExceptionBeforeExecution? m with
   | some mDebug => .running (tickAndService mDebug 1)
   | none =>
-  match stepWithSystemVl m with
-  | .running s => finishNormalStep m { m with cpu := s }
+  match mteTagFaultBeforeExecution? m with
+  | some mTag => .running (tickAndService mTag 1)
+  | none =>
+  match stepWithSystemVl (syncMteToCpu m) with
+  | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>
