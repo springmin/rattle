@@ -264,7 +264,7 @@ inductive SmeZaFmaKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaFpArithKind where
-  | fadd | fsub | bfadd
+  | fadd | fsub | bfadd | bfsub
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaWideKind where
@@ -311,6 +311,10 @@ inductive SmeZtOp where
   | zaFmlal (kind : SmeZaFmlalKind) (form : SmeZaDotForm)
       (nreg : UInt32) (wv : Reg) (offset : UInt32)
       (zn zm : Reg)
+  | zaFmlalIdx (kind : SmeZaFmlalKind) (nreg : UInt32)
+      (wv : Reg) (offset : UInt32) (zn zm : Reg) (index : UInt32)
+  | zaFdotIdx (nreg : UInt32) (wv : Reg) (offset : UInt32)
+      (zn zm : Reg) (index : UInt32)
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)
   | movFromTable (imm : UInt32) (rt : Reg)

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2717 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2755 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -542,7 +542,13 @@ Implemented in `arm64/lean`:
   FPMulAddH_ZA accumulation with FPNeg source negation, plus SME2 ZA
   single-vector FP16 2-way dot-product FDOT in zzv/zzw forms over 2/4
   selected ZA rows (fused pair product then FP32 add), encode/decode and
-  CheckStreamingSVEAndZAEnabled access traps,
+  CheckStreamingSVEAndZAEnabled access traps, SME2 ZA single-vector
+  BFSUB over 2/4 selected rows in zw form (BFSub_ZA), SME2 ZA indexed
+  widening FP16-to-FP32 FMLAL/FMLSL over 1/2/4 ZA double-vector groups
+  with per-128-bit-segment indexed halfword selection and split 3-bit
+  index fields, and indexed FP16 2-way dot-product FDOT over 2/4
+  single-vector rows selecting one 32-bit halfword pair per 128-bit
+  segment, encode/decode and CheckStreamingSVEAndZAEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
   Data Abort routing with ELR/FAR/ESR, subsequent-lane and LDNF1 fault

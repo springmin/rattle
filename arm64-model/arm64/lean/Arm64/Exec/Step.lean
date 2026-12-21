@@ -5712,6 +5712,7 @@ def smeZaFpArithVec (kind : SmeZaFpArithKind) (bits vl : Nat)
           | .fadd => vecFpBinLane size .fadd av bv
           | .fsub => vecFpBinLane size .fsub av bv
           | .bfadd => bf16OpLane .fadd av bv
+          | .bfsub => bf16OpLane .fsub av bv
         go fuel (i + 1) (acc.setLane bits i (r &&& mask))
   go lanes 0 ZReg.zero
 
@@ -5901,6 +5902,93 @@ def smeZaFmlalState (kind : SmeZaFmlalKind) (form : SmeZaDotForm)
           let acc' := goI 2 0 acc
           goR fuel (r + 1) acc'
     goR nreg 0 sme
+
+/-- Widening indexed FP16-to-FP32 FMLAL/FMLSL for one parity row of a ZA
+    double-vector group; one indexed halfword from Zm is selected per segment. -/
+def smeZaFmlalIdxVec (kind : SmeZaFmlalKind) (vl idx index : Nat)
+    (a b old : ZReg) : ZReg :=
+  let isSub :=
+    match kind with | .fmlsl => true | _ => false
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let segBase := e - (e % 4)
+        let s := 2 * segBase + index
+        let k : Nat := 2 * e + idx
+        let av := a.getLane 16 k &&& 0xFFFF
+        let bv := b.getLane 16 s &&& 0xFFFF
+        let an := if isSub then av ^^^ 0x8000 else av
+        let oldBits := old.getLane 32 e &&& 0xFFFFFFFF
+        let r := fpMulAddHLane oldBits an bv
+        go fuel (e + 1) (acc.setLane 32 e r)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA indexed widening FP16-to-FP32 FMLAL/FMLSL over 1/2/4
+    double-vector groups aligned to even row boundaries. -/
+def smeZaFmlalIdxState (kind : SmeZaFmlalKind)
+    (nreg vl wvVal offset zn zm index : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let vecBase := vec0 - (vec0 % 2)
+    let rec goR : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let rowBase := vecBase + r * vstride
+          let a := sve.getZ (x (zn + r))
+          let b := sve.getZ (x zm)
+          let rec goI : Nat → Nat → SmeState → SmeState
+            | 0, _, st => st
+            | f + 1, i, st =>
+                let row := rowBase + i
+                let old := smeGetRow sme row
+                let res := smeZaFmlalIdxVec kind vl i index a b old
+                goI f (i + 1) (smeSetRow st row res)
+          let acc' := goI 2 0 acc
+          goR fuel (r + 1) acc'
+    goR nreg 0 sme
+
+/-- Indexed FP16 2-way dot-product FDOT: Zm supplies one indexed 32-bit
+    halfword pair per 128-bit segment, broadcast over the segment. -/
+def smeZaFdotIdxVec (vl index : Nat) (a b old : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let segBase := e - (e % 4)
+        let s := segBase + index
+        let a0 := a.getLane 16 (2 * e) &&& 0xFFFF
+        let a1 := a.getLane 16 (2 * e + 1) &&& 0xFFFF
+        let b0 := b.getLane 16 (2 * s) &&& 0xFFFF
+        let b1 := b.getLane 16 (2 * s + 1) &&& 0xFFFF
+        let oldBits := old.getLane 32 e &&& 0xFFFFFFFF
+        let prod := fpDotF16Lane a0 a1 b0 b1 &&& 0xFFFFFFFF
+        let r := vecFpBinLane .s4 .fadd oldBits prod &&& 0xFFFFFFFF
+        go fuel (e + 1) (acc.setLane 32 e r)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA indexed FDOT over 2/4 selected single-vector ZA rows. -/
+def smeZaFdotIdxState (nreg vl wvVal offset zn zm index : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let row := vec0 + r * vstride
+          let a := sve.getZ (x (zn + r))
+          let b := sve.getZ (x zm)
+          let old := smeGetRow sme row
+          let res := smeZaFdotIdxVec vl index a b old
+          go fuel (r + 1) (smeSetRow acc row res)
+    go nreg 0 sme
 
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
@@ -8183,6 +8271,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
                   let sme' := smeZaFmlalState kind form nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaFmlalIdx kind nreg wv offset zn zm index =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaFmlalIdxState kind nreg.toNat
+                    s.sve.vl wvVal offset.toNat zn.val zm.val index.toNat
+                    s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaFdotIdx nreg wv offset zn zm index =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaFdotIdxState nreg.toNat
+                    s.sve.vl wvVal offset.toNat zn.val zm.val index.toNat
+                    s.sve s.sme
                   .running { next with sme := sme' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)

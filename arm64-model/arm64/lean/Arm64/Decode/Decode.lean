@@ -259,7 +259,8 @@ def decodeSmeZaFmaIdx? (w : UInt32) (isBf isHalf : Bool)
 def decodeSmeZaFpArith? (w : UInt32) (isBf : Bool)
     (nreg : UInt32) : Option Instr :=
   let kind : SmeZaFpArithKind :=
-    if isBf then .bfadd
+    if isBf then
+      (if ((w >>> 3) &&& 1) != 0 then .bfsub else .bfadd)
     else if ((w >>> 3) &&& 1) != 0 then .fsub else .fadd
   let bits : UInt32 :=
     if isBf then 16
@@ -326,6 +327,46 @@ def decodeSmeZaFmlal? (w : UInt32) (form : SmeZaDotForm)
           (x ((((w >>> 7) &&& 0x7).toNat) * 4),
             x ((((w >>> 18) &&& 0x7).toNat) * 4))
   some (.vFp (.misc (.smeZtOp (.zaFmlal kind form nreg wv offset zn zm))))
+
+/-- Decode SME2 ZA widening FP16-to-FP32 indexed FMLAL/FMLSL over
+    1/2/4 ZA double-vector groups with one indexed halfword from Zm. -/
+def decodeSmeZaFmlalIdx? (w : UInt32) (nreg : UInt32) : Option Instr :=
+  let kind : SmeZaFmlalKind :=
+    if ((w >>> 3) &&& 1) != 0 then .fmlsl else .fmlal
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset : UInt32 :=
+    if nreg == 1 then ((w >>> 0) &&& 7) <<< 1
+    else ((w >>> 0) &&& 3) <<< 1
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let zn : Reg :=
+    if nreg == 1 then
+      x ((w >>> 5) &&& 0x1F).toNat
+    else if nreg == 2 then
+      x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else
+      x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let index : UInt32 :=
+    if nreg == 1 then
+      (((w >>> 15) &&& 1) <<< 2) ||| ((w >>> 10) &&& 3)
+    else
+      (((w >>> 10) &&& 3) <<< 1) ||| ((w >>> 2) &&& 1)
+  some (.vFp (.misc (.smeZtOp
+    (.zaFmlalIdx kind nreg wv offset zn zm index))))
+
+/-- Decode SME2 ZA indexed FP16 2-way dot-product FDOT over 2/4 single-vector
+    rows with one indexed 32-bit element pair from Zm per 128-bit segment. -/
+def decodeSmeZaFdotIdx? (w : UInt32) (nreg : UInt32) : Option Instr :=
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset := (w >>> 0) &&& 7
+  let zn : Reg :=
+    if nreg == 2 then
+      x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else
+      x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let index := (w >>> 10) &&& 3
+  some (.vFp (.misc (.smeZtOp
+    (.zaFdotIdx nreg wv offset zn zm index))))
 
 /-- Decode SME2 multi-vector ZIP/UZP: two destination registers from two
     single source vectors, or four destination registers from a four-vector
@@ -1188,6 +1229,10 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFpArith? w true 2
   else if (w &&& 0xFFFF9C78) = 0xC1E51C00 then
     decodeSmeZaFpArith? w true 4
+  else if (w &&& 0xFFFF9C38) = 0xC1E41C08 then
+    decodeSmeZaFpArith? w true 2
+  else if (w &&& 0xFFFF9C78) = 0xC1E51C08 then
+    decodeSmeZaFpArith? w true 4
   else if (w &&& 0xFFF09020) = 0xC1101000 then
     decodeSmeZaFmaIdx? w false true 16 2
   else if (w &&& 0xFFF09060) = 0xC1109000 then
@@ -1222,6 +1267,16 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFdot? w .zzw 2
   else if (w &&& 0xFFE39C78) = 0xC1A11000 then
     decodeSmeZaFdot? w .zzw 4
+  else if (w &&& 0xFFF01010) = 0xC1801000 then
+    decodeSmeZaFmlalIdx? w 1
+  else if (w &&& 0xFFF09030) = 0xC1901000 then
+    decodeSmeZaFmlalIdx? w 2
+  else if (w &&& 0xFFF09070) = 0xC1909000 then
+    decodeSmeZaFmlalIdx? w 4
+  else if (w &&& 0xFFF09038) = 0xC1501008 then
+    decodeSmeZaFdotIdx? w 2
+  else if (w &&& 0xFFF09078) = 0xC1509008 then
+    decodeSmeZaFdotIdx? w 4
   else if (w &&& 0xFFF09C00) = 0xC1600C00 then
     decodeSmeZaWide? w .zzv 1
   else if (w &&& 0xFFF09C04) = 0xC1600800 then

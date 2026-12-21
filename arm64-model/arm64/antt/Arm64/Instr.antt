@@ -2139,6 +2139,44 @@ abbrev pub smeZaFdotZzwTwoMask : ℕ
 smeZaFdotZzwTwoMask = 0xFFE19C38
 abbrev pub smeZaFdotZzwFourMask : ℕ
 smeZaFdotZzwFourMask = 0xFFE39C78
+abbrev pub smeZaBfsubTwoBase : ℕ
+smeZaBfsubTwoBase = 0xC1E41C08
+abbrev pub smeZaBfsubFourBase : ℕ
+smeZaBfsubFourBase = 0xC1E51C08
+abbrev pub smeZaBfsubTwoMask : ℕ
+smeZaBfsubTwoMask = 0xFFFF9C38
+abbrev pub smeZaBfsubFourMask : ℕ
+smeZaBfsubFourMask = 0xFFFF9C78
+abbrev pub smeZaFmlalIdxOneBase : ℕ
+smeZaFmlalIdxOneBase = 0xC1801000
+abbrev pub smeZaFmlalIdxTwoBase : ℕ
+smeZaFmlalIdxTwoBase = 0xC1901000
+abbrev pub smeZaFmlalIdxFourBase : ℕ
+smeZaFmlalIdxFourBase = 0xC1909000
+abbrev pub smeZaFmlalIdxOneMask : ℕ
+smeZaFmlalIdxOneMask = 0xFFF01010
+abbrev pub smeZaFmlalIdxTwoMask : ℕ
+smeZaFmlalIdxTwoMask = 0xFFF09030
+abbrev pub smeZaFmlalIdxFourMask : ℕ
+smeZaFmlalIdxFourMask = 0xFFF09070
+abbrev pub smeZaFmlalIdxOneI3lShift : ℕ
+smeZaFmlalIdxOneI3lShift = 10
+abbrev pub smeZaFmlalIdxOneI3hShift : ℕ
+smeZaFmlalIdxOneI3hShift = 15
+abbrev pub smeZaFmlalIdxMultiI3hShift : ℕ
+smeZaFmlalIdxMultiI3hShift = 10
+abbrev pub smeZaFmlalIdxMultiI3lShift : ℕ
+smeZaFmlalIdxMultiI3lShift = 2
+abbrev pub smeZaFdotIdxTwoBase : ℕ
+smeZaFdotIdxTwoBase = 0xC1501008
+abbrev pub smeZaFdotIdxFourBase : ℕ
+smeZaFdotIdxFourBase = 0xC1509008
+abbrev pub smeZaFdotIdxTwoMask : ℕ
+smeZaFdotIdxTwoMask = 0xFFF09038
+abbrev pub smeZaFdotIdxFourMask : ℕ
+smeZaFdotIdxFourMask = 0xFFF09078
+abbrev pub smeZaFdotIdxIndexShift : ℕ
+smeZaFdotIdxIndexShift = 10
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ
