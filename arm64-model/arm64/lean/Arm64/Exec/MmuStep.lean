@@ -26,6 +26,77 @@ private def signedOfSize (v : UInt64) (size : Nat) : UInt64 :=
 private def mmuNextOk (m : MachineState) (pc : UInt64) : SystemOutcome :=
   .running (tickAndService { m with cpu := { m.cpu with pc := pc + 4 } } 1)
 
+private inductive FaultLoadLane where
+  | loaded (value : UInt64) (m : MachineState)
+  | suppressed (m : MachineState)
+  | abort (m : MachineState)
+
+private inductive FaultLoadResult where
+  | ok (sve : SveState) (m : MachineState)
+  | fault (m : MachineState)
+
+private def translateFaultLoadRead (m : MachineState) (va : UInt64) :
+    TranslationResult × MachineState :=
+  match m.tlb.lookup va with
+  | some e => (.ok (e.paPage ||| (va &&& 0xFFF)) e.attrs, m)
+  | none =>
+      let priv :=
+        if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
+      match translateAccessWithNv1 .g4k m.sys.ttbr0El1 m.cpu.mem va .read priv
+          (nv1Stage1Enabled m) with
+      | .ok pa attrs =>
+          (.ok pa attrs, { m with tlb := m.tlb.insert va pa attrs })
+      | .fault f => (.fault f, m)
+
+/-- Per-element SVE first-fault/non-fault read with stage-1 translation, TLB
+    caching and MemSingleNF Device-memory suppression. -/
+private def faultLoadLaneRead (m : MachineState) (va : UInt64) (srcBytes : Nat)
+    (nonFault firstPending : Bool) : FaultLoadLane :=
+  let (tr, m1) := translateFaultLoadRead m va
+  match tr with
+  | .fault f =>
+      if nonFault || !firstPending then .suppressed m1
+      else .abort (translationFaultState m f va)
+  | .ok pa attrs =>
+      let kind := classifyMemAttr m.sys.mairEl1 attrs
+      if kind == .device && (nonFault || !firstPending) then
+        .suppressed m1
+      else
+        .loaded (readLeAux m1.cpu.mem pa srcBytes 0) m1
+
+private def sveFaultLoadSystem (m : MachineState) (nonFault signed : Bool)
+    (srcBits bits vl : Nat) (pred : PReg) (base : UInt64) (zt : Reg) :
+    FaultLoadResult :=
+  let srcBytes := srcBits / 8
+  let destBytes := bits / 8
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → PReg → Bool → Bool → MachineState → FaultLoadResult
+    | 0, _, zacc, ffr, _, _, mAcc =>
+        let sve' := { (mAcc.cpu.sve.setZ zt zacc) with ffr := ffr }
+        .ok sve' mAcc
+    | fuel + 1, i, zacc, ffr, firstPending, faulted, mAcc =>
+        let active := svePredLane pred destBytes i
+        let va := base + UInt64.ofNat (i * srcBytes)
+        if active then
+          if faulted then
+            let ffr' := clearPredLaneBits ffr destBytes i
+            go fuel (i + 1) zacc ffr' false true mAcc
+          else
+            match faultLoadLaneRead mAcc va srcBytes nonFault firstPending with
+            | .abort mAbort => .fault mAbort
+            | .suppressed mMid =>
+                let ffr' := clearPredLaneBits ffr destBytes i
+                go fuel (i + 1) zacc ffr' false true mMid
+            | .loaded raw mMid =>
+                let v := if signed then signExtendN raw srcBits else raw &&& mask
+                let zacc' := zacc.setLane bits i (v &&& mask)
+                go fuel (i + 1) zacc' ffr false false mMid
+        else
+          let ffr' := if faulted then clearPredLaneBits ffr destBytes i else ffr
+          go fuel (i + 1) zacc ffr' firstPending faulted mAcc
+  go lanes 0 ZReg.zero m.cpu.sve.ffr (not nonFault) false m
+
 /-- Execute one instruction with EL1 stage-1 MMU translation for scalar LDR/STR forms. -/
 def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   if !mmuEnabled m.sys.sctlrEl1 then
@@ -199,6 +270,28 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
         match mmuStore32Cached m va (m.cpu.getReg rt) with
         | .ok _ m' => mmuNextOk m' pc
         | .fault m' _ => .running m'
+    | some i@(.vFp (.misc (.sveFaultLoad nonFault signed srcBits bits pg zt rn isReg rm imm4))) =>
+        match trappedInstructionState? m with
+        | some trapped => .running (tickAndService trapped 1)
+        | none =>
+            let vl :=
+              if m.cpu.sme.sm then effectiveStreamingVl m
+              else effectiveNonStreamingVl m
+            let shift := if srcBits == 8 then 0 else if srcBits == 16 then 1
+              else if srcBits == 32 then 2 else 3
+            let mulVlBytes := (vl / bits.toNat) * (srcBits.toNat / 8)
+            let addr := m.cpu.getReg rn true +
+              (if nonFault then
+                 UInt64.ofInt (sextBits imm4 4 * Int.ofNat mulVlBytes)
+               else if isReg then lsl64 (m.cpu.getReg rm) shift
+               else 0)
+            let pred := m.cpu.sve.getP pg.toNat
+            match sveFaultLoadSystem m nonFault signed srcBits.toNat bits.toNat
+                vl pred addr zt with
+            | .fault mAbort => .running mAbort
+            | .ok sve' m' =>
+                let cpu := { m'.cpu with pc := pc + 4, sve := sve' }
+                .running (tickAndService { m' with cpu := cpu } 1)
     | _ => stepSystemWithSysRegs m takeSvc
 
 end Arm64

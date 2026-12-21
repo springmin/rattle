@@ -14,6 +14,11 @@ inductive AccessOutcome where
   | ok (value : UInt64) (m : MachineState)
   | fault (m : MachineState) (f : TranslationFault)
 
+/-- Data Abort ESR base and common stage-1 fault encodings. -/
+def dataAbortEsrBase : UInt32 := 0x90000000
+def dataAbortEsrInvalidDescriptor : UInt32 := 0x90000004
+def dataAbortEsrPermission : UInt32 := 0x9000000F
+
 /-- Simplified data-abort ESR_EL1 for a stage-1 translation fault. -/
 def dataAbortEsr (f : TranslationFault) : UInt32 :=
   let dfsc : UInt32 :=
@@ -23,7 +28,7 @@ def dataAbortEsr (f : TranslationFault) : UInt32 :=
     | .permission => 0x0F
     | .addressSize => 0x00
     | .externalAbort => 0x10
-  (0x24 : UInt32) <<< 26 ||| dfsc
+  dataAbortEsrBase ||| dfsc
 
 /-- Route a translation/data fault, using SyncExternalAbortTarget (including
     HCR_EL2.TEA and SCR_EL3.EA) for external aborts. -/

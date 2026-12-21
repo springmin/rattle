@@ -425,6 +425,10 @@ abbrev pub syncExternalAbortFaultStatus : ℕ
 syncExternalAbortFaultStatus = 0x10
 abbrev pub dataAbortEsrBase : ℕ
 dataAbortEsrBase = 0x90000000
+abbrev pub dataAbortEsrInvalidDescriptor : ℕ
+dataAbortEsrInvalidDescriptor = 0x90000004
+abbrev pub dataAbortEsrPermission : ℕ
+dataAbortEsrPermission = 0x9000000F
 abbrev pub sctlrUciBit : ℕ
 sctlrUciBit = 0x4000000
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.
