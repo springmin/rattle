@@ -70,6 +70,12 @@ structure SystemRegs where
   esrEl1 : UInt32 := 0
   farEl1 : UInt64 := 0
   vbarEl1 : UInt64 := 0
+  contextidrEl1 : UInt64 := 0
+  afsr0El1 : UInt64 := 0
+  afsr1El1 : UInt64 := 0
+  amairEl1 : UInt64 := 0
+  zcrEl1 : UInt64 := 0
+  tfsrEl1 : UInt64 := 0
   sctlrEl1 : UInt64 := 0
   cpacrEl1 : UInt64 := 0
   smcrEl1 : UInt64 := 0x40000000
@@ -118,6 +124,12 @@ structure SystemRegs where
   vncrEl2 : UInt64 := 0
   vtcrEl2 : UInt64 := 0
   vbarEl2 : UInt64 := 0
+  tpidrEl2 : UInt64 := 0
+  vmpidrEl2 : UInt64 := 0
+  cntpoffEl2 : UInt64 := 0
+  hcrxEl2 : UInt64 := 0
+  hstrEl2 : UInt64 := 0
+  tfsrEl2 : UInt64 := 0
   elrEl2 : UInt64 := 0
   spsrEl2 : PState := {}
   esrEl2 : UInt32 := 0
@@ -391,6 +403,19 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
   else
     let nv1 := nv1ActiveAtEl1 m
     match id with
+    | .vmpidrEl2 => some 0x50
+    | .hstrEl2 => some 0x80
+    | .vpidrEl2 => some 0x88
+    | .tpidrEl2 => some 0x90
+    | .hcrxEl2 => some 0xA0
+    | .cntpoffEl2 => some 0x1A8
+    | .spEl1 => some 0x240
+    | .contextidrEl1 => if nv1 then some 0x108 else none
+    | .afsr0El1 => if nv1 then some 0x128 else none
+    | .afsr1El1 => if nv1 then some 0x130 else none
+    | .tfsrEl1 => if nv1 then some 0x190 else none
+    | .zcrEl1 => if nv1 then some 0x1E0 else none
+    | .amairEl1 => if nv1 then some 0x148 else none
     | .vttbrEl2 => some 0x20
     | .vtcrEl2 => some 0x40
     | .cntvoffEl2 => some 0x60
@@ -547,6 +572,7 @@ def nv2RegRedirect? (m : MachineState) (id : SysRegId) : Option SysRegId :=
     | .esrEl2 => some .esrEl1
     | .farEl2 => some .farEl1
     | .spsrEl2 => some .spsrEl1
+    | .tfsrEl2 => some .tfsrEl1
     | _ => none
 
 /-- HCR_EL2 implemented/valid bit writable mask for this model. -/
@@ -996,12 +1022,14 @@ def sysRegClass : SysRegId → SysRegClass
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
+  | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 => .el1
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
+  | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
   | .ichLr2El2 | .ichLr3El2
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02

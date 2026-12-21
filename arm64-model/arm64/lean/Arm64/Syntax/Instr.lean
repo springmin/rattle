@@ -523,6 +523,7 @@ inductive SysRegId where
   | actlrEl1
   | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
+  | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
   | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0 | cntpTvalEl0
   | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntvTvalEl0 | cntfrqEl0
   | cntpTvalEl02 | cntpCtlEl02 | cntpCvalEl02
@@ -538,6 +539,7 @@ inductive SysRegId where
   | ctrEl0 | ccsidrEl1 | clidrEl1 | ccsidr2El1 | csselrEl1
   | hcrEl2 | vttbrEl2 | vncrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2
   | esrEl2 | farEl2 | spEl2
+  | tpidrEl2 | vmpidrEl2 | cntpoffEl2 | hcrxEl2 | hstrEl2 | tfsrEl2
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
@@ -563,6 +565,12 @@ def SysRegId.code : SysRegId → UInt32
   | .spsrEl1 => 0xD5384000
   | .esrEl1 => 0xD5385200
   | .farEl1 => 0xD5386000
+  | .contextidrEl1 => 0xD538D020
+  | .afsr0El1 => 0xD5385100
+  | .afsr1El1 => 0xD5385120
+  | .amairEl1 => 0xD538A300
+  | .zcrEl1 => 0xD5381200
+  | .tfsrEl1 => 0xD5385600
   | .cntpctEl0 => 0xD53BE020
   | .cntpCvalEl0 => 0xD53BE240
   | .cntpCtlEl0 => 0xD53BE220
@@ -623,6 +631,12 @@ def SysRegId.code : SysRegId → UInt32
   | .esrEl2 => 0xD53C5200
   | .farEl2 => 0xD53C6000
   | .spEl2 => 0xD53E4100
+  | .tpidrEl2 => 0xD53CD040
+  | .vmpidrEl2 => 0xD53C00A0
+  | .cntpoffEl2 => 0xD53CE0C0
+  | .hcrxEl2 => 0xD53C1240
+  | .hstrEl2 => 0xD53C1160
+  | .tfsrEl2 => 0xD53C5600
   | .iccIar1El1 => 0xD538CC00
   | .iccEoir1El1 => 0xD538CC20
   | .iccPmrEl1 => 0xD5384600

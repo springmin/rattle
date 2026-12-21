@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2137 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2149 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -454,7 +454,12 @@ Implemented in `arm64/lean`:
   CNTP_TVAL/CTL/CVAL_EL02 and CNTV_TVAL/CTL/CVAL_EL02 decode/encode,
   signed 32-bit down-counter TVAL reads/writes, EL1NVPCT/EL1NVVCT traps taking
   precedence over NV2 redirection, NV2 NO_NV1 memory redirection of EL02
-  CTL/CVAL aliases when NV2=1/NV1=0, and EL1 NVx=111 EL02 trap behavior
+  CTL/CVAL aliases when NV2=1/NV1=0, and EL1 NVx=111 EL02 trap behavior,
+  remaining NV/NV2 EL2/EL1 redirection table: VPIDR_EL2/VMPIDR_EL2/TPIDR_EL2/
+  HCRX_EL2/HSTR_EL2/CNTPOFF_EL2/SP_EL1 always-on NV2 memory slots, NV1-gated
+  CONTEXTIDR_EL1/AFSR0_EL1/AFSR1_EL1/AMAIR_EL1/ZCR_EL1/TFSR_EL1 slots, and
+  TFSR_EL2 NV2 register redirection to TFSR_EL1 with encode/decode and
+  end-to-end MRS/MSR tests
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

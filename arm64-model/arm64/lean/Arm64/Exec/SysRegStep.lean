@@ -53,6 +53,12 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .spsrEl1 => packPState m.sys.spsrEl1
   | .esrEl1 => m.sys.esrEl1.toUInt64
   | .farEl1 => m.sys.farEl1
+  | .contextidrEl1 => m.sys.contextidrEl1
+  | .afsr0El1 => m.sys.afsr0El1
+  | .afsr1El1 => m.sys.afsr1El1
+  | .amairEl1 => m.sys.amairEl1
+  | .zcrEl1 => m.sys.zcrEl1
+  | .tfsrEl1 => m.sys.tfsrEl1
   | .cntpctEl0 => m.timer.cntpct
   | .cntpCvalEl0 | .cntpCvalEl02 => m.timer.cntpCval
   | .cntpCtlEl0 | .cntpCtlEl02 => m.timer.cntpCtl
@@ -109,6 +115,12 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .esrEl2 => m.sys.esrEl2.toUInt64
   | .farEl2 => m.sys.farEl2
   | .spEl2 => m.sys.spEl2
+  | .tpidrEl2 => m.sys.tpidrEl2
+  | .vmpidrEl2 => m.sys.vmpidrEl2
+  | .cntpoffEl2 => m.sys.cntpoffEl2
+  | .hcrxEl2 => m.sys.hcrxEl2
+  | .hstrEl2 => m.sys.hstrEl2
+  | .tfsrEl2 => m.sys.tfsrEl2
   | .iccIar1El1 => 1023
   | .iccEoir1El1 => 0
   | .iccPmrEl1 => m.gic.priorityMask.toUInt64
@@ -205,6 +217,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with sys := { m.sys with spsrEl1 := p' } }
   | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
   | .farEl1 => writeFarEl1 m v
+  | .contextidrEl1 => { m with sys := { m.sys with contextidrEl1 := v } }
+  | .afsr0El1 => { m with sys := { m.sys with afsr0El1 := v } }
+  | .afsr1El1 => { m with sys := { m.sys with afsr1El1 := v } }
+  | .amairEl1 => { m with sys := { m.sys with amairEl1 := v } }
+  | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v } }
+  | .tfsrEl1 => { m with sys := { m.sys with tfsrEl1 := v } }
   | .cntpctEl0 => { m with timer := { m.timer with cntpct := v } }
   | .cntpCvalEl0 | .cntpCvalEl02 =>
       let t := { m.timer with cntpCval := v }
@@ -278,6 +296,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .esrEl2 => { m with sys := { m.sys with esrEl2 := v.toUInt32 } }
   | .farEl2 => { m with sys := { m.sys with farEl2 := v } }
   | .spEl2 => { m with sys := { m.sys with spEl2 := v } }
+  | .tpidrEl2 => { m with sys := { m.sys with tpidrEl2 := v } }
+  | .vmpidrEl2 => { m with sys := { m.sys with vmpidrEl2 := v } }
+  | .cntpoffEl2 => { m with sys := { m.sys with cntpoffEl2 := v } }
+  | .hcrxEl2 => { m with sys := { m.sys with hcrxEl2 := v } }
+  | .hstrEl2 => { m with sys := { m.sys with hstrEl2 := v } }
+  | .tfsrEl2 => { m with sys := { m.sys with tfsrEl2 := v } }
   | .iccEoir1El1 =>
       let irq := v.toNat
       { m with gic := m.gic.eoi irq }

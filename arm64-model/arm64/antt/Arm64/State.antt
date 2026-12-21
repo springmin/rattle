@@ -82,6 +82,18 @@ pub data SysRegId : Type 0 where
   spEl1 : SysRegId
   cntpTvalEl0 : SysRegId
   cntvTvalEl0 : SysRegId
+  tpidrEl2 : SysRegId
+  vmpidrEl2 : SysRegId
+  cntpoffEl2 : SysRegId
+  hcrxEl2 : SysRegId
+  hstrEl2 : SysRegId
+  tfsrEl2 : SysRegId
+  contextidrEl1 : SysRegId
+  afsr0El1 : SysRegId
+  afsr1El1 : SysRegId
+  amairEl1 : SysRegId
+  zcrEl1 : SysRegId
+  tfsrEl1 : SysRegId
   cntpTvalEl02 : SysRegId
   cntpCtlEl02 : SysRegId
   cntpCvalEl02 : SysRegId
@@ -200,6 +212,18 @@ sysRegCode spEl0 = 0xD5384100
 sysRegCode spEl1 = 0xD53C4100
 sysRegCode cntpTvalEl0 = 0xD53BE200
 sysRegCode cntvTvalEl0 = 0xD53BE300
+sysRegCode tpidrEl2 = 0xD53CD040
+sysRegCode vmpidrEl2 = 0xD53C00A0
+sysRegCode cntpoffEl2 = 0xD53CE0C0
+sysRegCode hcrxEl2 = 0xD53C1240
+sysRegCode hstrEl2 = 0xD53C1160
+sysRegCode tfsrEl2 = 0xD53C5600
+sysRegCode contextidrEl1 = 0xD538D020
+sysRegCode afsr0El1 = 0xD5385100
+sysRegCode afsr1El1 = 0xD5385120
+sysRegCode amairEl1 = 0xD538A300
+sysRegCode zcrEl1 = 0xD5381200
+sysRegCode tfsrEl1 = 0xD5385600
 sysRegCode cntpTvalEl02 = 0xD53DE200
 sysRegCode cntpCtlEl02 = 0xD53DE220
 sysRegCode cntpCvalEl02 = 0xD53DE240
