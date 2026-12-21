@@ -41,9 +41,12 @@ theorem sme_multi_vec_fp_encodings :
       some (mvfFmulInstr false 64 2 (x 6) (x 18) (x 14)) ∧
     decode? (encode (mvfFmulInstr true 32 4 (x 16) (x 24) (x 20))) =
       some (mvfFmulInstr true 32 4 (x 16) (x 24) (x 20)) ∧
-    -- B (size=00) is reserved for the FP forms.
-    decode? 0xC120A100 = none ∧
-    decode? 0xC128E840 = none ∧
+    -- size=00 encodes the BFloat16 forms rather than B FP elements.
+    decode? 0xC120A100 =
+      some (mvfInstr false .bfmax 16 2 (x 0) (x 0)) ∧
+    decode? 0xC128E840 =
+      some (.vFp (.misc (.smeZtOp
+        (.multiVec3 false .bfmul 16 2 (x 0) (x 2) (x 4))))) ∧
     -- FMUL four-register reserved bits and zzw bit 17.
     decode? 0xC1B9E906 = none ∧
     decode? 0xC1B9E944 = none ∧

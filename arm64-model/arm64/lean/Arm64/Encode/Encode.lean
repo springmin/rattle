@@ -2270,7 +2270,12 @@ def encode (i : Instr) : UInt32 :=
                       match op with
                       | .fmax | .fmin | .fmaxnm | .fminnm | .fscale => true
                       | _ => false
+                    let bfOp :=
+                      match op with
+                      | .bfmax | .bfmin | .bfmaxnm | .bfminnm | .bfscale => true
+                      | _ => false
                     if fpOp && bits != 16 && bits != 32 && bits != 64 then 0
+                    else if bfOp && bits != 16 then 0
                     else
                       let opLow? : Option UInt32 :=
                         match op with
@@ -2282,16 +2287,17 @@ def encode (i : Instr) : UInt32 :=
                         | .sqdmulh => some (if zzw then 0xB400 else 0xA400)
                         | .srshl => some (if zzw then 0xB220 else 0xA220)
                         | .urshl => some (if zzw then 0xB221 else 0xA221)
-                        | .fmax => some (if zzw then 0xB100 else 0xA100)
-                        | .fmin => some (if zzw then 0xB101 else 0xA101)
-                        | .fmaxnm => some (if zzw then 0xB120 else 0xA120)
-                        | .fminnm => some (if zzw then 0xB121 else 0xA121)
-                        | .fscale => some (if zzw then 0xB180 else 0xA180)
+                        | .fmax | .bfmax => some (if zzw then 0xB100 else 0xA100)
+                        | .fmin | .bfmin => some (if zzw then 0xB101 else 0xA101)
+                        | .fmaxnm | .bfmaxnm => some (if zzw then 0xB120 else 0xA120)
+                        | .fminnm | .bfminnm => some (if zzw then 0xB121 else 0xA121)
+                        | .fscale | .bfscale => some (if zzw then 0xB180 else 0xA180)
                       match opLow? with
                       | none => 0
                       | some opLow =>
                           let msz : UInt32 :=
-                            if bits == 8 then 0 else if bits == 16 then 1
+                            if bfOp then 0
+                            else if bits == 8 then 0 else if bits == 16 then 1
                             else if bits == 32 then 2 else 3
                           let nregBit : UInt32 :=
                             if nreg == 4 then 0x800 else 0
@@ -2312,12 +2318,17 @@ def encode (i : Instr) : UInt32 :=
                             opLow ||| nregBit ||| dnBits
               | .multiVec3 zzw op bits nreg zd zn zm =>
                   if nreg != 2 && nreg != 4 then 0
-                  else if bits != 16 && bits != 32 && bits != 64 then 0
                   else
-                    match op with
-                    | .fmul =>
-                        let msz : UInt32 :=
-                          if bits == 16 then 1 else if bits == 32 then 2 else 3
+                    let msz? : Option UInt32 :=
+                      match op with
+                      | .fmul =>
+                          if bits == 16 then some 1
+                          else if bits == 32 then some 2
+                          else if bits == 64 then some 3 else none
+                      | .bfmul => if bits == 16 then some 0 else none
+                    match msz? with
+                    | none => 0
+                    | some msz =>
                         let nregBit : UInt32 :=
                           if nreg == 4 then 0x10000 else 0
                         let opLow : UInt32 := if zzw then 0xE400 else 0xE800

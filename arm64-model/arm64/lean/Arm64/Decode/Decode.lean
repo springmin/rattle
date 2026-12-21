@@ -46,17 +46,26 @@ def decodeSmeMultiVec? (w : UInt32) (zzw : Bool)
     (op : SmeMultiVecOp) : Option Instr :=
   let nreg : UInt32 := if ((w >>> 11) &&& 1) != 0 then 4 else 2
   let msz := (w >>> 22) &&& 3
-  let fpOp :=
-    match op with
-    | .fmax | .fmin | .fmaxnm | .fminnm | .fscale => true
-    | _ => false
   if nreg == 4 && ((w >>> 1) &&& 1) != 0 then none
   else if zzw && nreg == 4 && ((w >>> 17) &&& 1) != 0 then none
-  else if fpOp && msz == 0 then none
   else
-    let bits : UInt32 :=
-      if msz == 0 then 8 else if msz == 1 then 16
-      else if msz == 2 then 32 else 64
+    let bfOp? : Option SmeMultiVecOp :=
+      match op with
+      | .fmax => some .bfmax
+      | .fmin => some .bfmin
+      | .fmaxnm => some .bfmaxnm
+      | .fminnm => some .bfminnm
+      | .fscale => some .bfscale
+      | _ => none
+    let (actualOp, bits) : SmeMultiVecOp × UInt32 :=
+      if msz == 0 then
+        match bfOp? with
+        | some bop => (bop, 16)
+        | none => (op, 8)
+      else
+        let b : UInt32 :=
+          if msz == 1 then 16 else if msz == 2 then 32 else 64
+        (op, b)
     let dnField : Nat :=
       if nreg == 2 then (((w >>> 1) &&& 0xF).toNat)
       else (((w >>> 2) &&& 0x7).toNat)
@@ -69,20 +78,22 @@ def decodeSmeMultiVec? (w : UInt32) (zzw : Bool)
         x (mField * nreg.toNat)
       else
         x (((w >>> 16) &&& 0xF).toNat)
-    some (.vFp (.misc (.smeZtOp (.multiVec zzw op bits nreg dn zm))))
+    some (.vFp (.misc (.smeZtOp (.multiVec zzw actualOp bits nreg dn zm))))
 
 /-- Decode SME2p2 multi-vector FP multiply with distinct destination, first
     source and second source register groups. -/
 def decodeSmeMultiVecFmul? (w : UInt32) (zzw : Bool) : Option Instr :=
   let msz := (w >>> 22) &&& 3
   let nreg : UInt32 := if ((w >>> 16) &&& 1) != 0 then 4 else 2
-  if msz == 0 then none
-  else if nreg == 4 && ((w >>> 1) &&& 1) != 0 then none
+  if nreg == 4 && ((w >>> 1) &&& 1) != 0 then none
   else if nreg == 4 && ((w >>> 6) &&& 1) != 0 then none
   else if zzw && nreg == 4 && ((w >>> 17) &&& 1) != 0 then none
   else
-    let bits : UInt32 :=
-      if msz == 1 then 16 else if msz == 2 then 32 else 64
+    let (op, bits) : SmeMultiVec3Op × UInt32 :=
+      if msz == 0 then (.bfmul, 16)
+      else if msz == 1 then (.fmul, 16)
+      else if msz == 2 then (.fmul, 32)
+      else (.fmul, 64)
     let zdField : Nat :=
       if nreg == 2 then (((w >>> 1) &&& 0xF).toNat)
       else (((w >>> 2) &&& 0x7).toNat)
@@ -99,7 +110,7 @@ def decodeSmeMultiVecFmul? (w : UInt32) (zzw : Bool) : Option Instr :=
         x (mField * nreg.toNat)
       else
         x (((w >>> 17) &&& 0xF).toNat)
-    some (.vFp (.misc (.smeZtOp (.multiVec3 zzw .fmul bits nreg zd zn zm))))
+    some (.vFp (.misc (.smeZtOp (.multiVec3 zzw op bits nreg zd zn zm))))
 
 def condOfNat? : Nat → Option Cond
   | 0 => some .eq

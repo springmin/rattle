@@ -5167,6 +5167,13 @@ def smeMultiVecRshlLane (unsigned : Bool) (bits : Nat)
           (laneSignedN av bits + (half : Int)) ((1 : Nat) <<< k)
         signedLaneToBits q bits &&& mask
 
+/-- BFloat16 binary operation via FP32 intermediates and BF16 rounding. -/
+def bf16OpLane (op : VecFpBinKind) (a b : UInt64) : UInt64 :=
+  let fa := bf16ToFloat32Bits (a &&& 0xFFFF).toUInt32
+  let fb := bf16ToFloat32Bits (b &&& 0xFFFF).toUInt32
+  let r32 := (vecFpBinLane .s4 op fa.toUInt64 fb.toUInt64).toUInt32
+  (f32ToBf16Bits r32).toUInt64 &&& 0xFFFF
+
 /-- Element semantics of SME2 multi-vector integer arithmetic instructions. -/
 def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
     (a b : UInt64) : UInt64 :=
@@ -5190,6 +5197,11 @@ def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
   | .fmaxnm => (vecFpBinLane (sveVecSizeOfBits bits) .fmaxnm av bv) &&& mask
   | .fminnm => (vecFpBinLane (sveVecSizeOfBits bits) .fminnm av bv) &&& mask
   | .fscale => fscaleLane bits av bv &&& mask
+  | .bfmax => bf16OpLane .fmax av bv &&& mask
+  | .bfmin => bf16OpLane .fmin av bv &&& mask
+  | .bfmaxnm => bf16OpLane .fmaxnm av bv &&& mask
+  | .bfminnm => bf16OpLane .fminnm av bv &&& mask
+  | .bfscale => bfscaleLane av bv &&& mask
 
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
@@ -5222,6 +5234,7 @@ def smeMultiVec3Lane (op : SmeMultiVec3Op) (bits : Nat)
   let bv := b &&& mask
   match op with
   | .fmul => (vecFpBinLane (sveVecSizeOfBits bits) .fmul av bv) &&& mask
+  | .bfmul => bf16OpLane .fmul av bv &&& mask
 
 def smeMultiVec3LaneZ (op : SmeMultiVec3Op) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
