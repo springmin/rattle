@@ -219,6 +219,11 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive SmeMultiVecOp where
   | add | smax | smin | umax | umin | sqdmulh | srshl | urshl
+  | fmax | fmin | fmaxnm | fminnm | fscale
+deriving DecidableEq, Repr, Inhabited
+
+inductive SmeMultiVec3Op where
+  | fmul
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where
@@ -228,6 +233,8 @@ inductive SmeZtOp where
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)
       (dn zm : Reg)
+  | multiVec3 (zzw : Bool) (op : SmeMultiVec3Op) (bits nreg : UInt32)
+      (zd zn zm : Reg)
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)
   | movFromTable (imm : UInt32) (rt : Reg)

@@ -5185,6 +5185,11 @@ def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
       sveClampSigned (sveSqdmRaw false bits av bv) bits &&& mask
   | .srshl => smeMultiVecRshlLane false bits av bv
   | .urshl => smeMultiVecRshlLane true bits av bv
+  | .fmax => (vecFpBinLane (sveVecSizeOfBits bits) .fmax av bv) &&& mask
+  | .fmin => (vecFpBinLane (sveVecSizeOfBits bits) .fmin av bv) &&& mask
+  | .fmaxnm => (vecFpBinLane (sveVecSizeOfBits bits) .fmaxnm av bv) &&& mask
+  | .fminnm => (vecFpBinLane (sveVecSizeOfBits bits) .fminnm av bv) &&& mask
+  | .fscale => fscaleLane bits av bv &&& mask
 
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
@@ -5208,6 +5213,38 @@ def smeMultiVecState (zzw : Bool) (op : SmeMultiVecOp)
         let b := sve.getZ (x (if zzw then zm + r else zm))
         let z := smeMultiVecLaneZ op bits vl a b
         go fuel (r + 1) (acc.setZ (x (dn + r)) z)
+  go nreg 0 sve
+
+def smeMultiVec3Lane (op : SmeMultiVec3Op) (bits : Nat)
+    (a b : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let av := a &&& mask
+  let bv := b &&& mask
+  match op with
+  | .fmul => (vecFpBinLane (sveVecSizeOfBits bits) .fmul av bv) &&& mask
+
+def smeMultiVec3LaneZ (op : SmeMultiVec3Op) (bits vl : Nat)
+    (zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let v := smeMultiVec3Lane op bits
+          (zn.getLane bits i) (zm.getLane bits i)
+        go fuel (i + 1) (acc.setLane bits i v)
+  go lanes 0 ZReg.zero
+
+/-- Execute an SME2p2 multi-vector FP op with distinct destination, first
+    source and second source register groups. -/
+def smeMultiVec3State (zzw : Bool) (op : SmeMultiVec3Op)
+    (bits nreg vl zd zn zm : Nat) (sve : SveState) : SveState :=
+  let rec go : Nat → Nat → SveState → SveState
+    | 0, _, acc => acc
+    | fuel + 1, r, acc =>
+        let a := sve.getZ (x (zn + r))
+        let b := sve.getZ (x (if zzw then zm + r else zm))
+        let z := smeMultiVec3LaneZ op bits vl a b
+        go fuel (r + 1) (acc.setZ (x (zd + r)) z)
   go nreg 0 sve
 
 /-- SME2/SME2p1 ZERO (single/double/quad-vector groups). -/
@@ -7370,6 +7407,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .multiVec zzw op bits nreg dn zm =>
                   let sve' := smeMultiVecState zzw op bits.toNat nreg.toNat
                     s.sve.vl dn.val zm.val s.sve
+                  .running { next with sve := sve' }
+              | .multiVec3 zzw op bits nreg zd zn zm =>
+                  let sve' := smeMultiVec3State zzw op bits.toNat nreg.toNat
+                    s.sve.vl zd.val zn.val zm.val s.sve
                   .running { next with sve := sve' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)

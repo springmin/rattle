@@ -45,10 +45,15 @@ def decodeSmeStrided? (w : UInt32) (isStore isReg : Bool) : Option Instr :=
 def decodeSmeMultiVec? (w : UInt32) (zzw : Bool)
     (op : SmeMultiVecOp) : Option Instr :=
   let nreg : UInt32 := if ((w >>> 11) &&& 1) != 0 then 4 else 2
+  let msz := (w >>> 22) &&& 3
+  let fpOp :=
+    match op with
+    | .fmax | .fmin | .fmaxnm | .fminnm | .fscale => true
+    | _ => false
   if nreg == 4 && ((w >>> 1) &&& 1) != 0 then none
   else if zzw && nreg == 4 && ((w >>> 17) &&& 1) != 0 then none
+  else if fpOp && msz == 0 then none
   else
-    let msz := (w >>> 22) &&& 3
     let bits : UInt32 :=
       if msz == 0 then 8 else if msz == 1 then 16
       else if msz == 2 then 32 else 64
@@ -65,6 +70,36 @@ def decodeSmeMultiVec? (w : UInt32) (zzw : Bool)
       else
         x (((w >>> 16) &&& 0xF).toNat)
     some (.vFp (.misc (.smeZtOp (.multiVec zzw op bits nreg dn zm))))
+
+/-- Decode SME2p2 multi-vector FP multiply with distinct destination, first
+    source and second source register groups. -/
+def decodeSmeMultiVecFmul? (w : UInt32) (zzw : Bool) : Option Instr :=
+  let msz := (w >>> 22) &&& 3
+  let nreg : UInt32 := if ((w >>> 16) &&& 1) != 0 then 4 else 2
+  if msz == 0 then none
+  else if nreg == 4 && ((w >>> 1) &&& 1) != 0 then none
+  else if nreg == 4 && ((w >>> 6) &&& 1) != 0 then none
+  else if zzw && nreg == 4 && ((w >>> 17) &&& 1) != 0 then none
+  else
+    let bits : UInt32 :=
+      if msz == 1 then 16 else if msz == 2 then 32 else 64
+    let zdField : Nat :=
+      if nreg == 2 then (((w >>> 1) &&& 0xF).toNat)
+      else (((w >>> 2) &&& 0x7).toNat)
+    let znField : Nat :=
+      if nreg == 2 then (((w >>> 6) &&& 0xF).toNat)
+      else (((w >>> 7) &&& 0x7).toNat)
+    let zd := x (zdField * nreg.toNat)
+    let zn := x (znField * nreg.toNat)
+    let zm : Reg :=
+      if zzw then
+        let mField : Nat :=
+          if nreg == 2 then (((w >>> 17) &&& 0xF).toNat)
+          else (((w >>> 18) &&& 0x7).toNat)
+        x (mField * nreg.toNat)
+      else
+        x (((w >>> 17) &&& 0xF).toNat)
+    some (.vFp (.misc (.smeZtOp (.multiVec3 zzw .fmul bits nreg zd zn zm))))
 
 def condOfNat? : Nat → Option Cond
   | 0 => some .eq
@@ -698,6 +733,16 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeMultiVec? w false .srshl
   else if (w &&& 0xFF30F7E1) = 0xC120A221 then
     decodeSmeMultiVec? w false .urshl
+  else if (w &&& 0xFF30F7E1) = 0xC120A100 then
+    decodeSmeMultiVec? w false .fmax
+  else if (w &&& 0xFF30F7E1) = 0xC120A101 then
+    decodeSmeMultiVec? w false .fmin
+  else if (w &&& 0xFF30F7E1) = 0xC120A120 then
+    decodeSmeMultiVec? w false .fmaxnm
+  else if (w &&& 0xFF30F7E1) = 0xC120A121 then
+    decodeSmeMultiVec? w false .fminnm
+  else if (w &&& 0xFF30F7E1) = 0xC120A180 then
+    decodeSmeMultiVec? w false .fscale
   else if (w &&& 0xFF21F7E1) = 0xC120B000 then
     decodeSmeMultiVec? w true .smax
   else if (w &&& 0xFF21F7E1) = 0xC120B020 then
@@ -712,6 +757,20 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeMultiVec? w true .srshl
   else if (w &&& 0xFF21F7E1) = 0xC120B221 then
     decodeSmeMultiVec? w true .urshl
+  else if (w &&& 0xFF21F7E1) = 0xC120B100 then
+    decodeSmeMultiVec? w true .fmax
+  else if (w &&& 0xFF21F7E1) = 0xC120B101 then
+    decodeSmeMultiVec? w true .fmin
+  else if (w &&& 0xFF21F7E1) = 0xC120B120 then
+    decodeSmeMultiVec? w true .fmaxnm
+  else if (w &&& 0xFF21F7E1) = 0xC120B121 then
+    decodeSmeMultiVec? w true .fminnm
+  else if (w &&& 0xFF21F7E1) = 0xC120B180 then
+    decodeSmeMultiVec? w true .fscale
+  else if (w &&& 0xFF20FC21) = 0xC120E800 then
+    decodeSmeMultiVecFmul? w false
+  else if (w &&& 0xFF20FC21) = 0xC120E400 then
+    decodeSmeMultiVecFmul? w true
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)

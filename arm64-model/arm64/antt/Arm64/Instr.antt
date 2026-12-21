@@ -1679,6 +1679,44 @@ abbrev pub smeMultiVecUrshlZzvBase : ℕ
 smeMultiVecUrshlZzvBase = 0xC120A221
 abbrev pub smeMultiVecUrshlZzwBase : ℕ
 smeMultiVecUrshlZzwBase = 0xC120B221
+abbrev pub smeMultiVecFmaxZzvBase : ℕ
+smeMultiVecFmaxZzvBase = 0xC120A100
+abbrev pub smeMultiVecFmaxZzwBase : ℕ
+smeMultiVecFmaxZzwBase = 0xC120B100
+abbrev pub smeMultiVecFminZzvBase : ℕ
+smeMultiVecFminZzvBase = 0xC120A101
+abbrev pub smeMultiVecFminZzwBase : ℕ
+smeMultiVecFminZzwBase = 0xC120B101
+abbrev pub smeMultiVecFmaxnmZzvBase : ℕ
+smeMultiVecFmaxnmZzvBase = 0xC120A120
+abbrev pub smeMultiVecFmaxnmZzwBase : ℕ
+smeMultiVecFmaxnmZzwBase = 0xC120B120
+abbrev pub smeMultiVecFminnmZzvBase : ℕ
+smeMultiVecFminnmZzvBase = 0xC120A121
+abbrev pub smeMultiVecFminnmZzwBase : ℕ
+smeMultiVecFminnmZzwBase = 0xC120B121
+abbrev pub smeMultiVecFscaleZzvBase : ℕ
+smeMultiVecFscaleZzvBase = 0xC120A180
+abbrev pub smeMultiVecFscaleZzwBase : ℕ
+smeMultiVecFscaleZzwBase = 0xC120B180
+abbrev pub smeMultiVecFmulZzvBase : ℕ
+smeMultiVecFmulZzvBase = 0xC120E800
+abbrev pub smeMultiVecFmulZzwBase : ℕ
+smeMultiVecFmulZzwBase = 0xC120E400
+abbrev pub smeMultiVecFmulMask : ℕ
+smeMultiVecFmulMask = 0xFF20FC21
+abbrev pub smeMultiVecFmulFourRegBit : ℕ
+smeMultiVecFmulFourRegBit = 0x10000
+abbrev pub smeMultiVecFmulZnTwoShift : ℕ
+smeMultiVecFmulZnTwoShift = 6
+abbrev pub smeMultiVecFmulZnFourShift : ℕ
+smeMultiVecFmulZnFourShift = 7
+abbrev pub smeMultiVecFmulZdTwoShift : ℕ
+smeMultiVecFmulZdTwoShift = 1
+abbrev pub smeMultiVecFmulZdFourShift : ℕ
+smeMultiVecFmulZdFourShift = 2
+abbrev pub smeMultiVecFmulZmSingleShift : ℕ
+smeMultiVecFmulZmSingleShift = 17
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ
