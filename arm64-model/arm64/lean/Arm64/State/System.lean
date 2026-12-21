@@ -338,6 +338,7 @@ def smcrFa64Bit : UInt64 := (1 : UInt64) <<< 31
 def cptrEl3EzBit : UInt64 := (1 : UInt64) <<< 8
 def cptrEl3TfpBit : UInt64 := (1 : UInt64) <<< 10
 def cptrEl3EsmBit : UInt64 := (1 : UInt64) <<< 12
+def cptrTcpacBit : UInt64 := (1 : UInt64) <<< 31
 
 /-- Decode the two-enable field convention shared by CPACR_EL1 and the
     VHE-format CPTR_EL2. -/
@@ -818,9 +819,19 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
   let el := m.sys.currentEl
   match sysRegClass id with
   | .el3 => if el == .el3 then .none else .toEl3
-  | .el2 => if el == .el0 || el == .el1 then .toEl2 else .none
+  | .el2 =>
+      if id == .cptrEl2 && el == .el2 &&
+          (m.sys.cptrEl3 &&& cptrTcpacBit) != 0 then .toEl3
+      else if el == .el0 || el == .el1 then .toEl2
+      else .none
   | .el1 =>
-      if isLorReg id then
+      if id == .cpacrEl1 then
+        if el == .el0 then .toEl1
+        else if el == .el1 && (m.sys.cptrEl2 &&& cptrTcpacBit) != 0 then .toEl2
+        else if (el == .el1 || el == .el2) &&
+            (m.sys.cptrEl3 &&& cptrTcpacBit) != 0 then .toEl3
+        else .none
+      else if isLorReg id then
         if (el == .el0 || el == .el1) && (m.sys.hcrEl2 &&& hcrTlorBit) != 0 then .toEl2
         else if el != .el3 && (m.sys.scrEl3 &&& scrTlorBit) != 0 then .toEl3
         else if el == .el0 then .toEl1

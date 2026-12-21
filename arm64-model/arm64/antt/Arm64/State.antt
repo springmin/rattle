@@ -430,6 +430,8 @@ abbrev pub cptrEl3TfpBit : ℕ
 cptrEl3TfpBit = 0x400
 abbrev pub cptrEl3EsmBit : ℕ
 cptrEl3EsmBit = 0x1000
+abbrev pub cptrTcpacBit : ℕ
+cptrTcpacBit = 0x80000000
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
