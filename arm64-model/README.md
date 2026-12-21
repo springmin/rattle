@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2975 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2989 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -580,7 +580,9 @@ Implemented in `arm64/lean`:
   32-bit 16-bit-source widening and 64-bit 16-bit-source forms, nreg/mreg
   1/2 source register selection (Zn even 0-14, Zm even 16-30), ZAda tile
   selection, signed/unsigned and accumulate/subtract semantics, encode/
-  decode and CheckStreamingSVEAndZAEnabled access traps,
+  decode and CheckStreamingSVEAndZAEnabled access traps, SME2 sparse TMOP
+  STMOPA/UTMOPA/SUTMOPA/USTMOPA 8-bit 4-way and 16-bit 2-way variants with
+  control-vector Z20-Z23/Z28-Z31 segment indexing and sparse 2-in-4 selection,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
   Data Abort routing with ELR/FAR/ESR, subsequent-lane and LDNF1 fault

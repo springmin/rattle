@@ -2808,3 +2808,18 @@ vecSizeIsQ h4 = false
 vecSizeIsQ s4 = true
 vecSizeIsQ s2 = false
 vecSizeIsQ d2 = true
+
+abbrev pub smeStmopaBase8 : ℕ
+smeStmopaBase8 = 0x80408000
+abbrev pub smeStmopaBase16 : ℕ
+smeStmopaBase16 = 0x80408008
+abbrev pub smeUtmopaBase8 : ℕ
+smeUtmopaBase8 = 0x81608000
+abbrev pub smeUtmopaBase16 : ℕ
+smeUtmopaBase16 = 0x81408008
+abbrev pub smeSutmopaBase8 : ℕ
+smeSutmopaBase8 = 0x80608000
+abbrev pub smeUstmopaBase8 : ℕ
+smeUstmopaBase8 = 0x81408000
+abbrev pub smeStmopaMask : ℕ
+smeStmopaMask = 0xFFE0E00C

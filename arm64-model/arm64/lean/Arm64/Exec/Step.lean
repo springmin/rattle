@@ -6844,6 +6844,111 @@ def smeMop4State (kind : SmeMop4Kind) (bits srcBits nreg mreg vl zn zm da : Nat)
           goOut (out + 1) f (goRow 0 dim acc)
     goOut 0 4 sme
 
+def zregBit (z : ZReg) (bit : Nat) : Bool :=
+  (((z.getLane 8 (bit / 8)) >>> UInt64.ofNat (bit % 8)) &&& 1) != 0
+
+/-- Select up to two elements from a 4-element control group (8-bit form). -/
+def smeStmopaSel8 (ctrl op : ZReg) (rowBase ctrlBase : Nat) :
+    UInt64 × UInt64 :=
+  let rec go (fuel e k : Nat) (v1 v2 : UInt64) : UInt64 × UInt64 :=
+    match fuel with
+    | 0 => (v1, v2)
+    | f + 1 =>
+        if k >= 2 then (v1, v2)
+        else if zregBit ctrl (ctrlBase + e) then
+          let v := op.getLane 8 (rowBase + e) &&& 0xFF
+          if k == 0 then go f (e + 1) 1 v v2
+          else go f (e + 1) 2 v1 v
+        else go f (e + 1) k v1 v2
+  go 4 0 0 0 0
+
+/-- Select up to two elements across r=0/1 and e=0/1 (16-bit form). -/
+def smeStmopaSel16 (ctrl opA opB : ZReg) (rowBase ctrlBase : Nat) :
+    UInt64 × UInt64 :=
+  let rec go (fuel t k : Nat) (v1 v2 : UInt64) : UInt64 × UInt64 :=
+    match fuel with
+    | 0 => (v1, v2)
+    | f + 1 =>
+        if k >= 2 then (v1, v2)
+        else
+          let r := t / 2
+          let e := t % 2
+          if zregBit ctrl (ctrlBase + t) then
+            let op := if r == 0 then opA else opB
+            let v := op.getLane 16 (2 * rowBase + e) &&& 0xFFFF
+            if k == 0 then go f (t + 1) 1 v v2
+            else go f (t + 1) 2 v1 v
+          else go f (t + 1) k v1 v2
+  go 4 0 0 0 0
+
+def smeStmopaVal (x : UInt64) (bits : Nat) (unsigned : Bool) : Int :=
+  let m := laneMaskN bits
+  let y := x &&& m
+  if unsigned then (y.toNat : Int) else laneSignedN y bits
+
+/-- One 32-bit output cell of 8-bit sparse TMOPA. -/
+def smeStmopaCell8 (op1u op2u : Bool) (vl csize index row col : Nat)
+    (ctrl op1a op1b op2 : ZReg) (old : UInt64) : UInt64 :=
+  let base := index * csize + 8 * col
+  let (a0, a1) := smeStmopaSel8 ctrl op1a (4 * row) base
+  let (b0, b1) := smeStmopaSel8 ctrl op1b (4 * row) (base + 4)
+  let e0 := op2.getLane 8 (4 * col)
+  let e1 := op2.getLane 8 (4 * col + 1)
+  let e2 := op2.getLane 8 (4 * col + 2)
+  let e3 := op2.getLane 8 (4 * col + 3)
+  let sum : Int :=
+    smeStmopaVal a0 8 op1u * smeStmopaVal e0 8 op2u +
+    smeStmopaVal a1 8 op1u * smeStmopaVal e1 8 op2u +
+    smeStmopaVal b0 8 op1u * smeStmopaVal e2 8 op2u +
+    smeStmopaVal b1 8 op1u * smeStmopaVal e3 8 op2u
+  let total : Int := (old.toNat : Int) + sum
+  signedLaneToBits total 32 &&& 0xFFFFFFFF
+
+/-- One 32-bit output cell of widening 16-bit sparse TMOPA. -/
+def smeStmopaCell16 (op1u op2u : Bool) (vl csize index row col : Nat)
+    (ctrl op1a op1b op2 : ZReg) (old : UInt64) : UInt64 :=
+  let (a0, a1) := smeStmopaSel16 ctrl op1a op1b row
+    (index * csize + 4 * col)
+  let e0 := op2.getLane 16 (2 * col)
+  let e1 := op2.getLane 16 (2 * col + 1)
+  let sum : Int :=
+    smeStmopaVal a0 16 op1u * smeStmopaVal e0 16 op2u +
+    smeStmopaVal a1 16 op1u * smeStmopaVal e1 16 op2u
+  let total : Int := (old.toNat : Int) + sum
+  signedLaneToBits total 32 &&& 0xFFFFFFFF
+
+/-- Execute SME2 integer sparse TMOPA over a 32-bit ZA tile. -/
+def smeStmopaState (kind : SmeStmopaKind) (srcBits vl zn zm zk index da : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let dim := vl / 32
+  if dim == 0 then sme
+  else
+    let csize := (vl * 2) / srcBits
+    let ctrl := sve.getZ (x zk)
+    let op1a := sve.getZ (x zn)
+    let op1b := sve.getZ (x (zn + 1))
+    let op2 := sve.getZ (x zm)
+    let op1u : Bool :=
+      match kind with | .utmopa | .ustmopa => true | _ => false
+    let op2u : Bool :=
+      match kind with | .utmopa | .sutmopa => true | _ => false
+    let rec go (idx fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let row := idx / dim
+          let col := idx % dim
+          let old := smeGetTileElemE sme 32 da row col
+          let res :=
+            if srcBits == 8 then
+              smeStmopaCell8 op1u op2u vl csize index row col
+                ctrl op1a op1b op2 old
+            else
+              smeStmopaCell16 op1u op2u vl csize index row col
+                ctrl op1a op1b op2 old
+          go (idx + 1) f (smeSetTileElemE acc 32 da row col res)
+    go 0 (dim * dim) sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -8773,6 +8878,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sme' := smeMop4State kind bits.toNat srcBits.toNat
                     nreg.toNat mreg.toNat s.sve.vl zn.val zm.val da.toNat
                     s.sve s.sme
+                  .running { next with sme := sme' }
+              | .stmopa kind srcBits zn zm zk index da =>
+                  let sme' := smeStmopaState kind srcBits.toNat s.sve.vl
+                    zn.val zm.val zk.val index.toNat da.toNat s.sve s.sme
                   .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat
