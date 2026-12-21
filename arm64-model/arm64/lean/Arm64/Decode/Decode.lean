@@ -691,11 +691,11 @@ def decodeSmeMop4? (w : UInt32) (unsigned1 unsigned2 widening : Bool)
   some (.vFp (.misc (.smeZtOp
     (.mop4 kind bits srcBits nreg mreg zn zm da))))
 
-/-- Decode SME tile-slice LD1B/H/W/D or ST1B/H/W/D (scalar plus scalar). -/
+/-- Decode SME tile-slice LD1B/H/W/D/Q or ST1B/H/W/D/Q (scalar plus scalar). -/
 def decodeSmeZaMem? (w : UInt32) (isLoad : Bool) (bits : UInt32) : Option Instr :=
   let szLog : Nat :=
     if bits == 8 then 0 else if bits == 16 then 1
-    else if bits == 32 then 2 else 3
+    else if bits == 32 then 2 else if bits == 64 then 3 else 4
   let immBits := 4 - szLog
   let comb := field w 0 4
   let tile := comb >>> UInt32.ofNat immBits
@@ -3409,6 +3409,10 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaMem? w true 64
   else if (w &&& 0xFFE00010) = 0xE0E00000 then
     decodeSmeZaMem? w false 64
+  else if (w &&& 0xFFE00010) = 0xE1C00000 then
+    decodeSmeZaMem? w true 128
+  else if (w &&& 0xFFE00010) = 0xE1E00000 then
+    decodeSmeZaMem? w false 128
   else if (w &&& 0xFFFF9C10) = 0xE1000000 then
     decodeSmeArrayMem? w false
   else if (w &&& 0xFFFF9C10) = 0xE1200000 then

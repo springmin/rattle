@@ -3663,13 +3663,14 @@ def encode (i : Instr) : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
               let sz := UInt32.ofNat szLog
-              let immBits := 4 - szLog
+              let immBits := if bits == 128 then 0 else 4 - szLog
               let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
               let comb : UInt32 := ((tile &&& 0xF) <<< UInt32.ofNat immBits)
-                ||| (imm &&& immMask)
+                ||| (if bits == 128 then 0 else imm &&& immMask)
               let wvBits : UInt32 :=
                 if wv.val >= 12 && wv.val < 16 then (wv.val - 12).toUInt32 else 0
               (0xE0000000 : UInt32) ||| (sz <<< 22)
+                ||| (if bits == 128 then (0x01000000 : UInt32) else 0)
                 ||| (if isLoad then 0 else (0x200000 : UInt32))
                 ||| (if vertical then (0x8000 : UInt32) else 0)
                 ||| (rm.val.toUInt32 <<< 16)

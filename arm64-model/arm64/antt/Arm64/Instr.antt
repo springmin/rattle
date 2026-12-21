@@ -2357,6 +2357,14 @@ abbrev pub smeTileSlicePgShift : ℕ
 smeTileSlicePgShift = 10
 abbrev pub smeTileSliceRnShift : ℕ
 smeTileSliceRnShift = 5
+abbrev pub smeTileSliceLoadQBase : ℕ
+smeTileSliceLoadQBase = 0xE1C00000
+abbrev pub smeTileSliceStoreQBase : ℕ
+smeTileSliceStoreQBase = 0xE1E00000
+abbrev pub smeTileSliceQBit : ℕ
+smeTileSliceQBit = 0x01000000
+abbrev pub smeTileSliceQBits : ℕ
+smeTileSliceQBits = 128
 abbrev pub smeArrayLdrBase : ℕ
 smeArrayLdrBase = 0xE1000000
 abbrev pub smeArrayStrBase : ℕ

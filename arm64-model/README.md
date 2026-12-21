@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3143 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3151 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -569,10 +569,12 @@ Implemented in `arm64/lean`:
   over 1/2/4 or 2/4 quad-vector groups and indexed zzv 1/2/4 forms)
   accumulating FPMR-selected FP8 byte products into FP32 ZA rows with
   4-row alignment and off2/o1 vector-select encoding, encode/decode and
-  CheckStreamingSVEAndZAEnabled access traps, SME tile-slice LD1B/H/W/D
-  and ST1B/H/W/D (scalar plus scalar) with W12-W15 slice index, immediate
-  offset, register-scaled base address, ZA flow-dependent slices,
-  predicates with zeroing/address advancement and access traps, plus
+  CheckStreamingSVEAndZAEnabled access traps, SME tile-slice LD1B/H/W/D/Q
+  and ST1B/H/W/D/Q (scalar plus scalar) with W12-W15 slice index, immediate
+  offset (implicit zero for 128-bit Q), register-scaled base address including
+  16-byte moffs scaling for Q, ZA flow-dependent slices, 128-bit Q
+  elements stored as consecutive ZA row word pairs, predicates with
+  zeroing/address advancement and access traps, plus
   array-vector LDR/STR ZA with W12-W15 vector select, offset*VL byte
   addressing, SP base support, streaming SVL sizing and CheckSMEAndZAEnabled
   access traps, SME2 MOP4 integer quarter-tile outer products

@@ -6693,35 +6693,85 @@ def smeMovaWrite (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
         else go fuel (i + 1) acc
   go lanes 0 sme
 
+/-- Load a 128-bit-element ZA tile slice (LD1Q). Each element occupies two
+    consecutive 64-bit ZA row words, matching the little-endian bit layout. -/
+def smeLoadZaQ (vertical : Bool) (vl tile wvVal imm : Nat)
+    (pred : PReg) (sme : SmeState) (mem : Memory) (addr : UInt64) : SmeState :=
+  let lanes := vl / 128
+  if lanes == 0 then sme
+  else
+    let sl := (wvVal + imm) % lanes
+    let rec go : Nat → Nat → UInt64 → SmeState → SmeState
+      | 0, _, _, acc => acc
+      | fuel + 1, i, cur, acc =>
+          let rowIdx := if vertical then tile + (i % lanes) * 16 else tile + sl * 16
+          let colWord := (if vertical then sl * 16 else i * 16) / 8
+          let oldRow := smeGetRow acc rowIdx
+          let row :=
+            if svePredLane pred 16 i then
+              (oldRow.setWord colWord (mem.read64 cur)).setWord
+                (colWord + 1) (mem.read64 (cur + 8))
+            else
+              (oldRow.setWord colWord 0).setWord (colWord + 1) 0
+          go fuel (i + 1) (cur + UInt64.ofNat 16)
+            (smeSetRow acc rowIdx row)
+    go lanes 0 addr sme
+
+/-- Store a 128-bit-element ZA tile slice (ST1Q). -/
+def smeStoreZaQ (vertical : Bool) (vl tile wvVal imm : Nat)
+    (pred : PReg) (sme : SmeState) (mem : Memory) (addr : UInt64) : Memory :=
+  let lanes := vl / 128
+  if lanes == 0 then mem
+  else
+    let sl := (wvVal + imm) % lanes
+    let rec go : Nat → Nat → UInt64 → Memory → Memory
+      | 0, _, _, acc => acc
+      | fuel + 1, i, cur, acc =>
+          let rowIdx := if vertical then tile + (i % lanes) * 16 else tile + sl * 16
+          let colWord := (if vertical then sl * 16 else i * 16) / 8
+          let acc' :=
+            if svePredLane pred 16 i then
+              let row := smeGetRow sme rowIdx
+              let m1 := acc.write64 cur (row.getWord colWord)
+              m1.write64 (cur + 8) (row.getWord (colWord + 1))
+            else acc
+          go fuel (i + 1) (cur + UInt64.ofNat 16) acc'
+    go lanes 0 addr mem
+
 def smeLoadZa (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
     (pred : PReg) (sme : SmeState) (mem : Memory) (addr : UInt64) : SmeState :=
-  let lanes := vl / bits
-  let eb := bits / 8
-  let ebytes := bits / 8
-  let rec go : Nat → Nat → UInt64 → SmeState → SmeState
-    | 0, _, _, acc => acc
-    | fuel + 1, i, cur, acc =>
-        if svePredLane pred ebytes i then
-          let v := readLeAux mem cur ebytes 0
-          go fuel (i + 1) (cur + UInt64.ofNat ebytes)
-            (acc.setElem vertical bits vl tile wvVal imm i v)
-        else
-          go fuel (i + 1) (cur + UInt64.ofNat ebytes)
-            (acc.setElem vertical bits vl tile wvVal imm i 0)
-  go lanes 0 addr sme
+  if bits == 128 then
+    smeLoadZaQ vertical vl tile wvVal imm pred sme mem addr
+  else
+    let lanes := vl / bits
+    let ebytes := bits / 8
+    let rec go : Nat → Nat → UInt64 → SmeState → SmeState
+      | 0, _, _, acc => acc
+      | fuel + 1, i, cur, acc =>
+          if svePredLane pred ebytes i then
+            let v := readLeAux mem cur ebytes 0
+            go fuel (i + 1) (cur + UInt64.ofNat ebytes)
+              (acc.setElem vertical bits vl tile wvVal imm i v)
+          else
+            go fuel (i + 1) (cur + UInt64.ofNat ebytes)
+              (acc.setElem vertical bits vl tile wvVal imm i 0)
+    go lanes 0 addr sme
 
 def smeStoreZa (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
     (pred : PReg) (sme : SmeState) (mem : Memory) (addr : UInt64) : Memory :=
-  let lanes := vl / bits
-  let ebytes := bits / 8
-  let rec go : Nat → Nat → UInt64 → Memory → Memory
-    | 0, _, _, acc => acc
-    | fuel + 1, i, cur, acc =>
-        if svePredLane pred ebytes i then
-          let v := sme.getElem vertical bits vl tile wvVal imm i
-          go fuel (i + 1) (cur + UInt64.ofNat ebytes) (writeLeAux acc cur v ebytes 0)
-        else go fuel (i + 1) (cur + UInt64.ofNat ebytes) acc
-  go lanes 0 addr mem
+  if bits == 128 then
+    smeStoreZaQ vertical vl tile wvVal imm pred sme mem addr
+  else
+    let lanes := vl / bits
+    let ebytes := bits / 8
+    let rec go : Nat → Nat → UInt64 → Memory → Memory
+      | 0, _, _, acc => acc
+      | fuel + 1, i, cur, acc =>
+          if svePredLane pred ebytes i then
+            let v := sme.getElem vertical bits vl tile wvVal imm i
+            go fuel (i + 1) (cur + UInt64.ofNat ebytes) (writeLeAux acc cur v ebytes 0)
+          else go fuel (i + 1) (cur + UInt64.ofNat ebytes) acc
+    go lanes 0 addr mem
 
 /-- Load a ZA array vector (SVL/8 bytes) from contiguous memory. -/
 def smeArrayLoadState (svl wvVal offset : Nat) (sme : SmeState)
@@ -9477,7 +9527,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let moffs := s.getReg rm
               let shift : Nat :=
                 if bits == 8 then 0 else if bits == 16 then 1
-                else if bits == 32 then 2 else 3
+                else if bits == 32 then 2 else if bits == 64 then 3 else 4
               let addr := base + (moffs <<< UInt64.ofNat shift)
               if isLoad then
                 let sme' := smeLoadZa vertical bits.toNat s.sve.vl tile.toNat
