@@ -539,6 +539,9 @@ pub data Instr : Type 0 where
   vSm3Ss1 : Reg → Reg → Reg → Reg → Instr
   vSm3Tt : ℕ → ℕ → Reg → Reg → Reg → Instr
   vSm3PartW : Bool → Reg → Reg → Reg → Instr
+  vSha512H : Bool → Reg → Reg → Reg → Instr
+  vSha512Su0 : Reg → Reg → Instr
+  vSha512Su1 : Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3785,3 +3788,20 @@ vSm3PartW2Base = 0xCE60C400
 
 abbrev pub vSm3PartWMask : ℕ
 vSm3PartWMask = 0xFFE0FC00
+abbrev pub vSha512HBase : ℕ
+vSha512HBase = 0xCE608000
+
+abbrev pub vSha512H2Base : ℕ
+vSha512H2Base = 0xCE608400
+
+abbrev pub vSha512Su1Base : ℕ
+vSha512Su1Base = 0xCE608800
+
+abbrev pub vSha512Su0Base : ℕ
+vSha512Su0Base = 0xCEC08000
+
+abbrev pub vSha512HMask : ℕ
+vSha512HMask = 0xFFE0FC00
+
+abbrev pub vSha512Su0Mask : ℕ
+vSha512Su0Mask = 0xFFFFFC00

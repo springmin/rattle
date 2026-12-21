@@ -3326,6 +3326,45 @@ def vSm3PartWResult (isPart2 : Bool) (vd vn vm : VReg) : VReg :=
     vFromWords32 r0 r1 r2 r3
 
 
+def rotr64 (x : UInt64) (n : Nat) : UInt64 :=
+  (x >>> UInt64.ofNat n) ||| (x <<< UInt64.ofNat (64 - n))
+
+def shaMajority64 (x y z : UInt64) : UInt64 :=
+  (x &&& y) ||| ((x ||| y) &&& z)
+
+def vSha512HResult (isH2 : Bool) (qd qn vm : VReg) : VReg :=
+  let x := qn
+  let y := vm
+  let w := qd
+  if isH2 then
+    let ns0 := rotr64 y.lo 28 ^^^ rotr64 y.lo 34 ^^^ rotr64 y.lo 39
+    let vhi := shaMajority64 x.lo y.hi y.lo + ns0 + w.hi
+    let ns1 := rotr64 vhi 28 ^^^ rotr64 vhi 34 ^^^ rotr64 vhi 39
+    let vlo := shaMajority64 vhi y.lo y.hi + ns1 + w.lo
+    { lo := vlo, hi := vhi }
+  else
+    let ms1 := rotr64 y.hi 14 ^^^ rotr64 y.hi 18 ^^^ rotr64 y.hi 41
+    let vhi := ((y.hi &&& x.lo) ^^^ (~~~y.hi &&& x.hi)) + ms1 + w.hi
+    let tmp := vhi + y.lo
+    let ms1b := rotr64 tmp 14 ^^^ rotr64 tmp 18 ^^^ rotr64 tmp 41
+    let vlo := ((tmp &&& y.hi) ^^^ (~~~tmp &&& x.lo)) + ms1b + w.lo
+    { lo := vlo, hi := vhi }
+
+def vSha512Su0Result (vd vn : VReg) : VReg :=
+  let w := vd
+  let x := vn
+  let sigW := rotr64 w.hi 1 ^^^ rotr64 w.hi 8 ^^^ (w.hi >>> 7)
+  let sigX := rotr64 x.lo 1 ^^^ rotr64 x.lo 8 ^^^ (x.lo >>> 7)
+  { lo := w.lo + sigW, hi := w.hi + sigX }
+
+def vSha512Su1Result (vd vn vm : VReg) : VReg :=
+  let w := vd
+  let x := vn
+  let y := vm
+  let sigHi := rotr64 x.hi 19 ^^^ rotr64 x.hi 61 ^^^ (x.hi >>> 6)
+  let sigLo := rotr64 x.lo 19 ^^^ rotr64 x.lo 61 ^^^ (x.lo >>> 6)
+  { lo := w.lo + sigLo + y.lo, hi := w.hi + sigHi + y.hi }
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -9025,6 +9064,9 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSm3Ss1 _ _ _ _) => true
   | .smeZtOp (.vSm3Tt _ _ _ _ _) => true
   | .smeZtOp (.vSm3PartW _ _ _ _) => true
+  | .smeZtOp (.vSha512H _ _ _ _) => true
+  | .smeZtOp (.vSha512Su0 _ _) => true
+  | .smeZtOp (.vSha512Su1 _ _ _) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -9073,6 +9115,9 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSm3Ss1 _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSm3Tt _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSm3PartW _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha512H _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha512Su0 _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSha512Su1 _ _ _))) => true
   | _ => false
 
 /-- SVE/SME MiscOps whose execution depends on CurrentVL. -/
@@ -11124,6 +11169,17 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := s.fp.setV vd out }
               | .vSm3PartW isPart2 vd vn vm =>
                   let out := vSm3PartWResult isPart2
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSha512H isH2 qd qn vm =>
+                  let out := vSha512HResult isH2
+                    (s.fp.getV qd) (s.fp.getV qn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV qd out }
+              | .vSha512Su0 vd vn =>
+                  let out := vSha512Su0Result (s.fp.getV vd) (s.fp.getV vn)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSha512Su1 vd vn vm =>
+                  let out := vSha512Su1Result
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .sveFp8Cvt kind zd zn =>

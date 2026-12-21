@@ -2630,6 +2630,22 @@ def encode (i : Instr) : UInt32 :=
                       if isPart2 then 0xCE60C400 else 0xCE60C000
                     base ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSha512H isH2 qd qn vm =>
+                  if qd.val >= 32 || qn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if isH2 then 0xCE608400 else 0xCE608000
+                    base ||| (vm.val.toUInt32 <<< 16) |||
+                      (qn.val.toUInt32 <<< 5) ||| qd.val.toUInt32
+              | .vSha512Su0 vd vn =>
+                  if vd.val >= 32 || vn.val >= 32 then 0
+                  else (0xCEC08000 : UInt32) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSha512Su1 vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else (0xCE608800 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>
