@@ -5990,6 +5990,72 @@ def smeZaFdotIdxState (nreg vl wvVal offset zn zm index : Nat)
           go fuel (r + 1) (smeSetRow acc row res)
     go nreg 0 sme
 
+/-- 4-way widening multiply-add/sub into one row of a ZA quad-vector group.
+    Source elements are esize/4 bits (8 or 16) and output lanes esize bits. -/
+def smeZaQuadVec (kind : SmeZaWideKind) (bits vl idx : Nat)
+    (a b old : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let srcBits := bits / 4
+  let srcMask := laneMaskN srcBits
+  let signed : Bool :=
+    match kind with
+    | .smlal | .smlsl => true
+    | _ => false
+  let isSub : Bool :=
+    match kind with
+    | .smlsl | .umlsl => true
+    | _ => false
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let k : Nat := 4 * e + idx
+        let av := a.getLane srcBits k &&& srcMask
+        let bv := b.getLane srcBits k &&& srcMask
+        let va : Int :=
+          if signed then laneSignedN av srcBits else (av.toNat : Int)
+        let vb : Int :=
+          if signed then laneSignedN bv srcBits else (bv.toNat : Int)
+        let oldBits := old.getLane bits e &&& mask
+        let prod := va * vb
+        let oldInt : Int := (oldBits.toNat : Int)
+        let total : Int := if isSub then oldInt - prod else oldInt + prod
+        let res := signedLaneToBits total bits &&& mask
+        go fuel (e + 1) (acc.setLane bits e res)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA quad-vector-group widening multiply-add/sub over
+    1/2/4 groups (4/8/16 ZA rows), aligned to 4-row boundaries. -/
+def smeZaQuadState (kind : SmeZaWideKind) (form : SmeZaDotForm)
+    (bits nreg vl wvVal offset zn zm : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let vecBase := vec0 - (vec0 % 4)
+    let rec goR : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let rowBase := vecBase + r * vstride
+          let (a, b) : ZReg × ZReg :=
+            match form with
+            | .zzv =>
+                (sve.getZ (x ((zn + r) % 32)), sve.getZ (x zm))
+            | .zzw =>
+                (sve.getZ (x (zn + r)), sve.getZ (x (zm + r)))
+          let rec goI : Nat → Nat → SmeState → SmeState
+            | 0, _, st => st
+            | f + 1, i, st =>
+                let row := rowBase + i
+                let old := smeGetRow sme row
+                let res := smeZaQuadVec kind bits vl i a b old
+                goI f (i + 1) (smeSetRow st row res)
+          let acc' := goI 4 0 acc
+          goR fuel (r + 1) acc'
+    goR nreg 0 sme
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -8283,6 +8349,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sme' := smeZaFdotIdxState nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val index.toNat
                     s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaQuad kind form bits nreg wv offset zn zm =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaQuadState kind form bits.toNat nreg.toNat
+                    s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
                   .running { next with sme := sme' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)
