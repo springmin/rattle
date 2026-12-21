@@ -2492,6 +2492,20 @@ def encode (i : Instr) : UInt32 :=
                     if zn.val % 4 != 0 then 0
                     else base ||| (UInt32.ofNat (zn.val / 4) <<< 7) |||
                       zd.val.toUInt32
+              | .fp8Widen kind zd zn =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .f1cvt => 0xC126E000
+                    | .f2cvt => 0xC1A6E000
+                    | .f1cvtl => 0xC126E001
+                    | .f2cvtl => 0xC1A6E001
+                    | .bf1cvt => 0xC166E000
+                    | .bf2cvt => 0xC1E6E000
+                    | .bf1cvtl => 0xC166E001
+                    | .bf2cvtl => 0xC1E6E001
+                  if zd.val >= 32 || zn.val >= 32 || zd.val % 2 != 0 then 0
+                  else base ||| (zn.val.toUInt32 <<< 5) |||
+                    (UInt32.ofNat (zd.val / 2) <<< 1)
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else

@@ -2990,6 +2990,25 @@ smeFp8CvtMask2 = 0xFFFFFC20
 abbrev pub smeFp8CvtMask4 : ℕ
 smeFp8CvtMask4 = 0xFFFFFC60
 
+abbrev pub smeFp8WidenF1Base : ℕ
+smeFp8WidenF1Base = 0xC126E000
+abbrev pub smeFp8WidenF2Base : ℕ
+smeFp8WidenF2Base = 0xC1A6E000
+abbrev pub smeFp8WidenF1LBase : ℕ
+smeFp8WidenF1LBase = 0xC126E001
+abbrev pub smeFp8WidenF2LBase : ℕ
+smeFp8WidenF2LBase = 0xC1A6E001
+abbrev pub smeFp8WidenBf1Base : ℕ
+smeFp8WidenBf1Base = 0xC166E000
+abbrev pub smeFp8WidenBf2Base : ℕ
+smeFp8WidenBf2Base = 0xC1E6E000
+abbrev pub smeFp8WidenBf1LBase : ℕ
+smeFp8WidenBf1LBase = 0xC166E001
+abbrev pub smeFp8WidenBf2LBase : ℕ
+smeFp8WidenBf2LBase = 0xC1E6E001
+abbrev pub smeFp8WidenMask : ℕ
+smeFp8WidenMask = 0xFFFFFC01
+
 abbrev pub tsbEncoding : ℕ
 tsbEncoding = 0xD503225F
 abbrev pub dcCivapsBase : ℕ

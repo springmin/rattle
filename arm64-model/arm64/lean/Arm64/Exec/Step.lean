@@ -5899,6 +5899,34 @@ def fp8ConvertFromBits (bits : Nat) (op fpmr : UInt64) : UInt64 :=
 def bfConvertFP8Bits (op16 fpmr : UInt64) : UInt64 :=
   fp8ConvertFromBits 32 (((op16 &&& 0xFFFF) <<< 16) &&& 0xFFFFFFFF) fpmr
 
+/-- FP8ConvertFP{16}: convert FP8 to FP16 with F8S1/F8S2 format and
+    LSCALE/LSCALE2 downscaling. -/
+def fp8ConvertFPBits (isSrc2 : Bool) (op8 fpmr : UInt64) : UInt64 :=
+  let fmt := fp8DecodeFormat
+    (if isSrc2 then (fpmr >>> 3) &&& 7 else fpmr &&& 7)
+  let p := fp8UnpackPart fmt (op8 &&& 0xFF)
+  if p.cls == 3 then (0x7E00 : UInt64)
+  else if p.cls == 2 then (if p.sign then (0xFC00 : UInt64) else 0x7C00)
+  else if p.cls == 1 then (if p.sign then (0x8000 : UInt64) else 0)
+  else
+    let raw := (if isSrc2 then fpmr >>> 32 else fpmr >>> 16) &&& 0xF
+    let dscale : Int := (raw.toNat : Int)
+    roundFpDotMag 16 false p.sign p.mant (p.exp - dscale) &&& 0xFFFF
+
+/-- FP8ConvertBF: convert FP8 to BFloat16 using F8S1/F8S2 and
+    LSCALE/LSCALE2[5:0] downscaling with BFloat16 rounding. -/
+def fp8ConvertBFBits (isSrc2 : Bool) (op8 fpmr : UInt64) : UInt64 :=
+  let fmt := fp8DecodeFormat
+    (if isSrc2 then (fpmr >>> 3) &&& 7 else fpmr &&& 7)
+  let p := fp8UnpackPart fmt (op8 &&& 0xFF)
+  if p.cls == 3 then (0x7FC0 : UInt64)
+  else if p.cls == 2 then (if p.sign then (0xFF80 : UInt64) else 0x7F80)
+  else if p.cls == 1 then (if p.sign then (0x8000 : UInt64) else 0)
+  else
+    let raw := (if isSrc2 then fpmr >>> 32 else fpmr >>> 16) &&& 0x3F
+    let dscale : Int := (raw.toNat : Int)
+    bfFmaRoundMag p.sign p.mant (p.exp - dscale) &&& 0xFFFF
+
 def smeFp8Cvt2State (isBf : Bool) (vl zd zn : Nat)
     (fpmr : UInt64) (sve : SveState) : SveState :=
   let elements := vl / 16
@@ -5943,6 +5971,43 @@ def smeFp8CvtState (kind : SmeFp8CvtKind) (vl zd zn : Nat)
     smeFp8Cvt2State (kind == .bfcvt16) vl zd zn fpmr sve
   else
     smeFp8Cvt4State (kind == .fcvtn32) vl zd zn fpmr sve
+
+def smeFp8WidenIsSrc2 : SmeFp8WidenKind → Bool
+  | .f2cvt | .f2cvtl | .bf2cvt | .bf2cvtl => true
+  | _ => false
+
+def smeFp8WidenIsBf : SmeFp8WidenKind → Bool
+  | .bf1cvt | .bf2cvt | .bf1cvtl | .bf2cvtl => true
+  | _ => false
+
+def smeFp8WidenIsLong : SmeFp8WidenKind → Bool
+  | .f1cvtl | .f2cvtl | .bf1cvtl | .bf2cvtl => true
+  | _ => false
+
+/-- Execute SME2.1 multi-vector FP8 widening conversions F1CVT/F2CVT,
+    BF1CVT/BF2CVT (contiguous split) and F1CVTL/F2CVTL, BF1CVTL/BF2CVTL
+    (two-way deinterleaved). -/
+def smeFp8WidenState (kind : SmeFp8WidenKind) (vl zd zn : Nat)
+    (fpmr : UInt64) (sve : SveState) : SveState :=
+  let src := sve.getZ (x zn)
+  let lanes := vl / 16
+  let isSrc2 := smeFp8WidenIsSrc2 kind
+  let isBf := smeFp8WidenIsBf kind
+  let isLong := smeFp8WidenIsLong kind
+  let conv (byte : UInt64) : UInt64 :=
+    if isBf then fp8ConvertBFBits isSrc2 byte fpmr
+    else fp8ConvertFPBits isSrc2 byte fpmr
+  let rec go (i fuel : Nat) (a b : ZReg) : ZReg × ZReg :=
+    match fuel with
+    | 0 => (a, b)
+    | f + 1 =>
+        let idx1 := if isLong then 2 * i else i
+        let idx2 := if isLong then 2 * i + 1 else lanes + i
+        let a' := a.setLane 16 i (conv (src.getLane 8 idx1))
+        let b' := b.setLane 16 i (conv (src.getLane 8 idx2))
+        go (i + 1) f a' b'
+  let (r1, r2) := go 0 lanes ZReg.zero ZReg.zero
+  (sve.setZ (x zd) r1).setZ (x (zd + 1)) r2
 
 /-- Execute SME2 ZA FP8 dot-product over selected ZA rows. -/
 def smeZaFp8DotVec (bits vl : Nat) (fpmr : UInt64)
@@ -9621,6 +9686,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with sme := sme' }
               | .fp8Cvt kind zd zn =>
                   let sve' := smeFp8CvtState kind s.sve.vl
+                    zd.val zn.val s.fpmr s.sve
+                  .running { next with sve := sve' }
+              | .fp8Widen kind zd zn =>
+                  let sve' := smeFp8WidenState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
                   .running { next with sve := sve' }
               | .strided isStore bits nreg pg rn rt off =>

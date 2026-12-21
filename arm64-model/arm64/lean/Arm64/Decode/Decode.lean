@@ -652,6 +652,13 @@ def decodeSmeFp8Cvt4? (w : UInt32) (kind : SmeFp8CvtKind) : Option Instr :=
   let zd := regField w 0
   some (.vFp (.misc (.smeZtOp (.fp8Cvt kind zd zn))))
 
+/-- Decode multi-vector FP8 widening conversions F1CVT/F2CVT/BF1CVT/BF2CVT
+    and deinterleaved F1CVTL/F2CVTL/BF1CVTL/BF2CVTL. -/
+def decodeSmeFp8Widen? (w : UInt32) (kind : SmeFp8WidenKind) : Option Instr :=
+  let zn := x (((w >>> 5) &&& (0x1F : UInt32)).toNat)
+  let zd := x ((((w >>> 1) &&& 0xF).toNat) * 2)
+  some (.vFp (.misc (.smeZtOp (.fp8Widen kind zd zn))))
+
 /-- Decode SME2 FP8 sparse TMOP (FTMOPA widening 2-way FP8->FP16 and
     widening 4-way FP8->FP32). -/
 def decodeSmeFp8Tmop? (w : UInt32) (bits : UInt32) : Option Instr :=
@@ -1961,6 +1968,14 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeFp8Cvt4? w .fcvt32
   else if (w &&& 0xFFFFFC60) = 0xC134E020 then
     decodeSmeFp8Cvt4? w .fcvtn32
+  else if (w &&& 0xFFFFFC00) = 0xC126E000 then
+    decodeSmeFp8Widen? w (if (w &&& (1 : UInt32)) != 0 then .f1cvtl else .f1cvt)
+  else if (w &&& 0xFFFFFC00) = 0xC1A6E000 then
+    decodeSmeFp8Widen? w (if (w &&& (1 : UInt32)) != 0 then .f2cvtl else .f2cvt)
+  else if (w &&& 0xFFFFFC00) = 0xC166E000 then
+    decodeSmeFp8Widen? w (if (w &&& (1 : UInt32)) != 0 then .bf1cvtl else .bf1cvt)
+  else if (w &&& 0xFFFFFC00) = 0xC1E6E000 then
+    decodeSmeFp8Widen? w (if (w &&& (1 : UInt32)) != 0 then .bf2cvtl else .bf2cvt)
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)
