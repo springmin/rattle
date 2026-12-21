@@ -1055,6 +1055,22 @@ abbrev pub sveComplexMlaRotShift : ℕ
 sveComplexMlaRotShift = 10
 abbrev pub svePfalseBase : ℕ
 svePfalseBase = 0x2518E400
+abbrev pub svePtruePatternPow2 : ℕ
+svePtruePatternPow2 = 0
+abbrev pub svePtruePatternVl1 : ℕ
+svePtruePatternVl1 = 1
+abbrev pub svePtruePatternVl8 : ℕ
+svePtruePatternVl8 = 8
+abbrev pub svePtruePatternVl16 : ℕ
+svePtruePatternVl16 = 9
+abbrev pub svePtruePatternVl256 : ℕ
+svePtruePatternVl256 = 13
+abbrev pub svePtruePatternMul4 : ℕ
+svePtruePatternMul4 = 29
+abbrev pub svePtruePatternMul3 : ℕ
+svePtruePatternMul3 = 30
+abbrev pub svePtruePatternAll : ℕ
+svePtruePatternAll = 31
 abbrev pub sveLoadReplicateBase : ℕ
 sveLoadReplicateBase = 0x84408000
 abbrev pub sveLoadReplicateSizeLowBit : ℕ

@@ -1207,13 +1207,36 @@ def structLoadReplicate (fp : FpState) (mem : Memory) (addr : UInt64)
 def svePredLane (p : PReg) (elemBytes idx : Nat) : Bool :=
   p.getBit (idx * elemBytes)
 
+/-- Largest power of two less than or equal to `n` (0 for n = 0). -/
+def largestPow2Le (n : Nat) : Nat :=
+  if n == 0 then 0
+  else
+    let rec go : Nat → Nat → Nat
+      | 0, p => p
+      | fuel + 1, p => if p * 2 <= n then go fuel (p * 2) else p
+    go n 1
+
+/-- Architectural PTRUE element-count pattern semantics. The low 5-bit
+    pattern field selects POW2, VL1..VL8, VL16..VL256 (1..13), MUL4 (29),
+    MUL3 (30), or ALL (31); reserved encodings 14..28 activate no elements. -/
+def svePtrueActive (pattern : UInt32) (lanes : Nat) : Nat :=
+  if pattern == 31 then lanes
+  else if pattern == 0 then largestPow2Le lanes
+  else if pattern >= 1 && pattern <= 8 then
+    if pattern.toNat <= lanes then pattern.toNat else 0
+  else if pattern == 9 then if 16 <= lanes then 16 else 0
+  else if pattern == 10 then if 32 <= lanes then 32 else 0
+  else if pattern == 11 then if 64 <= lanes then 64 else 0
+  else if pattern == 12 then if 128 <= lanes then 128 else 0
+  else if pattern == 13 then if 256 <= lanes then 256 else 0
+  else if pattern == 29 then (lanes / 4) * 4
+  else if pattern == 30 then (lanes / 3) * 3
+  else 0
+
 def svePtrueMask (pattern : UInt32) (bits vl : Nat) : PReg :=
   let lanes := vl / bits
   let elemBytes := bits / 8
-  let active :=
-    if pattern == 31 then lanes
-    else if pattern == 0 then 1
-    else min lanes pattern.toNat
+  let active := svePtrueActive pattern lanes
   let rec go : Nat → Nat → PReg → PReg
     | 0, _, acc => acc
     | fuel + 1, i, acc =>

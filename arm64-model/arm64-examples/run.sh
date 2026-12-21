@@ -1320,6 +1320,18 @@ set +e; "$runner" --vl 256 "$tmp/sve152"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve152 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve152: exit=$rc"
 
+# sve153: full SVE PTRUE pattern semantics at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve153.S" "$tmp/sve153"
+set +e; "$runner" "$tmp/sve153"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve153 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve153: exit=$rc"
+
+# sve154: full SVE PTRUE pattern semantics at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve154.S" "$tmp/sve154"
+set +e; "$runner" --vl 256 "$tmp/sve154"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve154 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve154: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e
