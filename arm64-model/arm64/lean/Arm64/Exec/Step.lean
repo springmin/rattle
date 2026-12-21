@@ -1305,6 +1305,45 @@ def sveLoadExtendZ (mem : Memory) (addr : UInt64) (pred : PReg)
         else go fuel (i + 1) acc
   go lanes 0 ZReg.zero
 
+def clearPredLaneBits (p : PReg) (eb idx : Nat) : PReg :=
+  let rec go : Nat → PReg → PReg
+    | 0, acc => acc
+    | n + 1, acc =>
+        go n (acc.bitAndNot (PReg.zero.setBit (idx * eb + n)))
+  go eb p
+
+/-- Execute LDFF1/LDNF1 with read-range fault detection and FFR updates.
+    Returns `none` only for an unsuppressed first-active fault in LDFF1. -/
+def sveFaultLoadZ (s : State) (nonFault signed : Bool)
+    (srcBits bits vl : Nat) (pred : PReg) (base : UInt64) :
+    Option (ZReg × PReg) :=
+  let srcBytes := srcBits / 8
+  let destBytes := bits / 8
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → PReg → Bool → Bool → Option (ZReg × PReg)
+    | 0, _, zacc, ffr, _, _ => some (zacc, ffr)
+    | fuel + 1, i, zacc, ffr, firstPending, faulted =>
+        let active := svePredLane pred destBytes i
+        let addr := base + UInt64.ofNat (i * srcBytes)
+        if active then
+          let readable := s.memReadable addr srcBytes
+          if !readable && firstPending then none
+          else
+            let faulted' := faulted || !readable
+            let ffr' := if faulted' then clearPredLaneBits ffr destBytes i else ffr
+            let zacc' :=
+              if faulted' then zacc
+              else
+                let raw := readLeAux s.mem addr srcBytes 0
+                let v := if signed then signExtendN raw srcBits else raw &&& mask
+                zacc.setLane bits i (v &&& mask)
+            go fuel (i + 1) zacc' ffr' false faulted'
+        else
+          let ffr' := if faulted then clearPredLaneBits ffr destBytes i else ffr
+          go fuel (i + 1) zacc ffr' firstPending faulted
+  go lanes 0 ZReg.zero s.sve.ffr (not nonFault) false
+
 def sveFpDupImmZ (predicated : Bool) (bits vl : Nat) (pred : PReg)
     (zd : ZReg) (imm8 : UInt32) : ZReg :=
   let v : UInt64 :=
@@ -5755,9 +5794,12 @@ def exec (s : State) (i : Instr) : Outcome :=
                  else if isReg then lsl64 (s.getReg rm) shift
                  else 0)
               let pred := s.sve.getP pg.toNat
-              let z := sveLoadExtendZ s.mem addr pred
-                srcBits.toNat bits.toNat s.sve.vl signed
-              .running { next with sve := s.sve.setZ zt z }
+              match sveFaultLoadZ s nonFault signed srcBits.toNat bits.toNat
+                  s.sve.vl pred addr with
+              | none => .fault "SVE first-fault load data abort"
+              | some (z, ffr') =>
+                  let sve' := { (s.sve.setZ zt z) with ffr := ffr' }
+                  .running { next with sve := sve' }
           | .sveStoreExtend srcBits bits zt rn pg isReg offset imm4 =>
               let shift := if srcBits == 8 then 0 else if srcBits == 16 then 1 else 2
               let mulVlBytes := (s.sve.vl / bits.toNat) * (srcBits.toNat / 8)

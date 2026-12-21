@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1800 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1808 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -243,6 +243,9 @@ Implemented in `arm64/lean`:
   bits instead of floating-point results), SVE prefetch hints
   PRFB/PRFH/PRFW/PRFD with scalar-plus-VL-immediate and scalar-plus-scalar
   addressing, SVE first-fault LDFF1 and non-fault LDNF1 contiguous loads with
+  real readable-range fault detection, post-first-fault suppression, whole-element
+  FFR clearing from the suppressed lane onward and first-active LDFF1 SIGSEGV
+  delivery, with
   scalar base, scalar+scalar shifted offset, signed imm4*VL addressing and
   B/H/W/D signed/zero widening, SVE unpredicated MOVPRFX whole-register prefix copy, and SVE2 DUPM 32/64-bit logical bitmask-immediate
   replication (including DecodeBitMasks validation), GICv3 ICC_HPPIR1_EL1

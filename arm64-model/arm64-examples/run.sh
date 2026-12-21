@@ -1428,6 +1428,18 @@ set +e; "$runner" --vl 256 "$tmp/sve170"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve170 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve170: exit=$rc"
 
+# sve171: SVE LDFF1/LDNF1 real fault suppression and FFR clearing at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve171.S" "$tmp/sve171"
+set +e; "$runner" "$tmp/sve171"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve171 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve171: exit=$rc"
+
+# sve172: SVE LDFF1/LDNF1 real fault suppression and FFR clearing at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve172.S" "$tmp/sve172"
+set +e; "$runner" --vl 256 "$tmp/sve172"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve172 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve172: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

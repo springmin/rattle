@@ -262,6 +262,15 @@ sctlrUctBit = 0x8000
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.
 abbrev pub hcrTswBit : ℕ
 hcrTswBit = 0x400000
+-- Number of FFR predicate bits cleared per SVE element width.
+abbrev pub sveFfrLaneBytesB : ℕ
+sveFfrLaneBytesB = 1
+abbrev pub sveFfrLaneBytesH : ℕ
+sveFfrLaneBytesH = 2
+abbrev pub sveFfrLaneBytesS : ℕ
+sveFfrLaneBytesS = 4
+abbrev pub sveFfrLaneBytesD : ℕ
+sveFfrLaneBytesD = 8
 
 -- HCR_EL2 WFI/WFE trap bits and trapped wait ESR base.
 abbrev pub hcrTwiBit : ℕ

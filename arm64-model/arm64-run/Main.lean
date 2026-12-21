@@ -188,6 +188,13 @@ private def dataAbortEsr (isWrite unmapped : Bool) : UInt64 :=
   (if isWrite then (0x40 : UInt64) else 0) |||
   (if unmapped then (0x04 : UInt64) else (0x0F : UInt64))
 
+private def sveFirstActiveLane (pred : PReg) (elemBytes lanes : Nat) : Option Nat :=
+  let rec go : Nat → Nat → Option Nat
+    | 0, _ => none
+    | fuel + 1, i =>
+        if svePredLane pred elemBytes i then some i else go fuel (i + 1)
+  go lanes 0
+
 private def precheckMemFault? (regions : List MemRegion) (st : State) :
     Option (UInt64 × Bool × Bool) :=
   match decode? (st.mem.read32 st.pc) with
@@ -303,6 +310,20 @@ private def precheckMemFault? (regions : List MemRegion) (st : State) :
           faultCheck regions addr (if isDouble then 8 else 4) true
       | .vFp (.misc (.dcZva rt)) =>
           faultCheck regions (st.getReg rt &&& ~~~(0x3F : UInt64)) 64 true
+      | .vFp (.misc (.sveFaultLoad nonFault _ srcBits bits pg _ rn isReg rm _)) =>
+          if nonFault then none
+          else
+            let shift := if srcBits == 8 then 0 else if srcBits == 16 then 1
+              else if srcBits == 32 then 2 else 3
+            let base := st.getReg rn true +
+              (if isReg then lsl64 (st.getReg rm) shift else 0)
+            let pred := st.sve.getP pg.toNat
+            let lanes := st.sve.vl / bits.toNat
+            match sveFirstActiveLane pred (bits.toNat / 8) lanes with
+            | none => none
+            | some i =>
+                let srcBytes := srcBits.toNat / 8
+                faultCheck regions (base + UInt64.ofNat (i * srcBytes)) srcBytes false
       | _ => none
 
 private def saveSignalFrame (mem : Memory) (base : UInt64) (st : State)
@@ -841,6 +862,13 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         proc := { proc with handlers := handlers' }
         threadSigQueue := q'
     | none => pure ()
+
+    -- Keep the model's readable address ranges synchronized with the process
+    -- memory map so LDFF1/LDNF1 can detect and suppress real memory faults.
+    let readRanges := (proc.regions.filter
+      (fun r => (r.flags &&& pfReadBit) != 0)).map
+      (fun r => ({ start := r.start, size := r.size } : AddrRange))
+    st := { st with readRanges := readRanges }
 
     match precheckMemFault? proc.regions st with
     | some (far, isWrite, unmapped) =>

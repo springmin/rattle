@@ -106,6 +106,18 @@ def zeroBytes (m : Memory) (a : UInt64) : Nat → Memory
 
 end Memory
 
+/-- Readable address range used by fault-suppressing SVE loads. -/
+structure AddrRange where
+  start : UInt64
+  size : UInt64
+deriving DecidableEq, Repr, Inhabited
+
+def AddrRange.contains (r : AddrRange) (addr : UInt64) (bytes : Nat) : Bool :=
+  let a := addr.toNat
+  let s := r.start.toNat
+  let e := s + r.size.toNat
+  a >= s && a + bytes <= e
+
 structure State where
   regs : RegFile := RegFile.zero
   sp : UInt64 := 0
@@ -118,7 +130,13 @@ structure State where
   exitCode : Int := 0
   sve : SveState := {}
   sme : SmeState := {}
+  /-- If non-empty, only these ranges are readable; empty preserves unrestricted
+      flat-memory behavior for the pure model. -/
+  readRanges : List AddrRange := []
 deriving Inhabited
+
+def State.memReadable (s : State) (addr : UInt64) (bytes : Nat) : Bool :=
+  s.readRanges.isEmpty || s.readRanges.any (fun r => r.contains addr bytes)
 
 def State.getReg (s : State) (r : Reg) (useSp : Bool := false) : UInt64 :=
   if r.val = 31 then (if useSp then s.sp else 0) else s.regs.get r
