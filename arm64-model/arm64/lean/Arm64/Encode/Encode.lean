@@ -2310,6 +2310,34 @@ def encode (i : Instr) : UInt32 :=
                             base ||| (zm.val.toUInt32 <<< 16) ||| kzBits |||
                               (UInt32.ofNat ((zn.val / 2) % 16) <<< 6) |||
                               ((index &&& 3) <<< 4) ||| (da &&& 3)
+              | .tmop kind zn zm zk index da =>
+                  let isH : Bool :=
+                    match kind with | .ftmopaH | .bftmopaH => true | _ => false
+                  let base : UInt32 :=
+                    match kind with
+                    | .ftmopaH => 0x81400008
+                    | .ftmopaS => 0x80400000
+                    | .bftmopaH => 0x81600008
+                    | .ftmopaW => 0x81600000
+                    | .bftmopaW => 0x81400000
+                  if zn.val % 2 != 0 || zn.val >= 32 || index > 3 ||
+                      (isH && da > 1) || da > 3 then 0
+                  else
+                    let k := zk.val
+                    let kz? : Option UInt32 :=
+                      if k >= 20 && k <= 23 then
+                        some (((k - 20).toUInt32 &&& 3) <<< 10)
+                      else if k >= 28 && k <= 31 then
+                        some ((0x1000 : UInt32) |||
+                          (((k - 28).toUInt32 &&& 3) <<< 10))
+                      else none
+                    match kz? with
+                    | none => 0
+                    | some kzBits =>
+                        base ||| (zm.val.toUInt32 <<< 16) ||| kzBits |||
+                          (UInt32.ofNat ((zn.val / 2) % 16) <<< 6) |||
+                          ((index &&& 3) <<< 4) |||
+                          (da &&& (if isH then 1 else 3))
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else

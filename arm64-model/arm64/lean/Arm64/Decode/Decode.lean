@@ -537,6 +537,20 @@ def decodeSmeStmopa? (w : UInt32) (kind : SmeStmopaKind)
   some (.vFp (.misc (.smeZtOp
     (.stmopa kind srcBits zn zm zk index da))))
 
+/-- Decode SME2 floating-point/BFloat16 sparse TMOP (FTMOPA/BFTMOPA)
+    non-widening .H/.S and widening 2-way 16->32 classes. -/
+def decodeSmeTmopFp? (w : UInt32) (kind : SmeTmopFpKind) : Option Instr :=
+  let zn := x (((w >>> 6) &&& 0xF).toNat * 2)
+  let zm := x ((w >>> 16) &&& 0x1F).toNat
+  let k : Nat := 20 + (((w >>> 12) &&& 1).toNat * 8) +
+    ((w >>> 10) &&& 3).toNat
+  let zk := x k
+  let index := (w >>> 4) &&& 3
+  let isH : Bool :=
+    match kind with | .ftmopaH | .bftmopaH => true | _ => false
+  let da := if isH then w &&& 1 else w &&& 3
+  some (.vFp (.misc (.smeZtOp (.tmop kind zn zm zk index da))))
+
 /-- Decode SME2 MOP4 integer outer-products (SMOP4A/SMOP4S/UMOP4A/UMOP4S)
     for 32-bit non-widening/widening and 64-bit non-widening classes. -/
 def decodeSmeMop4? (w : UInt32) (isUnsigned widening : Bool)
@@ -1668,6 +1682,16 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeStmopa? w .sutmopa false
   else if (w &&& 0xFFE0E00C) = 0x81408000 then
     decodeSmeStmopa? w .ustmopa false
+  else if (w &&& 0xFFE0E00E) = 0x81400008 then
+    decodeSmeTmopFp? w .ftmopaH
+  else if (w &&& 0xFFE0E00C) = 0x80400000 then
+    decodeSmeTmopFp? w .ftmopaS
+  else if (w &&& 0xFFE0E00E) = 0x81600008 then
+    decodeSmeTmopFp? w .bftmopaH
+  else if (w &&& 0xFFE0E00C) = 0x81600000 then
+    decodeSmeTmopFp? w .ftmopaW
+  else if (w &&& 0xFFE0E00C) = 0x81400000 then
+    decodeSmeTmopFp? w .bftmopaW
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

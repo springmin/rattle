@@ -251,6 +251,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveAndZaEnabledTarget m
       | .stmopa _ _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
+      | .tmop _ _ _ _ _ _ =>
+          checkStreamingSveAndZaEnabledTarget m
       | .strided _ _ _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
       | .multiVec _ _ _ _ _ _ =>

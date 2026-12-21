@@ -6949,6 +6949,79 @@ def smeStmopaState (kind : SmeStmopaKind) (srcBits vl zn zm zk index da : Nat)
           go (idx + 1) f (smeSetTileElemE acc 32 da row col res)
     go 0 (dim * dim) sme
 
+/-- Non-widening floating-point/BF16 sparse TMOPA over a ZA tile with
+    1-in-2 control selection and fused multiply-add. -/
+def smeTmopFpNonWide (isBf : Bool) (bits vl zn zm zk index da : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let dim := vl / bits
+  let csize := (vl * 2) / bits
+  if dim == 0 then sme
+  else
+    let mask := laneMaskN bits
+    let ctrl := sve.getZ (x zk)
+    let op1a := sve.getZ (x zn)
+    let op1b := sve.getZ (x (zn + 1))
+    let op2 := sve.getZ (x zm)
+    let rec go (idx fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let row := idx / dim
+          let col := idx % dim
+          let base := index * csize + 2 * col
+          let elem1 :=
+            if zregBit ctrl base then op1a.getLane bits row &&& mask
+            else if zregBit ctrl (base + 1) then op1b.getLane bits row &&& mask
+            else 0
+          let elem2 := op2.getLane bits col &&& mask
+          let old := smeGetTileElemE sme bits da row col &&& mask
+          let res :=
+            if isBf then bfFmaBits old elem1 elem2 &&& mask
+            else fmaBits bits old elem1 elem2 &&& mask
+          go (idx + 1) f (smeSetTileElemE acc bits da row col res)
+    go 0 (dim * dim) sme
+
+/-- Widening 2-way FP16/BF16 sparse TMOPA to FP32 ZA elements with
+    2-in-4 control selection. -/
+def smeTmopFpWide (isBf : Bool) (vl zn zm zk index da : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let dim := vl / 32
+  let csize := vl / 8
+  if dim == 0 then sme
+  else
+    let ctrl := sve.getZ (x zk)
+    let op1a := sve.getZ (x zn)
+    let op1b := sve.getZ (x (zn + 1))
+    let op2 := sve.getZ (x zm)
+    let rec go (idx fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let row := idx / dim
+          let col := idx % dim
+          let (e0, e1) := smeStmopaSel16 ctrl op1a op1b row
+            (index * csize + 4 * col)
+          let f0 := op2.getLane 16 (2 * col) &&& 0xFFFF
+          let f1 := op2.getLane 16 (2 * col + 1) &&& 0xFFFF
+          let old := smeGetTileElemE sme 32 da row col &&& 0xFFFFFFFF
+          let res :=
+            if isBf then bfDotAdd old e0 e1 f0 f1 &&& 0xFFFFFFFF
+            else
+              let prod := fpDotF16Lane e0 e1 f0 f1 &&& 0xFFFFFFFF
+              vecFpBinLane .s4 .fadd old prod &&& 0xFFFFFFFF
+          go (idx + 1) f (smeSetTileElemE acc 32 da row col res)
+    go 0 (dim * dim) sme
+
+/-- Execute SME2 floating-point/BF16 sparse TMOP. -/
+def smeTmopFpState (kind : SmeTmopFpKind) (vl zn zm zk index da : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  match kind with
+  | .ftmopaH => smeTmopFpNonWide false 16 vl zn zm zk index da sve sme
+  | .bftmopaH => smeTmopFpNonWide true 16 vl zn zm zk index da sve sme
+  | .ftmopaS => smeTmopFpNonWide false 32 vl zn zm zk index da sve sme
+  | .ftmopaW => smeTmopFpWide false vl zn zm zk index da sve sme
+  | .bftmopaW => smeTmopFpWide true vl zn zm zk index da sve sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -8881,6 +8954,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with sme := sme' }
               | .stmopa kind srcBits zn zm zk index da =>
                   let sme' := smeStmopaState kind srcBits.toNat s.sve.vl
+                    zn.val zm.val zk.val index.toNat da.toNat s.sve s.sme
+                  .running { next with sme := sme' }
+              | .tmop kind zn zm zk index da =>
+                  let sme' := smeTmopFpState kind s.sve.vl
                     zn.val zm.val zk.val index.toNat da.toNat s.sve s.sme
                   .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>

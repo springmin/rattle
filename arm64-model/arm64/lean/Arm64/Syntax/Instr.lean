@@ -283,6 +283,10 @@ inductive SmeStmopaKind where
   | stmopa | utmopa | sutmopa | ustmopa
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeTmopFpKind where
+  | ftmopaH | ftmopaS | bftmopaH | ftmopaW | bftmopaW
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -291,6 +295,7 @@ inductive SmeZtOp where
       (zn zm : Reg) (da : UInt32)
   | stmopa (kind : SmeStmopaKind) (srcBits : UInt32)
       (zn zm zk : Reg) (index da : UInt32)
+  | tmop (kind : SmeTmopFpKind) (zn zm zk : Reg) (index da : UInt32)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)

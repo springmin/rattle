@@ -2823,3 +2823,26 @@ abbrev pub smeUstmopaBase8 : ℕ
 smeUstmopaBase8 = 0x81408000
 abbrev pub smeStmopaMask : ℕ
 smeStmopaMask = 0xFFE0E00C
+
+abbrev pub smeFtmopaHBase : ℕ
+smeFtmopaHBase = 0x81400008
+abbrev pub smeFtmopaSBase : ℕ
+smeFtmopaSBase = 0x80400000
+abbrev pub smeBftmopaHBase : ℕ
+smeBftmopaHBase = 0x81600008
+abbrev pub smeFtmopaWBase : ℕ
+smeFtmopaWBase = 0x81600000
+abbrev pub smeBftmopaWBase : ℕ
+smeBftmopaWBase = 0x81400000
+abbrev pub smeTmopFpMaskH : ℕ
+smeTmopFpMaskH = 0xFFE0E00E
+abbrev pub smeTmopFpMask : ℕ
+smeTmopFpMask = 0xFFE0E00C
+abbrev pub smeTmopFpZnShift : ℕ
+smeTmopFpZnShift = 6
+abbrev pub smeTmopFpZmShift : ℕ
+smeTmopFpZmShift = 16
+abbrev pub smeTmopFpIndexShift : ℕ
+smeTmopFpIndexShift = 4
+abbrev pub smeTmopFpZkBase : ℕ
+smeTmopFpZkBase = 20
