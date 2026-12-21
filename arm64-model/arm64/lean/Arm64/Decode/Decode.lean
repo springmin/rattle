@@ -1830,6 +1830,56 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.sveContigNtVec true false
       64 64 (regField w 0) (regField w 5) (regField w 16)
       (field w 10 3)))))
+  else if (w &&& 0xFFFFFC10) = 0x052A3800 then
+    some (.vFp (.misc (.smeZtOp (.svePmovPred 8 0
+      (field w 0 4) (regField w 5)))))
+  else if (w &&& 0xFFFDFC10) = 0x052C3800 then
+    some (.vFp (.misc (.smeZtOp (.svePmovPred 16 (field w 17 1)
+      (field w 0 4) (regField w 5)))))
+  else if (w &&& 0xFFF9FC10) = 0x05683800 then
+    some (.vFp (.misc (.smeZtOp (.svePmovPred 32 (field w 17 2)
+      (field w 0 4) (regField w 5)))))
+  else if (w &&& 0xFFB9FC10) = 0x05A83800 then
+    let imm : UInt32 := (((w >>> 22) &&& 1) <<< 2) ||| field w 17 2
+    some (.vFp (.misc (.smeZtOp (.svePmovPred 64 imm
+      (field w 0 4) (regField w 5)))))
+  else if (w &&& 0xFFFFFE00) = 0x052B3800 then
+    some (.vFp (.misc (.smeZtOp (.svePmovVec 8 0
+      (regField w 0) (field w 5 4)))))
+  else if (w &&& 0xFFFDFE00) = 0x052D3800 then
+    some (.vFp (.misc (.smeZtOp (.svePmovVec 16 (field w 17 1)
+      (regField w 0) (field w 5 4)))))
+  else if (w &&& 0xFFF9FE00) = 0x05693800 then
+    some (.vFp (.misc (.smeZtOp (.svePmovVec 32 (field w 17 2)
+      (regField w 0) (field w 5 4)))))
+  else if (w &&& 0xFFB9FE00) = 0x05A93800 then
+    let imm : UInt32 := (((w >>> 22) &&& 1) <<< 2) ||| field w 17 2
+    some (.vFp (.misc (.smeZtOp (.svePmovVec 64 imm
+      (regField w 0) (field w 5 4)))))
+  else if (w &&& 0xFF20C210) = 0x25204000 then
+    let tszh : UInt32 := (w >>> 22) &&& 1
+    let tszl : UInt32 := field w 18 3
+    let tsz : UInt32 := (tszh <<< 3) ||| tszl
+    if tsz == 0 then none
+    else
+      let lsb : UInt32 :=
+        if (tsz &&& 1) != 0 then 0
+        else if (tsz &&& 2) != 0 then 1
+        else if (tsz &&& 4) != 0 then 2
+        else 3
+      let bits : UInt32 := (8 : UInt32) <<< lsb
+      let i1 : UInt32 := (w >>> 23) &&& 1
+      let imm5 : UInt32 := (i1 <<< 4) ||| tsz
+      let imm : UInt32 := imm5 >>> (lsb + 1)
+      let wv : Reg := x (12 + (field w 16 2).toNat)
+      some (.vFp (.misc (.smeZtOp (.svePsel bits imm
+        (field w 0 4) (field w 10 4) (field w 5 4) wv))))
+  else if (w &&& 0xFFFFE000) = 0x052E8000 then
+    some (.vFp (.misc (.smeZtOp (.sveRevd false
+      (field w 10 3) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFE000) = 0x052EA000 then
+    some (.vFp (.misc (.smeZtOp (.sveRevd true
+      (field w 10 3) (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

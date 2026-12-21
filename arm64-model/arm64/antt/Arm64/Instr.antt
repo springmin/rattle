@@ -514,6 +514,10 @@ pub data Instr : Type 0 where
   sveQMemVec : Bool → Reg → Reg → Reg → ℕ → Instr
   sveQContigMulti : Bool → ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
   sveContigNtVec : Bool → Bool → ℕ → ℕ → Reg → Reg → Reg → ℕ → Instr
+  svePmovPred : ℕ → ℕ → ℕ → Reg → Instr
+  svePmovVec : ℕ → ℕ → Reg → ℕ → Instr
+  svePsel : ℕ → ℕ → ℕ → ℕ → ℕ → Reg → Instr
+  sveRevd : Bool → ℕ → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3443,3 +3447,107 @@ abbrev pub sveStnt1wBase : ℕ
 sveStnt1wBase = 0xE5402000
 abbrev pub sveStnt1dBase : ℕ
 sveStnt1dBase = 0xE5802000
+abbrev pub svePmovPredByteBase : ℕ
+svePmovPredByteBase = 0x52A3800
+
+abbrev pub svePmovPredHalfBase : ℕ
+svePmovPredHalfBase = 0x52C3800
+
+abbrev pub svePmovPredWordBase : ℕ
+svePmovPredWordBase = 0x5683800
+
+abbrev pub svePmovPredDoubleBase : ℕ
+svePmovPredDoubleBase = 0x5A83800
+
+abbrev pub svePmovVecByteBase : ℕ
+svePmovVecByteBase = 0x52B3800
+
+abbrev pub svePmovVecHalfBase : ℕ
+svePmovVecHalfBase = 0x52D3800
+
+abbrev pub svePmovVecWordBase : ℕ
+svePmovVecWordBase = 0x5693800
+
+abbrev pub svePmovVecDoubleBase : ℕ
+svePmovVecDoubleBase = 0x5A93800
+
+abbrev pub svePmovPredByteMask : ℕ
+svePmovPredByteMask = 0xFFFFFC10
+
+abbrev pub svePmovPredHalfMask : ℕ
+svePmovPredHalfMask = 0xFFFDFC10
+
+abbrev pub svePmovPredWordMask : ℕ
+svePmovPredWordMask = 0xFFF9FC10
+
+abbrev pub svePmovPredDoubleMask : ℕ
+svePmovPredDoubleMask = 0xFFB9FC10
+
+abbrev pub svePmovVecByteMask : ℕ
+svePmovVecByteMask = 0xFFFFFE00
+
+abbrev pub svePmovVecHalfMask : ℕ
+svePmovVecHalfMask = 0xFFFDFE00
+
+abbrev pub svePmovVecWordMask : ℕ
+svePmovVecWordMask = 0xFFF9FE00
+
+abbrev pub svePmovVecDoubleMask : ℕ
+svePmovVecDoubleMask = 0xFFB9FE00
+
+abbrev pub svePmovPnShift : ℕ
+svePmovPnShift = 5
+
+abbrev pub svePmovImm1Bit : ℕ
+svePmovImm1Bit = 0x11
+
+abbrev pub svePmovImm2Shift : ℕ
+svePmovImm2Shift = 0x11
+
+abbrev pub svePmovImm3LowShift : ℕ
+svePmovImm3LowShift = 0x11
+
+abbrev pub svePmovImm3HighShift : ℕ
+svePmovImm3HighShift = 0x16
+
+abbrev pub svePselBase : ℕ
+svePselBase = 0x25204000
+
+abbrev pub svePselMask : ℕ
+svePselMask = 0xFF20C210
+
+abbrev pub svePselI1Shift : ℕ
+svePselI1Shift = 0x17
+
+abbrev pub svePselTszhShift : ℕ
+svePselTszhShift = 0x16
+
+abbrev pub svePselTszlShift : ℕ
+svePselTszlShift = 0x12
+
+abbrev pub svePselRvShift : ℕ
+svePselRvShift = 0x10
+
+abbrev pub svePselWvBase : ℕ
+svePselWvBase = 0xC
+
+abbrev pub svePselPnShift : ℕ
+svePselPnShift = 0xA
+
+abbrev pub svePselPmShift : ℕ
+svePselPmShift = 5
+
+abbrev pub sveRevdMask : ℕ
+sveRevdMask = 0xFFFFE000
+
+abbrev pub sveRevdMergeBase : ℕ
+sveRevdMergeBase = 0x52E8000
+
+abbrev pub sveRevdZeroBase : ℕ
+sveRevdZeroBase = 0x52EA000
+
+abbrev pub sveRevdPgShift : ℕ
+sveRevdPgShift = 0xA
+
+abbrev pub sveRevdZnShift : ℕ
+sveRevdZnShift = 5

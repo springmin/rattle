@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3825 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3895 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -643,6 +643,12 @@ Implemented in `arm64/lean`:
   STNT1B/H/W/D vector-base stores with esize 32/64 to msize 8/16/32/64
   truncation and selective predicate stores, encode/decode,
   non-streaming SVE access checks and Arm64Example/SveNtVec.lean,
+  SVE2p1/SME2p1 predicate/vector bitmap moves PMOV in both directions for
+  B/H/S/D with portion index blocks and destination preservation for
+  nonzero vector portion, indexed predicate select PSEL with W12-W15
+  register index plus imm modulo element count, and predicated REVD
+  doubleword reversal with merging/zeroing forms, encode/decode,
+  SVE/streaming access checks and Arm64Example/SvePredMove.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

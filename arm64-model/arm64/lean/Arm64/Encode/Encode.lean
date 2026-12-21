@@ -2406,6 +2406,71 @@ def encode (i : Instr) : UInt32 :=
                         base ||| (rm.val.toUInt32 <<< 16) |||
                           ((pg &&& 7) <<< 10) |||
                           (zn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+              | .svePmovPred esize imm pd zn =>
+                  if (esize != 8 && esize != 16 && esize != 32 &&
+                        esize != 64) || pd > 15 || zn.val >= 32 then 0
+                  else
+                    let psize : UInt32 := esize / 8
+                    if imm >= psize then 0
+                    else
+                      let base : UInt32 :=
+                        if esize == 8 then 0x052A3800
+                        else if esize == 16 then 0x052C3800
+                        else if esize == 32 then 0x05683800
+                        else 0x05A83800
+                      let immBits : UInt32 :=
+                        if esize == 64 then
+                          (((imm >>> 2) &&& 1) <<< 22) |||
+                            ((imm &&& 3) <<< 17)
+                        else if esize == 8 then 0
+                        else (imm &&& 3) <<< 17
+                      base ||| immBits ||| (zn.val.toUInt32 <<< 5) ||| pd
+              | .svePmovVec esize imm zd pn =>
+                  if (esize != 8 && esize != 16 && esize != 32 &&
+                        esize != 64) || pn > 15 || zd.val >= 32 then 0
+                  else
+                    let psize : UInt32 := esize / 8
+                    if imm >= psize then 0
+                    else
+                      let base : UInt32 :=
+                        if esize == 8 then 0x052B3800
+                        else if esize == 16 then 0x052D3800
+                        else if esize == 32 then 0x05693800
+                        else 0x05A93800
+                      let immBits : UInt32 :=
+                        if esize == 64 then
+                          (((imm >>> 2) &&& 1) <<< 22) |||
+                            ((imm &&& 3) <<< 17)
+                        else if esize == 8 then 0
+                        else (imm &&& 3) <<< 17
+                      base ||| immBits ||| (pn <<< 5) ||| zd.val.toUInt32
+              | .svePsel bits imm pd pn pm wv =>
+                  if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
+                      pd > 15 || pn > 15 || pm > 15 ||
+                      wv.val < 12 || wv.val > 15 then 0
+                  else
+                    let elements : UInt32 := 128 / bits
+                    if imm >= elements then 0
+                    else
+                      let lsb : UInt32 :=
+                        if bits == 8 then 0 else if bits == 16 then 1
+                        else if bits == 32 then 2 else 3
+                      let imm5 : UInt32 :=
+                        (imm <<< (lsb + 1)) ||| ((1 : UInt32) <<< lsb)
+                      let i1 := (imm5 >>> 4) &&& 1
+                      let tszh := (imm5 >>> 3) &&& 1
+                      let tszl := imm5 &&& 7
+                      let rv : UInt32 := UInt32.ofNat (wv.val - 12)
+                      (0x25204000 : UInt32) ||| (i1 <<< 23) |||
+                        (tszh <<< 22) ||| (tszl <<< 18) ||| (rv <<< 16) |||
+                        (pn <<< 10) ||| (pm <<< 5) ||| pd
+              | .sveRevd zeroing pg zd zn =>
+                  if pg > 7 || zd.val >= 32 || zn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if zeroing then 0x052EA000 else 0x052E8000
+                    base ||| ((pg &&& 7) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

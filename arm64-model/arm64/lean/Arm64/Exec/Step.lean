@@ -2908,6 +2908,62 @@ def sveContigNtVecStore (z : ZReg) (mem : Memory) (base : ZReg)
         else go (e + 1) f acc
   go 0 elements mem
 
+def sveZBit (z : ZReg) (i : Nat) : Bool :=
+  ((z.getWord (i / 64) >>> UInt64.ofNat (i % 64)) &&& 1) != 0
+
+def sveZWriteBit (z : ZReg) (i : Nat) (v : Bool) : ZReg :=
+  let wi := i / 64
+  let bi := i % 64
+  let m := (1 : UInt64) <<< UInt64.ofNat bi
+  let w := z.getWord wi
+  z.setWord wi (if v then w ||| m else w &&& ~~~m)
+
+def svePmovToPredZ (esize imm vl : Nat) (zn : ZReg) : PReg :=
+  let elements := vl / esize
+  let psize := esize / 8
+  let rec go (e fuel : Nat) (acc : PReg) : PReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let bit := sveZBit zn (elements * imm + e)
+        let acc := if bit then acc.setBit (e * psize) else acc
+        go (e + 1) f acc
+  go 0 elements PReg.zero
+
+def svePmovToVecZ (esize imm vl : Nat) (zd : ZReg) (pn : PReg) : ZReg :=
+  let elements := vl / esize
+  let psize := esize / 8
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let bit := svePredLane pn psize e
+        let acc := sveZWriteBit acc (elements * imm + e) bit
+        go (e + 1) f acc
+  go 0 elements (if imm == 0 then ZReg.zero else zd)
+
+def svePselMask (esize imm vl : Nat) (wv : UInt64)
+    (pn pm : PReg) : PReg :=
+  let elements := vl / esize
+  let eb := esize / 8
+  let idx := (wv.toUInt32.toNat + imm) % elements
+  if svePredLane pm eb idx then pn else PReg.zero
+
+def sveRevdZ (zeroing : Bool) (vl : Nat) (pred : PReg)
+    (zd zn : ZReg) : ZReg :=
+  let elements := vl / 128
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        if svePredLane pred 16 e then
+          let lo := zn.getWord (2 * e)
+          let hi := zn.getWord (2 * e + 1)
+          let acc := (acc.setWord (2 * e) hi).setWord (2 * e + 1) lo
+          go (e + 1) f acc
+        else go (e + 1) f acc
+  go 0 elements (if zeroing then ZReg.zero else zd)
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -10539,6 +10595,23 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let z := sveContigNtVecLoad s.mem base offset pred
                       esize.toNat msize.toNat s.sve.vl signed
                     .running { next with sve := s.sve.setZ zt z }
+              | .svePmovPred esize imm pd zn =>
+                  let p := svePmovToPredZ esize.toNat imm.toNat s.sve.vl
+                    (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setP pd.toNat p }
+              | .svePmovVec esize imm zd pn =>
+                  let z := svePmovToVecZ esize.toNat imm.toNat s.sve.vl
+                    (s.sve.getZ zd) (s.sve.getP pn.toNat)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .svePsel bits imm pd pn pm wv =>
+                  let r := svePselMask bits.toNat imm.toNat s.sve.vl
+                    (s.getReg wv) (s.sve.getP pn.toNat) (s.sve.getP pm.toNat)
+                  .running { next with sve := s.sve.setP pd.toNat r }
+              | .sveRevd zeroing pg zd zn =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveRevdZ zeroing s.sve.vl pred
+                    (s.sve.getZ zd) (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setZ zd z }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
