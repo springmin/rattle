@@ -2533,6 +2533,29 @@ def encode (i : Instr) : UInt32 :=
                       if isMax then 0x650E8000 else 0x650F8000
                     base ||| (sz <<< 22) ||| ((pg &&& 7) <<< 10) |||
                       (zm.val.toUInt32 <<< 5) ||| zdn.val.toUInt32
+              | .vAesRound decrypt vd vn =>
+                  if vd.val >= 32 || vn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if decrypt then 0x4E285800 else 0x4E284800
+                    base ||| (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vAesMix inverse vd vn =>
+                  if vd.val >= 32 || vn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if inverse then 0x4E287800 else 0x4E286800
+                    base ||| (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSm4e vd vn =>
+                  if vd.val >= 32 || vn.val >= 32 then 0
+                  else
+                    (0xCEC08400 : UInt32) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSm4ekey zd vn vm =>
+                  if zd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    (0xCE60C800 : UInt32) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

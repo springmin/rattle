@@ -3074,6 +3074,12 @@ def sveWhileMemMask (isRead : Bool) (bits vl : Nat)
     goWrite 0 elements PReg.zero
 
 
+def vregToZreg (v : VReg) : ZReg :=
+  (ZReg.zero.setWord 0 v.lo).setWord 1 v.hi
+
+def zregToVreg (z : ZReg) : VReg :=
+  { lo := z.getWord 0, hi := z.getWord 1 }
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -8758,6 +8764,10 @@ def miscNeedsFa64 : MiscOp → Bool
   | .structPair _ _ _ _ _ _ => true
   | .structGroup _ _ _ _ _ _ _ => true
   | .structReplicate _ _ _ _ _ _ => true
+  | .smeZtOp (.vAesRound _ _ _) => true
+  | .smeZtOp (.vAesMix _ _ _) => true
+  | .smeZtOp (.vSm4e _ _) => true
+  | .smeZtOp (.vSm4ekey _ _ _) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -8791,6 +8801,10 @@ def instrNeedsFa64 : Instr → Bool
   | .vUnary _ _ _ _ => true
   | .vMovi _ _ _ _ => true
   | .vShiftImm _ _ _ _ _ => true
+  | .vFp (.misc (.smeZtOp (.vAesRound _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vAesMix _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSm4e _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSm4ekey _ _ _))) => true
   | _ => false
 
 /-- SVE/SME MiscOps whose execution depends on CurrentVL. -/
@@ -10778,6 +10792,26 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveFamaxMinZ isMax bits.toNat s.sve.vl pred
                     (s.sve.getZ zdn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zdn z }
+              | .vAesRound decrypt vd vn =>
+                  let out := sveAesRoundZ decrypt 128
+                    (vregToZreg (s.fp.getV vd)) (vregToZreg (s.fp.getV vn))
+                  .running { next with
+                    fp := s.fp.setV vd (zregToVreg out) }
+              | .vAesMix inverse vd vn =>
+                  let out := sveAesMixZ inverse 128
+                    (vregToZreg (s.fp.getV vn))
+                  .running { next with
+                    fp := s.fp.setV vd (zregToVreg out) }
+              | .vSm4e vd vn =>
+                  let out := sveSm4RoundsZ false 128
+                    (vregToZreg (s.fp.getV vd)) (vregToZreg (s.fp.getV vn))
+                  .running { next with
+                    fp := s.fp.setV vd (zregToVreg out) }
+              | .vSm4ekey zd vn vm =>
+                  let out := sveSm4RoundsZ true 128
+                    (vregToZreg (s.fp.getV vn)) (vregToZreg (s.fp.getV vm))
+                  .running { next with
+                    fp := s.fp.setV zd (zregToVreg out) }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

@@ -524,6 +524,10 @@ pub data Instr : Type 0 where
   sveWhileMem : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveClamp3 : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveFamaxMin : Bool → ℕ → ℕ → Reg → Reg → Instr
+  vAesRound : Bool → Reg → Reg → Instr
+  vAesMix : Bool → Reg → Reg → Instr
+  vSm4e : Reg → Reg → Instr
+  vSm4ekey : Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3645,3 +3649,35 @@ sveFamaxPgShift = 0xA
 
 abbrev pub sveFamaxZmShift : ℕ
 sveFamaxZmShift = 5
+abbrev pub vAesMask : ℕ
+vAesMask = 0xFFFFFC00
+
+abbrev pub vAeseBase : ℕ
+vAeseBase = 0x4E284800
+
+abbrev pub vAesdBase : ℕ
+vAesdBase = 0x4E285800
+
+abbrev pub vAesmcBase : ℕ
+vAesmcBase = 0x4E286800
+
+abbrev pub vAesimcBase : ℕ
+vAesimcBase = 0x4E287800
+
+abbrev pub vAesVnShift : ℕ
+vAesVnShift = 5
+
+abbrev pub vSm4Mask : ℕ
+vSm4Mask = 0xFFFFFC00
+
+abbrev pub vSm4eBase : ℕ
+vSm4eBase = 0xCEC08400
+
+abbrev pub vSm4ekeyMask : ℕ
+vSm4ekeyMask = 0xFFE0FC00
+
+abbrev pub vSm4ekeyBase : ℕ
+vSm4ekeyBase = 0xCE60C800
+
+abbrev pub vSm4ekeyVmShift : ℕ
+vSm4ekeyVmShift = 0x10

@@ -1939,6 +1939,24 @@ def decode? (w : UInt32) : Option Instr :=
       let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
       some (.vFp (.misc (.smeZtOp (.sveFamaxMin false bits
         (field w 10 3) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x4E284800 then
+    some (.vFp (.misc (.smeZtOp (.vAesRound false
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x4E285800 then
+    some (.vFp (.misc (.smeZtOp (.vAesRound true
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x4E286800 then
+    some (.vFp (.misc (.smeZtOp (.vAesMix false
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x4E287800 then
+    some (.vFp (.misc (.smeZtOp (.vAesMix true
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0xCEC08400 then
+    some (.vFp (.misc (.smeZtOp (.vSm4e
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFE0FC00) = 0xCE60C800 then
+    some (.vFp (.misc (.smeZtOp (.vSm4ekey
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then
