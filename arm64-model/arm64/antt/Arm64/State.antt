@@ -102,6 +102,9 @@ pub data SysRegId : Type 0 where
   idAa64Pfr0El1 : SysRegId
   idAa64Mmfr0El1 : SysRegId
   idAa64Isar0El1 : SysRegId
+  revidrEl1 : SysRegId
+  aidrEl1 : SysRegId
+  smidrEl1 : SysRegId
   iccRprEl1 : SysRegId
   iccHppir1El1 : SysRegId
   iccDirEl1 : SysRegId
@@ -123,6 +126,9 @@ sysRegCode dczidEl0 = 0xD53B00E0
 sysRegCode idAa64Pfr0El1 = 0xD5380400
 sysRegCode idAa64Mmfr0El1 = 0xD5380700
 sysRegCode idAa64Isar0El1 = 0xD5380600
+sysRegCode revidrEl1 = 0xD53800C0
+sysRegCode aidrEl1 = 0xD53900E0
+sysRegCode smidrEl1 = 0xD53900C0
 sysRegCode spEl0 = 0xD5384100
 sysRegCode spEl1 = 0xD53C4100
 sysRegCode nzcv = 0xD53B4200
@@ -234,6 +240,9 @@ hcrTdzBit = 0x10000000
 -- HCR_EL2 ID group 3 read trap bit.
 abbrev pub hcrTid3Bit : ℕ
 hcrTid3Bit = 0x40000
+-- HCR_EL2 ID group 1 read trap bit (REVIDR_EL1/AIDR_EL1/SMIDR_EL1).
+abbrev pub hcrTid1Bit : ℕ
+hcrTid1Bit = 0x10000
 
 -- HCR_EL2 WFI/WFE trap bits and trapped wait ESR base.
 abbrev pub hcrTwiBit : ℕ
