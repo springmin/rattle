@@ -2554,6 +2554,26 @@ def encode (i : Instr) : UInt32 :=
                             | .zzw =>
                                 some (if nreg == 2 then 0xC1A01000
                                       else 0xC1A11000)
+                      | .fp8dot16 =>
+                          if bits != 16 then none
+                          else
+                            match form with
+                            | .zzv =>
+                                some (if nreg == 2 then 0xC1201008
+                                      else 0xC1301008)
+                            | .zzw =>
+                                some (if nreg == 2 then 0xC1A01020
+                                      else 0xC1A11020)
+                      | .fp8dot32 =>
+                          if bits != 32 then none
+                          else
+                            match form with
+                            | .zzv =>
+                                some (if nreg == 2 then 0xC1201018
+                                      else 0xC1301018)
+                            | .zzw =>
+                                some (if nreg == 2 then 0xC1A01030
+                                      else 0xC1A11030)
                     match base? with
                     | none => 0
                     | some base =>

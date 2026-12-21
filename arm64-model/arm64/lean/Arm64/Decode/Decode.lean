@@ -180,6 +180,28 @@ def decodeSmeZaDot? (w : UInt32) (isBf : Bool) (form : SmeZaDotForm)
             x ((((w >>> 18) &&& 0x7).toNat) * 4))
   some (.vFp (.misc (.smeZtOp (.zaDot kind form bits nreg wv offset zn zm))))
 
+/-- Decode SME2 ZA FP8 dot-product FDOT (2-way to FP16 or 4-way to FP32)
+    over 2/4 selected ZA rows in zzv/zzw forms. -/
+def decodeSmeZaFp8Dot? (w : UInt32) (form : SmeZaDotForm)
+    (bits nreg : UInt32) : Option Instr :=
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset := (w >>> 0) &&& 7
+  let (zn, zm) : Reg × Reg :=
+    match form with
+    | .zzv =>
+        (x (((w >>> 5) &&& 0x1F).toNat),
+          x (((w >>> 16) &&& 0xF).toNat))
+    | .zzw =>
+        if nreg == 2 then
+          (x ((((w >>> 6) &&& 0xF).toNat) * 2),
+            x ((((w >>> 17) &&& 0xF).toNat) * 2))
+        else
+          (x ((((w >>> 7) &&& 0x7).toNat) * 4),
+            x ((((w >>> 18) &&& 0x7).toNat) * 4))
+  let kind : SmeZaDotKind :=
+    if bits == 16 then .fp8dot16 else .fp8dot32
+  some (.vFp (.misc (.smeZtOp (.zaDot kind form bits nreg wv offset zn zm))))
+
 /-- Decode SME2 ZA single-vector FP16 2-way dot-product FDOT over 2/4
     selected ZA rows in zzv/zzw forms. -/
 def decodeSmeZaFdot? (w : UInt32) (form : SmeZaDotForm)
@@ -1337,6 +1359,22 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFdot? w .zzw 2
   else if (w &&& 0xFFE39C78) = 0xC1A11000 then
     decodeSmeZaFdot? w .zzw 4
+  else if (w &&& 0xFFF09C18) = 0xC1201008 then
+    decodeSmeZaFp8Dot? w .zzv 16 2
+  else if (w &&& 0xFFF09C18) = 0xC1301008 then
+    decodeSmeZaFp8Dot? w .zzv 16 4
+  else if (w &&& 0xFFF09C18) = 0xC1201018 then
+    decodeSmeZaFp8Dot? w .zzv 32 2
+  else if (w &&& 0xFFF09C18) = 0xC1301018 then
+    decodeSmeZaFp8Dot? w .zzv 32 4
+  else if (w &&& 0xFFE19C38) = 0xC1A01020 then
+    decodeSmeZaFp8Dot? w .zzw 16 2
+  else if (w &&& 0xFFE39C78) = 0xC1A11020 then
+    decodeSmeZaFp8Dot? w .zzw 16 4
+  else if (w &&& 0xFFE19C38) = 0xC1A01030 then
+    decodeSmeZaFp8Dot? w .zzw 32 2
+  else if (w &&& 0xFFE39C78) = 0xC1A11030 then
+    decodeSmeZaFp8Dot? w .zzw 32 4
   else if (w &&& 0xFFF01010) = 0xC1801000 then
     decodeSmeZaFmlalIdx? w 1
   else if (w &&& 0xFFF09030) = 0xC1901000 then

@@ -252,7 +252,7 @@ inductive SmeZaArithForm where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaDotKind where
-  | sdot | udot | bfdot | fdot
+  | sdot | udot | bfdot | fdot | fp8dot16 | fp8dot32
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZaDotForm where

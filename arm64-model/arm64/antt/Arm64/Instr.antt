@@ -2251,6 +2251,44 @@ abbrev pub smeZaQuadIdxMultiLowShift : ℕ
 smeZaQuadIdxMultiLowShift = 1
 abbrev pub smeZaQuadIdxOneLowShift : ℕ
 smeZaQuadIdxOneLowShift = 10
+abbrev pub smeFp8DotZzvTwoBase16 : ℕ
+smeFp8DotZzvTwoBase16 = 0xC1201008
+abbrev pub smeFp8DotZzvFourBase16 : ℕ
+smeFp8DotZzvFourBase16 = 0xC1301008
+abbrev pub smeFp8DotZzwTwoBase16 : ℕ
+smeFp8DotZzwTwoBase16 = 0xC1A01020
+abbrev pub smeFp8DotZzwFourBase16 : ℕ
+smeFp8DotZzwFourBase16 = 0xC1A11020
+abbrev pub smeFp8DotZzvTwoBase32 : ℕ
+smeFp8DotZzvTwoBase32 = 0xC1201018
+abbrev pub smeFp8DotZzvFourBase32 : ℕ
+smeFp8DotZzvFourBase32 = 0xC1301018
+abbrev pub smeFp8DotZzwTwoBase32 : ℕ
+smeFp8DotZzwTwoBase32 = 0xC1A01030
+abbrev pub smeFp8DotZzwFourBase32 : ℕ
+smeFp8DotZzwFourBase32 = 0xC1A11030
+abbrev pub smeFp8DotZzvMask : ℕ
+smeFp8DotZzvMask = 0xFFF09C18
+abbrev pub smeFp8DotZzwTwoMask : ℕ
+smeFp8DotZzwTwoMask = 0xFFE19C38
+abbrev pub smeFp8DotZzwFourMask : ℕ
+smeFp8DotZzwFourMask = 0xFFE39C78
+abbrev pub smeFpmrF8s1Shift : ℕ
+smeFpmrF8s1Shift = 0
+abbrev pub smeFpmrF8s2Shift : ℕ
+smeFpmrF8s2Shift = 3
+abbrev pub smeFpmrOsmShift : ℕ
+smeFpmrOsmShift = 14
+abbrev pub smeFpmrLscaleShift : ℕ
+smeFpmrLscaleShift = 16
+abbrev pub smeFpmrLscale16Mask : ℕ
+smeFpmrLscale16Mask = 0xF
+abbrev pub smeFpmrLscale32Mask : ℕ
+smeFpmrLscale32Mask = 0x7F
+abbrev pub smeFp8FormatE4m3 : ℕ
+smeFp8FormatE4m3 = 1
+abbrev pub smeFp8FormatMask : ℕ
+smeFp8FormatMask = 7
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

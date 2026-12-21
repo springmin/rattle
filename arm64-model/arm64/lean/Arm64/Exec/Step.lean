@@ -5614,8 +5614,198 @@ def smeZaFdotVec (vl : Nat) (a b old : ZReg) : ZReg :=
         go fuel (e + 1) (acc.setLane 32 e r)
   go lanes 0 ZReg.zero
 
-/-- Execute SME2 ZA single-vector SDOT/UDOT/BFDOT over selected ZA rows. -/
-def smeZaDotState (kind : SmeZaDotKind) (form : SmeZaDotForm)
+inductive Fp8Format where
+  | e5m2 | e4m3 | unsupported
+deriving DecidableEq, Repr, Inhabited
+
+def fp8DecodeFormat (f : UInt64) : Fp8Format :=
+  if (f &&& 7) == 0 then .e5m2
+  else if (f &&& 7) == 1 then .e4m3
+  else .unsupported
+
+def fp8UnpackPart (fmt : Fp8Format) (byte : UInt64) : FmaParts :=
+  let b := byte &&& 0xFF
+  let sign := (b &&& 0x80) != 0
+  match fmt with
+  | .e4m3 =>
+      let exp : Nat := ((b >>> 3) &&& 0xF).toNat
+      let frac : Nat := (b &&& 0x7).toNat
+      if exp == 0 && frac == 0 then
+        { cls := 1, sign := sign, mant := 0, exp := 0 }
+      else if exp == 0 then
+        { cls := 0, sign := sign, mant := frac, exp := (-9 : Int) }
+      else if exp == 15 && frac == 7 then
+        { cls := 3, sign := sign, mant := 0, exp := 0 }
+      else
+        { cls := 0, sign := sign, mant := 8 + frac,
+          exp := (exp : Int) - 10 }
+  | .e5m2 =>
+      let exp : Nat := ((b >>> 2) &&& 0x1F).toNat
+      let frac : Nat := (b &&& 0x3).toNat
+      if exp == 0 && frac == 0 then
+        { cls := 1, sign := sign, mant := 0, exp := 0 }
+      else if exp == 0 then
+        { cls := 0, sign := sign, mant := frac, exp := (-16 : Int) }
+      else if exp == 31 then
+        if frac == 0 then
+          { cls := 2, sign := sign, mant := 0, exp := 0 }
+        else
+          { cls := 3, sign := sign, mant := 0, exp := 0 }
+      else
+        { cls := 0, sign := sign, mant := 4 + frac,
+          exp := (exp : Int) - 17 }
+  | .unsupported =>
+      { cls := 3, sign := false, mant := 0, exp := 0 }
+
+def fpFmaMaxFinite (bits : Nat) : UInt64 :=
+  if bits == 16 then 0x7BFF
+  else if bits == 32 then 0x7F7FFFFF
+  else 0x7FEFFFFFFFFFFFFF
+
+def roundFpDotMag (bits : Nat) (satoflo sign : Bool)
+    (mag : Nat) (exp : Int) : UInt64 :=
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let sbit := if sign then signBit else 0
+  if mag == 0 then sbit
+  else
+    let ebits := fpFmaExpBits bits
+    let fbits := fpFmaFracBits bits
+    let bias := fpFmaBias bits
+    let minExp : Int := (1 : Int) - (bias : Int)
+    let maxExp : Int := (bias : Int)
+    let k := Nat.log2 mag
+    let eLead : Int := (k : Int) + exp
+    let overVal : UInt64 :=
+      sbit ||| (if satoflo then fpFmaMaxFinite bits else fpFmaInfBits bits)
+    if eLead > maxExp then overVal
+    else if eLead >= minExp then
+      let q0 : Nat :=
+        if k >= fbits then fmaRoundShift mag (k - fbits)
+        else mag <<< (fbits - k)
+      let lim := (1 : Nat) <<< (fbits + 1)
+      let q1 : Nat := if q0 == lim then ((1 : Nat) <<< fbits) else q0
+      let e1 : Int := if q0 == lim then eLead + 1 else eLead
+      if e1 > maxExp then overVal
+      else
+        let expField : UInt64 := UInt64.ofNat ((e1 + (bias : Int)).toNat)
+        let frac : UInt64 := UInt64.ofNat (q1 - ((1 : Nat) <<< fbits))
+        sbit ||| (expField <<< UInt64.ofNat fbits) ||| frac
+    else
+      let shiftSub : Int := exp - minExp + (fbits : Int)
+      let q : Nat :=
+        if shiftSub >= 0 then mag <<< shiftSub.toNat
+        else fmaRoundShift mag (-shiftSub).toNat
+      if q >= ((1 : Nat) <<< fbits) then
+        sbit ||| ((1 : UInt64) <<< UInt64.ofNat fbits)
+      else sbit ||| UInt64.ofNat q
+
+structure Fp8ProdInfo where
+  signP : Bool
+  infP : Bool
+  zeroP : Bool
+  nanP : Bool
+  mulZeroInf : Bool
+  finite : Option (Bool × Nat × Int)
+
+def fp8ProdInfo (p1 p2 : FmaParts) (dscale : Int) : Fp8ProdInfo :=
+  let inf1 := p1.cls == 2
+  let zero1 := p1.cls == 1
+  let inf2 := p2.cls == 2
+  let zero2 := p2.cls == 1
+  let signP := p1.sign != p2.sign
+  { signP := signP
+    infP := inf1 || inf2
+    zeroP := zero1 || zero2
+    nanP := p1.cls == 3 || p2.cls == 3
+    mulZeroInf := (inf1 && zero2) || (zero1 && inf2)
+    finite :=
+      if p1.cls == 0 && p2.cls == 0 then
+        some (signP, p1.mant * p2.mant, p1.exp + p2.exp - dscale)
+      else none }
+
+/-- FP8DotAddFP: E-way FP8 dot-product with FPMR format/scaling and
+    single-rounded addition to an FP16/FP32 addend. -/
+def fp8DotAddLane (M E : Nat) (addend op1 op2 fpmr : UInt64) : UInt64 :=
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (M - 1)
+  let qnan := fpFmaQnanBits M
+  let infBits := fpFmaInfBits M
+  let c := unpackFmaPart M addend
+  let fmt1 := fp8DecodeFormat (fpmr &&& 7)
+  let fmt2 := fp8DecodeFormat ((fpmr >>> 3) &&& 7)
+  let dscaleNum : UInt64 :=
+    if M == 32 then (fpmr >>> 16) &&& 0x7F
+    else (fpmr >>> 16) &&& 0xF
+  let dscale : Int := (dscaleNum.toNat : Int)
+  let satoflo := ((fpmr >>> 14) &&& 1) != 0
+  let indices := List.range E
+  let unpack1 (i : Nat) : FmaParts :=
+    fp8UnpackPart fmt1 ((op1 >>> UInt64.ofNat (8 * i)) &&& 0xFF)
+  let unpack2 (i : Nat) : FmaParts :=
+    fp8UnpackPart fmt2 ((op2 >>> UInt64.ofNat (8 * i)) &&& 0xFF)
+  let prods : List Fp8ProdInfo :=
+    indices.map (fun i => fp8ProdInfo (unpack1 i) (unpack2 i) dscale)
+  let anyNan := c.cls == 3 || prods.any (fun p => p.nanP)
+  if anyNan then qnan
+  else
+    let infA := c.cls == 2
+    let zeroA := c.cls == 1
+    let anyPosInf := prods.any (fun p => p.infP && !p.signP)
+    let anyNegInf := prods.any (fun p => p.infP && p.signP)
+    let posInfR := (infA && !c.sign) || anyPosInf
+    let negInfR := (infA && c.sign) || anyNegInf
+    let zeroR := zeroA && prods.all (fun p => p.zeroP && (c.sign == p.signP))
+    let invalidop :=
+      prods.any (fun p => p.mulZeroInf) ||
+      (infA && prods.any (fun p => p.infP && (c.sign != p.signP))) ||
+      (anyPosInf && anyNegInf)
+    if invalidop then qnan
+    else if posInfR then infBits
+    else if negInfR then signBit ||| infBits
+    else if zeroR then (if c.sign then signBit else 0)
+    else
+      let addTerms : List (Bool × Nat × Int) :=
+        if c.cls == 0 then [(c.sign, c.mant, c.exp)] else []
+      let prodTerms : List (Bool × Nat × Int) :=
+        prods.filterMap (fun p => p.finite)
+      let terms := addTerms ++ prodTerms
+      let eMin : Int :=
+        match terms with
+        | [] => 0
+        | (_, _, e0) :: rest =>
+            rest.foldl (fun em t =>
+              match t with | (_, _, e) => min em e) e0
+      let total : Int :=
+        terms.foldl (fun acc t =>
+          match t with
+          | (neg, m, e) =>
+              let v : Int := Int.ofNat (m <<< (e - eMin).toNat)
+              if neg then acc - v else acc + v) 0
+      if total == 0 then 0
+      else
+        let neg := total < 0
+        let mag : Nat := if neg then (-total).toNat else total.toNat
+        roundFpDotMag M satoflo neg mag eMin
+
+/-- Execute SME2 ZA FP8 dot-product over selected ZA rows. -/
+def smeZaFp8DotVec (bits vl : Nat) (fpmr : UInt64)
+    (a b old : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let E := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let av := a.getLane bits e &&& mask
+        let bv := b.getLane bits e &&& mask
+        let ov := old.getLane bits e &&& mask
+        let r := fp8DotAddLane bits E ov av bv fpmr &&& mask
+        go fuel (e + 1) (acc.setLane bits e r)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA single-vector SDOT/UDOT/BFDOT/FDOT/FP8-FDOT over
+    selected ZA rows. -/
+def smeZaDotStateWithFpmr (fpmr : UInt64) (kind : SmeZaDotKind)
+    (form : SmeZaDotForm)
     (bits nreg vl wvVal offset zn zm : Nat)
     (sve : SveState) (sme : SmeState) : SmeState :=
   let vectors := vl / 8
@@ -5640,8 +5830,16 @@ def smeZaDotState (kind : SmeZaDotKind) (form : SmeZaDotForm)
             | .udot => smeZaDotIntVec false bits vl a b old
             | .bfdot => smeZaBfDotVec vl a b old
             | .fdot => smeZaFdotVec vl a b old
+            | .fp8dot16 => smeZaFp8DotVec bits vl fpmr a b old
+            | .fp8dot32 => smeZaFp8DotVec bits vl fpmr a b old
           go fuel (r + 1) (smeSetRow acc row res)
     go nreg 0 sme
+
+/-- Execute SME2 ZA single-vector SDOT/UDOT/BFDOT over selected ZA rows. -/
+def smeZaDotState (kind : SmeZaDotKind) (form : SmeZaDotForm)
+    (bits nreg vl wvVal offset zn zm : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  smeZaDotStateWithFpmr 0 kind form bits nreg vl wvVal offset zn zm sve sme
 
 /-- Element-wise fused multiply-add into a ZA row for FMLA/FMLS
     (F16/F32/F64) and BFMLA/BFMLS. -/
@@ -8374,7 +8572,8 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with sme := sme' }
               | .zaDot kind form bits nreg wv offset zn zm =>
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
-                  let sme' := smeZaDotState kind form bits.toNat nreg.toNat
+                  let sme' := smeZaDotStateWithFpmr s.fpmr kind form
+                    bits.toNat nreg.toNat
                     s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
                   .running { next with sme := sme' }
               | .zaFma kind form bits nreg wv offset zn zm =>

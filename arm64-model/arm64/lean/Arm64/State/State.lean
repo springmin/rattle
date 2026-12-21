@@ -130,6 +130,8 @@ structure State where
   flags : Flags := {}
   mem : Memory := Memory.zero
   fp : FpState := {}
+  /-- Floating-point mode register FPMR (FP8 scaling/format controls). -/
+  fpmr : UInt64 := 0
   exclusive : Option UInt64 := none
   halted : Bool := false
   exitCode : Int := 0

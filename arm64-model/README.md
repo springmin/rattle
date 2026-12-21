@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2829 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2867 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -558,6 +558,11 @@ Implemented in `arm64/lean`:
   with per-128-bit-segment indexed byte/halfword selection from Zm,
   4-bit split index for 32-bit elements and 3-bit split index for 64-bit
   elements, 4-row alignment and off2/o1 vector-select encoding,
+  encode/decode and CheckStreamingSVEAndZAEnabled access traps, SME2 ZA
+  FP8 dot-product FDOT in 2-way FP8-to-FP16 and 4-way FP8-to-FP32 forms
+  (zzv/zzw over 2/4 selected ZA rows), State.fpmr controlling FPMR.F8S1/
+  F8S2 E5M2/E4M3 format decode, LSCALE/LSCALE2 scaling, OSM saturation and
+  single-rounded FP8DotAddFP accumulation with NaN/Inf/zero handling,
   encode/decode and CheckStreamingSVEAndZAEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
