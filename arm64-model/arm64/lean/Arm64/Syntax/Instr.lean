@@ -202,6 +202,14 @@ inductive SveSelKind where
       (zd zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
+inductive SvePredCountOp where
+  | cntp (bits : UInt32) (xd : Reg) (pg pn : UInt32)
+  | cntpCounter (bits : UInt32) (xd : Reg) (pn : UInt32) (width : UInt32)
+  | pext (bits : UInt32) (pd pn part : UInt32) (pair : Bool)
+  | whileCounter (signed orEqual lowToHigh : Bool) (bits width : UInt32)
+      (pn : UInt32) (rn rm : Reg)
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -450,7 +458,7 @@ inductive MiscOp where
   | svePerm (kind : SvePermKind) (bits : UInt32) (zd zn zm : Reg)
   | sveRev (bits : UInt32) (zd zn : Reg)
   | sveSel (kind : SveSelKind)
-  | sveCntp (bits : UInt32) (xd : Reg) (pg pn : UInt32)
+  | svePredCount (op : SvePredCountOp)
   | sveRdvl (xd : Reg) (imm6 : UInt32)
   | sveAddvl (xd xn : Reg) (imm6 : UInt32)
   | sveSatArith (kind : SveSatKind) (bits : UInt32) (zd zn zm : Reg)

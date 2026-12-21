@@ -486,7 +486,7 @@ pub data Instr : Type 0 where
   svePerm : SvePermKind → ℕ → Reg → Reg → Reg → Instr
   sveRev : ℕ → Reg → Reg → Instr
   sveSel : Bool → ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
-  sveCntp : ℕ → Reg → ℕ → ℕ → Instr
+  svePredCount : Bool → Bool → Bool → Bool → ℕ → ℕ → ℕ → ℕ → Reg → Reg → Instr
   sveRdvl : Reg → ℕ → Instr
   sveAddvl : Reg → Reg → ℕ → Instr
   sveSatArith : VSatKind → ℕ → Reg → Reg → Reg → Instr
@@ -1553,6 +1553,34 @@ abbrev pub sveCounterMaxRawMask : ℕ
 sveCounterMaxRawMask = 0xFFFF
 abbrev pub sveCntpBase : ℕ
 sveCntpBase = 0x25208000
+abbrev pub sveCntpCounterBase : ℕ
+sveCntpCounterBase = 0x25208200
+abbrev pub sveCntpCounterMask : ℕ
+sveCntpCounterMask = 0xFF3FFA00
+abbrev pub sveCntpCounterWidthBit : ℕ
+sveCntpCounterWidthBit = 0x400
+abbrev pub svePextSingleBase : ℕ
+svePextSingleBase = 0x25207010
+abbrev pub svePextSingleMask : ℕ
+svePextSingleMask = 0xFF3FFC10
+abbrev pub svePextPairBase : ℕ
+svePextPairBase = 0x25207410
+abbrev pub svePextPairMask : ℕ
+svePextPairMask = 0xFF3FFE10
+abbrev pub sveWhileCounterBase : ℕ
+sveWhileCounterBase = 0x25204010
+abbrev pub sveWhileCounterMask : ℕ
+sveWhileCounterMask = 0xFF20D010
+abbrev pub sveWhileCounterUnsignedBit : ℕ
+sveWhileCounterUnsignedBit = 0x800
+abbrev pub sveWhileCounterLowBit : ℕ
+sveWhileCounterLowBit = 0x400
+abbrev pub sveWhileCounterWidthBit : ℕ
+sveWhileCounterWidthBit = 0x2000
+abbrev pub sveWhileCounterEqBit : ℕ
+sveWhileCounterEqBit = 0x8
+abbrev pub svePredCountInvertBit : ℕ
+svePredCountInvertBit = 0x8000
 abbrev pub sveRdvlBase : ℕ
 sveRdvlBase = 0x04BF5000
 abbrev pub sveAddvlBase : ℕ

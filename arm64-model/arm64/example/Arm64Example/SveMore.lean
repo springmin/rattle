@@ -685,11 +685,11 @@ theorem sve_sel_s_encodes :
   decide +kernel
 
 theorem sve_cntp_b_encodes :
-    encode (.vFp (.misc (.sveCntp 8 (x 5) 3 10))) = 0x25208D45 := by
+    encode (.vFp (.misc (.svePredCount (.cntp 8 (x 5) 3 10)))) = 0x25208D45 := by
   decide +kernel
 
 theorem sve_cntp_s_encodes :
-    encode (.vFp (.misc (.sveCntp 32 (x 5) 3 10))) = 0x25A08D45 := by
+    encode (.vFp (.misc (.svePredCount (.cntp 32 (x 5) 3 10)))) = 0x25A08D45 := by
   decide +kernel
 
 theorem sve_rdvl_1_encodes :
@@ -761,8 +761,8 @@ theorem sve_sel_b_roundtrip :
   decide +kernel
 
 theorem sve_cntp_d_roundtrip :
-    decode? (encode (.vFp (.misc (.sveCntp 64 (x 7) 4 9)))) =
-      some (.vFp (.misc (.sveCntp 64 (x 7) 4 9))) := by
+    decode? (encode (.vFp (.misc (.svePredCount (.cntp 64 (x 7) 4 9))))) =
+      some (.vFp (.misc (.svePredCount (.cntp 64 (x 7) 4 9)))) := by
   decide +kernel
 
 theorem sve_rdvl_neg_roundtrip :

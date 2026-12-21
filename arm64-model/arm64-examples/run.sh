@@ -1579,6 +1579,18 @@ set +e; "$runner" --vl 256 "$tmp/sme13"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sme13 failed: exit=$rc" >&2; exit 1; }
 echo "ok sme13: exit=$rc"
 
+# sme14: SVE2.1/SME2 predicate-as-counter CNTP/PEXT/WHILE at VL=128
+build_arch armv9-a+sme "$here/sve/sme14.S" "$tmp/sme14"
+set +e; "$runner" "$tmp/sme14"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme14 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme14: exit=$rc"
+
+# sme15: SVE2.1/SME2 predicate-as-counter CNTP/PEXT/WHILE at VL=256
+build_arch armv9-a+sme "$here/sve/sme15.S" "$tmp/sme15"
+set +e; "$runner" --vl 256 "$tmp/sme15"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme15 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme15: exit=$rc"
+
 # signal_sve: SVE Z/P context save/restore across signal delivery (VL=256)
 build_arch armv8.1-a+sve "$here/signals/signal_sve.S" "$tmp/signal_sve"
 set +e; "$runner" --vl 256 "$tmp/signal_sve"; rc=$?; set -e

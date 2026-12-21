@@ -618,6 +618,26 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.movToTable (field w 12 3) (regField w 0)))))
   else if (w &&& 0xFFFF8FE0) = 0xC04C03E0 then
     some (.vFp (.misc (.smeZtOp (.movFromTable (field w 12 3) (regField w 0)))))
+  else if (w &&& 0xFF3FFA00) = 0x25208200 then
+    some (.vFp (.misc (.svePredCount (.cntpCounter
+      (sveElemBitsOf (field w 22 2)) (regField w 0)
+      (field w 5 4) (if ((w >>> 10) &&& (1 : UInt32)) != 0 then 4 else 2)))))
+  else if (w &&& 0xFF3FFE10) = 0x25207410 then
+    some (.vFp (.misc (.svePredCount (.pext
+      (sveElemBitsOf (field w 22 2)) (field w 0 4)
+      (8 + field w 5 3) (field w 8 1) true))))
+  else if (w &&& 0xFF3FFC10) = 0x25207010 then
+    some (.vFp (.misc (.svePredCount (.pext
+      (sveElemBitsOf (field w 22 2)) (field w 0 4)
+      (8 + field w 5 3) (field w 8 2) false))))
+  else if (w &&& 0xFF20D010) = 0x25204010 then
+    let unsigned := ((w >>> 11) &&& (1 : UInt32)) != 0
+    let lowToHigh := ((w >>> 10) &&& (1 : UInt32)) != 0
+    let orEqual := ((w >>> 3) &&& (1 : UInt32)) != 0
+    let width : UInt32 := if ((w >>> 13) &&& (1 : UInt32)) != 0 then 4 else 2
+    some (.vFp (.misc (.svePredCount (.whileCounter (!unsigned) orEqual lowToHigh
+      (sveElemBitsOf (field w 22 2)) width
+      (8 + field w 0 3) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFFF0C00) = 0xC0CC0000 then
     let imm := field w 14 2
     some (.vFp (.misc (.smeLuti false
@@ -1433,8 +1453,9 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFFFF800) = 0x04BF5000 then
     some (.vFp (.misc (.sveRdvl (regField w 0) (field w 5 6))))
   else if (w &&& 0xFF3FC000) = 0x25208000 then
-    some (.vFp (.misc (.sveCntp (sveElemBitsOf (field w 22 2)) (regField w 0)
-      (field w 10 4) (field w 5 5))))
+    some (.vFp (.misc (.svePredCount (.cntp
+      (sveElemBitsOf (field w 22 2)) (regField w 0)
+      (field w 10 4) (field w 5 5)))))
   else if (w &&& 0xFFE0F800) = 0x44800000 then
     let signed := ((w >>> 10) &&& 1) == 0
     some (.vFp (.misc (.sveDot signed (regField w 0) (regField w 5) (regField w 16))))

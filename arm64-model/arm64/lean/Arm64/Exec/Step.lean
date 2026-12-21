@@ -4556,6 +4556,64 @@ def sveCntpVal (bits vl : Nat) (pg pn : PReg) : Nat :=
         else go fuel (i + 1) acc
   go lanes 0 0
 
+def sveCntpCounterVal (bits vl width : Nat) (raw : UInt64) : Nat :=
+  let total := width * (vl / bits)
+  let rec go : Nat → Nat → Nat
+    | 0, _ => 0
+    | fuel + 1, i =>
+        (if counterToPredicateActive raw vl bits i then 1 else 0) +
+          go fuel (i + 1)
+  go total 0
+
+def svePextMask (bits vl part : Nat) (raw : UInt64) : PReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let base := part * lanes
+  let rec go : Nat → Nat → PReg → PReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let acc' :=
+          if counterToPredicateActive raw vl bits (base + i)
+          then acc.setBit (i * eb) else acc
+        go fuel (i + 1) acc'
+  go lanes 0 PReg.zero
+
+def svePredCountFlags (elements count : Nat) (invert : Bool) : Flags :=
+  let z := count == 0
+  if !invert then
+    { n := count != 0, z := z, c := count != elements, v := false }
+  else
+    { n := count == elements, z := z, c := count != 0, v := false }
+
+def sveWhileCounterCount (signed orEqual lowToHigh : Bool)
+    (start limit : UInt64) (elements : Nat) : Nat :=
+  if lowToHigh then
+    let rec goUp : Nat → Nat → Nat → Nat
+      | 0, _, acc => acc
+      | fuel + 1, k, acc =>
+          let a := start + UInt64.ofNat k
+          let cond :=
+            if signed then
+              let ai := laneSignedN a 64
+              let bi := laneSignedN limit 64
+              if orEqual then ai <= bi else ai < bi
+            else if orEqual then a <= limit else a < limit
+          if cond then goUp fuel (k + 1) (acc + 1) else acc
+    goUp elements 0 0
+  else
+    let rec goDown : Nat → Nat → Nat → Nat
+      | 0, _, acc => acc
+      | fuel + 1, k, acc =>
+          let a := start - UInt64.ofNat k
+          let cond :=
+            if signed then
+              let ai := laneSignedN a 64
+              let bi := laneSignedN limit 64
+              if orEqual then ai >= bi else ai > bi
+            else if orEqual then a >= limit else a > limit
+          if cond then goDown fuel (k + 1) (acc + 1) else acc
+    goDown elements 0 0
+
 def sveClampInt (v lo hi : Int) : Int :=
   if v < lo then lo else if v > hi then hi else v
 
@@ -6579,10 +6637,35 @@ def exec (s : State) (i : Instr) : Outcome :=
               let sve' := sveSelMultiState bits.toNat nreg.toNat s.sve.vl
                 raw zd zn zm s.sve
               .running { next with sve := sve' }
-          | .sveCntp bits xd pg pn =>
+          | .svePredCount (.cntp bits xd pg pn) =>
               let n := sveCntpVal bits.toNat s.sve.vl
                 (s.sve.getP pg.toNat) (s.sve.getP pn.toNat)
               .running (next.setReg xd (UInt64.ofNat n))
+          | .svePredCount (.cntpCounter bits xd pn width) =>
+              let raw := (s.sve.getP pn.toNat).getWord 0 &&& 0xFFFF
+              let n := sveCntpCounterVal bits.toNat s.sve.vl width.toNat raw
+              .running (next.setReg xd (UInt64.ofNat n))
+          | .svePredCount (.pext bits pd pn part pair) =>
+              let raw := (s.sve.getP pn.toNat).getWord 0 &&& 0xFFFF
+              let bitsNat := bits.toNat
+              let p0 := svePextMask bitsNat s.sve.vl
+                (if pair then part.toNat * 2 else part.toNat) raw
+              let s1 := s.sve.setP pd.toNat p0
+              if pair then
+                let p1 := svePextMask bitsNat s.sve.vl (part.toNat * 2 + 1) raw
+                let s2 := s1.setP ((pd.toNat + 1) % 16) p1
+                .running { next with sve := s2 }
+              else
+                .running { next with sve := s1 }
+          | .svePredCount (.whileCounter signed orEqual lowToHigh bits width pn rn rm) =>
+              let elements := width.toNat * (s.sve.vl / bits.toNat)
+              let count := sveWhileCounterCount signed orEqual lowToHigh
+                (s.getReg rn) (s.getReg rm) elements
+              let invert := !lowToHigh
+              let raw := encodePredCount bits.toNat elements count invert
+              let flags := svePredCountFlags elements count invert
+              let p := PReg.zero.setWord 0 raw
+              .running { next with sve := s.sve.setP pn.toNat p, flags := flags }
           | .sveRdvl xd imm6 =>
               let delta := sextBits imm6 6 * Int.ofNat (s.sve.vl / 8)
               .running (next.setReg xd (UInt64.ofInt delta))

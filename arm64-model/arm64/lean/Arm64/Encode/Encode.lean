@@ -783,12 +783,39 @@ def encode (i : Instr) : UInt32 :=
                   ||| (((pn - 8) &&& 7) <<< 10)
                   ||| ((zn.val.toUInt32 / 4) <<< 7)
                   ||| ((zd.val.toUInt32 / 4) <<< 2)
-          | .sveCntp bits xd pg pn =>
+          | .svePredCount (.cntp bits xd pg pn) =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
               (0x25208000 : UInt32) ||| (sz <<< 22) ||| ((pg &&& 0xF) <<< 10)
                 ||| ((pn &&& 0x1F) <<< 5) ||| xd.val.toUInt32
+          | .svePredCount (.cntpCounter bits xd pn width) =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x25208200 : UInt32) ||| (sz <<< 22) |||
+                (if width == 4 then (1 : UInt32) <<< 10 else 0) |||
+                ((pn &&& 0xF) <<< 5) ||| xd.val.toUInt32
+          | .svePredCount (.pext bits pd pn part pair) =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let base : UInt32 := if pair then 0x25207410 else 0x25207010
+              let partMask : UInt32 := if pair then 1 else 3
+              base ||| (sz <<< 22) ||| ((part &&& partMask) <<< 8) |||
+                (((pn - 8) &&& 7) <<< 5) ||| (pd &&& 0xF)
+          | .svePredCount (.whileCounter signed orEqual lowToHigh bits width pn rn rm) =>
+              let sz : UInt32 :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              (0x25204010 : UInt32) ||| (sz <<< 22) |||
+                (rm.val.toUInt32 <<< 16) |||
+                (if width == 4 then (1 : UInt32) <<< 13 else 0) |||
+                (if !signed then (1 : UInt32) <<< 11 else 0) |||
+                (if lowToHigh then (1 : UInt32) <<< 10 else 0) |||
+                (rn.val.toUInt32 <<< 5) |||
+                (if orEqual then (1 : UInt32) <<< 3 else 0) |||
+                ((pn - 8) &&& 7)
           | .sveRdvl xd imm6 =>
               (0x04BF5000 : UInt32) ||| ((imm6 &&& 0x3F) <<< 5)
                 ||| xd.val.toUInt32
