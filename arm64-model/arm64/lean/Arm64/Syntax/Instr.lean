@@ -373,6 +373,8 @@ inductive SmeZtOp where
   | sveQMemVec (isStore : Bool) (zt zn rm : Reg) (pg : UInt32)
   | sveQContigMulti (isStore : Bool) (nreg : UInt32) (zt rn : Reg) (pg : UInt32)
       (isReg : Bool) (offset : Reg) (imm4 : UInt32)
+  | sveContigNtVec (isStore signed : Bool) (esize msize : UInt32)
+      (zt zn rm : Reg) (pg : UInt32)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)

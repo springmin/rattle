@@ -2377,6 +2377,35 @@ def encode (i : Instr) : UInt32 :=
                        else ((imm4 &&& 0xF) <<< 16)) |||
                       ((pg &&& 7) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
                       zt.val.toUInt32
+              | .sveContigNtVec isStore signed esize msize zt zn rm pg =>
+                  let base? : Option UInt32 :=
+                    if isStore then
+                      if signed then none
+                      else if esize == 32 && msize == 8 then some 0xE4402000
+                      else if esize == 32 && msize == 16 then some 0xE4C02000
+                      else if esize == 32 && msize == 32 then some 0xE5402000
+                      else if esize == 64 && msize == 64 then some 0xE5802000
+                      else none
+                    else if signed then
+                      if esize == 32 && msize == 8 then some 0x84008000
+                      else if esize == 32 && msize == 16 then some 0x84808000
+                      else if esize == 64 && msize == 32 then some 0xC5008000
+                      else none
+                    else
+                      if esize == 32 && msize == 8 then some 0x8400A000
+                      else if esize == 32 && msize == 16 then some 0x8480A000
+                      else if esize == 32 && msize == 32 then some 0x8500A000
+                      else if esize == 64 && msize == 64 then some 0xC580C000
+                      else none
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if pg > 7 || zt.val >= 32 || zn.val >= 32 ||
+                          rm.val >= 32 then 0
+                      else
+                        base ||| (rm.val.toUInt32 <<< 16) |||
+                          ((pg &&& 7) <<< 10) |||
+                          (zn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

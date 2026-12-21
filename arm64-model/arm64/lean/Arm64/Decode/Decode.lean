@@ -1786,6 +1786,50 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.sveQContigMulti true 4
       (regField w 0) (regField w 5) (field w 10 3) false
       (x 0) (field w 16 4)))))
+  else if (w &&& 0xFFE0E000) = 0x8400A000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec false false
+      32 8 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0x8480A000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec false false
+      32 16 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0x8500A000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec false false
+      32 32 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xC580C000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec false false
+      64 64 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0x84008000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec false true
+      32 8 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0x84808000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec false true
+      32 16 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xC5008000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec false true
+      64 32 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xE4402000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec true false
+      32 8 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xE4C02000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec true false
+      32 16 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xE5402000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec true false
+      32 32 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
+  else if (w &&& 0xFFE0E000) = 0xE5802000 then
+    some (.vFp (.misc (.smeZtOp (.sveContigNtVec true false
+      64 64 (regField w 0) (regField w 5) (regField w 16)
+      (field w 10 3)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

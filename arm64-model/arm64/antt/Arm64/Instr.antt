@@ -513,6 +513,7 @@ pub data Instr : Type 0 where
   sveQvPerm : SveQvPermKind → ℕ → Reg → Reg → Reg → Instr
   sveQMemVec : Bool → Reg → Reg → Reg → ℕ → Instr
   sveQContigMulti : Bool → ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
+  sveContigNtVec : Bool → Bool → ℕ → ℕ → Reg → Reg → Reg → ℕ → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3412,3 +3413,33 @@ abbrev pub sveQContigLoadNregShift : ℕ
 sveQContigLoadNregShift = 23
 abbrev pub sveQContigStoreNregShift : ℕ
 sveQContigStoreNregShift = 22
+abbrev pub sveContigNtVecMask : ℕ
+sveContigNtVecMask = 0xFFE0E000
+abbrev pub sveContigNtVecRmShift : ℕ
+sveContigNtVecRmShift = 16
+abbrev pub sveContigNtVecPgShift : ℕ
+sveContigNtVecPgShift = 10
+abbrev pub sveContigNtVecZnShift : ℕ
+sveContigNtVecZnShift = 5
+abbrev pub sveLdnt1bBase : ℕ
+sveLdnt1bBase = 0x8400A000
+abbrev pub sveLdnt1hBase : ℕ
+sveLdnt1hBase = 0x8480A000
+abbrev pub sveLdnt1wBase : ℕ
+sveLdnt1wBase = 0x8500A000
+abbrev pub sveLdnt1dBase : ℕ
+sveLdnt1dBase = 0xC580C000
+abbrev pub sveLdnt1sbBase : ℕ
+sveLdnt1sbBase = 0x84008000
+abbrev pub sveLdnt1shBase : ℕ
+sveLdnt1shBase = 0x84808000
+abbrev pub sveLdnt1swBase : ℕ
+sveLdnt1swBase = 0xC5008000
+abbrev pub sveStnt1bBase : ℕ
+sveStnt1bBase = 0xE4402000
+abbrev pub sveStnt1hBase : ℕ
+sveStnt1hBase = 0xE4C02000
+abbrev pub sveStnt1wBase : ℕ
+sveStnt1wBase = 0xE5402000
+abbrev pub sveStnt1dBase : ℕ
+sveStnt1dBase = 0xE5802000

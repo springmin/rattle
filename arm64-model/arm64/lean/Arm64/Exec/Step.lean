@@ -2872,6 +2872,42 @@ def sveQContigStoreState (st : SveState) (mem : Memory) (addr : UInt64)
         go (r + 1) f (sveQContigStoreReg z acc addr pred nreg vl r)
   go 0 nreg mem
 
+def sveContigNtVecLoad (mem : Memory) (base : ZReg) (offset : UInt64)
+    (pred : PReg) (esize msize vl : Nat) (signed : Bool) : ZReg :=
+  let eb := esize / 8
+  let mbytes := msize / 8
+  let elements := vl / esize
+  let mask := laneMaskN esize
+  let rec go (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        if svePredLane pred eb e then
+          let baddr := base.getLane esize e
+          let raw := readLeAux mem (baddr + offset) mbytes 0
+          let v :=
+            if signed then signExtendN raw msize else raw &&& laneMaskN msize
+          go (e + 1) f (acc.setLane esize e (v &&& mask))
+        else go (e + 1) f acc
+  go 0 elements ZReg.zero
+
+def sveContigNtVecStore (z : ZReg) (mem : Memory) (base : ZReg)
+    (offset : UInt64) (pred : PReg) (esize msize vl : Nat) : Memory :=
+  let eb := esize / 8
+  let mbytes := msize / 8
+  let elements := vl / esize
+  let msizeMask := laneMaskN msize
+  let rec go (e fuel : Nat) (acc : Memory) : Memory :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        if svePredLane pred eb e then
+          let baddr := base.getLane esize e
+          let v := z.getLane esize e &&& msizeMask
+          go (e + 1) f (writeLeAux acc (baddr + offset) v mbytes 0)
+        else go (e + 1) f acc
+  go 0 elements mem
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -10491,6 +10527,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let sve' := sveQContigLoadState s.mem addr pred
                       nreg.toNat s.sve.vl zt.val s.sve
                     .running { next with sve := sve' }
+              | .sveContigNtVec isStore signed esize msize zt zn rm pg =>
+                  let pred := s.sve.getP pg.toNat
+                  let base := s.sve.getZ zn
+                  let offset := s.getReg rm
+                  if isStore then
+                    let mem' := sveContigNtVecStore (s.sve.getZ zt) s.mem
+                      base offset pred esize.toNat msize.toNat s.sve.vl
+                    .running { next with mem := mem' }
+                  else
+                    let z := sveContigNtVecLoad s.mem base offset pred
+                      esize.toNat msize.toNat s.sve.vl signed
+                    .running { next with sve := s.sve.setZ zt z }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
