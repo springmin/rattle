@@ -10053,6 +10053,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let sve' := smeStridedLoadState s.mem baseAddr raw
                       bitsN nregN s.sve.vl rt.val s.sve
                     .running { next with sve := sve' }
+              | .stridedNt isStore bits nreg pg rn rt off =>
+                  let bitsN := bits.toNat
+                  let nregN := nreg.toNat
+                  let baseAddr := smeStridedBaseAddr s rn off bitsN nregN s.sve.vl
+                  let raw := (s.sve.getP pg.toNat).getWord 0 &&& 0xFFFF
+                  if isStore then
+                    let mem' := smeStridedStoreState s.sve s.mem baseAddr raw
+                      bitsN nregN s.sve.vl rt.val
+                    .running { next with mem := mem' }
+                  else
+                    let sve' := smeStridedLoadState s.mem baseAddr raw
+                      bitsN nregN s.sve.vl rt.val s.sve
+                    .running { next with sve := sve' }
               | .multiVec zzw op bits nreg dn zm =>
                   let sve' := smeMultiVecState zzw op bits.toNat nreg.toNat
                     s.sve.vl dn.val zm.val s.sve

@@ -355,6 +355,8 @@ inductive SmeZtOp where
       (nreg esize shift : UInt32) (zd zn : Reg)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
+  | stridedNt (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
+      (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)
       (dn zm : Reg)
   | multiVec3 (zzw : Bool) (op : SmeMultiVec3Op) (bits nreg : UInt32)

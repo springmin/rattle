@@ -21,7 +21,7 @@ def sextBits (v : UInt32) (bits : Nat) : Int :=
 
 /-- Decode an SME2 strided multi-vector LD1/ST1 instruction after the
     fixed load/store and immediate/register-offset opcode bits match. -/
-def decodeSmeStrided? (w : UInt32) (isStore isReg : Bool) : Option Instr :=
+def decodeSmeStrided? (w : UInt32) (isStore isReg isNt : Bool) : Option Instr :=
   let nreg := if ((w >>> 15) &&& 1) != 0 then (4 : UInt32) else 2
   if nreg == 4 && ((w >>> 2) &&& 1) != 0 then none
   else
@@ -37,7 +37,10 @@ def decodeSmeStrided? (w : UInt32) (isStore isReg : Bool) : Option Instr :=
     let rn := regField w 5
     let off : SmeStrideOffset :=
       if isReg then .reg (regField w 16) else .imm ((w >>> 16) &&& 0xF)
-    some (.vFp (.misc (.smeZtOp (.strided isStore bits nreg pg rn rt off))))
+    if isNt then
+      some (.vFp (.misc (.smeZtOp (.stridedNt isStore bits nreg pg rn rt off))))
+    else
+      some (.vFp (.misc (.smeZtOp (.strided isStore bits nreg pg rn rt off))))
 
 /-- Decode SME2/SME2.1 multi-vector FP absolute max/min (FAMAX/FAMIN).
     Only the zzw form exists; size 0 is reserved and both 2/4-register
@@ -1616,13 +1619,21 @@ def decode? (w : UInt32) : Option Instr :=
   else if w = 0xC00800FF then some (.vFp (.misc .smeZeroZa))
   else if w = 0xC0480001 then some (.vFp (.misc .smeZeroZt0))
   else if (w &&& 0xFFF00008) = 0xA1400000 then
-    decodeSmeStrided? w false false
+    decodeSmeStrided? w false false false
   else if (w &&& 0xFFF00008) = 0xA1600000 then
-    decodeSmeStrided? w true false
+    decodeSmeStrided? w true false false
   else if (w &&& 0xFFE00008) = 0xA1000000 then
-    decodeSmeStrided? w false true
+    decodeSmeStrided? w false true false
   else if (w &&& 0xFFE00008) = 0xA1200000 then
-    decodeSmeStrided? w true true
+    decodeSmeStrided? w true true false
+  else if (w &&& 0xFFF00008) = 0xA1400008 then
+    decodeSmeStrided? w false false true
+  else if (w &&& 0xFFF00008) = 0xA1600008 then
+    decodeSmeStrided? w true false true
+  else if (w &&& 0xFFE00008) = 0xA1000008 then
+    decodeSmeStrided? w false true true
+  else if (w &&& 0xFFE00008) = 0xA1200008 then
+    decodeSmeStrided? w true true true
   else if (w &&& 0xFF30F7E1) = 0xC120A300 then
     decodeSmeMultiVec? w false .add
   else if (w &&& 0xFF30F7E1) = 0xC120A000 then

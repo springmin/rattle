@@ -3204,3 +3204,14 @@ abbrev pub smeZaQuadMixedOpBit : ℕ
 smeZaQuadMixedOpBit = 0x4
 abbrev pub smeZaQuadIdxMixedOpBit : ℕ
 smeZaQuadIdxMixedOpBit = 0x20
+
+abbrev pub smeStridedNtBit : ℕ
+smeStridedNtBit = 8
+abbrev pub smeStridedNtLoadImmBase : ℕ
+smeStridedNtLoadImmBase = 0xA1400008
+abbrev pub smeStridedNtStoreImmBase : ℕ
+smeStridedNtStoreImmBase = 0xA1600008
+abbrev pub smeStridedNtLoadRegBase : ℕ
+smeStridedNtLoadRegBase = 0xA1000008
+abbrev pub smeStridedNtStoreRegBase : ℕ
+smeStridedNtStoreRegBase = 0xA1200008
