@@ -148,6 +148,28 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .oslsrEl1 => 0
   | .osdlrEl1 => m.sys.osdlrEl1
   | .dbgprcrEl1 => m.sys.dbgprcrEl1
+  | .pfarEl1 => m.sys.fgt2.pfarEl1
+  | .erxgsrEl1 => m.sys.fgt2.erxgsrEl1
+  | .rcwSmaskEl1 => m.sys.fgt2.rcwSmaskEl1
+  | .cpacrmaskEl1 => m.sys.fgt2.cpacrmaskEl1
+  | .sctlrMaskEl1 => m.sys.fgt2.sctlrMaskEl1
+  | .sctlr2MaskEl1 => m.sys.fgt2.sctlr2MaskEl1
+  | .tcrMaskEl1 => m.sys.fgt2.tcrMaskEl1
+  | .tcr2MaskEl1 => m.sys.fgt2.tcr2MaskEl1
+  | .cpacrAliasEl1 => m.sys.fgt2.cpacrAliasEl1
+  | .sctlrAliasEl1 => m.sys.fgt2.sctlrAliasEl1
+  | .sctlr2AliasEl1 => m.sys.fgt2.sctlr2AliasEl1
+  | .tcrAliasEl1 => m.sys.fgt2.tcrAliasEl1
+  | .tcr2AliasEl1 => m.sys.fgt2.tcr2AliasEl1
+  | .actlrMaskEl1 => m.sys.fgt2.actlrMaskEl1
+  | .actlrAliasEl1 => m.sys.fgt2.actlrAliasEl1
+  | .pmecrEl1 => m.sys.fgt2.pmecrEl1
+  | .pmiarEl1 => m.sys.fgt2.pmiarEl1
+  | .pmicntrEl0 => m.sys.fgt2.pmicntrEl0
+  | .pmicfiltrEl0 => m.sys.fgt2.pmicfiltrEl0
+  | .pmuacrEl1 => m.sys.fgt2.pmuacrEl1
+  | .mdselrEl1 => m.sys.fgt2.mdselrEl1
+  | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1
   | .iccIar1El1 => 1023
   | .iccEoir1El1 => 0
   | .iccPmrEl1 => m.gic.priorityMask.toUInt64
@@ -369,6 +391,28 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .oslarEl1 => { m with sys := { m.sys with oslarEl1 := v } }
   | .osdlrEl1 => { m with sys := { m.sys with osdlrEl1 := v } }
   | .dbgprcrEl1 => { m with sys := { m.sys with dbgprcrEl1 := v } }
+  | .pfarEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pfarEl1 := v } } }
+  | .rcwSmaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with rcwSmaskEl1 := v } } }
+  | .cpacrmaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with cpacrmaskEl1 := v } } }
+  | .sctlrMaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with sctlrMaskEl1 := v } } }
+  | .sctlr2MaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with sctlr2MaskEl1 := v } } }
+  | .tcrMaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with tcrMaskEl1 := v } } }
+  | .tcr2MaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with tcr2MaskEl1 := v } } }
+  | .cpacrAliasEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with cpacrAliasEl1 := v } } }
+  | .sctlrAliasEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with sctlrAliasEl1 := v } } }
+  | .sctlr2AliasEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with sctlr2AliasEl1 := v } } }
+  | .tcrAliasEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with tcrAliasEl1 := v } } }
+  | .tcr2AliasEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with tcr2AliasEl1 := v } } }
+  | .actlrMaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with actlrMaskEl1 := v } } }
+  | .actlrAliasEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with actlrAliasEl1 := v } } }
+  | .pmecrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmecrEl1 := v } } }
+  | .pmiarEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmiarEl1 := v } } }
+  | .pmicntrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicntrEl0 := v } } }
+  | .pmicfiltrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicfiltrEl0 := v } } }
+  | .pmuacrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmuacrEl1 := v } } }
+  | .mdselrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with mdselrEl1 := v } } }
+  | .mdstepopEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with mdstepopEl1 := v } } }
+  | .erxgsrEl1 => m
   | .iccEoir1El1 =>
       let irq := v.toNat
       { m with gic := m.gic.eoi irq }

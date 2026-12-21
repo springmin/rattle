@@ -705,6 +705,12 @@ inductive SysRegId where
   | pmccfiltrEl0 | pmuserenrEl0
   | pmintensetEl1 | pmintenclrEl1 | pmmirEl1
   | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
+  | pfarEl1 | erxgsrEl1 | rcwSmaskEl1
+  | cpacrmaskEl1 | sctlrMaskEl1 | sctlr2MaskEl1 | tcrMaskEl1 | tcr2MaskEl1
+  | cpacrAliasEl1 | sctlrAliasEl1 | sctlr2AliasEl1 | tcrAliasEl1 | tcr2AliasEl1
+  | actlrMaskEl1 | actlrAliasEl1
+  | pmecrEl1 | pmiarEl1 | pmuacrEl1 | mdselrEl1 | mdstepopEl1
+  | pmicntrEl0 | pmicfiltrEl0
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
@@ -833,6 +839,28 @@ def SysRegId.code : SysRegId → UInt32
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380
   | .dbgprcrEl1 => 0xD5301480
+  | .pfarEl1 => 0xD53860A0
+  | .erxgsrEl1 => 0xD5385340
+  | .rcwSmaskEl1 => 0xD538D060
+  | .cpacrmaskEl1 => 0xD5381440
+  | .sctlrMaskEl1 => 0xD5381400
+  | .sctlr2MaskEl1 => 0xD5381460
+  | .tcrMaskEl1 => 0xD5382740
+  | .tcr2MaskEl1 => 0xD5382760
+  | .cpacrAliasEl1 => 0xD5381480
+  | .sctlrAliasEl1 => 0xD53814C0
+  | .sctlr2AliasEl1 => 0xD53814E0
+  | .tcrAliasEl1 => 0xD53827C0
+  | .tcr2AliasEl1 => 0xD53827E0
+  | .actlrMaskEl1 => 0xD5381420
+  | .actlrAliasEl1 => 0xD53814A0
+  | .pmecrEl1 => 0xD5389EA0
+  | .pmiarEl1 => 0xD5389EE0
+  | .pmicntrEl0 => 0xD53B9400
+  | .pmicfiltrEl0 => 0xD53B9600
+  | .pmuacrEl1 => 0xD5389E80
+  | .mdselrEl1 => 0xD5300440
+  | .mdstepopEl1 => 0xD5300540
   | .tfsrEl2 => 0xD53C5600
   | .iccIar1El1 => 0xD538CC00
   | .iccEoir1El1 => 0xD538CC20

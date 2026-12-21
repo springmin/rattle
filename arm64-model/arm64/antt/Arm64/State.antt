@@ -117,6 +117,28 @@ pub data SysRegId : Type 0 where
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
   dbgprcrEl1 : SysRegId
+  pfarEl1 : SysRegId
+  erxgsrEl1 : SysRegId
+  rcwSmaskEl1 : SysRegId
+  cpacrmaskEl1 : SysRegId
+  sctlrMaskEl1 : SysRegId
+  sctlr2MaskEl1 : SysRegId
+  tcrMaskEl1 : SysRegId
+  tcr2MaskEl1 : SysRegId
+  cpacrAliasEl1 : SysRegId
+  sctlrAliasEl1 : SysRegId
+  sctlr2AliasEl1 : SysRegId
+  tcrAliasEl1 : SysRegId
+  tcr2AliasEl1 : SysRegId
+  actlrMaskEl1 : SysRegId
+  actlrAliasEl1 : SysRegId
+  pmecrEl1 : SysRegId
+  pmiarEl1 : SysRegId
+  pmuacrEl1 : SysRegId
+  mdselrEl1 : SysRegId
+  mdstepopEl1 : SysRegId
+  pmicntrEl0 : SysRegId
+  pmicfiltrEl0 : SysRegId
   fgwte3El3 : SysRegId
   tfsrEl2 : SysRegId
   contextidrEl1 : SysRegId
@@ -279,6 +301,28 @@ sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
 sysRegCode dbgprcrEl1 = 0xD5301480
+sysRegCode pfarEl1 = 0xD53860A0
+sysRegCode erxgsrEl1 = 0xD5385340
+sysRegCode rcwSmaskEl1 = 0xD538D060
+sysRegCode cpacrmaskEl1 = 0xD5381440
+sysRegCode sctlrMaskEl1 = 0xD5381400
+sysRegCode sctlr2MaskEl1 = 0xD5381460
+sysRegCode tcrMaskEl1 = 0xD5382740
+sysRegCode tcr2MaskEl1 = 0xD5382760
+sysRegCode cpacrAliasEl1 = 0xD5381480
+sysRegCode sctlrAliasEl1 = 0xD53814C0
+sysRegCode sctlr2AliasEl1 = 0xD53814E0
+sysRegCode tcrAliasEl1 = 0xD53827C0
+sysRegCode tcr2AliasEl1 = 0xD53827E0
+sysRegCode actlrMaskEl1 = 0xD5381420
+sysRegCode actlrAliasEl1 = 0xD53814A0
+sysRegCode pmecrEl1 = 0xD5389EA0
+sysRegCode pmiarEl1 = 0xD5389EE0
+sysRegCode pmuacrEl1 = 0xD5389E80
+sysRegCode mdselrEl1 = 0xD5300440
+sysRegCode mdstepopEl1 = 0xD5300540
+sysRegCode pmicntrEl0 = 0xD53B9400
+sysRegCode pmicfiltrEl0 = 0xD53B9600
 sysRegCode tfsrEl2 = 0xD53C5600
 sysRegCode contextidrEl1 = 0xD538D020
 sysRegCode afsr0El1 = 0xD5385100
@@ -1008,3 +1052,28 @@ abbrev pub hdfgwtrPmswincEl0Bit : ℕ
 hdfgwtrPmswincEl0Bit = 20
 abbrev pub hdfgwtrPmcrEl0Bit : ℕ
 hdfgwtrPmcrEl0Bit = 21
+
+abbrev pub nv2Hdfgrtr2Offset : ℕ
+nv2Hdfgrtr2Offset = 0x1A0
+abbrev pub nv2Hdfgwtr2Offset : ℕ
+nv2Hdfgwtr2Offset = 0x1B0
+abbrev pub nv2Hfgrtr2Offset : ℕ
+nv2Hfgrtr2Offset = 0x2C0
+abbrev pub nv2Hfgwtr2Offset : ℕ
+nv2Hfgwtr2Offset = 0x2C8
+abbrev pub nv2Hfgitr2Offset : ℕ
+nv2Hfgitr2Offset = 0x310
+abbrev pub nv2MdscrOffset : ℕ
+nv2MdscrOffset = 0x158
+abbrev pub hfgrtr2PfarEl1Bit : ℕ
+hfgrtr2PfarEl1Bit = 0
+abbrev pub hfgrtr2SctlrMaskEl1Bit : ℕ
+hfgrtr2SctlrMaskEl1Bit = 4
+abbrev pub hfgrtr2TcrAliasEl1Bit : ℕ
+hfgrtr2TcrAliasEl1Bit = 11
+abbrev pub hdfgrtr2PmicntrEl0Bit : ℕ
+hdfgrtr2PmicntrEl0Bit = 2
+abbrev pub hdfgrtr2PmicfiltrEl0Bit : ℕ
+hdfgrtr2PmicfiltrEl0Bit = 3
+abbrev pub hdfgrtr2MdstepopEl1Bit : ℕ
+hdfgrtr2MdstepopEl1Bit = 23

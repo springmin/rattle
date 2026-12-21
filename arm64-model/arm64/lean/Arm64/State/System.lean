@@ -4,6 +4,8 @@ import Arm64.State.Timer
 import Arm64.State.Gic
 import Arm64.State.Tlb
 
+set_option maxRecDepth 2000
+
 namespace Arm64
 
 /-- AArch64 exception levels, from user EL0 up to secure EL3. -/
@@ -47,6 +49,33 @@ def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
 
 def PState.toFlags (p : PState) : Flags :=
   { n := p.n, z := p.z, c := p.c, v := p.v }
+
+/-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
+    PMU instruction-counter registers. -/
+structure Fgt2Regs where
+  pfarEl1 : UInt64 := 0
+  erxgsrEl1 : UInt64 := 0
+  rcwSmaskEl1 : UInt64 := 0
+  cpacrmaskEl1 : UInt64 := 0
+  sctlrMaskEl1 : UInt64 := 0
+  sctlr2MaskEl1 : UInt64 := 0
+  tcrMaskEl1 : UInt64 := 0
+  tcr2MaskEl1 : UInt64 := 0
+  cpacrAliasEl1 : UInt64 := 0
+  sctlrAliasEl1 : UInt64 := 0
+  sctlr2AliasEl1 : UInt64 := 0
+  tcrAliasEl1 : UInt64 := 0
+  tcr2AliasEl1 : UInt64 := 0
+  actlrMaskEl1 : UInt64 := 0
+  actlrAliasEl1 : UInt64 := 0
+  pmecrEl1 : UInt64 := 0
+  pmiarEl1 : UInt64 := 0
+  pmicntrEl0 : UInt64 := 0
+  pmicfiltrEl0 : UInt64 := 0
+  pmuacrEl1 : UInt64 := 0
+  mdselrEl1 : UInt64 := 0
+  mdstepopEl1 : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
 
 /-- System registers needed by the initial EL1 exception/MMU model. -/
 structure SystemRegs where
@@ -154,6 +183,7 @@ structure SystemRegs where
   oslarEl1 : UInt64 := 0
   osdlrEl1 : UInt64 := 0
   dbgprcrEl1 : UInt64 := 0
+  fgt2 : Fgt2Regs := {}
   elrEl2 : UInt64 := 0
   spsrEl2 : PState := {}
   esrEl2 : UInt32 := 0
@@ -563,7 +593,13 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .hfgitrEl2 => some 0x1C8
     | .hdfgrtrEl2 => some 0x1D0
     | .hdfgwtrEl2 => some 0x1D8
+    | .hdfgrtr2El2 => some 0x1A0
+    | .hdfgwtr2El2 => some 0x1B0
+    | .hfgrtr2El2 => some 0x2C0
+    | .hfgwtr2El2 => some 0x2C8
+    | .hfgitr2El2 => some 0x310
     | .cntpoffEl2 => some 0x1A8
+    | .mdscrEl1 => some 0x158
     | .spEl1 => some 0x240
     | .contextidrEl1 => if nv1 then some 0x108 else none
     | .afsr0El1 => if nv1 then some 0x128 else none
@@ -1214,7 +1250,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .svcr | .fpmr
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
-  | .pmccfiltrEl0 | .pmuserenrEl0 => .el0
+  | .pmccfiltrEl0 | .pmuserenrEl0
+  | .pmicntrEl0 | .pmicfiltrEl0 => .el0
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0
@@ -1233,7 +1270,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
-  | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1 => .el1
+  | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 => .el1
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
@@ -1335,6 +1373,84 @@ def isFgt2El2Reg : SysRegId → Bool
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2
   | .hfgitr2El2 => true
   | _ => false
+
+def fgtTrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
+  ((reg >>> UInt64.ofNat bit) &&& 1) != 0
+
+/-- FEAT_FGT2 HFGRTR2/HFGWTR2 read trap bits. Fields are n-prefixed
+    (active-low): 0 traps and 1 suppresses the trap. -/
+def fgt2ReadBit? : SysRegId → Option Nat
+  | .pfarEl1 => some 0
+  | .erxgsrEl1 => some 1
+  | .rcwSmaskEl1 => some 2
+  | .cpacrmaskEl1 => some 3
+  | .sctlrMaskEl1 => some 4
+  | .sctlr2MaskEl1 => some 5
+  | .tcrMaskEl1 => some 6
+  | .tcr2MaskEl1 => some 7
+  | .cpacrAliasEl1 => some 8
+  | .sctlrAliasEl1 => some 9
+  | .sctlr2AliasEl1 => some 10
+  | .tcrAliasEl1 => some 11
+  | .tcr2AliasEl1 => some 12
+  | .actlrMaskEl1 => some 13
+  | .actlrAliasEl1 => some 14
+  | _ => none
+
+def fgt2WriteBit? : SysRegId → Option Nat
+  | .pfarEl1 => some 0
+  | .rcwSmaskEl1 => some 2
+  | .cpacrmaskEl1 => some 3
+  | .sctlrMaskEl1 => some 4
+  | .sctlr2MaskEl1 => some 5
+  | .tcrMaskEl1 => some 6
+  | .tcr2MaskEl1 => some 7
+  | .cpacrAliasEl1 => some 8
+  | .sctlrAliasEl1 => some 9
+  | .sctlr2AliasEl1 => some 10
+  | .tcrAliasEl1 => some 11
+  | .tcr2AliasEl1 => some 12
+  | .actlrMaskEl1 => some 13
+  | .actlrAliasEl1 => some 14
+  | _ => none
+
+/-- FEAT_FGT2 HDFGRTR2/HDFGWTR2 PMU/debug read trap bits (active-low). -/
+def fgt2DebugReadBit? : SysRegId → Option Nat
+  | .pmecrEl1 => some 0
+  | .pmiarEl1 => some 1
+  | .pmicntrEl0 => some 2
+  | .pmicfiltrEl0 => some 3
+  | .pmuacrEl1 => some 4
+  | .mdselrEl1 => some 5
+  | .mdstepopEl1 => some 23
+  | _ => none
+
+def fgt2DebugWriteBit? : SysRegId → Option Nat
+  | .pmecrEl1 => some 0
+  | .pmiarEl1 => some 1
+  | .pmicntrEl0 => some 2
+  | .pmicfiltrEl0 => some 3
+  | .pmuacrEl1 => some 4
+  | .mdselrEl1 => some 5
+  | .mdstepopEl1 => some 23
+  | _ => none
+
+def fgt2TrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
+  !(fgtTrapBitSet reg bit)
+
+def fgt2SystemRegTrapBit (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  match (if isWrite then fgt2WriteBit? id else fgt2ReadBit? id) with
+  | some bit =>
+      fgt2TrapBitSet (if isWrite then m.sys.hfgwtr2El2
+                      else m.sys.hfgrtr2El2) bit
+  | none =>
+      match (if isWrite then fgt2DebugWriteBit? id
+             else fgt2DebugReadBit? id) with
+      | some bit =>
+          fgt2TrapBitSet (if isWrite then m.sys.hdfgwtr2El2
+                          else m.sys.hdfgrtr2El2) bit
+      | none => false
 
 /-- Fine-grained read trap bit (HFGRTR/HDFGRTR) for modeled EL1/EL0 registers. -/
 def fgtReadBit? : SysRegId → Option Nat
@@ -1445,9 +1561,6 @@ def fgtDebugWriteBit? : SysRegId → Option Nat
   | .pmcrEl0 => some 21
   | .pmuserenrEl0 => some 57
   | _ => none
-
-def fgtTrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
-  ((reg >>> UInt64.ofNat bit) &&& 1) != 0
 
 /-- Whether a modeled EL1/EL0 system register has its fine-grained trap bit set
     in HFGRTR/HFGWTR or HDFGRTR/HDFGWTR. -/
@@ -1570,6 +1683,8 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId)
   let base := sysRegTrapTargetBase m id isWrite
   if isFgtEl2Reg id || isFgt2El2Reg id || id == .fgwte3El3 then base
   else if fgtActive m && fgtSystemRegTrapBit m id isWrite &&
+      base != .toEl1 then .toEl2
+  else if fgt2Active m && fgt2SystemRegTrapBit m id isWrite &&
       base != .toEl1 then .toEl2
   else base
 

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3246 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3292 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -481,6 +481,15 @@ Implemented in `arm64/lean`:
   DBGPRCR_EL1 with set/clear/storage semantics and HDFGRTR_EL2/HDFGWTR_EL2
   read/write fine-grained traps (including write-only PMCR/PMSWINC/OSLAR
   bits, FGTEn and host-EL0 gating, and debug W1S FGWTE3_EL3),
+  FGT2 active-low bit traps wired to modeled HFGRTR2/HFGWTR2 target
+  registers PFAR_EL1/ERXGSR_EL1/RCWSMASK_EL1/SCTLRMASK_EL1/ACTLRMASK_EL1/
+  CPACRMASK_EL1/TCRMASK_EL1/TCR2MASK_EL1/CPACRALIAS/SCTLRALIAS/SCTLR2ALIAS/
+  TCRALIAS/TCR2ALIAS/ACTLRALIAS_EL1 and HDFGRTR2/HDFGWTR2 PMU/debug targets
+  PMECR_EL1/PMIAR_EL1/PMUACR_EL1/MDSELR_EL1/MDSTEPOP_EL1/PMICNTR_EL0/
+  PMICFILTR_EL0 with n-bit 0=trap/1=no-trap semantics, FGTEn2/host-EL0
+  gating, ERXGSR read-only semantics and FGT2 NV2 VNCR redirect offsets
+  (HDFGRTR2 0x1A0, HDFGWTR2 0x1B0, HFGRTR2 0x2C0, HFGWTR2 0x2C8,
+  HFGITR2 0x310) plus MDSCR_EL1 0x158 and end-to-end MRS redirect,
   HCRX_EL2/HSTR_EL2/ZCR_EL1/CNTPOFF_EL2 behavioral slices: HCRX_EL2
   implemented-bit write mask (0x5C0DFFF) and SCR_EL3.HXEn gating of
   IsHCRXEL2Enabled/effective HCRX bits, HCRX_EL2.TMEA virtual SError routing
