@@ -485,6 +485,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveAndZaEnabledTarget m
       | .aes2 _ _ _ _ _ =>
           checkNonStreamingSveEnabledTarget m
+      | .brk _ => none
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)
@@ -663,6 +664,152 @@ def trappedInstructionState? (m : MachineState) : Option MachineState :=
         | none => none
         | some trap => some (takeAccessTrap m trap)
 
+/-- Extract the effective scalar/FP memory access of an instruction for
+    hardware watchpoint checking. Returns (address, size in bytes, isWrite). -/
+def instrWatchAccess? (s : State) (i : Instr) : Option (UInt64 × Nat × Bool) :=
+  let imm12Addr (rn : Reg) (imm12 : UInt32) (scale : Nat) : UInt64 :=
+    s.getReg rn true + lsl64 ((imm12 &&& 0xFFF).toUInt64) scale
+  match i with
+  | .ldrLiteral64 _ imm19 => some (loadLiteralTarget s.pc imm19, 8, false)
+  | .ldrLiteral32 _ imm19 => some (loadLiteralTarget s.pc imm19, 4, false)
+  | .ldrQ _ rn imm12 => some (imm12Addr rn imm12 4, 16, false)
+  | .strQ _ rn imm12 => some (imm12Addr rn imm12 4, 16, true)
+  | .ldrD _ rn imm12 => some (imm12Addr rn imm12 3, 8, false)
+  | .strD _ rn imm12 => some (imm12Addr rn imm12 3, 8, true)
+  | .ldrS _ rn imm12 => some (imm12Addr rn imm12 2, 4, false)
+  | .strS _ rn imm12 => some (imm12Addr rn imm12 2, 4, true)
+  | .ldr64 _ rn imm12 => some (imm12Addr rn imm12 3, 8, false)
+  | .str64 _ rn imm12 => some (imm12Addr rn imm12 3, 8, true)
+  | .ldr32 _ rn imm12 => some (imm12Addr rn imm12 2, 4, false)
+  | .str32 _ rn imm12 => some (imm12Addr rn imm12 2, 4, true)
+  | .ldrb _ rn imm12 => some (imm12Addr rn imm12 0, 1, false)
+  | .strb _ rn imm12 => some (imm12Addr rn imm12 0, 1, true)
+  | .ldrh _ rn imm12 => some (imm12Addr rn imm12 1, 2, false)
+  | .strh _ rn imm12 => some (imm12Addr rn imm12 1, 2, true)
+  | .ldrsb64 _ rn imm12 => some (imm12Addr rn imm12 0, 1, false)
+  | .ldrsh64 _ rn imm12 => some (imm12Addr rn imm12 1, 2, false)
+  | .ldrsw _ rn imm12 => some (imm12Addr rn imm12 2, 4, false)
+  | .ldrswPost _ rn _ => some (s.getReg rn true, 4, false)
+  | .ldrswPre _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 4, false)
+  | .ldr64Reg _ rn rm => some (s.getReg rn true + s.getReg rm, 8, false)
+  | .str64Reg _ rn rm => some (s.getReg rn true + s.getReg rm, 8, true)
+  | .ldr32Reg _ rn rm => some (s.getReg rn true + s.getReg rm, 4, false)
+  | .str32Reg _ rn rm => some (s.getReg rn true + s.getReg rm, 4, true)
+  | .ldrbReg _ rn rm => some (s.getReg rn true + s.getReg rm, 1, false)
+  | .strbReg _ rn rm => some (s.getReg rn true + s.getReg rm, 1, true)
+  | .ldrhReg _ rn rm => some (s.getReg rn true + s.getReg rm, 2, false)
+  | .strhReg _ rn rm => some (s.getReg rn true + s.getReg rm, 2, true)
+  | .ldr64Post _ rn _ => some (s.getReg rn true, 8, false)
+  | .str64Post _ rn _ => some (s.getReg rn true, 8, true)
+  | .ldr64Pre _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 8, false)
+  | .str64Pre _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 8, true)
+  | .ldr32Post _ rn _ => some (s.getReg rn true, 4, false)
+  | .str32Post _ rn _ => some (s.getReg rn true, 4, true)
+  | .ldr32Pre _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 4, false)
+  | .str32Pre _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 4, true)
+  | .ldar64 _ rn => some (s.getReg rn true, 8, false)
+  | .stlr64 _ rn => some (s.getReg rn true, 8, true)
+  | .ldxr64 _ rn => some (s.getReg rn true, 8, false)
+  | .stxr64 _ _ rn => some (s.getReg rn true, 8, true)
+  | .ldar32 _ rn => some (s.getReg rn true, 4, false)
+  | .stlr32 _ rn => some (s.getReg rn true, 4, true)
+  | .ldxr32 _ rn => some (s.getReg rn true, 4, false)
+  | .stxr32 _ _ rn => some (s.getReg rn true, 4, true)
+  | .ldur64 _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 8, false)
+  | .stur64 _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 8, true)
+  | .ldur32 _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 4, false)
+  | .stur32 _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 4, true)
+  | .ldpQ _ _ rn imm7 => some (pairAddressQ (s.getReg rn true) imm7, 32, false)
+  | .stpQ _ _ rn imm7 => some (pairAddressQ (s.getReg rn true) imm7, 32, true)
+  | .ldp64 _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, false)
+  | .stp64 _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, true)
+  | .ldp64Pre _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, false)
+  | .stp64Pre _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, true)
+  | .ldp64Post _ _ rn _ => some (s.getReg rn true, 16, false)
+  | .stp64Post _ _ rn _ => some (s.getReg rn true, 16, true)
+  | .vFp (.misc (.ldp32 mode _ _ rn imm7)) =>
+      let base := s.getReg rn true
+      let addr := pairAddress32 base imm7
+      some ((if mode == .post then base else addr), 8, false)
+  | .vFp (.misc (.stp32 mode _ _ rn imm7)) =>
+      let base := s.getReg rn true
+      let addr := pairAddress32 base imm7
+      some ((if mode == .post then base else addr), 8, true)
+  | .vFp (.misc (.ldpsw mode _ _ rn imm7)) =>
+      let base := s.getReg rn true
+      let addr := pairAddress32 base imm7
+      some ((if mode == .post then base else addr), 8, false)
+  | .vFp (.misc (.ldurSigned bits _ rn imm9)) =>
+      some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, false)
+  | .vFp (.misc (.sturSized bits _ rn imm9)) =>
+      some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, true)
+  | .vFp (.misc (.fpLoad isDouble mode _ rn imm9)) =>
+      let base := s.getReg rn true
+      let offset := UInt64.ofInt (sextBits imm9 9)
+      let addr := if mode == .post then base else base + offset
+      some (addr, if isDouble then 8 else 4, false)
+  | .vFp (.misc (.fpStore isDouble mode _ rn imm9)) =>
+      let base := s.getReg rn true
+      let offset := UInt64.ofInt (sextBits imm9 9)
+      let addr := if mode == .post then base else base + offset
+      some (addr, if isDouble then 8 else 4, true)
+  | .vFp (.misc (.fpRegOffset bits isLoad _ rn rm option scaled)) =>
+      let raw := s.getReg rm
+      let ext :=
+        match option with
+        | 2 => raw &&& 0xFFFFFFFF
+        | 6 => signExtend32 (raw &&& 0xFFFFFFFF)
+        | _ => raw
+      let amount :=
+        if !scaled then 0
+        else if bits == 32 then 2
+        else if bits == 64 then 3
+        else 4
+      let addr := s.getReg rn true + lsl64 ext amount
+      some (addr, if bits == 128 then 16 else bits.toNat / 8, !isLoad)
+  | .vFp (.misc (.pairQLoad mode _ _ rn imm7)) =>
+      let base := s.getReg rn true
+      let addr := pairAddressQ base imm7
+      some ((if mode == .post then base else addr), 32, false)
+  | .vFp (.misc (.pairQStore mode _ _ rn imm7)) =>
+      let base := s.getReg rn true
+      let addr := pairAddressQ base imm7
+      some ((if mode == .post then base else addr), 32, true)
+  | _ => none
+
+/-- Check debug events that occur before an instruction executes: hardware
+    breakpoint at PC, BRK software breakpoint, or a data watchpoint hit. -/
+def debugExceptionBeforeExecution? (m : MachineState) : Option MachineState :=
+  if m.cpu.halted then none
+  else
+    let w := m.cpu.mem.read32 m.cpu.pc
+    match decode? w with
+    | none => none
+    | some i =>
+        if dbgBreakpointHitAt m m.cpu.pc then
+          some (takeDebugException m (esrForHwBreakpoint (dbgSameEl m)))
+        else
+          match i with
+          | .vFp (.misc (.smeZtOp (.brk imm16))) =>
+              some (takeDebugException m (esrForBrk imm16))
+          | _ =>
+              match instrWatchAccess? m.cpu i with
+              | some (addr, size, isWrite) =>
+                  if dbgWatchpointHit m addr size isWrite then
+                    some (takeDebugException m
+                      (esrForWatchpoint (dbgSameEl m) isWrite) addr)
+                  else none
+              | none => none
+
+/-- Finish a normally executed instruction, taking a software-step debug
+    exception when MDSCR_EL1.SS is active. -/
+def finishNormalStep (mBefore mAfter : MachineState) : SystemOutcome :=
+  let mDone :=
+    if dbgSoftwareStepActive mBefore then
+      takeDebugException mAfter (esrForSoftwareStep (dbgSameEl mBefore))
+    else mAfter
+  .running (tickAndService mDone 1)
+
 /-- Execute one instruction in the machine+system-register state. SVC enters EL1,
     ERET returns, and timer/GIC interrupts are serviced after the instruction. -/
 def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
@@ -670,8 +817,11 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match trappedInstructionState? m with
   | some trapped => .running (advance trapped)
   | none =>
+  match debugExceptionBeforeExecution? m with
+  | some mDebug => .running (advance mDebug)
+  | none =>
   match stepWithSystemVl m with
-  | .running s => .running (advance { m with cpu := s })
+  | .running s => finishNormalStep m { m with cpu := s }
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

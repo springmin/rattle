@@ -77,6 +77,14 @@ structure Fgt2Regs where
   mdstepopEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
+structure DebugRegs where
+  bvr : List UInt64 := List.replicate 16 0
+  bcr : List UInt64 := List.replicate 16 0
+  wvr : List UInt64 := List.replicate 16 0
+  wcr : List UInt64 := List.replicate 16 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- PMU event counter/event type storage and clock-divider phase. -/
 structure PmuEventState where
   counters : List UInt64 := List.replicate 31 0
@@ -188,6 +196,7 @@ structure SystemRegs where
   pmintensetEl1 : UInt64 := 0
   pmuEvents : PmuEventState := {}
   mdscrEl1 : UInt64 := 0
+  debug : DebugRegs := {}
   oslarEl1 : UInt64 := 0
   osdlrEl1 : UInt64 := 0
   dbgprcrEl1 : UInt64 := 0
@@ -409,6 +418,100 @@ def writePmcrEl0 (m : MachineState) (v : UInt64) : MachineState :=
 def writePmswincEl0 (m : MachineState) (v : UInt64) : MachineState :=
   let m1 := { m with sys := { m.sys with pmswincEl0 := v } }
   pmuIncrementEventCounters m1 (v &&& pmuEventCounterMask) pmuSwIncrEvent 1
+
+/-- Debug architecture constants and breakpoint/watchpoint matching. -/
+def dbgNumSlots : Nat := 16
+def dbgMdscrSsBit : UInt64 := 1
+def dbgMdscrKdeBit : UInt64 := (1 : UInt64) <<< 13
+def dbgMdscrMdeBit : UInt64 := (1 : UInt64) <<< 15
+def dbgBcrEnableBit : UInt64 := 1
+def dbgBcrBasShift : Nat := 5
+def dbgBcrPrivilegeEl1 : UInt64 := 1
+def dbgBcrPrivilegeEl0 : UInt64 := 2
+
+def DebugRegs.setBvr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
+  { d with bvr := pmuListSetAux d.bvr n v }
+
+def DebugRegs.setBcr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
+  { d with bcr := pmuListSetAux d.bcr n v }
+
+def DebugRegs.setWvr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
+  { d with wvr := pmuListSetAux d.wvr n v }
+
+def DebugRegs.setWcr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
+  { d with wcr := pmuListSetAux d.wcr n v }
+
+def dbgOsLocked (m : MachineState) : Bool :=
+  (m.sys.oslarEl1 &&& 1) != 0
+
+def dbgMonitorsEnabled (m : MachineState) : Bool :=
+  let md := m.sys.mdscrEl1
+  if (md &&& dbgMdscrMdeBit) == 0 then false
+  else if m.sys.currentEl == .el1 && (md &&& dbgMdscrKdeBit) == 0 then false
+  else true
+
+def dbgPrivMatches (priv : UInt64) (el : ExceptionLevel) : Bool :=
+  match el with
+  | .el0 => (priv &&& dbgBcrPrivilegeEl0) != 0
+  | _ => (priv &&& dbgBcrPrivilegeEl1) != 0
+
+private def dbgBreakpointMatchAux (m : MachineState) (pc : UInt64)
+    (i fuel : Nat) : Bool :=
+  match fuel with
+  | 0 => false
+  | f + 1 =>
+      let ctrl := m.sys.debug.bcr.getD i 0
+      let enabled := (ctrl &&& dbgBcrEnableBit) != 0
+      let typ := (ctrl >>> 3) &&& 3
+      let priv := (ctrl >>> 1) &&& 3
+      let bas := (ctrl >>> 5) &&& 0xFF
+      let bvr := m.sys.debug.bvr.getD i 0
+      let hit :=
+        enabled && typ == 0 && dbgPrivMatches priv m.sys.currentEl &&
+          (bvr &&& ~~~(3 : UInt64)) == (pc &&& ~~~(3 : UInt64)) &&
+          (((bas >>> UInt64.ofNat ((pc &&& 3).toNat)) &&& 1) != 0)
+      if hit then true else dbgBreakpointMatchAux m pc (i + 1) f
+
+def dbgBreakpointHitAt (m : MachineState) (pc : UInt64) : Bool :=
+  if !dbgMonitorsEnabled m || dbgOsLocked m then false
+  else dbgBreakpointMatchAux m pc 0 dbgNumSlots
+
+private def dbgBasLaneHit (wvr bas byteAddr : UInt64) : Bool :=
+  (byteAddr &&& ~~~(7 : UInt64)) == (wvr &&& ~~~(7 : UInt64)) &&
+    (((bas >>> UInt64.ofNat ((byteAddr &&& 7).toNat)) &&& 1) != 0)
+
+private def dbgWatchRangeHit (wvr bas addr : UInt64) : Nat → Bool
+  | 0 => false
+  | n + 1 => dbgBasLaneHit wvr bas addr ||
+      dbgWatchRangeHit wvr bas (addr + 1) n
+
+private def dbgWatchpointMatchAux (m : MachineState) (addr : UInt64)
+    (size : Nat) (isWrite : Bool) (i fuel : Nat) : Bool :=
+  match fuel with
+  | 0 => false
+  | f + 1 =>
+      let ctrl := m.sys.debug.wcr.getD i 0
+      let enabled := (ctrl &&& dbgBcrEnableBit) != 0
+      let typ := (ctrl >>> 3) &&& 3
+      let priv := (ctrl >>> 1) &&& 3
+      let bas := (ctrl >>> 5) &&& 0xFF
+      let wvr := m.sys.debug.wvr.getD i 0
+      let typeOk :=
+        if isWrite then typ == 2 || typ == 3
+        else typ == 1 || typ == 3
+      let hit :=
+        enabled && typeOk && dbgPrivMatches priv m.sys.currentEl &&
+          dbgWatchRangeHit wvr bas addr size
+      if hit then true else dbgWatchpointMatchAux m addr size isWrite (i + 1) f
+
+def dbgWatchpointHit (m : MachineState) (addr : UInt64) (size : Nat)
+    (isWrite : Bool) : Bool :=
+  if !dbgMonitorsEnabled m || dbgOsLocked m then false
+  else dbgWatchpointMatchAux m addr size isWrite 0 dbgNumSlots
+
+def dbgSoftwareStepActive (m : MachineState) : Bool :=
+  dbgMonitorsEnabled m && !dbgOsLocked m &&
+    (m.sys.mdscrEl1 &&& dbgMdscrSsBit) != 0
 
 /-- SCR_EL3 routing bits modelled by the secure exception path. -/
 def scrNsBit : UInt64 := 1
@@ -1133,6 +1236,39 @@ def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
   let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl2 kind source }
   { m with cpu := cpu, sys := sys }
 
+/-- Debug exception ESR builder. Events are encoded in EC bits [29:27]:
+    HWBP=0, HWSS=1, HWWP=2, BRK=6; bit 26 selects same-EL vs lower-EL. -/
+def esrForDebugEvent (event : Nat) (sameEl : Bool) : UInt32 :=
+  (0xC0000000 : UInt32) ||| (UInt32.ofNat event <<< 27) |||
+    (if sameEl then (0x04000000 : UInt32) else 0)
+
+def dbgSameEl (m : MachineState) : Bool :=
+  m.sys.currentEl != .el0
+
+def esrForHwBreakpoint (sameEl : Bool) : UInt32 :=
+  esrForDebugEvent 0 sameEl
+
+def esrForSoftwareStep (sameEl : Bool) : UInt32 :=
+  esrForDebugEvent 1 sameEl
+
+def esrForWatchpoint (sameEl isWrite : Bool) : UInt32 :=
+  esrForDebugEvent 2 sameEl ||| (if isWrite then (0x40 : UInt32) else 0)
+
+def esrForBrk (imm16 : UInt32) : UInt32 :=
+  (0xF0000000 : UInt32) ||| (imm16 &&& 0xFFFF)
+
+/-- Enter a debug exception through the synchronous vector, clearing
+    MDSCR_EL1.SS so the debug handler is not recursively stepped. -/
+def takeDebugException (m : MachineState) (esr : UInt32)
+    (far : UInt64 := 0) : MachineState :=
+  let m' := { m with sys := { m.sys with
+    mdscrEl1 := m.sys.mdscrEl1 &&& ~~~dbgMdscrSsBit } }
+  let source : ExceptionSource :=
+    match m'.sys.pstate.el with
+    | .el0 => .lowerA64
+    | _ => if m'.sys.pstate.spSel then .currentSPx else .currentSP0
+  takeException m' .synchronous source esr far
+
 /-- Enter the target selected by SyncExternalAbortTarget with a synchronous
     external abort, bypassing generic exception kind routing. The source group
     is derived from whether the target EL equals the current EL. -/
@@ -1473,6 +1609,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
+  | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 => .el1
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2

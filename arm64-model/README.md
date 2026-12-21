@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3621 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3673 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -600,6 +600,13 @@ Implemented in `arm64/lean`:
   increments matching SW_INCR event type, 32/64-bit LP/LC overflow flags in
   PMOVSSET/PMOVSCLR, PMINTENSET/PMINTENCLR and PMU PPI 23 interrupt pending
   delivery, with Arm64Example/PmuState.lean,
+  Debug breakpoint/watchpoint state machine: DBGBVR/DBGBCR/DBGWVR/DBGWCR0-15
+  registers with EL1/EL0 privilege, type and 8-byte BAS byte-select matching,
+  BRK #imm16 software breakpoint decode/encode and debug exception entry,
+  hardware instruction breakpoint and scalar/FP data watchpoint pre-execution
+  traps with FAR/WnR ISS, MDSCR_EL1.SS software single-step with MDSCR SS
+  clearing on debug exception entry, OS Lock OSLAR_EL1/OSLSR_EL1 status
+  suppression, and Arm64Example/DebugBreakpoints.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

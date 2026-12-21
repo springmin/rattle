@@ -356,6 +356,7 @@ inductive SmeZtOp where
   | fp8Cvt (kind : SmeFp8CvtKind) (zd zn : Reg)
   | fp8Widen (kind : SmeFp8WidenKind) (zd zn : Reg)
   | sveFp8Cvt (kind : SveFp8CvtKind) (zd zn : Reg)
+  | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
   | satNarrow (kind : SmeSatNarrowKind) (nreg esize : UInt32) (zd zn : Reg)
@@ -758,6 +759,8 @@ inductive SysRegId where
   | pmxevcntrEl0 | pmxevtyperEl0
   | pmintensetEl1 | pmintenclrEl1 | pmmirEl1
   | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
+  | dbgbvr (n : UInt32) | dbgbcr (n : UInt32)
+  | dbgwvr (n : UInt32) | dbgwcr (n : UInt32)
   | pfarEl1 | erxgsrEl1 | rcwSmaskEl1
   | cpacrmaskEl1 | sctlrMaskEl1 | sctlr2MaskEl1 | tcrMaskEl1 | tcr2MaskEl1
   | cpacrAliasEl1 | sctlrAliasEl1 | sctlr2AliasEl1 | tcrAliasEl1 | tcr2AliasEl1
@@ -891,6 +894,10 @@ def SysRegId.code : SysRegId → UInt32
   | .pmintensetEl1 => 0xD5389E20
   | .pmintenclrEl1 => 0xD5389E40
   | .pmmirEl1 => 0xD5389EC0
+  | .dbgbvr n => (0xD5300080 : UInt32) + ((n &&& 0xF) <<< 8)
+  | .dbgbcr n => (0xD53000A0 : UInt32) + ((n &&& 0xF) <<< 8)
+  | .dbgwvr n => (0xD53000C0 : UInt32) + ((n &&& 0xF) <<< 8)
+  | .dbgwcr n => (0xD53000E0 : UInt32) + ((n &&& 0xF) <<< 8)
   | .mdscrEl1 => 0xD5300240
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180

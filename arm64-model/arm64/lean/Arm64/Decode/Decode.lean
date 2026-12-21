@@ -1123,6 +1123,14 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5389E20 then some .pmintensetEl1
   else if base = 0xD5389E40 then some .pmintenclrEl1
   else if base = 0xD5389EC0 then some .pmmirEl1
+  else if base >= 0xD5300080 && base <= 0xD5300F80 && (base &&& 0xFF) == 0x80 then
+    some (.dbgbvr (((base - 0xD5300080) >>> 8)))
+  else if base >= 0xD53000A0 && base <= 0xD5300FA0 && (base &&& 0xFF) == 0xA0 then
+    some (.dbgbcr (((base - 0xD53000A0) >>> 8)))
+  else if base >= 0xD53000C0 && base <= 0xD5300FC0 && (base &&& 0xFF) == 0xC0 then
+    some (.dbgwvr (((base - 0xD53000C0) >>> 8)))
+  else if base >= 0xD53000E0 && base <= 0xD5300FE0 && (base &&& 0xFF) == 0xE0 then
+    some (.dbgwcr (((base - 0xD53000E0) >>> 8)))
   else if base = 0xD5300240 then some .mdscrEl1
   else if base = 0xD5301080 then some .oslarEl1
   else if base = 0xD5301180 then some .oslsrEl1
@@ -1567,6 +1575,8 @@ private def sveLoadReplicateDtype? (a b : UInt32) :
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if w = 0xD503201F then some .nop
+  else if (w &&& 0xFFE0001F) = 0xD4200000 then
+    some (.vFp (.misc (.smeZtOp (.brk ((w >>> 5) &&& 0xFFFF)))))
   else if (w &&& 0xFF3FFC00) = 0x05243800 then
     let sz := field w 22 2
     let bits : UInt32 :=

@@ -156,8 +156,12 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
       if idx == pmuCycleCounterIdx then m.sys.pmccfiltrEl0
       else m.sys.pmuEvents.eventType idx
   | .mdscrEl1 => m.sys.mdscrEl1
+  | .dbgbvr n => m.sys.debug.bvr.getD n.toNat 0
+  | .dbgbcr n => m.sys.debug.bcr.getD n.toNat 0
+  | .dbgwvr n => m.sys.debug.wvr.getD n.toNat 0
+  | .dbgwcr n => m.sys.debug.wcr.getD n.toNat 0
   | .oslarEl1 => m.sys.oslarEl1
-  | .oslsrEl1 => 0
+  | .oslsrEl1 => if (m.sys.oslarEl1 &&& 1) != 0 then 2 else 0
   | .osdlrEl1 => m.sys.osdlrEl1
   | .dbgprcrEl1 => m.sys.dbgprcrEl1
   | .pfarEl1 => m.sys.fgt2.pfarEl1
@@ -418,7 +422,14 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         { m with sys := { m.sys with pmccfiltrEl0 := v } }
       else pmuSetEventType m idx v
   | .mdscrEl1 => { m with sys := { m.sys with mdscrEl1 := v } }
-  | .oslarEl1 => { m with sys := { m.sys with oslarEl1 := v } }
+  | .dbgbvr n =>
+      { m with sys := { m.sys with debug := m.sys.debug.setBvr n.toNat v } }
+  | .dbgbcr n =>
+      { m with sys := { m.sys with debug := m.sys.debug.setBcr n.toNat v } }
+  | .dbgwvr n => { m with sys := { m.sys with debug := m.sys.debug.setWvr n.toNat (v &&& ~~~(3 : UInt64)) } }
+  | .dbgwcr n =>
+      { m with sys := { m.sys with debug := m.sys.debug.setWcr n.toNat v } }
+  | .oslarEl1 => { m with sys := { m.sys with oslarEl1 := v &&& 1 } }
   | .osdlrEl1 => { m with sys := { m.sys with osdlrEl1 := v } }
   | .dbgprcrEl1 => { m with sys := { m.sys with dbgprcrEl1 := v } }
   | .pfarEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pfarEl1 := v } } }
@@ -558,8 +569,11 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match trappedInstructionState? m with
   | some trapped => .running (tickAndService trapped 1)
   | none =>
+  match debugExceptionBeforeExecution? m with
+  | some mDebug => .running (tickAndService mDebug 1)
+  | none =>
   match stepWithSystemVl m with
-  | .running s => .running (tickAndService { m with cpu := s } 1)
+  | .running s => finishNormalStep m { m with cpu := s }
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>
@@ -580,12 +594,12 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       match nv2RedirectAddress? m id with
       | some addr =>
           let v := m.cpu.mem.read64 addr
-          .running (tickAndService { m with cpu := s.setReg rd v } 1)
+          finishNormalStep m { m with cpu := s.setReg rd v }
       | none =>
           match nv2RegRedirect? m id with
           | some regId =>
-              .running (tickAndService
-                { m with cpu := s.setReg rd (readSysReg m regId) } 1)
+              finishNormalStep m
+                { m with cpu := s.setReg rd (readSysReg m regId) }
           | none =>
               match trapSysRegAccess m s id false rd with
               | some trapped => .running (tickAndService trapped 1)
@@ -598,19 +612,19 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                       if id == .iccIar1El1 then
                         let (irq?, gic') := m.gic.acknowledge
                         let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
-                        .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
+                        finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
                       else
-                        .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
+                        finishNormalStep m { m with cpu := s.setReg rd (readSysReg m id) }
   | .sysWrite s id rn =>
       match nv2RedirectAddress? m id with
       | some addr =>
           let mem' := s.mem.write64 addr (s.getReg rn)
-          .running (tickAndService { m with cpu := { s with mem := mem' } } 1)
+          finishNormalStep m { m with cpu := { s with mem := mem' } }
       | none =>
           match nv2RegRedirect? m id with
           | some regId =>
-              .running (tickAndService
-                (writeSysReg { m with cpu := s } regId (s.getReg rn)) 1)
+              finishNormalStep m
+                (writeSysReg { m with cpu := s } regId (s.getReg rn))
           | none =>
               match trapSysRegAccess m s id true rn with
               | some trapped => .running (tickAndService trapped 1)
@@ -620,7 +634,7 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                       .running (tickAndService
                         (takeAccessTrap { m with cpu := s } trap) 1)
                   | none =>
-                      .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
+                      finishNormalStep m (writeSysReg { m with cpu := s } id (s.getReg rn))
   | .tlbi s isVa isInner rt =>
       .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
   | .tlbiOp s op2 isInner rt =>

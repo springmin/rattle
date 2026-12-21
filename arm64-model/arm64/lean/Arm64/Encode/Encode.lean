@@ -2273,6 +2273,8 @@ def encode (i : Instr) : UInt32 :=
                             UInt32.ofNat (dn.val / 4) <<< 2
                         base ||| ((index &&& 3) <<< 19) ||| dnBits |||
                           (zm.val.toUInt32 <<< 5)
+              | .brk imm16 =>
+                  (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>
                   if zd.val >= 32 || zn.val >= 32 then 0
                   else

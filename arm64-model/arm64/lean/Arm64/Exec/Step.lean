@@ -10141,6 +10141,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sve' := smeFp8WidenState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
                   .running { next with sve := sve' }
+              | .brk _ => .running next
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

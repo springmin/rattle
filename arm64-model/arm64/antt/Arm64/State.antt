@@ -1141,3 +1141,56 @@ abbrev pub pmuIrqNum : ℕ
 pmuIrqNum = 23
 abbrev pub pmuPmuserenrWritableMask : ℕ
 pmuPmuserenrWritableMask = 0xF
+
+abbrev pub dbgNumSlots : ℕ
+dbgNumSlots = 16
+abbrev pub dbgMdscrSsBit : ℕ
+dbgMdscrSsBit = 1
+abbrev pub dbgMdscrKdeBit : ℕ
+dbgMdscrKdeBit = 0x2000
+abbrev pub dbgMdscrMdeBit : ℕ
+dbgMdscrMdeBit = 0x8000
+abbrev pub dbgBcrEnableBit : ℕ
+dbgBcrEnableBit = 1
+abbrev pub dbgBcrBasShift : ℕ
+dbgBcrBasShift = 5
+abbrev pub dbgBcrPrivilegeEl1 : ℕ
+dbgBcrPrivilegeEl1 = 1
+abbrev pub dbgBcrPrivilegeEl0 : ℕ
+dbgBcrPrivilegeEl0 = 2
+abbrev pub dbgbvr0Code : ℕ
+dbgbvr0Code = 0xD5300080
+abbrev pub dbgbvr15Code : ℕ
+dbgbvr15Code = 0xD5300F80
+abbrev pub dbgbcr0Code : ℕ
+dbgbcr0Code = 0xD53000A0
+abbrev pub dbgbcr15Code : ℕ
+dbgbcr15Code = 0xD5300FA0
+abbrev pub dbgwvr0Code : ℕ
+dbgwvr0Code = 0xD53000C0
+abbrev pub dbgwvr15Code : ℕ
+dbgwvr15Code = 0xD5300FC0
+abbrev pub dbgwcr0Code : ℕ
+dbgwcr0Code = 0xD53000E0
+abbrev pub dbgwcr15Code : ℕ
+dbgwcr15Code = 0xD5300FE0
+abbrev pub brkBase : ℕ
+brkBase = 0xD4200000
+abbrev pub esrDebugHwBpLow : ℕ
+esrDebugHwBpLow = 0xC0000000
+abbrev pub esrDebugHwBpCur : ℕ
+esrDebugHwBpCur = 0xC4000000
+abbrev pub esrDebugSoftStepLow : ℕ
+esrDebugSoftStepLow = 0xC8000000
+abbrev pub esrDebugSoftStepCur : ℕ
+esrDebugSoftStepCur = 0xCC000000
+abbrev pub esrDebugWatchptLow : ℕ
+esrDebugWatchptLow = 0xD0000000
+abbrev pub esrDebugWatchptCur : ℕ
+esrDebugWatchptCur = 0xD4000000
+abbrev pub esrDebugBrk64 : ℕ
+esrDebugBrk64 = 0xF0000000
+abbrev pub esrDebugWatchWnrBit : ℕ
+esrDebugWatchWnrBit = 0x40
+abbrev pub oslsrOsLockBit : ℕ
+oslsrOsLockBit = 2
