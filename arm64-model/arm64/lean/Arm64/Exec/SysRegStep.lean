@@ -86,6 +86,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .hcrEl2 => m.sys.hcrEl2
   | .cptrEl2 => m.sys.cptrEl2
   | .smcrEl2 => m.sys.smcrEl2
+  | .vncrEl2 => m.sys.vncrEl2
   | .vttbrEl2 => m.sys.vttbrEl2
   | .vtcrEl2 => m.sys.vtcrEl2
   | .vbarEl2 => m.sys.vbarEl2
@@ -229,6 +230,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v } }
   | .cptrEl2 => { m with sys := { m.sys with cptrEl2 := v } }
   | .smcrEl2 => { m with sys := { m.sys with smcrEl2 := v } }
+  | .vncrEl2 => { m with sys := { m.sys with vncrEl2 := v &&& ~~~(0xFFF : UInt64) } }
   | .vttbrEl2 => { m with sys := { m.sys with vttbrEl2 := v }, tlb := m.tlb.invalidateAll }
   | .vtcrEl2 => { m with sys := { m.sys with vtcrEl2 := v }, tlb := m.tlb.invalidateAll }
   | .vbarEl2 => { m with sys := { m.sys with vbarEl2 := v } }
@@ -374,20 +376,30 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       let m' := { m with cpu := s }
       .running (tickAndService (smcException m' imm) 1)
   | .sysRead s rd id =>
-      match trapSysRegAccess m s id false rd with
-      | some trapped => .running (tickAndService trapped 1)
+      match nv2RedirectAddress? m id with
+      | some addr =>
+          let v := m.cpu.mem.read64 addr
+          .running (tickAndService { m with cpu := s.setReg rd v } 1)
       | none =>
-          if id == .iccIar1El1 then
-            let (irq?, gic') := m.gic.acknowledge
-            let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
-            .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
-          else
-            .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
+          match trapSysRegAccess m s id false rd with
+          | some trapped => .running (tickAndService trapped 1)
+          | none =>
+              if id == .iccIar1El1 then
+                let (irq?, gic') := m.gic.acknowledge
+                let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
+                .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
+              else
+                .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
   | .sysWrite s id rn =>
-      match trapSysRegAccess m s id true rn with
-      | some trapped => .running (tickAndService trapped 1)
+      match nv2RedirectAddress? m id with
+      | some addr =>
+          let mem' := s.mem.write64 addr (s.getReg rn)
+          .running (tickAndService { m with cpu := { s with mem := mem' } } 1)
       | none =>
-          .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
+          match trapSysRegAccess m s id true rn with
+          | some trapped => .running (tickAndService trapped 1)
+          | none =>
+              .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
   | .tlbi s isVa isInner rt =>
       .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
   | .tlbiOp s op2 isInner rt =>

@@ -91,6 +91,7 @@ pub data SysRegId : Type 0 where
   smcrEl1 : SysRegId
   cptrEl2 : SysRegId
   smcrEl2 : SysRegId
+  vncrEl2 : SysRegId
   ttbr0El2 : SysRegId
   tcrEl2 : SysRegId
   mairEl2 : SysRegId
@@ -200,6 +201,7 @@ sysRegCode cpacrEl1 = 0xD5381040
 sysRegCode smcrEl1 = 0xD53812C0
 sysRegCode cptrEl2 = 0xD53C1140
 sysRegCode smcrEl2 = 0xD53C12C0
+sysRegCode vncrEl2 = 0xD53C2200
 sysRegCode ttbr0El2 = 0xD53C2000
 sysRegCode tcrEl2 = 0xD53C2040
 sysRegCode mairEl2 = 0xD53CA200
@@ -434,6 +436,34 @@ abbrev pub cptrTcpacBit : ℕ
 cptrTcpacBit = 0x80000000
 abbrev pub sveVlGranule : ℕ
 sveVlGranule = 128
+
+-- HCR_EL2 nested virtualization bits, VNCR_EL2 base mask and NV2 redirect offsets.
+abbrev pub hcrNvBit : ℕ
+hcrNvBit = 0x40000000000
+abbrev pub hcrNv1Bit : ℕ
+hcrNv1Bit = 0x80000000000
+abbrev pub hcrNv2Bit : ℕ
+hcrNv2Bit = 0x200000000000
+abbrev pub vncrBaseMask : ℕ
+vncrBaseMask = 0xFFFFFFFFFFFFF000
+abbrev pub nv2HcrOffset : ℕ
+nv2HcrOffset = 0x78
+abbrev pub nv2VttbrOffset : ℕ
+nv2VttbrOffset = 0x20
+abbrev pub nv2VtcrOffset : ℕ
+nv2VtcrOffset = 0x40
+abbrev pub nv2CntvoffOffset : ℕ
+nv2CntvoffOffset = 0x60
+abbrev pub nv2VncrOffset : ℕ
+nv2VncrOffset = 0xB0
+abbrev pub nv2CntvCvalOffset : ℕ
+nv2CntvCvalOffset = 0x168
+abbrev pub nv2CntvCtlOffset : ℕ
+nv2CntvCtlOffset = 0x170
+abbrev pub nv2CntpCvalOffset : ℕ
+nv2CntpCvalOffset = 0x178
+abbrev pub nv2CntpCtlOffset : ℕ
+nv2CntpCtlOffset = 0x180
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ

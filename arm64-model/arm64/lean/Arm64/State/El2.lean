@@ -8,6 +8,7 @@ namespace Arm64
 structure El2State where
   hcrEl2 : UInt64 := 0
   vttbrEl2 : UInt64 := 0
+  vncrEl2 : UInt64 := 0
   vtcrEl2 : UInt64 := 0
   vbarEl2 : UInt64 := 0
   elrEl2 : UInt64 := 0
@@ -20,13 +21,13 @@ deriving DecidableEq, Repr, Inhabited
 
 def el2ToSysRegs (e : El2State) (sys : SystemRegs) : SystemRegs :=
   { sys with
-      hcrEl2 := e.hcrEl2, vttbrEl2 := e.vttbrEl2, vtcrEl2 := e.vtcrEl2,
+      hcrEl2 := e.hcrEl2, vttbrEl2 := e.vttbrEl2, vncrEl2 := e.vncrEl2, vtcrEl2 := e.vtcrEl2,
       vbarEl2 := e.vbarEl2, elrEl2 := e.elrEl2, spsrEl2 := e.spsrEl2,
       esrEl2 := e.esrEl2, farEl2 := e.farEl2, spEl2 := e.spEl2 }
 
 def sysRegsToEl2 (sys : SystemRegs) (e : El2State) : El2State :=
   { e with
-      hcrEl2 := sys.hcrEl2, vttbrEl2 := sys.vttbrEl2, vtcrEl2 := sys.vtcrEl2,
+      hcrEl2 := sys.hcrEl2, vttbrEl2 := sys.vttbrEl2, vncrEl2 := sys.vncrEl2, vtcrEl2 := sys.vtcrEl2,
       vbarEl2 := sys.vbarEl2, elrEl2 := sys.elrEl2, spsrEl2 := sys.spsrEl2,
       esrEl2 := sys.esrEl2, farEl2 := sys.farEl2, spEl2 := sys.spEl2 }
 

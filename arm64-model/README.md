@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2068 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2095 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -425,7 +425,13 @@ Implemented in `arm64/lean`:
   (SMCR_EL1/2/3.FA64, IsFullA64Enabled), CheckNonStreamingSVEEnabled traps for
   non-streaming SVE loads/gathers/FEXPA/COMPACT/FADDA/FFR operations, and
   FA64 gating of full-A64/NEON vector instructions while scalar A64 remains
-  allowed in streaming mode
+  allowed in streaming mode,
+  HCR_EL2.NV/NV1/NV2 effective NVx state, VNCR_EL2 base-address register
+  (low 12-bit write masking), NV2 memory redirection at EL1 for modeled EL1/EL2
+  and virtual timer system registers (HCR_EL2/VTCR_EL2/VTTBR_EL2/CNTVOFF_EL2/
+  VNCR_EL2 and NV1-gated CNTV_CTL/CVAL_EL0, CNTP_CTL/CVAL_EL0, CPACR_EL1,
+  SMCR_EL1 and related EL1 state) via VNCR_EL2+offset, with MRS/MSR
+  end-to-end redirect tests and EL2/EL1 trap precedence
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

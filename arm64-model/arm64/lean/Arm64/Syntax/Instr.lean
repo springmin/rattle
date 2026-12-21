@@ -532,7 +532,7 @@ inductive SysRegId where
   | erxAddrEl1 | erxMisc0El1 | erxMisc1El1 | erxMisc2El1 | erxMisc3El1
   | erxPfGfEl1 | erxPfGctlEl1 | erxPfGcdnEl1
   | ctrEl0 | ccsidrEl1 | clidrEl1 | ccsidr2El1 | csselrEl1
-  | hcrEl2 | vttbrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2
+  | hcrEl2 | vttbrEl2 | vncrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2
   | esrEl2 | farEl2 | spEl2
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
@@ -602,6 +602,7 @@ def SysRegId.code : SysRegId → UInt32
   | .hcrEl2 => 0xD53C1100
   | .cptrEl2 => 0xD53C1140
   | .smcrEl2 => 0xD53C12C0
+  | .vncrEl2 => 0xD53C2200
   | .vttbrEl2 => 0xD53C2100
   | .vtcrEl2 => 0xD53C2140
   | .vbarEl2 => 0xD53CC000

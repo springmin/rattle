@@ -113,6 +113,7 @@ structure SystemRegs where
   cptrEl2 : UInt64 := 0
   smcrEl2 : UInt64 := 0x40000000
   vttbrEl2 : UInt64 := 0
+  vncrEl2 : UInt64 := 0
   vtcrEl2 : UInt64 := 0
   vbarEl2 : UInt64 := 0
   elrEl2 : UInt64 := 0
@@ -230,6 +231,9 @@ def hcrTeaBit : UInt64 := (1 : UInt64) <<< 37
 
 /-- HCR_EL2 E2H bit: Virtualization Host Extensions enable. -/
 def hcrE2hBit : UInt64 := (1 : UInt64) <<< 34
+def hcrNvBit : UInt64 := (1 : UInt64) <<< 42
+def hcrNv1Bit : UInt64 := (1 : UInt64) <<< 43
+def hcrNv2Bit : UInt64 := (1 : UInt64) <<< 45
 
 /-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
 def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
@@ -309,6 +313,58 @@ def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=
   | .el2 => effectiveHcrE2H m
   | .el0 => effectiveHcrE2H m && effectiveTge m
   | _ => false
+
+/-- Effective value of HCR_EL2.[NV2,NV1,NV] (bits [2:0]). The model uses the
+    deterministic '000' choice when NV=0 rather than an unpredictable value. -/
+def effectiveHcrNvx (m : MachineState) : UInt32 :=
+  let h := m.sys.hcrEl2
+  if (h &&& hcrNvBit) == 0 then 0
+  else
+    (if (h &&& hcrNv2Bit) != 0 then (4 : UInt32) else 0) |||
+    (if (h &&& hcrNv1Bit) != 0 then (2 : UInt32) else 0) |||
+    (1 : UInt32)
+
+def nv2ActiveAtEl1 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 && (effectiveHcrNvx m &&& (4 : UInt32)) != 0
+
+def nv1ActiveAtEl1 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 && (effectiveHcrNvx m &&& (2 : UInt32)) != 0
+
+/-- FEAT_NV2 redirect-to-memory offsets for the modeled system registers.
+    Offsets marked NV1 are only redirected when HCR_EL2.NV1 is effective. -/
+def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
+  if !nv2ActiveAtEl1 m then none
+  else
+    let nv1 := nv1ActiveAtEl1 m
+    match id with
+    | .vttbrEl2 => some 0x20
+    | .vtcrEl2 => some 0x40
+    | .cntvoffEl2 => some 0x60
+    | .hcrEl2 => some 0x78
+    | .vncrEl2 => some 0xB0
+    | .cpacrEl1 => if nv1 then some 0x100 else none
+    | .sctlrEl1 => if nv1 then some 0x110 else none
+    | .actlrEl1 => if nv1 then some 0x118 else none
+    | .tcrEl1 => if nv1 then some 0x120 else none
+    | .mairEl1 => if nv1 then some 0x140 else none
+    | .esrEl1 => if nv1 then some 0x138 else none
+    | .spsrEl1 => if nv1 then some 0x160 else none
+    | .ttbr0El1 => if nv1 then some 0x200 else none
+    | .ttbr1El1 => if nv1 then some 0x210 else none
+    | .farEl1 => if nv1 then some 0x220 else none
+    | .elrEl1 => if nv1 then some 0x230 else none
+    | .vbarEl1 => if nv1 then some 0x250 else none
+    | .smcrEl1 => if nv1 then some 0x1F0 else none
+    | .cntvCvalEl0 => if nv1 then some 0x168 else none
+    | .cntvCtlEl0 => if nv1 then some 0x170 else none
+    | .cntpCvalEl0 => if nv1 then some 0x178 else none
+    | .cntpCtlEl0 => if nv1 then some 0x180 else none
+    | _ => none
+
+def nv2RedirectAddress? (m : MachineState) (id : SysRegId) : Option UInt64 :=
+  match nv2RedirectOffset? m id with
+  | some off => some ((m.sys.vncrEl2 &&& ~~~(0xFFF : UInt64)) + off)
+  | none => none
 
 /-- CPACR_EL1/CPTR_EL2 field encodings. -/
 def cpacrFpenBits (v : UInt64) : UInt64 := (v >>> 20) &&& 3
@@ -810,7 +866,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 => .el1
-  | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
+  | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
