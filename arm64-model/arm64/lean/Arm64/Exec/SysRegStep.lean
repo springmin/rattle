@@ -121,6 +121,11 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .hcrxEl2 => m.sys.hcrxEl2
   | .hstrEl2 => m.sys.hstrEl2
   | .tfsrEl2 => m.sys.tfsrEl2
+  | .hfgrtrEl2 => m.sys.hfgrtrEl2 &&& hfgrtrEl2ValidMask
+  | .hfgwtrEl2 => m.sys.hfgwtrEl2 &&& hfgwtrEl2ValidMask
+  | .hdfgrtrEl2 => m.sys.hdfgrtrEl2 &&& hdfgrtrEl2ValidMask
+  | .hdfgwtrEl2 => m.sys.hdfgwtrEl2 &&& hdfgwtrEl2ValidMask
+  | .hfgitrEl2 => m.sys.hfgitrEl2 &&& hfgitrEl2ValidMask
   | .iccIar1El1 => 1023
   | .iccEoir1El1 => 0
   | .iccPmrEl1 => m.gic.priorityMask.toUInt64
@@ -306,6 +311,11 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .hcrxEl2 => { m with sys := { m.sys with hcrxEl2 := v &&& hcrxEl2ValidMask } }
   | .hstrEl2 => { m with sys := { m.sys with hstrEl2 := v &&& hstrEl2ValidMask } }
   | .tfsrEl2 => { m with sys := { m.sys with tfsrEl2 := v } }
+  | .hfgrtrEl2 => { m with sys := { m.sys with hfgrtrEl2 := v &&& hfgrtrEl2ValidMask } }
+  | .hfgwtrEl2 => { m with sys := { m.sys with hfgwtrEl2 := v &&& hfgwtrEl2ValidMask } }
+  | .hdfgrtrEl2 => { m with sys := { m.sys with hdfgrtrEl2 := v &&& hdfgrtrEl2ValidMask } }
+  | .hdfgwtrEl2 => { m with sys := { m.sys with hdfgwtrEl2 := v &&& hdfgwtrEl2ValidMask } }
+  | .hfgitrEl2 => { m with sys := { m.sys with hfgitrEl2 := v &&& hfgitrEl2ValidMask } }
   | .iccEoir1El1 =>
       let irq := v.toNat
       { m with gic := m.gic.eoi irq }
@@ -431,8 +441,7 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   | .svc s imm =>
       let m' := { m with cpu := s }
       if takeSvc then
-        .running (tickAndService
-          (takeException m' .synchronous (svcSource m'.sys.pstate) (esrForSvc imm)) 1)
+        .running (tickAndService (svcException m' imm) 1)
       else .svc m' imm
   | .hvc s imm =>
       let m' := { m with cpu := s }

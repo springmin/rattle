@@ -72,13 +72,19 @@ def esrForTlbiTrap (isVa isInner : Bool) (rt : Reg) : UInt32 :=
     ((8 : UInt32) <<< 14) ||| (crm <<< 10) ||| (op2 <<< 7) ||| rtField
   (0x62000000 : UInt32) ||| iss
 
-/-- Execute a TLBI instruction, trapping to EL2 when HCR_EL2.TTLB applies. -/
+/-- HFGITR_EL2 bit for TLBI VMALLE1/VAE1 inline and IS variants. -/
+def tlbiFgtBit (isVa isInner : Bool) : Nat :=
+  if !isVa then (if isInner then 28 else 42)
+  else (if isInner then 29 else 43)
+
+/-- Execute a TLBI instruction, trapping to EL2 when HCR_EL2.TTLB or the
+    HFGITR_EL2 fine-grained trap bit applies. -/
 def executeTlbi (m : MachineState) (s : State) (isVa isInner : Bool)
     (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
   if m.sys.currentEl == .el0 then
     takeException m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
-  else if ttlbTrapsToEl2 m' then
+  else if ttlbTrapsToEl2 m' || hfgitrTrapsToEl2 m' (tlbiFgtBit isVa isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
   else if isVa then tlbiVae1 m' (s.getReg rt)
   else tlbiVmalle1 m'
@@ -104,13 +110,20 @@ def esrForTlbiOpTrap (op2 : UInt32) (isInner : Bool) (rt : Reg) : UInt32 :=
     rt.val.toUInt32
   (0x62000000 : UInt32) ||| iss
 
+/-- HFGITR_EL2 bit for TLBI ASIDE1/VAAE1/VALE1/VAALE1 inline and IS variants. -/
+def tlbiOpFgtBit (op2 : UInt32) (isInner : Bool) : Nat :=
+  let base := if op2 == 2 then 44 else if op2 == 3 then 45
+    else if op2 == 5 then 46 else 47
+  if isInner then base - 14 else base
+
 /-- Execute an extended TLBI operation (ASIDE1/VAAE1/VALE1/VAALE1 variants). -/
 def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
     (isInner : Bool) (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
   if m.sys.currentEl == .el0 then
     takeException m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
-  else if ttlbTrapsToEl2 m' then
+  else if ttlbTrapsToEl2 m' ||
+      hfgitrTrapsToEl2 m' (tlbiOpFgtBit op2 isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
   else if op2 == 2 then
     let asid := (s.getReg rt >>> 48) &&& 0xFFFF
@@ -147,7 +160,7 @@ def executeDcZva (m : MachineState) (s : State) (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
   if m'.sys.currentEl == .el0 && (m'.sys.sctlrEl1 &&& sctlrDzeBit) == 0 then
     takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
-  else if dcZvaTrapsToEl2 m' then
+  else if dcZvaTrapsToEl2 m' || hfgitrTrapsToEl2 m' 11 then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcZvaTrap rt)
   else
     let blockBytes := dcZvaBlockBytesOf m'.sys.dczidEl0
@@ -204,18 +217,35 @@ def esrForDcCacheTrap (op : UInt32) (rt : Reg) : UInt32 :=
     (op2 <<< 7) ||| rt.val.toUInt32
   (0x62000000 : UInt32) ||| iss
 
+/-- HFGITR_EL2 bit for modeled DC/IC cache maintenance operation numbers. -/
+def dcCacheFgtBit (op : UInt32) : Nat :=
+  match op with
+  | 0 => 4
+  | 1 => 5
+  | 2 => 6
+  | 3 => 3
+  | 4 => 54
+  | 5 => 7
+  | 6 => 10
+  | 7 => 8
+  | 8 => 9
+  | 9 => 2
+  | 10 => 1
+  | _ => 0
+
 /-- Execute DC/IC cache maintenance. Set/way ops trap EL0 to EL1 and use
     HCR_EL2.TSW at EL1. Point-of-Coherency ops use HCR_EL2.TPCP and
     Point-of-Unification ops use HCR_EL2.TPU; EL0 access requires
-    SCTLR_EL1.UCI except for privileged-only IVAC/IALLU/IALLUIS. All
-    untrapped cache operations are no-ops in this cacheless model. -/
+    SCTLR_EL1.UCI except for privileged-only IVAC/IALLU/IALLUIS. The
+    HFGITR_EL2 fine-grained trap bits trap EL1 (and permitted EL0) to EL2.
+    Untrapped cache operations are no-ops in this cacheless model. -/
 def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
     (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
   if op <= 2 then
     if m'.sys.currentEl == .el0 then
       takeException m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
-    else if dcSetWayTrapsToEl2 m' then
+    else if dcSetWayTrapsToEl2 m' || hfgitrTrapsToEl2 m' (dcCacheFgtBit op) then
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
     else m'
   else
@@ -227,6 +257,8 @@ def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
     else if (el == .el0 || el == .el1) &&
         ((dcCacheIsPoc op && (m'.sys.hcrEl2 &&& hcrTpcpBit) != 0) ||
          (dcCacheIsPou op && (m'.sys.hcrEl2 &&& hcrTpuBit) != 0)) then
+      takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
+    else if hfgitrTrapsToEl2 m' (dcCacheFgtBit op) then
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
     else m'
 
@@ -614,7 +646,7 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | .svc s imm =>
       let m' := { m with cpu := s }
       if takeSvc then
-        .running (advance (takeException m' .synchronous (svcSource m'.sys.pstate) (esrForSvc imm)))
+        .running (advance (svcException m' imm))
       else
         .svc m' imm
   | .hvc s imm =>

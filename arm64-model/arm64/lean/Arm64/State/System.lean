@@ -130,6 +130,11 @@ structure SystemRegs where
   hcrxEl2 : UInt64 := 0
   hstrEl2 : UInt64 := 0
   tfsrEl2 : UInt64 := 0
+  hfgrtrEl2 : UInt64 := 0
+  hfgwtrEl2 : UInt64 := 0
+  hdfgrtrEl2 : UInt64 := 0
+  hdfgwtrEl2 : UInt64 := 0
+  hfgitrEl2 : UInt64 := 0
   elrEl2 : UInt64 := 0
   spsrEl2 : PState := {}
   esrEl2 : UInt32 := 0
@@ -177,6 +182,7 @@ def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
 def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
 def scrTerrBit : UInt64 := (1 : UInt64) <<< 15
+def scrFgtenBit : UInt64 := (1 : UInt64) <<< 27
 def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
 def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
@@ -233,6 +239,13 @@ def hcrxEl2ValidMask : UInt64 := 0x5C0DFFF
 
 /-- HSTR_EL2 modeled CP15 trap bits [15:0] plus TEE/TJDBX [17:16]. -/
 def hstrEl2ValidMask : UInt64 := 0x3FFFF
+
+/-- FEAT_FGT fine-grained trap registers: architectural implemented fields. -/
+def hfgrtrEl2ValidMask : UInt64 := 0xFFF7FFFFFFFFFFFF
+def hfgwtrEl2ValidMask : UInt64 := 0xFFF7BAFFE9DB39FB
+def hdfgrtrEl2ValidMask : UInt64 := 0xFFFDFB3FFFCFFEFF
+def hdfgwtrEl2ValidMask : UInt64 := 0x73F7763BBFBFFDBF
+def hfgitrEl2ValidMask : UInt64 := 0xDFFFFFFFFFFFFFFF
 
 /-- HCR_EL2 virtual-memory control-register trap bits (write/read). -/
 def hcrTvmBit : UInt64 := (1 : UInt64) <<< 26
@@ -372,6 +385,21 @@ def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=
   | .el0 => effectiveHcrE2H m && effectiveTge m
   | _ => false
 
+/-- FEAT_FGT fine-grained traps are active for AArch64 EL0/EL1 when EL2 is
+    present, the regime is not VHE host (E2H&TGE), and SCR_EL3.FGTEn=1. -/
+def fgtActive (m : MachineState) : Bool :=
+  (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+    !(effectiveHcrE2H m && effectiveTge m) &&
+    (m.sys.scrEl3 &&& scrFgtenBit) != 0
+
+/-- One bit in HFGITR_EL2. -/
+def hfgitrBit (m : MachineState) (bit : Nat) : Bool :=
+  ((m.sys.hfgitrEl2 >>> UInt64.ofNat bit) &&& 1) != 0
+
+/-- Whether a fine-grained HFGITR_EL2 bit traps the current instruction to EL2. -/
+def hfgitrTrapsToEl2 (m : MachineState) (bit : Nat) : Bool :=
+  fgtActive m && hfgitrBit m bit
+
 /-- CNTHCTL_EL2.CNT[VP]MASK hides timer interrupt lines in Root/Realm state. -/
 def timerMaskedByCnthctl (m : MachineState) (isVirtual : Bool) : Bool :=
   (m.sys.security == .root || m.sys.security == .secure) &&
@@ -496,6 +524,11 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .vpidrEl2 => some 0x88
     | .tpidrEl2 => some 0x90
     | .hcrxEl2 => some 0xA0
+    | .hfgrtrEl2 => some 0x1B8
+    | .hfgwtrEl2 => some 0x1C0
+    | .hfgitrEl2 => some 0x1C8
+    | .hdfgrtrEl2 => some 0x1D0
+    | .hdfgwtrEl2 => some 0x1D8
     | .cntpoffEl2 => some 0x1A8
     | .spEl1 => some 0x240
     | .contextidrEl1 => if nv1 then some 0x108 else none
@@ -868,8 +901,13 @@ def eret (m : MachineState) : MachineState :=
     let sys := { m.sys with currentEl := spsr.el, pstate := spsr }
     { m with cpu := cpu, sys := sys }
 
+def eretFgtTrapsToEl2 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 && fgtActive m && hfgitrBit m 51
+
 def eretSystem (m : MachineState) : MachineState :=
-  if eretTrapsToEl2 m then
+  if eretFgtTrapsToEl2 m then
+    takeExceptionToEl2 m .synchronous .lowerA64 esrForEretTrap
+  else if eretTrapsToEl2 m then
     takeExceptionToEl2 m .synchronous .lowerA64 esrForEretTrap
   else eret m
 
@@ -1161,6 +1199,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
+  | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
   | .ichLr2El2 | .ichLr3El2
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
@@ -1247,7 +1286,98 @@ def fpmrDirectTrapTarget (m : MachineState) : SysRegTrapTarget :=
   else if el != .el3 && (m.sys.scrEl3 &&& scrEnfpmBit) == 0 then .toEl3
   else .none
 
-def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRegTrapTarget :=
+def isFgtEl2Reg : SysRegId → Bool
+  | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2 => true
+  | _ => false
+
+/-- Fine-grained read trap bit (HFGRTR/HDFGRTR) for modeled EL1/EL0 registers. -/
+def fgtReadBit? : SysRegId → Option Nat
+  | .afsr0El1 => some 0
+  | .afsr1El1 => some 1
+  | .aidrEl1 => some 2
+  | .amairEl1 => some 3
+  | .ccsidrEl1 => some 9
+  | .clidrEl1 => some 10
+  | .contextidrEl1 => some 11
+  | .cpacrEl1 => some 12
+  | .csselrEl1 => some 13
+  | .ctrEl0 => some 14
+  | .dczidEl0 => some 15
+  | .esrEl1 => some 16
+  | .farEl1 => some 17
+  | .lorCEl1 => some 19
+  | .lorEaEl1 => some 20
+  | .lorIdEl1 => some 21
+  | .lorNEl1 => some 22
+  | .lorSaEl1 => some 23
+  | .mairEl1 => some 24
+  | .revidrEl1 => some 28
+  | .sctlrEl1 => some 29
+  | .tcrEl1 => some 32
+  | .tpidrEl1 => some 33
+  | .tpidrroEl0 => some 34
+  | .tpidrEl0 => some 35
+  | .ttbr0El1 => some 36
+  | .ttbr1El1 => some 37
+  | .vbarEl1 => some 38
+  | .iccIgrpen1El1 => some 39
+  | .errIdrEl1 => some 40
+  | .errSelrEl1 => some 41
+  | .erxFrEl1 => some 42
+  | .erxCtlrEl1 => some 43
+  | .erxStatusEl1 => some 44
+  | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1 => some 45
+  | .erxPfGfEl1 => some 46
+  | .erxPfGctlEl1 => some 47
+  | .erxPfGcdnEl1 => some 48
+  | .erxAddrEl1 => some 49
+  | _ => none
+
+/-- Fine-grained write trap bit (HFGWTR/HDFGWTR) for modeled EL1/EL0 registers. -/
+def fgtWriteBit? : SysRegId → Option Nat
+  | .afsr0El1 => some 0
+  | .afsr1El1 => some 1
+  | .amairEl1 => some 3
+  | .contextidrEl1 => some 11
+  | .cpacrEl1 => some 12
+  | .csselrEl1 => some 13
+  | .esrEl1 => some 16
+  | .farEl1 => some 17
+  | .lorCEl1 => some 19
+  | .lorEaEl1 => some 20
+  | .lorNEl1 => some 22
+  | .lorSaEl1 => some 23
+  | .mairEl1 => some 24
+  | .sctlrEl1 => some 29
+  | .tcrEl1 => some 32
+  | .tpidrEl1 => some 33
+  | .tpidrroEl0 => some 34
+  | .tpidrEl0 => some 35
+  | .ttbr0El1 => some 36
+  | .ttbr1El1 => some 37
+  | .vbarEl1 => some 38
+  | .iccIgrpen1El1 => some 39
+  | .errSelrEl1 => some 41
+  | .erxCtlrEl1 => some 43
+  | .erxStatusEl1 => some 44
+  | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1 => some 45
+  | .erxPfGctlEl1 => some 47
+  | .erxPfGcdnEl1 => some 48
+  | .erxAddrEl1 => some 49
+  | _ => none
+
+/-- Whether a modeled EL1/EL0 system register has its HFGRTR/HFGWTR trap bit set. -/
+def fgtSystemRegTrapBit (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  let bit? := if isWrite then fgtWriteBit? id else fgtReadBit? id
+  match bit? with
+  | none => false
+  | some bit =>
+      let reg := if isWrite then m.sys.hfgwtrEl2 else m.sys.hfgrtrEl2
+      ((reg >>> UInt64.ofNat bit) &&& 1) != 0
+
+def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .fpmr then fpmrDirectTrapTarget m
   else if isTimerEl02Reg id then
@@ -1260,7 +1390,11 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
   match sysRegClass id with
   | .el3 => if el == .el3 then .none else .toEl3
   | .el2 =>
-      if id == .cptrEl2 && el == .el2 &&
+      if isFgtEl2Reg id then
+        if el == .el2 && (m.sys.scrEl3 &&& scrFgtenBit) == 0 then .toEl3
+        else if el == .el0 || el == .el1 then .toEl2
+        else .none
+      else if id == .cptrEl2 && el == .el2 &&
           (m.sys.cptrEl3 &&& cptrTcpacBit) != 0 then .toEl3
       else if el == .el0 || el == .el1 then .toEl2
       else .none
@@ -1337,9 +1471,24 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
         else if el == .el0 && !(el0TimerAccessAllowed m.sys id isWrite) then .toEl1
         else .none
 
-/-- Take the synchronous exception caused by an EL0 `SVC #imm16`. -/
+/-- System-register trap target including FEAT_FGT fine-grained traps. Fine-
+    grained traps to EL2 override trap-to-EL3 but not an undef-to-EL1 trap. -/
+def sysRegTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let base := sysRegTrapTargetBase m id isWrite
+  if isFgtEl2Reg id then base
+  else if fgtActive m && fgtSystemRegTrapBit m id isWrite &&
+      base != .toEl1 then .toEl2
+  else base
+
+/-- Take the synchronous exception caused by an EL0/EL1 `SVC #imm16`,
+    including the HFGITR_EL2.SVC_EL0/SVC_EL1 fine-grained trap to EL2. -/
 def svcException (m : MachineState) (imm : UInt32 := 0) : MachineState :=
-  takeException m .synchronous (svcSource m.sys.pstate) (esrForSvc imm)
+  let fgtBit := if m.sys.currentEl == .el0 then 52 else 53
+  if fgtActive m && hfgitrBit m fgtBit then
+    takeExceptionToEl2 m .synchronous .lowerA64 (esrForSvc imm)
+  else
+    takeException m .synchronous (svcSource m.sys.pstate) (esrForSvc imm)
 
 /-- Take the synchronous exception caused by `HVC #imm16`, entering EL2.
     SCR_EL3.HCE=0 makes HVC UNDEFINED at EL1 and EL0. -/

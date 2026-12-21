@@ -87,6 +87,11 @@ pub data SysRegId : Type 0 where
   cntpoffEl2 : SysRegId
   hcrxEl2 : SysRegId
   hstrEl2 : SysRegId
+  hfgrtrEl2 : SysRegId
+  hfgwtrEl2 : SysRegId
+  hdfgrtrEl2 : SysRegId
+  hdfgwtrEl2 : SysRegId
+  hfgitrEl2 : SysRegId
   tfsrEl2 : SysRegId
   contextidrEl1 : SysRegId
   afsr0El1 : SysRegId
@@ -217,6 +222,11 @@ sysRegCode vmpidrEl2 = 0xD53C00A0
 sysRegCode cntpoffEl2 = 0xD53CE0C0
 sysRegCode hcrxEl2 = 0xD53C1240
 sysRegCode hstrEl2 = 0xD53C1160
+sysRegCode hfgrtrEl2 = 0xD53C1180
+sysRegCode hfgwtrEl2 = 0xD53C11A0
+sysRegCode hdfgrtrEl2 = 0xD53C3180
+sysRegCode hdfgwtrEl2 = 0xD53C31A0
+sysRegCode hfgitrEl2 = 0xD53C11C0
 sysRegCode tfsrEl2 = 0xD53C5600
 sysRegCode contextidrEl1 = 0xD538D020
 sysRegCode afsr0El1 = 0xD5385100
@@ -532,6 +542,16 @@ abbrev pub nv2CntpCvalOffset : ℕ
 nv2CntpCvalOffset = 0x178
 abbrev pub nv2CntpCtlOffset : ℕ
 nv2CntpCtlOffset = 0x180
+abbrev pub nv2HfgrtrOffset : ℕ
+nv2HfgrtrOffset = 0x1B8
+abbrev pub nv2HfgwtrOffset : ℕ
+nv2HfgwtrOffset = 0x1C0
+abbrev pub nv2HfgitrOffset : ℕ
+nv2HfgitrOffset = 0x1C8
+abbrev pub nv2HdfgrtrOffset : ℕ
+nv2HdfgrtrOffset = 0x1D0
+abbrev pub nv2HdfgwtrOffset : ℕ
+nv2HdfgwtrOffset = 0x1D8
 abbrev pub eretTrapEsrBase : ℕ
 eretTrapEsrBase = 0x6A000000
 abbrev pub hcrEl2ValidMask : ℕ
@@ -880,3 +900,30 @@ hcrxEnfpmBit = 0x800000
 
 abbrev pub fpmrWritableMask : ℕ
 fpmrWritableMask = 0x3FFF7FC1FF
+
+abbrev pub scrFgtenBit : ℕ
+scrFgtenBit = 0x8000000
+abbrev pub hfgrtrEl2ValidMask : ℕ
+hfgrtrEl2ValidMask = 0xFFF7FFFFFFFFFFFF
+abbrev pub hfgwtrEl2ValidMask : ℕ
+hfgwtrEl2ValidMask = 0xFFF7BAFFE9DB39FB
+abbrev pub hdfgrtrEl2ValidMask : ℕ
+hdfgrtrEl2ValidMask = 0xFFFDFB3FFFCFFEFF
+abbrev pub hdfgwtrEl2ValidMask : ℕ
+hdfgwtrEl2ValidMask = 0x73F7763BBFBFFDBF
+abbrev pub hfgitrEl2ValidMask : ℕ
+hfgitrEl2ValidMask = 0xDFFFFFFFFFFFFFFF
+abbrev pub hfgitrDczvaBit : ℕ
+hfgitrDczvaBit = 11
+abbrev pub hfgitrEretBit : ℕ
+hfgitrEretBit = 51
+abbrev pub hfgitrSvcEl0Bit : ℕ
+hfgitrSvcEl0Bit = 52
+abbrev pub hfgitrSvcEl1Bit : ℕ
+hfgitrSvcEl1Bit = 53
+abbrev pub hfgitrDcCvacBit : ℕ
+hfgitrDcCvacBit = 54
+abbrev pub hfgitrTlbiVmalle1Bit : ℕ
+hfgitrTlbiVmalle1Bit = 42
+abbrev pub hfgitrTlbiVae1Bit : ℕ
+hfgitrTlbiVae1Bit = 43

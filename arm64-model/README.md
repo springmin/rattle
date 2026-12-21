@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3151 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3192 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -460,6 +460,16 @@ Implemented in `arm64/lean`:
   CONTEXTIDR_EL1/AFSR0_EL1/AFSR1_EL1/AMAIR_EL1/ZCR_EL1/TFSR_EL1 slots, and
   TFSR_EL2 NV2 register redirection to TFSR_EL1 with encode/decode and
   end-to-end MRS/MSR tests,
+  FEAT_FGT fine-grained traps: HFGRTR_EL2/HFGWTR_EL2/HDFGRTR_EL2/HDFGWTR_EL2/
+  HFGITR_EL2 MRS/MSR encodings and writable field masks, SCR_EL3.FGTEn gating
+  of EL2 FGT-register access (EL3 trap when disabled) and EL0/EL1 access
+  traps to EL2, NV2 VNCR redirect offsets for all five FGT registers,
+  HFGRTR/HFGWTR fine-grained read/write system-register traps for modeled
+  EL1/EL0 registers with host-EL0 exclusion, inactive-when-FGTEn=0 behavior
+  and FGT-to-EL2 priority over SCR_EL3 traps, plus HFGITR_EL2 traps for
+  SVC_EL0/SVC_EL1, ERET (priority over NV), DC ZVA, TLBI VMALLE1/VAE1 and
+  ASIDE1/VAAE1/VALE1/VAALE1 inline/IS variants, and DC/IC cache maintenance
+  operations with end-to-end tests,
   HCRX_EL2/HSTR_EL2/ZCR_EL1/CNTPOFF_EL2 behavioral slices: HCRX_EL2
   implemented-bit write mask (0x5C0DFFF) and SCR_EL3.HXEn gating of
   IsHCRXEL2Enabled/effective HCRX bits, HCRX_EL2.TMEA virtual SError routing
