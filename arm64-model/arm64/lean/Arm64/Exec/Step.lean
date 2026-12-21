@@ -5421,6 +5421,46 @@ def smeZipUzpState (kind : SmeZipUzpKind) (bits nreg vl zd zn zm : Nat)
         let a2 := a1.setZ (x (zd + 2)) r2
         a2.setZ (x (zd + 3)) r3
 
+/-- Elementwise 32/64-bit integer ADD/SUB of two Z vectors for ZA updates. -/
+def smeZaArithVec (isSub : Bool) (bits vl : Nat)
+    (a b : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let x := a.getLane bits i
+        let y := b.getLane bits i
+        let r := (if isSub then x - y else x + y) &&& mask
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 multi-vector ZA single-vector ADD/SUB. The selected ZA
+    rows start at (Wv + offset) mod (VL/8/nreg) and advance by that stride. -/
+def smeZaArithState (isSub : Bool) (form : SmeZaArithForm)
+    (bits nreg vl wvVal offset zn zm : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let row := vec0 + r * vstride
+          let (a, b) : ZReg × ZReg :=
+            match form with
+            | .zzv =>
+                (sve.getZ (x ((zn + r) % 32)), sve.getZ (x zm))
+            | .zzw =>
+                (sve.getZ (x (zn + r)), sve.getZ (x (zm + r)))
+            | .zw =>
+                (smeGetRow sme row, sve.getZ (x (zm + r)))
+          let res := smeZaArithVec isSub bits vl a b
+          go fuel (r + 1) (smeSetRow acc row res)
+    go nreg 0 sme
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7663,6 +7703,15 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sve' := smeZipUzpState kind bits.toNat nreg.toNat
                     s.sve.vl zd.val zn.val zm.val s.sve
                   .running { next with sve := sve' }
+              | .zaArith kind form bits nreg wv offset zn zm =>
+                  let isSub :=
+                    match kind with
+                    | .add => false
+                    | .sub => true
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaArithState isSub form bits.toNat nreg.toNat
+                    s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
+                  .running { next with sme := sme' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)
                     imm.toNat s.sve.vl

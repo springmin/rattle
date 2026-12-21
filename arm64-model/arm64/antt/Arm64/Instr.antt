@@ -1869,6 +1869,38 @@ abbrev pub smeZipUzpZdTwoShift : ℕ
 smeZipUzpZdTwoShift = 1
 abbrev pub smeZipUzpZdFourShift : ℕ
 smeZipUzpZdFourShift = 2
+abbrev pub smeZaArithZzvTwoBase : ℕ
+smeZaArithZzvTwoBase = 0xC1201810
+abbrev pub smeZaArithZzvFourBase : ℕ
+smeZaArithZzvFourBase = 0xC1301810
+abbrev pub smeZaArithZzwTwoBase : ℕ
+smeZaArithZzwTwoBase = 0xC1A01810
+abbrev pub smeZaArithZzwFourBase : ℕ
+smeZaArithZzwFourBase = 0xC1A11810
+abbrev pub smeZaArithZwTwoBase : ℕ
+smeZaArithZwTwoBase = 0xC1A01C10
+abbrev pub smeZaArithZwFourBase : ℕ
+smeZaArithZwFourBase = 0xC1A11C10
+abbrev pub smeZaArithZzvMask : ℕ
+smeZaArithZzvMask = 0xFFB09C10
+abbrev pub smeZaArithZzwTwoMask : ℕ
+smeZaArithZzwTwoMask = 0xFFA19C30
+abbrev pub smeZaArithZzwFourMask : ℕ
+smeZaArithZzwFourMask = 0xFFA39C70
+abbrev pub smeZaArithZwTwoMask : ℕ
+smeZaArithZwTwoMask = 0xFFBF9C30
+abbrev pub smeZaArithZwFourMask : ℕ
+smeZaArithZwFourMask = 0xFFBF9C70
+abbrev pub smeZaArithSubBit : ℕ
+smeZaArithSubBit = 8
+abbrev pub smeZaArithSzBit : ℕ
+smeZaArithSzBit = 0x400000
+abbrev pub smeZaArithRvShift : ℕ
+smeZaArithRvShift = 13
+abbrev pub smeZaArithWvBase : ℕ
+smeZaArithWvBase = 8
+abbrev pub smeZaArithWvMask : ℕ
+smeZaArithWvMask = 3
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ
