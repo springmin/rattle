@@ -168,6 +168,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ichLr2El2 => m.gic.getIchLr 2
   | .ichLr3El2 => m.gic.getIchLr 3
   | .svcr => m.cpu.sme.svcr
+  | .fpmr => m.cpu.fpmr &&& fpmrWritableMask
   | .scrEl3 => m.sys.scrEl3
   | .vbarEl3 => m.sys.vbarEl3
   | .elrEl3 => m.sys.elrEl3
@@ -361,6 +362,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .ichLr2El2 => { m with gic := m.gic.setIchLr 2 v }
   | .ichLr3El2 => { m with gic := m.gic.setIchLr 3 v }
   | .svcr => { m with cpu := m.cpu.writeSvcr v }
+  | .fpmr => { m with cpu := { m.cpu with fpmr := v &&& fpmrWritableMask } }
   | .scrEl3 =>
       let sec :=
         if m.sys.currentEl == .el3 then .secure
@@ -452,12 +454,17 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
               match trapSysRegAccess m s id false rd with
               | some trapped => .running (tickAndService trapped 1)
               | none =>
-                  if id == .iccIar1El1 then
-                    let (irq?, gic') := m.gic.acknowledge
-                    let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
-                    .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
-                  else
-                    .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
+                  match (if id == .fpmr then checkFpEnabledTarget m else none) with
+                  | some trap =>
+                      .running (tickAndService
+                        (takeAccessTrap { m with cpu := s } trap) 1)
+                  | none =>
+                      if id == .iccIar1El1 then
+                        let (irq?, gic') := m.gic.acknowledge
+                        let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
+                        .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
+                      else
+                        .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
   | .sysWrite s id rn =>
       match nv2RedirectAddress? m id with
       | some addr =>
@@ -472,7 +479,12 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
               match trapSysRegAccess m s id true rn with
               | some trapped => .running (tickAndService trapped 1)
               | none =>
-                  .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
+                  match (if id == .fpmr then checkFpEnabledTarget m else none) with
+                  | some trap =>
+                      .running (tickAndService
+                        (takeAccessTrap { m with cpu := s } trap) 1)
+                  | none =>
+                      .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
   | .tlbi s isVa isInner rt =>
       .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
   | .tlbiOp s op2 isInner rt =>

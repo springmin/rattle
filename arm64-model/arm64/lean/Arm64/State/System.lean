@@ -184,6 +184,10 @@ def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
 
+/-- Writable/implemented FPMR fields: F8S1[2:0], F8S2[5:3], F8D[8:6],
+    OSM[14], OSC[15], LSCALE[22:16], NSCALE[31:24], LSCALE2[37:32]. -/
+def fpmrWritableMask : UInt64 := 0x3FFF7FC1FF
+
 /-- ESR value for an AArch64 undefined instruction exception. -/
 def esrForUndefinedInstruction : UInt32 := 0x02000000
 
@@ -1000,6 +1004,17 @@ def checkSmeAndZaEnabledTarget (m : MachineState) : Option AccessTrap :=
         some { kind := .sme .inactiveZA, target := m.sys.currentEl }
       else none
 
+/-- CheckFPEnabled: CPACR_EL1/CPTR_EL2/CPTR_EL3 FP access controls. -/
+def checkFpEnabledTarget (m : MachineState) : Option AccessTrap :=
+  let el := m.sys.currentEl
+  if cpacrCheckedAt m el && cpacrEl1FpDisabledAt m el then
+    some { kind := .fpAccess, target := .el1 }
+  else if cptrCheckedAt el && cptrEl2FpDisabledAt m el then
+    some { kind := .fpAccess, target := .el2 }
+  else if (m.sys.cptrEl3 &&& cptrEl3TfpBit) != 0 then
+    some { kind := .fpAccess, target := .el3 }
+  else none
+
 /-- CheckFPMREnabled: indirect FPMR accesses are undefined when SCTLR_ELx/
     HCRX_EL2/SCR_EL3.EnFPM are disabled at the current execution regime. -/
 def checkFpmrEnabledTarget (m : MachineState) : Option AccessTrap :=
@@ -1124,7 +1139,7 @@ deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
   | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl | .spsel
-  | .svcr => .el0
+  | .svcr | .fpmr => .el0
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0
@@ -1218,9 +1233,24 @@ inductive SysRegTrapTarget where
   | none | toEl1 | toEl2 | toEl3
 deriving DecidableEq, Repr, Inhabited
 
+/-- Direct MRS/MSR FPMR trap target selected by the first failing EnFPM
+    control (SystemRegisterTrap), unlike indirect accesses which Undefined. -/
+def fpmrDirectTrapTarget (m : MachineState) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let inHost0 := elIsInHost m .el0
+  if el == .el0 && !inHost0 &&
+      (m.sys.sctlrEl1 &&& sctlrEnfpmBit) == 0 then .toEl1
+  else if el == .el0 && inHost0 &&
+      (m.sys.sctlrEl2 &&& sctlrEnfpmBit) == 0 then .toEl2
+  else if (el == .el0 || el == .el1) && !(el == .el0 && inHost0) &&
+      (!isHcrxEl2Enabled m || (m.sys.hcrxEl2 &&& hcrxEnfpmBit) == 0) then .toEl2
+  else if el != .el3 && (m.sys.scrEl3 &&& scrEnfpmBit) == 0 then .toEl3
+  else .none
+
 def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
-  if isTimerEl02Reg id then
+  if id == .fpmr then fpmrDirectTrapTarget m
+  else if isTimerEl02Reg id then
     if el == .el3 || el == .el2 then .none
     else if el == .el1 && isTimerEl02CtlCval id &&
         effectiveHcrNvx m == (5 : UInt32) &&

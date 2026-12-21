@@ -2886,3 +2886,6 @@ abbrev pub smeFp8Mop4Mask16 : ℕ
 smeFp8Mop4Mask16 = 0xFFE1FC3E
 abbrev pub smeFp8Mop4Mask32 : ℕ
 smeFp8Mop4Mask32 = 0xFFE1FC3C
+
+abbrev pub fpmrSysRegCode : ℕ
+fpmrSysRegCode = 0xD53B4440

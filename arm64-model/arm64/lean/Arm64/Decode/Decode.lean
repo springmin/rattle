@@ -841,6 +841,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53C4100 then some .spEl1
   else if base = 0xD53B4200 then some .nzcv
   else if base = 0xD53B4240 then some .svcr
+  else if base = 0xD53B4440 then some .fpmr
   else if base = 0xD53B4220 then some .daif
   else if base = 0xD5384240 then some .currentEl
   else if base = 0xD5384200 then some .spsel

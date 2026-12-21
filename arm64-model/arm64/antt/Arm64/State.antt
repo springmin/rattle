@@ -877,3 +877,6 @@ abbrev pub sctlrEnfpmBit : ℕ
 sctlrEnfpmBit = 0x400000000
 abbrev pub hcrxEnfpmBit : ℕ
 hcrxEnfpmBit = 0x800000
+
+abbrev pub fpmrWritableMask : ℕ
+fpmrWritableMask = 0x3FFF7FC1FF
