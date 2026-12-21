@@ -1470,6 +1470,16 @@ set +e; "$runner" "$tmp/wait4_restart"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "wait4_restart failed: exit=$rc" >&2; exit 1; }
 echo "ok wait4_restart: exit=$rc"
 
+# execve: failed execve preserves image; successful execve loads target with argv/envp
+build "$here/threads/execve_target.S" "$tmp/execve_target"
+build "$here/threads/execve_main.S" "$tmp/execve_main"
+set +e
+( cd "$tmp" && "$runner" ./execve_main )
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || { echo "execve_restart failed: exit=$rc" >&2; exit 1; }
+echo "ok execve_restart: exit=$rc"
+
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"
 out=$("$runner" "$tmp/literal" 2>&1 || true)

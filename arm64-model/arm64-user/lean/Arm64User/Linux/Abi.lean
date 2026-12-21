@@ -106,6 +106,7 @@ abbrev ssDisable : UInt64 := 2
 
 /-- Linux errno values. -/
 abbrev enoent : UInt64 := 2
+abbrev enoexec : UInt64 := 8
 abbrev eperm : UInt64 := 1
 abbrev esrch : UInt64 := 3
 abbrev eintr : UInt64 := 4

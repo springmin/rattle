@@ -157,17 +157,21 @@ def setupUserStack (mem : Memory) (argv envp : List String) (sp : UInt64) :
     Memory × UInt64 :=
   let (mem1, cursor1, argvAddrs) := writeStrings mem sp argv
   let (mem2, cursor2, envpAddrs) := writeStrings mem1 cursor1 envp
-  -- align down to 16 bytes before pushing pointers
-  let base := cursor2 &&& ~~~(0xF : UInt64)
+  -- Align the initial SP down to 16 bytes while keeping argc/argv/envp
+  -- contiguous. The pointer arrays are pushed high-to-low, so pass the
+  -- reversed desired low-to-high order.
+  let aligned := cursor2 &&& ~~~(0xF : UInt64)
+  let totalWords := argvAddrs.length + 1 + envpAddrs.length + 1
+  let base := if totalWords % 2 == 0 then aligned - 8 else aligned
   let rec pushList (m : Memory) (a : UInt64) : List UInt64 → Memory × UInt64
     | [] => (m, a)
     | x :: xs =>
         let a' := a - 8
         let m' := m.write64 a' x
         pushList m' a' xs
-  let (mem3, ptr1) := pushList mem2 base (envpAddrs ++ [0])
-  let (mem4, ptr2) := pushList mem3 ptr1 (argvAddrs ++ [0])
-  let spFinal := (ptr2 - 8) &&& ~~~(0xF : UInt64)
+  let (mem3, ptr1) := pushList mem2 base (envpAddrs ++ [0]).reverse
+  let (mem4, ptr2) := pushList mem3 ptr1 (argvAddrs ++ [0]).reverse
+  let spFinal := ptr2 - 8
   let mem5 := mem4.write64 spFinal (UInt64.ofNat argv.length)
   (mem5, spFinal)
 
@@ -200,7 +204,12 @@ def Process.execve (p : Process) (image : Arm64User.Elf.Image)
       brkCurrent := 0x10000000,
       mmapNext := 0x20000000,
       tid := p.pid,
-      threads := [] }
+      threads := [],
+      handlers := p.handlers.filter (fun e => e.2.handler == sigIgn),
+      altStack := {},
+      mainExited := false,
+      mainExitCode := 0,
+      exitCode := none }
 
 def Process.installSigaction (p : Process) (signo : Nat) (action : SignalAction) : Process :=
   { p with handlers := (signo, action) :: p.handlers.filter (fun e => e.1 != signo) }

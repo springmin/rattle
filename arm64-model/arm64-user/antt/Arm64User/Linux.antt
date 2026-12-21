@@ -18,6 +18,8 @@ abbrev pub waitUntracedFlag : ℕ
 waitUntracedFlag = 2
 abbrev pub echildErrno : ℕ
 echildErrno = 10
+abbrev pub enoexecErrno : ℕ
+enoexecErrno = 8
 abbrev pub eintrErrno : ℕ
 eintrErrno = 4
 abbrev pub waitStatusExitShift : ℕ

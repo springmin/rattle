@@ -20,6 +20,33 @@ private def readBytes (st : State) (addr : UInt64) (count : Nat) : ByteArray :=
       arr := arr.push (st.mem.read8 (addr + UInt64.ofNat i))
     return ByteArray.mk arr
 
+private def readCStringMem (mem : Memory) (addr : UInt64) : Option String :=
+  Id.run do
+    let mut bytes : Array UInt8 := #[]
+    for i in [:4096] do
+      let b := mem.read8 (addr + UInt64.ofNat i)
+      if b == 0 then
+        return some (String.fromUTF8! (ByteArray.mk bytes))
+      bytes := bytes.push b
+    return none
+
+private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
+  if vecAddr == 0 then []
+  else Id.run do
+    let mut out : List String := []
+    for i in [:128] do
+      let ptr := mem.read64 (vecAddr + UInt64.ofNat (i * 8))
+      if ptr == 0 then
+        return out
+      match readCStringMem mem ptr with
+      | some s => out := out ++ [s]
+      | none => return out
+    return out
+
+private def writeRestorerStub (mem : Memory) (restorerAddr : UInt64) : Memory :=
+  let m := mem.write32 restorerAddr (encode (.movz (x 8) 139 0))
+  m.write32 (restorerAddr + 4) (encode (.svc 0))
+
 private def signalActionFor (handlers : List (Nat × SignalAction)) (signo : Nat) : SignalAction :=
   match handlers.find? (fun e => e.1 == signo) with
   | some e => e.2
@@ -131,6 +158,17 @@ private def regionFlagsOfProt (prot : UInt64) : UInt32 :=
   (if (prot &&& 1) != 0 then pfReadBit else 0) |||
   (if (prot &&& 2) != 0 then pfWriteBit else 0) |||
   (if (prot &&& 4) != 0 then pfExecBit else 0)
+
+private def imageRegions (img : Arm64User.Elf.Image) (restorerAddr : UInt64) : List MemRegion :=
+  img.segments.map (fun seg =>
+    let pageStart := seg.vaddr &&& ~~~(0xFFF : UInt64)
+    let pageEnd := (seg.vaddr + seg.memsz + 0xFFF) &&& ~~~(0xFFF : UInt64)
+    let size := if pageEnd >= pageStart then pageEnd - pageStart else 0
+    { start := pageStart, size := size, flags := seg.flags }) ++
+  [ { start := img.sp - (0x800000 : UInt64), size := 0x810000,
+      flags := pfReadBit ||| pfWriteBit },
+    { start := restorerAddr &&& ~~~(0xFFF : UInt64), size := 0x1000,
+      flags := pfReadBit ||| pfExecBit } ]
 
 private def checkMemAccess (regions : List MemRegion) (addr : UInt64) (bytes : Nat)
     (isWrite : Bool) : Bool × Bool :=
@@ -677,21 +715,11 @@ private def wakeFutexWaiters (threads : Array RunnerThread) (addr : UInt64)
 
 private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let restorerAddr : UInt64 := 0x10000
-  let restorerMem := img.mem.write32 restorerAddr (encode (.movz (x 8) 139 0))
-  let restorerMem := restorerMem.write32 (restorerAddr + 4) (encode (.svc 0))
+  let restorerMem := writeRestorerStub img.mem restorerAddr
   let initial : State :=
     { regs := RegFile.zero, sp := img.sp, pc := img.entry, mem := restorerMem,
       sve := { vl := vl } }
-  let initialRegions : List MemRegion :=
-    img.segments.map (fun seg =>
-      let pageStart := seg.vaddr &&& ~~~(0xFFF : UInt64)
-      let pageEnd := (seg.vaddr + seg.memsz + 0xFFF) &&& ~~~(0xFFF : UInt64)
-      let size := if pageEnd >= pageStart then pageEnd - pageStart else 0
-      { start := pageStart, size := size, flags := seg.flags }) ++
-    [ { start := img.sp - (0x800000 : UInt64), size := 0x810000,
-        flags := pfReadBit ||| pfWriteBit },
-      { start := restorerAddr &&& ~~~(0xFFF : UInt64), size := 0x1000,
-        flags := pfReadBit ||| pfExecBit } ]
+  let initialRegions : List MemRegion := imageRegions img restorerAddr
   let initialProcess : RunnerProcess :=
     { pid := 1, parentPid := 0, pgid := 1, sid := 1, mem := restorerMem,
       regions := initialRegions, brk := 0x10000000, mmapNext := 0x20000000 }
@@ -1340,6 +1368,47 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                     wait4On := some { filterPid := filterPid, callerPgid := proc.pgid, statusAddr := statusAddr, rusage := rusage }
                     threadRestartPc := some (s'.pc - 4)
                     st := s'
+            else if nr == Linux.sysExecve then
+              let pathPtr := s'.getReg (x 0)
+              let argvPtr := s'.getReg (x 1)
+              let envpPtr := s'.getReg (x 2)
+              match readCStringMem s'.mem pathPtr with
+              | none => st := s'.setReg (x 0) (0 - efault)
+              | some path =>
+                  let argv := readStringVectorMem s'.mem argvPtr
+                  let envp := readStringVectorMem s'.mem envpPtr
+                  let data? ← try
+                      let data ← IO.FS.readBinFile path
+                      pure (some data)
+                    catch _ =>
+                      pure none
+                  match data? with
+                  | none => st := s'.setReg (x 0) (0 - enoent)
+                  | some data =>
+                      match Arm64User.Elf.load data with
+                      | .error _ => st := s'.setReg (x 0) (0 - enoexec)
+                      | .ok newImg =>
+                          let newMem := writeRestorerStub newImg.mem restorerAddr
+                          let (stackMem, newSp) := setupUserStack newMem argv envp newImg.sp
+                          let newRegions := imageRegions newImg restorerAddr
+                          let newCpu : State :=
+                            { regs := RegFile.zero, sp := newSp, pc := newImg.entry,
+                              mem := stackMem, sve := { vl := t0.cpu.sve.vl } }
+                          proc := { proc with
+                            regions := newRegions,
+                            brk := 0x10000000,
+                            mmapNext := 0x20000000,
+                            handlers := proc.handlers.filter (fun e => e.2.handler == sigIgn),
+                            exitCode := none }
+                          threads := threads.map (fun t =>
+                            if t.pid == t0.pid && t.tid != t0.tid && !t.exited then
+                              { t with exited := true, waitingFutex := none, waitingWait4 := none }
+                            else t)
+                          threadAlt := {}
+                          threadWait4 := none
+                          threadWaiting := none
+                          threadRestartPc := none
+                          st := newCpu
             else if nr == Linux.sysExit then
               doExitThread := true
               st := s'
