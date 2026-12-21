@@ -1693,6 +1693,72 @@ def sveFlogbZ (bits vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+def fscaleLane (bits : Nat) (x : UInt64) (scaleBits : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let x := x &&& mask
+  let scaleBits := scaleBits &&& mask
+  let expBits : Nat := if bits == 16 then 5 else if bits == 32 then 8 else 11
+  let fracBits : Nat := bits - 1 - expBits
+  let bias : Nat := ((1 : Nat) <<< (expBits - 1)) - 1
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let expMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let sign := x &&& signBit
+  let exp := (x >>> UInt64.ofNat fracBits) &&& expMask
+  let frac := x &&& fracMask
+  let quietBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (fracBits - 1)
+  let posInf : UInt64 := expMask <<< UInt64.ofNat fracBits
+  if exp == expMask then
+    if frac == 0 then x else x ||| quietBit
+  else if exp == 0 && frac == 0 then x
+  else
+    let scale : Int := laneSignedN scaleBits bits
+    let mRaw : UInt64 :=
+      if exp == 0 then frac else ((1 : UInt64) <<< UInt64.ofNat fracBits) ||| frac
+    let unitExp : Int :=
+      ((if exp == 0 then 1 else exp.toNat) : Int) - (bias : Int) - (fracBits : Int)
+    let k : Nat := 63 - (clz64 mRaw).toNat
+    let ev : Int := (k : Int) + unitExp + scale
+    if ev > (bias : Int) then
+      sign ||| posInf
+    else if ev >= 1 - (bias : Int) then
+      let sig : UInt64 := mRaw <<< UInt64.ofNat (fracBits - k)
+      let expField : UInt64 := UInt64.ofNat ((ev + (bias : Int)).toNat)
+      sign ||| (expField <<< UInt64.ofNat fracBits) ||| (sig &&& fracMask)
+    else
+      let minNorm : Int := 1 - (bias : Int)
+      let shift : Int := unitExp + scale + (fracBits : Int) - minNorm
+      let q : Nat :=
+        if shift >= 0 then
+          (mRaw <<< UInt64.ofNat shift.toNat).toNat
+        else
+          let k2 : Nat := (-shift).toNat
+          if k2 == 0 then mRaw.toNat
+          else if k2 >= 64 then 0
+          else
+            let q0 : Nat := (mRaw >>> UInt64.ofNat k2).toNat
+            let rem : Nat := (mRaw &&& (((1 : UInt64) <<< UInt64.ofNat k2) - 1)).toNat
+            let half : Nat := (1 : Nat) <<< (k2 - 1)
+            if rem > half || (rem == half && q0 % 2 == 1) then q0 + 1 else q0
+      if q >= ((1 : Nat) <<< fracBits) then
+        sign ||| ((1 : UInt64) <<< UInt64.ofNat fracBits)
+      else
+        sign ||| UInt64.ofNat q
+
+def sveFscaleZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := acc.getLane bits i
+          let s := zm.getLane bits i
+          go fuel (i + 1) (acc.setLane bits i (fscaleLane bits a s &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
 def sveFrecpxZ (bits vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
   let mask := laneMaskN bits
   let lanes := vl / bits
@@ -6039,6 +6105,11 @@ def exec (s : State) (i : Instr) : Outcome :=
               let pred := s.sve.getP pg.toNat
               let z := sveFrecpxZ (vecSizeBits size) s.sve.vl pred
                 (s.sve.getZ zd) (s.sve.getZ zn)
+              .running { next with sve := s.sve.setZ zd z }
+          | .sveFscale size pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFscaleZ (vecSizeBits size) s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
           | .sveFlogb size pg zd zn =>
               let pred := s.sve.getP pg.toNat

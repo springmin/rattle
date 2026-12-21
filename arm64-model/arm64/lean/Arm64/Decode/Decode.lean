@@ -862,6 +862,13 @@ def decode? (w : UInt32) : Option Instr :=
       let vs : VecSize := if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
       some (.vFp (.misc (.sveFrecpx vs (field w 10 3)
         (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3FE000) = 0x65098000 then
+    let sz := field w 22 2
+    if sz < 1 then none
+    else
+      let vs : VecSize := if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
+      some (.vFp (.misc (.sveFscale vs (field w 10 3)
+        (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFE000) = 0x651AA000 then
     some (.vFp (.misc (.sveFlogb .h8 (field w 10 3)
       (regField w 0) (regField w 5))))

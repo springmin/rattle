@@ -1368,6 +1368,18 @@ set +e; "$runner" --vl 256 "$tmp/sve160"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve160 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve160: exit=$rc"
 
+# sve161: SVE FSCALE floating-point adjust exponent at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve161.S" "$tmp/sve161"
+set +e; "$runner" "$tmp/sve161"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve161 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve161: exit=$rc"
+
+# sve162: SVE FSCALE floating-point adjust exponent at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve162.S" "$tmp/sve162"
+set +e; "$runner" --vl 256 "$tmp/sve162"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve162 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve162: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e
