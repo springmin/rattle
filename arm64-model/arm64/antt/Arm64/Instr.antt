@@ -522,6 +522,8 @@ pub data Instr : Type 0 where
   svePnext : ℕ → ℕ → ℕ → Instr
   sveCtermeq : ℕ → Reg → Reg → Instr
   sveWhileMem : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveClamp3 : ℕ → ℕ → Reg → Reg → Reg → Instr
+  sveFamaxMin : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3608,3 +3610,38 @@ sveWhileMemRmShift = 0x10
 
 abbrev pub sveWhileMemRnShift : ℕ
 sveWhileMemRnShift = 5
+abbrev pub sveClampMask : ℕ
+sveClampMask = 0xFF20FC00
+
+abbrev pub sveFclampBase : ℕ
+sveFclampBase = 0x64202400
+
+abbrev pub sveSclampBase : ℕ
+sveSclampBase = 0x4400C000
+
+abbrev pub sveUclampBase : ℕ
+sveUclampBase = 0x4400C400
+
+abbrev pub sveClampZmShift : ℕ
+sveClampZmShift = 0x10
+
+abbrev pub sveClampZnShift : ℕ
+sveClampZnShift = 5
+
+abbrev pub sveFamaxBase : ℕ
+sveFamaxBase = 0x650E8000
+
+abbrev pub sveFaminBase : ℕ
+sveFaminBase = 0x650F8000
+
+abbrev pub sveFamaxMask : ℕ
+sveFamaxMask = 0xFF3FE000
+
+abbrev pub sveFamaxSizeShift : ℕ
+sveFamaxSizeShift = 0x16
+
+abbrev pub sveFamaxPgShift : ℕ
+sveFamaxPgShift = 0xA
+
+abbrev pub sveFamaxZmShift : ℕ
+sveFamaxZmShift = 5

@@ -383,6 +383,8 @@ inductive SmeZtOp where
   | svePnext (bits pv pdn : UInt32)
   | sveCtermeq (bits : UInt32) (rn rm : Reg)
   | sveWhileMem (isRead : Bool) (bits pd : UInt32) (rn rm : Reg)
+  | sveClamp3 (kind : SmeClampKind) (bits : UInt32) (zd zn zm : Reg)
+  | sveFamaxMin (isMax : Bool) (bits pg : UInt32) (zdn zm : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)

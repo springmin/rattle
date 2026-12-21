@@ -3073,6 +3073,7 @@ def sveWhileMemMask (isRead : Bool) (bits vl : Nat)
           goWrite (e + 1) f acc'
     goWrite 0 elements PReg.zero
 
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -5855,6 +5856,23 @@ def smeClampLaneZ (kind : SmeClampKind) (bits vl : Nat)
 
 /-- Execute an SME2 multi-vector clamp over a 2/4-register destination group
     initialized from the old destination values, with single Zn and Zm. -/
+def sveFamaxMinZ (isMax : Bool) (bits vl : Nat) (pred : PReg)
+    (zdn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let kind : SmeMultiVecOp := if isMax then .famax else .famin
+  let rec go (i fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let v :=
+          if svePredLane pred eb i then
+            smeMultiVecLane kind bits (zdn.getLane bits i) (zm.getLane bits i)
+          else zdn.getLane bits i
+        go (i + 1) f (acc.setLane bits i v)
+  go 0 lanes ZReg.zero
+
+
 def smeClampState (kind : SmeClampKind) (bits nreg vl zd zn zm : Nat)
     (sve : SveState) : SveState :=
   let rec go : Nat → Nat → SveState → SveState
@@ -10751,6 +10769,15 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     bits.toNat s.sve.vl
                   .running { next with
                     sve := s.sve.setP pd.toNat result, flags := flags }
+              | .sveClamp3 kind bits zd zn zm =>
+                  let z := smeClampLaneZ kind bits.toNat s.sve.vl
+                    (s.sve.getZ zn) (s.sve.getZ zm) (s.sve.getZ zd)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveFamaxMin isMax bits pg zdn zm =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveFamaxMinZ isMax bits.toNat s.sve.vl pred
+                    (s.sve.getZ zdn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zdn z }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

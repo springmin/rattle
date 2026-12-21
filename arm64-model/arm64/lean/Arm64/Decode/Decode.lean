@@ -5,7 +5,7 @@ import Arm64.State.FpSimd
 
 namespace Arm64
 
-set_option maxRecDepth 4096
+set_option maxRecDepth 8192
 set_option maxHeartbeats 800000
 
 def field (w : UInt32) (lo len : Nat) : UInt32 :=
@@ -1906,6 +1906,39 @@ def decode? (w : UInt32) : Option Instr :=
       if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
     some (.vFp (.misc (.smeZtOp (.sveWhileMem false bits
       (field w 0 4) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x64202400 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveClamp3 .fclamp bits
+        (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x4400C000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveClamp3 .sclamp bits
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x4400C400 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveClamp3 .uclamp bits
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF3FE000) = 0x650E8000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveFamaxMin true bits
+        (field w 10 3) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x650F8000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveFamaxMin false bits
+        (field w 10 3) (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then
