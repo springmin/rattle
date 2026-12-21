@@ -139,16 +139,66 @@ def esrForDcSetWayTrap (op : UInt32) (rt : Reg) : UInt32 :=
 def dcSetWayTrapsToEl2 (m : MachineState) : Bool :=
   m.sys.currentEl == .el1 && (m.sys.hcrEl2 &&& hcrTswBit) != 0
 
-/-- Execute DC ISW/CSW/CISW. EL0 traps to EL1; HCR_EL2.TSW traps EL1 to
-    EL2; otherwise the set/way cache hint is a no-op in this cacheless model. -/
+/-- Cache maintenance operations classified by architectural trap bit. -/
+def dcCacheIsPoc (op : UInt32) : Bool :=
+  op == 3 || op == 4 || op == 6 || op == 7 || op == 8
+
+def dcCacheIsPou (op : UInt32) : Bool :=
+  op == 5 || op == 9 || op == 10 || op == 11
+
+def dcCacheEl0Privileged (op : UInt32) : Bool :=
+  op == 3 || op == 10 || op == 11
+
+def dcCacheTrapFields (op : UInt32) : UInt32 × UInt32 × UInt32 :=
+  match op with
+  | 0 => (0, 6, 2)
+  | 1 => (0, 10, 2)
+  | 2 => (0, 14, 2)
+  | 3 => (0, 6, 1)
+  | 4 => (3, 10, 1)
+  | 5 => (3, 11, 1)
+  | 6 => (3, 14, 1)
+  | 7 => (3, 12, 1)
+  | 8 => (3, 13, 1)
+  | 9 => (3, 5, 1)
+  | 10 => (0, 5, 0)
+  | 11 => (0, 1, 0)
+  | _ => (0, 0, 0)
+
+/-- ESR_EL2 value for a cache-maintenance SYS instruction trapped to EL2. -/
+def esrForDcCacheTrap (op : UInt32) (rt : Reg) : UInt32 :=
+  let (op1, crm, op2) := dcCacheTrapFields op
+  let iss : UInt32 :=
+    (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
+    (op1 <<< 17) ||| ((7 : UInt32) <<< 14) ||| (crm <<< 10) |||
+    (op2 <<< 7) ||| rt.val.toUInt32
+  (0x62000000 : UInt32) ||| iss
+
+/-- Execute DC/IC cache maintenance. Set/way ops trap EL0 to EL1 and use
+    HCR_EL2.TSW at EL1. Point-of-Coherency ops use HCR_EL2.TPCP and
+    Point-of-Unification ops use HCR_EL2.TPU; EL0 access requires
+    SCTLR_EL1.UCI except for privileged-only IVAC/IALLU/IALLUIS. All
+    untrapped cache operations are no-ops in this cacheless model. -/
 def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
     (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
-  if m'.sys.currentEl == .el0 then
-    takeException m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
-  else if dcSetWayTrapsToEl2 m' then
-    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
-  else m'
+  if op <= 2 then
+    if m'.sys.currentEl == .el0 then
+      takeException m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
+    else if dcSetWayTrapsToEl2 m' then
+      takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
+    else m'
+  else
+    let el := m'.sys.currentEl
+    if el == .el0 && dcCacheEl0Privileged op then
+      takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
+    else if el == .el0 && (m'.sys.sctlrEl1 &&& sctlrUciBit) == 0 then
+      takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
+    else if (el == .el0 || el == .el1) &&
+        ((dcCacheIsPoc op && (m'.sys.hcrEl2 &&& hcrTpcpBit) != 0) ||
+         (dcCacheIsPou op && (m'.sys.hcrEl2 &&& hcrTpuBit) != 0)) then
+      takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
+    else m'
 
 /-- Execute one instruction in the machine+system-register state. SVC enters EL1,
     ERET returns, and timer/GIC interrupts are serviced after the instruction. -/

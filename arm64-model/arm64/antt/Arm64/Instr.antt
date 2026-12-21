@@ -1798,6 +1798,26 @@ abbrev pub dcSetWayCiswBase : ℕ
 dcSetWayCiswBase = 0xD5087E40
 abbrev pub dcSetWayMask : ℕ
 dcSetWayMask = 0xFFFFFFE0
+abbrev pub dcCacheMask : ℕ
+dcCacheMask = 0xFFFFFFE0
+abbrev pub dcCacheIvacBase : ℕ
+dcCacheIvacBase = 0xD5087620
+abbrev pub dcCacheCvacBase : ℕ
+dcCacheCvacBase = 0xD50B7A20
+abbrev pub dcCacheCvauBase : ℕ
+dcCacheCvauBase = 0xD50B7B20
+abbrev pub dcCacheCivacBase : ℕ
+dcCacheCivacBase = 0xD50B7E20
+abbrev pub dcCacheCvapBase : ℕ
+dcCacheCvapBase = 0xD50B7C20
+abbrev pub dcCacheCvadpBase : ℕ
+dcCacheCvadpBase = 0xD50B7D20
+abbrev pub icIvauBase : ℕ
+icIvauBase = 0xD50B7520
+abbrev pub icIalluEncoding : ℕ
+icIalluEncoding = 0xD508751F
+abbrev pub icIalluisEncoding : ℕ
+icIalluisEncoding = 0xD508711F
 abbrev pub fmovGprToHBaseW : ℕ
 fmovGprToHBaseW = 0x1EE70000
 abbrev pub fmovGprToHBaseX : ℕ

@@ -76,6 +76,9 @@ structure SystemRegs where
   revidrEl1 : UInt64 := 0
   aidrEl1 : UInt64 := 0
   smidrEl1 : UInt64 := 0
+  idPfr0El1 : UInt64 := 0
+  impDefCrn11El1 : UInt64 := 0
+  impDefCrn15El1 : UInt64 := 0
   ctrEl0 : UInt64 := 0
   ccsidrEl1 : UInt64 := 0
   clidrEl1 : UInt64 := 0
@@ -166,6 +169,9 @@ def hcrTgeBit : UInt64 := (1 : UInt64) <<< 27
 /-- HCR_EL2 DC ZVA trap bit: trap EL0/EL1 DC ZVA to EL2. -/
 def hcrTdzBit : UInt64 := (1 : UInt64) <<< 28
 
+/-- HCR_EL2 TID0 trap bit: trap EL1 ID group 0 reads to EL2. -/
+def hcrTid0Bit : UInt64 := (1 : UInt64) <<< 15
+
 /-- HCR_EL2 TID3 trap bit: trap EL1 ID group 3 reads to EL2. -/
 def hcrTid3Bit : UInt64 := (1 : UInt64) <<< 18
 
@@ -175,11 +181,23 @@ def hcrTid1Bit : UInt64 := (1 : UInt64) <<< 16
 /-- HCR_EL2 TID2 trap bit: trap EL1 cache ID registers and CTR_EL0 to EL2. -/
 def hcrTid2Bit : UInt64 := (1 : UInt64) <<< 17
 
+/-- HCR_EL2 TIDCP trap bit: trap EL1 implementation-defined sysreg accesses. -/
+def hcrTidcpBit : UInt64 := (1 : UInt64) <<< 20
+
 /-- HCR_EL2 TSW trap bit: trap EL1 DC ISW/CSW/CISW cache set/way ops to EL2. -/
 def hcrTswBit : UInt64 := (1 : UInt64) <<< 22
 
+/-- HCR_EL2 TPCP trap bit: trap cache maintenance to Point of Coherency. -/
+def hcrTpcpBit : UInt64 := (1 : UInt64) <<< 23
+
+/-- HCR_EL2 TPU trap bit: trap cache maintenance to Point of Unification. -/
+def hcrTpuBit : UInt64 := (1 : UInt64) <<< 24
+
 /-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
 def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
+
+/-- SCTLR_EL1.UCI controls EL0 access to cache maintenance instructions. -/
+def sctlrUciBit : UInt64 := (1 : UInt64) <<< 26
 
 def smcTrapsToEl2 (m : MachineState) : Bool :=
   m.sys.currentEl == .el1 && (m.sys.hcrEl2 &&& hcrTscBit) != 0
@@ -392,6 +410,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .dczidEl0 | .ctrEl0 => .el0
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
+  | .idPfr0El1 | .impDefCrn11El1 | .impDefCrn15El1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .tcrEl1 | .mairEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
@@ -446,6 +465,11 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
       else if el == .el1 &&
           (id == .ccsidrEl1 || id == .clidrEl1 || id == .ccsidr2El1 || id == .csselrEl1) &&
           (m.sys.hcrEl2 &&& hcrTid2Bit) != 0 then .toEl2
+      else if el == .el1 && id == .idPfr0El1 &&
+          (m.sys.hcrEl2 &&& hcrTid0Bit) != 0 then .toEl2
+      else if el == .el1 &&
+          (id == .impDefCrn11El1 || id == .impDefCrn15El1) &&
+          (m.sys.hcrEl2 &&& hcrTidcpBit) != 0 then .toEl2
       else .none
   | .el0 =>
       if id == .ctrEl0 then

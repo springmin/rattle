@@ -55,6 +55,9 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .revidrEl1 => m.sys.revidrEl1
   | .aidrEl1 => m.sys.aidrEl1
   | .smidrEl1 => m.sys.smidrEl1
+  | .idPfr0El1 => m.sys.idPfr0El1
+  | .impDefCrn11El1 => m.sys.impDefCrn11El1
+  | .impDefCrn15El1 => m.sys.impDefCrn15El1
   | .ctrEl0 => m.sys.ctrEl0
   | .ccsidrEl1 => m.sys.ccsidrEl1
   | .clidrEl1 => m.sys.clidrEl1
@@ -167,8 +170,10 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
   | .dczidEl0 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
-  | .revidrEl1 | .aidrEl1 | .smidrEl1
+  | .revidrEl1 | .aidrEl1 | .smidrEl1 | .idPfr0El1
   | .ctrEl0 | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 => m
+  | .impDefCrn11El1 => { m with sys := { m.sys with impDefCrn11El1 := v } }
+  | .impDefCrn15El1 => { m with sys := { m.sys with impDefCrn15El1 := v } }
   | .csselrEl1 => { m with sys := { m.sys with csselrEl1 := v } }
   | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v } }
   | .vttbrEl2 => { m with sys := { m.sys with vttbrEl2 := v }, tlb := m.tlb.invalidateAll }

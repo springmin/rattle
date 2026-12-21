@@ -259,6 +259,16 @@ hcrTid2Bit = 0x20000
 -- SCTLR_EL1.UCT bit for EL0 CTR_EL0 access.
 abbrev pub sctlrUctBit : ℕ
 sctlrUctBit = 0x8000
+abbrev pub hcrTid0Bit : ℕ
+hcrTid0Bit = 0x8000
+abbrev pub hcrTidcpBit : ℕ
+hcrTidcpBit = 0x100000
+abbrev pub hcrTpcpBit : ℕ
+hcrTpcpBit = 0x800000
+abbrev pub hcrTpuBit : ℕ
+hcrTpuBit = 0x1000000
+abbrev pub sctlrUciBit : ℕ
+sctlrUciBit = 0x4000000
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.
 abbrev pub hcrTswBit : ℕ
 hcrTswBit = 0x400000

@@ -2484,8 +2484,19 @@ def encode (i : Instr) : UInt32 :=
               let base : UInt32 :=
                 if op == 0 then 0xD5087640
                 else if op == 1 then 0xD5087A40
-                else 0xD5087E40
-              base ||| (rt.val.toUInt32 &&& 31)
+                else if op == 2 then 0xD5087E40
+                else if op == 3 then 0xD5087620
+                else if op == 4 then 0xD50B7A20
+                else if op == 5 then 0xD50B7B20
+                else if op == 6 then 0xD50B7E20
+                else if op == 7 then 0xD50B7C20
+                else if op == 8 then 0xD50B7D20
+                else if op == 9 then 0xD50B7520
+                else if op == 10 then 0xD508751F
+                else if op == 11 then 0xD508711F
+                else 0
+              if op == 10 || op == 11 then base
+              else base ||| (rt.val.toUInt32 &&& 31)
           | .fmovGprToH is64 rd rn =>
               (if is64 then (0x9EE70000 : UInt32) else (0x1EE70000 : UInt32))
                 ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32

@@ -83,6 +83,9 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53800C0 then some .revidrEl1
   else if base = 0xD53900E0 then some .aidrEl1
   else if base = 0xD53900C0 then some .smidrEl1
+  else if base = 0xD5380100 then some .idPfr0El1
+  else if base = 0xD538B000 then some .impDefCrn11El1
+  else if base = 0xD538F000 then some .impDefCrn15El1
   else if base = 0xD53B0020 then some .ctrEl0
   else if base = 0xD5390000 then some .ccsidrEl1
   else if base = 0xD5390020 then some .clidrEl1
@@ -554,6 +557,24 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.dcSetWay 1 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD5087E40 then
     some (.vFp (.misc (.dcSetWay 2 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087620 then
+    some (.vFp (.misc (.dcSetWay 3 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7A20 then
+    some (.vFp (.misc (.dcSetWay 4 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7B20 then
+    some (.vFp (.misc (.dcSetWay 5 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7E20 then
+    some (.vFp (.misc (.dcSetWay 6 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7C20 then
+    some (.vFp (.misc (.dcSetWay 7 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7D20 then
+    some (.vFp (.misc (.dcSetWay 8 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7520 then
+    some (.vFp (.misc (.dcSetWay 9 (regField w 0))))
+  else if w = 0xD508751F then
+    some (.vFp (.misc (.dcSetWay 10 (x 31))))
+  else if w = 0xD508711F then
+    some (.vFp (.misc (.dcSetWay 11 (x 31))))
   else if (w &&& 0xFFFFF8FF) = 0xD503407F then
     let start := ((w >>> 8) &&& (1 : UInt32)) != 0
     let sm := ((w >>> 9) &&& (1 : UInt32)) != 0
