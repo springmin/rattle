@@ -17,7 +17,16 @@ def dataAbortEsr (f : TranslationFault) : UInt32 :=
     | .accessFlag => 0x08
     | .permission => 0x0F
     | .addressSize => 0x00
+    | .externalAbort => 0x10
   (0x24 : UInt32) <<< 26 ||| dfsc
+
+/-- Route a translation/data fault, using SyncExternalAbortTarget (including
+    HCR_EL2.TEA and SCR_EL3.EA) for external aborts. -/
+def translationFaultState (m : MachineState) (f : TranslationFault) (va : UInt64) : MachineState :=
+  if f == .externalAbort then
+    takeSynchronousExternalAbort m (dataAbortEsr f) va
+  else
+    takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
 
 /-- Load 64 bits through stage-1 MMU when enabled; faults enter the synchronous vector. -/
 def mmuLoad64 (m : MachineState) (va : UInt64) : AccessOutcome :=
@@ -28,7 +37,7 @@ def mmuLoad64 (m : MachineState) (va : UInt64) : AccessOutcome :=
     match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .read priv with
     | .ok pa _ => .ok (m.cpu.mem.read64 pa) m
     | .fault f =>
-        let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+        let m' := translationFaultState m f va
         .fault m' f
 
 /-- Store 64 bits through stage-1 MMU when enabled; faults enter the synchronous vector. -/
@@ -41,7 +50,7 @@ def mmuStore64 (m : MachineState) (va value : UInt64) : AccessOutcome :=
     | .ok pa _ =>
         .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 pa value } }
     | .fault f =>
-        let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+        let m' := translationFaultState m f va
         .fault m' f
 
 
@@ -59,7 +68,7 @@ def mmuLoad64Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
             let tlb' := m.tlb.insert va pa attrs
             .ok (m.cpu.mem.read64 pa) { m with tlb := tlb' }
         | .fault f =>
-            let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+            let m' := translationFaultState m f va
             .fault m' f
 
 /-- MMU store with a 4 KiB TLB cache in `MachineState.tlb`. -/
@@ -78,7 +87,7 @@ def mmuStore64Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
             let tlb' := m.tlb.insert va pa attrs
             .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write64 pa value } }
         | .fault f =>
-            let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+            let m' := translationFaultState m f va
             .fault m' f
 
 
@@ -96,7 +105,7 @@ def mmuLoad32Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
             let tlb' := m.tlb.insert va pa attrs
             .ok (m.cpu.mem.read32 pa).toUInt64 { m with tlb := tlb' }
         | .fault f =>
-            let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+            let m' := translationFaultState m f va
             .fault m' f
 
 /-- MMU 32-bit store with TLB. -/
@@ -115,7 +124,7 @@ def mmuStore32Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
             let tlb' := m.tlb.insert va pa attrs
             .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write32 pa value.toUInt32 } }
         | .fault f =>
-            let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+            let m' := translationFaultState m f va
             .fault m' f
 
 
@@ -143,7 +152,7 @@ def mmuLoadSized (m : MachineState) (va : UInt64) (size : Nat) : AccessOutcome :
             let tlb' := m.tlb.insert va pa attrs
             .ok (readN m.cpu.mem pa size) { m with tlb := tlb' }
         | .fault f =>
-            let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+            let m' := translationFaultState m f va
             .fault m' f
 
 /-- Generic 1/2/4/8-byte MMU store with TLB caching. -/
@@ -162,7 +171,7 @@ def mmuStoreSized (m : MachineState) (va value : UInt64) (size : Nat) : AccessOu
             let tlb' := m.tlb.insert va pa attrs
             .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := writeN m.cpu.mem pa value size } }
         | .fault f =>
-            let m' := takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+            let m' := translationFaultState m f va
             .fault m' f
 
 

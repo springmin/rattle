@@ -13,6 +13,7 @@ inductive TranslationFault where
   | accessFlag
   | permission
   | addressSize
+  | externalAbort
 deriving DecidableEq, Repr, Inhabited
 
 inductive AccessType where

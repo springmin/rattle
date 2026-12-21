@@ -319,6 +319,12 @@ abbrev pub hcrTerrBit : ℕ
 hcrTerrBit = 0x1000000000
 abbrev pub hcrTeaBit : ℕ
 hcrTeaBit = 0x2000000000
+abbrev pub hcrE2hBit : ℕ
+hcrE2hBit = 0x400000000
+abbrev pub syncExternalAbortFaultStatus : ℕ
+syncExternalAbortFaultStatus = 0x10
+abbrev pub dataAbortEsrBase : ℕ
+dataAbortEsrBase = 0x90000000
 abbrev pub sctlrUciBit : ℕ
 sctlrUciBit = 0x4000000
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.

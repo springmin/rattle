@@ -28,7 +28,7 @@ def packPState (p : PState) : UInt64 :=
   (if p.i then (1 : UInt64) <<< 7 else 0) |||
   (if p.f then (1 : UInt64) <<< 6 else 0)
 
-def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
+private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
   | .ttbr0El1 => m.sys.ttbr0El1
   | .ttbr1El1 => m.sys.ttbr1El1
@@ -148,7 +148,14 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .tcrEl3 => m.sys.tcrEl3
   | .mairEl3 => m.sys.mairEl3
 
-def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
+def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
+  match id with
+  | .sctlrEl1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .vbarEl1 | .elrEl1
+  | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 =>
+      readSysRegRaw m (vheSysRegRedirect m id)
+  | _ => readSysRegRaw m id
+
+private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
   match id with
   | .ttbr0El1 => writeTtbr0El1 m v
   | .ttbr1El1 => writeTtbr1El1 m v
@@ -315,6 +322,13 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
   | .ttbr0El3 => { m with sys := { m.sys with ttbr0El3 := v } }
   | .tcrEl3 => { m with sys := { m.sys with tcrEl3 := v } }
   | .mairEl3 => { m with sys := { m.sys with mairEl3 := v } }
+
+def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
+  match id with
+  | .sctlrEl1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .vbarEl1 | .elrEl1
+  | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 =>
+      writeSysRegRaw m (vheSysRegRedirect m id) v
+  | _ => writeSysRegRaw m id v
 
 def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=

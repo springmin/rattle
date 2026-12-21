@@ -219,8 +219,11 @@ def hcrTlorBit : UInt64 := (1 : UInt64) <<< 35
 /-- HCR_EL2 TERR trap bit: trap RAS error-record register accesses to EL2. -/
 def hcrTerrBit : UInt64 := (1 : UInt64) <<< 36
 
-/-- HCR_EL2 TEA trap bit (external abort routing; defined constant). -/
+/-- HCR_EL2 TEA trap bit for synchronous external aborts. -/
 def hcrTeaBit : UInt64 := (1 : UInt64) <<< 37
+
+/-- HCR_EL2 E2H bit: Virtualization Host Extensions enable. -/
+def hcrE2hBit : UInt64 := (1 : UInt64) <<< 34
 
 /-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
 def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
@@ -285,6 +288,53 @@ def exceptionTargetsEl2 (m : MachineState) (kind : ExceptionKind) : Bool :=
     | .fiq => (m.sys.hcrEl2 &&& hcrFmoBit) != 0
     | .serror => (m.sys.hcrEl2 &&& hcrAmoBit) != 0
     | .synchronous => false
+
+/-- Effective HCR_EL2.E2H for this model (FEAT_VHE without FEAT_E2H0). -/
+def effectiveHcrE2H (m : MachineState) : Bool :=
+  (m.sys.hcrEl2 &&& hcrE2hBit) != 0
+
+/-- Effective HCR_EL2.TGE. -/
+def effectiveTge (m : MachineState) : Bool :=
+  (m.sys.hcrEl2 &&& hcrTgeBit) != 0
+
+/-- Arm ELIsInHost predicate for the exception level argument. -/
+def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=
+  match el with
+  | .el2 => effectiveHcrE2H m
+  | .el0 => effectiveHcrE2H m && effectiveTge m
+  | _ => false
+
+/-- EL2 is executing in host mode with HCR_EL2.E2H=1. -/
+def vheActive (m : MachineState) : Bool :=
+  m.sys.currentEl == .el2 && effectiveHcrE2H m
+
+/-- VHE redirects EL1 register accesses at EL2 to their EL2 bank equivalents. -/
+def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
+  if vheActive m then
+    match id with
+    | .sctlrEl1 => .sctlrEl2
+    | .ttbr0El1 => .ttbr0El2
+    | .tcrEl1 => .tcrEl2
+    | .mairEl1 => .mairEl2
+    | .vbarEl1 => .vbarEl2
+    | .elrEl1 => .elrEl2
+    | .spsrEl1 => .spsrEl2
+    | .esrEl1 => .esrEl2
+    | .farEl1 => .farEl2
+    | .spEl1 => .spEl2
+    | .cntkctlEl1 => .cnthctlEl2
+    | _ => id
+  else id
+
+/-- Synchronous external abort target per Arm SyncExternalAbortTarget:
+    SCR_EL3.EA takes priority, then HCR_EL2.TEA / EL0 host TGE route to EL2. -/
+def syncExternalAbortTarget (m : MachineState) : ExceptionLevel :=
+  if (m.sys.scrEl3 &&& scrEaBit) != 0 || m.sys.currentEl == .el3 then .el3
+  else if (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+      (((m.sys.hcrEl2 &&& hcrTeaBit) != 0) ||
+       (m.sys.currentEl == .el0 && effectiveTge m)) then .el2
+  else if m.sys.currentEl == .el2 then .el2
+  else .el1
 
 /-- Vector tables are aligned to 2 KiB; hardware ignores the low 11 bits of VBAR. -/
 def vectorBase (vbar : UInt64) : UInt64 := vbar &&& ~~~(0x7FF : UInt64)
@@ -386,6 +436,24 @@ def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
         farEl2 := far }
   let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl2 kind source }
   { m with cpu := cpu, sys := sys }
+
+/-- Enter the target selected by SyncExternalAbortTarget with a synchronous
+    external abort, bypassing generic exception kind routing. The source group
+    is derived from whether the target EL equals the current EL. -/
+def takeSynchronousExternalAbort (m : MachineState)
+    (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
+  let target := syncExternalAbortTarget m
+  let source : ExceptionSource :=
+    if target == m.sys.currentEl then
+      match m.sys.pstate.el with
+      | .el0 => .lowerA64
+      | _ => if m.sys.pstate.spSel then .currentSPx else .currentSP0
+    else .lowerA64
+  match target with
+  | .el3 => takeExceptionToEl3 m .synchronous source esr far
+  | .el2 => takeExceptionToEl2 m .synchronous source esr far
+  | .el1 => takeException m .synchronous source esr far
+  | .el0 => m
 
 /-- Return from exception: restore PC, PSTATE/NZCV/EL from EL3/EL2/EL1 banked state. -/
 def eret (m : MachineState) : MachineState :=

@@ -202,8 +202,7 @@ def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
         else translateAccess .g4k v.host.sys.ttbr0El1 mem va access priv
       match s1 with
       | .fault f =>
-          let host' := takeException v.host .synchronous (svcSource v.host.sys.pstate)
-            (dataAbortEsr f) va
+          let host' := translationFaultState v.host f va
           .fault1 { v with host := host' } f
       | .ok gpa _ =>
           match translateAccess .g4k v.el2.vttbrEl2 mem gpa access .kernel with

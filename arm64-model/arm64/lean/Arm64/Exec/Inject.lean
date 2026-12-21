@@ -18,6 +18,11 @@ def injectFiqVector (m : MachineState) (source : ExceptionSource) : MachineState
 def injectSErrorVector (m : MachineState) (source : ExceptionSource) : MachineState :=
   injectException m .serror source
 
+/-- Inject a synchronous external abort using SyncExternalAbortTarget routing. -/
+def injectSyncExternalAbort (m : MachineState)
+    (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
+  takeSynchronousExternalAbort m esr far
+
 /-- Inject an exception directly into EL2 using its vector table. -/
 def injectEl2Exception (m : MachineState) (el2 : El2State) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) :
