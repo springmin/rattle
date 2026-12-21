@@ -2247,19 +2247,37 @@ def encode (i : Instr) : UInt32 :=
                    else (0xE1000000 : UInt32)) |||
                     wvBits ||| (rn.val.toUInt32 <<< 5) ||| (offset &&& 0xF)
               | .mop4 kind bits srcBits nreg mreg zn zm da =>
-                  let isUnsigned : Bool :=
-                    match kind with | .umop4a | .umop4s => true | _ => false
+                  let u1 : Bool :=
+                    match kind with
+                    | .umop4a | .umop4s | .usmop4a | .usmop4s => true
+                    | _ => false
+                  let u2 : Bool :=
+                    match kind with
+                    | .umop4a | .umop4s | .sumop4a | .sumop4s => true
+                    | _ => false
                   let isSub : Bool :=
-                    match kind with | .smop4s | .umop4s => true | _ => false
+                    match kind with
+                    | .smop4s | .umop4s | .sumop4s | .usmop4s => true
+                    | _ => false
                   let base? : Option UInt32 :=
                     if bits == 32 then
                       if srcBits == 8 then
-                        some (if isUnsigned then 0x81208000 else 0x80008000)
+                        some
+                          (if u1 && u2 then 0x81208000
+                           else if u1 then 0x81008000
+                           else if u2 then 0x80208000
+                           else 0x80008000)
                       else if srcBits == 16 then
-                        some (if isUnsigned then 0x81008008 else 0x80008008)
+                        if u1 && u2 then some 0x81008008
+                        else if !u1 && !u2 then some 0x80008008
+                        else none
                       else none
                     else if bits == 64 && srcBits == 16 then
-                      some (if isUnsigned then 0xA1E00008 else 0xA0C00008)
+                      some
+                        (if u1 && u2 then 0xA1E00008
+                         else if !u1 && !u2 then 0xA0C00008
+                         else if !u1 && u2 then 0xA0E00008
+                         else 0xA1C00008)
                     else none
                   match base? with
                   | none => 0

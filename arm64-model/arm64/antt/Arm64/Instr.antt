@@ -2901,3 +2901,12 @@ smeFp8TmopMask32 = 0xFFE0E00C
 
 abbrev pub sveZip1Base : ℕ
 sveZip1Base = 0x05206000
+
+abbrev pub smeSumop4Base32 : ℕ
+smeSumop4Base32 = 0x80208000
+abbrev pub smeSumop4Base64 : ℕ
+smeSumop4Base64 = 0xA0E00008
+abbrev pub smeUsmop4Base32 : ℕ
+smeUsmop4Base32 = 0x81008000
+abbrev pub smeUsmop4Base64 : ℕ
+smeUsmop4Base64 = 0xA1C00008

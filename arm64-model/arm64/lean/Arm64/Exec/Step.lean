@@ -6785,7 +6785,7 @@ def smeSetTileElemE (sme : SmeState) (esize tile r c : Nat)
   let z := smeRowSetElem (smeGetRow sme row) v e (c * e)
   smeSetRow sme row z
 
-def smeMop4Sum (signed isSub : Bool) (srcBits k rowIdx colIdx : Nat)
+def smeMop4Sum (unsigned1 unsigned2 isSub : Bool) (srcBits k rowIdx colIdx : Nat)
     (a b : ZReg) : Int :=
   let mask := laneMaskN srcBits
   let rec go : Nat → Nat → Int
@@ -6794,9 +6794,9 @@ def smeMop4Sum (signed isSub : Bool) (srcBits k rowIdx colIdx : Nat)
         let x := a.getLane srcBits (k * rowIdx + kk) &&& mask
         let y := b.getLane srcBits (k * colIdx + kk) &&& mask
         let xv : Int :=
-          if signed then laneSignedN x srcBits else (x.toNat : Int)
+          if unsigned1 then (x.toNat : Int) else laneSignedN x srcBits
         let yv : Int :=
-          if signed then laneSignedN y srcBits else (y.toNat : Int)
+          if unsigned2 then (y.toNat : Int) else laneSignedN y srcBits
         let prod := xv * yv
         go n (kk + 1) + (if isSub then -prod else prod)
   go k 0
@@ -6810,10 +6810,18 @@ def smeMop4State (kind : SmeMop4Kind) (bits srcBits nreg mreg vl zn zm da : Nat)
   else
     let k := bits / srcBits
     let mask := laneMaskN bits
-    let signed : Bool :=
-      match kind with | .smop4a | .smop4s => true | _ => false
+    let u1 : Bool :=
+      match kind with
+      | .umop4a | .umop4s | .usmop4a | .usmop4s => true
+      | _ => false
+    let u2 : Bool :=
+      match kind with
+      | .umop4a | .umop4s | .sumop4a | .sumop4s => true
+      | _ => false
     let isSub : Bool :=
-      match kind with | .smop4s | .umop4s => true | _ => false
+      match kind with
+      | .smop4s | .umop4s | .sumop4s | .usmop4s => true
+      | _ => false
     let rec goOut (out fuel : Nat) (acc : SmeState) : SmeState :=
       match fuel with
       | 0 => acc
@@ -6836,7 +6844,7 @@ def smeMop4State (kind : SmeMop4Kind) (bits srcBits nreg mreg vl zn zm da : Nat)
                       let colIdx := colBase + col
                       let old := smeGetTileElemE sme bits da rowIdx colIdx
                       let total : Int := (old.toNat : Int) +
-                        smeMop4Sum signed isSub srcBits k rowIdx colIdx z1 z2
+                        smeMop4Sum u1 u2 isSub srcBits k rowIdx colIdx z1 z2
                       let res := signedLaneToBits total bits &&& mask
                       goCol (col + 1) fc
                         (smeSetTileElemE accC bits da rowIdx colIdx res)

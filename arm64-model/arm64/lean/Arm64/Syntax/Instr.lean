@@ -277,6 +277,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive SmeMop4Kind where
   | smop4a | smop4s | umop4a | umop4s
+  | sumop4a | sumop4s | usmop4a | usmop4s
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeStmopaKind where

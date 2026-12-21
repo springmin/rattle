@@ -592,14 +592,16 @@ def decodeSmeTmopFp? (w : UInt32) (kind : SmeTmopFpKind) : Option Instr :=
 
 /-- Decode SME2 MOP4 integer outer-products (SMOP4A/SMOP4S/UMOP4A/UMOP4S)
     for 32-bit non-widening/widening and 64-bit non-widening classes. -/
-def decodeSmeMop4? (w : UInt32) (isUnsigned widening : Bool)
+def decodeSmeMop4? (w : UInt32) (unsigned1 unsigned2 widening : Bool)
     (bits : UInt32) : Option Instr :=
   let isSub := ((w >>> 4) &&& 1) != 0
   let kind : SmeMop4Kind :=
-    if isUnsigned then
-      (if isSub then .umop4s else .umop4a)
+    if unsigned1 then
+      if unsigned2 then (if isSub then .umop4s else .umop4a)
+      else (if isSub then .usmop4s else .usmop4a)
     else
-      (if isSub then .smop4s else .smop4a)
+      if unsigned2 then (if isSub then .sumop4s else .sumop4a)
+      else (if isSub then .smop4s else .smop4a)
   let srcBits : UInt32 :=
     if widening then bits / 2 else bits / 4
   let nreg : UInt32 := if ((w >>> 9) &&& 1) != 0 then 2 else 1
@@ -1699,17 +1701,25 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeMopa signed1 signed2 srcBits (field w 0 2)
       (field w 10 3) (field w 13 3) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFE1FC2C) = 0x80008000 then
-    decodeSmeMop4? w false false 32
+    decodeSmeMop4? w false false false 32
   else if (w &&& 0xFFE1FC2C) = 0x80008008 then
-    decodeSmeMop4? w false true 32
+    decodeSmeMop4? w false false true 32
   else if (w &&& 0xFFE1FC28) = 0xA0C00008 then
-    decodeSmeMop4? w false false 64
+    decodeSmeMop4? w false false false 64
   else if (w &&& 0xFFE1FC2C) = 0x81208000 then
-    decodeSmeMop4? w true false 32
+    decodeSmeMop4? w true true false 32
   else if (w &&& 0xFFE1FC2C) = 0x81008008 then
-    decodeSmeMop4? w true true 32
+    decodeSmeMop4? w true true true 32
   else if (w &&& 0xFFE1FC28) = 0xA1E00008 then
-    decodeSmeMop4? w true false 64
+    decodeSmeMop4? w true true false 64
+  else if (w &&& 0xFFE1FC2C) = 0x80208000 then
+    decodeSmeMop4? w false true false 32
+  else if (w &&& 0xFFE1FC28) = 0xA0E00008 then
+    decodeSmeMop4? w false true false 64
+  else if (w &&& 0xFFE1FC2C) = 0x81008000 then
+    decodeSmeMop4? w true false false 32
+  else if (w &&& 0xFFE1FC28) = 0xA1C00008 then
+    decodeSmeMop4? w true false false 64
   else if (w &&& 0xFFE0E00C) = 0x80408000 then
     decodeSmeStmopa? w .stmopa false
   else if (w &&& 0xFFE0E00C) = 0x80408008 then
