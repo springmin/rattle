@@ -358,6 +358,7 @@ pub data Instr : Type 0 where
   sveFpUnary : VecFpUnaryKind → VecSize → ℕ → Reg → Reg → Instr
   sveFrecpx : VecSize → ℕ → Reg → Reg → Instr
   sveFscale : VecSize → ℕ → Reg → Reg → Instr
+  sveBfscale : ℕ → Reg → Reg → Instr
   sveFlogb : VecSize → ℕ → Reg → Reg → Instr
   svePrefetch : Bool → ℕ → ℕ → ℕ → Reg → Reg → ℕ → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
@@ -1242,6 +1243,10 @@ abbrev pub sveFscaleBase : ℕ
 sveFscaleBase = 0x65098000
 abbrev pub sveFscaleMask : ℕ
 sveFscaleMask = 0xFF3FE000
+abbrev pub sveBfscaleBase : ℕ
+sveBfscaleBase = 0x65098000
+abbrev pub sveBfscaleMask : ℕ
+sveBfscaleMask = 0xFFFFE000
 abbrev pub sveFlogbBaseH : ℕ
 sveFlogbBaseH = 0x651AA000
 abbrev pub sveFlogbBaseS : ℕ

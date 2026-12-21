@@ -298,6 +298,7 @@ inductive MiscOp where
   | sveFpUnary (op : VecFpUnaryKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFrecpx (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFscale (size : VecSize) (pg : UInt32) (zd zm : Reg)
+  | sveBfscale (pg : UInt32) (zd zm : Reg)
   | sveTrig (bits : UInt32) (op : SveTrigOp)
   | sveFlogb (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | svePrefetch (isReg : Bool) (prfop kind : UInt32) (pg : UInt32)

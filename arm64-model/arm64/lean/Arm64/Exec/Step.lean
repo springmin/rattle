@@ -1865,6 +1865,55 @@ def sveFtmadZ (bits imm vl : Nat) (zdn zm : ZReg) : ZReg :=
         go fuel (i + 1) (acc.setLane bits i r)
   go lanes 0 zdn
 
+def bfscaleLane (x scaleBits : UInt64) : UInt64 :=
+  let x := x &&& (0xFFFF : UInt64)
+  let scaleBits := scaleBits &&& (0xFFFF : UInt64)
+  let sign := x &&& (0x8000 : UInt64)
+  let exp := (x >>> 7) &&& (0xFF : UInt64)
+  let frac := x &&& (0x7F : UInt64)
+  let scale : Int := laneSignedN scaleBits 16
+  if exp == 0xFF then
+    if frac == 0 then x else x ||| (0x40 : UInt64)
+  else if exp == 0 && frac == 0 then x
+  else
+    let mRaw : UInt64 :=
+      if exp == 0 then frac else (0x80 : UInt64) ||| frac
+    let unitExp : Int :=
+      ((if exp == 0 then 1 else exp.toNat) : Int) - 127 - 7
+    let k : Nat := 63 - (clz64 mRaw).toNat
+    let ev : Int := (k : Int) + unitExp + scale
+    if ev > 127 then sign ||| (0x7F80 : UInt64)
+    else if ev >= -126 then
+      let sig : UInt64 := mRaw <<< UInt64.ofNat (7 - k)
+      let expField : UInt64 := UInt64.ofNat ((ev + 127).toNat)
+      sign ||| (expField <<< 7) ||| (sig &&& (0x7F : UInt64))
+    else
+      let shift : Int := unitExp + scale + 133
+      let q : Nat :=
+        if shift >= 0 then (mRaw <<< UInt64.ofNat shift.toNat).toNat
+        else
+          let k2 : Nat := (-shift).toNat
+          if k2 == 0 then mRaw.toNat
+          else if k2 >= 64 then 0
+          else
+            let q0 : Nat := (mRaw >>> UInt64.ofNat k2).toNat
+            let rem : Nat := (mRaw &&& (((1 : UInt64) <<< UInt64.ofNat k2) - 1)).toNat
+            let half : Nat := (1 : Nat) <<< (k2 - 1)
+            if rem > half || (rem == half && q0 % 2 == 1) then q0 + 1 else q0
+      if q >= 128 then sign ||| (0x0080 : UInt64)
+      else sign ||| UInt64.ofNat q
+
+def sveBfscaleZ (vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred 2 i then
+          let r := bfscaleLane (acc.getLane 16 i) (zm.getLane 16 i)
+          go fuel (i + 1) (acc.setLane 16 i r)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
 def sveFscaleZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
   let mask := laneMaskN bits
   let lanes := vl / bits
@@ -6261,6 +6310,11 @@ def exec (s : State) (i : Instr) : Outcome :=
                   let z := sveFtmadZ bits.toNat imm.toNat s.sve.vl
                     (s.sve.getZ zdn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zdn z }
+          | .sveBfscale pg zd zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveBfscaleZ s.sve.vl pred
+                (s.sve.getZ zd) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zd z }
           | .sveFscale size pg zd zm =>
               let pred := s.sve.getP pg.toNat
               let z := sveFscaleZ (vecSizeBits size) s.sve.vl pred

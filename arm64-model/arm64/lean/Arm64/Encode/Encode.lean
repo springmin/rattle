@@ -1338,6 +1338,9 @@ def encode (i : Instr) : UInt32 :=
                   (0x65108000 : UInt32) ||| (sz <<< 22) |||
                     ((imm &&& 7) <<< 16) ||| (zm.val.toUInt32 <<< 5) |||
                     zdn.val.toUInt32
+          | .sveBfscale pg zd zm =>
+              (0x65098000 : UInt32) ||| ((pg &&& 7) <<< 10) |||
+                (zm.val.toUInt32 <<< 5) ||| zd.val.toUInt32
           | .sveFscale size pg zd zm =>
               let sz : UInt32 :=
                 if size == .h8 || size == .h4 then 1
