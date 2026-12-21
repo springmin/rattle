@@ -7229,6 +7229,55 @@ def smeFp8TmopState (bits vl zn zm zk index da : Nat) (fpmr : UInt64)
           go (idx + 1) f (smeSetTileElemE acc bits da row col res)
     go 0 (dim * dim) sme
 
+/-- Build E packed FP8 bytes from a Z register under per-byte predicates. -/
+def smeFp8MopaMaskedBytes (pred : Nat → Bool) (op : ZReg)
+    (byteBase E : Nat) : UInt64 :=
+  let rec go : Nat → UInt64 → UInt64
+    | 0, acc => acc
+    | n + 1, acc =>
+        let j := n
+        let acc' :=
+          if pred j then
+            let b := op.getLane 8 (byteBase + j) &&& 0xFF
+            acc ||| (b <<< UInt64.ofNat (8 * j))
+          else acc
+        go n acc'
+  go E 0
+
+/-- Execute SME2 FP8 outer products FMOPA (widening 2-way FP8->FP16 and
+    widening 4-way FP8->FP32) with governing predicates and FPMR controls. -/
+def smeFp8MopaState (bits vl tile pg1 pg2 zn zm : Nat) (fpmr : UInt64)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let dim := vl / bits
+  if dim == 0 then sme
+  else
+    let mask := laneMaskN bits
+    let E := bits / 8
+    let mask1 := sve.getP pg1
+    let mask2 := sve.getP pg2
+    let op1 := sve.getZ (x zn)
+    let op2 := sve.getZ (x zm)
+    let rec go (idx fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let row := idx / dim
+          let col := idx % dim
+          let prow : Nat → Bool := fun i => svePredLane mask1 1 (E * row + i)
+          let pcol : Nat → Bool := fun i => svePredLane mask2 1 (E * col + i)
+          let rec anyActive : Nat → Bool
+            | 0 => false
+            | n + 1 =>
+                if prow n && pcol n then true else anyActive n
+          if anyActive E then
+            let rowop := smeFp8MopaMaskedBytes prow op1 (E * row) E
+            let colop := smeFp8MopaMaskedBytes pcol op2 (E * col) E
+            let old := smeGetTileElemE sme bits tile row col &&& mask
+            let res := fp8DotAddLane bits E old rowop colop fpmr &&& mask
+            go (idx + 1) f (smeSetTileElemE acc bits tile row col res)
+          else go (idx + 1) f acc
+    go 0 (dim * dim) sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -9180,6 +9229,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .fp8Tmop bits zn zm zk index da =>
                   let sme' := smeFp8TmopState bits.toNat s.sve.vl
                     zn.val zm.val zk.val index.toNat da.toNat s.fpmr
+                    s.sve s.sme
+                  .running { next with sme := sme' }
+              | .fp8Mopa bits tile pg1 pg2 zn zm =>
+                  let sme' := smeFp8MopaState bits.toNat s.sve.vl
+                    tile.toNat pg1.toNat pg2.toNat zn.val zm.val s.fpmr
                     s.sve s.sme
                   .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>

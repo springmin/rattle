@@ -301,6 +301,8 @@ inductive SmeZtOp where
       (zn zm : Reg) (da : UInt32)
   | fp8Mop4 (bits nreg mreg : UInt32) (zn zm : Reg) (da : UInt32)
   | fp8Tmop (bits : UInt32) (zn zm zk : Reg) (index da : UInt32)
+  | fp8Mopa (bits : UInt32) (tile : UInt32) (pg1 pg2 : UInt32)
+      (zn zm : Reg)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)

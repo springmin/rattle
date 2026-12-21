@@ -2910,3 +2910,12 @@ abbrev pub smeUsmop4Base32 : ℕ
 smeUsmop4Base32 = 0x81008000
 abbrev pub smeUsmop4Base64 : ℕ
 smeUsmop4Base64 = 0xA1C00008
+
+abbrev pub smeFp8MopaBase16 : ℕ
+smeFp8MopaBase16 = 0x80A00008
+abbrev pub smeFp8MopaBase32 : ℕ
+smeFp8MopaBase32 = 0x80A00000
+abbrev pub smeFp8MopaMask16 : ℕ
+smeFp8MopaMask16 = 0xFFE0001E
+abbrev pub smeFp8MopaMask32 : ℕ
+smeFp8MopaMask32 = 0xFFE0001C

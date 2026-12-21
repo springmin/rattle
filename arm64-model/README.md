@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3077 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3085 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -607,7 +607,11 @@ Implemented in `arm64/lean`:
   SME2 FP8 sparse TMOP FTMOPA widening 2-way FP8-to-FP16 and widening 4-way
   FP8-to-FP32 with indexed sparse control selection (Zn even 0-30, Zm 0-31,
   Z20-Z23/Z28-Z31 index 0-3), FPMR formats/scaling and
-  CheckFPMREnabled/CheckStreamingSVEAndZAEnabled access traps,
+  CheckFPMREnabled/CheckStreamingSVEAndZAEnabled access traps, SME2 FP8
+  predicated outer products FMOPA widening 2-way FP8-to-FP16 and widening
+  4-way FP8-to-FP32 with Pn/Pm governing predicates, byte-level active
+  predicate masks, ZAda tile selection, FPMR formats/scaling, encode/decode
+  and CheckFPMREnabled/CheckStreamingSVEAndZAEnabled access traps,
   per-instruction non-streaming SVE classification (sveMiscNonStreaming?
   with CheckNonStreamingSVEEnabled FA64 streaming traps): FEXPA/COMPACT/FFR,
   vector ZIP/UZP/TRN, AES/SM4/RAX1, HISTCNT/HISTSEG/MATCH, bit-permute,

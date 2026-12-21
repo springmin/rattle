@@ -2435,6 +2435,20 @@ def encode (i : Instr) : UInt32 :=
                             base ||| (zm.val.toUInt32 <<< 16) ||| kzBits |||
                               (UInt32.ofNat ((zn.val / 2) % 16) <<< 6) |||
                               ((index &&& 3) <<< 4) ||| da
+              | .fp8Mopa bits tile pg1 pg2 zn zm =>
+                  let base? : Option UInt32 :=
+                    if bits == 16 then some 0x80A00008
+                    else if bits == 32 then some 0x80A00000
+                    else none
+                  let daMax : UInt32 := if bits == 16 then 2 else 4
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if tile >= daMax || zn.val >= 32 || zm.val >= 32 then 0
+                      else
+                        base ||| (zm.val.toUInt32 <<< 16) |||
+                          ((pg2 &&& 7) <<< 13) ||| ((pg1 &&& 7) <<< 10) |||
+                          (zn.val.toUInt32 <<< 5) ||| tile
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else
