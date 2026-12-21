@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3059 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3067 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -601,6 +601,10 @@ Implemented in `arm64/lean`:
   system-register MRS/MSR (S3_3_C4_C4_2) with EL0/EL1/EL2/EL3 EnFPM
   SystemRegisterTrap routing, CPACR/CPTR FP access traps, reset value 0,
   writable field mask 0x3FFF7FC1FF and MSR-to-FP8 instruction integration,
+  SME2 FP8 sparse TMOP FTMOPA widening 2-way FP8-to-FP16 and widening 4-way
+  FP8-to-FP32 with indexed sparse control selection (Zn even 0-30, Zm 0-31,
+  Z20-Z23/Z28-Z31 index 0-3), FPMR formats/scaling and
+  CheckFPMREnabled/CheckStreamingSVEAndZAEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
   Data Abort routing with ELR/FAR/ESR, subsequent-lane and LDNF1 fault

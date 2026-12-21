@@ -2889,3 +2889,12 @@ smeFp8Mop4Mask32 = 0xFFE1FC3C
 
 abbrev pub fpmrSysRegCode : ℕ
 fpmrSysRegCode = 0xD53B4440
+
+abbrev pub smeFp8TmopBase16 : ℕ
+smeFp8TmopBase16 = 0x80600008
+abbrev pub smeFp8TmopBase32 : ℕ
+smeFp8TmopBase32 = 0x80600000
+abbrev pub smeFp8TmopMask16 : ℕ
+smeFp8TmopMask16 = 0xFFE0E00E
+abbrev pub smeFp8TmopMask32 : ℕ
+smeFp8TmopMask32 = 0xFFE0E00C

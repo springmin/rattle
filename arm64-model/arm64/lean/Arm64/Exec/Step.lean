@@ -7157,6 +7157,70 @@ def smeFp8Mop4State (bits vl nreg mreg zn zm da : Nat) (fpmr : UInt64)
           goOut (out + 1) f (goRow 0 dim acc)
     goOut 0 4 sme
 
+/-- Select up to two FP8 bytes across r=0/1 and e=0/1 (FTMOPA FP8->FP16). -/
+def smeFp8TmopSel16 (ctrl opA opB : ZReg) (ctrlBase byteBase : Nat) : UInt64 :=
+  let rec go (t k : Nat) (acc : UInt64) : UInt64 :=
+    match t with
+    | 0 => acc
+    | t' + 1 =>
+        let idx := 4 - t
+        let r := idx / 2
+        let e := idx % 2
+        if k < 2 && zregBit ctrl (ctrlBase + idx) then
+          let op := if r == 0 then opA else opB
+          let b := op.getLane 8 (byteBase + e) &&& 0xFF
+          go t' (k + 1) (acc ||| (b <<< UInt64.ofNat (8 * k)))
+        else go t' k acc
+  go 4 0 0
+
+/-- Select up to two FP8 bytes from four positions e=0..3 (FTMOPA FP8->FP32). -/
+def smeFp8TmopSel2 (ctrl op : ZReg) (ctrlBase byteBase : Nat) : UInt64 :=
+  let rec go (t k : Nat) (acc : UInt64) : UInt64 :=
+    match t with
+    | 0 => acc
+    | t' + 1 =>
+        let e := 4 - t
+        if k < 2 && zregBit ctrl (ctrlBase + e) then
+          let b := op.getLane 8 (byteBase + e) &&& 0xFF
+          go t' (k + 1) (acc ||| (b <<< UInt64.ofNat (8 * k)))
+        else go t' k acc
+  go 4 0 0
+
+/-- Execute SME2 FP8 sparse TMOP (FTMOPA widening FP8->FP16 and 4-way
+    FP8->FP32) with FPMR-selected formats/scaling. -/
+def smeFp8TmopState (bits vl zn zm zk index da : Nat) (fpmr : UInt64)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let dim := vl / bits
+  let csize := vl / 4
+  if dim == 0 then sme
+  else
+    let mask := laneMaskN bits
+    let E := bits / 8
+    let ctrl := sve.getZ (x zk)
+    let op1a := sve.getZ (x zn)
+    let op1b := sve.getZ (x (zn + 1))
+    let op2 := sve.getZ (x zm)
+    let rec go (idx fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let row := idx / dim
+          let col := idx % dim
+          let rowop :=
+            if bits == 16 then
+              smeFp8TmopSel16 ctrl op1a op1b
+                (index * csize + 4 * col) (2 * row)
+            else
+              let base := index * csize + 8 * col
+              let lo := smeFp8TmopSel2 ctrl op1a base (4 * row)
+              let hi := smeFp8TmopSel2 ctrl op1b (base + 4) (4 * row)
+              lo ||| (hi <<< 16)
+          let colop := op2.getLane bits col &&& mask
+          let old := smeGetTileElemE sme bits da row col &&& mask
+          let res := fp8DotAddLane bits E old rowop colop fpmr &&& mask
+          go (idx + 1) f (smeSetTileElemE acc bits da row col res)
+    go 0 (dim * dim) sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -9103,6 +9167,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .fp8Mop4 bits nreg mreg zn zm da =>
                   let sme' := smeFp8Mop4State bits.toNat s.sve.vl
                     nreg.toNat mreg.toNat zn.val zm.val da.toNat s.fpmr
+                    s.sve s.sme
+                  .running { next with sme := sme' }
+              | .fp8Tmop bits zn zm zk index da =>
+                  let sme' := smeFp8TmopState bits.toNat s.sve.vl
+                    zn.val zm.val zk.val index.toNat da.toNat s.fpmr
                     s.sve s.sme
                   .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>
