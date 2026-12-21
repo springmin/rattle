@@ -473,6 +473,7 @@ pub data Instr : Type 0 where
   sveLoadReplicateQuad : ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
   sveLoadReplicateOcta : ℕ → Reg → Reg → ℕ → Bool → Reg → ℕ → Instr
   sveMovprfx : ℕ → ℕ → Bool → Reg → Reg → Instr
+  sveMovprfxUnpred : Reg → Reg → Instr
   smeZeroZt0 : Instr
   svePerm : SvePermKind → ℕ → Reg → Reg → Reg → Instr
   sveRev : ℕ → Reg → Reg → Instr
@@ -1106,6 +1107,10 @@ abbrev pub sveMovprfxBase : ℕ
 sveMovprfxBase = 0x04102000
 abbrev pub sveMovprfxMergeBit : ℕ
 sveMovprfxMergeBit = 16
+abbrev pub sveMovprfxUnpredBase : ℕ
+sveMovprfxUnpredBase = 0x0420BC00
+abbrev pub sveMovprfxUnpredMask : ℕ
+sveMovprfxUnpredMask = 0xFFFFFC00
 abbrev pub sveMovImmBase : ℕ
 sveMovImmBase = 0x2538C000
 abbrev pub sveMovImmShiftBit : ℕ

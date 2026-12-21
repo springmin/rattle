@@ -5713,6 +5713,9 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveMovprfxZ bits.toNat s.sve.vl pred merge
                 (s.sve.getZ zd) (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd z }
+          | .sveMovprfxUnpred zd zn =>
+              let z := s.sve.getZ zn
+              .running { next with sve := s.sve.setZ zd z }
           | .svePerm kind bits zd zn zm =>
               let z := svePermuteZ kind bits.toNat s.sve.vl
                 (s.sve.getZ zn) (s.sve.getZ zm)

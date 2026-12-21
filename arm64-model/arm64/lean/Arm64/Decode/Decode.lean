@@ -1561,6 +1561,8 @@ def decode? (w : UInt32) : Option Instr :=
       if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
     some (.vFp (.misc (.sveMovprfx bits (field w 10 3) (((w >>> 16) &&& 1) != 0)
       (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x0420BC00 then
+    some (.vFp (.misc (.sveMovprfxUnpred (regField w 0) (regField w 5))))
   else if (w &&& 0xFF20C000) = 0x04000000 then
     let sz := field w 22 2
     let bits : UInt32 :=

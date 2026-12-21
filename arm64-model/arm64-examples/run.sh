@@ -1308,6 +1308,18 @@ set +e; "$runner" --vl 256 "$tmp/sve150"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve150 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve150: exit=$rc"
 
+# sve151: SVE unpredicated MOVPRFX whole-register copy at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve151.S" "$tmp/sve151"
+set +e; "$runner" "$tmp/sve151"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve151 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve151: exit=$rc"
+
+# sve152: SVE unpredicated MOVPRFX whole-register copy at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve152.S" "$tmp/sve152"
+set +e; "$runner" --vl 256 "$tmp/sve152"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve152 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve152: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

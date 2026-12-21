@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1674 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1678 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (215 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -224,7 +224,7 @@ Implemented in `arm64/lean`:
   double-to-single round-to-odd conversion, SVE2 FRECPX reciprocal-exponent
   for H/S/D with NaN/infinity/zero/subnormal handling, SVE prefetch hints
   PRFB/PRFH/PRFW/PRFD with scalar-plus-VL-immediate and scalar-plus-scalar
-  addressing, and SVE2 DUPM 32/64-bit logical bitmask-immediate
+  addressing, SVE unpredicated MOVPRFX whole-register prefix copy, and SVE2 DUPM 32/64-bit logical bitmask-immediate
   replication (including DecodeBitMasks validation), GICv3 ICC_HPPIR1_EL1
   highest-priority-pending, ICC_RPR_EL1 running-priority, and ICC_DIR_EL1
   deactivation registers with guest vGIC list-register support,

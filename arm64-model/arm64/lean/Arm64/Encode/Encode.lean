@@ -733,6 +733,9 @@ def encode (i : Instr) : UInt32 :=
                 else if bits == 32 then 2 else 3
               (0x05203800 : UInt32) ||| (sz <<< 22)
                 ||| (rs.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+          | .sveMovprfxUnpred zd zn =>
+              (0x0420BC00 : UInt32) ||| (zn.val.toUInt32 <<< 5) |||
+                zd.val.toUInt32
           | .svePerm kind bits zd zn zm =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
