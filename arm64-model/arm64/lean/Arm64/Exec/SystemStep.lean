@@ -192,6 +192,10 @@ def dcCacheIsPou (op : UInt32) : Bool :=
 def dcCacheEl0Privileged (op : UInt32) : Bool :=
   op == 3 || op == 10 || op == 11
 
+/-- ESR_ELx value for an Other instruction trap (EC=0x0A, IL=1, ISS). -/
+def esrForOtherInstrTrap (iss : UInt32) : UInt32 :=
+  (0x2A000000 : UInt32) ||| (iss &&& 0x1FFFFFF)
+
 def dcCacheTrapFields (op : UInt32) : UInt32 × UInt32 × UInt32 :=
   match op with
   | 0 => (0, 6, 2)
@@ -206,6 +210,7 @@ def dcCacheTrapFields (op : UInt32) : UInt32 × UInt32 × UInt32 :=
   | 9 => (3, 5, 1)
   | 10 => (0, 5, 0)
   | 11 => (0, 1, 0)
+  | 13 => (0, 15, 1)
   | _ => (0, 0, 0)
 
 /-- ESR_EL2 value for a cache-maintenance SYS instruction trapped to EL2. -/
@@ -242,7 +247,22 @@ def dcCacheFgtBit (op : UInt32) : Nat :=
 def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
     (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
-  if op <= 2 then
+  if op == 12 then
+    -- TSB CSYNC (represented in the cache/SYS op number space as op 12):
+    -- HFGITR2_EL2.TSBCSYNC is active-high and traps as Other instruction.
+    if hfgitr2TrapsToEl2 m' hfgitr2TsbcsyncBit then
+      takeExceptionToEl2 m' .synchronous .lowerA64
+        (esrForOtherInstrTrap 4)
+    else m'
+  else if op == 13 then
+    -- DC CIVAPS (HFGITR2_EL2.nDCCIVAPS is active-low).
+    let el := m'.sys.currentEl
+    if el == .el0 && (m'.sys.sctlrEl1 &&& sctlrUciBit) == 0 then
+      takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
+    else if fgt2Active m' && !(hfgitr2Bit m' hfgitr2NdccivapsBit) then
+      takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
+    else m'
+  else if op <= 2 then
     if m'.sys.currentEl == .el0 then
       takeException m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
     else if dcSetWayTrapsToEl2 m' || hfgitrTrapsToEl2 m' (dcCacheFgtBit op) then

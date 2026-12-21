@@ -1398,6 +1398,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.barrierOp .isb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503305F then
     some (.vFp (.misc (.clrex (field w 8 4))))
+  else if w = 0xD503225F then
+    some (.vFp (.misc (.dcSetWay 12 (x 31))))
   else if (w &&& 0xFFFFF01F) = 0xD503201F then
     some (.vFp (.misc (.hint (field w 5 7))))
   else if (w &&& 0xFFF00000) = 0xD5300000 then
@@ -1447,6 +1449,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.dcSetWay 10 (x 31))))
   else if w = 0xD508711F then
     some (.vFp (.misc (.dcSetWay 11 (x 31))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087F20 then
+    some (.vFp (.misc (.dcSetWay 13 (regField w 0))))
   else if (w &&& 0xFFFFF8FF) = 0xD503407F then
     let start := ((w >>> 8) &&& (1 : UInt32)) != 0
     let sm := ((w >>> 9) &&& (1 : UInt32)) != 0

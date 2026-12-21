@@ -1077,3 +1077,10 @@ abbrev pub hdfgrtr2PmicfiltrEl0Bit : ℕ
 hdfgrtr2PmicfiltrEl0Bit = 3
 abbrev pub hdfgrtr2MdstepopEl1Bit : ℕ
 hdfgrtr2MdstepopEl1Bit = 23
+
+abbrev pub otherInstrTrapEsrBase : ℕ
+otherInstrTrapEsrBase = 0x2A000000
+abbrev pub hfgitr2TsbcsyncBit : ℕ
+hfgitr2TsbcsyncBit = 0
+abbrev pub hfgitr2NdccivapsBit : ℕ
+hfgitr2NdccivapsBit = 1

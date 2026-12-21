@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3292 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3302 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -490,6 +490,11 @@ Implemented in `arm64/lean`:
   gating, ERXGSR read-only semantics and FGT2 NV2 VNCR redirect offsets
   (HDFGRTR2 0x1A0, HDFGWTR2 0x1B0, HFGRTR2 0x2C0, HFGWTR2 0x2C8,
   HFGITR2 0x310) plus MDSCR_EL1 0x158 and end-to-end MRS redirect,
+  HFGITR2_EL2 instruction traps: TSB CSYNC with active-high TSBCSYNC bit 0
+  trapping as Other instruction (ESR_EL2 EC=0x0A, ISS=4, 0x2A000004) and
+  DC CIVAPS (SYS encoding 0xD5087F20) with active-low nDCCIVAPS bit 1
+  trapping as a system-register trap, both gated by FGTEn2/non-host EL0/EL1
+  with encode/decode and execution tests,
   HCRX_EL2/HSTR_EL2/ZCR_EL1/CNTPOFF_EL2 behavioral slices: HCRX_EL2
   implemented-bit write mask (0x5C0DFFF) and SCR_EL3.HXEn gating of
   IsHCRXEL2Enabled/effective HCRX bits, HCRX_EL2.TMEA virtual SError routing

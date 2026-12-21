@@ -2989,3 +2989,8 @@ abbrev pub smeFp8CvtMask2 : ℕ
 smeFp8CvtMask2 = 0xFFFFFC20
 abbrev pub smeFp8CvtMask4 : ℕ
 smeFp8CvtMask4 = 0xFFFFFC60
+
+abbrev pub tsbEncoding : ℕ
+tsbEncoding = 0xD503225F
+abbrev pub dcCivapsBase : ℕ
+dcCivapsBase = 0xD5087F20

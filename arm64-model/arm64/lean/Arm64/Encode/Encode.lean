@@ -3937,8 +3937,10 @@ def encode (i : Instr) : UInt32 :=
                 else if op == 9 then 0xD50B7520
                 else if op == 10 then 0xD508751F
                 else if op == 11 then 0xD508711F
+                else if op == 12 then 0xD503225F
+                else if op == 13 then 0xD5087F20
                 else 0
-              if op == 10 || op == 11 then base
+              if op == 10 || op == 11 || op == 12 then base
               else base ||| (rt.val.toUInt32 &&& 31)
           | .fmovGprToH is64 rd rn =>
               (if is64 then (0x9EE70000 : UInt32) else (0x1EE70000 : UInt32))

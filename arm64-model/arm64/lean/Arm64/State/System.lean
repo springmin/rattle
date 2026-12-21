@@ -305,6 +305,9 @@ def hfgwtr2El2ValidMask : UInt64 := 0x7FFD
 def hfgitr2El2ValidMask : UInt64 := 0x3
 def fgwte3El3ValidMask : UInt64 := 0x7FFFFF
 
+def hfgitr2TsbcsyncBit : Nat := 0
+def hfgitr2NdccivapsBit : Nat := 1
+
 /-- HCR_EL2 virtual-memory control-register trap bits (write/read). -/
 def hcrTvmBit : UInt64 := (1 : UInt64) <<< 26
 def hcrTrvmBit : UInt64 := (1 : UInt64) <<< 30
@@ -463,6 +466,14 @@ def hfgitrBit (m : MachineState) (bit : Nat) : Bool :=
 /-- Whether a fine-grained HFGITR_EL2 bit traps the current instruction to EL2. -/
 def hfgitrTrapsToEl2 (m : MachineState) (bit : Nat) : Bool :=
   fgtActive m && hfgitrBit m bit
+
+/-- One bit in HFGITR2_EL2. -/
+def hfgitr2Bit (m : MachineState) (bit : Nat) : Bool :=
+  ((m.sys.hfgitr2El2 >>> UInt64.ofNat bit) &&& 1) != 0
+
+/-- Whether an HFGITR2_EL2 active-high bit traps the current instruction. -/
+def hfgitr2TrapsToEl2 (m : MachineState) (bit : Nat) : Bool :=
+  fgt2Active m && hfgitr2Bit m bit
 
 /-- CNTHCTL_EL2.CNT[VP]MASK hides timer interrupt lines in Root/Realm state. -/
 def timerMaskedByCnthctl (m : MachineState) (isVirtual : Bool) : Bool :=
