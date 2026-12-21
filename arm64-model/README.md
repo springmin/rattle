@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2149 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2159 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -459,7 +459,16 @@ Implemented in `arm64/lean`:
   HCRX_EL2/HSTR_EL2/CNTPOFF_EL2/SP_EL1 always-on NV2 memory slots, NV1-gated
   CONTEXTIDR_EL1/AFSR0_EL1/AFSR1_EL1/AMAIR_EL1/ZCR_EL1/TFSR_EL1 slots, and
   TFSR_EL2 NV2 register redirection to TFSR_EL1 with encode/decode and
-  end-to-end MRS/MSR tests
+  end-to-end MRS/MSR tests,
+  HCRX_EL2/HSTR_EL2/ZCR_EL1/CNTPOFF_EL2 behavioral slices: HCRX_EL2
+  implemented-bit write mask (0x5C0DFFF) and SCR_EL3.HXEn gating of
+  IsHCRXEL2Enabled/effective HCRX bits, HCRX_EL2.TMEA virtual SError routing
+  alternative to HCR_EL2.AMO, HSTR_EL2 mask (0x3FFFF) and coarse AArch32 CP15
+  CRn/CRm trap helper (excluding major 4/14), ZCR_EL1.LEN write mask and
+  effective non-streaming SVE VL selection for EL0/EL1 non-host execution,
+  CNTPOFF_EL2 offset condition (CNTHCTL_EL2.ECV + SCR_EL3.ECVEn + !host-EL0),
+  physical timer ISTATUS/pending with offset, counter/TVAL offset views and
+  offset-aware TVAL writes with tick-time ISTATUS synchronization
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

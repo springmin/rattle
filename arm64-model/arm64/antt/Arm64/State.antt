@@ -290,6 +290,16 @@ abbrev pub scrTlorBit : ℕ
 scrTlorBit = 0x4000
 abbrev pub scrTerrBit : ℕ
 scrTerrBit = 0x8000
+abbrev pub scrEcvenBit : ℕ
+scrEcvenBit = 0x10000000
+abbrev pub scrHxenBit : ℕ
+scrHxenBit = 0x4000000000
+abbrev pub hcrxTmeaBit : ℕ
+hcrxTmeaBit = 0x1000
+abbrev pub hcrxEl2ValidMask : ℕ
+hcrxEl2ValidMask = 0x5C0DFFF
+abbrev pub hstrEl2ValidMask : ℕ
+hstrEl2ValidMask = 0x3FFFF
 abbrev pub sctlrNtwiBit : ℕ
 sctlrNtwiBit = 0x10000
 abbrev pub sctlrDzeBit : ℕ

@@ -203,7 +203,7 @@ theorem nv2_remaining_memory_redirect_nvx7 :
     sAm.cpu.pc = 0x2004 ∧ sAm.cpu.mem.read64 0x70148 = 0x4444 ∧
     sAm.sys.amairEl1 = 0 ∧
     sZ.cpu.pc = 0x2004 ∧ sZ.cpu.getReg (x 0) = 0x3 ∧
-    sZ.sys.zcrEl1 = 0 ∧
+    sZ.sys.zcrEl1 = 0xF ∧
     sTfsr.cpu.pc = 0x2004 ∧ sTfsr.cpu.mem.read64 0x70190 = 0x5555 ∧
     sTfsr.sys.tfsrEl1 = 0 ∧
     sV.cpu.pc = 0x2004 ∧ sV.cpu.mem.read64 0x70088 = 0x6666 ∧
@@ -257,6 +257,6 @@ theorem new_regs_el2_direct_rw :
     readSysReg w12 .afsr0El1 = 0x8888 ∧
     readSysReg w12 .afsr1El1 = 0x9999 ∧
     readSysReg w12 .amairEl1 = 0xAAAA ∧
-    readSysReg w12 .zcrEl1 = 0xBBBB ∧
+    readSysReg w12 .zcrEl1 = 0xB ∧
     readSysReg w12 .tfsrEl1 = 0xCCCC := by
   native_decide

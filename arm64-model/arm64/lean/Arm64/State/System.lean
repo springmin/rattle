@@ -74,7 +74,7 @@ structure SystemRegs where
   afsr0El1 : UInt64 := 0
   afsr1El1 : UInt64 := 0
   amairEl1 : UInt64 := 0
-  zcrEl1 : UInt64 := 0
+  zcrEl1 : UInt64 := 0xF
   tfsrEl1 : UInt64 := 0
   sctlrEl1 : UInt64 := 0
   cpacrEl1 : UInt64 := 0
@@ -177,6 +177,8 @@ def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
 def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
 def scrTerrBit : UInt64 := (1 : UInt64) <<< 15
+def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
+def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
 
 /-- ESR value for an AArch64 undefined instruction exception. -/
 def esrForUndefinedInstruction : UInt32 := 0x02000000
@@ -197,6 +199,32 @@ def hcrAmoBit : UInt64 := (1 : UInt64) <<< 5
 def hcrVfBit : UInt64 := (1 : UInt64) <<< 6
 def hcrViBit : UInt64 := (1 : UInt64) <<< 7
 def hcrVseBit : UInt64 := (1 : UInt64) <<< 8
+
+/-- HCRX_EL2 modeled fields and writable mask. -/
+def hcrxEnas0Bit : UInt64 := (1 : UInt64) <<< 0
+def hcrxEnalsBit : UInt64 := (1 : UInt64) <<< 1
+def hcrxEnasrBit : UInt64 := (1 : UInt64) <<< 2
+def hcrxFnxsBit : UInt64 := (1 : UInt64) <<< 3
+def hcrxFgtnxsBit : UInt64 := (1 : UInt64) <<< 4
+def hcrxSmpmeBit : UInt64 := (1 : UInt64) <<< 5
+def hcrxTallintBit : UInt64 := (1 : UInt64) <<< 6
+def hcrxVinmiBit : UInt64 := (1 : UInt64) <<< 7
+def hcrxVfnmiBit : UInt64 := (1 : UInt64) <<< 8
+def hcrxCmowBit : UInt64 := (1 : UInt64) <<< 9
+def hcrxMce2Bit : UInt64 := (1 : UInt64) <<< 10
+def hcrxMscenBit : UInt64 := (1 : UInt64) <<< 11
+def hcrxTmeaBit : UInt64 := (1 : UInt64) <<< 12
+def hcrxTcr2enBit : UInt64 := (1 : UInt64) <<< 14
+def hcrxSctlr2enBit : UInt64 := (1 : UInt64) <<< 15
+def hcrxGcsenBit : UInt64 := (1 : UInt64) <<< 22
+def hcrxEnfpmBit : UInt64 := (1 : UInt64) <<< 23
+def hcrxPacmenBit : UInt64 := (1 : UInt64) <<< 24
+def hcrxSrmaskenBit : UInt64 := (1 : UInt64) <<< 26
+
+def hcrxEl2ValidMask : UInt64 := 0x5C0DFFF
+
+/-- HSTR_EL2 modeled CP15 trap bits [15:0] plus TEE/TJDBX [17:16]. -/
+def hstrEl2ValidMask : UInt64 := 0x3FFFF
 
 /-- HCR_EL2 virtual-memory control-register trap bits (write/read). -/
 def hcrTvmBit : UInt64 := (1 : UInt64) <<< 26
@@ -342,9 +370,41 @@ def timerMaskedByCnthctl (m : MachineState) (isVirtual : Bool) : Bool :=
     (m.sys.cnthctlEl2 &&&
       (if isVirtual then cnthctlCntvMaskBit else cnthctlCntpMaskBit)) != 0
 
-/-- Effective physical EL1 timer interrupt request after CNTHCTL masking. -/
+/-- CNTPOFF_EL2 is applied when FEAT_ECV offset is enabled (CNTHCTL_EL2.ECV
+    and SCR_EL3.ECVEn) and not executing as host EL0. -/
+def physicalTimerOffset (m : MachineState) : UInt64 :=
+  if !(m.sys.hcrEl2 &&& hcrE2hBit != 0 && m.sys.hcrEl2 &&& hcrTgeBit != 0) &&
+      (m.sys.cnthctlEl2 &&& cnthctlEcvBit) != 0 &&
+      (m.sys.scrEl3 &&& scrEcvenBit) != 0 then
+    m.sys.cntpoffEl2
+  else 0
+
+/-- Physical counter view for direct counter/TVAL reads: EL0/EL1 subtract
+    the active CNTPOFF_EL2 offset, EL2/EL3 observe the raw physical count. -/
+def physicalCounterValue (m : MachineState) : UInt64 :=
+  if m.sys.currentEl == .el2 || m.sys.currentEl == .el3 then
+    m.timer.cntpct
+  else
+    m.timer.cntpct - physicalTimerOffset m
+
+def physicalTimerStatusMet (m : MachineState) : Bool :=
+  (m.timer.cntpct - physicalTimerOffset m) >= m.timer.cntpCval
+
+/-- Synchronize CNTP_CTL_EL0.ISTATUS with the effective CNTPOFF_EL2 view. -/
+def syncPhysicalTimerStatus (m : MachineState) : MachineState :=
+  let ctl :=
+    if physicalTimerStatusMet m then
+      m.timer.cntpCtl ||| GenericTimer.istatusBit
+    else
+      m.timer.cntpCtl &&& ~~~GenericTimer.istatusBit
+  { m with timer := { m.timer with cntpCtl := ctl } }
+
+/-- Effective physical EL1 timer interrupt request after CNTPOFF_EL2 and
+    CNTHCTL masking. -/
 def physicalTimerPending (m : MachineState) : Bool :=
-  m.timer.pendingIrq && !timerMaskedByCnthctl m false
+  m.timer.enabled && !m.timer.masked &&
+    physicalTimerStatusMet m &&
+    !timerMaskedByCnthctl m false
 
 /-- Effective virtual timer interrupt request after CNTHCTL masking. -/
 def virtualTimerPending (m : MachineState) : Bool :=
@@ -360,8 +420,27 @@ def virtualIrqRoutingEnabled (m : MachineState) : Bool :=
 def virtualFiqRoutingEnabled (m : MachineState) : Bool :=
   virtualInterruptsEnabled m && (m.sys.hcrEl2 &&& hcrFmoBit) != 0
 
+/-- IsHCRXEL2Enabled: HCRX_EL2 bits are effective only when SCR_EL3.HXEn=1. -/
+def isHcrxEl2Enabled (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrHxenBit) != 0
+
+def effectiveHcrxEl2 (m : MachineState) : UInt64 :=
+  if isHcrxEl2Enabled m then m.sys.hcrxEl2 else 0
+
+def hcrxTmeaEnabled (m : MachineState) : Bool :=
+  isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxTmeaBit) != 0
+
+/-- HSTR_EL2 coarse AArch32 CP15 trap check: HSTR_EL2[major] where major is
+    CRn for single-register transfers and CRm for register-pair transfers,
+    except CRn/CRm 4 and 14 which are never trapped by HSTR_EL2. -/
+def hstrEl2Traps (m : MachineState) (crn crm nreg : Nat) : Bool :=
+  let major := if nreg == 1 then crn else crm
+  if major == 4 || major == 14 || major >= 16 then false
+  else ((m.sys.hstrEl2 >>> UInt64.ofNat major) &&& 1) != 0
+
 def virtualSerrorRoutingEnabled (m : MachineState) : Bool :=
-  virtualInterruptsEnabled m && (m.sys.hcrEl2 &&& hcrAmoBit) != 0
+  virtualInterruptsEnabled m &&
+    ((m.sys.hcrEl2 &&& hcrAmoBit) != 0 || hcrxTmeaEnabled m)
 
 /-- Virtual IRQ pending: IMO=1 and either HCR_EL2.VI is set or the virtual
     timer/vGIC IRQ line is asserted (implementation-defined VirtualIRQPending). -/
@@ -373,7 +452,8 @@ def virtualIrqPending (m : MachineState) : Bool :=
 def virtualFiqPending (m : MachineState) : Bool :=
   virtualFiqRoutingEnabled m && (m.sys.hcrEl2 &&& hcrVfBit) != 0
 
-/-- Virtual SError pending: AMO=1 and HCR_EL2.VSE is set. -/
+/-- Virtual SError pending: HCR_EL2.VSE is set and either AMO=1 or
+    HCRX_EL2.TMEA=1 with SCR_EL3.HXEn=1. -/
 def virtualSerrorPending (m : MachineState) : Bool :=
   virtualSerrorRoutingEnabled m && (m.sys.hcrEl2 &&& hcrVseBit) != 0
 
@@ -949,6 +1029,17 @@ def effectiveSmcrLen (m : MachineState) : Nat :=
 /-- Current streaming vector length bounded by the implemented/base VL. -/
 def effectiveStreamingVl (m : MachineState) : Nat :=
   min m.cpu.sve.vl ((effectiveSmcrLen m + 1) * 128)
+
+/-- ZCR_EL1.LEN field value (LEN+1 units of 128 bits). -/
+def zcrLenField (v : UInt64) : Nat := (v &&& smcrLenMask).toNat
+
+/-- Effective non-streaming SVE vector length. ZCR_EL1 constrains EL0/EL1
+    non-host execution; EL2/EL3 and VHE host EL0 use their own regime. -/
+def effectiveNonStreamingVl (m : MachineState) : Nat :=
+  let el := m.sys.currentEl
+  if (el == .el0 || el == .el1) && !(el == .el0 && elIsInHost m .el0) then
+    min m.cpu.sve.vl ((zcrLenField m.sys.zcrEl1 + 1) * 128)
+  else m.cpu.sve.vl
 
 /-- IsFullA64Enabled: SMCR_EL1/EL2/EL3.FA64 availability per EL. -/
 def isFullA64Enabled (m : MachineState) : Bool :=

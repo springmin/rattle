@@ -59,11 +59,11 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .amairEl1 => m.sys.amairEl1
   | .zcrEl1 => m.sys.zcrEl1
   | .tfsrEl1 => m.sys.tfsrEl1
-  | .cntpctEl0 => m.timer.cntpct
+  | .cntpctEl0 => physicalCounterValue m
   | .cntpCvalEl0 | .cntpCvalEl02 => m.timer.cntpCval
   | .cntpCtlEl0 | .cntpCtlEl02 => m.timer.cntpCtl
   | .cntpTvalEl0 | .cntpTvalEl02 =>
-      (m.timer.cntpCval - m.timer.cntpct) &&& 0xFFFFFFFF
+      (m.timer.cntpCval - physicalCounterValue m) &&& 0xFFFFFFFF
   | .cntvctEl0 => m.vtimer.cntpct
   | .cntvCvalEl0 | .cntvCvalEl02 => m.vtimer.cntpCval
   | .cntvCtlEl0 | .cntvCtlEl02 => m.vtimer.cntpCtl
@@ -221,19 +221,21 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .afsr0El1 => { m with sys := { m.sys with afsr0El1 := v } }
   | .afsr1El1 => { m with sys := { m.sys with afsr1El1 := v } }
   | .amairEl1 => { m with sys := { m.sys with amairEl1 := v } }
-  | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v } }
+  | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .tfsrEl1 => { m with sys := { m.sys with tfsrEl1 := v } }
-  | .cntpctEl0 => { m with timer := { m.timer with cntpct := v } }
+  | .cntpctEl0 =>
+      syncPhysicalTimerStatus
+        { m with timer := { m.timer with cntpct := v } }
   | .cntpCvalEl0 | .cntpCvalEl02 =>
       let t := { m.timer with cntpCval := v }
-      { m with timer := t.withIstatus }
+      syncPhysicalTimerStatus { m with timer := t }
   | .cntpCtlEl0 | .cntpCtlEl02 =>
       let t := { m.timer with cntpCtl := v }
-      { m with timer := t.withIstatus }
+      syncPhysicalTimerStatus { m with timer := t }
   | .cntpTvalEl0 | .cntpTvalEl02 =>
       let t := { m.timer with
-        cntpCval := m.timer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) }
-      { m with timer := t.withIstatus }
+        cntpCval := physicalCounterValue m + signExtend32 (v &&& 0xFFFFFFFF) }
+      syncPhysicalTimerStatus { m with timer := t }
   | .cntvctEl0 => m
   | .cntvCvalEl0 | .cntvCvalEl02 =>
       let t := { m.vtimer with cntpCval := v }
@@ -298,9 +300,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .spEl2 => { m with sys := { m.sys with spEl2 := v } }
   | .tpidrEl2 => { m with sys := { m.sys with tpidrEl2 := v } }
   | .vmpidrEl2 => { m with sys := { m.sys with vmpidrEl2 := v } }
-  | .cntpoffEl2 => { m with sys := { m.sys with cntpoffEl2 := v } }
-  | .hcrxEl2 => { m with sys := { m.sys with hcrxEl2 := v } }
-  | .hstrEl2 => { m with sys := { m.sys with hstrEl2 := v } }
+  | .cntpoffEl2 =>
+      syncPhysicalTimerStatus { m with sys := { m.sys with cntpoffEl2 := v } }
+  | .hcrxEl2 => { m with sys := { m.sys with hcrxEl2 := v &&& hcrxEl2ValidMask } }
+  | .hstrEl2 => { m with sys := { m.sys with hstrEl2 := v &&& hstrEl2ValidMask } }
   | .tfsrEl2 => { m with sys := { m.sys with tfsrEl2 := v } }
   | .iccEoir1El1 =>
       let irq := v.toNat
@@ -343,7 +346,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       let oldOff := m.sys.cntvoffEl2
       let vt := { m.vtimer with cntpct := m.vtimer.cntpct + oldOff - v }
       { m with sys := { m.sys with cntvoffEl2 := v }, vtimer := vt.withIstatus }
-  | .cnthctlEl2 => { m with sys := { m.sys with cnthctlEl2 := v &&& cnthctlEl2ValidMask } }
+  | .cnthctlEl2 =>
+      syncPhysicalTimerStatus
+        { m with sys := { m.sys with cnthctlEl2 := v &&& cnthctlEl2ValidMask } }
   | .sctlrEl2 => { m with sys := { m.sys with sctlrEl2 := v } }
   | .ttbr0El2 => { m with sys := { m.sys with ttbr0El2 := v } }
   | .tcrEl2 => { m with sys := { m.sys with tcrEl2 := v } }
@@ -360,7 +365,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       let sec :=
         if m.sys.currentEl == .el3 then .secure
         else if (v &&& scrNsBit) != 0 then .nonSecure else .secure
-      { m with sys := { m.sys with scrEl3 := v, security := sec } }
+      syncPhysicalTimerStatus
+        { m with sys := { m.sys with scrEl3 := v, security := sec } }
   | .vbarEl3 => { m with sys := { m.sys with vbarEl3 := v } }
   | .elrEl3 => { m with sys := { m.sys with elrEl3 := v } }
   | .spsrEl3 =>

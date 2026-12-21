@@ -49,7 +49,7 @@ def deliverPendingVirtualInterrupt (m : MachineState) : MachineState :=
 def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let timer' := m.timer.advance delta
   let vtimer' := m.vtimer.advance delta
-  let m0 := { m with timer := timer', vtimer := vtimer' }
+  let m0 := syncPhysicalTimerStatus { m with timer := timer', vtimer := vtimer' }
   let gic1 := if physicalTimerPending m0 then m0.gic.raiseIrq 30 else m0.gic
   let m1 := { m0 with gic := gic1 }
   if m.virtGuestMode then
@@ -689,7 +689,13 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
 /-- Execute a CPU step using effective Streaming VL for SVE/SME instructions,
     then restore the configured base VL. -/
 def stepWithSystemVl (m : MachineState) : Outcome :=
-  if m.cpu.halted || !m.cpu.sme.sm then step m.cpu
+  if m.cpu.halted then step m.cpu
+  else if !m.cpu.sme.sm then
+    let baseVl := m.cpu.sve.vl
+    let effVl := effectiveNonStreamingVl m
+    if effVl == baseVl then step m.cpu
+    else restoreOutcomeVl baseVl
+      (step { m.cpu with sve := { m.cpu.sve with vl := effVl } })
   else
     let baseVl := m.cpu.sve.vl
     let w := m.cpu.mem.read32 m.cpu.pc
