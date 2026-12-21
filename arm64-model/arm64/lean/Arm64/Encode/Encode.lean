@@ -2069,6 +2069,13 @@ def encode (i : Instr) : UInt32 :=
                 (if nt then (0 : UInt32) else (1 : UInt32) <<< 24) |||
                 (pg <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                 zd.val.toUInt32
+          | .sveFcmla bits rot pg zda zn zm =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              (0x64000000 : UInt32) ||| (sz <<< 22) |||
+                (zm.val.toUInt32 <<< 16) ||| ((rot &&& 3) <<< 13) |||
+                ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                zda.val.toUInt32
           | .sveFpCvtNt narrowBits pg zd zn =>
               let base : UInt32 := if narrowBits == 16 then 0x6488A000 else 0x64CAA000
               base ||| (pg <<< 10) ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32

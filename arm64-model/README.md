@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1744 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1752 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -227,7 +227,9 @@ Implemented in `arm64/lean`:
   increments/decrements SQINCP/UQINCP/SQDECP/UQDECP with 8/16/32/64-bit
   scalar saturation and 16/32/64-bit vector lane saturation, SVE2
   FCVTNT/FCVTLT top-half narrowing/widening FP conversions and FCVTX
-  double-to-single round-to-odd conversion, SVE2 FRECPX reciprocal-exponent
+  double-to-single round-to-odd conversion, SVE2 FCMLA complex multiply-add
+  with #0/#90/#180/#270 immediate rotations for H/S/D and per-lane predicate
+  merge, SVE2 FRECPX reciprocal-exponent
   for H/S/D with NaN/infinity/zero/subnormal handling, SVE2 FLOGB base-2
   logarithm exponent extraction H/S/D (normal, subnormal, zero, infinity and
   default NaN; runner-verified because QEMU 8.2.2 returns raw integer exponent

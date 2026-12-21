@@ -411,6 +411,7 @@ inductive MiscOp where
   | sveFpCvtLt (wideBits : UInt32) (pg : UInt32) (zd zn : Reg)
   | sveFpCvtX (pg : UInt32) (zd zn : Reg)
   | sveComplexMla (saturate : Bool) (bits rot : UInt32) (zd zn zm : Reg)
+  | sveFcmla (bits rot : UInt32) (pg : UInt32) (zda zn zm : Reg)
   | sveMovprfx (bits : UInt32) (pg : UInt32) (merge : Bool) (zd zn : Reg)
   | sveMovprfxUnpred (zd zn : Reg)
   | svePerm (kind : SvePermKind) (bits : UInt32) (zd zn zm : Reg)

@@ -949,6 +949,13 @@ def decode? (w : UInt32) : Option Instr :=
             if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
           some (.vFp (.misc (.sveFpReduce kind vs (regField w 0)
             (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFF208000) = 0x64000000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveFcmla bits (field w 13 2) (field w 10 3)
+        (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFF20E000) = 0x44002000 then
     let saturate := ((w >>> 12) &&& (1 : UInt32)) != 0
     let rot := field w 10 2

@@ -1356,6 +1356,18 @@ set +e; "$runner" --vl 256 "$tmp/sve158"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve158 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve158: exit=$rc"
 
+# sve159: SVE2 FCMLA floating-point complex multiply-add at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve159.S" "$tmp/sve159"
+set +e; "$runner" "$tmp/sve159"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve159 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve159: exit=$rc"
+
+# sve160: SVE2 FCMLA floating-point complex multiply-add at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve160.S" "$tmp/sve160"
+set +e; "$runner" --vl 256 "$tmp/sve160"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve160 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve160: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

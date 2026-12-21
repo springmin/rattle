@@ -3736,6 +3736,40 @@ def sveMmlaZ (kind : SveMmlaKind) (vl : Nat)
         goBlock fuel (b + 1) (goOut 4 0 acc)
   goBlock blocks 0 zd
 
+def sveFcmlaZ (bits vl : Nat) (rot : UInt32) (pred : PReg)
+    (zda zn zm : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let pairs := vl / (bits * 2)
+  let eb := bits / 8
+  let size : VecSize := if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
+  let selA : Nat := rot.toNat % 2
+  let selB : Nat := 1 - selA
+  let negI : Bool := (rot &&& 2) != 0
+  let negR : Bool := ((rot &&& 1) != 0) != ((rot &&& 2) != 0)
+  let rec go : Nat → Nat → Nat → ZReg → ZReg
+    | 0, _, _, acc => acc
+    | fuel + 1, p, idx, acc =>
+        let a := zn.getLane bits (idx + selA) &&& mask
+        let bRealRaw := zm.getLane bits (idx + selA) &&& mask
+        let bImagRaw := zm.getLane bits (idx + selB) &&& mask
+        let bReal :=
+          if negR then (vecFpUnaryLane size .fneg bRealRaw) &&& mask else bRealRaw
+        let bImag :=
+          if negI then (vecFpUnaryLane size .fneg bImagRaw) &&& mask else bImagRaw
+        let addendR := acc.getLane bits idx
+        let addendI := acc.getLane bits (idx + 1)
+        let r0 :=
+          if svePredLane pred eb idx then
+            vecFpBinLane size .fadd addendR (vecFpBinLane size .fmul a bReal) &&& mask
+          else addendR
+        let r1 :=
+          if svePredLane pred eb (idx + 1) then
+            vecFpBinLane size .fadd addendI (vecFpBinLane size .fmul a bImag) &&& mask
+          else addendI
+        let acc' := (acc.setLane bits idx r0).setLane bits (idx + 1) r1
+        go fuel (p + 1) (idx + 2) acc'
+  go pairs 0 0 zda
+
 def sveFmmlaZ (isDouble : Bool) (vl : Nat)
     (zda zn zm : ZReg) : ZReg :=
   let elemBits := if isDouble then 64 else 32
@@ -5796,6 +5830,11 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveComplexMlaZ saturate rot bits.toNat s.sve.vl
                 (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
+          | .sveFcmla bits rot pg zda zn zm =>
+              let pred := s.sve.getP pg.toNat
+              let z := sveFcmlaZ bits.toNat s.sve.vl rot pred
+                (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+              .running { next with sve := s.sve.setZ zda z }
           | .sveMovprfx bits pg merge zd zn =>
               let pred := s.sve.getP pg.toNat
               let z := sveMovprfxZ bits.toNat s.sve.vl pred merge
