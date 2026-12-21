@@ -297,6 +297,10 @@ inductive SveQvKind where
   | fadd | fmax | fmin | fmaxnm | fminnm
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveQvPermKind where
+  | zipq1 | zipq2 | uzpq1 | uzpq2 | tblq | tbxq
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeFp8CvtKind where
   | fcvt16 | bfcvt16 | fcvt32 | fcvtn32
 deriving DecidableEq, Repr, Inhabited
@@ -363,6 +367,9 @@ inductive SmeZtOp where
   | fp8Widen (kind : SmeFp8WidenKind) (zd zn : Reg)
   | sveFp8Cvt (kind : SveFp8CvtKind) (zd zn : Reg)
   | sveQv (kind : SveQvKind) (bits pg : UInt32) (vd zn : Reg)
+  | sveDupq (bits index : UInt32) (zd zn : Reg)
+  | sveExtq (imm4 : UInt32) (zdn zm : Reg)
+  | sveQvPerm (kind : SveQvPermKind) (bits : UInt32) (zd zn zm : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)

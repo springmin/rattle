@@ -2305,6 +2305,51 @@ def encode (i : Instr) : UInt32 :=
                           else if bits == 32 then 2 else 3
                         base ||| (sz <<< 22) ||| ((pg &&& 7) <<< 10) |||
                           (zn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .sveDupq bits index zd zn =>
+                  if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
+                      zd.val >= 32 || zn.val >= 32 then 0
+                  else
+                    let lsb : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    let elements : UInt32 :=
+                      if bits == 8 then 16 else if bits == 16 then 8
+                      else if bits == 32 then 4 else 2
+                    if index >= elements then 0
+                    else
+                      let imm5 : UInt32 :=
+                        (index <<< (lsb + 1)) ||| ((1 : UInt32) <<< lsb)
+                      let i1 := (imm5 >>> 4) &&& 1
+                      let tsz := imm5 &&& 0xF
+                      (0x05202400 : UInt32) ||| (i1 <<< 20) |||
+                        (tsz <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                        zd.val.toUInt32
+              | .sveExtq imm4 zdn zm =>
+                  if imm4 > 15 || zdn.val >= 32 || zm.val >= 32 then 0
+                  else
+                    (0x05602400 : UInt32) ||| ((imm4 &&& 0xF) <<< 16) |||
+                      (zm.val.toUInt32 <<< 5) ||| zdn.val.toUInt32
+              | .sveQvPerm kind bits zd zn zm =>
+                  let base? : Option UInt32 :=
+                    match kind with
+                    | .zipq1 => some 0x4400E000
+                    | .zipq2 => some 0x4400E400
+                    | .uzpq1 => some 0x4400E800
+                    | .uzpq2 => some 0x4400EC00
+                    | .tblq => some 0x4400F800
+                    | .tbxq => some 0x05203400
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
+                          zd.val >= 32 || zn.val >= 32 || zm.val >= 32 then 0
+                      else
+                        let sz : UInt32 :=
+                          if bits == 8 then 0 else if bits == 16 then 1
+                          else if bits == 32 then 2 else 3
+                        base ||| (sz <<< 22) |||
+                          (zm.val.toUInt32 <<< 16) |||
+                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

@@ -2700,6 +2700,98 @@ def sveQvZ (kind : SveQvKind) (bits vl : Nat)
   if sveQvIsFloat kind then sveQvFpZ kind bits vl pred zn
   else sveQvIntZ kind bits vl pred zn
 
+def sveDupqZ (bits index vl : Nat) (zn : ZReg) : ZReg :=
+  let elements := 128 / bits
+  let total := vl / bits
+  let rec go (i fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let s := i / elements
+        let v := zn.getLane bits (s * elements + index)
+        go (i + 1) f (acc.setLane bits i v)
+  go 0 total ZReg.zero
+
+def sveExtqZ (imm4 vl : Nat) (dn zm : ZReg) : ZReg :=
+  let bytes := vl / 8
+  let rec go (i fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let s := i / 16
+        let j := i % 16
+        let pos := imm4 + j
+        let v :=
+          if pos < 16 then dn.getLane 8 (s * 16 + pos)
+          else zm.getLane 8 (s * 16 + (pos - 16))
+        go (i + 1) f (acc.setLane 8 i v)
+  go 0 bytes ZReg.zero
+
+def sveQvZipZ (part bits vl : Nat) (zn zm : ZReg) : ZReg :=
+  let elements := 128 / bits
+  let pairs := elements / 2
+  let total := vl / bits
+  let rec go (i fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let s := i / elements
+        let loc := i % elements
+        let p := loc / 2
+        let srcLane := s * elements + part * pairs + p
+        let v :=
+          if loc % 2 == 1 then zm.getLane bits srcLane
+          else zn.getLane bits srcLane
+        go (i + 1) f (acc.setLane bits i v)
+  go 0 total ZReg.zero
+
+def sveQvUzpZ (part bits vl : Nat) (zn zm : ZReg) : ZReg :=
+  let elements := 128 / bits
+  let pairs := elements / 2
+  let total := vl / bits
+  let rec go (i fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let s := i / elements
+        let loc := i % elements
+        let fromFirst := loc < pairs
+        let p := if fromFirst then loc else loc - pairs
+        let srcLane := s * elements + 2 * p + part
+        let v :=
+          if fromFirst then zn.getLane bits srcLane
+          else zm.getLane bits srcLane
+        go (i + 1) f (acc.setLane bits i v)
+  go 0 total ZReg.zero
+
+def sveQvTblZ (isTbx : Bool) (bits vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  let elements := 128 / bits
+  let total := vl / bits
+  let rec go (i fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let s := i / elements
+        let idx := (zm.getLane bits i).toNat
+        let acc' : ZReg :=
+          if idx < elements then
+            acc.setLane bits i (zn.getLane bits (s * elements + idx))
+          else if isTbx then acc
+          else acc.setLane bits i 0
+        go (i + 1) f acc'
+  go 0 total (if isTbx then zd else ZReg.zero)
+
+def sveQvPermZ (kind : SveQvPermKind) (bits vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  match kind with
+  | .zipq1 => sveQvZipZ 0 bits vl zn zm
+  | .zipq2 => sveQvZipZ 1 bits vl zn zm
+  | .uzpq1 => sveQvUzpZ 0 bits vl zn zm
+  | .uzpq2 => sveQvUzpZ 1 bits vl zn zm
+  | .tblq => sveQvTblZ false bits vl zd zn zm
+  | .tbxq => sveQvTblZ true bits vl zd zn zm
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -10281,6 +10373,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let v : VReg := { lo := r.getLane 64 0, hi := r.getLane 64 1 }
                   .running { next with
                     sve := s.sve.setZ vd r, fp := s.fp.setV vd v }
+              | .sveDupq bits index zd zn =>
+                  let z := sveDupqZ bits.toNat index.toNat s.sve.vl
+                    (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveExtq imm4 zdn zm =>
+                  let z := sveExtqZ imm4.toNat s.sve.vl
+                    (s.sve.getZ zdn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zdn z }
+              | .sveQvPerm kind bits zd zn zm =>
+                  let z := sveQvPermZ kind bits.toNat s.sve.vl
+                    (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

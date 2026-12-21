@@ -179,6 +179,14 @@ pub data SveQvKind : Type 0 where
   fmaxnm : SveQvKind
   fminnm : SveQvKind
 
+pub data SveQvPermKind : Type 0 where
+  zipq1 : SveQvPermKind
+  zipq2 : SveQvPermKind
+  uzpq1 : SveQvPermKind
+  uzpq2 : SveQvPermKind
+  tblq : SveQvPermKind
+  tbxq : SveQvPermKind
+
 pub data SveFpCmpKind : Type 0 where
   eq : SveFpCmpKind
   ne : SveFpCmpKind
@@ -500,6 +508,9 @@ pub data Instr : Type 0 where
   sveBfCvt : Bool → ℕ → Reg → Reg → Instr
   sveFp8Cvt : SveFp8CvtKind → Reg → Reg → Instr
   sveQv : SveQvKind → ℕ → ℕ → Reg → Reg → Instr
+  sveDupq : ℕ → ℕ → Reg → Reg → Instr
+  sveExtq : ℕ → Reg → Reg → Instr
+  sveQvPerm : SveQvPermKind → ℕ → Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3333,3 +3344,35 @@ abbrev pub sveQvFmaxnmBase : ℕ
 sveQvFmaxnmBase = 0x6414A000
 abbrev pub sveQvFminnmBase : ℕ
 sveQvFminnmBase = 0x6415A000
+abbrev pub sveDupqMask : ℕ
+sveDupqMask = 0xFFE0FC00
+abbrev pub sveDupqBase : ℕ
+sveDupqBase = 0x05202400
+abbrev pub sveDupqI1Shift : ℕ
+sveDupqI1Shift = 20
+abbrev pub sveDupqTszShift : ℕ
+sveDupqTszShift = 16
+abbrev pub sveExtqMask : ℕ
+sveExtqMask = 0xFFF0FC00
+abbrev pub sveExtqBase : ℕ
+sveExtqBase = 0x05602400
+abbrev pub sveExtqImm4Shift : ℕ
+sveExtqImm4Shift = 16
+abbrev pub sveQvPermMask : ℕ
+sveQvPermMask = 0xFF20FC00
+abbrev pub sveQvPermSizeShift : ℕ
+sveQvPermSizeShift = 22
+abbrev pub sveQvZmShift : ℕ
+sveQvZmShift = 16
+abbrev pub sveQvZipq1Base : ℕ
+sveQvZipq1Base = 0x4400E000
+abbrev pub sveQvZipq2Base : ℕ
+sveQvZipq2Base = 0x4400E400
+abbrev pub sveQvUzpq1Base : ℕ
+sveQvUzpq1Base = 0x4400E800
+abbrev pub sveQvUzpq2Base : ℕ
+sveQvUzpq2Base = 0x4400EC00
+abbrev pub sveQvTblqBase : ℕ
+sveQvTblqBase = 0x4400F800
+abbrev pub sveQvTbxqBase : ℕ
+sveQvTbxqBase = 0x05203400

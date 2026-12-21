@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3728 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3761 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -623,6 +623,13 @@ Implemented in `arm64/lean`:
   (including default-NaN FMAXNM/FMINNM and single-element -0 FADD), 128-bit
   Vd writes, encode/decode with FP size=00 rejection, SVE/streaming access
   checks and Arm64Example/SveQv.lean,
+  SVE2.1/SME2.1 quadword-segment permutes and table lookup: DUPQ
+  element broadcast within each 128-bit segment from imm5 tsz trailing-zero
+  size/index encoding, EXTQ byte-granular 128-bit window extraction from
+  concatenated Zdn/Zm segments, ZIPQ1/ZIPQ2 and UZPQ1/UZPQ2 lane interleave/
+  deinterleave per segment, TBLQ/TBXQ quadword-local indexed table lookup
+  with zeroing or destination-preserving out-of-range indices, encode/decode,
+  SVE/streaming access checks and Arm64Example/SveQvPerm.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

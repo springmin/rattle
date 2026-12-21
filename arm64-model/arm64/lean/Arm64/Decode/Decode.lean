@@ -1584,6 +1584,59 @@ def decode? (w : UInt32) : Option Instr :=
     let bits : UInt32 :=
       if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
     some (.vFp (.misc (.sveInsr bits (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x05202400 then
+    let tsz := field w 16 4
+    if tsz == 0 then none
+    else
+      let lsb : UInt32 :=
+        if (tsz &&& 1) != 0 then 0
+        else if (tsz &&& 2) != 0 then 1
+        else if (tsz &&& 4) != 0 then 2
+        else 3
+      let bits : UInt32 := (8 : UInt32) <<< lsb
+      let imm5 : UInt32 := (((w >>> 20) &&& 1) <<< 4) ||| tsz
+      let index : UInt32 := imm5 >>> (lsb + 1)
+      some (.vFp (.misc (.smeZtOp (.sveDupq bits index
+        (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFF0FC00) = 0x05602400 then
+    some (.vFp (.misc (.smeZtOp (.sveExtq (field w 16 4)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF20FC00) = 0x4400E000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQvPerm .zipq1 bits
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x4400E400 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQvPerm .zipq2 bits
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x4400E800 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQvPerm .uzpq1 bits
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x4400EC00 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQvPerm .uzpq2 bits
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x4400F800 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQvPerm .tblq bits
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x05203400 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQvPerm .tbxq bits
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFF3FE000) = 0x04052000 then
     let sz := field w 22 2
     let bits : UInt32 :=
