@@ -2316,6 +2316,33 @@ def encode (i : Instr) : UInt32 :=
                       (0xC0060400 : UInt32) ||| common |||
                         ((comb &&& lowMask) <<< 5) ||| (zdBits <<< 2)
                     else 0
+              | .movaArray toArray nreg wv offset z =>
+                  let wvBits : UInt32 :=
+                    if wv.val >= 8 && wv.val < 12 then
+                      (wv.val - 8).toUInt32
+                    else 0
+                  let off := offset &&& 7
+                  let common : UInt32 := wvBits <<< 13
+                  if toArray then
+                    if nreg == 2 then
+                      let znBits : UInt32 := UInt32.ofNat ((z.val / 2) % 16)
+                      (0xC0040800 : UInt32) ||| common |||
+                        (znBits <<< 6) ||| off
+                    else if nreg == 4 then
+                      let znBits : UInt32 := UInt32.ofNat ((z.val / 4) % 8)
+                      (0xC0040C00 : UInt32) ||| common |||
+                        (znBits <<< 7) ||| off
+                    else 0
+                  else
+                    if nreg == 2 then
+                      let zdBits : UInt32 := UInt32.ofNat ((z.val / 2) % 16)
+                      (0xC0060800 : UInt32) ||| common |||
+                        (off <<< 5) ||| (zdBits <<< 1)
+                    else if nreg == 4 then
+                      let zdBits : UInt32 := UInt32.ofNat ((z.val / 4) % 8)
+                      (0xC0060C00 : UInt32) ||| common |||
+                        (off <<< 5) ||| (zdBits <<< 2)
+                    else 0
               | .zeroZa nvec ngrp wv offset =>
                   let wvBits : UInt32 :=
                     if wv.val >= 8 && wv.val < 12 then

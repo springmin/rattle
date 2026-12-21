@@ -1800,6 +1800,22 @@ abbrev pub smeMovaMulti4ToZBase : ℕ
 smeMovaMulti4ToZBase = 0xC0060400
 abbrev pub smeMovaMulti4ToZMask : ℕ
 smeMovaMulti4ToZMask = 0xFF3F1F03
+abbrev pub smeMovaArray2ToZaBase : ℕ
+smeMovaArray2ToZaBase = 0xC0040800
+abbrev pub smeMovaArray2ToZaMask : ℕ
+smeMovaArray2ToZaMask = 0xFFFF9C38
+abbrev pub smeMovaArray4ToZaBase : ℕ
+smeMovaArray4ToZaBase = 0xC0040C00
+abbrev pub smeMovaArray4ToZaMask : ℕ
+smeMovaArray4ToZaMask = 0xFFFF9C78
+abbrev pub smeMovaArray2ToZBase : ℕ
+smeMovaArray2ToZBase = 0xC0060800
+abbrev pub smeMovaArray2ToZMask : ℕ
+smeMovaArray2ToZMask = 0xFFFF9F01
+abbrev pub smeMovaArray4ToZBase : ℕ
+smeMovaArray4ToZBase = 0xC0060C00
+abbrev pub smeMovaArray4ToZMask : ℕ
+smeMovaArray4ToZMask = 0xFFFF9F03
 abbrev pub smeZeroZaSingleVg2Base : ℕ
 smeZeroZaSingleVg2Base = 0xC00C0000
 abbrev pub smeZeroZaSingleVg2Mask : ℕ

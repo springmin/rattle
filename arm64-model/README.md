@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2099 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2115 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -403,7 +403,10 @@ Implemented in `arm64/lean`:
   BF16-to-FP32 outer-product accumulate/subtract (two BF16 products per 32-bit tile
   element), SME2 multi-vector MOVA moving two/four consecutive Z registers to
   and from horizontal/vertical ZA slices with group-aligned index rounding and
-  offset semantics, SME2p1 ZERO single/double/quad-vector groups across 1/2/4
+  offset semantics, SME2 array-form MOVA moving two/four Z registers to and from
+  ZA single-vector groups with VL/group-strided row selection, Wv+offset modulo
+  vstride indexing and 8/16/32/64-bit element-interpretation equivalence,
+  SME2p1 ZERO single/double/quad-vector groups across 1/2/4
   ZA vector groups with VL-strided row selection, and SME2 LUTI2/LUTI4 ZT0
   lookup-table expansion with 1/2/4 destination registers and 8/16/32-bit elements,
   SVE/SME/FP access-trap checks (CheckSMEEnabled, CheckSVEEnabled,

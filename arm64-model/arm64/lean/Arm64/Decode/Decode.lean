@@ -2082,6 +2082,26 @@ def decode? (w : UInt32) : Option Instr :=
     let wv := x (8 + (field w 13 2).toNat)
     let offset := (field w 0 1) <<< 2
     some (.vFp (.misc (.smeZtOp (.zeroZa 4 4 wv offset))))
+  else if (w &&& 0xFFFF9F01) = 0xC0060800 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 5 3
+    let zBase := x ((field w 1 4).toNat * 2)
+    some (.vFp (.misc (.smeZtOp (.movaArray false 2 wv offset zBase))))
+  else if (w &&& 0xFFFF9F03) = 0xC0060C00 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 5 3
+    let zBase := x ((field w 2 3).toNat * 4)
+    some (.vFp (.misc (.smeZtOp (.movaArray false 4 wv offset zBase))))
+  else if (w &&& 0xFFFF9C38) = 0xC0040800 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 0 3
+    let zBase := x ((field w 6 4).toNat * 2)
+    some (.vFp (.misc (.smeZtOp (.movaArray true 2 wv offset zBase))))
+  else if (w &&& 0xFFFF9C78) = 0xC0040C00 then
+    let wv := x (8 + (field w 13 2).toNat)
+    let offset := field w 0 3
+    let zBase := x ((field w 7 3).toNat * 4)
+    some (.vFp (.misc (.smeZtOp (.movaArray true 4 wv offset zBase))))
   else if (w &&& 0xFF3F1C38) = 0xC0040000 then
     let sz := field w 22 2
     let bits : UInt32 :=

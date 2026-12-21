@@ -5004,6 +5004,54 @@ def smeMovaMultiRead (vertical : Bool) (bits vl nreg tile wvVal offset zBase : N
           go r (acc.setZ (x (zBase + r)) z)
     go nreg sve
 
+/-- Copy the low VL bits of a Z register into a row-sized ZReg (zero-extended). -/
+def smeRowSliceVL (z : ZReg) (vl : Nat) : ZReg :=
+  let bytes := vl / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | n + 1, i, acc => go n (i + 1) (acc.setLane 8 i (z.getLane 8 i))
+  go bytes 0 ZReg.zero
+
+/-- SME2 MOVA array form: move nreg consecutive Z registers into ZA single-vector
+    groups spaced by vstride, selected by (Wv + offset) mod vstride. -/
+def smeArrayMovaWrite (vl nreg wvVal offset zBase : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  if nreg == 0 || vectors == 0 then sme
+  else
+    let vstride := vectors / nreg
+    if vstride == 0 then sme
+    else
+      let vec0 := (wvVal + offset) % vstride
+      let rec go : Nat → Nat → Nat → SmeState → SmeState
+        | 0, _, _, acc => acc
+        | fuel + 1, r, vec, acc =>
+            let z := sve.getZ (x (zBase + r))
+            let row := smeRowSliceVL z vl
+            go fuel (r + 1) ((vec + vstride) % vectors)
+              (smeSetRow acc (vec % vectors) row)
+      go nreg 0 vec0 sme
+
+/-- SME2 MOVA array form: move ZA single-vector groups into nreg consecutive Z
+    registers spaced by vstride. -/
+def smeArrayMovaRead (vl nreg wvVal offset zBase : Nat)
+    (sve : SveState) (sme : SmeState) : SveState :=
+  let vectors := vl / 8
+  if nreg == 0 || vectors == 0 then sve
+  else
+    let vstride := vectors / nreg
+    if vstride == 0 then sve
+    else
+      let vec0 := (wvVal + offset) % vstride
+      let rec go : Nat → Nat → Nat → SveState → SveState
+        | 0, _, _, acc => acc
+        | fuel + 1, r, vec, acc =>
+            let row := smeGetRow sme (vec % vectors)
+            let z := smeRowSliceVL row vl
+            go fuel (r + 1) ((vec + vstride) % vectors)
+              (acc.setZ (x (zBase + r)) z)
+      go nreg 0 vec0 sve
+
 /-- SME2/SME2p1 ZERO (single/double/quad-vector groups). -/
 def smeZeroZaGroups (vl nvec ngrp wvVal offset : Nat)
     (sme : SmeState) : SmeState :=
@@ -6901,6 +6949,16 @@ def exec (s : State) (i : Instr) : Outcome :=
                     let sve' := smeMovaMultiRead vertical bits.toNat s.sve.vl
                       nreg.toNat tile.toNat wvVal imm.toNat z.val
                       s.sve s.sme
+                    .running { next with sve := sve' }
+              | .movaArray toArray nreg wv offset z =>
+                  let wvVal := ((s.getReg wv) &&& (0xFFFFFFFF : UInt64)).toNat
+                  if toArray then
+                    let sme' := smeArrayMovaWrite s.sve.vl nreg.toNat wvVal
+                      offset.toNat z.val s.sve s.sme
+                    .running { next with sme := sme' }
+                  else
+                    let sve' := smeArrayMovaRead s.sve.vl nreg.toNat wvVal
+                      offset.toNat z.val s.sve s.sme
                     .running { next with sve := sve' }
               | .zeroZa nvec ngrp wv offset =>
                   let wvVal := ((s.getReg wv) &&& (0xFFFFFFFF : UInt64)).toNat

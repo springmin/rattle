@@ -1603,6 +1603,12 @@ set +e; "$runner" --vl 256 "$tmp/sme17"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sme17 failed: exit=$rc" >&2; exit 1; }
 echo "ok sme17: exit=$rc"
 
+# sme18: SME2 array-form MOVA two/four-register moves with Wv/offset selection
+build_arch armv9-a+sme "$here/sve/sme18.S" "$tmp/sme18"
+set +e; "$runner" "$tmp/sme18"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sme18 failed: exit=$rc" >&2; exit 1; }
+echo "ok sme18: exit=$rc"
+
 # signal_sve: SVE Z/P context save/restore across signal delivery (VL=256)
 build_arch armv8.1-a+sve "$here/signals/signal_sve.S" "$tmp/signal_sve"
 set +e; "$runner" --vl 256 "$tmp/signal_sve"; rc=$?; set -e

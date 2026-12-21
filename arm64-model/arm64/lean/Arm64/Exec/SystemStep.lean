@@ -225,6 +225,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
       | .movaMulti _ _ _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
+      | .movaArray _ _ _ _ _ =>
+          checkStreamingSveAndZaEnabledTarget m
       | .zeroZa _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeAddZa _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeMopa _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
