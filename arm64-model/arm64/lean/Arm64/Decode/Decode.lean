@@ -227,6 +227,36 @@ def decodeSmeZaFpArith? (w : UInt32) (isBf : Bool)
       x ((((w >>> 7) &&& 0x7).toNat) * 4)
   some (.vFp (.misc (.smeZtOp (.zaFpArith kind bits nreg wv offset zm))))
 
+/-- Decode SME2 ZA widening 16-to-32-bit SMLAL/UMLAL/SMLSL/UMLSL over
+    1/2/4 ZA double-vector groups in zzv form or 2/4 in zzw form. -/
+def decodeSmeZaWide? (w : UInt32) (form : SmeZaDotForm)
+    (nreg : UInt32) : Option Instr :=
+  let isSub := ((w >>> 3) &&& 1) != 0
+  let isUnsigned := ((w >>> 4) &&& 1) != 0
+  let kind : SmeZaWideKind :=
+    match isUnsigned, isSub with
+    | false, false => .smlal
+    | true, false => .umlal
+    | false, true => .smlsl
+    | true, true => .umlsl
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset : UInt32 :=
+    if nreg == 1 then ((w >>> 0) &&& 7) <<< 1
+    else ((w >>> 0) &&& 3) <<< 1
+  let (zn, zm) : Reg × Reg :=
+    match form with
+    | .zzv =>
+        (x (((w >>> 5) &&& 0x1F).toNat),
+          x (((w >>> 16) &&& 0xF).toNat))
+    | .zzw =>
+        if nreg == 2 then
+          (x ((((w >>> 6) &&& 0xF).toNat) * 2),
+            x ((((w >>> 17) &&& 0xF).toNat) * 2))
+        else
+          (x ((((w >>> 7) &&& 0x7).toNat) * 4),
+            x ((((w >>> 18) &&& 0x7).toNat) * 4))
+  some (.vFp (.misc (.smeZtOp (.zaWide kind form nreg wv offset zn zm))))
+
 /-- Decode SME2 multi-vector ZIP/UZP: two destination registers from two
     single source vectors, or four destination registers from a four-vector
     source group, including the 128-bit element class. -/
@@ -1088,6 +1118,16 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFpArith? w true 2
   else if (w &&& 0xFFFF9C78) = 0xC1E51C00 then
     decodeSmeZaFpArith? w true 4
+  else if (w &&& 0xFFF09C00) = 0xC1600C00 then
+    decodeSmeZaWide? w .zzv 1
+  else if (w &&& 0xFFF09C04) = 0xC1600800 then
+    decodeSmeZaWide? w .zzv 2
+  else if (w &&& 0xFFF09C04) = 0xC1700800 then
+    decodeSmeZaWide? w .zzv 4
+  else if (w &&& 0xFFE19C24) = 0xC1E00800 then
+    decodeSmeZaWide? w .zzw 2
+  else if (w &&& 0xFFE39C64) = 0xC1E10800 then
+    decodeSmeZaWide? w .zzw 4
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)

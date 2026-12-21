@@ -2021,6 +2021,42 @@ abbrev pub smeZaFpArithZmTwoShift : ℕ
 smeZaFpArithZmTwoShift = 6
 abbrev pub smeZaFpArithZmFourShift : ℕ
 smeZaFpArithZmFourShift = 7
+abbrev pub smeZaWideZzvOneBase : ℕ
+smeZaWideZzvOneBase = 0xC1600C00
+abbrev pub smeZaWideZzvTwoBase : ℕ
+smeZaWideZzvTwoBase = 0xC1600800
+abbrev pub smeZaWideZzvFourBase : ℕ
+smeZaWideZzvFourBase = 0xC1700800
+abbrev pub smeZaWideZzwTwoBase : ℕ
+smeZaWideZzwTwoBase = 0xC1E00800
+abbrev pub smeZaWideZzwFourBase : ℕ
+smeZaWideZzwFourBase = 0xC1E10800
+abbrev pub smeZaWideZzvOneMask : ℕ
+smeZaWideZzvOneMask = 0xFFF09C00
+abbrev pub smeZaWideZzvTwoMask : ℕ
+smeZaWideZzvTwoMask = 0xFFF09C04
+abbrev pub smeZaWideZzvFourMask : ℕ
+smeZaWideZzvFourMask = 0xFFF09C04
+abbrev pub smeZaWideZzwTwoMask : ℕ
+smeZaWideZzwTwoMask = 0xFFE19C24
+abbrev pub smeZaWideZzwFourMask : ℕ
+smeZaWideZzwFourMask = 0xFFE39C64
+abbrev pub smeZaWideUnsignedBit : ℕ
+smeZaWideUnsignedBit = 0x10
+abbrev pub smeZaWideSubBit : ℕ
+smeZaWideSubBit = 0x8
+abbrev pub smeZaWideZmShift : ℕ
+smeZaWideZmShift = 16
+abbrev pub smeZaWideZnZzvShift : ℕ
+smeZaWideZnZzvShift = 5
+abbrev pub smeZaWideZmZzwTwoShift : ℕ
+smeZaWideZmZzwTwoShift = 17
+abbrev pub smeZaWideZmZzwFourShift : ℕ
+smeZaWideZmZzwFourShift = 18
+abbrev pub smeZaWideZnZzwTwoShift : ℕ
+smeZaWideZnZzwTwoShift = 6
+abbrev pub smeZaWideZnZzwFourShift : ℕ
+smeZaWideZnZzwFourShift = 7
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

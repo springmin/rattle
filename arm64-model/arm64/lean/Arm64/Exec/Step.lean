@@ -5711,6 +5711,69 @@ def smeZaFpArithState (kind : SmeZaFpArithKind)
           go fuel (r + 1) (smeSetRow acc row res)
     go nreg 0 sme
 
+/-- Widening 16-to-32-bit integer multiply-add/sub for one half of a ZA
+    double-vector group; `idx` selects even (0) or odd (1) source halfwords. -/
+def smeZaWideVec (kind : SmeZaWideKind) (vl idx : Nat)
+    (a b old : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let signed : Bool :=
+    match kind with
+    | .smlal | .smlsl => true
+    | _ => false
+  let isSub : Bool :=
+    match kind with
+    | .smlsl | .umlsl => true
+    | _ => false
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let k : Nat := 2 * e + idx
+        let av := a.getLane 16 k &&& 0xFFFF
+        let bv := b.getLane 16 k &&& 0xFFFF
+        let va : Int :=
+          if signed then laneSignedN av 16 else (av.toNat : Int)
+        let vb : Int :=
+          if signed then laneSignedN bv 16 else (bv.toNat : Int)
+        let oldBits := old.getLane 32 e &&& 0xFFFFFFFF
+        let prod := va * vb
+        let oldInt : Int := (oldBits.toNat : Int)
+        let total : Int := if isSub then oldInt - prod else oldInt + prod
+        let res := signedLaneToBits total 32 &&& 0xFFFFFFFF
+        go fuel (e + 1) (acc.setLane 32 e res)
+  go lanes 0 ZReg.zero
+
+/-- Execute SME2 ZA widening multiply-add/sub over 1/2/4 double-vector
+    groups (2/4/8 ZA rows), aligned to even row boundaries. -/
+def smeZaWideState (kind : SmeZaWideKind) (form : SmeZaDotForm)
+    (nreg vl wvVal offset zn zm : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let vstride := vectors / nreg
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let vecBase := vec0 - (vec0 % 2)
+    let rec goR : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let rowBase := vecBase + r * vstride
+          let (a, b) : ZReg × ZReg :=
+            match form with
+            | .zzv =>
+                (sve.getZ (x ((zn + r) % 32)), sve.getZ (x zm))
+            | .zzw =>
+                (sve.getZ (x (zn + r)), sve.getZ (x (zm + r)))
+          let rec goI : Nat → Nat → SmeState → SmeState
+            | 0, _, st => st
+            | f + 1, i, st =>
+                let row := rowBase + i
+                let old := smeGetRow sme row
+                let res := smeZaWideVec kind vl i a b old
+                goI f (i + 1) (smeSetRow st row res)
+          let acc' := goI 2 0 acc
+          goR fuel (r + 1) acc'
+    goR nreg 0 sme
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7976,6 +8039,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
                   let sme' := smeZaFpArithState kind bits.toNat nreg.toNat
                     s.sve.vl wvVal offset.toNat zm.val s.sve s.sme
+                  .running { next with sme := sme' }
+              | .zaWide kind form nreg wv offset zn zm =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeZaWideState kind form nreg.toNat
+                    s.sve.vl wvVal offset.toNat zn.val zm.val s.sve s.sme
                   .running { next with sme := sme' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)

@@ -268,6 +268,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveAndZaEnabledTarget m
       | .zaFpArith _ _ _ _ _ _ =>
           checkStreamingSveAndZaEnabledTarget m
+      | .zaWide _ _ _ _ _ _ _ =>
+          checkStreamingSveAndZaEnabledTarget m
       | .movVector _ _ =>
           firstAccessTrap (checkStreamingSveEnabledTarget m)
             (checkSmeZt0EnabledTarget m)
