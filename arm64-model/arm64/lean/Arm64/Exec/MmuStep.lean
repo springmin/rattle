@@ -24,7 +24,12 @@ private def signedOfSize (v : UInt64) (size : Nat) : UInt64 :=
   | _ => v
 
 private def mmuNextOk (m : MachineState) (pc : UInt64) : SystemOutcome :=
-  .running (tickAndService { m with cpu := { m.cpu with pc := pc + 4 } } 1)
+  let s : MachineState := { m with cpu := { m.cpu with pc := pc + 4 } }
+  let s' :=
+    if dbgSoftwareStepActive m then
+      takeDebugException s (esrForSoftwareStep (dbgSameEl m))
+    else s
+  .running (tickAndService s' 1)
 
 private inductive FaultLoadLane where
   | loaded (value : UInt64) (m : MachineState)
@@ -102,6 +107,9 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   if !mmuEnabled m.sys.sctlrEl1 then
     stepSystemWithSysRegs m takeSvc
   else
+    match debugExceptionBeforeExecution? m with
+    | some mDebug => .running (tickAndService mDebug 1)
+    | none =>
     let pc := m.cpu.pc
     let w := m.cpu.mem.read32 pc
     match decode? w with

@@ -174,6 +174,7 @@ structure SystemRegs where
   hcrxEl2 : UInt64 := 0
   hstrEl2 : UInt64 := 0
   tfsrEl2 : UInt64 := 0
+  mdcrEl2 : UInt64 := 31
   hfgrtrEl2 : UInt64 := 0
   hfgwtrEl2 : UInt64 := 0
   hdfgrtrEl2 : UInt64 := 0
@@ -206,6 +207,7 @@ structure SystemRegs where
   esrEl2 : UInt32 := 0
   farEl2 : UInt64 := 0
   scrEl3 : UInt64 := 0
+  mdcrEl3 : UInt64 := 0
   vbarEl3 : UInt64 := 0
   elrEl3 : UInt64 := 0
   spsrEl3 : PState := {}
@@ -441,12 +443,27 @@ def DebugRegs.setWvr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
 def DebugRegs.setWcr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
   { d with wcr := pmuListSetAux d.wcr n v }
 
+def mdcrTdeBit : UInt64 := (1 : UInt64) <<< 8
+def mdcrTdaBit : UInt64 := (1 : UInt64) <<< 9
+def mdcrTdosaBit : UInt64 := (1 : UInt64) <<< 10
+def mdcrTdraBit : UInt64 := (1 : UInt64) <<< 11
+def mdcrSddBit : UInt64 := (1 : UInt64) <<< 16
+def mdcrEl2DebugMask : UInt64 :=
+  mdcrTdeBit ||| mdcrTdaBit ||| mdcrTdosaBit ||| mdcrTdraBit
+def mdcrEl3DebugMask : UInt64 :=
+  mdcrTdaBit ||| mdcrTdosaBit ||| mdcrSddBit
+def mdcrEl2ResetValue : UInt64 := 31
+
+def dbgSecureDebugDisabled (m : MachineState) : Bool :=
+  m.sys.security == .secure && (m.sys.mdcrEl3 &&& mdcrSddBit) != 0
+
 def dbgOsLocked (m : MachineState) : Bool :=
   (m.sys.oslarEl1 &&& 1) != 0
 
 def dbgMonitorsEnabled (m : MachineState) : Bool :=
   let md := m.sys.mdscrEl1
-  if (md &&& dbgMdscrMdeBit) == 0 then false
+  if dbgSecureDebugDisabled m then false
+  else if (md &&& dbgMdscrMdeBit) == 0 then false
   else if m.sys.currentEl == .el1 && (md &&& dbgMdscrKdeBit) == 0 then false
   else true
 
@@ -1242,8 +1259,14 @@ def esrForDebugEvent (event : Nat) (sameEl : Bool) : UInt32 :=
   (0xC0000000 : UInt32) ||| (UInt32.ofNat event <<< 27) |||
     (if sameEl then (0x04000000 : UInt32) else 0)
 
+def dbgDebugRoutesToEl2 (m : MachineState) : Bool :=
+  (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+    (m.sys.mdcrEl2 &&& mdcrTdeBit) != 0
+
 def dbgSameEl (m : MachineState) : Bool :=
-  m.sys.currentEl != .el0
+  if m.sys.currentEl == .el0 then false
+  else if m.sys.currentEl == .el1 && dbgDebugRoutesToEl2 m then false
+  else true
 
 def esrForHwBreakpoint (sameEl : Bool) : UInt32 :=
   esrForDebugEvent 0 sameEl
@@ -1267,7 +1290,10 @@ def takeDebugException (m : MachineState) (esr : UInt32)
     match m'.sys.pstate.el with
     | .el0 => .lowerA64
     | _ => if m'.sys.pstate.spSel then .currentSPx else .currentSP0
-  takeException m' .synchronous source esr far
+  if dbgDebugRoutesToEl2 m' then
+    takeExceptionToEl2 m' .synchronous .lowerA64 esr far
+  else
+    takeException m' .synchronous source esr far
 
 /-- Enter the target selected by SyncExternalAbortTarget with a synchronous
     external abort, bypassing generic exception kind routing. The source group
@@ -1615,6 +1641,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
+  | .mdcrEl2
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
@@ -1623,7 +1650,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3
-  | .fgwte3El3 => .el3
+  | .fgwte3El3 | .mdcrEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -1916,6 +1943,37 @@ def fgtSystemRegTrapBit (m : MachineState) (id : SysRegId)
                          else m.sys.hdfgrtrEl2) bit
       | none => false
 
+def isDebugOsLockReg : SysRegId → Bool
+  | .oslarEl1 | .oslsrEl1 | .osdlrEl1 => true
+  | _ => false
+
+def isGeneralDebugReg : SysRegId → Bool
+  | .mdscrEl1 | .dbgprcrEl1
+  | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _ => true
+  | _ => false
+
+/-- MDCR_EL2/MDCR_EL3 debug-register access trap target. TDOSA controls the
+    OS Lock registers; TDA controls general debug registers; MDCR_EL2.TDE
+    traps both classes. EL2 traps take priority over EL3. -/
+def mdcrDebugTrapTarget? (m : MachineState) (id : SysRegId) :
+    Option SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if isDebugOsLockReg id then
+    if (el == .el0 || el == .el1) &&
+        ((m.sys.mdcrEl2 &&& (mdcrTdosaBit ||| mdcrTdeBit)) != 0 ||
+          effectiveTge m) then some .toEl2
+    else if el != .el3 &&
+        (m.sys.mdcrEl3 &&& mdcrTdosaBit) != 0 then some .toEl3
+    else none
+  else if isGeneralDebugReg id then
+    if (el == .el0 || el == .el1) &&
+        ((m.sys.mdcrEl2 &&& (mdcrTdaBit ||| mdcrTdeBit)) != 0 ||
+          effectiveTge m) then some .toEl2
+    else if el != .el3 &&
+        (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then some .toEl3
+    else none
+  else none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -1927,6 +1985,9 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
         (m.sys.cnthctlEl2 &&& timerEl02TrapBit id) == 0 then .none
     else .toEl2
   else
+  match mdcrDebugTrapTarget? m id with
+  | some target => target
+  | none =>
   match sysRegClass id with
   | .el3 => if el == .el3 then .none else .toEl3
   | .el2 =>

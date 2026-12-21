@@ -121,6 +121,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .hcrxEl2 => m.sys.hcrxEl2
   | .hstrEl2 => m.sys.hstrEl2
   | .tfsrEl2 => m.sys.tfsrEl2
+  | .mdcrEl2 => m.sys.mdcrEl2
   | .hfgrtrEl2 => m.sys.hfgrtrEl2 &&& hfgrtrEl2ValidMask
   | .hfgwtrEl2 => m.sys.hfgwtrEl2 &&& hfgwtrEl2ValidMask
   | .hdfgrtrEl2 => m.sys.hdfgrtrEl2 &&& hdfgrtrEl2ValidMask
@@ -235,6 +236,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .svcr => m.cpu.sme.svcr
   | .fpmr => m.cpu.fpmr &&& fpmrWritableMask
   | .scrEl3 => m.sys.scrEl3
+  | .mdcrEl3 => m.sys.mdcrEl3
   | .vbarEl3 => m.sys.vbarEl3
   | .elrEl3 => m.sys.elrEl3
   | .spsrEl3 => packPState m.sys.spsrEl3
@@ -371,6 +373,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .hcrxEl2 => { m with sys := { m.sys with hcrxEl2 := v &&& hcrxEl2ValidMask } }
   | .hstrEl2 => { m with sys := { m.sys with hstrEl2 := v &&& hstrEl2ValidMask } }
   | .tfsrEl2 => { m with sys := { m.sys with tfsrEl2 := v } }
+  | .mdcrEl2 => { m with sys := { m.sys with mdcrEl2 := v } }
   | .hfgrtrEl2 => { m with sys := { m.sys with hfgrtrEl2 := v &&& hfgrtrEl2ValidMask } }
   | .hfgwtrEl2 => { m with sys := { m.sys with hfgwtrEl2 := v &&& hfgwtrEl2ValidMask } }
   | .hdfgrtrEl2 => { m with sys := { m.sys with hdfgrtrEl2 := v &&& hdfgrtrEl2ValidMask } }
@@ -517,6 +520,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         else if (v &&& scrNsBit) != 0 then .nonSecure else .secure
       syncPhysicalTimerStatus
         { m with sys := { m.sys with scrEl3 := v, security := sec } }
+  | .mdcrEl3 => { m with sys := { m.sys with mdcrEl3 := v } }
   | .vbarEl3 => { m with sys := { m.sys with vbarEl3 := v } }
   | .elrEl3 => { m with sys := { m.sys with elrEl3 := v } }
   | .spsrEl3 =>

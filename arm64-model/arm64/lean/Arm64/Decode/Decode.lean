@@ -1090,6 +1090,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53C00A0 then some .vmpidrEl2
   else if base = 0xD53CE0C0 then some .cntpoffEl2
   else if base = 0xD53C1240 then some .hcrxEl2
+  else if base = 0xD53C1120 then some .mdcrEl2
   else if base = 0xD53C1160 then some .hstrEl2
   else if base = 0xD53C1180 then some .hfgrtrEl2
   else if base = 0xD53C11A0 then some .hfgwtrEl2
@@ -1102,6 +1103,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53C3160 then some .hfgwtr2El2
   else if base = 0xD53C31E0 then some .hfgitr2El2
   else if base = 0xD53E11A0 then some .fgwte3El3
+  else if base = 0xD53E1320 then some .mdcrEl3
   else if base >= 0xD53BE800 && base <= 0xD53BEBC0 then
     some (.pmevcntr (((base - 0xD53BE800) >>> 5)))
   else if base >= 0xD53BEC00 && base <= 0xD53BEFC0 then

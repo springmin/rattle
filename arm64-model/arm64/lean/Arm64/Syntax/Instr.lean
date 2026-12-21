@@ -749,7 +749,7 @@ inductive SysRegId where
   | ctrEl0 | ccsidrEl1 | clidrEl1 | ccsidr2El1 | csselrEl1
   | hcrEl2 | vttbrEl2 | vncrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2
   | esrEl2 | farEl2 | spEl2
-  | tpidrEl2 | vmpidrEl2 | cntpoffEl2 | hcrxEl2 | hstrEl2 | tfsrEl2
+  | tpidrEl2 | vmpidrEl2 | cntpoffEl2 | hcrxEl2 | hstrEl2 | tfsrEl2 | mdcrEl2
   | hfgrtrEl2 | hfgwtrEl2 | hdfgrtrEl2 | hdfgwtrEl2 | hfgitrEl2
   | hdfgrtr2El2 | hdfgwtr2El2 | hfgrtr2El2 | hfgwtr2El2 | hfgitr2El2
   | pmcrEl0 | pmcntensetEl0 | pmcntenclrEl0 | pmovsclrEl0 | pmovssetEl0
@@ -777,7 +777,7 @@ inductive SysRegId where
   | fpmr
   | scrEl3 | vbarEl3 | elrEl3 | spsrEl3 | esrEl3 | farEl3
   | sctlrEl3 | ttbr0El3 | tcrEl3 | mairEl3 | cptrEl3 | smcrEl3
-  | fgwte3El3
+  | fgwte3El3 | mdcrEl3
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -864,6 +864,7 @@ def SysRegId.code : SysRegId → UInt32
   | .vmpidrEl2 => 0xD53C00A0
   | .cntpoffEl2 => 0xD53CE0C0
   | .hcrxEl2 => 0xD53C1240
+  | .mdcrEl2 => 0xD53C1120
   | .hstrEl2 => 0xD53C1160
   | .hfgrtrEl2 => 0xD53C1180
   | .hfgwtrEl2 => 0xD53C11A0
@@ -974,6 +975,7 @@ def SysRegId.code : SysRegId → UInt32
   | .tcrEl3 => 0xD53E2040
   | .mairEl3 => 0xD53EA200
   | .fgwte3El3 => 0xD53E11A0
+  | .mdcrEl3 => 0xD53E1320
 
 inductive ShiftKind where
   | lsl | lsr | asr | ror

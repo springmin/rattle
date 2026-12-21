@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3673 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3693 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -607,6 +607,14 @@ Implemented in `arm64/lean`:
   traps with FAR/WnR ISS, MDSCR_EL1.SS software single-step with MDSCR SS
   clearing on debug exception entry, OS Lock OSLAR_EL1/OSLSR_EL1 status
   suppression, and Arm64Example/DebugBreakpoints.lean,
+  MDCR_EL2/MDCR_EL3 debug controls: MDCR_EL2 reset HPMN=31, TDE/TDA/
+  TDOSA/TDRA trap bits and MDCR_EL3 TDA/TDOSA/SDD bits, EL0/EL1 debug-register
+  access traps to EL2 (TDE/TDA/TDOSA with TGE and EL2/EL3 priority) and to
+  EL3, OS Lock register TDOSA routing separate from general debug registers,
+  MDCR_EL2.TDE debug-exception routing to EL2 with lower-EL ESR, secure
+  self-hosted-debug suppression under MDCR_EL3.SDD while retaining BRK
+  exceptions, MMU-enabled path hardware breakpoint/watchpoint/BRK prechecks
+  and mmuNextOk software-step hooks, with Arm64Example/MdcrDebug.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,
