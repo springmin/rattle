@@ -2914,6 +2914,114 @@ def encode (i : Instr) : UInt32 :=
                           (index &&& 3) <<< 10
                         base ||| wvBits ||| offBits ||| znBits ||| zmBits |||
                           idxBits
+              | .zaFp8DotIdx bits nreg wv offset zn zm index =>
+                  let base? : Option UInt32 :=
+                    if bits == 16 then
+                      if nreg == 2 then some 0xC1D00020
+                      else if nreg == 4 then some 0xC1109040
+                      else none
+                    else if bits == 32 then
+                      if nreg == 2 then some 0xC1500038
+                      else if nreg == 4 then some 0xC1508008
+                      else none
+                    else none
+                  let maxIndex : UInt32 := if bits == 16 then 7 else 3
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if index > maxIndex then 0
+                      else
+                        let wvBits : UInt32 :=
+                          if wv.val >= 8 && wv.val < 12 then
+                            (wv.val - 8).toUInt32 <<< 13
+                          else 0
+                        let offBits : UInt32 := offset &&& 7
+                        let zmBits : UInt32 :=
+                          UInt32.ofNat (zm.val % 16) <<< 16
+                        let znBits : UInt32 :=
+                          if nreg == 2 then
+                            UInt32.ofNat ((zn.val / 2) % 16) <<< 6
+                          else
+                            UInt32.ofNat ((zn.val / 4) % 8) <<< 7
+                        let idxBits : UInt32 :=
+                          if bits == 16 then
+                            (((index >>> 1) &&& 3) <<< 10) |||
+                              ((index &&& 1) <<< 3)
+                          else
+                            (index &&& 3) <<< 10
+                        base ||| wvBits ||| offBits ||| znBits ||| zmBits |||
+                          idxBits
+              | .zaFmlall form nreg wv offset zn zm =>
+                  let base? : Option UInt32 :=
+                    match form with
+                    | .zzv =>
+                        if nreg == 1 then some 0xC1300400
+                        else if nreg == 2 then some 0xC1200002
+                        else if nreg == 4 then some 0xC1300002
+                        else none
+                    | .zzw =>
+                        if nreg == 2 then some 0xC1A00020
+                        else if nreg == 4 then some 0xC1A10020
+                        else none
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      let wvBits : UInt32 :=
+                        if wv.val >= 8 && wv.val < 12 then
+                          (wv.val - 8).toUInt32 <<< 13
+                        else 0
+                      let offBits : UInt32 :=
+                        if nreg == 1 then (offset / 4) &&& 3
+                        else (offset / 4) &&& 1
+                      let (znBits, zmBits) : UInt32 × UInt32 :=
+                        match form with
+                        | .zzv =>
+                            (UInt32.ofNat (zn.val % 32) <<< 5,
+                              UInt32.ofNat (zm.val % 16) <<< 16)
+                        | .zzw =>
+                            if nreg == 2 then
+                              (UInt32.ofNat ((zn.val / 2) % 16) <<< 6,
+                                UInt32.ofNat ((zm.val / 2) % 16) <<< 17)
+                            else
+                              (UInt32.ofNat ((zn.val / 4) % 8) <<< 7,
+                                UInt32.ofNat ((zm.val / 4) % 8) <<< 18)
+                      base ||| wvBits ||| offBits ||| znBits ||| zmBits
+              | .zaFmlallIdx nreg wv offset zn zm index =>
+                  let base? : Option UInt32 :=
+                    if nreg == 1 then some 0xC1400000
+                    else if nreg == 2 then some 0xC1900020
+                    else if nreg == 4 then some 0xC1108040
+                    else none
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if index > 15 then 0
+                      else
+                        let wvBits : UInt32 :=
+                          if wv.val >= 8 && wv.val < 12 then
+                            (wv.val - 8).toUInt32 <<< 13
+                          else 0
+                        let offBits : UInt32 :=
+                          if nreg == 1 then (offset / 4) &&& 3
+                          else (offset / 4) &&& 1
+                        let zmBits : UInt32 :=
+                          UInt32.ofNat (zm.val % 16) <<< 16
+                        let znBits : UInt32 :=
+                          if nreg == 1 then
+                            UInt32.ofNat (zn.val % 32) <<< 5
+                          else if nreg == 2 then
+                            UInt32.ofNat ((zn.val / 2) % 16) <<< 6
+                          else
+                            UInt32.ofNat ((zn.val / 4) % 8) <<< 7
+                        let idxBits : UInt32 :=
+                          if nreg == 1 then
+                            (((index >>> 3) &&& 1) <<< 15) |||
+                              ((index &&& 7) <<< 10)
+                          else
+                            (((index >>> 2) &&& 3) <<< 10) |||
+                              ((index &&& 3) <<< 1)
+                        base ||| wvBits ||| offBits ||| znBits ||| zmBits |||
+                          idxBits
               | .zaQuad kind form bits nreg wv offset zn zm =>
                   if (bits != 32 && bits != 64) || nreg == 0 || nreg > 4 then 0
                   else

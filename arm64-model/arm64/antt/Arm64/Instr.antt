@@ -2289,6 +2289,58 @@ abbrev pub smeFp8FormatE4m3 : ℕ
 smeFp8FormatE4m3 = 1
 abbrev pub smeFp8FormatMask : ℕ
 smeFp8FormatMask = 7
+abbrev pub smeFp8DotIdxTwoBase16 : ℕ
+smeFp8DotIdxTwoBase16 = 0xC1D00020
+abbrev pub smeFp8DotIdxFourBase16 : ℕ
+smeFp8DotIdxFourBase16 = 0xC1109040
+abbrev pub smeFp8DotIdxTwoBase32 : ℕ
+smeFp8DotIdxTwoBase32 = 0xC1500038
+abbrev pub smeFp8DotIdxFourBase32 : ℕ
+smeFp8DotIdxFourBase32 = 0xC1508008
+abbrev pub smeFp8DotIdxTwoMask16 : ℕ
+smeFp8DotIdxTwoMask16 = 0xFFF09030
+abbrev pub smeFp8DotIdxFourMask16 : ℕ
+smeFp8DotIdxFourMask16 = 0xFFF09070
+abbrev pub smeFp8DotIdxTwoMask32 : ℕ
+smeFp8DotIdxTwoMask32 = 0xFFF09038
+abbrev pub smeFp8DotIdxFourMask32 : ℕ
+smeFp8DotIdxFourMask32 = 0xFFF09078
+abbrev pub smeFp8DotIdxI3lShift : ℕ
+smeFp8DotIdxI3lShift = 3
+abbrev pub smeFp8DotIdxI3hShift : ℕ
+smeFp8DotIdxI3hShift = 10
+abbrev pub smeFp8DotIdxI2Shift : ℕ
+smeFp8DotIdxI2Shift = 10
+abbrev pub smeFp8FmlallZzvOneBase : ℕ
+smeFp8FmlallZzvOneBase = 0xC1300400
+abbrev pub smeFp8FmlallZzvTwoBase : ℕ
+smeFp8FmlallZzvTwoBase = 0xC1200002
+abbrev pub smeFp8FmlallZzvFourBase : ℕ
+smeFp8FmlallZzvFourBase = 0xC1300002
+abbrev pub smeFp8FmlallZzwTwoBase : ℕ
+smeFp8FmlallZzwTwoBase = 0xC1A00020
+abbrev pub smeFp8FmlallZzwFourBase : ℕ
+smeFp8FmlallZzwFourBase = 0xC1A10020
+abbrev pub smeFp8FmlallZzvOneMask : ℕ
+smeFp8FmlallZzvOneMask = 0xFFF09C1C
+abbrev pub smeFp8FmlallZzvMultiMask : ℕ
+smeFp8FmlallZzvMultiMask = 0xFFF09C1E
+abbrev pub smeFp8FmlallZzwTwoMask : ℕ
+smeFp8FmlallZzwTwoMask = 0xFFE19C3E
+abbrev pub smeFp8FmlallZzwFourMask : ℕ
+smeFp8FmlallZzwFourMask = 0xFFE39C7E
+abbrev pub smeFp8FmlallIdxOneBase : ℕ
+smeFp8FmlallIdxOneBase = 0xC1400000
+abbrev pub smeFp8FmlallIdxTwoBase : ℕ
+smeFp8FmlallIdxTwoBase = 0xC1900020
+abbrev pub smeFp8FmlallIdxFourBase : ℕ
+smeFp8FmlallIdxFourBase = 0xC1108040
+abbrev pub smeFp8FmlallIdxOneMask : ℕ
+smeFp8FmlallIdxOneMask = 0xFFF0001C
+abbrev pub smeFp8FmlallIdxTwoMask : ℕ
+smeFp8FmlallIdxTwoMask = 0xFFF09038
+abbrev pub smeFp8FmlallIdxFourMask : ℕ
+smeFp8FmlallIdxFourMask = 0xFFF09078
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ
