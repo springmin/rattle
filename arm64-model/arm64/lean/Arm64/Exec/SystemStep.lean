@@ -430,6 +430,9 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)
+      | .fvdot _ _ _ _ _ _ =>
+          firstAccessTrap (checkFpmrEnabledTarget m)
+            (checkStreamingSveAndZaEnabledTarget m)
       | .strided _ _ _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
       | .multiVec _ _ _ _ _ _ =>

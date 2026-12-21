@@ -280,6 +280,10 @@ inductive SmeMop4Kind where
   | sumop4a | sumop4s | usmop4a | usmop4s
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeFvdotKind where
+  | f16 | b32 | t32
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeStmopaKind where
   | stmopa | utmopa | sutmopa | ustmopa
 deriving DecidableEq, Repr, Inhabited
@@ -303,6 +307,8 @@ inductive SmeZtOp where
   | fp8Tmop (bits : UInt32) (zn zm zk : Reg) (index da : UInt32)
   | fp8Mopa (bits : UInt32) (tile : UInt32) (pg1 pg2 : UInt32)
       (zn zm : Reg)
+  | fvdot (kind : SmeFvdotKind) (wv : Reg) (offset : UInt32)
+      (zn zm : Reg) (index : UInt32)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)

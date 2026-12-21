@@ -7278,6 +7278,70 @@ def smeFp8MopaState (bits vl tile pg1 pg2 zn zm : Nat) (fpmr : UInt64)
           else go (idx + 1) f acc
     go 0 (dim * dim) sme
 
+/-- FVDOT FP8->FP16 vector-row body with one indexed byte pair from Zm. -/
+def smeFvdot16Vec (vl r index : Nat) (fpmr : UInt64)
+    (a b c old : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → ZReg → ZReg
+    | 0, acc => acc
+    | fuel + 1, acc =>
+        let e := lanes - (fuel + 1)
+        let segBase := e - (e % 8)
+        let s := segBase + index
+        let av := a.getLane 8 (2 * e + r) &&& 0xFF
+        let bv := b.getLane 8 (2 * e + r) &&& 0xFF
+        let op1 := av ||| (bv <<< 8)
+        let op2 := c.getLane 16 s &&& 0xFFFF
+        let oldBits := old.getLane 16 e &&& 0xFFFF
+        let res := fp8DotAddLane 16 2 oldBits op1 op2 fpmr &&& 0xFFFF
+        go fuel (acc.setLane 16 e res)
+  go lanes ZReg.zero
+
+/-- FVDOTB/FVDOTT FP8->FP32 vector-row body selecting even/odd halfwords. -/
+def smeFvdot32Vec (vl r index odd : Nat) (fpmr : UInt64)
+    (a b c old : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → ZReg → ZReg
+    | 0, acc => acc
+    | fuel + 1, acc =>
+        let e := lanes - (fuel + 1)
+        let segBase := e - (e % 4)
+        let s := 2 * (segBase + index) + odd
+        let av := a.getLane 8 (4 * e + r) &&& 0xFF
+        let bv := b.getLane 8 (4 * e + r) &&& 0xFF
+        let op1 := av ||| (bv <<< 8)
+        let op2 := c.getLane 16 s &&& 0xFFFF
+        let oldBits := old.getLane 32 e &&& 0xFFFFFFFF
+        let res := fp8DotAddLane 32 2 oldBits op1 op2 fpmr &&& 0xFFFFFFFF
+        go fuel (acc.setLane 32 e res)
+  go lanes ZReg.zero
+
+/-- Execute SME2 FP8 vertical dot products FVDOT/FVDOTB/FVDOTT. -/
+def smeFvdotState (kind : SmeFvdotKind) (vl wvVal offset zn zm index : Nat)
+    (fpmr : UInt64) (sve : SveState) (sme : SmeState) : SmeState :=
+  let vectors := vl / 8
+  let nrow :=
+    match kind with | .f16 => 2 | _ => 4
+  let vstride := vectors / nrow
+  if vstride == 0 then sme
+  else
+    let vec0 := (wvVal + offset) % vstride
+    let a := sve.getZ (x zn)
+    let b := sve.getZ (x (zn + 1))
+    let c := sve.getZ (x zm)
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, r, acc =>
+          let row := vec0 + r * vstride
+          let old := smeGetRow sme row
+          let res :=
+            match kind with
+            | .f16 => smeFvdot16Vec vl r index fpmr a b c old
+            | .b32 => smeFvdot32Vec vl r index 0 fpmr a b c old
+            | .t32 => smeFvdot32Vec vl r index 1 fpmr a b c old
+          go fuel (r + 1) (smeSetRow acc row res)
+    go nrow 0 sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -9234,6 +9298,12 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .fp8Mopa bits tile pg1 pg2 zn zm =>
                   let sme' := smeFp8MopaState bits.toNat s.sve.vl
                     tile.toNat pg1.toNat pg2.toNat zn.val zm.val s.fpmr
+                    s.sve s.sme
+                  .running { next with sme := sme' }
+              | .fvdot kind wv offset zn zm index =>
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let sme' := smeFvdotState kind s.sve.vl wvVal
+                    offset.toNat zn.val zm.val index.toNat s.fpmr
                     s.sve s.sme
                   .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>

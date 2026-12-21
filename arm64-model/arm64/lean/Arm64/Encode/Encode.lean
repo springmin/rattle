@@ -2449,6 +2449,30 @@ def encode (i : Instr) : UInt32 :=
                         base ||| (zm.val.toUInt32 <<< 16) |||
                           ((pg2 &&& 7) <<< 13) ||| ((pg1 &&& 7) <<< 10) |||
                           (zn.val.toUInt32 <<< 5) ||| tile
+              | .fvdot kind wv offset zn zm index =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .f16 => 0xC1D01020
+                    | .b32 => 0xC1D00800
+                    | .t32 => 0xC1D00810
+                  let maxIndex : UInt32 :=
+                    match kind with | .f16 => 7 | _ => 3
+                  if wv.val < 8 || wv.val >= 12 || offset > 7 ||
+                      zn.val % 2 != 0 || zn.val >= 32 || zm.val >= 16 ||
+                      index > maxIndex then 0
+                  else
+                    let idxBits : UInt32 :=
+                      match kind with
+                      | .f16 =>
+                          (((index >>> 1) &&& 7) <<< 10) |||
+                            ((index &&& 1) <<< 3)
+                      | _ =>
+                          (((index >>> 1) &&& 1) <<< 10) |||
+                            ((index &&& 1) <<< 3)
+                    base ||| (zm.val.toUInt32 <<< 16) |||
+                      ((wv.val - 8).toUInt32 <<< 13) ||| idxBits |||
+                      (UInt32.ofNat ((zn.val / 2) % 16) <<< 6) |||
+                      (offset &&& 7)
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else

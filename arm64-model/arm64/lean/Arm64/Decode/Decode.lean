@@ -564,6 +564,21 @@ def decodeSmeFp8Mopa? (w : UInt32) (bits : UInt32) : Option Instr :=
   let da : UInt32 := if bits == 16 then w &&& 1 else w &&& 3
   some (.vFp (.misc (.smeZtOp (.fp8Mopa bits da pg1 pg2 zn zm))))
 
+/-- Decode SME2 FP8 vertical dot products FVDOT (FP8->FP16), FVDOTB and
+    FVDOTT (FP8->FP32) over ZA vector rows with one indexed source pair. -/
+def decodeSmeFvdot? (w : UInt32) (kind : SmeFvdotKind) : Option Instr :=
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset := w &&& 7
+  let zn := x ((((w >>> 6) &&& 0xF).toNat) * 2)
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let index : UInt32 :=
+    match kind with
+    | .f16 =>
+        (((w >>> 10) &&& 3) <<< 1) ||| ((w >>> 3) &&& 1)
+    | _ =>
+        (((w >>> 10) &&& 1) <<< 1) ||| ((w >>> 3) &&& 1)
+  some (.vFp (.misc (.smeZtOp (.fvdot kind wv offset zn zm index))))
+
 /-- Decode SME2 FP8 sparse TMOP (FTMOPA widening 2-way FP8->FP16 and
     widening 4-way FP8->FP32). -/
 def decodeSmeFp8Tmop? (w : UInt32) (bits : UInt32) : Option Instr :=
@@ -1776,6 +1791,12 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeFp8Mopa? w 16
   else if (w &&& 0xFFE0001C) = 0x80A00000 then
     decodeSmeFp8Mopa? w 32
+  else if (w &&& 0xFFF09030) = 0xC1D01020 then
+    decodeSmeFvdot? w .f16
+  else if (w &&& 0xFFF09830) = 0xC1D00800 then
+    decodeSmeFvdot? w .b32
+  else if (w &&& 0xFFF09830) = 0xC1D00810 then
+    decodeSmeFvdot? w .t32
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

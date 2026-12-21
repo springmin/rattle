@@ -2919,3 +2919,14 @@ abbrev pub smeFp8MopaMask16 : ℕ
 smeFp8MopaMask16 = 0xFFE0001E
 abbrev pub smeFp8MopaMask32 : ℕ
 smeFp8MopaMask32 = 0xFFE0001C
+
+abbrev pub smeFvdot16Base : ℕ
+smeFvdot16Base = 0xC1D01020
+abbrev pub smeFvdotB32Base : ℕ
+smeFvdotB32Base = 0xC1D00800
+abbrev pub smeFvdotT32Base : ℕ
+smeFvdotT32Base = 0xC1D00810
+abbrev pub smeFvdotMask16 : ℕ
+smeFvdotMask16 = 0xFFF09030
+abbrev pub smeFvdotMask32 : ℕ
+smeFvdotMask32 = 0xFFF09830
