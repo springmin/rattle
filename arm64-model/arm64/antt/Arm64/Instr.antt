@@ -457,7 +457,7 @@ pub data Instr : Type 0 where
   sveSm4ekey : Reg → Reg → Reg → Instr
   sveRax1 : Reg → Reg → Reg → Instr
   sveMmla : SveMmlaKind → Reg → Reg → Reg → Instr
-  sveFmmla : Bool → Reg → Reg → Reg → Instr
+  sveFmmla : ℕ → Reg → Reg → Reg → Instr
   sveBitperm : SveBitpermKind → ℕ → Reg → Reg → Reg → Instr
   sveComplexAdd : Bool → Bool → ℕ → Reg → Reg → Instr
   sveAdcl : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
@@ -999,6 +999,10 @@ abbrev pub sveFmmlaMask : ℕ
 sveFmmlaMask = 0xFFA0FC00
 abbrev pub sveFmmlaDoubleBit : ℕ
 sveFmmlaDoubleBit = 22
+abbrev pub sveFmmlaF16Base : ℕ
+sveFmmlaF16Base = 0x6420E400
+abbrev pub sveFmmlaF16Mask : ℕ
+sveFmmlaF16Mask = 0xFFE0FC00
 abbrev pub sveMmlaUmmlaOp : ℕ
 sveMmlaUmmlaOp = 3
 abbrev pub sveBitpermBase : ℕ

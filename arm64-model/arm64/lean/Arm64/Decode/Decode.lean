@@ -1316,9 +1316,12 @@ def decode? (w : UInt32) : Option Instr :=
       let rot270 := ((w >>> 16) &&& (1 : UInt32)) != 0
       some (.vFp (.misc (.sveFcadd rot270 bits (field w 10 3)
         (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE0FC00) = 0x6420E400 then
+    some (.vFp (.misc (.sveFmmla .f16f32
+      (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFA0FC00) = 0x64A0E400 then
     let isDouble := ((w >>> 22) &&& (1 : UInt32)) != 0
-    some (.vFp (.misc (.sveFmmla isDouble
+    some (.vFp (.misc (.sveFmmla (if isDouble then .f64 else .f32)
       (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFA0F800) = 0x64A08000 then
     let bf16 := ((w >>> 22) &&& (1 : UInt32)) != 0

@@ -10383,28 +10383,28 @@ theorem sve_st4b_wrap_state_semantics :
 /-! SVE F32MM/F64MM FMMLA matrix multiply-accumulate. -/
 
 theorem sve_fmmla_s_encodes :
-    encode (.vFp (.misc (.sveFmmla false (x 0) (x 2) (x 3)))) =
+    encode (.vFp (.misc (.sveFmmla .f32 (x 0) (x 2) (x 3)))) =
       0x64A3E440 := by
   decide +kernel
 
 theorem sve_fmmla_d_encodes :
-    encode (.vFp (.misc (.sveFmmla true (x 0) (x 2) (x 3)))) =
+    encode (.vFp (.misc (.sveFmmla .f64 (x 0) (x 2) (x 3)))) =
       0x64E3E440 := by
   decide +kernel
 
 theorem sve_fmmla_d_z31_encodes :
-    encode (.vFp (.misc (.sveFmmla true (x 31) (x 10) (x 20)))) =
+    encode (.vFp (.misc (.sveFmmla .f64 (x 31) (x 10) (x 20)))) =
       0x64F4E55F := by
   decide +kernel
 
 theorem sve_fmmla_s_roundtrip :
-    decode? (encode (.vFp (.misc (.sveFmmla false (x 5) (x 10) (x 20))))) =
-      some (.vFp (.misc (.sveFmmla false (x 5) (x 10) (x 20)))) := by
+    decode? (encode (.vFp (.misc (.sveFmmla .f32 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFmmla .f32 (x 5) (x 10) (x 20)))) := by
   decide +kernel
 
 theorem sve_fmmla_d_roundtrip :
-    decode? (encode (.vFp (.misc (.sveFmmla true (x 5) (x 10) (x 20))))) =
-      some (.vFp (.misc (.sveFmmla true (x 5) (x 10) (x 20)))) := by
+    decode? (encode (.vFp (.misc (.sveFmmla .f64 (x 5) (x 10) (x 20))))) =
+      some (.vFp (.misc (.sveFmmla .f64 (x 5) (x 10) (x 20)))) := by
   decide +kernel
 
 def sveFmmlaSa : ZReg :=

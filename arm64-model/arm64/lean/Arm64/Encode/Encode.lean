@@ -2031,10 +2031,13 @@ def encode (i : Instr) : UInt32 :=
               (0x45009800 : UInt32) ||| (op <<< 22) |||
                 (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
                 zd.val.toUInt32
-          | .sveFmmla isDouble zda zn zm =>
-              (0x64A0E400 : UInt32) |||
-                (if isDouble then (1 : UInt32) <<< 22 else 0) |||
-                (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+          | .sveFmmla kind zda zn zm =>
+              let base : UInt32 :=
+                match kind with
+                | .f32 => 0x64A0E400
+                | .f64 => 0x64E0E400
+                | .f16f32 => 0x6420E400
+              base ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
                 zda.val.toUInt32
           | .sveBitperm kind bits zd zn zm =>
               let sz : UInt32 :=

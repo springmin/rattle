@@ -1453,6 +1453,18 @@ set +e; "$runner" "$tmp/sve173"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve173 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve173: exit=$rc"
 
+# sve174: SVE2 FMMLA widening FP16 to FP32 at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve174.S" "$tmp/sve174"
+set +e; "$runner" "$tmp/sve174"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve174 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve174: exit=$rc"
+
+# sve175: SVE2 FMMLA widening FP16 to FP32 at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve175.S" "$tmp/sve175"
+set +e; "$runner" --vl 256 "$tmp/sve175"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve175 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve175: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

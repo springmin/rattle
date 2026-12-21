@@ -191,6 +191,10 @@ inductive SveTrigOp where
   | ftmad (imm : UInt32) (zdn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveFmmlaKind where
+  | f32 | f64 | f16f32
+deriving DecidableEq, Repr, Inhabited
+
 inductive MiscOp where
   | bitSelect (kind : VBitSelectKind) (rd rn rm : Reg)
   | dupLane (size : VecSize) (index : UInt32) (rd rn : Reg)
@@ -405,7 +409,7 @@ inductive MiscOp where
   | sveSm4ekey (zd zn zm : Reg)
   | sveRax1 (zd zn zm : Reg)
   | sveMmla (kind : SveMmlaKind) (zd zn zm : Reg)
-  | sveFmmla (isDouble : Bool) (zda zn zm : Reg)
+  | sveFmmla (kind : SveFmmlaKind) (zda zn zm : Reg)
   | sveBitperm (kind : SveBitpermKind) (bits : UInt32) (zd zn zm : Reg)
   | sveComplexAdd (saturate rot270 : Bool) (bits : UInt32) (zd zm : Reg)
   | sveAdcl (subtract top : Bool) (bits : UInt32) (zda zn zm : Reg)

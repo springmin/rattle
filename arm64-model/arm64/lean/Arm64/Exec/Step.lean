@@ -593,6 +593,56 @@ def vecFpFmaLane (size : VecSize) (addend x y : UInt64) : UInt64 :=
   | .d2 => fmaBits 64 addend x y
   | _ => 0
 
+/-- FPDot for two half-precision products: single-rounded sum of products in FP32. -/
+def fpDotF16Lane (a b c d : UInt64) : UInt64 :=
+  let a32 := (fp16ToFloat32Bits (a &&& 0xFFFF).toUInt32).toUInt64
+  let b32 := (fp16ToFloat32Bits (b &&& 0xFFFF).toUInt32).toUInt64
+  let c32 := (fp16ToFloat32Bits (c &&& 0xFFFF).toUInt32).toUInt64
+  let d32 := (fp16ToFloat32Bits (d &&& 0xFFFF).toUInt32).toUInt64
+  let pa := unpackFmaPart 32 a32
+  let pb := unpackFmaPart 32 b32
+  let pc := unpackFmaPart 32 c32
+  let pd := unpackFmaPart 32 d32
+  let qnan := fpFmaQnanBits 32
+  let signBit : UInt64 := (0x80000000 : UInt64)
+  if pa.cls == 3 || pb.cls == 3 || pc.cls == 3 || pd.cls == 3 then qnan
+  else
+    let z1 := pa.cls == 1 || pc.cls == 1
+    let i1 := pa.cls == 2 || pc.cls == 2
+    let s1 := pa.sign != pc.sign
+    let z2 := pb.cls == 1 || pd.cls == 1
+    let i2 := pb.cls == 2 || pd.cls == 2
+    let s2 := pb.sign != pd.sign
+    if (i1 && z1) || (i2 && z2) then qnan
+    else if i1 && i2 then
+      if s1 != s2 then qnan
+      else (if s1 then signBit else 0) ||| fpFmaInfBits 32
+    else if i1 then
+      (if s1 then signBit else 0) ||| fpFmaInfBits 32
+    else if i2 then
+      (if s2 then signBit else 0) ||| fpFmaInfBits 32
+    else if z1 && z2 then
+      if s1 && s2 then signBit else 0
+    else if z1 then
+      roundFmaMag 32 s2 (pb.mant * pd.mant) (pb.exp + pd.exp)
+    else if z2 then
+      roundFmaMag 32 s1 (pa.mant * pc.mant) (pa.exp + pc.exp)
+    else
+      let m1 := pa.mant * pc.mant
+      let e1 := pa.exp + pc.exp
+      let m2 := pb.mant * pd.mant
+      let e2 := pb.exp + pd.exp
+      let eMin := min e1 e2
+      let mag1 := m1 <<< (e1 - eMin).toNat
+      let mag2 := m2 <<< (e2 - eMin).toNat
+      if s1 == s2 then
+        roundFmaMag 32 s1 (mag1 + mag2) eMin
+      else if mag1 > mag2 then
+        roundFmaMag 32 s1 (mag1 - mag2) eMin
+      else if mag2 > mag1 then
+        roundFmaMag 32 s2 (mag2 - mag1) eMin
+      else 0
+
 def f32ToBf16Bits (x : UInt32) : UInt32 :=
   let sign := (x >>> 16) &&& 0x8000
   let exp := (x >>> 23) &&& 0xFF
@@ -4232,6 +4282,32 @@ def sveFmmlaZ (isDouble : Bool) (vl : Nat)
         goGroup fuel (g + 1) acc
   goGroup groups 0 zda
 
+def sveFmmlaF16Z (vl : Nat) (zda zn zm : ZReg) : ZReg :=
+  let segments := vl / 128
+  let rec goSeg : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, s, acc =>
+        let addBase := s * 4
+        let halfBase := s * 8
+        let compute (i j : Nat) : UInt64 :=
+          let nBase := halfBase + i * 4
+          let mBase := halfBase + j * 4
+          let prod0 := fpDotF16Lane
+            (zn.getLane 16 nBase) (zn.getLane 16 (nBase + 1))
+            (zm.getLane 16 mBase) (zm.getLane 16 (mBase + 1))
+          let prod1 := fpDotF16Lane
+            (zn.getLane 16 (nBase + 2)) (zn.getLane 16 (nBase + 3))
+            (zm.getLane 16 (mBase + 2)) (zm.getLane 16 (mBase + 3))
+          let inner := vecFpBinLane .s4 .fadd prod0 prod1
+          let addend := acc.getLane 32 (addBase + 2 * i + j)
+          vecFpBinLane .s4 .fadd addend inner &&& (0xFFFFFFFF : UInt64)
+        let acc := acc.setLane 32 (addBase + 0) (compute 0 0)
+        let acc := acc.setLane 32 (addBase + 1) (compute 0 1)
+        let acc := acc.setLane 32 (addBase + 2) (compute 1 0)
+        let acc := acc.setLane 32 (addBase + 3) (compute 1 1)
+        goSeg fuel (s + 1) acc
+  goSeg segments 0 zda
+
 def sveRax1Z (vl : Nat) (zn zm : ZReg) : ZReg :=
   let lanes := vl / 64
   let rec go : Nat → Nat → ZReg → ZReg
@@ -6197,9 +6273,15 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveMmlaZ kind s.sve.vl
                 (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zd z }
-          | .sveFmmla isDouble zda zn zm =>
-              let z := sveFmmlaZ isDouble s.sve.vl
-                (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+          | .sveFmmla kind zda zn zm =>
+              let z :=
+                match kind with
+                | .f16f32 => sveFmmlaF16Z s.sve.vl
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                | .f32 => sveFmmlaZ false s.sve.vl
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                | .f64 => sveFmmlaZ true s.sve.vl
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zda z }
           | .sveBitperm kind bits zd zn zm =>
               let z := sveBitpermZ kind bits.toNat s.sve.vl
