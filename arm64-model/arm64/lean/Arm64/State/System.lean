@@ -716,6 +716,51 @@ def checkSmeZt0EnabledTarget (m : MachineState) : Option AccessTrap :=
     some { kind := .sme .inaccessibleZT0, target := .el3 }
   else none
 
+/-- SMCR_ELx.LEN field value (LEN+1 units of 128 bits). -/
+def smcrLenField (v : UInt64) : Nat := (v &&& smcrLenMask).toNat
+
+/-- Effective SMCR_ELx.LEN for CurrentSVL according to exception level and
+    VHE host state: EL0/EL1 non-host min-constrain EL1, EL2 and EL3; EL2 or
+    host EL0 min-constrain EL2 and EL3; EL3 uses SMCR_EL3 only. -/
+def effectiveSmcrLen (m : MachineState) : Nat :=
+  let el := m.sys.currentEl
+  let l1 := smcrLenField m.sys.smcrEl1
+  let l2 := smcrLenField m.sys.smcrEl2
+  let l3 := smcrLenField m.sys.smcrEl3
+  if el == .el3 then l3
+  else if el == .el2 || (el == .el0 && elIsInHost m .el0) then min l2 l3
+  else min l1 (min l2 l3)
+
+/-- Current streaming vector length bounded by the implemented/base VL. -/
+def effectiveStreamingVl (m : MachineState) : Nat :=
+  min m.cpu.sve.vl ((effectiveSmcrLen m + 1) * 128)
+
+/-- IsFullA64Enabled: SMCR_EL1/EL2/EL3.FA64 availability per EL. -/
+def isFullA64Enabled (m : MachineState) : Bool :=
+  let el := m.sys.currentEl
+  let check1 :=
+    (el == .el0 || el == .el1) && !(el == .el0 && elIsInHost m .el0)
+  let check2 := el == .el0 || el == .el1 || el == .el2
+  if check1 && (m.sys.smcrEl1 &&& smcrFa64Bit) == 0 then false
+  else if check2 && (m.sys.smcrEl2 &&& smcrFa64Bit) == 0 then false
+  else if (m.sys.smcrEl3 &&& smcrFa64Bit) == 0 then false
+  else true
+
+/-- CheckNonStreamingSVEEnabled: CheckSVEEnabled plus FA64 streaming check. -/
+def checkNonStreamingSveEnabledTarget (m : MachineState) : Option AccessTrap :=
+  match checkSveEnabledTarget m with
+  | some t => some t
+  | none =>
+      if m.cpu.sme.sm && !isFullA64Enabled m then
+        some { kind := .sme .streaming, target := m.sys.currentEl }
+      else none
+
+/-- FA64 streaming restriction for full-A64 SIMD/NEON instructions. -/
+def checkFa64StreamingTarget (m : MachineState) : Option AccessTrap :=
+  if m.cpu.sme.sm && !isFullA64Enabled m then
+    some { kind := .sme .streaming, target := m.sys.currentEl }
+  else none
+
 /-- Take an access trap, implementing the SME/SVE/FP route-to-EL2 rules and
     exception-bank selection. -/
 def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=

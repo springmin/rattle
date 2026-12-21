@@ -432,6 +432,8 @@ abbrev pub cptrEl3EsmBit : ℕ
 cptrEl3EsmBit = 0x1000
 abbrev pub cptrTcpacBit : ℕ
 cptrTcpacBit = 0x80000000
+abbrev pub sveVlGranule : ℕ
+sveVlGranule = 128
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ

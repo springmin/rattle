@@ -237,20 +237,20 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
   | .svePfalse _ => checkSveEnabledTarget m
   | .sveLoadReplicate _ _ _ _ _ => checkSveEnabledTarget m
   | .sveLoadReplicateExt _ _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveLoadReplicateQuad _ _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveLoadReplicateOcta _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveLoadReplicateQuad _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveLoadReplicateOcta _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
   | .sveMovGpr _ _ _ => checkSveEnabledTarget m
   | .sveArith _ _ _ _ _ => checkSveEnabledTarget m
   | .sveLogic _ _ _ _ => checkSveEnabledTarget m
-  | .sveContig _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveContigMulti _ _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveContigOff _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveLoadExtend _ _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveFaultLoad _ _ _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveStoreExtend _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveContigNt _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveContigNtOff _ _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveContigNtScalar _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContig _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveContigMulti _ _ _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveContigOff _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveLoadExtend _ _ _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveFaultLoad _ _ _ _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveStoreExtend _ _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveContigNt _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveContigNtOff _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveContigNtScalar _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
   | .svePtest _ _ => checkSveEnabledTarget m
   | .sveWhile _ _ _ _ _ _ => checkSveEnabledTarget m
   | .sveIndex _ _ _ _ => checkSveEnabledTarget m
@@ -267,19 +267,19 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
   | .sveBfscale _ _ _ => checkSveEnabledTarget m
   | .sveTrig _ _ => checkSveEnabledTarget m
   | .sveFlogb _ _ _ _ => checkSveEnabledTarget m
-  | .svePrefetch _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePrefetch _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
   | .sveFpRint _ _ _ _ _ => checkSveEnabledTarget m
   | .sveFpCvt _ _ _ _ _ => checkSveEnabledTarget m
   | .sveFpCross _ _ _ _ _ => checkSveEnabledTarget m
   | .sveFpReduce _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveFpAddAcc _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpAddAcc _ _ _ _ => checkNonStreamingSveEnabledTarget m
   | .sveIntReduce _ _ _ _ _ _ => checkSveEnabledTarget m
   | .sveBitReduce _ _ _ _ _ => checkSveEnabledTarget m
   | .sveLast _ _ _ _ _ => checkSveEnabledTarget m
   | .sveSetffr => checkSveEnabledTarget m
-  | .sveWrffr _ => checkSveEnabledTarget m
-  | .sveRdffr _ _ _ => checkSveEnabledTarget m
-  | .sveGather _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveWrffr _ => checkNonStreamingSveEnabledTarget m
+  | .sveRdffr _ _ _ => checkNonStreamingSveEnabledTarget m
+  | .sveGather _ _ _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
   | .sveMovPredImm _ _ _ _ _ => checkSveEnabledTarget m
   | .sveMovPredGpr _ _ _ _ => checkSveEnabledTarget m
   | .svePredLogic _ _ _ _ _ => checkSveEnabledTarget m
@@ -349,13 +349,13 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
   | .sveXar _ _ _ _ => checkSveEnabledTarget m
   | .sveHistcnt _ _ _ _ _ => checkSveEnabledTarget m
   | .sveHistseg _ _ _ => checkSveEnabledTarget m
-  | .sveCompact _ _ _ _ => checkSveEnabledTarget m
+  | .sveCompact _ _ _ _ => checkNonStreamingSveEnabledTarget m
   | .sveSplice _ _ _ _ => checkSveEnabledTarget m
   | .sveClast _ _ _ _ _ => checkSveEnabledTarget m
   | .sveIncDecP _ _ _ _ => checkSveEnabledTarget m
   | .sveIncDecPSat _ _ _ _ _ => checkSveEnabledTarget m
   | .sveIncDecPVecSat _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveFexpa _ _ _ => checkSveEnabledTarget m
+  | .sveFexpa _ _ _ => checkNonStreamingSveEnabledTarget m
   | .sveAesRound _ _ _ => checkSveEnabledTarget m
   | .sveAesMix _ _ => checkSveEnabledTarget m
   | .sveSm4e _ _ => checkSveEnabledTarget m
@@ -388,19 +388,311 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
   | .sveAddvl _ _ _ => checkSveEnabledTarget m
   | .sveSatArith _ _ _ _ _ => checkSveEnabledTarget m
   | .sveUnpk _ _ _ _ _ => checkSveEnabledTarget m
-  | .sveContigScalar _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContigScalar _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
   | .sveFpFma _ _ _ _ _ _ => checkSveEnabledTarget m
   | .sveFpCmp _ _ _ _ _ _ => checkSveEnabledTarget m
   | .sveFpCmpZero _ _ _ _ _ => checkSveEnabledTarget m
   | .sveCount _ _ _ _ _ _ => checkSveEnabledTarget m
   | _ => none
 
+/-- NEON/AdvSIMD MiscOps that require FA64 in Streaming SVE mode. -/
+def miscNeedsFa64 : MiscOp → Bool
+  | .bitSelect _ _ _ _ => true
+  | .dupLane _ _ _ _ => true
+  | .fmovVecImm _ _ _ => true
+  | .reduce _ _ _ _ => true
+  | .addp _ _ _ _ => true
+  | .faddp _ _ _ _ => true
+  | .ext _ _ _ _ _ => true
+  | .readLane _ _ _ _ _ _ => true
+  | .insLaneGpr _ _ _ _ => true
+  | .insLaneVec _ _ _ _ _ => true
+  | .perm _ _ _ _ _ => true
+  | .fcvtl _ _ _ => true
+  | .fcvtn _ _ _ => true
+  | .widenShift _ _ _ _ _ _ => true
+  | .vdupGpr _ _ _ => true
+  | .vShiftVec _ _ _ _ _ => true
+  | .vxtn _ _ _ _ => true
+  | .vshll _ _ _ _ => true
+  | .vBitwiseQ0 _ _ _ _ => true
+  | .satBin _ _ _ _ _ => true
+  | .pairwiseLong _ _ _ _ _ _ => true
+  | .cnt _ _ _ => true
+  | .revBlock _ _ _ _ => true
+  | .structSingle _ _ _ _ _ _ _ => true
+  | .structPair _ _ _ _ _ _ => true
+  | .structGroup _ _ _ _ _ _ _ => true
+  | .structReplicate _ _ _ _ _ _ => true
+  | _ => false
+
+/-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
+def instrNeedsFa64 : Instr → Bool
+  | .vadd16b _ _ _ => true
+  | .vsub16b _ _ _ => true
+  | .vadd8b _ _ _ => true
+  | .vsub8b _ _ _ => true
+  | .vadd4s _ _ _ => true
+  | .vsub4s _ _ _ => true
+  | .vmul4s _ _ _ => true
+  | .vadd2d _ _ _ => true
+  | .vsub2d _ _ _ => true
+  | .addpD _ _ => true
+  | .saddw2d _ _ _ => true
+  | .saddw2dHigh _ _ _ => true
+  | .vdup16b _ _ => true
+  | .vdup4s _ _ => true
+  | .vzero16b _ => true
+  | .vzero2d _ => true
+  | .vand16b _ _ _ => true
+  | .vbic16b _ _ _ => true
+  | .veor _ _ _ => true
+  | .vorr _ _ _ => true
+  | .vAddSize _ _ _ _ => true
+  | .vSubSize _ _ _ _ => true
+  | .vMulSize _ _ _ _ => true
+  | .vMinMax _ _ _ _ _ => true
+  | .vCmp _ _ _ _ _ => true
+  | .vMla _ _ _ _ _ => true
+  | .vUnary _ _ _ _ => true
+  | .vMovi _ _ _ _ => true
+  | .vShiftImm _ _ _ _ _ => true
+  | _ => false
+
+/-- SVE/SME MiscOps whose execution depends on CurrentVL. -/
+def miscUsesStreamingVl : MiscOp → Bool
+  | .svePtrue _ _ _ _ => true
+  | .svePfalse _ => true
+  | .sveLoadReplicate _ _ _ _ _ => true
+  | .sveLoadReplicateExt _ _ _ _ _ _ _ => true
+  | .sveLoadReplicateQuad _ _ _ _ _ _ _ => true
+  | .sveLoadReplicateOcta _ _ _ _ _ _ _ => true
+  | .sveMovGpr _ _ _ => true
+  | .sveArith _ _ _ _ _ => true
+  | .sveLogic _ _ _ _ => true
+  | .sveContig _ _ _ _ _ => true
+  | .sveContigMulti _ _ _ _ _ _ _ _ _ => true
+  | .sveContigOff _ _ _ _ _ _ => true
+  | .sveLoadExtend _ _ _ _ _ _ _ _ _ => true
+  | .sveFaultLoad _ _ _ _ _ _ _ _ _ _ => true
+  | .sveStoreExtend _ _ _ _ _ _ _ _ => true
+  | .sveContigNt _ _ _ _ _ => true
+  | .sveContigNtOff _ _ _ _ _ _ => true
+  | .sveContigNtScalar _ _ _ _ _ _ => true
+  | .svePtest _ _ => true
+  | .sveWhile _ _ _ _ _ _ => true
+  | .sveIndex _ _ _ _ => true
+  | .svePredBin _ _ _ _ _ => true
+  | .sveImmArith _ _ _ _ _ => true
+  | .sveImmMinMax _ _ _ _ _ => true
+  | .sveMovImm _ _ _ _ => true
+  | .sveDupM _ _ _ _ => true
+  | .sveUnaryInt _ _ _ _ _ => true
+  | .sveExtend _ _ _ _ _ _ => true
+  | .sveFpUnary _ _ _ _ _ => true
+  | .sveFrecpx _ _ _ _ => true
+  | .sveFscale _ _ _ _ => true
+  | .sveBfscale _ _ _ => true
+  | .sveTrig _ _ => true
+  | .sveFlogb _ _ _ _ => true
+  | .svePrefetch _ _ _ _ _ _ _ => true
+  | .sveFpRint _ _ _ _ _ => true
+  | .sveFpCvt _ _ _ _ _ => true
+  | .sveFpCross _ _ _ _ _ => true
+  | .sveFpReduce _ _ _ _ _ => true
+  | .sveFpAddAcc _ _ _ _ => true
+  | .sveIntReduce _ _ _ _ _ _ => true
+  | .sveBitReduce _ _ _ _ _ => true
+  | .sveLast _ _ _ _ _ => true
+  | .sveSetffr => true
+  | .sveWrffr _ => true
+  | .sveRdffr _ _ _ => true
+  | .sveGather _ _ _ _ _ _ _ _ => true
+  | .sveMovPredImm _ _ _ _ _ => true
+  | .sveMovPredGpr _ _ _ _ => true
+  | .svePredLogic _ _ _ _ _ => true
+  | .svePredPerm _ _ _ _ _ => true
+  | .svePredRev _ _ _ => true
+  | .sveBrk _ _ _ _ => true
+  | .sveReduceAdd _ _ _ _ _ => true
+  | .sveShift _ _ _ _ _ => true
+  | .sveVarShift _ _ _ _ _ => true
+  | .svePredShift _ _ _ _ _ => true
+  | .sveRoundShift _ _ _ _ _ => true
+  | .sveShiftAcc _ _ _ _ _ => true
+  | .sveShiftInsert _ _ _ _ _ => true
+  | .sveRshl _ _ _ _ _ => true
+  | .sveQshl _ _ _ _ _ => true
+  | .sveQrshl _ _ _ _ _ => true
+  | .sveAbd _ _ _ _ _ => true
+  | .svePmul _ _ _ => true
+  | .sveTbl _ _ _ _ => true
+  | .sveTbx _ _ _ _ => true
+  | .sveMul _ _ _ _ => true
+  | .sveFpBin _ _ _ _ _ => true
+  | .sveFpPredBin _ _ _ _ _ => true
+  | .sveFpPair _ _ _ _ _ => true
+  | .sveCmp _ _ _ _ _ _ => true
+  | .sveCmpImm _ _ _ _ _ _ _ => true
+  | .sveCmpWide _ _ _ _ _ _ => true
+  | .sveDiv _ _ _ _ _ => true
+  | .sveDupLane _ _ _ _ => true
+  | .sveInsr _ _ _ => true
+  | .sveFabd _ _ _ _ => true
+  | .sveFmulx _ _ _ _ => true
+  | .sveFdivr _ _ _ _ => true
+  | .sveMla _ _ _ _ _ _ => true
+  | .sveMad _ _ _ _ _ _ => true
+  | .sveDot _ _ _ _ => true
+  | .sveMatch _ _ _ _ _ => true
+  | .sveNarrowShift _ _ _ _ _ _ => true
+  | .sveSatNarrowShift _ _ _ _ _ _ _ => true
+  | .sveSqshrun _ _ _ _ _ _ => true
+  | .sveSqxtn _ _ _ _ _ => true
+  | .sveAddhn _ _ _ _ _ _ => true
+  | .sveSubhn _ _ _ _ _ _ => true
+  | .sveSatAcc _ _ _ _ _ => true
+  | .sveSqUnary _ _ _ _ _ => true
+  | .sveHadd _ _ _ _ _ _ => true
+  | .sveHsub _ _ _ _ _ _ => true
+  | .svePair _ _ _ _ _ => true
+  | .sveAddLongPair _ _ _ _ _ => true
+  | .svePmull _ _ _ _ _ => true
+  | .sveAba _ _ _ _ _ => true
+  | .sveAbal _ _ _ _ _ _ => true
+  | .sveAbdl _ _ _ _ _ _ => true
+  | .sveAddSubLong _ _ _ _ _ _ _ => true
+  | .sveAddSubLongBT _ _ _ _ _ => true
+  | .sveSqdmulh _ _ _ _ _ => true
+  | .sveSqrdml _ _ _ _ _ => true
+  | .sveMlal _ _ _ _ _ _ _ => true
+  | .sveMull _ _ _ _ _ _ => true
+  | .sveSqdmlal _ _ _ _ _ _ => true
+  | .sveSqdmull _ _ _ _ _ => true
+  | .sveMulh _ _ _ _ _ => true
+  | .sveExt _ _ _ => true
+  | .sveEor3 _ _ _ => true
+  | .sveBitwise _ _ _ _ => true
+  | .sveEorBT _ _ _ _ _ => true
+  | .sveXar _ _ _ _ => true
+  | .sveHistcnt _ _ _ _ _ => true
+  | .sveHistseg _ _ _ => true
+  | .sveCompact _ _ _ _ => true
+  | .sveSplice _ _ _ _ => true
+  | .sveClast _ _ _ _ _ => true
+  | .sveIncDecP _ _ _ _ => true
+  | .sveIncDecPSat _ _ _ _ _ => true
+  | .sveIncDecPVecSat _ _ _ _ _ => true
+  | .sveFexpa _ _ _ => true
+  | .sveAesRound _ _ _ => true
+  | .sveAesMix _ _ => true
+  | .sveSm4e _ _ => true
+  | .sveSm4ekey _ _ _ => true
+  | .sveRax1 _ _ _ => true
+  | .sveMmla _ _ _ _ => true
+  | .sveFmmla _ _ _ _ => true
+  | .sveBitperm _ _ _ _ _ => true
+  | .sveComplexAdd _ _ _ _ _ => true
+  | .sveAdcl _ _ _ _ _ _ => true
+  | .sveFpDupImm _ _ _ _ _ => true
+  | .sveFcadd _ _ _ _ _ => true
+  | .sveFpWideningFma _ _ _ _ _ => true
+  | .sveFpWideningFms _ _ _ _ _ => true
+  | .sveBfDot _ _ _ _ => true
+  | .sveBfMmla _ _ _ => true
+  | .sveBfCvt _ _ _ _ => true
+  | .sveFpCvtNt _ _ _ _ => true
+  | .sveFpCvtLt _ _ _ _ => true
+  | .sveFpCvtX _ _ _ => true
+  | .sveComplexMla _ _ _ _ _ _ => true
+  | .sveFcmla _ _ _ _ _ _ => true
+  | .sveMovprfx _ _ _ _ _ => true
+  | .sveMovprfxUnpred _ _ => true
+  | .svePerm _ _ _ _ _ => true
+  | .sveRev _ _ _ => true
+  | .sveSel _ => true
+  | .svePredCount _ => true
+  | .sveRdvl _ _ => true
+  | .sveAddvl _ _ _ => true
+  | .sveSatArith _ _ _ _ _ => true
+  | .sveUnpk _ _ _ _ _ => true
+  | .sveContigScalar _ _ _ _ _ _ => true
+  | .sveFpFma _ _ _ _ _ _ => true
+  | .sveFpCmp _ _ _ _ _ _ => true
+  | .sveFpCmpZero _ _ _ _ _ => true
+  | .sveCount _ _ _ _ _ _ => true
+  | .smeMova _ _ _ _ _ _ _ _ => true
+  | .smeZaMem _ _ _ _ _ _ _ _ => true
+  | .smeMovaz _ _ _ _ _ _ => true
+  | .smeZtOp _ => true
+  | .smeAddZa _ _ _ _ _ => true
+  | .smeMopa _ _ _ _ _ _ _ _ => true
+  | .smeFpMopa _ _ _ _ _ _ => true
+  | .smeBfMopa _ _ _ _ _ _ => true
+  | .smeLuti _ _ _ _ _ _ => true
+  | _ => false
+
+def instrUsesStreamingVl : Instr → Bool
+  | .vFp (.misc op) => miscUsesStreamingVl op
+  | _ => false
+
+def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
+  | .running s => .running { s with sve := { s.sve with vl := vl } }
+  | .halted c => .halted c
+  | .fault r => .fault r
+  | .svc s imm => .svc { s with sve := { s.sve with vl := vl } } imm
+  | .hvc s imm => .hvc { s with sve := { s.sve with vl := vl } } imm
+  | .smc s imm => .smc { s with sve := { s.sve with vl := vl } } imm
+  | .eret s => .eret { s with sve := { s.sve with vl := vl } }
+  | .sysRead s rd id => .sysRead { s with sve := { s.sve with vl := vl } } rd id
+  | .sysWrite s id rn => .sysWrite { s with sve := { s.sve with vl := vl } } id rn
+  | .tlbi s isVa isInner rt =>
+      .tlbi { s with sve := { s.sve with vl := vl } } isVa isInner rt
+  | .tlbiOp s op2 isInner rt =>
+      .tlbiOp { s with sve := { s.sve with vl := vl } } op2 isInner rt
+  | .dcZva s rt => .dcZva { s with sve := { s.sve with vl := vl } } rt
+  | .dcSetWay s op rt => .dcSetWay { s with sve := { s.sve with vl := vl } } op rt
+  | .wait s isWfe => .wait { s with sve := { s.sve with vl := vl } } isWfe
+
+/-- Execute a CPU step using effective Streaming VL for SVE/SME instructions,
+    then restore the configured base VL. -/
+def stepWithSystemVl (m : MachineState) : Outcome :=
+  if m.cpu.halted || !m.cpu.sme.sm then step m.cpu
+  else
+    let baseVl := m.cpu.sve.vl
+    let w := m.cpu.mem.read32 m.cpu.pc
+    match decode? w with
+    | some i =>
+        if instrUsesStreamingVl i then
+          let mExec := { m with
+            cpu := { m.cpu with
+              sve := { m.cpu.sve with vl := effectiveStreamingVl m } } }
+          restoreOutcomeVl baseVl (step mExec.cpu)
+        else step m.cpu
+    | none => step m.cpu
+
 def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
   match i with
-  | .vFp (.misc op) => accessTrapOfMisc? m op
+  | .vFp (.misc op) =>
+      match accessTrapOfMisc? m op with
+      | some t => some t
+      | none =>
+          if miscNeedsFa64 op then checkFa64StreamingTarget m else none
+  | .vFp op =>
+      let needsFa64 : Bool :=
+        match op with
+        | .bin _ _ _ _ _ => true
+        | .unary _ _ _ _ => true
+        | .mla _ _ _ _ _ => true
+        | .cvt _ _ _ _ => true
+        | .rint _ _ _ _ => true
+        | .cvtInt _ _ _ _ => true
+        | .cmp _ _ _ _ _ => true
+        | .misc op => miscNeedsFa64 op
+      if needsFa64 then checkFa64StreamingTarget m else none
   | .mrs _ id => if id == .svcr then checkSmeEnabledTarget m else none
   | .msr id _ => if id == .svcr then checkSmeEnabledTarget m else none
-  | _ => none
+  | _ => if instrNeedsFa64 i then checkFa64StreamingTarget m else none
 
 /-- Decode the current instruction and, if it is trapped before execution,
     return the state after taking the access trap. -/
@@ -422,7 +714,7 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match trappedInstructionState? m with
   | some trapped => .running (advance trapped)
   | none =>
-  match step m.cpu with
+  match stepWithSystemVl m with
   | .running s => .running (advance { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r

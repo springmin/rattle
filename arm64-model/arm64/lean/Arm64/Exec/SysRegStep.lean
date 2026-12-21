@@ -356,7 +356,7 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match trappedInstructionState? m with
   | some trapped => .running (tickAndService trapped 1)
   | none =>
-  match step m.cpu with
+  match stepWithSystemVl m with
   | .running s => .running (tickAndService { m with cpu := s } 1)
   | .halted c => .halted c
   | .fault r => .fault r
