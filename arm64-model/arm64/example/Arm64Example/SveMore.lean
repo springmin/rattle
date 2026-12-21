@@ -438,47 +438,47 @@ theorem sme_addva_roundtrip :
 /-! SME SMOPA/UMOPA/SUMOPA/USMOPA outer-product accumulate into 32-bit ZA tiles. -/
 
 theorem sme_smopa_encodes :
-    encode (.vFp (.misc (.smeMopa true true 8 0 0 0 (x 0) (x 0)))) = 0xA0800000 := by
+    encode (.vFp (.misc (.smeMopa true true false 8 32 0 0 0 (x 0) (x 0)))) = 0xA0800000 := by
   decide +kernel
 
 theorem sme_umopa_encodes :
-    encode (.vFp (.misc (.smeMopa false false 8 0 0 0 (x 0) (x 0)))) = 0xA1A00000 := by
+    encode (.vFp (.misc (.smeMopa false false false 8 32 0 0 0 (x 0) (x 0)))) = 0xA1A00000 := by
   decide +kernel
 
 theorem sme_sumopa_encodes :
-    encode (.vFp (.misc (.smeMopa true false 8 0 0 0 (x 0) (x 0)))) = 0xA0A00000 := by
+    encode (.vFp (.misc (.smeMopa true false false 8 32 0 0 0 (x 0) (x 0)))) = 0xA0A00000 := by
   decide +kernel
 
 theorem sme_usmopa_encodes :
-    encode (.vFp (.misc (.smeMopa false true 8 0 0 0 (x 0) (x 0)))) = 0xA1800000 := by
+    encode (.vFp (.misc (.smeMopa false true false 8 32 0 0 0 (x 0) (x 0)))) = 0xA1800000 := by
   decide +kernel
 
 theorem sme_smopa_full_encodes :
-    encode (.vFp (.misc (.smeMopa true true 8 1 2 3 (x 4) (x 5)))) = 0xA0856881 := by
+    encode (.vFp (.misc (.smeMopa true true false 8 32 1 2 3 (x 4) (x 5)))) = 0xA0856881 := by
   decide +kernel
 
 theorem sme_smopa_h_encodes :
-    encode (.vFp (.misc (.smeMopa true true 16 0 2 2 (x 6) (x 7)))) = 0xA08748C8 := by
+    encode (.vFp (.misc (.smeMopa true true false 16 32 0 2 2 (x 6) (x 7)))) = 0xA08748C8 := by
   decide +kernel
 
 theorem sme_smopa_roundtrip :
-    decode? (encode (.vFp (.misc (.smeMopa true true 8 1 2 3 (x 4) (x 5))))) =
-      some (.vFp (.misc (.smeMopa true true 8 1 2 3 (x 4) (x 5)))) := by
+    decode? (encode (.vFp (.misc (.smeMopa true true false 8 32 1 2 3 (x 4) (x 5))))) =
+      some (.vFp (.misc (.smeMopa true true false 8 32 1 2 3 (x 4) (x 5)))) := by
   decide +kernel
 
 theorem sme_umopa_roundtrip :
-    decode? (encode (.vFp (.misc (.smeMopa false false 16 0 1 2 (x 7) (x 8))))) =
-      some (.vFp (.misc (.smeMopa false false 16 0 1 2 (x 7) (x 8)))) := by
+    decode? (encode (.vFp (.misc (.smeMopa false false false 16 32 0 1 2 (x 7) (x 8))))) =
+      some (.vFp (.misc (.smeMopa false false false 16 32 0 1 2 (x 7) (x 8)))) := by
   decide +kernel
 
 theorem sme_sumopa_roundtrip :
-    decode? (encode (.vFp (.misc (.smeMopa true false 8 3 4 5 (x 6) (x 7))))) =
-      some (.vFp (.misc (.smeMopa true false 8 3 4 5 (x 6) (x 7)))) := by
+    decode? (encode (.vFp (.misc (.smeMopa true false false 8 32 3 4 5 (x 6) (x 7))))) =
+      some (.vFp (.misc (.smeMopa true false false 8 32 3 4 5 (x 6) (x 7)))) := by
   decide +kernel
 
 theorem sme_usmopa_roundtrip :
-    decode? (encode (.vFp (.misc (.smeMopa false true 8 2 1 0 (x 3) (x 4))))) =
-      some (.vFp (.misc (.smeMopa false true 8 2 1 0 (x 3) (x 4)))) := by
+    decode? (encode (.vFp (.misc (.smeMopa false true false 8 32 2 1 0 (x 3) (x 4))))) =
+      some (.vFp (.misc (.smeMopa false true false 8 32 2 1 0 (x 3) (x 4)))) := by
   decide +kernel
 
 /-! SME2 LUTI2/LUTI4 lookup-table instructions using ZT0. -/

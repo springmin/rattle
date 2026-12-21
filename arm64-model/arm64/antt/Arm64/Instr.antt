@@ -507,7 +507,7 @@ pub data Instr : Type 0 where
   smeMovaMulti : Bool → ℕ → ℕ → Bool → ℕ → Reg → ℕ → Reg → Instr
   smeZeroZaGroup : ℕ → ℕ → Reg → ℕ → Instr
   smeAddZa : Bool → ℕ → ℕ → ℕ → Reg → Instr
-  smeMopa : Bool → Bool → ℕ → ℕ → ℕ → ℕ → Reg → Reg → Instr
+  smeMopa : Bool → Bool → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → Reg → Reg → Instr
   smeFpMopa : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
   smeBfMopa : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
   smeLuti : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
@@ -3094,6 +3094,29 @@ abbrev pub smeVdotUv2Base : ℕ
 smeVdotUv2Base = 0xC1500030
 abbrev pub smeVdotBfBase : ℕ
 smeVdotBfBase = 0xC1500018
+
+abbrev pub smeMopaMask32 : ℕ
+smeMopaMask32 = 0xFEC00004
+abbrev pub smeMopaMask64 : ℕ
+smeMopaMask64 = 0xFEC00008
+abbrev pub smeMopaSubBit : ℕ
+smeMopaSubBit = 16
+abbrev pub smeMopa64Bit : ℕ
+smeMopa64Bit = 0x00400000
+abbrev pub smeMopaSS64Base : ℕ
+smeMopaSS64Base = 0xA0C00000
+abbrev pub smeMopaSU64Base : ℕ
+smeMopaSU64Base = 0xA0E00000
+abbrev pub smeMopaUS64Base : ℕ
+smeMopaUS64Base = 0xA1C00000
+abbrev pub smeMopaUU64Base : ℕ
+smeMopaUU64Base = 0xA1E00000
+abbrev pub smeBmopaMask : ℕ
+smeBmopaMask = 0xFFE0001C
+abbrev pub smeBmopaBase : ℕ
+smeBmopaBase = 0x80800008
+abbrev pub smeBmopsBase : ℕ
+smeBmopsBase = 0x80800018
 
 abbrev pub tsbEncoding : ℕ
 tsbEncoding = 0xD503225F

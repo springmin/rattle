@@ -7111,10 +7111,17 @@ def smeMopaSum (signed1 signed2 : Bool) (srcBits k : Nat) (pred1 pred2 : PReg)
         else go fuel (kk + 1) acc
   go k 0 0
 
-def smeMopa (signed1 signed2 : Bool) (srcBits vl : Nat) (tile : Nat)
+def smeMopa (signed1 signed2 isSub : Bool) (srcBits bits vl tile : Nat)
     (pred1 pred2 : PReg) (zn zm : ZReg) (sme : SmeState) : SmeState :=
-  let lanes := vl / 32
-  let k := 32 / srcBits
+  let lanes := vl / bits
+  let k := bits / srcBits
+  let mask := laneMaskN bits
+  let e := bits / 8
+  let getElem (m : SmeState) (r c : Nat) : UInt64 :=
+    smeRowGetElem (smeGetRow m (tile + r * e)) e (c * e)
+  let setElem (m : SmeState) (r c : Nat) (v : UInt64) : SmeState :=
+    let row := tile + r * e
+    smeSetRow m row (smeRowSetElem (smeGetRow m row) v e (c * e))
   if lanes == 0 || k == 0 then sme
   else
     let total := lanes * lanes
@@ -7124,9 +7131,39 @@ def smeMopa (signed1 signed2 : Bool) (srcBits vl : Nat) (tile : Nat)
           let row := idx / lanes
           let col := idx % lanes
           let sum := smeMopaSum signed1 signed2 srcBits k pred1 pred2 zn zm row col
-          let old := smeGetTileElem acc vl tile row col
-          let nv := (old + UInt64.ofInt sum) &&& (0xFFFFFFFF : UInt64)
-          go fuel (idx + 1) (smeSetTileElem acc vl tile row col nv)
+          let old := getElem acc row col &&& mask
+          let contrib := UInt64.ofInt sum &&& mask
+          let nv := (if isSub then old - contrib else old + contrib) &&& mask
+          go fuel (idx + 1) (setElem acc row col nv)
+    go total 0 sme
+
+/-- Execute SME2 bitwise XNOR-popcount outer products BMOPA/BMOPS over a
+    32-bit ZA tile. -/
+def smeBmopa (isSub : Bool) (vl tile : Nat)
+    (pred1 pred2 : PReg) (zn zm : ZReg) (sme : SmeState) : SmeState :=
+  let lanes := vl / 32
+  let getElem (m : SmeState) (r c : Nat) : UInt64 :=
+    smeRowGetElem (smeGetRow m (tile + r * 4)) 4 (c * 4)
+  let setElem (m : SmeState) (r c : Nat) (v : UInt64) : SmeState :=
+    let row := tile + r * 4
+    smeSetRow m row (smeRowSetElem (smeGetRow m row) v 4 (c * 4))
+  if lanes == 0 then sme
+  else
+    let total := lanes * lanes
+    let rec go : Nat → Nat → SmeState → SmeState
+      | 0, _, acc => acc
+      | fuel + 1, idx, acc =>
+          let row := idx / lanes
+          let col := idx % lanes
+          if svePredLane pred1 4 row && svePredLane pred2 4 col then
+            let e1 := zn.getLane 32 row &&& 0xFFFFFFFF
+            let e2 := zm.getLane 32 col &&& 0xFFFFFFFF
+            let xnor := (~~~(e1 ^^^ e2)) &&& 0xFFFFFFFF
+            let cnt := svePopcountLane xnor 32
+            let old := getElem acc row col &&& 0xFFFFFFFF
+            let nv := (if isSub then old - cnt else old + cnt) &&& 0xFFFFFFFF
+            go fuel (idx + 1) (setElem acc row col nv)
+          else go fuel (idx + 1) acc
     go total 0 sme
 
 def smeFpMopa (isSub : Bool) (vl : Nat) (tile : Nat)
@@ -8221,7 +8258,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeMovaz _ _ _ _ _ _ => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
-  | .smeMopa _ _ _ _ _ _ _ _ => true
+  | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
   | .smeFpMopa _ _ _ _ _ _ => true
   | .smeBfMopa _ _ _ _ _ _ => true
   | .smeLuti _ _ _ _ _ _ => true
@@ -9892,6 +9929,12 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     zn.val zm.val zk.val index.toNat da.toNat s.fpmr
                     s.sve s.sme
                   .running { next with sme := sme' }
+              | .bmop isSub tile pg1 pg2 zn zm =>
+                  let pred1 := s.sve.getP pg1.toNat
+                  let pred2 := s.sve.getP pg2.toNat
+                  let sme' := smeBmopa isSub s.sve.vl tile.toNat
+                    pred1 pred2 (s.sve.getZ zn) (s.sve.getZ zm) s.sme
+                  .running { next with sme := sme' }
               | .fp8Mopa bits tile pg1 pg2 zn zm =>
                   let sme' := smeFp8MopaState bits.toNat s.sve.vl
                     tile.toNat pg1.toNat pg2.toNat zn.val zm.val s.fpmr
@@ -10126,10 +10169,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let sme' := smeAddVecToZa vertical s.sve.vl tile.toNat
                 pred1 pred2 (s.sve.getZ z) s.sme
               .running { next with sme := sme' }
-          | .smeMopa signed1 signed2 srcBits tile pg1 pg2 zn zm =>
+          | .smeMopa signed1 signed2 isSub srcBits bits tile pg1 pg2 zn zm =>
               let pred1 := s.sve.getP pg1.toNat
               let pred2 := s.sve.getP pg2.toNat
-              let sme' := smeMopa signed1 signed2 srcBits.toNat s.sve.vl tile.toNat
+              let sme' := smeMopa signed1 signed2 isSub
+                srcBits.toNat bits.toNat s.sve.vl tile.toNat
                 pred1 pred2 (s.sve.getZ zn) (s.sve.getZ zm) s.sme
               .running { next with sme := sme' }
           | .smeFpMopa isSub tile pg1 pg2 zn zm =>

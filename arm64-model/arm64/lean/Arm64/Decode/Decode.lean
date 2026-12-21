@@ -1943,6 +1943,12 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeLuti true
       (if field w 12 2 == 0 then 8 else if field w 12 2 == 1 then 16 else 32)
       4 imm (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE0001C) = 0x80800008 then
+    some (.vFp (.misc (.smeZtOp (.bmop false (field w 0 2)
+      (field w 10 3) (field w 13 3) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0001C) = 0x80800018 then
+    some (.vFp (.misc (.smeZtOp (.bmop true (field w 0 2)
+      (field w 10 3) (field w 13 3) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFE00000) = 0x80800000 then
     let isSub := ((w >>> 4) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeFpMopa isSub (field w 0 2) (field w 10 3)
@@ -1951,11 +1957,18 @@ def decode? (w : UInt32) : Option Instr :=
     let isSub := ((w >>> 4) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeBfMopa isSub (field w 0 2) (field w 10 3)
       (field w 13 3) (regField w 5) (regField w 16))))
-  else if (w &&& 0xFEC00000) = 0xA0800000 then
+  else if (w &&& 0xFEC00004) = 0xA0800000 then
     let signed1 := ((w >>> 24) &&& (1 : UInt32)) == 0
     let signed2 := ((w >>> 21) &&& (1 : UInt32)) == 0
+    let isSub := ((w >>> 4) &&& (1 : UInt32)) != 0
     let srcBits : UInt32 := if ((w >>> 3) &&& (1 : UInt32)) != 0 then 16 else 8
-    some (.vFp (.misc (.smeMopa signed1 signed2 srcBits (field w 0 2)
+    some (.vFp (.misc (.smeMopa signed1 signed2 isSub srcBits 32 (field w 0 2)
+      (field w 10 3) (field w 13 3) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFEC00008) = 0xA0C00000 then
+    let signed1 := ((w >>> 24) &&& (1 : UInt32)) == 0
+    let signed2 := ((w >>> 21) &&& (1 : UInt32)) == 0
+    let isSub := ((w >>> 4) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeMopa signed1 signed2 isSub 16 64 (field w 0 3)
       (field w 10 3) (field w 13 3) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFE1FC2C) = 0x80008000 then
     decodeSmeMop4? w false false false 32

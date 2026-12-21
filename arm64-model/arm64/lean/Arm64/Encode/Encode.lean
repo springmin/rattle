@@ -2246,6 +2246,12 @@ def encode (i : Instr) : UInt32 :=
                   (if isStore then (0xE1200000 : UInt32)
                    else (0xE1000000 : UInt32)) |||
                     wvBits ||| (rn.val.toUInt32 <<< 5) ||| (offset &&& 0xF)
+              | .bmop isSub tile pg1 pg2 zn zm =>
+                  (0x80800008 : UInt32) |||
+                    (if isSub then (0x10 : UInt32) else 0) |||
+                    (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13) |||
+                    ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                    (tile &&& 3)
               | .mop4 kind bits srcBits nreg mreg zn zm da =>
                   let u1 : Bool :=
                     match kind with
@@ -3791,14 +3797,20 @@ def encode (i : Instr) : UInt32 :=
                 ||| (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13)
                 ||| ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
                 ||| (tile &&& 3)
-          | .smeMopa signed1 signed2 srcBits tile pg1 pg2 zn zm =>
-              (0xA0800000 : UInt32)
-                ||| (if signed1 then 0 else (0x01000000 : UInt32))
-                ||| (if signed2 then 0 else (0x00200000 : UInt32))
-                ||| (if srcBits == 16 then (8 : UInt32) else 0)
-                ||| (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13)
-                ||| ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
-                ||| (tile &&& (3 : UInt32))
+          | .smeMopa signed1 signed2 isSub srcBits bits tile pg1 pg2 zn zm =>
+              if (bits != 32 && bits != 64) ||
+                  (bits == 32 && srcBits != 8 && srcBits != 16) ||
+                  (bits == 64 && srcBits != 16) then 0
+              else
+                (0xA0800000 : UInt32)
+                  ||| (if signed1 then 0 else (0x01000000 : UInt32))
+                  ||| (if signed2 then 0 else (0x00200000 : UInt32))
+                  ||| (if bits == 64 then (0x00400000 : UInt32) else 0)
+                  ||| (if bits == 32 && srcBits == 16 then (8 : UInt32) else 0)
+                  ||| (if isSub then (0x10 : UInt32) else 0)
+                  ||| (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13)
+                  ||| ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                  ||| (tile &&& (if bits == 64 then (7 : UInt32) else 3))
           | .smeZaMem isLoad bits vertical tile wv imm pg rn rm =>
               let szLog : Nat :=
                 if bits == 8 then 0 else if bits == 16 then 1
