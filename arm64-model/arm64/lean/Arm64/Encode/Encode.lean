@@ -2273,6 +2273,38 @@ def encode (i : Instr) : UInt32 :=
                             UInt32.ofNat (dn.val / 4) <<< 2
                         base ||| ((index &&& 3) <<< 19) ||| dnBits |||
                           (zm.val.toUInt32 <<< 5)
+              | .sveQv kind bits pg vd zn =>
+                  let base? : Option UInt32 :=
+                    match kind with
+                    | .add => some 0x04052000
+                    | .bitAnd => some 0x041E2000
+                    | .bitOr => some 0x041C2000
+                    | .bitEor => some 0x041D2000
+                    | .smax => some 0x040C2000
+                    | .umax => some 0x040D2000
+                    | .smin => some 0x040E2000
+                    | .umin => some 0x040F2000
+                    | .fadd => some 0x6410A000
+                    | .fmaxnm => some 0x6414A000
+                    | .fminnm => some 0x6415A000
+                    | .fmax => some 0x6416A000
+                    | .fmin => some 0x6417A000
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      let isFp : Bool :=
+                        match kind with
+                        | .fadd | .fmax | .fmin | .fmaxnm | .fminnm => true
+                        | _ => false
+                      if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
+                          (isFp && bits == 8) ||
+                          pg > 7 || vd.val >= 32 || zn.val >= 32 then 0
+                      else
+                        let sz : UInt32 :=
+                          if bits == 8 then 0 else if bits == 16 then 1
+                          else if bits == 32 then 2 else 3
+                        base ||| (sz <<< 22) ||| ((pg &&& 7) <<< 10) |||
+                          (zn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

@@ -291,6 +291,12 @@ inductive SmeVdotKind where
   | svdot2 | uvdot2 | bfvdot
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveQvKind where
+  | add | bitAnd | bitOr | bitEor
+  | smax | smin | umax | umin
+  | fadd | fmax | fmin | fmaxnm | fminnm
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeFp8CvtKind where
   | fcvt16 | bfcvt16 | fcvt32 | fcvtn32
 deriving DecidableEq, Repr, Inhabited
@@ -356,6 +362,7 @@ inductive SmeZtOp where
   | fp8Cvt (kind : SmeFp8CvtKind) (zd zn : Reg)
   | fp8Widen (kind : SmeFp8WidenKind) (zd zn : Reg)
   | sveFp8Cvt (kind : SveFp8CvtKind) (zd zn : Reg)
+  | sveQv (kind : SveQvKind) (bits pg : UInt32) (vd zn : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)

@@ -2567,6 +2567,139 @@ def sveFpReduce (op : VecFpBinKind) (bits vl : Nat) (pred : PReg) (zn : ZReg) : 
         else go fuel (i + 1) acc
   go lanes 0 none
 
+def sveQvIsFloat : SveQvKind → Bool
+  | .fadd | .fmax | .fmin | .fmaxnm | .fminnm => true
+  | _ => false
+
+def sveQvInit (kind : SveQvKind) (bits : Nat) : UInt64 :=
+  match kind with
+  | .bitAnd => laneMaskN bits
+  | .smax => (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  | .smin => laneMaskN bits >>> 1
+  | .umin => laneMaskN bits
+  | _ => 0
+
+def sveQvStep (kind : SveQvKind) (bits : Nat) (acc v : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let v := v &&& mask
+  let acc := acc &&& mask
+  match kind with
+  | .add => (acc + v) &&& mask
+  | .bitAnd => acc &&& v
+  | .bitOr => acc ||| v
+  | .bitEor => acc ^^^ v
+  | .smax =>
+      if laneSignedN v bits > laneSignedN acc bits then v else acc
+  | .smin =>
+      if laneSignedN v bits < laneSignedN acc bits then v else acc
+  | .umax => if v > acc then v else acc
+  | .umin => if v < acc then v else acc
+  | _ => acc
+
+def sveQvFoldSegs (kind : SveQvKind) (bits e segments : Nat)
+    (pred : PReg) (zn : ZReg) : UInt64 :=
+  let elemsPerSeg := 128 / bits
+  let eb := bits / 8
+  let rec go (s fuel : Nat) (acc : UInt64) : UInt64 :=
+    match fuel with
+    | 0 => acc &&& laneMaskN bits
+    | f + 1 =>
+        let idx := s * elemsPerSeg + e
+        let acc' :=
+          if svePredLane pred eb idx then
+            sveQvStep kind bits acc (zn.getLane bits idx)
+          else acc
+        go (s + 1) f acc'
+  go 0 segments (sveQvInit kind bits)
+
+def sveQvIntZ (kind : SveQvKind) (bits vl : Nat)
+    (pred : PReg) (zn : ZReg) : ZReg :=
+  let elemsPerSeg := 128 / bits
+  let segments := vl / 128
+  let rec goE (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let v := sveQvFoldSegs kind bits e segments pred zn
+        goE (e + 1) f (acc.setLane bits e v)
+  goE 0 elemsPerSeg ZReg.zero
+
+def sveQvFpIdentity (kind : SveQvKind) (bits : Nat) : UInt64 :=
+  match kind with
+  | .fadd => 0
+  | .fmax =>
+      if bits == 16 then 0xFC00
+      else if bits == 32 then 0xFF800000
+      else 0xFFF0000000000000
+  | .fmin =>
+      if bits == 16 then 0x7C00
+      else if bits == 32 then 0x7F800000
+      else 0x7FF0000000000000
+  | .fmaxnm | .fminnm =>
+      if bits == 16 then 0x7E00
+      else if bits == 32 then 0x7FC00000
+      else 0x7FF8000000000000
+  | _ => 0
+
+def sveQvFpOp (kind : SveQvKind) : VecFpBinKind :=
+  match kind with
+  | .fmax => .fmax
+  | .fmin => .fmin
+  | .fmaxnm => .fmaxnm
+  | .fminnm => .fminnm
+  | _ => .fadd
+
+def sveQvPairUp (size : VecSize) (op : VecFpBinKind) (bits : Nat) :
+    List UInt64 → List UInt64
+  | [] => []
+  | [x] => [x &&& laneMaskN bits]
+  | x :: y :: rest =>
+      (vecFpBinLane size op (x &&& laneMaskN bits) (y &&& laneMaskN bits) &&&
+        laneMaskN bits) :: sveQvPairUp size op bits rest
+
+def sveQvFpReduceList (size : VecSize) (op : VecFpBinKind) (bits : Nat) :
+    Nat → List UInt64 → UInt64
+  | _, [] => 0
+  | _, [x] => x &&& laneMaskN bits
+  | 0, _ => 0
+  | fuel + 1, xs =>
+      sveQvFpReduceList size op bits fuel (sveQvPairUp size op bits xs)
+
+def sveQvFpFoldSegs (kind : SveQvKind) (bits e segments : Nat)
+    (pred : PReg) (zn : ZReg) : UInt64 :=
+  let elemsPerSeg := 128 / bits
+  let eb := bits / 8
+  let ident := sveQvFpIdentity kind bits
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
+  let op := sveQvFpOp kind
+  let rec go (s fuel : Nat) (xs : List UInt64) : List UInt64 :=
+    match fuel with
+    | 0 => xs.reverse
+    | f + 1 =>
+        let idx := s * elemsPerSeg + e
+        let v := if svePredLane pred eb idx then zn.getLane bits idx else ident
+        go (s + 1) f (v :: xs)
+  let vals := go 0 segments []
+  sveQvFpReduceList size op bits segments vals
+
+def sveQvFpZ (kind : SveQvKind) (bits vl : Nat)
+    (pred : PReg) (zn : ZReg) : ZReg :=
+  let elemsPerSeg := 128 / bits
+  let segments := vl / 128
+  let rec goE (e fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let v := sveQvFpFoldSegs kind bits e segments pred zn
+        goE (e + 1) f (acc.setLane bits e v)
+  goE 0 elemsPerSeg ZReg.zero
+
+def sveQvZ (kind : SveQvKind) (bits vl : Nat)
+    (pred : PReg) (zn : ZReg) : ZReg :=
+  if sveQvIsFloat kind then sveQvFpZ kind bits vl pred zn
+  else sveQvIntZ kind bits vl pred zn
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -10142,6 +10275,12 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     zd.val zn.val s.fpmr s.sve
                   .running { next with sve := sve' }
               | .brk _ => .running next
+              | .sveQv kind bits pg vd zn =>
+                  let pred := s.sve.getP pg.toNat
+                  let r := sveQvZ kind bits.toNat s.sve.vl pred (s.sve.getZ zn)
+                  let v : VReg := { lo := r.getLane 64 0, hi := r.getLane 64 1 }
+                  .running { next with
+                    sve := s.sve.setZ vd r, fp := s.fp.setV vd v }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

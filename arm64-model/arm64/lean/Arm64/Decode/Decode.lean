@@ -1584,6 +1584,89 @@ def decode? (w : UInt32) : Option Instr :=
     let bits : UInt32 :=
       if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
     some (.vFp (.misc (.sveInsr bits (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3FE000) = 0x04052000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .add bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x041E2000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .bitAnd bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x041C2000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .bitOr bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x041D2000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .bitEor bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x040C2000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .smax bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x040D2000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .umax bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x040E2000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .smin bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x040F2000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.sveQv .umin bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x6410A000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveQv .fadd bits (field w 10 3)
+        (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x6414A000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveQv .fmaxnm bits (field w 10 3)
+        (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x6415A000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveQv .fminnm bits (field w 10 3)
+        (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x6416A000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveQv .fmax bits (field w 10 3)
+        (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FE000) = 0x6417A000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveQv .fmin bits (field w 10 3)
+        (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

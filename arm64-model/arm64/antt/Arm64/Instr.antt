@@ -164,6 +164,21 @@ pub data SveFp8CvtKind : Type 0 where
   fcvtnt : SveFp8CvtKind
   fcvtnb : SveFp8CvtKind
 
+pub data SveQvKind : Type 0 where
+  add : SveQvKind
+  bitAnd : SveQvKind
+  bitOr : SveQvKind
+  bitEor : SveQvKind
+  smax : SveQvKind
+  smin : SveQvKind
+  umax : SveQvKind
+  umin : SveQvKind
+  fadd : SveQvKind
+  fmax : SveQvKind
+  fmin : SveQvKind
+  fmaxnm : SveQvKind
+  fminnm : SveQvKind
+
 pub data SveFpCmpKind : Type 0 where
   eq : SveFpCmpKind
   ne : SveFpCmpKind
@@ -484,6 +499,7 @@ pub data Instr : Type 0 where
   sveBfMmla : Reg → Reg → Reg → Instr
   sveBfCvt : Bool → ℕ → Reg → Reg → Instr
   sveFp8Cvt : SveFp8CvtKind → Reg → Reg → Instr
+  sveQv : SveQvKind → ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3283,3 +3299,37 @@ abbrev pub sveFp8CvtFcvtNtBase : ℕ
 sveFp8CvtFcvtNtBase = 0x650A3C00
 abbrev pub sveFp8CvtFcvtNbBase : ℕ
 sveFp8CvtFcvtNbBase = 0x650A3400
+abbrev pub sveQvMask : ℕ
+sveQvMask = 0xFF3FE000
+abbrev pub sveQvSizeShift : ℕ
+sveQvSizeShift = 22
+abbrev pub sveQvPgShift : ℕ
+sveQvPgShift = 10
+abbrev pub sveQvZnShift : ℕ
+sveQvZnShift = 5
+abbrev pub sveQvAddBase : ℕ
+sveQvAddBase = 0x04052000
+abbrev pub sveQvAndBase : ℕ
+sveQvAndBase = 0x041E2000
+abbrev pub sveQvOrBase : ℕ
+sveQvOrBase = 0x041C2000
+abbrev pub sveQvEorBase : ℕ
+sveQvEorBase = 0x041D2000
+abbrev pub sveQvSmaxBase : ℕ
+sveQvSmaxBase = 0x040C2000
+abbrev pub sveQvSminBase : ℕ
+sveQvSminBase = 0x040E2000
+abbrev pub sveQvUmaxBase : ℕ
+sveQvUmaxBase = 0x040D2000
+abbrev pub sveQvUminBase : ℕ
+sveQvUminBase = 0x040F2000
+abbrev pub sveQvFaddBase : ℕ
+sveQvFaddBase = 0x6410A000
+abbrev pub sveQvFmaxBase : ℕ
+sveQvFmaxBase = 0x6416A000
+abbrev pub sveQvFminBase : ℕ
+sveQvFminBase = 0x6417A000
+abbrev pub sveQvFmaxnmBase : ℕ
+sveQvFmaxnmBase = 0x6414A000
+abbrev pub sveQvFminnmBase : ℕ
+sveQvFminnmBase = 0x6415A000
