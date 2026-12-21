@@ -1837,6 +1837,38 @@ abbrev pub smeUnpkZdTwoShift : ℕ
 smeUnpkZdTwoShift = 1
 abbrev pub smeUnpkZdFourShift : ℕ
 smeUnpkZdFourShift = 2
+abbrev pub smeZipUzpTwoBase : ℕ
+smeZipUzpTwoBase = 0xC120D000
+abbrev pub smeZipUzpTwo128Base : ℕ
+smeZipUzpTwo128Base = 0xC120D400
+abbrev pub smeZipUzpFourBase : ℕ
+smeZipUzpFourBase = 0xC136E000
+abbrev pub smeZipUzpFour128Base : ℕ
+smeZipUzpFour128Base = 0xC137E000
+abbrev pub smeZipUzpTwoMask : ℕ
+smeZipUzpTwoMask = 0xFF20FC00
+abbrev pub smeZipUzpTwo128Mask : ℕ
+smeZipUzpTwo128Mask = 0xFFE0FC00
+abbrev pub smeZipUzpFourMask : ℕ
+smeZipUzpFourMask = 0xFF3FFC61
+abbrev pub smeZipUzpFour128Mask : ℕ
+smeZipUzpFour128Mask = 0xFFFFFC61
+abbrev pub smeZipUzpTwoUzpBit : ℕ
+smeZipUzpTwoUzpBit = 1
+abbrev pub smeZipUzpFourUzpBit : ℕ
+smeZipUzpFourUzpBit = 2
+abbrev pub smeZipUzpSizeShift : ℕ
+smeZipUzpSizeShift = 22
+abbrev pub smeZipUzpZmShift : ℕ
+smeZipUzpZmShift = 16
+abbrev pub smeZipUzpZnTwoShift : ℕ
+smeZipUzpZnTwoShift = 5
+abbrev pub smeZipUzpZnFourShift : ℕ
+smeZipUzpZnFourShift = 7
+abbrev pub smeZipUzpZdTwoShift : ℕ
+smeZipUzpZdTwoShift = 1
+abbrev pub smeZipUzpZdFourShift : ℕ
+smeZipUzpZdFourShift = 2
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

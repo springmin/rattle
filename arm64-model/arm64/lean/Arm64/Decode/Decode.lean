@@ -127,6 +127,32 @@ def decodeSmeCvt? (w : UInt32) (kind : SmeCvtKind)
   let zd := x (zdField * nreg.toNat)
   some (.vFp (.misc (.smeZtOp (.cvt kind nreg zd zn))))
 
+/-- Decode SME2 multi-vector ZIP/UZP: two destination registers from two
+    single source vectors, or four destination registers from a four-vector
+    source group, including the 128-bit element class. -/
+def decodeSmeZipUzp? (w : UInt32) (nreg : UInt32)
+    (is128 : Bool) : Option Instr :=
+  let kind : SmeZipUzpKind :=
+    if nreg == 2 then
+      if ((w >>> 0) &&& 1) != 0 then .uzp else .zip
+    else
+      if ((w >>> 1) &&& 1) != 0 then .uzp else .zip
+  let bits : UInt32 :=
+    if is128 then 128
+    else
+      let msz := (w >>> 22) &&& 3
+      if msz == 0 then 8 else if msz == 1 then 16
+      else if msz == 2 then 32 else 64
+  if nreg == 2 then
+    let zd := x ((((w >>> 1) &&& 0xF).toNat) * 2)
+    let zn := x (((w >>> 5) &&& 0x1F).toNat)
+    let zm := x (((w >>> 16) &&& 0x1F).toNat)
+    some (.vFp (.misc (.smeZtOp (.zipUzp kind bits nreg zd zn zm))))
+  else
+    let zd := x ((((w >>> 2) &&& 0x7).toNat) * 4)
+    let zn := x ((((w >>> 7) &&& 0x7).toNat) * 4)
+    some (.vFp (.misc (.smeZtOp (.zipUzp kind bits nreg zd zn (x 0)))))
+
 /-- Decode SME2 multi-vector S/UUNPK widening unpack: 2 dest registers from
     one source vector, or 4 dest registers from a 2-vector source group. -/
 def decodeSmeUnpk? (w : UInt32) (kind : SmeUnpkKind) : Option Instr :=
@@ -890,6 +916,14 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeUnpk? w .sunpk
   else if (w &&& 0xFF2FFC01) = 0xC125E001 then
     decodeSmeUnpk? w .uunpk
+  else if (w &&& 0xFF20FC00) = 0xC120D000 then
+    decodeSmeZipUzp? w 2 false
+  else if (w &&& 0xFFE0FC00) = 0xC120D400 then
+    decodeSmeZipUzp? w 2 true
+  else if (w &&& 0xFF3FFC61) = 0xC136E000 then
+    decodeSmeZipUzp? w 4 false
+  else if (w &&& 0xFFFFFC61) = 0xC137E000 then
+    decodeSmeZipUzp? w 4 true
   else if (w &&& 0xFF21E021) = 0xC1208000 then
     some (.vFp (.misc (.sveSel (.multi
       (sveElemBitsOf (field w 22 2)) 2 (8 + field w 10 3)

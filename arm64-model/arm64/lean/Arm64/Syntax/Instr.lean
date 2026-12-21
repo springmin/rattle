@@ -239,6 +239,10 @@ inductive SmeUnpkKind where
   | sunpk | uunpk
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeZipUzpKind where
+  | zip | uzp
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -252,6 +256,8 @@ inductive SmeZtOp where
       (zd zn zm : Reg)
   | cvt (kind : SmeCvtKind) (nreg : UInt32) (zd zn : Reg)
   | unpk (kind : SmeUnpkKind) (bits nreg : UInt32) (zd zn : Reg)
+  | zipUzp (kind : SmeZipUzpKind) (bits nreg : UInt32)
+      (zd zn zm : Reg)
   | movVector (imm : UInt32) (zt : Reg)
   | movToTable (imm : UInt32) (rt : Reg)
   | movFromTable (imm : UInt32) (rt : Reg)

@@ -2432,6 +2432,41 @@ def encode (i : Instr) : UInt32 :=
                         UInt32.ofNat (zd.val / 4) <<< 2
                     (0xC125E000 : UInt32) ||| (msz <<< 22) ||| nregBit |||
                       uBit ||| znBits ||| zdBits
+              | .zipUzp kind bits nreg zd zn zm =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else if bits != 8 && bits != 16 && bits != 32 &&
+                      bits != 64 && bits != 128 then 0
+                  else
+                    let kindBit : UInt32 :=
+                      match kind with
+                      | .zip => 0
+                      | .uzp => 1
+                    if nreg == 2 then
+                      let base : UInt32 :=
+                        if bits == 128 then 0xC120D400
+                        else
+                          let msz : UInt32 :=
+                            if bits == 8 then 0 else if bits == 16 then 1
+                            else if bits == 32 then 2 else 3
+                          (0xC120D000 : UInt32) ||| (msz <<< 22)
+                      let zmBits : UInt32 := zm.val.toUInt32 <<< 16
+                      let znBits : UInt32 := zn.val.toUInt32 <<< 5
+                      let zdBits : UInt32 :=
+                        UInt32.ofNat (zd.val / 2) <<< 1
+                      base ||| kindBit ||| zmBits ||| znBits ||| zdBits
+                    else
+                      let base : UInt32 :=
+                        if bits == 128 then 0xC137E000
+                        else
+                          let msz : UInt32 :=
+                            if bits == 8 then 0 else if bits == 16 then 1
+                            else if bits == 32 then 2 else 3
+                          (0xC136E000 : UInt32) ||| (msz <<< 22)
+                      let znBits : UInt32 :=
+                        UInt32.ofNat (zn.val / 4) <<< 7
+                      let zdBits : UInt32 :=
+                        UInt32.ofNat (zd.val / 4) <<< 2
+                      base ||| (kindBit <<< 1) ||| znBits ||| zdBits
               | .movVector imm zt =>
                   (0xC04F03E0 : UInt32) ||| ((imm &&& 3) <<< 12) |||
                     zt.val.toUInt32

@@ -5318,6 +5318,109 @@ def smeUnpkState (unsigned : Bool) (bits nreg vl zd zn : Nat)
         go fuel (r + 1) acc2
   go sreg 0 sve
 
+/-- Copy one element between Z registers, supporting SME2 128-bit elements
+    as pairs of 64-bit words as well as 8/16/32/64-bit lanes. -/
+def smeCopyElem (dst src : ZReg) (bits dstIdx srcIdx : Nat) : ZReg :=
+  if bits == 128 then
+    let lo := src.getWord (2 * srcIdx)
+    let hi := src.getWord (2 * srcIdx + 1)
+    (dst.setWord (2 * dstIdx) lo).setWord (2 * dstIdx + 1) hi
+  else
+    dst.setLane bits dstIdx (src.getLane bits srcIdx)
+
+def smeZip2Vec (bits vl : Nat) (z0 z1 : ZReg) (r : Nat) : ZReg :=
+  let pairs := (vl / bits) / 2
+  let base := r * pairs
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, p, acc =>
+        let acc1 := smeCopyElem acc z0 bits (2 * p) (base + p)
+        let acc2 := smeCopyElem acc1 z1 bits (2 * p + 1) (base + p)
+        go fuel (p + 1) acc2
+  go pairs 0 ZReg.zero
+
+def smeUzp2Vec (bits vl : Nat) (z0 z1 : ZReg) (which : Nat) : ZReg :=
+  let lanes := vl / bits
+  let pairs := lanes / 2
+  if pairs == 0 then ZReg.zero
+  else
+    let rec go : Nat → Nat → ZReg → ZReg
+      | 0, _, acc => acc
+      | fuel + 1, i, acc =>
+          let r := i / pairs
+          let p := i % pairs
+          let src := if r == 0 then z0 else z1
+          go fuel (i + 1) (smeCopyElem acc src bits i (2 * p + which))
+    go lanes 0 ZReg.zero
+
+def smeZip4Vec (bits vl : Nat) (s0 s1 s2 s3 : ZReg) (r : Nat) : ZReg :=
+  let quads := (vl / bits) / 4
+  let base := r * quads
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, q, acc =>
+        let acc1 := smeCopyElem acc s0 bits (4 * q) (base + q)
+        let acc2 := smeCopyElem acc1 s1 bits (4 * q + 1) (base + q)
+        let acc3 := smeCopyElem acc2 s2 bits (4 * q + 2) (base + q)
+        let acc4 := smeCopyElem acc3 s3 bits (4 * q + 3) (base + q)
+        go fuel (q + 1) acc4
+  go quads 0 ZReg.zero
+
+def smeUzp4Vec (bits vl : Nat) (s0 s1 s2 s3 : ZReg) (which : Nat) : ZReg :=
+  let lanes := vl / bits
+  let quads := lanes / 4
+  if quads == 0 then ZReg.zero
+  else
+    let sAt : Nat → ZReg := fun r =>
+      if r == 0 then s0 else if r == 1 then s1
+      else if r == 2 then s2 else s3
+    let rec go : Nat → Nat → ZReg → ZReg
+      | 0, _, acc => acc
+      | fuel + 1, i, acc =>
+          let r := i / quads
+          let q := i % quads
+          go fuel (i + 1) (smeCopyElem acc (sAt r) bits i (4 * q + which))
+    go lanes 0 ZReg.zero
+
+def smeZipUzpState (kind : SmeZipUzpKind) (bits nreg vl zd zn zm : Nat)
+    (sve : SveState) : SveState :=
+  if nreg == 2 then
+    let z0 := sve.getZ (x zn)
+    let z1 := sve.getZ (x zm)
+    match kind with
+    | .zip =>
+        let r0 := smeZip2Vec bits vl z0 z1 0
+        let r1 := smeZip2Vec bits vl z0 z1 1
+        (sve.setZ (x zd) r0).setZ (x (zd + 1)) r1
+    | .uzp =>
+        let r0 := smeUzp2Vec bits vl z0 z1 0
+        let r1 := smeUzp2Vec bits vl z0 z1 1
+        (sve.setZ (x zd) r0).setZ (x (zd + 1)) r1
+  else
+    let s0 := sve.getZ (x zn)
+    let s1 := sve.getZ (x (zn + 1))
+    let s2 := sve.getZ (x (zn + 2))
+    let s3 := sve.getZ (x (zn + 3))
+    match kind with
+    | .zip =>
+        let r0 := smeZip4Vec bits vl s0 s1 s2 s3 0
+        let r1 := smeZip4Vec bits vl s0 s1 s2 s3 1
+        let r2 := smeZip4Vec bits vl s0 s1 s2 s3 2
+        let r3 := smeZip4Vec bits vl s0 s1 s2 s3 3
+        let a0 := sve.setZ (x zd) r0
+        let a1 := a0.setZ (x (zd + 1)) r1
+        let a2 := a1.setZ (x (zd + 2)) r2
+        a2.setZ (x (zd + 3)) r3
+    | .uzp =>
+        let r0 := smeUzp4Vec bits vl s0 s1 s2 s3 0
+        let r1 := smeUzp4Vec bits vl s0 s1 s2 s3 1
+        let r2 := smeUzp4Vec bits vl s0 s1 s2 s3 2
+        let r3 := smeUzp4Vec bits vl s0 s1 s2 s3 3
+        let a0 := sve.setZ (x zd) r0
+        let a1 := a0.setZ (x (zd + 1)) r1
+        let a2 := a1.setZ (x (zd + 2)) r2
+        a2.setZ (x (zd + 3)) r3
+
 def smeMultiVecLaneZ (op : SmeMultiVecOp) (bits vl : Nat)
     (zn zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -7555,6 +7658,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     | .uunpk => true
                   let sve' := smeUnpkState unsigned bits.toNat nreg.toNat
                     s.sve.vl zd.val zn.val s.sve
+                  .running { next with sve := sve' }
+              | .zipUzp kind bits nreg zd zn zm =>
+                  let sve' := smeZipUzpState kind bits.toNat nreg.toNat
+                    s.sve.vl zd.val zn.val zm.val s.sve
                   .running { next with sve := sve' }
               | .movVector imm zt =>
                   let zt' := smeMovtVectorZ s.sme.zt0 (s.sve.getZ zt)

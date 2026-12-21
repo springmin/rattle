@@ -258,6 +258,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveEnabledTarget m
       | .unpk _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
+      | .zipUzp _ _ _ _ _ _ =>
+          checkStreamingSveEnabledTarget m
       | .movVector _ _ =>
           firstAccessTrap (checkStreamingSveEnabledTarget m)
             (checkSmeZt0EnabledTarget m)
