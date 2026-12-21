@@ -2246,6 +2246,37 @@ def encode (i : Instr) : UInt32 :=
                   (if isStore then (0xE1200000 : UInt32)
                    else (0xE1000000 : UInt32)) |||
                     wvBits ||| (rn.val.toUInt32 <<< 5) ||| (offset &&& 0xF)
+              | .mop4 kind bits srcBits nreg mreg zn zm da =>
+                  let isUnsigned : Bool :=
+                    match kind with | .umop4a | .umop4s => true | _ => false
+                  let isSub : Bool :=
+                    match kind with | .smop4s | .umop4s => true | _ => false
+                  let base? : Option UInt32 :=
+                    if bits == 32 then
+                      if srcBits == 8 then
+                        some (if isUnsigned then 0x81208000 else 0x80008000)
+                      else if srcBits == 16 then
+                        some (if isUnsigned then 0x81008008 else 0x80008008)
+                      else none
+                    else if bits == 64 && srcBits == 16 then
+                      some (if isUnsigned then 0xA1E00008 else 0xA0C00008)
+                    else none
+                  match base? with
+                  | none => 0
+                  | some base =>
+                      if (nreg != 1 && nreg != 2) ||
+                          (mreg != 1 && mreg != 2) then 0
+                      else if zn.val % 2 != 0 || zn.val >= 16 ||
+                          zm.val < 16 || zm.val % 2 != 0 || zm.val >= 32 then 0
+                      else if (bits == 64 && da >= 8) ||
+                          (bits != 64 && da >= 4) then 0
+                      else
+                        base ||| (if isSub then (0x10 : UInt32) else 0) |||
+                          (if nreg == 2 then (0x200 : UInt32) else 0) |||
+                          (if mreg == 2 then (0x100000 : UInt32) else 0) |||
+                          (UInt32.ofNat ((zn.val / 2) % 8) <<< 6) |||
+                          (UInt32.ofNat (((zm.val - 16) / 2) % 8) <<< 17) |||
+                          da
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else

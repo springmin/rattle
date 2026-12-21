@@ -2369,6 +2369,34 @@ abbrev pub smeArrayWvShift : ℕ
 smeArrayWvShift = 13
 abbrev pub smeArrayRnShift : ℕ
 smeArrayRnShift = 5
+abbrev pub smeMop4S32Base : ℕ
+smeMop4S32Base = 0x80008000
+abbrev pub smeMop4S32WidenBase : ℕ
+smeMop4S32WidenBase = 0x80008008
+abbrev pub smeMop4S64Base : ℕ
+smeMop4S64Base = 0xA0C00008
+abbrev pub smeMop4U32Base : ℕ
+smeMop4U32Base = 0x81208000
+abbrev pub smeMop4U32WidenBase : ℕ
+smeMop4U32WidenBase = 0x81008008
+abbrev pub smeMop4U64Base : ℕ
+smeMop4U64Base = 0xA1E00008
+abbrev pub smeMop4Mask32 : ℕ
+smeMop4Mask32 = 0xFFE1FC2C
+abbrev pub smeMop4Mask64 : ℕ
+smeMop4Mask64 = 0xFFE1FC28
+abbrev pub smeMop4SubBit : ℕ
+smeMop4SubBit = 0x10
+abbrev pub smeMop4NregBit : ℕ
+smeMop4NregBit = 0x200
+abbrev pub smeMop4MregBit : ℕ
+smeMop4MregBit = 0x100000
+abbrev pub smeMop4ZnShift : ℕ
+smeMop4ZnShift = 6
+abbrev pub smeMop4ZmShift : ℕ
+smeMop4ZmShift = 17
+abbrev pub smeMop4ZmBase : ℕ
+smeMop4ZmBase = 16
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

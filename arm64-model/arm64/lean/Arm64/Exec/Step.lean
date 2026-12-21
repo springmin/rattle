@@ -6772,6 +6772,78 @@ def smeBfMopa (isSub : Bool) (vl : Nat) (tile : Nat)
           go fuel (idx + 1) (smeSetTileElem acc vl tile row col (nv &&& 0xFFFFFFFF))
     go total 0 sme
 
+/-- General ZA tile element access for any element byte width. -/
+def smeGetTileElemE (sme : SmeState) (esize tile r c : Nat) : UInt64 :=
+  let e := esize / 8
+  let row := tile + r * e
+  smeRowGetElem (smeGetRow sme row) e (c * e)
+
+def smeSetTileElemE (sme : SmeState) (esize tile r c : Nat)
+    (v : UInt64) : SmeState :=
+  let e := esize / 8
+  let row := tile + r * e
+  let z := smeRowSetElem (smeGetRow sme row) v e (c * e)
+  smeSetRow sme row z
+
+def smeMop4Sum (signed isSub : Bool) (srcBits k rowIdx colIdx : Nat)
+    (a b : ZReg) : Int :=
+  let mask := laneMaskN srcBits
+  let rec go : Nat → Nat → Int
+    | 0, _ => 0
+    | n + 1, kk =>
+        let x := a.getLane srcBits (k * rowIdx + kk) &&& mask
+        let y := b.getLane srcBits (k * colIdx + kk) &&& mask
+        let xv : Int :=
+          if signed then laneSignedN x srcBits else (x.toNat : Int)
+        let yv : Int :=
+          if signed then laneSignedN y srcBits else (y.toNat : Int)
+        let prod := xv * yv
+        go n (kk + 1) + (if isSub then -prod else prod)
+  go k 0
+
+/-- Execute SME2 MOP4 integer quarter-tile outer products. -/
+def smeMop4State (kind : SmeMop4Kind) (bits srcBits nreg mreg vl zn zm da : Nat)
+    (sve : SveState) (sme : SmeState) : SmeState :=
+  let hvsize := vl / 2
+  let dim := hvsize / bits
+  if dim == 0 then sme
+  else
+    let k := bits / srcBits
+    let mask := laneMaskN bits
+    let signed : Bool :=
+      match kind with | .smop4a | .smop4s => true | _ => false
+    let isSub : Bool :=
+      match kind with | .smop4s | .umop4s => true | _ => false
+    let rec goOut (out fuel : Nat) (acc : SmeState) : SmeState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let rowHv := out / 2
+          let colHv := out % 2
+          let rowBase := rowHv * dim
+          let colBase := colHv * dim
+          let z1 := sve.getZ (x (zn + (if nreg == 2 then colHv else 0)))
+          let z2 := sve.getZ (x (zm + (if mreg == 2 then rowHv else 0)))
+          let rec goRow (row fuelR : Nat) (accR : SmeState) : SmeState :=
+            match fuelR with
+            | 0 => accR
+            | fr + 1 =>
+                let rowIdx := rowBase + row
+                let rec goCol (col fuelC : Nat) (accC : SmeState) : SmeState :=
+                  match fuelC with
+                  | 0 => accC
+                  | fc + 1 =>
+                      let colIdx := colBase + col
+                      let old := smeGetTileElemE sme bits da rowIdx colIdx
+                      let total : Int := (old.toNat : Int) +
+                        smeMop4Sum signed isSub srcBits k rowIdx colIdx z1 z2
+                      let res := signedLaneToBits total bits &&& mask
+                      goCol (col + 1) fc
+                        (smeSetTileElemE accC bits da rowIdx colIdx res)
+                goRow (row + 1) fr (goCol 0 dim accR)
+          goOut (out + 1) f (goRow 0 dim acc)
+    goOut 0 4 sme
+
 def smeBitSlice (z : ZReg) (vl start width : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -8697,6 +8769,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let sme' := smeArrayLoadState svl wvVal offset.toNat
                       s.sme s.mem base
                     .running { next with sme := sme' }
+              | .mop4 kind bits srcBits nreg mreg zn zm da =>
+                  let sme' := smeMop4State kind bits.toNat srcBits.toNat
+                    nreg.toNat mreg.toNat s.sve.vl zn.val zm.val da.toNat
+                    s.sve s.sme
+                  .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat
                   let nregN := nreg.toNat

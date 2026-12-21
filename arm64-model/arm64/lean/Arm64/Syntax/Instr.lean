@@ -275,10 +275,16 @@ inductive SmeZaFmlalKind where
   | fmlal | fmlsl
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeMop4Kind where
+  | smop4a | smop4s | umop4a | umop4s
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
   | arrayMem (isStore : Bool) (wv : Reg) (offset : UInt32) (rn : Reg)
+  | mop4 (kind : SmeMop4Kind) (bits srcBits nreg mreg : UInt32)
+      (zn zm : Reg) (da : UInt32)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)

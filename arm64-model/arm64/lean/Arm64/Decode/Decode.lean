@@ -522,6 +522,26 @@ def decodeSmeZaQuadIdx? (w : UInt32) (bits nreg : UInt32) : Option Instr :=
   some (.vFp (.misc (.smeZtOp
     (.zaQuadIdx kind bits nreg wv offset zn zm index))))
 
+/-- Decode SME2 MOP4 integer outer-products (SMOP4A/SMOP4S/UMOP4A/UMOP4S)
+    for 32-bit non-widening/widening and 64-bit non-widening classes. -/
+def decodeSmeMop4? (w : UInt32) (isUnsigned widening : Bool)
+    (bits : UInt32) : Option Instr :=
+  let isSub := ((w >>> 4) &&& 1) != 0
+  let kind : SmeMop4Kind :=
+    if isUnsigned then
+      (if isSub then .umop4s else .umop4a)
+    else
+      (if isSub then .smop4s else .smop4a)
+  let srcBits : UInt32 :=
+    if widening then bits / 2 else bits / 4
+  let nreg : UInt32 := if ((w >>> 9) &&& 1) != 0 then 2 else 1
+  let mreg : UInt32 := if ((w >>> 20) &&& 1) != 0 then 2 else 1
+  let zn := x (((w >>> 6) &&& 7).toNat * 2)
+  let zm := x (16 + ((w >>> 17) &&& 7).toNat * 2)
+  let da : UInt32 := if bits == 64 then field w 0 3 else field w 0 2
+  some (.vFp (.misc (.smeZtOp
+    (.mop4 kind bits srcBits nreg mreg zn zm da))))
+
 /-- Decode SME tile-slice LD1B/H/W/D or ST1B/H/W/D (scalar plus scalar). -/
 def decodeSmeZaMem? (w : UInt32) (isLoad : Bool) (bits : UInt32) : Option Instr :=
   let szLog : Nat :=
@@ -1609,6 +1629,18 @@ def decode? (w : UInt32) : Option Instr :=
     let srcBits : UInt32 := if ((w >>> 3) &&& (1 : UInt32)) != 0 then 16 else 8
     some (.vFp (.misc (.smeMopa signed1 signed2 srcBits (field w 0 2)
       (field w 10 3) (field w 13 3) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE1FC2C) = 0x80008000 then
+    decodeSmeMop4? w false false 32
+  else if (w &&& 0xFFE1FC2C) = 0x80008008 then
+    decodeSmeMop4? w false true 32
+  else if (w &&& 0xFFE1FC28) = 0xA0C00008 then
+    decodeSmeMop4? w false false 64
+  else if (w &&& 0xFFE1FC2C) = 0x81208000 then
+    decodeSmeMop4? w true false 32
+  else if (w &&& 0xFFE1FC2C) = 0x81008008 then
+    decodeSmeMop4? w true true 32
+  else if (w &&& 0xFFE1FC28) = 0xA1E00008 then
+    decodeSmeMop4? w true false 64
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

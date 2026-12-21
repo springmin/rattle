@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2947 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2975 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -575,7 +575,12 @@ Implemented in `arm64/lean`:
   predicates with zeroing/address advancement and access traps, plus
   array-vector LDR/STR ZA with W12-W15 vector select, offset*VL byte
   addressing, SP base support, streaming SVL sizing and CheckSMEAndZAEnabled
-  access traps,
+  access traps, SME2 MOP4 integer quarter-tile outer products
+  SMOP4A/SMOP4S/UMOP4A/UMOP4S for 32-bit 8-bit-source non-widening,
+  32-bit 16-bit-source widening and 64-bit 16-bit-source forms, nreg/mreg
+  1/2 source register selection (Zn even 0-14, Zm even 16-30), ZAda tile
+  selection, signed/unsigned and accumulate/subtract semantics, encode/
+  decode and CheckStreamingSVEAndZAEnabled access traps,
   LDFF1/LDNF1 system-level MMU/device-property fault model: per-lane stage-1
   translation with TLB caching, first-active LDFF1 translation/permission
   Data Abort routing with ELR/FAR/ESR, subsequent-lane and LDNF1 fault

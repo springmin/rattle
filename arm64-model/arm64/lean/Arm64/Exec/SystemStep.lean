@@ -247,6 +247,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .storeMem _ =>
           firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
       | .arrayMem _ _ _ _ => checkSmeAndZaEnabledTarget m
+      | .mop4 _ _ _ _ _ _ _ _ =>
+          checkStreamingSveAndZaEnabledTarget m
       | .strided _ _ _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
       | .multiVec _ _ _ _ _ _ =>
