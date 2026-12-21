@@ -1296,6 +1296,18 @@ set +e; "$runner" --vl 256 "$tmp/sve148"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve148 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve148: exit=$rc"
 
+# sve149: SVE prefetch PRFB/PRFH/PRFW/PRFD hints at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve149.S" "$tmp/sve149"
+set +e; "$runner" "$tmp/sve149"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve149 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve149: exit=$rc"
+
+# sve150: SVE prefetch PRFB/PRFH/PRFW/PRFD hints at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve150.S" "$tmp/sve150"
+set +e; "$runner" --vl 256 "$tmp/sve150"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve150 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve150: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

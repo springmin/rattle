@@ -1310,6 +1310,15 @@ def encode (i : Instr) : UInt32 :=
               (0x650CA000 : UInt32) ||| (sz <<< 22)
                 ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
                 ||| zd.val.toUInt32
+          | .svePrefetch isReg prfop kind pg rn rm imm6 =>
+              if isReg then
+                (0x8400C000 : UInt32) ||| ((kind &&& 3) <<< 23) |||
+                  (rm.val.toUInt32 <<< 16) ||| ((pg &&& 7) <<< 10) |||
+                  (rn.val.toUInt32 <<< 5) ||| (prfop &&& 31)
+              else
+                (0x85C00000 : UInt32) ||| ((kind &&& 3) <<< 13) |||
+                  ((imm6 &&& 0x3F) <<< 16) ||| ((pg &&& 7) <<< 10) |||
+                  (rn.val.toUInt32 <<< 5) ||| (prfop &&& 31)
           | .sveUnaryInt op bits pg zd zn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1

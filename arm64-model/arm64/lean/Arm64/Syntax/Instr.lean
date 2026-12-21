@@ -289,6 +289,8 @@ inductive MiscOp where
   | sveExtend (unsigned : Bool) (srcBits bits : UInt32) (pg : UInt32) (zd zn : Reg)
   | sveFpUnary (op : VecFpUnaryKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFrecpx (size : VecSize) (pg : UInt32) (zd zn : Reg)
+  | svePrefetch (isReg : Bool) (prfop kind : UInt32) (pg : UInt32)
+      (rn rm : Reg) (imm6 : UInt32)
   | sveFpRint (mode : FRintSKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFpCvt (kind : VecFpCvtKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFpCross (op : SveFpCrossOp) (sFromD : Bool) (pg : UInt32) (zd zn : Reg)

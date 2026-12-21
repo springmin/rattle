@@ -5910,6 +5910,8 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveFrecpxZ (vecSizeBits size) s.sve.vl pred
                 (s.sve.getZ zd) (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd z }
+          | .svePrefetch _ _ _ _ _ _ _ =>
+              .running next
           | .sveFpUnary op size pg zd zn =>
               let pred := s.sve.getP pg.toNat
               let z := sveFpUnaryZ (vecSizeBits size) s.sve.vl op pred

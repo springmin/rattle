@@ -1017,6 +1017,12 @@ def decode? (w : UInt32) : Option Instr :=
     if bits == 8 && shift8 then none
     else
       some (.vFp (.misc (.sveMovImm bits (regField w 0) (field w 5 8) shift8)))
+  else if (w &&& 0xFFC08000) = 0x85C00000 then
+    some (.vFp (.misc (.svePrefetch false (field w 0 5) (field w 13 2)
+      (field w 10 3) (regField w 5) (x 0) (field w 16 6))))
+  else if (w &&& 0xFE60E000) = 0x8400C000 then
+    some (.vFp (.misc (.svePrefetch true (field w 0 5) (field w 23 2)
+      (field w 10 3) (regField w 5) (regField w 16) 0)))
   else if (w &&& 0xFF3FFC10) = 0x2518E000 then
     let bits := field w 22 2
     let elemBits : UInt32 :=
