@@ -5281,6 +5281,22 @@ def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
       sveClampSigned (sveSqdmRaw false bits av bv) bits &&& mask
   | .srshl => smeMultiVecRshlLane false bits av bv
   | .urshl => smeMultiVecRshlLane true bits av bv
+  | .famax =>
+      let signMask : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+      let ax := av &&& ~~~signMask
+      let ay := bv &&& ~~~signMask
+      let px := unpackFmaPart bits av
+      let py := unpackFmaPart bits bv
+      if px.cls == 3 || py.cls == 3 then fpFmaQnanBits bits &&& mask
+      else (if ax > ay then ax else ay) &&& mask
+  | .famin =>
+      let signMask : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+      let ax := av &&& ~~~signMask
+      let ay := bv &&& ~~~signMask
+      let px := unpackFmaPart bits av
+      let py := unpackFmaPart bits bv
+      if px.cls == 3 || py.cls == 3 then fpFmaQnanBits bits &&& mask
+      else (if ax < ay then ax else ay) &&& mask
   | .fmax => (vecFpBinLane (sveVecSizeOfBits bits) .fmax av bv) &&& mask
   | .fmin => (vecFpBinLane (sveVecSizeOfBits bits) .fmin av bv) &&& mask
   | .fmaxnm => (vecFpBinLane (sveVecSizeOfBits bits) .fmaxnm av bv) &&& mask

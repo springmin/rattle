@@ -39,6 +39,25 @@ def decodeSmeStrided? (w : UInt32) (isStore isReg : Bool) : Option Instr :=
       if isReg then .reg (regField w 16) else .imm ((w >>> 16) &&& 0xF)
     some (.vFp (.misc (.smeZtOp (.strided isStore bits nreg pg rn rt off))))
 
+/-- Decode SME2/SME2.1 multi-vector FP absolute max/min (FAMAX/FAMIN).
+    Only the zzw form exists; size 0 is reserved and both 2/4-register
+    variants are supported. -/
+def decodeSmeFamax? (w : UInt32) (op : SmeMultiVecOp) : Option Instr :=
+  let nreg : UInt32 := if ((w >>> 11) &&& 1) != 0 then 4 else 2
+  let msz := (w >>> 22) &&& 3
+  if msz == 0 then none
+  else
+    let bits : UInt32 := if msz == 1 then 16 else if msz == 2 then 32 else 64
+    let dnField : Nat :=
+      if nreg == 2 then (((w >>> 1) &&& 0xF).toNat)
+      else (((w >>> 2) &&& 0x7).toNat)
+    let mField : Nat :=
+      if nreg == 2 then (((w >>> 17) &&& 0xF).toNat)
+      else (((w >>> 18) &&& 0x7).toNat)
+    let dn := x (dnField * nreg.toNat)
+    let zm := x (mField * nreg.toNat)
+    some (.vFp (.misc (.smeZtOp (.multiVec true op bits nreg dn zm))))
+
 /-- Decode an SME2 multi-vector arithmetic instruction (`SMAX`-style group
     with 2/4 destination/source vectors, either a single second vector (zzv)
     or a matching second vector group (zzw)). -/
@@ -1516,6 +1535,14 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeMultiVec? w true .fminnm
   else if (w &&& 0xFF21F7E1) = 0xC120B180 then
     decodeSmeMultiVec? w true .fscale
+  else if (w &&& 0xFF21FFE1) = 0xC120B140 then
+    decodeSmeFamax? w .famax
+  else if (w &&& 0xFF21FFE1) = 0xC120B141 then
+    decodeSmeFamax? w .famin
+  else if (w &&& 0xFF23FFE3) = 0xC120B940 then
+    decodeSmeFamax? w .famax
+  else if (w &&& 0xFF23FFE3) = 0xC120B941 then
+    decodeSmeFamax? w .famin
   else if (w &&& 0xFF20FC21) = 0xC120E800 then
     decodeSmeMultiVecFmul? w false
   else if (w &&& 0xFF20FC21) = 0xC120E400 then

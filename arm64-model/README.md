@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3302 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3314 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -524,6 +524,11 @@ Implemented in `arm64/lean`:
   groups) with zzv/zzw, two/four registers and H/S/D element widths,
   NaN/no-NaN min/max, signed-integer scaling and FP multiply semantics,
   encode/decode and CheckStreamingSVEEnabled access traps,
+  SME2/SME2.1 multi-vector floating-point absolute maximum/minimum
+  FAMAX/FAMIN (FEAT_FAMINMAX) over two/four-register zzw groups with
+  H/S/D element widths, absolute-value comparison, sign-cleared results,
+  NaN/infinity/zero handling, encode/decode and
+  CheckStreamingSVEEnabled access traps,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

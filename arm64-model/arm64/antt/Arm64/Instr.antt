@@ -2994,3 +2994,16 @@ abbrev pub tsbEncoding : ℕ
 tsbEncoding = 0xD503225F
 abbrev pub dcCivapsBase : ℕ
 dcCivapsBase = 0xD5087F20
+
+abbrev pub smeMultiVecFamaxTwoBase : ℕ
+smeMultiVecFamaxTwoBase = 0xC120B140
+abbrev pub smeMultiVecFaminTwoBase : ℕ
+smeMultiVecFaminTwoBase = 0xC120B141
+abbrev pub smeMultiVecFamaxFourBase : ℕ
+smeMultiVecFamaxFourBase = 0xC120B940
+abbrev pub smeMultiVecFaminFourBase : ℕ
+smeMultiVecFaminFourBase = 0xC120B941
+abbrev pub smeMultiVecFamaxTwoMask : ℕ
+smeMultiVecFamaxTwoMask = 0xFF21FFE1
+abbrev pub smeMultiVecFamaxFourMask : ℕ
+smeMultiVecFamaxFourMask = 0xFF23FFE3

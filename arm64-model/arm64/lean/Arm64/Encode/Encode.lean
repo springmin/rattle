@@ -2523,6 +2523,7 @@ def encode (i : Instr) : UInt32 :=
                     let fpOp :=
                       match op with
                       | .fmax | .fmin | .fmaxnm | .fminnm | .fscale => true
+                      | .famax | .famin => true
                       | _ => false
                     let bfOp :=
                       match op with
@@ -2546,6 +2547,8 @@ def encode (i : Instr) : UInt32 :=
                         | .fmaxnm | .bfmaxnm => some (if zzw then 0xB120 else 0xA120)
                         | .fminnm | .bfminnm => some (if zzw then 0xB121 else 0xA121)
                         | .fscale | .bfscale => some (if zzw then 0xB180 else 0xA180)
+                        | .famax => if zzw then some 0xB140 else none
+                        | .famin => if zzw then some 0xB141 else none
                       match opLow? with
                       | none => 0
                       | some opLow =>

@@ -220,6 +220,7 @@ deriving DecidableEq, Repr, Inhabited
 inductive SmeMultiVecOp where
   | add | smax | smin | umax | umin | sqdmulh | srshl | urshl
   | fmax | fmin | fmaxnm | fminnm | fscale
+  | famax | famin
   | bfmax | bfmin | bfmaxnm | bfminnm | bfscale
 deriving DecidableEq, Repr, Inhabited
 
