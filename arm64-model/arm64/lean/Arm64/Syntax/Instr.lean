@@ -271,6 +271,8 @@ inductive MiscOp where
       (imm4 : UInt32)
   | sveLoadExtend (signed : Bool) (srcBits bits : UInt32) (zt rn : Reg)
       (pg : UInt32) (isReg : Bool) (offset : Reg) (imm4 : UInt32)
+  | sveFaultLoad (nonFault signed : Bool) (srcBits bits : UInt32)
+      (pg : UInt32) (zt rn : Reg) (isReg : Bool) (rm : Reg) (imm4 : UInt32)
   | sveStoreExtend (srcBits bits : UInt32) (zt rn : Reg)
       (pg : UInt32) (isReg : Bool) (offset : Reg) (imm4 : UInt32)
   | sveContigNt (isStore : Bool) (bits : UInt32) (zt rn : Reg) (pg : UInt32)

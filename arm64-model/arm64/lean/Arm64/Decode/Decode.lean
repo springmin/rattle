@@ -443,6 +443,13 @@ private def decodeSveStoreExtend? (w : UInt32) : Option Instr :=
             (regField w 16) 0)))
       else none
 
+private def sveFaultLoadKind? : UInt32 → Option (Bool × UInt32 × UInt32)
+  | 0 => some (false, 8, 8)
+  | 5 => some (false, 16, 16)
+  | 10 => some (false, 32, 32)
+  | 15 => some (false, 64, 64)
+  | op => sveLoadExtendKind? op
+
 private def decodeSveLoadExtend? (w : UInt32) : Option Instr :=
   match sveLoadExtendKind? (field w 21 4) with
   | none => none
@@ -591,6 +598,22 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFF1FFC1F) = 0xE11F8000 then
     let isLoad := ((w >>> 21) &&& (1 : UInt32)) == 0
     some (.vFp (.misc (.smeZtMem isLoad (regField w 5))))
+  else if (w &&& 0xFE00E000) = 0xA4006000 then
+    match sveFaultLoadKind? (field w 21 4) with
+    | none => none
+    | some (signed, srcBits, bits) =>
+        let off := field w 16 5
+        let isReg := off != 31
+        let rm := if isReg then regField w 16 else x 0
+        some (.vFp (.misc (.sveFaultLoad false signed srcBits bits
+          (field w 10 3) (regField w 0) (regField w 5) isReg rm 0)))
+  else if (w &&& 0xFE10E000) = 0xA410A000 then
+    match sveFaultLoadKind? (field w 21 4) with
+    | none => none
+    | some (signed, srcBits, bits) =>
+        let imm4 := field w 16 4
+        some (.vFp (.misc (.sveFaultLoad true signed srcBits bits
+          (field w 10 3) (regField w 0) (regField w 5) false (x 0) imm4)))
   else if (w &&& 0xFE000000) = 0xA4000000 &&
       isSveLoadExtendOpcode (field w 21 4) &&
       (field w 13 3 == 5 || field w 13 3 == 2) then

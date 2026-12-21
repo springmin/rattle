@@ -5277,6 +5277,19 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveLoadExtendZ s.mem addr pred
                 srcBits.toNat bits.toNat s.sve.vl signed
               .running { next with sve := s.sve.setZ zt z }
+          | .sveFaultLoad nonFault signed srcBits bits pg zt rn isReg rm imm4 =>
+              let shift := if srcBits == 8 then 0 else if srcBits == 16 then 1
+                else if srcBits == 32 then 2 else 3
+              let mulVlBytes := (s.sve.vl / bits.toNat) * (srcBits.toNat / 8)
+              let addr := s.getReg rn true +
+                (if nonFault then
+                   UInt64.ofInt (sextBits imm4 4 * Int.ofNat mulVlBytes)
+                 else if isReg then lsl64 (s.getReg rm) shift
+                 else 0)
+              let pred := s.sve.getP pg.toNat
+              let z := sveLoadExtendZ s.mem addr pred
+                srcBits.toNat bits.toNat s.sve.vl signed
+              .running { next with sve := s.sve.setZ zt z }
           | .sveStoreExtend srcBits bits zt rn pg isReg offset imm4 =>
               let shift := if srcBits == 8 then 0 else if srcBits == 16 then 1 else 2
               let mulVlBytes := (s.sve.vl / bits.toNat) * (srcBits.toNat / 8)

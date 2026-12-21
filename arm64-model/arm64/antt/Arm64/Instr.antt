@@ -357,6 +357,7 @@ pub data Instr : Type 0 where
   sveFpUnary : VecFpUnaryKind → VecSize → ℕ → Reg → Reg → Instr
   sveFrecpx : VecSize → ℕ → Reg → Reg → Instr
   svePrefetch : Bool → ℕ → ℕ → ℕ → Reg → Reg → ℕ → Instr
+  sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCross : SveFpCrossOp → Bool → ℕ → Reg → Reg → Instr
@@ -1203,6 +1204,24 @@ abbrev pub svePrefetchImm6Shift : ℕ
 svePrefetchImm6Shift = 16
 abbrev pub svePrefetchPgShift : ℕ
 svePrefetchPgShift = 10
+abbrev pub sveFaultLoadBase : ℕ
+sveFaultLoadBase = 0xA4000000
+abbrev pub sveFaultLoadFixedMask : ℕ
+sveFaultLoadFixedMask = 0xFE000000
+abbrev pub sveFaultLoadModeMask : ℕ
+sveFaultLoadModeMask = 0xFE00E000
+abbrev pub sveFaultLoadModeLdff1 : ℕ
+sveFaultLoadModeLdff1 = 3
+abbrev pub sveFaultLoadModeLdnf1 : ℕ
+sveFaultLoadModeLdnf1 = 5
+abbrev pub sveFaultLoadOffShift : ℕ
+sveFaultLoadOffShift = 16
+abbrev pub sveFaultLoadOpcodeShift : ℕ
+sveFaultLoadOpcodeShift = 21
+abbrev pub sveFaultLoadCodeB : ℕ
+sveFaultLoadCodeB = 0
+abbrev pub sveFaultLoadCodeSB_S : ℕ
+sveFaultLoadCodeSB_S = 13
 abbrev pub sveFpCvtBase : ℕ
 sveFpCvtBase = 0x6500A000
 abbrev pub sveFpRintNOp : ℕ

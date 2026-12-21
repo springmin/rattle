@@ -1378,6 +1378,31 @@ def encode (i : Instr) : UInt32 :=
                    else if bits == 32 then 0xA540A000 else 0xA5E0A000)
               base ||| ((imm4 &&& 0xF) <<< 16) ||| ((pg &&& 7) <<< 10)
                 ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
+          | .sveFaultLoad nonFault signed srcBits bits pg zt rn isReg rm imm4 =>
+              let code : UInt32 :=
+                if !signed then
+                  (if srcBits == 8 && bits == 8 then 0
+                   else if srcBits == 8 && bits == 32 then 2
+                   else if srcBits == 8 && bits == 64 then 3
+                   else if srcBits == 16 && bits == 16 then 5
+                   else if srcBits == 16 && bits == 32 then 6
+                   else if srcBits == 16 && bits == 64 then 7
+                   else if srcBits == 32 && bits == 32 then 10
+                   else if srcBits == 32 && bits == 64 then 11
+                   else 15)
+                else
+                  (if srcBits == 8 && bits == 32 then 13
+                   else if srcBits == 8 && bits == 64 then 12
+                   else if srcBits == 16 && bits == 32 then 9
+                   else if srcBits == 16 && bits == 64 then 8
+                   else 4)
+              let mode : UInt32 := if nonFault then 5 else 3
+              let off : UInt32 :=
+                if nonFault then (1 : UInt32) <<< 4 ||| (imm4 &&& 0xF)
+                else if isReg then rm.val.toUInt32 else 31
+              (0xA4000000 : UInt32) ||| (mode <<< 13) ||| (off <<< 16) |||
+                (code <<< 21) ||| ((pg &&& 7) <<< 10) |||
+                (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
           | .sveStoreExtend srcBits bits zt rn pg isReg offset imm4 =>
               let code : UInt32 :=
                 if srcBits == 8 && bits == 32 then 2

@@ -1332,6 +1332,18 @@ set +e; "$runner" --vl 256 "$tmp/sve154"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve154 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve154: exit=$rc"
 
+# sve155: SVE first-fault LDFF1 and non-fault LDNF1 contiguous loads at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve155.S" "$tmp/sve155"
+set +e; "$runner" "$tmp/sve155"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve155 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve155: exit=$rc"
+
+# sve156: SVE first-fault LDFF1 and non-fault LDNF1 contiguous loads at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve156.S" "$tmp/sve156"
+set +e; "$runner" --vl 256 "$tmp/sve156"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve156 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve156: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e
