@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3368 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (3390 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -548,6 +548,13 @@ Implemented in `arm64/lean`:
   signed/unsigned source interpretation, signed/unsigned destination
   saturation, encode/decode, CheckStreamingSVEEnabled access traps and
   Arm64Example/SmeSatNarrow.lean,
+  SME2 multi-vector saturating rounding shift-right narrow conversions
+  SQRSHR/SQRSHRU/UQRSHR (two/four registers, contiguous) and
+  SQRSHRN/SQRSHRUN/UQRSHRN (four registers, four-way interleaved) with
+  immediate shift amount (1..16 for two-register, 1..32/64 for
+  four-register 8/16-bit destinations), rounded arithmetic/floor division,
+  signed/unsigned saturation, tsize=00 reserved decoding, encode/decode,
+  CheckStreamingSVEEnabled access traps and Arm64Example/SmeSatShiftNarrow.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

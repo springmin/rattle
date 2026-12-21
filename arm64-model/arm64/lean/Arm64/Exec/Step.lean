@@ -6096,6 +6096,52 @@ def smeSatNarrowState (kind : SmeSatNarrowKind) (nreg esize vl zd zn : Nat)
         go (r + 1) f (goE 0 elements acc)
   sve.setZ (x zd) (go 0 nreg ZReg.zero)
 
+def smeSatShiftNarrowSignedSrc : SmeSatShiftNarrowKind → Bool
+  | .uqrshr | .uqrshrn => false
+  | _ => true
+
+def smeSatShiftNarrowUnsignedDst : SmeSatShiftNarrowKind → Bool
+  | .sqrshru | .sqrshrun | .uqrshr | .uqrshrn => true
+  | _ => false
+
+def smeSatShiftNarrowInterleaved : SmeSatShiftNarrowKind → Bool
+  | .sqrshrn | .sqrshrun | .uqrshrn => true
+  | _ => false
+
+/-- Execute SME2 multi-vector saturating rounding shift-right narrow
+    SQRSHR/SQRSHRU/UQRSHR (two/four registers, contiguous) and
+    SQRSHRN/SQRSHRUN/UQRSHRN (four registers, four-way interleaved). -/
+def smeSatShiftNarrowState (kind : SmeSatShiftNarrowKind)
+    (nreg esize shift vl zd zn : Nat) (sve : SveState) : SveState :=
+  let srcBits := nreg * esize
+  let elements := vl / srcBits
+  let signedSrc := smeSatShiftNarrowSignedSrc kind
+  let unsignedDst := smeSatShiftNarrowUnsignedDst kind
+  let interleave := smeSatShiftNarrowInterleaved kind
+  let half : Nat := (1 : Nat) <<< (shift - 1)
+  let denom : Nat := (1 : Nat) <<< shift
+  let conv (op : ZReg) (e : Nat) : UInt64 :=
+    let raw := op.getLane srcBits e
+    let v : Int :=
+      if signedSrc then laneSignedN raw srcBits else (raw.toNat : Int)
+    let q : Int := floorDivIntNat (v + (half : Int)) denom
+    if unsignedDst then sveClampUnsigned q esize else sveClampSigned q esize
+  let rec go (r fuel : Nat) (acc : ZReg) : ZReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let op := sve.getZ (x (zn + r))
+        let rec goE (e fuelE : Nat) (accE : ZReg) : ZReg :=
+          match fuelE with
+          | 0 => accE
+          | fe + 1 =>
+              let outIdx :=
+                if interleave then 4 * e + r else r * elements + e
+              goE (e + 1) fe
+                (accE.setLane esize outIdx (conv op e))
+        go (r + 1) f (goE 0 elements acc)
+  sve.setZ (x zd) (go 0 nreg ZReg.zero)
+
 /-- Execute SME2 ZA FP8 dot-product over selected ZA rows. -/
 def smeZaFp8DotVec (bits vl : Nat) (fpmr : UInt64)
     (a b old : ZReg) : ZReg :=
@@ -9790,6 +9836,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .satNarrow kind nreg esize zd zn =>
                   let sve' := smeSatNarrowState kind nreg.toNat esize.toNat
                     s.sve.vl zd.val zn.val s.sve
+                  .running { next with sve := sve' }
+              | .satShiftNarrow kind nreg esize shift zd zn =>
+                  let sve' := smeSatShiftNarrowState kind nreg.toNat
+                    esize.toNat shift.toNat s.sve.vl zd.val zn.val s.sve
                   .running { next with sve := sve' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat

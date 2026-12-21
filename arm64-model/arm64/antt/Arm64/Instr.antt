@@ -3047,6 +3047,29 @@ smeSatNarrowUqcvt4Base = 0xC133E020
 abbrev pub smeSatNarrowUqcvtn4Base : ℕ
 smeSatNarrowUqcvtn4Base = 0xC133E060
 
+abbrev pub smeSatShiftNarrowTwoMask : ℕ
+smeSatShiftNarrowTwoMask = 0xFFF0FC20
+abbrev pub smeSatShiftNarrowSqrshr2Base : ℕ
+smeSatShiftNarrowSqrshr2Base = 0xC1E0D400
+abbrev pub smeSatShiftNarrowSqrshru2Base : ℕ
+smeSatShiftNarrowSqrshru2Base = 0xC1F0D400
+abbrev pub smeSatShiftNarrowUqrshr2Base : ℕ
+smeSatShiftNarrowUqrshr2Base = 0xC1E0D420
+abbrev pub smeSatShiftNarrowFourMask : ℕ
+smeSatShiftNarrowFourMask = 0xFF20FC60
+abbrev pub smeSatShiftNarrowSqrshr4Base : ℕ
+smeSatShiftNarrowSqrshr4Base = 0xC120D800
+abbrev pub smeSatShiftNarrowSqrshrn4Base : ℕ
+smeSatShiftNarrowSqrshrn4Base = 0xC120DC00
+abbrev pub smeSatShiftNarrowSqrshru4Base : ℕ
+smeSatShiftNarrowSqrshru4Base = 0xC120D840
+abbrev pub smeSatShiftNarrowSqrshrun4Base : ℕ
+smeSatShiftNarrowSqrshrun4Base = 0xC120DC40
+abbrev pub smeSatShiftNarrowUqrshr4Base : ℕ
+smeSatShiftNarrowUqrshr4Base = 0xC120D820
+abbrev pub smeSatShiftNarrowUqrshrn4Base : ℕ
+smeSatShiftNarrowUqrshrn4Base = 0xC120DC20
+
 abbrev pub tsbEncoding : ℕ
 tsbEncoding = 0xD503225F
 abbrev pub dcCivapsBase : ℕ

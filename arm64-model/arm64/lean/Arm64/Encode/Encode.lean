@@ -2558,6 +2558,52 @@ def encode (i : Instr) : UInt32 :=
                           base ||| szBit |||
                             (UInt32.ofNat (zn.val / 4) <<< 7) ||| zd.val.toUInt32
                   else 0
+              | .satShiftNarrow kind nreg esize shift zd zn =>
+                  if nreg == 2 then
+                    if esize != 16 || shift < 1 || shift > 16 ||
+                        zd.val >= 32 || zn.val >= 32 ||
+                        zn.val % 2 != 0 then 0
+                    else
+                      let base? : Option UInt32 :=
+                        match kind with
+                        | .sqrshr => some 0xC1E0D400
+                        | .sqrshru => some 0xC1F0D400
+                        | .uqrshr => some 0xC1E0D420
+                        | _ => none
+                      match base? with
+                      | none => 0
+                      | some base =>
+                          let imm4 : UInt32 := 16 - shift
+                          base ||| (imm4 <<< 16) |||
+                            (UInt32.ofNat (zn.val / 2) <<< 6) |||
+                            zd.val.toUInt32
+                  else if nreg == 4 then
+                    if (esize != 8 && esize != 16) || shift < 1 ||
+                        (esize == 8 && shift > 32) ||
+                        (esize == 16 && shift > 64) ||
+                        zd.val >= 32 || zn.val >= 32 ||
+                        zn.val % 4 != 0 then 0
+                    else
+                      let base? : Option UInt32 :=
+                        match kind with
+                        | .sqrshr => some 0xC120D800
+                        | .sqrshrn => some 0xC120DC00
+                        | .sqrshru => some 0xC120D840
+                        | .sqrshrun => some 0xC120DC40
+                        | .uqrshr => some 0xC120D820
+                        | .uqrshrn => some 0xC120DC20
+                      match base? with
+                      | none => 0
+                      | some base =>
+                          let (tsize, imm5) : UInt32 × UInt32 :=
+                            if esize == 8 then (1, 32 - shift)
+                            else
+                              let combined : UInt32 := 128 - shift
+                              (combined / 32, combined % 32)
+                          base ||| (tsize <<< 22) ||| (imm5 <<< 16) |||
+                            (UInt32.ofNat (zn.val / 4) <<< 7) |||
+                            zd.val.toUInt32
+                  else 0
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else

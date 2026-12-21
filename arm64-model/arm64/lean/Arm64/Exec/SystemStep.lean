@@ -497,6 +497,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkStreamingSveEnabledTarget m
       | .satNarrow _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
+      | .satShiftNarrow _ _ _ _ _ _ =>
+          checkStreamingSveEnabledTarget m
       | .strided _ _ _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
       | .multiVec _ _ _ _ _ _ =>

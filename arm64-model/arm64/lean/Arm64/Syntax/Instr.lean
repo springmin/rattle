@@ -307,6 +307,10 @@ inductive SmeSatNarrowKind where
   | sqcvtn | sqcvtun | uqcvtn
 deriving DecidableEq, Repr, Inhabited
 
+inductive SmeSatShiftNarrowKind where
+  | sqrshr | sqrshrn | sqrshru | sqrshrun | uqrshr | uqrshrn
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeStmopaKind where
   | stmopa | utmopa | sutmopa | ustmopa
 deriving DecidableEq, Repr, Inhabited
@@ -337,6 +341,8 @@ inductive SmeZtOp where
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
   | satNarrow (kind : SmeSatNarrowKind) (nreg esize : UInt32) (zd zn : Reg)
+  | satShiftNarrow (kind : SmeSatShiftNarrowKind)
+      (nreg esize shift : UInt32) (zd zn : Reg)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)
