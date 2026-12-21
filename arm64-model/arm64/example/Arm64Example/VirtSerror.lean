@@ -12,7 +12,7 @@ def virtSerrorState (masked : Bool) (vse : Bool) : VirtMachineState :=
                  pstate := { el := .el1, spSel := true, a := masked, i := true, f := true },
                  vbarEl1 := 0x500000 } }
     el2 :=
-      { hcrEl2 := (if vse then hcrVseBit else 0) ||| 1, inGuest := true } }
+      { hcrEl2 := (if vse then hcrVseBit else 0) ||| hcrVmBit ||| hcrAmoBit, inGuest := true } }
 
 theorem hcr_vse_bit_and_helpers :
     hcrVseBit = 256 ∧

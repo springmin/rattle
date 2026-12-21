@@ -26,58 +26,88 @@ def VirtMachineState.enterGuestVirt (v : VirtMachineState) (guestPc : UInt64)
   let (m', e') := enterGuest v.host v.el2 guestPc guestPstate
   { v with host := m', el2 := e' }
 
-/-- Raise an IRQ in the virtual GIC and deliver to the guest when unmasked. -/
-def VirtMachineState.deliverPendingIrq (v : VirtMachineState) : VirtMachineState :=
-  if !v.el2.inGuest then v
-  else if !v.host.sys.pstate.i then
-    match v.vgic.pendingListIrq? with
-    | some (idx, _) =>
-        let (_, gic') := v.vgic.ackListReg idx
-        let host' := takeException v.host .irq (svcSource v.host.sys.pstate)
-        { v with host := host', vgic := gic' }
+/-- Acknowledge one pending virtual GIC interrupt and enter EL1's IRQ vector. -/
+def VirtMachineState.takeVirtualGicIrq? (v : VirtMachineState) :
+    Option VirtMachineState :=
+  match v.vgic.pendingListIrq? with
+  | some (idx, _) =>
+      let (_, gic') := v.vgic.ackListReg idx
+      let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
+      some { v with host := host', vgic := gic' }
+  | none =>
+      match v.vgic.pendingLpi? with
+      | some lpi =>
+          let (_, gic') := v.vgic.acknowledgeLpi lpi
+          let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
+          some { v with host := host', vgic := gic' }
+      | none =>
+          match v.vgic.pendingVlpi? with
+          | some (vpeId, vlpi) =>
+              let (_, gic') := v.vgic.acknowledgeVlpi vpeId vlpi
+              let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
+              some { v with host := host', vgic := gic' }
+          | none =>
+              match (if v.vgic.vpeActive then
+                       v.vgic.pendingVsgi? v.vgic.runningVpe else none) with
+              | some sgi =>
+                  let (_, gic') := v.vgic.acknowledgeVsgi v.vgic.runningVpe sgi
+                  let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
+                  some { v with host := host', vgic := gic' }
+              | none =>
+                  match v.vgic.pendingIrq? with
+                  | some _ =>
+                      let (_, gic') := v.vgic.acknowledge
+                      let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
+                      some { v with host := host', vgic := gic' }
+                  | none => none
+
+/-- Deliver a virtual IRQ to EL1 when HCR_EL2.IMO=1 and PSTATE.I=0. -/
+def VirtMachineState.takeVirtIrq? (v : VirtMachineState) :
+    Option VirtMachineState :=
+  if !v.el2.inGuest then none
+  else if (v.el2.hcrEl2 &&& hcrImoBit) == 0 || v.host.sys.pstate.i then none
+  else
+    match v.takeVirtualGicIrq? with
+    | some v' => some v'
     | none =>
-        match v.vgic.pendingLpi? with
-        | some lpi =>
-            let (_, gic') := v.vgic.acknowledgeLpi lpi
-            let host' := takeException v.host .irq (svcSource v.host.sys.pstate)
-            { v with host := host', vgic := gic' }
-        | none =>
-            match v.vgic.pendingVlpi? with
-            | some (vpeId, vlpi) =>
-                let (_, gic') := v.vgic.acknowledgeVlpi vpeId vlpi
-                let host' := takeException v.host .irq (svcSource v.host.sys.pstate)
-                { v with host := host', vgic := gic' }
-            | none =>
-                match (if v.vgic.vpeActive then
-                         v.vgic.pendingVsgi? v.vgic.runningVpe else none) with
-                | some sgi =>
-                    let (_, gic') := v.vgic.acknowledgeVsgi v.vgic.runningVpe sgi
-                    let host' := takeException v.host .irq (svcSource v.host.sys.pstate)
-                    { v with host := host', vgic := gic' }
-                | none =>
-                    match v.vgic.pendingIrq? with
-                    | some _ =>
-                        let (_, gic') := v.vgic.acknowledge
-                        let host' := takeException v.host .irq (svcSource v.host.sys.pstate)
-                        { v with host := host', vgic := gic' }
-                    | none =>
-                        if v.el2.hasForcedVirtualIrq then
-                          let host' := takeException v.host .irq (svcSource v.host.sys.pstate)
-                          { v with host := host' }
-                        else if v.el2.hasForcedVirtualFiq && !v.host.sys.pstate.f then
-                          let host' := takeException v.host .fiq (svcSource v.host.sys.pstate)
-                          { v with host := host' }
-                        else if v.el2.hasForcedVirtualSerror && !v.host.sys.pstate.a then
-                          let host' := takeException v.host .serror (svcSource v.host.sys.pstate)
-                          { v with host := host' }
-                        else v
-  else if v.el2.hasForcedVirtualFiq && !v.host.sys.pstate.f then
-    let host' := v.host |> fun m => takeException m .fiq (svcSource m.sys.pstate)
-    { v with host := host' }
-  else if v.el2.hasForcedVirtualSerror && !v.host.sys.pstate.a then
-    let host' := v.host |> fun m => takeException m .serror (svcSource m.sys.pstate)
-    { v with host := host' }
-  else v
+        if v.el2.hasForcedVirtualIrq then
+          some { v with host :=
+            takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate) }
+        else none
+
+/-- Deliver a virtual FIQ to EL1 when HCR_EL2.FMO=1 and PSTATE.F=0. -/
+def VirtMachineState.takeVirtFiq? (v : VirtMachineState) :
+    Option VirtMachineState :=
+  if !v.el2.inGuest then none
+  else if (v.el2.hcrEl2 &&& hcrFmoBit) == 0 || v.host.sys.pstate.f then none
+  else if v.el2.hasForcedVirtualFiq then
+    some { v with host :=
+      takeExceptionToEl1 v.host .fiq (svcSource v.host.sys.pstate) }
+  else none
+
+/-- Deliver a virtual SError to EL1 when HCR_EL2.AMO=1 and PSTATE.A=0. -/
+def VirtMachineState.takeVirtSerror? (v : VirtMachineState) :
+    Option VirtMachineState :=
+  if !v.el2.inGuest then none
+  else if (v.el2.hcrEl2 &&& hcrAmoBit) == 0 || v.host.sys.pstate.a then none
+  else if v.el2.hasForcedVirtualSerror then
+    some { v with host :=
+      takeExceptionToEl1 v.host .serror (svcSource v.host.sys.pstate) }
+  else none
+
+/-- Raise an IRQ in the virtual GIC and deliver to the guest when unmasked.
+    Virtual IRQ/FIQ/SError always target EL1 and are gated by HCR_EL2
+    IMO/FMO/AMO respectively and the forced VI/VF/VSE bits. -/
+def VirtMachineState.deliverPendingIrq (v : VirtMachineState) : VirtMachineState :=
+  match v.takeVirtIrq? with
+  | some v' => v'
+  | none =>
+      match v.takeVirtFiq? with
+      | some v' => v'
+      | none =>
+          match v.takeVirtSerror? with
+          | some v' => v'
+          | none => v
 
 def VirtMachineState.injectVirtIrq (v : VirtMachineState) (irq : Nat) : VirtMachineState :=
   let v' := { v with vgic := v.vgic.raiseIrq irq }
@@ -90,12 +120,18 @@ def VirtMachineState.injectVirtualIrqLr (v : VirtMachineState) (idx vintid : Nat
 def VirtMachineState.eoiVirtualIrqLr (v : VirtMachineState) (vintid : Nat) : VirtMachineState :=
   { v with vgic := v.vgic.eoiListReg vintid }
 
-/-- Advance the virtual timer; on expiry raise the configured LPI, or PPI 27 by
-    default, deliver to the guest, and synchronize the LPI pending table. -/
-def VirtMachineState.tickVirt (v : VirtMachineState) (delta : UInt64 := 1) : VirtMachineState :=
-  let vt' := v.vtimer.advance delta
+/-- Advance (optionally) and service the virtual timer; on expiry raise the
+    configured LPI, or PPI 27 by default, deliver to the guest, and synchronize
+    the LPI pending table. CNTHCTL_EL2.CNTVMASK suppresses the interrupt in
+    Root/Realm security state. -/
+def VirtMachineState.serviceVirtTimer (v : VirtMachineState) (advance : Bool)
+    (delta : UInt64 := 1) : VirtMachineState :=
+  let vt' := if advance then v.vtimer.advance delta else v.vtimer
+  let timerMasked :=
+    (v.host.sys.security == .root || v.host.sys.security == .secure) &&
+      (v.host.sys.cnthctlEl2 &&& cnthctlCntvMaskBit) != 0
   let gic' :=
-    if vt'.pendingIrq then
+    if vt'.pendingIrq && !timerMasked then
       match v.vtimerLpi with
       | some intid => v.vgic.raiseLpi intid
       | none => v.vgic.raiseIrq 27
@@ -109,6 +145,10 @@ def VirtMachineState.tickVirt (v : VirtMachineState) (delta : UInt64 := 1) : Vir
           host := { delivered.host with
             cpu := { delivered.host.cpu with mem := mem' } } }
   | none => delivered
+
+def VirtMachineState.tickVirt (v : VirtMachineState) (delta : UInt64 := 1) :
+    VirtMachineState :=
+  v.serviceVirtTimer true delta
 
 /-- Synchronize the virtual GIC LPI config and pending tables into guest memory. -/
 def VirtMachineState.syncGuestLpiTables (v : VirtMachineState) : VirtMachineState :=
@@ -273,7 +313,8 @@ def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
 def VirtMachineState.prepareVirt (v : VirtMachineState) : VirtMachineState :=
   { v with host := { v.host with
       sys := el2ToSysRegs v.el2 v.host.sys,
-      vtimer := v.vtimer } }
+      vtimer := v.vtimer,
+      virtGuestMode := true } }
 
 def VirtMachineState.finishVirt (v : VirtMachineState) (before : VirtMachineState) :
     VirtMachineState :=
@@ -284,7 +325,8 @@ def VirtMachineState.finishVirt (v : VirtMachineState) (before : VirtMachineStat
     if el2'.vttbrEl2 != before.el2.vttbrEl2 || el2'.vtcrEl2 != before.el2.vtcrEl2 then
       ({} : TlbState)
     else v.vstlb
-  { v with el2 := el2', vtimer := v.host.vtimer, vstlb := tlb' }
+  { v with host := { v.host with virtGuestMode := false },
+           el2 := el2', vtimer := v.host.vtimer, vstlb := tlb' }
 
 def VirtMachineState.timerAccessTrap? (v : VirtMachineState) :
     Option (SysRegId × Bool × Reg) :=
@@ -381,7 +423,11 @@ def VirtMachineState.deliverMaintenance (v : VirtMachineState) : VirtMachineStat
 def vstep (v : VirtMachineState) : VirtOutcome :=
   let v0 := v.prepareVirt
   match vstepInner v0 with
-  | .running v' => .running (((v'.finishVirt v0).deliverMaintenance).tickVirt 1)
+  | .running v' =>
+      let vf := (v'.finishVirt v0).deliverMaintenance
+      let vtAdvanced := vf.vtimer != v0.vtimer
+      .running (if vtAdvanced then vf.serviceVirtTimer false
+                else vf.serviceVirtTimer true)
   | .halted c => .halted c
   | .fault r => .fault r
   | .svc v' imm => .svc (v'.finishVirt v0) imm

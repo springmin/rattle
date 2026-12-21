@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2115 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2129 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -440,14 +440,25 @@ Implemented in `arm64/lean`:
   (0x6A000000) under effective HCR_EL2.NV, NV2 EL2-to-EL1 register
   redirection (ELR/ESR/FAR/SPSR_EL2 to _EL1), NV1 stage-1 permission mode
   (AP/PXN/UXN decode changes and AArch64_IsUnprivAccessPriv), and HCR_EL2
-  valid writable-bit masking (0x2C3C9FFFE1F9)
+  valid writable-bit masking (0x2C3C9FFFE1F9),
+  nested virtual timer interrupt routing: CNTHCTL_EL2 ECV/EL1NVPCT/EL1NVVCT/
+  CNTVMASK/CNTPMASK bits and writable mask (0xFFFFF), Root/Realm CNTHCTL timer
+  mask override for CNTP/CNTV expiry, physical PPI 30 routing to EL1/L2 via
+  HCR_EL2.IMO/FMO/AMO, virtual timer expiry injected as virtual IRQ to EL1 when
+  IMO=1 and TGE=0 or presented as physical PPI 27 otherwise, HCR_EL2.VI/VF/VSE
+  forced virtual interrupts with DAIF masking, IMO/FMO/AMO and TGE gating,
+  SError > FIQ > IRQ priority, physical-before-virtual preemption, and vGIC
+  virtual IRQ/FIQ/SError EL1-target delivery gated by IMO/FMO/AMO and
+  CNTHCTL_EL2.CNTVMASK
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)
 - Interrupt integration (`Arm64/Exec/SystemStep.lean`): timer tick raises PPI 30 in the GIC,
   unmasked IRQs enter EL1 IRQ vectors, masked IRQs remain pending, `injectIrq`/`deliverPendingIrq`
-- EL2 virtual machine (`Arm64/Exec/VirtStep.lean`): virtual GIC + virtual timer PPI 27,
-  HCR_EL2.VI/VF forced virtual IRQ/FIQ delivery to unmasked guests, MMU-aware guest execution,
+- EL2 virtual machine (`Arm64/Exec/VirtStep.lean`): virtual GIC + virtual timer PPI 27
+  with CNTHCTL_EL2.CNTVMASK suppression and single-tick virtual timer advancement,
+  HCR_EL2.IMO/FMO/AMO + VI/VF/VSE forced virtual IRQ/FIQ/SError delivery to unmasked
+  guests targeting EL1 (not EL2), MMU-aware guest execution,
   guest IRQ delivery
   and guest-to-EL2 IRQ traps, stage-1+stage-2 guest VA translation with a guest TLB,
   stage-1 permission faults into EL1, stage-2 faults/write-permission faults into EL2,

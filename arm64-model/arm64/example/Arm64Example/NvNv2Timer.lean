@@ -169,7 +169,7 @@ theorem nv2_cntvoff_redirect :
     sW.cpu.pc = 0x2004 ∧
     sW.cpu.mem.read64 0x60060 = 0x1111 ∧
     sW.sys.cntvoffEl2 = 0 ∧
-    sW.vtimer.cntpct = 0x1000 := by
+    sW.vtimer.cntpct = 0x1001 := by
   native_decide
 
 theorem nv2_vncr_self_redirect_and_el2_direct :

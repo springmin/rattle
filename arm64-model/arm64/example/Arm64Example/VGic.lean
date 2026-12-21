@@ -11,7 +11,7 @@ def vgicStart : VirtMachineState :=
   let host : MachineState :=
     { cpu := { pc := 0x1000, sp := 0x7FFF_F000, mem := vgicMemory }
       sys := { currentEl := .el2, pstate := { el := .el2, i := false }, vbarEl1 := 0x400000 } }
-  let el2 : El2State := { hcrEl2 := 1, vbarEl2 := 0x800000 }
+  let el2 : El2State := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000 }
   ({ host := host, el2 := el2, vgic := ({} : GicState), vtimer := ({} : GenericTimer) } : VirtMachineState).enterGuestVirt 0x1000 { el := .el1 }
 
 def vgicAfterIrq : VirtMachineState := vgicStart.injectVirtIrq 5
@@ -131,7 +131,7 @@ def vgicGuestStart (gic : GicState := {}) : VirtMachineState :=
       { cpu := { pc := 0x1000, sp := 0x7FFF_F000, mem := vgicGuestMem }
         sys := { currentEl := .el1, pstate := { el := .el1, i := false },
                  vbarEl1 := 0x400000 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
     vgic := gic
     vtimer := {} }
 
@@ -250,7 +250,7 @@ def vgicGuestRegsStart : VirtMachineState :=
       { cpu := { pc := 0x1010, sp := 0x7FFF_F000, mem := vgicGuestRegsMem }
         sys := { currentEl := .el1, pstate := { el := .el1, i := true },
                  vbarEl1 := 0x400000 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
     vgic := vgicGuestRegsGic
     vtimer := {} }
 
@@ -290,7 +290,7 @@ def vgicLpiGuestStart : VirtMachineState :=
         { cpu := { pc := 0x2000, sp := 0x7FFF_F000, mem := vgicLpiGuestMem }
           sys := { currentEl := .el1, pstate := { el := .el1, i := true },
                    vbarEl1 := 0x400000 } }
-      el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+      el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
       vgic := vgicLpiGuestGic
       vtimer := {} }
   v0.syncGuestLpiTables
@@ -344,7 +344,7 @@ def vgicTimerLpiState : VirtMachineState :=
   { host :=
       { cpu := { pc := 0x1000, sp := 0x7FFF_F000, mem := Memory.zero }
         sys := { currentEl := .el1, pstate := { el := .el1, i := true } } }
-    el2 := { hcrEl2 := 1, inGuest := false }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, inGuest := false }
     vgic := g
     vtimer := GenericTimer.setTimer {} 2 true false
     vtimerLpi := some 8192 }
@@ -374,7 +374,7 @@ def vgicLpiMlStart : VirtMachineState :=
         { cpu := { pc := 0x2000, sp := 0x7FFF_F000, mem := vgicLpiMlMem }
           sys := { currentEl := .el1, pstate := { el := .el1, i := true },
                    vbarEl1 := 0x400000 } }
-      el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+      el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
       vgic := vgicLpiMlGic
       vtimer := {} }
   v0.syncGuestLpiTables
@@ -437,7 +437,7 @@ def vgicMmuBase : VirtMachineState :=
       { cpu := { pc := 0x1000, sp := 0x7FFF_F000, mem := vgicMmuStage2Mem }
         sys := { currentEl := .el1, pstate := { el := .el1, i := true },
                  vbarEl1 := 0x400000 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, vttbrEl2 := 0x30000,
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, vttbrEl2 := 0x30000,
              inGuest := true }
     vgic := vgicMmuGic
     vtimer := {} }
@@ -484,7 +484,7 @@ def vgicV4Start : VirtMachineState :=
       { cpu := { pc := 0x2000, sp := 0x7FFF_F000, mem := vgicV4Mem }
         sys := { currentEl := .el1, pstate := { el := .el1, i := false },
                  vbarEl1 := 0x400000 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
     vgic := vgicV4Gic
     vtimer := {} }
 
@@ -544,7 +544,7 @@ def vgicV4VptStart : VirtMachineState :=
       { cpu := { pc := 0x2000, sp := 0x7FFF_F000, mem := vgicV4VptMem }
         sys := { currentEl := .el1, pstate := { el := .el1, i := true },
                  vbarEl1 := 0x400000 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
     vgic := vgicV4VptGic
     vtimer := {} }
 
@@ -581,7 +581,7 @@ def vgicV4VsgiStart : VirtMachineState :=
       { cpu := { pc := 0x2000, sp := 0x7FFF_F000, mem := vgicV4VptMem }
         sys := { currentEl := .el1, pstate := { el := .el1, i := false },
                  vbarEl1 := 0x400000 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
     vgic := vgicV4VptGic
     vtimer := {} }
 

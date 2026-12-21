@@ -8,7 +8,7 @@ def vgicLrBase : VirtMachineState :=
       { cpu := { pc := 0x1000, sp := 0x7FFF_F000, mem := Memory.zero }
         sys := { currentEl := .el1, pstate := { el := .el1, i := false },
                  vbarEl1 := 0x400000 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
     vgic := {}
     vtimer := {} }
 
@@ -80,7 +80,7 @@ def vtimerStart : VirtMachineState :=
       { cpu := { pc := 0x400000, sp := 0x7FFF_F000, mem := vtimerGuestMem }
         sys := { currentEl := .el2, pstate := { el := .el2, i := true },
                  vbarEl1 := 0x500000, sctlrEl1 := 0 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true }
     vgic := {}
     vtimer := {} }
 
@@ -133,7 +133,7 @@ def vttbrWriteStart : VirtMachineState :=
       { cpu := { pc := 0x400030, sp := 0x7FFF_F000, mem := vtimerGuestMem }
         sys := { currentEl := .el2, pstate := { el := .el2, i := true },
                  vbarEl1 := 0x500000, sctlrEl1 := 0 } }
-    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, inGuest := true, vttbrEl2 := 0x30000 }
+    el2 := { hcrEl2 := hcrVmBit ||| hcrImoBit ||| hcrFmoBit ||| hcrAmoBit, vbarEl2 := 0x800000, inGuest := true, vttbrEl2 := 0x30000 }
     vgic := {}
     vtimer := {}
     vstlb := ({} : TlbState).insert 0x1000 0x9000 0x403 }

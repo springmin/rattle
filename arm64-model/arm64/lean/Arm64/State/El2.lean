@@ -33,10 +33,6 @@ def sysRegsToEl2 (sys : SystemRegs) (e : El2State) : El2State :=
 
 def el2VmEnabled (hcr : UInt64) : Bool := (hcr &&& 1) != 0
 
-def hcrViBit : UInt64 := (1 : UInt64) <<< 7
-def hcrVfBit : UInt64 := (1 : UInt64) <<< 6
-def hcrVseBit : UInt64 := (1 : UInt64) <<< 8
-
 def El2State.forceVirtualIrq (e : El2State) : El2State :=
   { e with hcrEl2 := e.hcrEl2 ||| hcrViBit }
 

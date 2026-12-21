@@ -307,7 +307,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       let oldOff := m.sys.cntvoffEl2
       let vt := { m.vtimer with cntpct := m.vtimer.cntpct + oldOff - v }
       { m with sys := { m.sys with cntvoffEl2 := v }, vtimer := vt.withIstatus }
-  | .cnthctlEl2 => { m with sys := { m.sys with cnthctlEl2 := v } }
+  | .cnthctlEl2 => { m with sys := { m.sys with cnthctlEl2 := v &&& cnthctlEl2ValidMask } }
   | .sctlrEl2 => { m with sys := { m.sys with sctlrEl2 := v } }
   | .ttbr0El2 => { m with sys := { m.sys with ttbr0El2 := v } }
   | .tcrEl2 => { m with sys := { m.sys with tcrEl2 := v } }

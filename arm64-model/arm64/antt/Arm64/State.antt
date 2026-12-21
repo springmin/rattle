@@ -266,6 +266,18 @@ abbrev pub cnthctlEl1TvtBit : ℕ
 cnthctlEl1TvtBit = 8192
 abbrev pub cnthctlEl1TvctBit : ℕ
 cnthctlEl1TvctBit = 16384
+abbrev pub cnthctlEcvBit : ℕ
+cnthctlEcvBit = 0x1000
+abbrev pub cnthctlEl1NvpctBit : ℕ
+cnthctlEl1NvpctBit = 0x8000
+abbrev pub cnthctlEl1NvvctBit : ℕ
+cnthctlEl1NvvctBit = 0x10000
+abbrev pub cnthctlCntvMaskBit : ℕ
+cnthctlCntvMaskBit = 0x40000
+abbrev pub cnthctlCntpMaskBit : ℕ
+cnthctlCntpMaskBit = 0x80000
+abbrev pub cnthctlEl2ValidMask : ℕ
+cnthctlEl2ValidMask = 0xFFFFF
 
 -- CNTKCTL_EL1 EL0 timer/counter access enable bits.
 abbrev pub cntkctlEl0PctenBit : ℕ
@@ -750,6 +762,8 @@ abbrev pub gicLpiConfigPriorityMask : ℕ
 gicLpiConfigPriorityMask = 252
 abbrev pub gicVirtTimerPpi : ℕ
 gicVirtTimerPpi = 27
+abbrev pub gicPhysTimerPpi : ℕ
+gicPhysTimerPpi = 30
 abbrev pub gicItsEnableBit : ℕ
 gicItsEnableBit = 1
 abbrev pub gicItsQuiescentBit : ℕ

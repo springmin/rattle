@@ -149,6 +149,9 @@ structure MachineState where
   vtimer : GenericTimer := {}
   gic : GicState := {}
   tlb : TlbState := {}
+  /-- True while the host state is driven by VirtMachineState, which owns
+      virtual timer/vGIC interrupt injection separately. -/
+  virtGuestMode : Bool := false
 deriving Inhabited
 
 /-- SCR_EL3 routing bits modelled by the secure exception path. -/
@@ -177,6 +180,11 @@ def sctlrDzeBit : UInt64 := (1 : UInt64) <<< 14
 def hcrFmoBit : UInt64 := (1 : UInt64) <<< 3
 def hcrImoBit : UInt64 := (1 : UInt64) <<< 4
 def hcrAmoBit : UInt64 := (1 : UInt64) <<< 5
+
+/-- HCR_EL2 forced virtual interrupt bits. -/
+def hcrVfBit : UInt64 := (1 : UInt64) <<< 6
+def hcrViBit : UInt64 := (1 : UInt64) <<< 7
+def hcrVseBit : UInt64 := (1 : UInt64) <<< 8
 
 /-- HCR_EL2 virtual-memory control-register trap bits (write/read). -/
 def hcrTvmBit : UInt64 := (1 : UInt64) <<< 26
@@ -315,6 +323,50 @@ def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=
   | .el2 => effectiveHcrE2H m
   | .el0 => effectiveHcrE2H m && effectiveTge m
   | _ => false
+
+/-- CNTHCTL_EL2.CNT[VP]MASK hides timer interrupt lines in Root/Realm state. -/
+def timerMaskedByCnthctl (m : MachineState) (isVirtual : Bool) : Bool :=
+  (m.sys.security == .root || m.sys.security == .secure) &&
+    (m.sys.cnthctlEl2 &&&
+      (if isVirtual then cnthctlCntvMaskBit else cnthctlCntpMaskBit)) != 0
+
+/-- Effective physical EL1 timer interrupt request after CNTHCTL masking. -/
+def physicalTimerPending (m : MachineState) : Bool :=
+  m.timer.pendingIrq && !timerMaskedByCnthctl m false
+
+/-- Effective virtual timer interrupt request after CNTHCTL masking. -/
+def virtualTimerPending (m : MachineState) : Bool :=
+  m.vtimer.pendingIrq && !timerMaskedByCnthctl m true
+
+/-- Virtual interrupts are only enabled to EL0/EL1 when HCR_EL2.TGE=0. -/
+def virtualInterruptsEnabled (m : MachineState) : Bool :=
+  (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) && !effectiveTge m
+
+def virtualIrqRoutingEnabled (m : MachineState) : Bool :=
+  virtualInterruptsEnabled m && (m.sys.hcrEl2 &&& hcrImoBit) != 0
+
+def virtualFiqRoutingEnabled (m : MachineState) : Bool :=
+  virtualInterruptsEnabled m && (m.sys.hcrEl2 &&& hcrFmoBit) != 0
+
+def virtualSerrorRoutingEnabled (m : MachineState) : Bool :=
+  virtualInterruptsEnabled m && (m.sys.hcrEl2 &&& hcrAmoBit) != 0
+
+/-- Virtual IRQ pending: IMO=1 and either HCR_EL2.VI is set or the virtual
+    timer/vGIC IRQ line is asserted (implementation-defined VirtualIRQPending). -/
+def virtualIrqPending (m : MachineState) : Bool :=
+  virtualIrqRoutingEnabled m &&
+    ((m.sys.hcrEl2 &&& hcrViBit) != 0 || virtualTimerPending m)
+
+/-- Virtual FIQ pending: FMO=1 and HCR_EL2.VF is set. -/
+def virtualFiqPending (m : MachineState) : Bool :=
+  virtualFiqRoutingEnabled m && (m.sys.hcrEl2 &&& hcrVfBit) != 0
+
+/-- Virtual SError pending: AMO=1 and HCR_EL2.VSE is set. -/
+def virtualSerrorPending (m : MachineState) : Bool :=
+  virtualSerrorRoutingEnabled m && (m.sys.hcrEl2 &&& hcrVseBit) != 0
+
+def virtualInterruptPending (m : MachineState) : Bool :=
+  virtualSerrorPending m || virtualFiqPending m || virtualIrqPending m
 
 /-- Effective value of HCR_EL2.[NV2,NV1,NV] (bits [2:0]). The model uses the
     deterministic '000' choice when NV=0 rather than an unpredictable value. -/
@@ -486,7 +538,7 @@ def nv2RegRedirect? (m : MachineState) (id : SysRegId) : Option SysRegId :=
 /-- HCR_EL2 implemented/valid bit writable mask for this model. -/
 def hcrEl2ValidMask : UInt64 :=
   hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
-    ((1 : UInt64) <<< 6) ||| ((1 : UInt64) <<< 7) ||| ((1 : UInt64) <<< 8) |||
+    hcrVfBit ||| hcrViBit ||| hcrVseBit |||
     hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
     hcrTid2Bit ||| hcrTid3Bit ||| hcrTscBit ||| hcrTidcpBit |||
     hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
@@ -561,6 +613,28 @@ def vectorOffset (kind : ExceptionKind) (source : ExceptionSource) : UInt64 :=
 def exceptionTarget (vbar : UInt64) (kind : ExceptionKind) (source : ExceptionSource) : UInt64 :=
   vectorBase vbar + vectorOffset kind source
 
+/-- Take an exception directly to EL1, bypassing EL3/EL2 routing. This is
+    used by virtual interrupt delivery, which always targets EL1. -/
+def takeExceptionToEl1 (m : MachineState) (kind : ExceptionKind)
+    (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
+  let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
+  let pstate : PState :=
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el1 }
+  let spsrPstate :=
+    if m.sys.currentEl == .el1 && nvxReportsVirtualEl2 m then
+      { savedPstate with virtualEl2 := true }
+    else savedPstate
+  let sys :=
+    { m.sys with
+        currentEl := .el1
+        pstate := pstate
+        elrEl1 := m.cpu.pc
+        spsrEl1 := spsrPstate
+        esrEl1 := esr
+        farEl1 := far }
+  let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl1 kind source }
+  { m with cpu := cpu, sys := sys }
+
 /-- Enter the selected target exception level, saving ELR/SPSR/ESR and masking DAIF. -/
 def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionSource)
     (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
@@ -593,22 +667,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
     let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl2 kind source }
     { m with cpu := cpu, sys := sys }
   else
-    let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el1 }
-    let spsrPstate :=
-      if m.sys.currentEl == .el1 && nvxReportsVirtualEl2 m then
-        { savedPstate with virtualEl2 := true }
-      else savedPstate
-    let sys :=
-      { m.sys with
-          currentEl := .el1
-          pstate := pstate
-          elrEl1 := m.cpu.pc
-          spsrEl1 := spsrPstate
-          esrEl1 := esr
-          farEl1 := far }
-    let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl1 kind source }
-    { m with cpu := cpu, sys := sys }
+    takeExceptionToEl1 m kind source esr far
 
 /-- Take an exception directly into EL3, saving the EL3 bank and forcing Secure state. -/
 def takeExceptionToEl3 (m : MachineState) (kind : ExceptionKind)
@@ -1098,19 +1157,19 @@ theorem exception_enters_el1 (m : MachineState)
     (h : exceptionTargetsEl3 m .synchronous = false)
     (h2 : exceptionTargetsEl2 m .synchronous = false) :
     (takeException m .synchronous .lowerA64 0x54000000).sys.currentEl = .el1 := by
-  simp [takeException, h, h2]
+  simp [takeException, takeExceptionToEl1, h, h2]
 
 theorem exception_saves_pc (m : MachineState)
     (h : exceptionTargetsEl3 m .synchronous = false)
     (h2 : exceptionTargetsEl2 m .synchronous = false) :
     (takeException m .synchronous .lowerA64).sys.elrEl1 = m.cpu.pc := by
-  simp [takeException, h, h2]
+  simp [takeException, takeExceptionToEl1, h, h2]
 
 theorem exception_masks_daif (m : MachineState) :
     let r := takeException m .synchronous .lowerA64
     r.sys.pstate.d && r.sys.pstate.a && r.sys.pstate.i && r.sys.pstate.f := by
   unfold takeException
-  split <;> (try split) <;> rfl
+  split <;> (try split) <;> (try unfold takeExceptionToEl1) <;> rfl
 
 theorem eret_restores_pc (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).cpu.pc = m.cpu.pc := by
@@ -1118,7 +1177,7 @@ theorem eret_restores_pc (m : MachineState) :
   · simp [eret, takeException, h]
   · by_cases h2 : exceptionTargetsEl2 m .irq
     · simp [eret, takeException, h, h2]
-    · simp [eret, takeException, h, h2]
+    · simp [eret, takeException, takeExceptionToEl1, h, h2]
 
 theorem eret_restores_el (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).sys.currentEl = m.sys.pstate.el := by
@@ -1126,6 +1185,6 @@ theorem eret_restores_el (m : MachineState) :
   · simp [eret, takeException, h, PState.ofFlags]
   · by_cases h2 : exceptionTargetsEl2 m .irq
     · simp [eret, takeException, h, h2, PState.ofFlags]
-    · simp [eret, takeException, h, h2, PState.ofFlags] <;> split <;> rfl
+    · simp [eret, takeException, takeExceptionToEl1, h, h2, PState.ofFlags] <;> split <;> rfl
 
 end Arm64

@@ -26,11 +26,41 @@ def deliverPendingIrq (m : MachineState) : MachineState :=
 def injectIrq (m : MachineState) (irq : Nat) : MachineState :=
   deliverPendingIrq { m with gic := m.gic.raiseIrq irq }
 
-/-- Advance the generic timer by one tick and deliver its PPI (IRQ 30) if due. -/
+/-- Deliver pending virtual interrupts to EL1/EL0. Virtual IRQ/FIQ/SError
+    always enter EL1 and are gated by HCR_EL2.IMO/FMO/AMO plus VI/VF/VSE,
+    TGE=0 and the corresponding DAIF mask. SError takes highest priority,
+    followed by FIQ then IRQ. -/
+def deliverPendingVirtualInterrupt (m : MachineState) : MachineState :=
+  let src := svcSource m.sys.pstate
+  if !m.sys.pstate.a && virtualSerrorPending m then
+    takeExceptionToEl1 m .serror src
+  else if !m.sys.pstate.f && virtualFiqPending m then
+    takeExceptionToEl1 m .fiq src
+  else if !m.sys.pstate.i && virtualIrqPending m then
+    takeExceptionToEl1 m .irq src
+  else m
+
+/-- Advance the physical and virtual generic timers by one tick and route
+    their interrupts. Physical timer expiry raises PPI 30 in the physical GIC.
+    Virtual timer expiry is injected as a virtual IRQ to EL1 when IMO=1 and
+    TGE=0; otherwise it is presented as physical PPI 27 through the GIC.
+    HCR_EL2.VI/VF/VSE forced virtual interrupts are delivered after physical
+    interrupts are serviced. -/
 def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let timer' := m.timer.advance delta
-  let gic' := if timer'.pendingIrq then m.gic.raiseIrq 30 else m.gic
-  deliverPendingIrq { m with timer := timer', gic := gic' }
+  let vtimer' := m.vtimer.advance delta
+  let m0 := { m with timer := timer', vtimer := vtimer' }
+  let gic1 := if physicalTimerPending m0 then m0.gic.raiseIrq 30 else m0.gic
+  let m1 := { m0 with gic := gic1 }
+  if m.virtGuestMode then
+    deliverPendingIrq m1
+  else
+    let gic2 :=
+      if virtualTimerPending m1 && !virtualIrqRoutingEnabled m1 then
+        m1.gic.raiseIrq 27
+      else m1.gic
+    let m2 := { m1 with gic := gic2 }
+    deliverPendingVirtualInterrupt (deliverPendingIrq m2)
 
 /-- ESR_EL2 value for a TLBI instruction trapped by HCR_EL2.TTLB (EC=0x18). -/
 def esrForTlbiTrap (isVa isInner : Bool) (rt : Reg) : UInt32 :=

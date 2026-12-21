@@ -70,6 +70,18 @@ def cnthctlEl0VtenBit : UInt64 := (1 : UInt64) <<< 8
 def cnthctlEl1PctenE2hBit : UInt64 := (1 : UInt64) <<< 10
 def cnthctlEl1PtenE2hBit : UInt64 := (1 : UInt64) <<< 11
 
+/-- CNTHCTL_EL2 FEAT_ECV and NV timer trap bits. -/
+def cnthctlEcvBit : UInt64 := (1 : UInt64) <<< 12
+def cnthctlEl1NvpctBit : UInt64 := (1 : UInt64) <<< 15
+def cnthctlEl1NvvctBit : UInt64 := (1 : UInt64) <<< 16
+
+/-- CNTHCTL_EL2 Root/Realm timer interrupt mask override bits. -/
+def cnthctlCntvMaskBit : UInt64 := (1 : UInt64) <<< 18
+def cnthctlCntpMaskBit : UInt64 := (1 : UInt64) <<< 19
+
+/-- Implemented CNTHCTL_EL2 writable bits for this model. -/
+def cnthctlEl2ValidMask : UInt64 := 0xFFFFF
+
 def hcrVmBit : UInt64 := 1
 
 end Arm64
