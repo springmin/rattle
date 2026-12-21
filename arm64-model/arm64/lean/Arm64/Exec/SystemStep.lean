@@ -525,6 +525,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .vAesMix _ _ _ => checkFpEnabledTarget m
       | .vSm4e _ _ => checkFpEnabledTarget m
       | .vSm4ekey _ _ _ => checkFpEnabledTarget m
+      | .vPmull _ _ _ _ _ => checkFpEnabledTarget m
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)

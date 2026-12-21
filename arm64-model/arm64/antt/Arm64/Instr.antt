@@ -528,6 +528,7 @@ pub data Instr : Type 0 where
   vAesMix : Bool → Reg → Reg → Instr
   vSm4e : Reg → Reg → Instr
   vSm4ekey : Reg → Reg → Reg → Instr
+  vPmull : Bool → Bool → Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3681,3 +3682,23 @@ vSm4ekeyBase = 0xCE60C800
 
 abbrev pub vSm4ekeyVmShift : ℕ
 vSm4ekeyVmShift = 0x10
+abbrev pub vPmullBase : ℕ
+vPmullBase = 0xE20E000
+
+abbrev pub vPmullMask : ℕ
+vPmullMask = 0xBF20FC00
+
+abbrev pub vPmullQShift : ℕ
+vPmullQShift = 0x1E
+
+abbrev pub vPmullSizeShift : ℕ
+vPmullSizeShift = 0x16
+
+abbrev pub vPmullWideSize : ℕ
+vPmullWideSize = 3
+
+abbrev pub vPmullVmShift : ℕ
+vPmullVmShift = 0x10
+
+abbrev pub vPmullVnShift : ℕ
+vPmullVnShift = 5

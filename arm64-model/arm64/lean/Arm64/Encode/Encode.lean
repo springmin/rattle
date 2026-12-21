@@ -2556,6 +2556,14 @@ def encode (i : Instr) : UInt32 :=
                     (0xCE60C800 : UInt32) |||
                       (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+              | .vPmull q wide vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    (0x0E20E000 : UInt32) |||
+                      (if q then (1 : UInt32) <<< 30 else 0) |||
+                      (if wide then (3 : UInt32) <<< 22 else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

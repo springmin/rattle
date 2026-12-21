@@ -1957,6 +1957,14 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE0FC00) = 0xCE60C800 then
     some (.vFp (.misc (.smeZtOp (.vSm4ekey
       (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBF20FC00) = 0x0E20E000 then
+    let sz := field w 22 2
+    if sz == 1 || sz == 2 then none
+    else
+      let q : Bool := ((w >>> 30) &&& 1) != 0
+      let wide : Bool := sz == 3
+      some (.vFp (.misc (.smeZtOp (.vPmull q wide
+        (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

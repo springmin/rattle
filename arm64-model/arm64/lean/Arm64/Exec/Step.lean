@@ -3074,6 +3074,43 @@ def sveWhileMemMask (isRead : Bool) (bits vl : Nat)
     goWrite 0 elements PReg.zero
 
 
+def vPolyMul128 (a b : UInt64) : UInt64 × UInt64 :=
+  let rec go (fuel : Nat) (aHi aLo bAcc lo hi : UInt64) : UInt64 × UInt64 :=
+    match fuel with
+    | 0 => (lo, hi)
+    | f + 1 =>
+        let set := (bAcc &&& 1) != 0
+        let lo' := if set then lo ^^^ aLo else lo
+        let hi' := if set then hi ^^^ aHi else hi
+        let aLo' := aLo <<< 1
+        let aHi' := (aHi <<< 1) ||| (aLo >>> 63)
+        go f aHi' aLo' (bAcc >>> 1) lo' hi'
+  go 64 0 a b 0 0
+
+def vPmullResult (q wide : Bool) (vn vm : VReg) : VReg :=
+  if wide then
+    let a := if q then vn.hi else vn.lo
+    let b := if q then vm.hi else vm.lo
+    let p := vPolyMul128 a b
+    { lo := p.1, hi := p.2 }
+  else
+    let a := if q then vn.hi else vn.lo
+    let b := if q then vm.hi else vm.lo
+    let rec go (e fuel : Nat) (lo hi : UInt64) : UInt64 × UInt64 :=
+      match fuel with
+      | 0 => (lo, hi)
+      | f + 1 =>
+          let ea := (a >>> UInt64.ofNat (8 * e)) &&& (0xFF : UInt64)
+          let eb := (b >>> UInt64.ofNat (8 * e)) &&& (0xFF : UInt64)
+          let p := (vPolyMul128 ea eb).1 &&& (0xFFFF : UInt64)
+          let lo' :=
+            if e < 4 then lo ||| (p <<< UInt64.ofNat (16 * e)) else lo
+          let hi' :=
+            if e >= 4 then hi ||| (p <<< UInt64.ofNat (16 * (e - 4))) else hi
+          go (e + 1) f lo' hi'
+    let r := go 0 8 0 0
+    { lo := r.1, hi := r.2 }
+
 def vregToZreg (v : VReg) : ZReg :=
   (ZReg.zero.setWord 0 v.lo).setWord 1 v.hi
 
@@ -8768,6 +8805,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vAesMix _ _ _) => true
   | .smeZtOp (.vSm4e _ _) => true
   | .smeZtOp (.vSm4ekey _ _ _) => true
+  | .smeZtOp (.vPmull _ _ _ _ _) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -8805,6 +8843,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vAesMix _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSm4e _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSm4ekey _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vPmull _ _ _ _ _))) => true
   | _ => false
 
 /-- SVE/SME MiscOps whose execution depends on CurrentVL. -/
@@ -10812,6 +10851,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     (vregToZreg (s.fp.getV vn)) (vregToZreg (s.fp.getV vm))
                   .running { next with
                     fp := s.fp.setV zd (zregToVreg out) }
+              | .vPmull q wide vd vn vm =>
+                  let out := vPmullResult q wide
+                    (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve

@@ -389,6 +389,7 @@ inductive SmeZtOp where
   | vAesMix (inverse : Bool) (vd vn : Reg)
   | vSm4e (vd vn : Reg)
   | vSm4ekey (zd vn vm : Reg)
+  | vPmull (q wide : Bool) (vd vn vm : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
