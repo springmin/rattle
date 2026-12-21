@@ -1745,6 +1745,126 @@ def fscaleLane (bits : Nat) (x : UInt64) (scaleBits : UInt64) : UInt64 :=
       else
         sign ||| UInt64.ofNat q
 
+def sveVecSizeOfBits (bits : Nat) : VecSize :=
+  if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
+
+def fpLaneIsNaN (bits : Nat) (x : UInt64) : Bool :=
+  let expBits : Nat := if bits == 16 then 5 else if bits == 32 then 8 else 11
+  let fracBits : Nat := bits - 1 - expBits
+  let expMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let exp := (x >>> UInt64.ofNat fracBits) &&& expMask
+  let frac := x &&& fracMask
+  exp == expMask && frac != 0
+
+def ftsmulLane (bits : Nat) (x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let r := (vecFpBinLane (sveVecSizeOfBits bits) .fmul (x &&& mask) (x &&& mask)) &&& mask
+  if fpLaneIsNaN bits r then r
+  else
+    let rc := r &&& ~~~signBit
+    if (y &&& 1) != 0 then rc ||| signBit else rc
+
+def ftsselLane (bits : Nat) (x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let one : UInt64 :=
+    if bits == 16 then 0x3C00 else if bits == 32 then 0x3F800000
+    else 0x3FF0000000000000
+  if (y &&& 1) != 0 then
+    let s := if (y &&& 2) != 0 then signBit else 0
+    one ||| s
+  else if (y &&& 2) != 0 then (x ^^^ signBit) &&& mask
+  else x &&& mask
+
+def ftmadCoeff (bits : Nat) (idx : Nat) : UInt64 :=
+  if bits == 16 then
+    match idx with
+    | 0 => 0x3C00
+    | 1 => 0xB155
+    | 2 => 0x2030
+    | 3 => 0x0000
+    | 4 => 0x0000
+    | 5 => 0x0000
+    | 6 => 0x0000
+    | 7 => 0x0000
+    | 8 => 0x3C00
+    | 9 => 0xB800
+    | 10 => 0x293A
+    | _ => 0x0000
+  else if bits == 32 then
+    match idx with
+    | 0 => 0x3F800000
+    | 1 => 0xBE2AAAAB
+    | 2 => 0x3C088886
+    | 3 => 0xB95008B9
+    | 4 => 0x36369D6D
+    | 5 => 0x00000000
+    | 6 => 0x00000000
+    | 7 => 0x00000000
+    | 8 => 0x3F800000
+    | 9 => 0xBF000000
+    | 10 => 0x3D2AAAA6
+    | 11 => 0xBAB60705
+    | 12 => 0x37CD37CC
+    | _ => 0x00000000
+  else
+    match idx with
+    | 0 => 0x3FF0000000000000
+    | 1 => 0xBFC5555555555543
+    | 2 => 0x3F8111111110F30C
+    | 3 => 0xBF2A01A019B92FC6
+    | 4 => 0x3EC71DE351F3D22B
+    | 5 => 0xBE5AE5E2B60F7B91
+    | 6 => 0x3DE5D8408868552F
+    | 7 => 0x0000000000000000
+    | 8 => 0x3FF0000000000000
+    | 9 => 0xBFE0000000000000
+    | 10 => 0x3FA5555555555536
+    | 11 => 0xBF56C16C16C13A0B
+    | 12 => 0x3EFA01A019B1E8D8
+    | 13 => 0xBE927E4F7282F468
+    | 14 => 0x3E21EE96D2641B13
+    | 15 => 0xBDA8F76380FBB401
+    | _ => 0x0000000000000000
+
+def ftmadLane (bits imm : Nat) (x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let idx : Nat := imm + (if (y &&& signBit) != 0 then 8 else 0)
+  let coeff := ftmadCoeff bits idx
+  let absY := y &&& ~~~signBit &&& mask
+  vecFpBinLane (sveVecSizeOfBits bits) .fadd coeff
+    (vecFpBinLane (sveVecSizeOfBits bits) .fmul (x &&& mask) absY) &&& mask
+
+def sveFtsmulZ (bits vl : Nat) (zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1)
+          (acc.setLane bits i (ftsmulLane bits (zn.getLane bits i) (zm.getLane bits i)))
+  go lanes 0 ZReg.zero
+
+def sveFtsselZ (bits vl : Nat) (zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1)
+          (acc.setLane bits i (ftsselLane bits (zn.getLane bits i) (zm.getLane bits i)))
+  go lanes 0 ZReg.zero
+
+def sveFtmadZ (bits imm vl : Nat) (zdn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let r := ftmadLane bits imm (acc.getLane bits i) (zm.getLane bits i)
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 zdn
+
 def sveFscaleZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
   let mask := laneMaskN bits
   let lanes := vl / bits
@@ -6127,6 +6247,20 @@ def exec (s : State) (i : Instr) : Outcome :=
               let z := sveFrecpxZ (vecSizeBits size) s.sve.vl pred
                 (s.sve.getZ zd) (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd z }
+          | .sveTrig bits op =>
+              match op with
+              | .ftsmul zd zn zm =>
+                  let z := sveFtsmulZ bits.toNat s.sve.vl
+                    (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .ftssel zd zn zm =>
+                  let z := sveFtsselZ bits.toNat s.sve.vl
+                    (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .ftmad imm zdn zm =>
+                  let z := sveFtmadZ bits.toNat imm.toNat s.sve.vl
+                    (s.sve.getZ zdn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zdn z }
           | .sveFscale size pg zd zm =>
               let pred := s.sve.getP pg.toNat
               let z := sveFscaleZ (vecSizeBits size) s.sve.vl pred

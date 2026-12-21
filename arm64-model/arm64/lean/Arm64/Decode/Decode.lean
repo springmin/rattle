@@ -862,6 +862,27 @@ def decode? (w : UInt32) : Option Instr :=
       let vs : VecSize := if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
       some (.vFp (.misc (.sveFrecpx vs (field w 10 3)
         (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF20FC00) = 0x65000C00 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveTrig bits (.ftsmul (regField w 0) (regField w 5)
+        (regField w 16)))))
+  else if (w &&& 0xFF20FC00) = 0x0420B000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveTrig bits (.ftssel (regField w 0) (regField w 5)
+        (regField w 16)))))
+  else if (w &&& 0xFF38FC00) = 0x65108000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.sveTrig bits (.ftmad (field w 16 3)
+        (regField w 0) (regField w 5)))))
   else if (w &&& 0xFF3FE000) = 0x65098000 then
     let sz := field w 22 2
     if sz < 1 then none

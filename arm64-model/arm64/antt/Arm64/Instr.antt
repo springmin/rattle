@@ -408,6 +408,7 @@ pub data Instr : Type 0 where
   sveFdivr : ℕ → ℕ → Reg → Reg → Instr
   sveMla : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   sveMad : Bool → ℕ → ℕ → Reg → Reg → Reg → Reg → Instr
+  sveTrig : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   sveDot : Bool → Reg → Reg → Reg → Instr
   sveMatch : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveNarrowShift : Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
@@ -615,6 +616,30 @@ abbrev pub sveMadZmShift : ℕ
 sveMadZmShift = 16
 abbrev pub sveMadSizeShift : ℕ
 sveMadSizeShift = 22
+abbrev pub sveTrigFtsmul : ℕ
+sveTrigFtsmul = 0
+abbrev pub sveTrigFtssel : ℕ
+sveTrigFtssel = 1
+abbrev pub sveTrigFtmad : ℕ
+sveTrigFtmad = 2
+abbrev pub sveFtsmulBase : ℕ
+sveFtsmulBase = 0x65000C00
+abbrev pub sveFtsmulMask : ℕ
+sveFtsmulMask = 0xFF20FC00
+abbrev pub sveFtsselBase : ℕ
+sveFtsselBase = 0x0420B000
+abbrev pub sveFtsselMask : ℕ
+sveFtsselMask = 0xFF20FC00
+abbrev pub sveFtmadBase : ℕ
+sveFtmadBase = 0x65108000
+abbrev pub sveFtmadMask : ℕ
+sveFtmadMask = 0xFF38FC00
+abbrev pub sveFtmadImmShift : ℕ
+sveFtmadImmShift = 16
+abbrev pub sveFtmadZmShift : ℕ
+sveFtmadZmShift = 5
+abbrev pub sveFtmadSizeShift : ℕ
+sveFtmadSizeShift = 22
 abbrev pub sveDotBase : ℕ
 sveDotBase = 0x44800000
 abbrev pub sveDotMask : ℕ

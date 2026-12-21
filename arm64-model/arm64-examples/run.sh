@@ -1392,6 +1392,18 @@ set +e; "$runner" --vl 256 "$tmp/sve164"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve164 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve164: exit=$rc"
 
+# sve165: SVE trigonometric FTSMUL/FTSSEL/FTMAD at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve165.S" "$tmp/sve165"
+set +e; "$runner" "$tmp/sve165"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve165 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve165: exit=$rc"
+
+# sve166: SVE trigonometric FTSMUL/FTSSEL/FTMAD at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve166.S" "$tmp/sve166"
+set +e; "$runner" --vl 256 "$tmp/sve166"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve166 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve166: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

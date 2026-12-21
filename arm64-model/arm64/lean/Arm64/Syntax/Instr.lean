@@ -185,6 +185,12 @@ inductive VReduceKind where
   | addv | smaxv | sminv | umaxv | uminv | fmaxv | fminv | fmaxnmv | fminnmv
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveTrigOp where
+  | ftsmul (zd zn zm : Reg)
+  | ftssel (zd zn zm : Reg)
+  | ftmad (imm : UInt32) (zdn zm : Reg)
+deriving DecidableEq, Repr, Inhabited
+
 inductive MiscOp where
   | bitSelect (kind : VBitSelectKind) (rd rn rm : Reg)
   | dupLane (size : VecSize) (index : UInt32) (rd rn : Reg)
@@ -292,6 +298,7 @@ inductive MiscOp where
   | sveFpUnary (op : VecFpUnaryKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFrecpx (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFscale (size : VecSize) (pg : UInt32) (zd zm : Reg)
+  | sveTrig (bits : UInt32) (op : SveTrigOp)
   | sveFlogb (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | svePrefetch (isReg : Bool) (prfop kind : UInt32) (pg : UInt32)
       (rn rm : Reg) (imm6 : UInt32)

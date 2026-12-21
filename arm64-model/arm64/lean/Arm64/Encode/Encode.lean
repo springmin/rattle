@@ -1322,6 +1322,22 @@ def encode (i : Instr) : UInt32 :=
                 | _ => 0x651CA000
               base ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                 zd.val.toUInt32
+          | .sveTrig bits op =>
+              let sz : UInt32 :=
+                if bits == 16 then 1 else if bits == 32 then 2 else 3
+              match op with
+              | .ftsmul zd zn zm =>
+                  (0x65000C00 : UInt32) ||| (sz <<< 22) |||
+                    (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
+              | .ftssel zd zn zm =>
+                  (0x0420B000 : UInt32) ||| (sz <<< 22) |||
+                    (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
+              | .ftmad imm zdn zm =>
+                  (0x65108000 : UInt32) ||| (sz <<< 22) |||
+                    ((imm &&& 7) <<< 16) ||| (zm.val.toUInt32 <<< 5) |||
+                    zdn.val.toUInt32
           | .sveFscale size pg zd zm =>
               let sz : UInt32 :=
                 if size == .h8 || size == .h4 then 1
