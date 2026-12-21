@@ -464,6 +464,10 @@ abbrev pub nv2CntpCvalOffset : ℕ
 nv2CntpCvalOffset = 0x178
 abbrev pub nv2CntpCtlOffset : ℕ
 nv2CntpCtlOffset = 0x180
+abbrev pub eretTrapEsrBase : ℕ
+eretTrapEsrBase = 0x6A000000
+abbrev pub hcrEl2ValidMask : ℕ
+hcrEl2ValidMask = 0x2C3C9FFFE1F9
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ

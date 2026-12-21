@@ -18,6 +18,14 @@ def esrForSysRegTrap (id : SysRegId) (isWrite : Bool) (rt : Reg) : UInt32 :=
     (op2 <<< 7) ||| rt.val.toUInt32
   (0x62000000 : UInt32) ||| iss
 
+def elToBits (el : ExceptionLevel) : UInt64 :=
+  match el with
+  | .el0 => 0 | .el1 => 1 | .el2 => 2 | .el3 => 3
+
+def bitsToEl (v : UInt64) : ExceptionLevel :=
+  let b := v &&& 3
+  if b == 0 then .el0 else if b == 1 then .el1 else if b == 2 then .el2 else .el3
+
 def packPState (p : PState) : UInt64 :=
   (if p.n then (1 : UInt64) <<< 31 else 0) |||
   (if p.z then (1 : UInt64) <<< 30 else 0) |||
@@ -26,7 +34,9 @@ def packPState (p : PState) : UInt64 :=
   (if p.d then (1 : UInt64) <<< 9 else 0) |||
   (if p.a then (1 : UInt64) <<< 8 else 0) |||
   (if p.i then (1 : UInt64) <<< 7 else 0) |||
-  (if p.f then (1 : UInt64) <<< 6 else 0)
+  (if p.f then (1 : UInt64) <<< 6 else 0) |||
+  ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
+  (if p.spSel then 1 else 0)
 
 private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
@@ -184,7 +194,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         d := (v &&& ((1 : UInt64) <<< 9)) != 0,
         a := (v &&& ((1 : UInt64) <<< 8)) != 0,
         i := (v &&& ((1 : UInt64) <<< 7)) != 0,
-        f := (v &&& ((1 : UInt64) <<< 6)) != 0 }
+        f := (v &&& ((1 : UInt64) <<< 6)) != 0,
+        el := bitsToEl ((v >>> 2) &&& 3),
+        spSel := (v &&& 1) != 0,
+        virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl1 := p' } }
   | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
   | .farEl1 => writeFarEl1 m v
@@ -227,7 +240,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .erxPfGctlEl1 => { m with sys := { m.sys with erxPfGctlEl1 := v } }
   | .erxPfGcdnEl1 => { m with sys := { m.sys with erxPfGcdnEl1 := v } }
   | .csselrEl1 => { m with sys := { m.sys with csselrEl1 := v } }
-  | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v } }
+  | .hcrEl2 => { m with sys := { m.sys with hcrEl2 := v &&& hcrEl2ValidMask } }
   | .cptrEl2 => { m with sys := { m.sys with cptrEl2 := v } }
   | .smcrEl2 => { m with sys := { m.sys with smcrEl2 := v } }
   | .vncrEl2 => { m with sys := { m.sys with vncrEl2 := v &&& ~~~(0xFFF : UInt64) } }
@@ -245,7 +258,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         d := (v &&& ((1 : UInt64) <<< 9)) != 0,
         a := (v &&& ((1 : UInt64) <<< 8)) != 0,
         i := (v &&& ((1 : UInt64) <<< 7)) != 0,
-        f := (v &&& ((1 : UInt64) <<< 6)) != 0 }
+        f := (v &&& ((1 : UInt64) <<< 6)) != 0,
+        el := bitsToEl ((v >>> 2) &&& 3),
+        spSel := (v &&& 1) != 0,
+        virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl2 := p' } }
   | .esrEl2 => { m with sys := { m.sys with esrEl2 := v.toUInt32 } }
   | .farEl2 => { m with sys := { m.sys with farEl2 := v } }
@@ -321,7 +337,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         d := (v &&& ((1 : UInt64) <<< 9)) != 0,
         a := (v &&& ((1 : UInt64) <<< 8)) != 0,
         i := (v &&& ((1 : UInt64) <<< 7)) != 0,
-        f := (v &&& ((1 : UInt64) <<< 6)) != 0 }
+        f := (v &&& ((1 : UInt64) <<< 6)) != 0,
+        el := bitsToEl ((v >>> 2) &&& 3),
+        spSel := (v &&& 1) != 0,
+        virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl3 := p' } }
   | .esrEl3 => { m with sys := { m.sys with esrEl3 := v.toUInt32 } }
   | .farEl3 => { m with sys := { m.sys with farEl3 := v } }
@@ -362,7 +381,9 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   | .running s => .running (tickAndService { m with cpu := s } 1)
   | .halted c => .halted c
   | .fault r => .fault r
-  | .eret s => .running (tickAndService (eret { m with cpu := s }) 1)
+  | .eret s =>
+      let m' := { m with cpu := { s with pc := s.pc - 4 } }
+      .running (tickAndService (eretSystem m') 1)
   | .svc s imm =>
       let m' := { m with cpu := s }
       if takeSvc then
@@ -381,25 +402,35 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
           let v := m.cpu.mem.read64 addr
           .running (tickAndService { m with cpu := s.setReg rd v } 1)
       | none =>
-          match trapSysRegAccess m s id false rd with
-          | some trapped => .running (tickAndService trapped 1)
+          match nv2RegRedirect? m id with
+          | some regId =>
+              .running (tickAndService
+                { m with cpu := s.setReg rd (readSysReg m regId) } 1)
           | none =>
-              if id == .iccIar1El1 then
-                let (irq?, gic') := m.gic.acknowledge
-                let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
-                .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
-              else
-                .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
+              match trapSysRegAccess m s id false rd with
+              | some trapped => .running (tickAndService trapped 1)
+              | none =>
+                  if id == .iccIar1El1 then
+                    let (irq?, gic') := m.gic.acknowledge
+                    let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
+                    .running (tickAndService { m with gic := gic', cpu := s.setReg rd v } 1)
+                  else
+                    .running (tickAndService { m with cpu := s.setReg rd (readSysReg m id) } 1)
   | .sysWrite s id rn =>
       match nv2RedirectAddress? m id with
       | some addr =>
           let mem' := s.mem.write64 addr (s.getReg rn)
           .running (tickAndService { m with cpu := { s with mem := mem' } } 1)
       | none =>
-          match trapSysRegAccess m s id true rn with
-          | some trapped => .running (tickAndService trapped 1)
+          match nv2RegRedirect? m id with
+          | some regId =>
+              .running (tickAndService
+                (writeSysReg { m with cpu := s } regId (s.getReg rn)) 1)
           | none =>
-              .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
+              match trapSysRegAccess m s id true rn with
+              | some trapped => .running (tickAndService trapped 1)
+              | none =>
+                  .running (tickAndService (writeSysReg { m with cpu := s } id (s.getReg rn)) 1)
   | .tlbi s isVa isInner rt =>
       .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
   | .tlbiOp s op2 isInner rt =>

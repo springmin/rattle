@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2095 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2099 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -431,7 +431,13 @@ Implemented in `arm64/lean`:
   and virtual timer system registers (HCR_EL2/VTCR_EL2/VTTBR_EL2/CNTVOFF_EL2/
   VNCR_EL2 and NV1-gated CNTV_CTL/CVAL_EL0, CNTP_CTL/CVAL_EL0, CPACR_EL1,
   SMCR_EL1 and related EL1 state) via VNCR_EL2+offset, with MRS/MSR
-  end-to-end redirect tests and EL2/EL1 trap precedence
+  end-to-end redirect tests and EL2/EL1 trap precedence,
+  NV/NV2 nested virtualization completion slices: SPSR_EL1 virtual-EL2 M[3:2]
+  reporting on EL1-to-EL1 exception entry, ERET trap to EL2 with EC=0x1A
+  (0x6A000000) under effective HCR_EL2.NV, NV2 EL2-to-EL1 register
+  redirection (ELR/ESR/FAR/SPSR_EL2 to _EL1), NV1 stage-1 permission mode
+  (AP/PXN/UXN decode changes and AArch64_IsUnprivAccessPriv), and HCR_EL2
+  valid writable-bit masking (0x2C3C9FFFE1F9)
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

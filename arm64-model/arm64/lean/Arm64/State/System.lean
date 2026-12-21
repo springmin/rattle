@@ -38,6 +38,8 @@ structure PState where
   f : Bool := false
   el : ExceptionLevel := .el1
   spSel : Bool := false
+  /-- SPSR reports virtual EL2 (M[3:2] = '10') without changing actual EL. -/
+  virtualEl2 : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
@@ -456,6 +458,55 @@ def smeAccessEnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
       (cptrEl2SmenDisabledAt m el || cptrEl2FpDisabledAt m el) then false
   else true
 
+/-- Whether an exception from EL1 to EL1 reports virtual EL2 (M[3:2] = '10')
+    in SPSR_EL1: EffectiveHCR_EL2_NVx() in {'x01', '111'}. -/
+def nvxReportsVirtualEl2 (m : MachineState) : Bool :=
+  let nvx := effectiveHcrNvx m
+  (nvx &&& (1 : UInt32)) != 0 &&
+    ((nvx &&& (2 : UInt32)) == 0 || (nvx &&& (4 : UInt32)) != 0)
+
+/-- ERET from EL1 traps to EL2 with Exception_ERetTrap when HCR_EL2.NV is effective. -/
+def eretTrapsToEl2 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 && (effectiveHcrNvx m &&& (1 : UInt32)) != 0
+
+def esrForEretTrap : UInt32 := 0x6A000000
+
+/-- FEAT_NV2 EL2-to-EL1 register redirection for EL1 accesses to selected EL2
+    registers (QEMU ARM_CP_NV2_REDIRECT). -/
+def nv2RegRedirect? (m : MachineState) (id : SysRegId) : Option SysRegId :=
+  if !nv2ActiveAtEl1 m then none
+  else
+    match id with
+    | .elrEl2 => some .elrEl1
+    | .esrEl2 => some .esrEl1
+    | .farEl2 => some .farEl1
+    | .spsrEl2 => some .spsrEl1
+    | _ => none
+
+/-- HCR_EL2 implemented/valid bit writable mask for this model. -/
+def hcrEl2ValidMask : UInt64 :=
+  hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
+    ((1 : UInt64) <<< 6) ||| ((1 : UInt64) <<< 7) ||| ((1 : UInt64) <<< 8) |||
+    hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
+    hcrTid2Bit ||| hcrTid3Bit ||| hcrTscBit ||| hcrTidcpBit |||
+    hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
+    hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
+    ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
+    hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit
+
+/-- AArch64_IsUnprivAccessPriv: whether an unprivileged load/store is treated
+    as privileged at the current exception level (FEAT_NV1/NVx and VHE host). -/
+def aarch64IsUnprivAccessPriv (m : MachineState) : Bool :=
+  match m.sys.currentEl with
+  | .el0 => false
+  | .el1 => (effectiveHcrNvx m &&& (3 : UInt32)) == 3
+  | .el2 => !(effectiveHcrE2H m && effectiveTge m)
+  | .el3 => true
+
+/-- NV1 stage-1 translation permission mode: effective NVx[1]. -/
+def nv1Stage1Enabled (m : MachineState) : Bool :=
+  (effectiveHcrNvx m &&& (2 : UInt32)) != 0
+
 /-- EL2 is executing in host mode with HCR_EL2.E2H=1. -/
 def vheActive (m : MachineState) : Bool :=
   m.sys.currentEl == .el2 && effectiveHcrE2H m
@@ -544,12 +595,16 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
   else
     let pstate : PState :=
       { savedPstate with d := true, a := true, i := true, f := true, el := .el1 }
+    let spsrPstate :=
+      if m.sys.currentEl == .el1 && nvxReportsVirtualEl2 m then
+        { savedPstate with virtualEl2 := true }
+      else savedPstate
     let sys :=
       { m.sys with
           currentEl := .el1
           pstate := pstate
           elrEl1 := m.cpu.pc
-          spsrEl1 := savedPstate
+          spsrEl1 := spsrPstate
           esrEl1 := esr
           farEl1 := far }
     let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl1 kind source }
@@ -628,6 +683,11 @@ def eret (m : MachineState) : MachineState :=
     let cpu := { m.cpu with pc := m.sys.elrEl1, flags := spsr.toFlags }
     let sys := { m.sys with currentEl := spsr.el, pstate := spsr }
     { m with cpu := cpu, sys := sys }
+
+def eretSystem (m : MachineState) : MachineState :=
+  if eretTrapsToEl2 m then
+    takeExceptionToEl2 m .synchronous .lowerA64 esrForEretTrap
+  else eret m
 
 /-- Source group used by an SVC from the current exception level. -/
 def svcSource (p : PState) : ExceptionSource :=
@@ -1066,6 +1126,6 @@ theorem eret_restores_el (m : MachineState) :
   · simp [eret, takeException, h, PState.ofFlags]
   · by_cases h2 : exceptionTargetsEl2 m .irq
     · simp [eret, takeException, h, h2, PState.ofFlags]
-    · simp [eret, takeException, h, h2, PState.ofFlags]
+    · simp [eret, takeException, h, h2, PState.ofFlags] <;> split <;> rfl
 
 end Arm64

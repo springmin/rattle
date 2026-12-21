@@ -5,6 +5,11 @@ import Arm64.State.System
 
 namespace Arm64
 
+private def translateStage1 (m : MachineState) (va : UInt64)
+    (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
+  translateAccessWithNv1 .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
+    (nv1Stage1Enabled m)
+
 inductive AccessOutcome where
   | ok (value : UInt64) (m : MachineState)
   | fault (m : MachineState) (f : TranslationFault)
@@ -34,7 +39,7 @@ def mmuLoad64 (m : MachineState) (va : UInt64) : AccessOutcome :=
     .ok (m.cpu.mem.read64 va) m
   else
     let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-    match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .read priv with
+    match translateStage1 m va .read priv with
     | .ok pa _ => .ok (m.cpu.mem.read64 pa) m
     | .fault f =>
         let m' := translationFaultState m f va
@@ -46,7 +51,7 @@ def mmuStore64 (m : MachineState) (va value : UInt64) : AccessOutcome :=
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 va value } }
   else
     let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-    match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .write priv with
+    match translateStage1 m va .write priv with
     | .ok pa _ =>
         .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 pa value } }
     | .fault f =>
@@ -63,7 +68,7 @@ def mmuLoad64Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
     | some e => .ok (m.cpu.mem.read64 (e.paPage ||| (va &&& 0xFFF))) m
     | none =>
         let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-        match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .read priv with
+        match translateStage1 m va .read priv with
         | .ok pa attrs =>
             let tlb' := m.tlb.insert va pa attrs
             .ok (m.cpu.mem.read64 pa) { m with tlb := tlb' }
@@ -82,7 +87,7 @@ def mmuStore64Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
         .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 pa value } }
     | none =>
         let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-        match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .write priv with
+        match translateStage1 m va .write priv with
         | .ok pa attrs =>
             let tlb' := m.tlb.insert va pa attrs
             .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write64 pa value } }
@@ -100,7 +105,7 @@ def mmuLoad32Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
     | some e => .ok (m.cpu.mem.read32 (e.paPage ||| (va &&& 0xFFF))).toUInt64 m
     | none =>
         let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-        match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .read priv with
+        match translateStage1 m va .read priv with
         | .ok pa attrs =>
             let tlb' := m.tlb.insert va pa attrs
             .ok (m.cpu.mem.read32 pa).toUInt64 { m with tlb := tlb' }
@@ -119,7 +124,7 @@ def mmuStore32Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
         .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write32 pa value.toUInt32 } }
     | none =>
         let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-        match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .write priv with
+        match translateStage1 m va .write priv with
         | .ok pa attrs =>
             let tlb' := m.tlb.insert va pa attrs
             .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write32 pa value.toUInt32 } }
@@ -147,7 +152,7 @@ def mmuLoadSized (m : MachineState) (va : UInt64) (size : Nat) : AccessOutcome :
     | some e => .ok (readN m.cpu.mem (e.paPage ||| (va &&& 0xFFF)) size) m
     | none =>
         let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-        match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .read priv with
+        match translateStage1 m va .read priv with
         | .ok pa attrs =>
             let tlb' := m.tlb.insert va pa attrs
             .ok (readN m.cpu.mem pa size) { m with tlb := tlb' }
@@ -166,7 +171,7 @@ def mmuStoreSized (m : MachineState) (va value : UInt64) (size : Nat) : AccessOu
         .ok 0 { m with cpu := { m.cpu with mem := writeN m.cpu.mem pa value size } }
     | none =>
         let priv := if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-        match translateAccess .g4k m.sys.ttbr0El1 m.cpu.mem va .write priv with
+        match translateStage1 m va .write priv with
         | .ok pa attrs =>
             let tlb' := m.tlb.insert va pa attrs
             .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := writeN m.cpu.mem pa value size } }

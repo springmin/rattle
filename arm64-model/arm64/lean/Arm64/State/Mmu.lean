@@ -83,8 +83,23 @@ def decodeMemAttributes (d : UInt64) : MemAttributes :=
     pxn := (d &&& ((1 : UInt64) <<< 53)) != 0
     uxn := (d &&& ((1 : UInt64) <<< 54)) != 0 }
 
-def checkPermission (d : UInt64) (access : AccessType) (priv : AccessPrivilege) : Bool :=
-  let a := decodeMemAttributes d
+/-- NV1 stage-1 leaf permission decode: AP[2:1] = descriptor[7]::'0' and
+    PXN uses descriptor[54] in the EL1&0 regime. -/
+def decodeMemAttributesNv1 (d : UInt64) : MemAttributes :=
+  let ap2 := (d &&& ((1 : UInt64) <<< 7)) != 0
+  let pxn54 := (d &&& ((1 : UInt64) <<< 54)) != 0
+  { attrIndx := u64Bits d 2 3
+    shareability := u64Bits d 8 2
+    accessFlag := descAccessFlag d
+    privilegedRW := !ap2
+    userAccessible := false
+    writable := !ap2
+    pxn := pxn54
+    uxn := pxn54 }
+
+def checkPermissionWithNv1 (d : UInt64) (access : AccessType)
+    (priv : AccessPrivilege) (nv1 : Bool) : Bool :=
+  let a := if nv1 then decodeMemAttributesNv1 d else decodeMemAttributes d
   match access with
   | .execute =>
       match priv with
@@ -99,8 +114,11 @@ def checkPermission (d : UInt64) (access : AccessType) (priv : AccessPrivilege) 
       | .user => a.userAccessible
       | .kernel => true
 
+def checkPermission (d : UInt64) (access : AccessType) (priv : AccessPrivilege) : Bool :=
+  checkPermissionWithNv1 d access priv false
+
 private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
-    (access : AccessType) (priv : AccessPrivilege) (isRoot : Bool) :
+    (access : AccessType) (priv : AccessPrivilege) (nv1 isRoot : Bool) :
     List Nat → UInt64 → TranslationResult
   | [], _ => .fault .invalidDescriptor
   | [last], table =>
@@ -108,7 +126,7 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       if !descValid d then .fault .invalidDescriptor
       else if !descIsTable d then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
-      else if !checkPermission d access priv then .fault .permission
+      else if !checkPermissionWithNv1 d access priv nv1 then .fault .permission
       else
         let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
         .ok pa (leafAttrs d)
@@ -116,20 +134,26 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       let d := readDescriptor mem table (tableIndex va indexBits shift)
       if !descValid d then .fault .invalidDescriptor
       else if descIsTable d then
-        traverse mem va offsetBits indexBits access priv false rest (descTableAddr d offsetBits)
+        traverse mem va offsetBits indexBits access priv nv1 false rest (descTableAddr d offsetBits)
       else if isRoot then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
-      else if !checkPermission d access priv then .fault .permission
+      else if !checkPermissionWithNv1 d access priv nv1 then .fault .permission
       else
         let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
         .ok pa (leafAttrs d)
 
-/-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules. -/
-def translateAccess (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : Memory)
-    (va : UInt64) (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
+/-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules, with
+    an option for FEAT_NV1 stage-1 permission interpretation. -/
+def translateAccessWithNv1 (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : Memory)
+    (va : UInt64) (access : AccessType) (priv : AccessPrivilege) (nv1 : Bool) :
+    TranslationResult :=
   let (offsetBits, indexBits, shifts) := granuleGeometry g
   let root := ttbr0El1 &&& outputAddrMask offsetBits
-  traverse mem va offsetBits indexBits access priv true shifts root
+  traverse mem va offsetBits indexBits access priv nv1 true shifts root
+
+def translateAccess (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : Memory)
+    (va : UInt64) (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
+  translateAccessWithNv1 g ttbr0El1 mem va access priv false
 
 /-- Backward-compatible 4 KiB kernel-read stage-1 translation through EL1 TTBR0. -/
 def translate4k (ttbr0El1 : UInt64) (mem : Memory) (va : UInt64) : TranslationResult :=

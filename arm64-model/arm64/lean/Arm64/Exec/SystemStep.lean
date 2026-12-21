@@ -718,7 +718,9 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | .running s => .running (advance { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r
-  | .eret s => .running (advance (eret { m with cpu := s }))
+  | .eret s =>
+      let m' := { m with cpu := { s with pc := s.pc - 4 } }
+      .running (advance (eretSystem m'))
   | .sysRead _ _ _ => .fault "MRS requires the extended system step"
   | .sysWrite _ _ _ => .fault "MSR requires the extended system step"
   | .tlbi s isVa isInner rt =>
