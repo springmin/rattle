@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4307 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4337 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -712,6 +712,11 @@ Implemented in `arm64/lean`:
   XPACLRI; branch authentication BRAA/BRAB/BLRAA/BLRAB with zero-modifier
   aliases, RETAA/RETAB and ERETAA/ERETAB with SP-modifier authentication,
   FGT/ERET-trap precedence and PACTrap routing; Arm64Example/PauthBranch.lean,
+  PAuth FPAC/FPACCOMBINE and PACFail exception mode (EC=0x1C with
+  data/key syndrome and EL0/TGE routing), PAuth2 XOR verification, and
+  TCR-derived TBI0/TBI1/TBID0/TBID1/MTX0/MTX1 interaction preserving TBI
+  top-byte/tag nibble or MTX tag nibble across sign/auth/strip;
+  Arm64Example/PauthModes.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

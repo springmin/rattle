@@ -1313,3 +1313,35 @@ abbrev pub pauthRangeBit : ℕ
 pauthRangeBit = 0x80000000000000
 abbrev pub pauthErrorBitsMask : ℕ
 pauthErrorBitsMask = 0x6000000000000000
+
+-- PAuth FPAC/PACFail and TBI/MTX mode constants.
+abbrev pub pauthFailSyndromeDataBit : ℕ
+pauthFailSyndromeDataBit = 2
+abbrev pub pauthTopNibbleMask : ℕ
+pauthTopNibbleMask = 0xF000000000000000
+abbrev pub pauthTagNibbleMask : ℕ
+pauthTagNibbleMask = 0x0F00000000000000
+abbrev pub pauthExt55Mask : ℕ
+pauthExt55Mask = 0x00FF000000000000
+abbrev pub pauthLow53Mask : ℕ
+pauthLow53Mask = 0x001FFFFFFFFFFFFF
+abbrev pub pauthErrHighMask : ℕ
+pauthErrHighMask = 0xFF80000000000000
+abbrev pub pauthTcrTbi0Shift : ℕ
+pauthTcrTbi0Shift = 37
+abbrev pub pauthTcrTbi1Shift : ℕ
+pauthTcrTbi1Shift = 38
+abbrev pub pauthTcrTbid0Shift : ℕ
+pauthTcrTbid0Shift = 51
+abbrev pub pauthTcrTbid1Shift : ℕ
+pauthTcrTbid1Shift = 52
+abbrev pub pauthTcrMtx0Shift : ℕ
+pauthTcrMtx0Shift = 60
+abbrev pub pauthTcrMtx1Shift : ℕ
+pauthTcrMtx1Shift = 61
+abbrev pub pauthTcrSingleTbiShift : ℕ
+pauthTcrSingleTbiShift = 20
+abbrev pub pauthTcrSingleTbidShift : ℕ
+pauthTcrSingleTbidShift = 29
+abbrev pub pauthTcrSingleMtxShift : ℕ
+pauthTcrSingleMtxShift = 33

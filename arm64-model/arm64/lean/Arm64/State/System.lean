@@ -1185,11 +1185,38 @@ def pauthKeyEnabledAt (m : MachineState) (k : PauthKeyKind) : Bool :=
   | .ga => true
   | _ => (pauthSctlrForEl m &&& pauthEnableBit k) != 0
 
-/-- Copy architectural PAuth enable state into the pure execution State. -/
+def pauthBitAt (v : UInt64) (n : Nat) : Bool :=
+  ((v >>> UInt64.ofNat n) &&& 1) != 0
+
+/-- TCR and two-range flag governing the current stage-1 PAuth/TBI regime.
+    EL1/EL0 non-host and VHE host use the two-range layout (TBI0/1 at
+    37/38, TBID0/1 at 51/52, MTX0/1 at 60/61); EL2 non-VHE and EL3 use the
+    single-range layout (TBI 20, TBID 29, MTX 33). -/
+def pauthTcrForEl (m : MachineState) : UInt64 × Bool :=
+  let el := m.sys.currentEl
+  if el == .el3 then (m.sys.tcrEl3, false)
+  else if el == .el2 then
+    if effectiveHcrE2H m then (m.sys.tcrEl2, true)
+    else (m.sys.tcrEl2, false)
+  else if el == .el0 && elIsInHost m .el0 then (m.sys.tcrEl2, true)
+  else (m.sys.tcrEl1, true)
+
+/-- Copy architectural PAuth enable state and TCR TBI/TBID/MTX bits into the
+    pure execution State, preserving configured FPAC/PAuth2 mode flags. -/
 def syncPauthToCpu (m : MachineState) : MachineState :=
   let sctlr := pauthSctlrForEl m
+  let (tcr, twoRanges) := pauthTcrForEl m
+  let mode :=
+    { m.cpu.pauth.mode with
+      tbi0 := if twoRanges then pauthBitAt tcr 37 else pauthBitAt tcr 20
+      tbi1 := if twoRanges then pauthBitAt tcr 38 else pauthBitAt tcr 20
+      tbid0 := if twoRanges then pauthBitAt tcr 51 else pauthBitAt tcr 29
+      tbid1 := if twoRanges then pauthBitAt tcr 52 else pauthBitAt tcr 29
+      mtx0 := if twoRanges then pauthBitAt tcr 60 else pauthBitAt tcr 33
+      mtx1 := if twoRanges then pauthBitAt tcr 61 else pauthBitAt tcr 33 }
   { m with cpu := { m.cpu with
       pauth := { m.cpu.pauth with
+        mode := mode
         enIA := (sctlr &&& sctlrEnIaBit) != 0
         enIB := (sctlr &&& sctlrEnIbBit) != 0
         enDA := (sctlr &&& sctlrEnDaBit) != 0
@@ -1407,6 +1434,27 @@ def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
   let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl2 kind source }
   { m with cpu := cpu, sys := sys }
 
+/-- Take a PACFail exception (EC=0x1C) targeting the current EL, with EL0
+    routing to EL2 when HCR_EL2.E2H&TGE is set, otherwise EL1. -/
+def pacFailException (m : MachineState) (syndrome : UInt32) : MachineState :=
+  let esr := esrForPacFail syndrome
+  let el := m.sys.currentEl
+  if el == .el0 then
+    if effectiveHcrE2H m && effectiveTge m then
+      takeExceptionToEl2 m .synchronous .lowerA64 esr
+    else
+      takeExceptionToEl1 m .synchronous .lowerA64 esr
+  else
+    let source : ExceptionSource :=
+      if m.sys.pstate.el == .el0 then .lowerA64
+      else if m.sys.pstate.spSel then .currentSPx else .currentSP0
+    if el == .el1 then
+      takeExceptionToEl1 m .synchronous source esr
+    else if el == .el2 then
+      takeExceptionToEl2 m .synchronous source esr
+    else
+      takeExceptionToEl3 m .synchronous source esr
+
 /-- Debug exception ESR builder. Events are encoded in EC bits [29:27]:
     HWBP=0, HWSS=1, HWWP=2, BRK=6; bit 26 selects same-EL vs lower-EL. -/
 def esrForDebugEvent (event : Nat) (sameEl : Bool) : UInt32 :=
@@ -1525,12 +1573,13 @@ def eretPacSystem (m : MachineState) (keyB : Bool) : MachineState :=
         let k : PauthKeyKind := if keyB then .ib else .ia
         let elr := currentElElr m
         let sp := m.cpu.getReg (x 31) true
-        let target :=
-          if pauthKeyEnabledAt m k then
-            pauthAuthPointer elr sp
-              (m.cpu.pauth.keyHi k) (m.cpu.pauth.keyLo k) k.keyNumber
-          else elr
-        eretWithTarget m target
+        if !pauthKeyEnabledAt m k then eretWithTarget m elr
+        else
+          let res := pauthAuthPointerMode m.cpu.pauth.mode false
+            elr sp (m.cpu.pauth.keyHi k) (m.cpu.pauth.keyLo k) k.keyNumber
+          if res.failed && m.cpu.pauth.mode.fpacCombine then
+            pacFailException m (pauthFailSyndrome false k.keyNumber)
+          else eretWithTarget m res.value
 
 /-- Source group used by an SVC from the current exception level. -/
 def svcSource (p : PState) : ExceptionSource :=

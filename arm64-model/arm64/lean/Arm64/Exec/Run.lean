@@ -20,6 +20,7 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .fault r => .fault r
     | .eret _ => .fault "ERET requires the system-state executor"
     | .eretPac _ _ => .fault "ERETAA/ERETAB require the system-state executor"
+    | .pacFail _ _ => .fault "PACFail requires the system-state executor"
     | .sysRead _ _ _ => .fault "MRS requires the system-state executor"
     | .sysWrite _ _ _ => .fault "MSR requires the system-state executor"
     | .hvc _ _ => .fault "HVC requires the system-state executor"

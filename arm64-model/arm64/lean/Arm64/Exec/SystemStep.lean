@@ -923,6 +923,9 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | .eretPac s keyB =>
       let m' := { m with cpu := { s with pc := s.pc - 4 } }
       .running (advance (eretPacSystem m' keyB))
+  | .pacFail s syndrome =>
+      let m' := { m with cpu := { s with pc := s.pc - 4 } }
+      .running (advance (pacFailException m' syndrome))
   | .sysRead _ _ _ => .fault "MRS requires the extended system step"
   | .sysWrite _ _ _ => .fault "MSR requires the extended system step"
   | .tlbi s isVa isInner rt =>
