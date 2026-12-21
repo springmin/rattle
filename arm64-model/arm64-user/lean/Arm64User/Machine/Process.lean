@@ -45,6 +45,7 @@ deriving DecidableEq, Repr, Inhabited
 /-- A blocked wait4 waiter (parent pid, child filter, status/rusage user buffers). -/
 structure Wait4Waiter where
   pid : UInt64 := 0
+  callerPgid : UInt64 := 0
   filterPid : UInt64 := 0
   statusAddr : UInt64 := 0
   options : UInt64 := 0
@@ -548,22 +549,44 @@ def ProcessTable.exitGroup (t : ProcessTable) (pid code : UInt64) : ProcessTable
   { t with entries := t.entries.map (fun e =>
       if e.1 == pid then (e.1, e.2.exitGroup code) else e) }
 
-def waitPidMatches (filterPid childPid : UInt64) : Bool :=
-  filterPid == 0 || isError filterPid || filterPid == childPid
+/-- Linux wait4/waitpid pid filter: positive pid matches one child,
+    zero matches the caller's process group, -1 matches any child,
+    and other negative values match children in process group `-pid`. -/
+def waitPidMatches (callerPgid filterPid childPid childPgid : UInt64) : Bool :=
+  if filterPid == 0 then
+    childPgid == callerPgid
+  else if filterPid == 0xFFFFFFFFFFFFFFFF then
+    true
+  else if isError filterPid then
+    childPgid == (0 - filterPid)
+  else
+    filterPid == childPid
 
 private def zeroRusageWords (m : Memory) (addr : UInt64) : Nat → Memory
   | 0 => m
   | n + 1 => zeroRusageWords (m.write64 (addr + UInt64.ofNat (n * 8)) 0) addr n
 
-def ProcessTable.findExitedChild? (t : ProcessTable) (parentPid filterPid : UInt64) :
+def ProcessTable.callerPgidOf (t : ProcessTable) (parentPid : UInt64) : UInt64 :=
+  match t.find? parentPid with
+  | some p => p.pgid
+  | none => 0
+
+def ProcessTable.findExitedChildFor? (t : ProcessTable) (parentPid callerPgid filterPid : UInt64) :
     Option (UInt64 × Process) :=
   t.entries.find? (fun e =>
-    e.2.parentPid == parentPid && waitPidMatches filterPid e.1 &&
+    e.2.parentPid == parentPid &&
+    waitPidMatches callerPgid filterPid e.1 e.2.pgid &&
     match e.2.exitCode with | some _ => true | none => false)
 
+def ProcessTable.findExitedChild? (t : ProcessTable) (parentPid filterPid : UInt64) :
+    Option (UInt64 × Process) :=
+  t.findExitedChildFor? parentPid (t.callerPgidOf parentPid) filterPid
+
 def ProcessTable.hasMatchingChild (t : ProcessTable) (parentPid filterPid : UInt64) : Bool :=
+  let callerPgid := t.callerPgidOf parentPid
   t.entries.any (fun e =>
-    e.2.parentPid == parentPid && waitPidMatches filterPid e.1)
+    e.2.parentPid == parentPid &&
+    waitPidMatches callerPgid filterPid e.1 e.2.pgid)
 
 /-- Reap one exited child: encode its wait status into the parent's memory,
     zero rusage when requested, and remove the child table entry. -/
@@ -598,7 +621,7 @@ private def wait4WakeLoop (ws : List Wait4Waiter) (t : ProcessTable)
   match ws with
   | [] => ({ t with wait4Waiters := remaining }, woken)
   | w :: rest =>
-      match t.findExitedChild? w.pid w.filterPid with
+      match t.findExitedChildFor? w.pid w.callerPgid w.filterPid with
       | some (childPid, child) =>
           let t' := t.reapChild w.pid childPid child w.statusAddr w.rusage
           let t'' := t'.setProcessReg w.pid (x 0) childPid
@@ -606,10 +629,17 @@ private def wait4WakeLoop (ws : List Wait4Waiter) (t : ProcessTable)
       | none =>
           match t.find? w.pid with
           | some p =>
-              if p.signals.nextDeliverable?.isSome then
-                let t' := t.setProcessReg w.pid (x 0) (errnoValue eintr)
-                wait4WakeLoop rest t' remaining (woken ++ [w.pid])
-              else wait4WakeLoop rest t (remaining ++ [w]) woken
+              match p.signals.nextDeliverable? with
+              | some signo =>
+                  let action := p.sigactionFor signo
+                  let realHandler := action.handler != sigDfl && action.handler != sigIgn
+                  if action.handler == sigIgn ||
+                      (realHandler && (action.flags &&& saRestart) != 0) then
+                    wait4WakeLoop rest t (remaining ++ [w]) woken
+                  else
+                    let t' := t.setProcessReg w.pid (x 0) (errnoValue eintr)
+                    wait4WakeLoop rest t' remaining (woken ++ [w.pid])
+              | none => wait4WakeLoop rest t (remaining ++ [w]) woken
           | none => wait4WakeLoop rest t remaining woken
 
 /-- Complete or interrupt blocked wait4 waiters after a child exit or signal. -/
@@ -621,7 +651,8 @@ def ProcessTable.wakeWait4Waiters (t : ProcessTable) : ProcessTable × List UInt
     until woken by child exit or an unblocked signal (EINTR). -/
 def ProcessTable.wait4 (t : ProcessTable) (parentPid filterPid statusAddr options rusage : UInt64) :
     ProcessTable × UInt64 :=
-  match t.findExitedChild? parentPid filterPid with
+  let callerPgid := t.callerPgidOf parentPid
+  match t.findExitedChildFor? parentPid callerPgid filterPid with
   | some (childPid, child) =>
       (t.reapChild parentPid childPid child statusAddr rusage, childPid)
   | none =>
@@ -631,14 +662,32 @@ def ProcessTable.wait4 (t : ProcessTable) (parentPid filterPid statusAddr option
           match t.find? parentPid with
           | none => (t, errnoValue esrch)
           | some p =>
-              if p.signals.nextDeliverable?.isSome then (t, errnoValue eintr)
-              else
-                let waiter : Wait4Waiter :=
-                  { pid := parentPid, filterPid := filterPid, statusAddr := statusAddr,
-                    options := options, rusage := rusage }
-                let waiters :=
-                  (t.wait4Waiters.filter (fun w => w.pid != parentPid)) ++ [waiter]
-                ({ t with wait4Waiters := waiters }, 0)
+              match p.signals.nextDeliverable? with
+              | some signo =>
+                  let action := p.sigactionFor signo
+                  if action.handler != sigDfl && action.handler != sigIgn &&
+                      (action.flags &&& saRestart) != 0 then
+                    let waiter : Wait4Waiter :=
+                      { pid := parentPid, callerPgid := callerPgid, filterPid := filterPid,
+                        statusAddr := statusAddr, options := options, rusage := rusage }
+                    let waiters :=
+                      (t.wait4Waiters.filter (fun w => w.pid != parentPid)) ++ [waiter]
+                    ({ t with wait4Waiters := waiters }, 0)
+                  else if action.handler == sigIgn then
+                    let waiter : Wait4Waiter :=
+                      { pid := parentPid, callerPgid := callerPgid, filterPid := filterPid,
+                        statusAddr := statusAddr, options := options, rusage := rusage }
+                    let waiters :=
+                      (t.wait4Waiters.filter (fun w => w.pid != parentPid)) ++ [waiter]
+                    ({ t with wait4Waiters := waiters }, 0)
+                  else (t, errnoValue eintr)
+              | none =>
+                  let waiter : Wait4Waiter :=
+                    { pid := parentPid, callerPgid := callerPgid, filterPid := filterPid,
+                      statusAddr := statusAddr, options := options, rusage := rusage }
+                  let waiters :=
+                    (t.wait4Waiters.filter (fun w => w.pid != parentPid)) ++ [waiter]
+                  ({ t with wait4Waiters := waiters }, 0)
       else (t, errnoValue echild)
 
 def ProcessTable.setPgid (t : ProcessTable) (callerPid pidArg pgidArg : UInt64) :
@@ -686,6 +735,38 @@ def ProcessTable.setSid (t : ProcessTable) (callerPid : UInt64) : ProcessTable �
           else e)
         ({ t with entries := entries' }, p.pid)
 
+/-- Resolve Linux kill(2) target processes: positive pid targets one process,
+    zero targets the caller's process group, -1 targets all other processes,
+    and other negative values broadcast to process group `-pid`. -/
+def ProcessTable.killTargets (t : ProcessTable) (callerPid targetPid : UInt64) : List UInt64 :=
+  let callerPgid := t.callerPgidOf callerPid
+  if targetPid == 0 then
+    (t.entries.filter (fun e => e.2.pgid == callerPgid)).map (·.1)
+  else if targetPid == 0xFFFFFFFFFFFFFFFF then
+    (t.entries.filter (fun e => e.1 != 1 && e.1 != callerPid)).map (·.1)
+  else if isError targetPid then
+    let group := 0 - targetPid
+    (t.entries.filter (fun e => e.2.pgid == group)).map (·.1)
+  else
+    match t.find? targetPid with
+    | some _ => [targetPid]
+    | none => []
+
+def ProcessTable.killSignal (t : ProcessTable) (callerPid targetPid signo : UInt64) :
+    ProcessTable × UInt64 :=
+  if signo >= 64 then (t, errnoValue einval)
+  else
+    let targets := t.killTargets callerPid targetPid
+    if targets.isEmpty then (t, errnoValue esrch)
+    else if signo == 0 then (t, 0)
+    else
+      let signoNat := signo.toNat
+      let entries' := t.entries.map (fun e =>
+        if targets.contains e.1 then
+          (e.1, { e.2 with signals := e.2.signals.raise signoNat })
+        else e)
+      ({ t with entries := entries' }, 0)
+
 /-- Process-table level Linux syscall dispatcher adding clone/futex/gettid/wait4. -/
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
@@ -707,6 +788,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .setsid => t.setSid pid
       | .wait4 filterPid status options rusage =>
           t.wait4 pid filterPid status options rusage
+      | .kill targetPid signo => t.killSignal pid targetPid signo
       | _ =>
           let (p', r) := p.applySyscall sys
           let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)

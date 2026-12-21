@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1678 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (215 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (221 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -409,8 +409,10 @@ Implemented in `arm64/lean`:
   thread-group exit semantics where exit marks main-thread exit and
   exit_group terminates all threads before the process becomes a zombie,
   blocking wait4 wait queues completed by child/thread-group exit, WNOHANG
-  nonblocking polling, ECHILD, and unblocked-signal EINTR interruption with
-  masked-signal deferral
+  nonblocking polling, ECHILD, negative-pid process-group waits and pid-0
+  same-group waits, broadcast kill(-pgid) to all processes in a group,
+  and unblocked-signal EINTR interruption with SA_RESTART waiter preservation
+  and masked-signal deferral
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -438,10 +440,13 @@ Implemented in `arm64/lean`:
 - Actual `arm64-run` real multiprocess execution: `clone` without CLONE_THREAD creates a
   forked process with separate process memory address space, regions/brk/mmap state and
   signal handlers; `wait4` supports blocking wait queues, child-exit wakeup, ECHILD,
-  WNOHANG, status encoding and rusage zeroing; process identity and basic process-group/
-  session syscalls `getpid`/`getppid`/`setpgid`/`getpgid`/`getsid`/`setsid` with inherited
-  parent/group/session metadata, tested end-to-end against QEMU by
-  `arm64-examples/threads/fork_wait4.S`
+  WNOHANG, status encoding and rusage zeroing; wait4 negative-pid process-group
+  filters, pid-0 caller-group filters and blocking-wait EINTR/SA_RESTART handling;
+  kill(0) caller-group and kill(-pgid) broadcast delivery; process identity and basic
+  process-group/session syscalls `getpid`/`getppid`/`setpgid`/`getpgid`/`getsid`/`setsid`
+  with inherited parent/group/session metadata, tested end-to-end against QEMU by
+  `arm64-examples/threads/fork_wait4.S`, `fork_wait_group.S`, `fork_group_kill.S` and
+  `wait4_restart.S`
 - `arm64-run` `tgkill` thread-directed signals, SA_RESTART restart vs EINTR return for
   signal-interrupted futex waits, SA_NODEFER/SA_RESETHAND action flags, and Linux AArch64
   signal frame layout: 128-byte siginfo, 4560-byte ucontext with uc_mcontext at offset 176,

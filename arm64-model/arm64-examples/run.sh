@@ -1452,6 +1452,24 @@ set +e; "$runner" "$tmp/fork_wait4"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fork_wait4 failed: exit=$rc" >&2; exit 1; }
 echo "ok fork_wait4: exit=$rc"
 
+# fork_wait_group: wait4 negative-pid process-group filter and pid 0 same-group filter
+build "$here/threads/fork_wait_group.S" "$tmp/fork_wait_group"
+set +e; "$runner" "$tmp/fork_wait_group"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fork_wait_group failed: exit=$rc" >&2; exit 1; }
+echo "ok fork_wait_group: exit=$rc"
+
+# fork_group_kill: broadcast kill(-pgid, sig) to a child process group
+build "$here/threads/fork_group_kill.S" "$tmp/fork_group_kill"
+set +e; "$runner" "$tmp/fork_group_kill"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fork_group_kill failed: exit=$rc" >&2; exit 1; }
+echo "ok fork_group_kill: exit=$rc"
+
+# wait4_restart: signal interruption of blocking wait4 (EINTR and SA_RESTART)
+build "$here/threads/wait4_restart.S" "$tmp/wait4_restart"
+set +e; "$runner" "$tmp/wait4_restart"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "wait4_restart failed: exit=$rc" >&2; exit 1; }
+echo "ok wait4_restart: exit=$rc"
+
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"
 out=$("$runner" "$tmp/literal" 2>&1 || true)

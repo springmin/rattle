@@ -80,6 +80,12 @@ abbrev pub sysTgkill : ℕ
 sysTgkill = 131
 abbrev pub sysTkill : ℕ
 sysTkill = 130
+abbrev pub sysKill : ℕ
+sysKill = 129
+abbrev pub waitPidSelfGroup : ℕ
+waitPidSelfGroup = 0
+abbrev pub waitPidAny : ℕ
+waitPidAny = 18446744073709551615
 abbrev pub saRestartFlag : ℕ
 saRestartFlag = 268435456
 abbrev pub saNodeferFlag : ℕ

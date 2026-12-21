@@ -514,6 +514,7 @@ private def deliverOneSignal (st : State) (signals : SignalState)
 
 private structure Wait4Request where
   filterPid : UInt64 := 0
+  callerPgid : UInt64 := 0
   statusAddr : UInt64 := 0
   rusage : UInt64 := 0
 deriving Inhabited
@@ -576,19 +577,31 @@ private def writeWaitResult (mem : Memory) (req : Wait4Request) (code : UInt32) 
   let mem := if req.statusAddr != 0 then mem.write32 req.statusAddr (waitStatusWord code) else mem
   if req.rusage != 0 then zeroMemWords mem req.rusage 18 else mem
 
-private def findExitedChildIndex? (ps : Array RunnerProcess) (parentPid filterPid : UInt64) :
+private def runnerWaitPidMatches (callerPgid filterPid childPid childPgid : UInt64) : Bool :=
+  if filterPid == 0 then
+    childPgid == callerPgid
+  else if filterPid == 0xFFFFFFFFFFFFFFFF then
+    true
+  else if filterPid >= 0x8000000000000000 then
+    childPgid == (0 - filterPid)
+  else
+    filterPid == childPid
+
+private def findExitedChildIndex? (ps : Array RunnerProcess) (parentPid callerPgid filterPid : UInt64) :
     Option Nat :=
   Id.run do
     let mut res : Option Nat := none
     for i in [:ps.size] do
       let p := ps[i]!
-      if res.isNone && p.parentPid == parentPid && waitPidMatches filterPid p.pid &&
+      if res.isNone && p.parentPid == parentPid &&
+          runnerWaitPidMatches callerPgid filterPid p.pid p.pgid &&
           p.exitCode.isSome then
         res := some i
     return res
 
-private def hasMatchingChild (ps : Array RunnerProcess) (parentPid filterPid : UInt64) : Bool :=
-  ps.any (fun p => p.parentPid == parentPid && waitPidMatches filterPid p.pid)
+private def hasMatchingChild (ps : Array RunnerProcess) (parentPid callerPgid filterPid : UInt64) : Bool :=
+  ps.any (fun p => p.parentPid == parentPid &&
+    runnerWaitPidMatches callerPgid filterPid p.pid p.pgid)
 
 private def wakeWait4ForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThread)
     (parentPid childPid : UInt64) : Array RunnerProcess × Array RunnerThread :=
@@ -601,10 +614,10 @@ private def wakeWait4ForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThre
       if !woken && t.pid == parentPid then
         match t.waitingWait4 with
         | some req =>
-            if waitPidMatches req.filterPid childPid then
-              match findProcessIndex? ps childPid with
-              | some ci =>
-                  let child := ps[ci]!
+            match findProcessIndex? ps childPid with
+            | some ci =>
+                let child := ps[ci]!
+                if runnerWaitPidMatches req.callerPgid req.filterPid childPid child.pgid then
                   match child.exitCode with
                   | some code =>
                       match findProcessIndex? ps parentPid with
@@ -614,13 +627,28 @@ private def wakeWait4ForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThre
                           ps := ps.set! pi { parent with mem := mem' }
                           ps := ps.filter (fun p => p.pid != childPid)
                           let cpu' := t.cpu.setReg (x 0) childPid
-                          ts := ts.set! j { t with waitingWait4 := none, cpu := cpu' }
+                          ts := ts.set! j { t with waitingWait4 := none, cpu := cpu', restartPc := none }
                           woken := true
                       | none => pure ()
                   | none => pure ()
-              | none => pure ()
+                else pure ()
+            | none => pure ()
         | none => pure ()
     return (ps, ts)
+
+private def runnerKillTargets (ps : Array RunnerProcess) (callerPid callerPgid targetPid : UInt64) :
+    List UInt64 :=
+  if targetPid == 0 then
+    (ps.toList.filter (fun p => p.pgid == callerPgid)).map (fun p => p.pid)
+  else if targetPid == 0xFFFFFFFFFFFFFFFF then
+    (ps.toList.filter (fun p => p.pid != 1 && p.pid != callerPid)).map (fun p => p.pid)
+  else if targetPid >= 0x8000000000000000 then
+    let group := (0 : UInt64) - targetPid
+    (ps.toList.filter (fun p => p.pgid == group)).map (fun p => p.pid)
+  else
+    match findProcess? ps targetPid with
+    | some p => [p.pid]
+    | none => []
 
 private def findThreadIndex? (threads : Array RunnerThread) (tid : UInt64) : Option Nat :=
   Id.run do
@@ -745,6 +773,22 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           else if action.handler != sigDfl && action.handler != sigIgn then
             st := st.setReg (x 0) (errnoValue eintr)
           threadRestartPc := none
+      | none => pure ()
+
+    -- Signal interruption of a blocked wait4 syscall: restart or return EINTR.
+    if threadWait4.isSome then
+      match threadSignals.nextDeliverable? with
+      | some signo =>
+          let action := signalActionFor proc.handlers signo
+          if action.handler != sigDfl && action.handler != sigIgn then
+            threadWait4 := none
+            if (action.flags &&& saRestart) != 0 then
+              match threadRestartPc with
+              | some pc => st := { st with pc := pc }
+              | none => pure ()
+            else
+              st := st.setReg (x 0) (errnoValue eintr)
+            threadRestartPc := none
       | none => pure ()
 
     match deliverOneSignal st threadSignals proc.handlers threadSigMeta threadSigQueue
@@ -1043,28 +1087,31 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             else if nr == 129 then
               let pid := s'.getReg (x 0)
               let signo := s'.getReg (x 1)
-              if signo == 0 then
-                st := s'.setReg (x 0) 0
-              else if signo >= 64 then
+              if signo >= 64 then
                 st := s'.setReg (x 0) (errnoValue einval)
               else
-                let signoNat := signo.toNat
-                let info : SigInfo := {}
-                let targetPid := if pid == 0 then t0.pid else pid
-                match findProcess? processes targetPid with
-                | none => st := s'.setReg (x 0) (errnoValue esrch)
-                | some target =>
-                    let pending := target.groupPending ||| sigBit signoNat
-                    let target' :=
-                      if isRunnerRtSigno signoNat then
-                        { target with groupPending := pending,
-                                      groupQueue := enqueueSigInfo target.groupQueue signoNat info }
-                      else
-                        { target with groupPending := pending,
-                                      groupMeta := installSigInfo target.groupMeta signoNat info }
-                    if targetPid == t0.pid then proc := target'
-                    else processes := updateProcess processes target'
-                    st := s'.setReg (x 0) 0
+                let targets := runnerKillTargets processes t0.pid proc.pgid pid
+                if targets.isEmpty then
+                  st := s'.setReg (x 0) (errnoValue esrch)
+                else
+                  if signo != 0 then
+                    let signoNat := signo.toNat
+                    let info : SigInfo := {}
+                    for targetPid in targets do
+                      match findProcess? processes targetPid with
+                      | none => pure ()
+                      | some target =>
+                          let pending := target.groupPending ||| sigBit signoNat
+                          let target' :=
+                            if isRunnerRtSigno signoNat then
+                              { target with groupPending := pending,
+                                            groupQueue := enqueueSigInfo target.groupQueue signoNat info }
+                            else
+                              { target with groupPending := pending,
+                                            groupMeta := installSigInfo target.groupMeta signoNat info }
+                          if targetPid == t0.pid then proc := target'
+                          else processes := updateProcess processes target'
+                  st := s'.setReg (x 0) 0
             else if nr == Linux.sysTkill then
               let tid := s'.getReg (x 0)
               let signo := s'.getReg (x 1)
@@ -1273,22 +1320,25 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let statusAddr := s'.getReg (x 1)
               let options := s'.getReg (x 2)
               let rusage := s'.getReg (x 3)
-              match findExitedChildIndex? processes t0.pid filterPid with
+              match findExitedChildIndex? processes t0.pid proc.pgid filterPid with
               | some ci =>
                   let child := processes[ci]!
                   let code := match child.exitCode with | some c => c | none => 0
                   let req : Wait4Request :=
-                    { filterPid := filterPid, statusAddr := statusAddr, rusage := rusage }
+                    { filterPid := filterPid, callerPgid := proc.pgid,
+                      statusAddr := statusAddr, rusage := rusage }
                   let mem := writeWaitResult s'.mem req code
                   processes := processes.filter (fun p => p.pid != child.pid)
                   st := { (s'.setReg (x 0) child.pid) with mem := mem }
+                  threadRestartPc := none
               | none =>
-                  if !hasMatchingChild processes t0.pid filterPid then
+                  if !hasMatchingChild processes t0.pid proc.pgid filterPid then
                     st := s'.setReg (x 0) (errnoValue echild)
                   else if (options &&& waitNohang) != 0 then
                     st := s'.setReg (x 0) 0
                   else
-                    wait4On := some { filterPid := filterPid, statusAddr := statusAddr, rusage := rusage }
+                    wait4On := some { filterPid := filterPid, callerPgid := proc.pgid, statusAddr := statusAddr, rusage := rusage }
+                    threadRestartPc := some (s'.pc - 4)
                     st := s'
             else if nr == Linux.sysExit then
               doExitThread := true
