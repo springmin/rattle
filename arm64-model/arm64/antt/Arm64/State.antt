@@ -80,6 +80,14 @@ pub record SystemRegs : Type 0 where
 pub data SysRegId : Type 0 where
   spEl0 : SysRegId
   spEl1 : SysRegId
+  cntpTvalEl0 : SysRegId
+  cntvTvalEl0 : SysRegId
+  cntpTvalEl02 : SysRegId
+  cntpCtlEl02 : SysRegId
+  cntpCvalEl02 : SysRegId
+  cntvTvalEl02 : SysRegId
+  cntvCtlEl02 : SysRegId
+  cntvCvalEl02 : SysRegId
   nzcv : SysRegId
   daif : SysRegId
   currentEl : SysRegId
@@ -190,6 +198,14 @@ sysRegCode ccsidr2El1 = 0xD5390040
 sysRegCode csselrEl1 = 0xD53A0000
 sysRegCode spEl0 = 0xD5384100
 sysRegCode spEl1 = 0xD53C4100
+sysRegCode cntpTvalEl0 = 0xD53BE200
+sysRegCode cntvTvalEl0 = 0xD53BE300
+sysRegCode cntpTvalEl02 = 0xD53DE200
+sysRegCode cntpCtlEl02 = 0xD53DE220
+sysRegCode cntpCvalEl02 = 0xD53DE240
+sysRegCode cntvTvalEl02 = 0xD53DE300
+sysRegCode cntvCtlEl02 = 0xD53DE320
+sysRegCode cntvCvalEl02 = 0xD53DE340
 sysRegCode nzcv = 0xD53B4200
 sysRegCode daif = 0xD53B4220
 sysRegCode currentEl = 0xD5384240

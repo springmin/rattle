@@ -343,17 +343,21 @@ def VirtMachineState.timerAccessTrap? (v : VirtMachineState) :
         match id with
         | .cntpctEl0 =>
             if (hctl &&& pctEnBit) == 0 then some (id, false, rt) else none
-        | .cntpCvalEl0 => if (hctl &&& pcEnBit) == 0 then some (id, false, rt) else none
+        | .cntpCvalEl0 | .cntpTvalEl0 =>
+            if (hctl &&& pcEnBit) == 0 then some (id, false, rt) else none
         | .cntpCtlEl0 => if (hctl &&& pcEnBit) == 0 then some (id, false, rt) else none
         | .cntvctEl0 => if (hctl &&& tvctBit) != 0 then some (id, false, rt) else none
-        | .cntvCvalEl0 => if (hctl &&& tvtBit) != 0 then some (id, false, rt) else none
+        | .cntvCvalEl0 | .cntvTvalEl0 =>
+            if (hctl &&& tvtBit) != 0 then some (id, false, rt) else none
         | .cntvCtlEl0 => if (hctl &&& tvtBit) != 0 then some (id, false, rt) else none
         | _ => none
     | some (.msr id rt) =>
         match id with
-        | .cntpCvalEl0 => if (hctl &&& pcEnBit) == 0 then some (id, true, rt) else none
+        | .cntpCvalEl0 | .cntpTvalEl0 =>
+            if (hctl &&& pcEnBit) == 0 then some (id, true, rt) else none
         | .cntpCtlEl0 => if (hctl &&& pcEnBit) == 0 then some (id, true, rt) else none
-        | .cntvCvalEl0 => if (hctl &&& tvtBit) != 0 then some (id, true, rt) else none
+        | .cntvCvalEl0 | .cntvTvalEl0 =>
+            if (hctl &&& tvtBit) != 0 then some (id, true, rt) else none
         | .cntvCtlEl0 => if (hctl &&& tvtBit) != 0 then some (id, true, rt) else none
         | _ => none
     | _ => none

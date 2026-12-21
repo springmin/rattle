@@ -54,11 +54,15 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .esrEl1 => m.sys.esrEl1.toUInt64
   | .farEl1 => m.sys.farEl1
   | .cntpctEl0 => m.timer.cntpct
-  | .cntpCvalEl0 => m.timer.cntpCval
-  | .cntpCtlEl0 => m.timer.cntpCtl
+  | .cntpCvalEl0 | .cntpCvalEl02 => m.timer.cntpCval
+  | .cntpCtlEl0 | .cntpCtlEl02 => m.timer.cntpCtl
+  | .cntpTvalEl0 | .cntpTvalEl02 =>
+      (m.timer.cntpCval - m.timer.cntpct) &&& 0xFFFFFFFF
   | .cntvctEl0 => m.vtimer.cntpct
-  | .cntvCvalEl0 => m.vtimer.cntpCval
-  | .cntvCtlEl0 => m.vtimer.cntpCtl
+  | .cntvCvalEl0 | .cntvCvalEl02 => m.vtimer.cntpCval
+  | .cntvCtlEl0 | .cntvCtlEl02 => m.vtimer.cntpCtl
+  | .cntvTvalEl0 | .cntvTvalEl02 =>
+      (m.vtimer.cntpCval - m.vtimer.cntpct) &&& 0xFFFFFFFF
   | .cntfrqEl0 => m.timer.cntfrqEl0
   | .dczidEl0 => m.sys.dczidEl0
   | .idAa64Pfr0El1 => m.sys.idAa64Pfr0El1
@@ -202,18 +206,26 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
   | .farEl1 => writeFarEl1 m v
   | .cntpctEl0 => { m with timer := { m.timer with cntpct := v } }
-  | .cntpCvalEl0 =>
+  | .cntpCvalEl0 | .cntpCvalEl02 =>
       let t := { m.timer with cntpCval := v }
       { m with timer := t.withIstatus }
-  | .cntpCtlEl0 =>
+  | .cntpCtlEl0 | .cntpCtlEl02 =>
       let t := { m.timer with cntpCtl := v }
       { m with timer := t.withIstatus }
+  | .cntpTvalEl0 | .cntpTvalEl02 =>
+      let t := { m.timer with
+        cntpCval := m.timer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) }
+      { m with timer := t.withIstatus }
   | .cntvctEl0 => m
-  | .cntvCvalEl0 =>
+  | .cntvCvalEl0 | .cntvCvalEl02 =>
       let t := { m.vtimer with cntpCval := v }
       { m with vtimer := t.withIstatus }
-  | .cntvCtlEl0 =>
+  | .cntvCtlEl0 | .cntvCtlEl02 =>
       let t := { m.vtimer with cntpCtl := v }
+      { m with vtimer := t.withIstatus }
+  | .cntvTvalEl0 | .cntvTvalEl02 =>
+      let t := { m.vtimer with
+        cntpCval := m.vtimer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) }
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
   | .dczidEl0 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1

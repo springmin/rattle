@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2129 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2137 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -449,7 +449,12 @@ Implemented in `arm64/lean`:
   forced virtual interrupts with DAIF masking, IMO/FMO/AMO and TGE gating,
   SError > FIQ > IRQ priority, physical-before-virtual preemption, and vGIC
   virtual IRQ/FIQ/SError EL1-target delivery gated by IMO/FMO/AMO and
-  CNTHCTL_EL2.CNTVMASK
+  CNTHCTL_EL2.CNTVMASK,
+  CNTP/CNTV EL02 alias handling and TVAL views: CNTP_TVAL_EL0/CNTV_TVAL_EL0,
+  CNTP_TVAL/CTL/CVAL_EL02 and CNTV_TVAL/CTL/CVAL_EL02 decode/encode,
+  signed 32-bit down-counter TVAL reads/writes, EL1NVPCT/EL1NVVCT traps taking
+  precedence over NV2 redirection, NV2 NO_NV1 memory redirection of EL02
+  CTL/CVAL aliases when NV2=1/NV1=0, and EL1 NVx=111 EL02 trap behavior
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)

@@ -523,8 +523,10 @@ inductive SysRegId where
   | actlrEl1
   | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
-  | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0
-  | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntfrqEl0
+  | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0 | cntpTvalEl0
+  | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntvTvalEl0 | cntfrqEl0
+  | cntpTvalEl02 | cntpCtlEl02 | cntpCvalEl02
+  | cntvTvalEl02 | cntvCtlEl02 | cntvCvalEl02
   | dczidEl0
   | idAa64Pfr0El1 | idAa64Mmfr0El1 | idAa64Isar0El1
   | revidrEl1 | aidrEl1 | smidrEl1
@@ -564,10 +566,18 @@ def SysRegId.code : SysRegId → UInt32
   | .cntpctEl0 => 0xD53BE020
   | .cntpCvalEl0 => 0xD53BE240
   | .cntpCtlEl0 => 0xD53BE220
+  | .cntpTvalEl0 => 0xD53BE200
   | .cntvctEl0 => 0xD53BE040
   | .cntvCvalEl0 => 0xD53BE340
   | .cntvCtlEl0 => 0xD53BE320
+  | .cntvTvalEl0 => 0xD53BE300
   | .cntfrqEl0 => 0xD53BE000
+  | .cntpTvalEl02 => 0xD53DE200
+  | .cntpCtlEl02 => 0xD53DE220
+  | .cntpCvalEl02 => 0xD53DE240
+  | .cntvTvalEl02 => 0xD53DE300
+  | .cntvCtlEl02 => 0xD53DE320
+  | .cntvCvalEl02 => 0xD53DE340
   | .dczidEl0 => 0xD53B00E0
   | .idAa64Pfr0El1 => 0xD5380400
   | .idAa64Mmfr0El1 => 0xD5380700

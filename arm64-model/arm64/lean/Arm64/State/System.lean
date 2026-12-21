@@ -413,6 +413,20 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .cntvCtlEl0 => if nv1 then some 0x170 else none
     | .cntpCvalEl0 => if nv1 then some 0x178 else none
     | .cntpCtlEl0 => if nv1 then some 0x180 else none
+    -- EL02 alias offsets carry NV2_REDIR_NO_NV1: active when NV1=0,
+    -- except that CNTHCTL_EL2.EL1NVC[TV]T traps take precedence.
+    | .cntvCvalEl02 =>
+        if !nv1 && (m.sys.cnthctlEl2 &&& cnthctlEl1NvvctBit) == 0 then
+          some 0x168 else none
+    | .cntvCtlEl02 =>
+        if !nv1 && (m.sys.cnthctlEl2 &&& cnthctlEl1NvvctBit) == 0 then
+          some 0x170 else none
+    | .cntpCvalEl02 =>
+        if !nv1 && (m.sys.cnthctlEl2 &&& cnthctlEl1NvpctBit) == 0 then
+          some 0x178 else none
+    | .cntpCtlEl02 =>
+        if !nv1 && (m.sys.cnthctlEl2 &&& cnthctlEl1NvpctBit) == 0 then
+          some 0x180 else none
     | _ => none
 
 def nv2RedirectAddress? (m : MachineState) (id : SysRegId) : Option UInt64 :=
@@ -969,8 +983,8 @@ deriving DecidableEq, Repr, Inhabited
 def sysRegClass : SysRegId → SysRegClass
   | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl | .spsel
   | .svcr => .el0
-  | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0
-  | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntfrqEl0 => .el0Timer
+  | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
+  | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
@@ -989,7 +1003,9 @@ def sysRegClass : SysRegId → SysRegClass
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
-  | .ichLr2El2 | .ichLr3El2 => .el2
+  | .ichLr2El2 | .ichLr3El2
+  | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
+  | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 => .el3
 
@@ -1001,8 +1017,10 @@ def el0TimerAccessAllowed (sys : SystemRegs) (id : SysRegId) (isWrite : Bool) : 
   match id with
   | .cntpctEl0 => (sys.cntkctlEl1 &&& cntkctlEl0PctenBit) != 0
   | .cntvctEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VctenBit) != 0
-  | .cntpCvalEl0 | .cntpCtlEl0 => (sys.cntkctlEl1 &&& cntkctlEl0PtenBit) != 0
-  | .cntvCvalEl0 | .cntvCtlEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VtenBit) != 0
+  | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0 =>
+      (sys.cntkctlEl1 &&& cntkctlEl0PtenBit) != 0
+  | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 =>
+      (sys.cntkctlEl1 &&& cntkctlEl0VtenBit) != 0
   | .cntfrqEl0 => !isWrite
   | _ => true
 
@@ -1013,9 +1031,9 @@ def hostEl0TimerAccessAllowed (m : MachineState) (id : SysRegId)
   match id with
   | .cntpctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0PctenBit) != 0
   | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0VctenBit) != 0
-  | .cntpCvalEl0 | .cntpCtlEl0 =>
+  | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0 =>
       (m.sys.cnthctlEl2 &&& cnthctlEl0PtenBit) != 0
-  | .cntvCvalEl0 | .cntvCtlEl0 =>
+  | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 =>
       (m.sys.cnthctlEl2 &&& cnthctlEl0VtenBit) != 0
   | .cntfrqEl0 => !isWrite
   | _ => true
@@ -1030,6 +1048,27 @@ def isRasReg : SysRegId → Bool
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1 => true
   | _ => false
 
+/-- EL02 alias timer registers and their CNTHCTL_EL2 NV trap bits. -/
+def isTimerEl02Reg : SysRegId → Bool
+  | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
+  | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => true
+  | _ => false
+
+def timerEl02TrapBit : SysRegId → UInt64
+  | .cntpCtlEl02 | .cntpCvalEl02 => cnthctlEl1NvpctBit
+  | .cntvCtlEl02 | .cntvCvalEl02 => cnthctlEl1NvvctBit
+  | _ => 0
+
+def isTimerEl02CtlCval : SysRegId → Bool
+  | .cntpCtlEl02 | .cntpCvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => true
+  | _ => false
+
+/-- CNTHCTL_EL2.EL1NVC[TV]T traps EL1 EL02 alias accesses to EL2, taking
+    priority over NV2 memory redirection. -/
+def timerEl02TrapsToEl2 (m : MachineState) (id : SysRegId) : Bool :=
+  m.sys.currentEl == .el1 && isTimerEl02Reg id &&
+    (m.sys.cnthctlEl2 &&& timerEl02TrapBit id) != 0
+
 /-- Target EL for a trapped system-register access, if any. -/
 inductive SysRegTrapTarget where
   | none | toEl1 | toEl2 | toEl3
@@ -1037,6 +1076,13 @@ deriving DecidableEq, Repr, Inhabited
 
 def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
+  if isTimerEl02Reg id then
+    if el == .el3 || el == .el2 then .none
+    else if el == .el1 && isTimerEl02CtlCval id &&
+        effectiveHcrNvx m == (5 : UInt32) &&
+        (m.sys.cnthctlEl2 &&& timerEl02TrapBit id) == 0 then .none
+    else .toEl2
+  else
   match sysRegClass id with
   | .el3 => if el == .el3 then .none else .toEl3
   | .el2 =>
@@ -1105,10 +1151,10 @@ def sysRegTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) : SysRe
           if hvm && (el == .el0 || el == .el1) then
             match id with
             | .cntpctEl0 => (m.sys.cnthctlEl2 &&& physCounterBit) == 0
-            | .cntpCvalEl0 | .cntpCtlEl0 =>
+            | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0 =>
                 (m.sys.cnthctlEl2 &&& physTimerBit) == 0
             | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1TvctBit) != 0
-            | .cntvCvalEl0 | .cntvCtlEl0 =>
+            | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 =>
                 (m.sys.cnthctlEl2 &&& cnthctlEl1TvtBit) != 0
             | .cntfrqEl0 => false
             | _ => false
