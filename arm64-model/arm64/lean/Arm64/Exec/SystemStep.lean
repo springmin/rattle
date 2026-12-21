@@ -200,10 +200,228 @@ def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
     else m'
 
+/-- Access-check classification for decoded SVE/SME instructions. -/
+def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
+  match op with
+  | .smeControl _ _ _ => checkSmeEnabledTarget m
+  | .smeZeroZa => checkSmeAndZaEnabledTarget m
+  | .smeZeroZt0 =>
+      firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
+  | .smeMova _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeZaMem _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeMovaz _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeZtOp op =>
+      match op with
+      | .loadMem _ =>
+          firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
+      | .storeMem _ =>
+          firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
+      | .movVector _ _ =>
+          firstAccessTrap (checkStreamingSveEnabledTarget m)
+            (checkSmeZt0EnabledTarget m)
+      | .movToTable _ _ =>
+          firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
+      | .movFromTable _ _ =>
+          firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
+      | .movaMulti _ _ _ _ _ _ _ _ =>
+          checkStreamingSveAndZaEnabledTarget m
+      | .zeroZa _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeAddZa _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeMopa _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeFpMopa _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeBfMopa _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeLuti _ _ _ _ _ _ =>
+      firstAccessTrap (checkStreamingSveEnabledTarget m)
+        (checkSmeZt0EnabledTarget m)
+  | .svePtrue _ _ _ _ => checkSveEnabledTarget m
+  | .svePfalse _ => checkSveEnabledTarget m
+  | .sveLoadReplicate _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveLoadReplicateExt _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveLoadReplicateQuad _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveLoadReplicateOcta _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMovGpr _ _ _ => checkSveEnabledTarget m
+  | .sveArith _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveLogic _ _ _ _ => checkSveEnabledTarget m
+  | .sveContig _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContigMulti _ _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContigOff _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveLoadExtend _ _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFaultLoad _ _ _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveStoreExtend _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContigNt _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContigNtOff _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContigNtScalar _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePtest _ _ => checkSveEnabledTarget m
+  | .sveWhile _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveIndex _ _ _ _ => checkSveEnabledTarget m
+  | .svePredBin _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveImmArith _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveImmMinMax _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMovImm _ _ _ _ => checkSveEnabledTarget m
+  | .sveDupM _ _ _ _ => checkSveEnabledTarget m
+  | .sveUnaryInt _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveExtend _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpUnary _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFrecpx _ _ _ _ => checkSveEnabledTarget m
+  | .sveFscale _ _ _ _ => checkSveEnabledTarget m
+  | .sveBfscale _ _ _ => checkSveEnabledTarget m
+  | .sveTrig _ _ => checkSveEnabledTarget m
+  | .sveFlogb _ _ _ _ => checkSveEnabledTarget m
+  | .svePrefetch _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpRint _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpCvt _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpCross _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpReduce _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpAddAcc _ _ _ _ => checkSveEnabledTarget m
+  | .sveIntReduce _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveBitReduce _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveLast _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSetffr => checkSveEnabledTarget m
+  | .sveWrffr _ => checkSveEnabledTarget m
+  | .sveRdffr _ _ _ => checkSveEnabledTarget m
+  | .sveGather _ _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMovPredImm _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMovPredGpr _ _ _ _ => checkSveEnabledTarget m
+  | .svePredLogic _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePredPerm _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePredRev _ _ _ => checkSveEnabledTarget m
+  | .sveBrk _ _ _ _ => checkSveEnabledTarget m
+  | .sveReduceAdd _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveShift _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveVarShift _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePredShift _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveRoundShift _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveShiftAcc _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveShiftInsert _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveRshl _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveQshl _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveQrshl _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAbd _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePmul _ _ _ => checkSveEnabledTarget m
+  | .sveTbl _ _ _ _ => checkSveEnabledTarget m
+  | .sveTbx _ _ _ _ => checkSveEnabledTarget m
+  | .sveMul _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpBin _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpPredBin _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpPair _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveCmp _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveCmpImm _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveCmpWide _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveDiv _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveDupLane _ _ _ _ => checkSveEnabledTarget m
+  | .sveInsr _ _ _ => checkSveEnabledTarget m
+  | .sveFabd _ _ _ _ => checkSveEnabledTarget m
+  | .sveFmulx _ _ _ _ => checkSveEnabledTarget m
+  | .sveFdivr _ _ _ _ => checkSveEnabledTarget m
+  | .sveMla _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMad _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveDot _ _ _ _ => checkSveEnabledTarget m
+  | .sveMatch _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveNarrowShift _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSatNarrowShift _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSqshrun _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSqxtn _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAddhn _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSubhn _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSatAcc _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSqUnary _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveHadd _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveHsub _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePair _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAddLongPair _ _ _ _ _ => checkSveEnabledTarget m
+  | .svePmull _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAba _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAbal _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAbdl _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAddSubLong _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAddSubLongBT _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSqdmulh _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSqrdml _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMlal _ _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMull _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSqdmlal _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveSqdmull _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMulh _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveExt _ _ _ => checkSveEnabledTarget m
+  | .sveEor3 _ _ _ => checkSveEnabledTarget m
+  | .sveBitwise _ _ _ _ => checkSveEnabledTarget m
+  | .sveEorBT _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveXar _ _ _ _ => checkSveEnabledTarget m
+  | .sveHistcnt _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveHistseg _ _ _ => checkSveEnabledTarget m
+  | .sveCompact _ _ _ _ => checkSveEnabledTarget m
+  | .sveSplice _ _ _ _ => checkSveEnabledTarget m
+  | .sveClast _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveIncDecP _ _ _ _ => checkSveEnabledTarget m
+  | .sveIncDecPSat _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveIncDecPVecSat _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFexpa _ _ _ => checkSveEnabledTarget m
+  | .sveAesRound _ _ _ => checkSveEnabledTarget m
+  | .sveAesMix _ _ => checkSveEnabledTarget m
+  | .sveSm4e _ _ => checkSveEnabledTarget m
+  | .sveSm4ekey _ _ _ => checkSveEnabledTarget m
+  | .sveRax1 _ _ _ => checkSveEnabledTarget m
+  | .sveMmla _ _ _ _ => checkSveEnabledTarget m
+  | .sveFmmla _ _ _ _ => checkSveEnabledTarget m
+  | .sveBitperm _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveComplexAdd _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveAdcl _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpDupImm _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFcadd _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpWideningFma _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpWideningFms _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveBfDot _ _ _ _ => checkSveEnabledTarget m
+  | .sveBfMmla _ _ _ => checkSveEnabledTarget m
+  | .sveBfCvt _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpCvtNt _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpCvtLt _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpCvtX _ _ _ => checkSveEnabledTarget m
+  | .sveComplexMla _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFcmla _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMovprfx _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveMovprfxUnpred _ _ => checkSveEnabledTarget m
+  | .svePerm _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveRev _ _ _ => checkSveEnabledTarget m
+  | .sveSel _ => checkSveEnabledTarget m
+  | .svePredCount _ => checkSveEnabledTarget m
+  | .sveRdvl _ _ => checkSveEnabledTarget m
+  | .sveAddvl _ _ _ => checkSveEnabledTarget m
+  | .sveSatArith _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveUnpk _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveContigScalar _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpFma _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpCmp _ _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveFpCmpZero _ _ _ _ _ => checkSveEnabledTarget m
+  | .sveCount _ _ _ _ _ _ => checkSveEnabledTarget m
+  | _ => none
+
+def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
+  match i with
+  | .vFp (.misc op) => accessTrapOfMisc? m op
+  | .mrs _ id => if id == .svcr then checkSmeEnabledTarget m else none
+  | .msr id _ => if id == .svcr then checkSmeEnabledTarget m else none
+  | _ => none
+
+/-- Decode the current instruction and, if it is trapped before execution,
+    return the state after taking the access trap. -/
+def trappedInstructionState? (m : MachineState) : Option MachineState :=
+  if m.cpu.halted then none
+  else
+    let w := m.cpu.mem.read32 m.cpu.pc
+    match decode? w with
+    | none => none
+    | some i =>
+        match accessTrapOfInstr? m i with
+        | none => none
+        | some trap => some (takeAccessTrap m trap)
+
 /-- Execute one instruction in the machine+system-register state. SVC enters EL1,
     ERET returns, and timer/GIC interrupts are serviced after the instruction. -/
 def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   let advance := fun m' => tickAndService m' 1
+  match trappedInstructionState? m with
+  | some trapped => .running (advance trapped)
+  | none =>
   match step m.cpu with
   | .running s => .running (advance { m with cpu := s })
   | .halted c => .halted c

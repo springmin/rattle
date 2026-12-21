@@ -350,6 +350,9 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
 
 /-- Extended system step that also executes MRS/MSR system-register instructions. -/
 def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
+  match trappedInstructionState? m with
+  | some trapped => .running (tickAndService trapped 1)
+  | none =>
   match step m.cpu with
   | .running s => .running (tickAndService { m with cpu := s } 1)
   | .halted c => .halted c

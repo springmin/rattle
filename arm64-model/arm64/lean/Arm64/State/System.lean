@@ -577,6 +577,141 @@ def esrForHvc (imm : UInt32) : UInt32 :=
 def esrForSmc (imm : UInt32) : UInt32 :=
   (0x5E000000 : UInt32) ||| (imm &&& 0xFFFF)
 
+/-- SME access-trap reasons (SMEExceptionType encoding in ISS[2:0]). -/
+inductive SmeAccessTrapType where
+  | accessTrap | streaming | notStreaming | inactiveZA | inaccessibleZT0
+deriving DecidableEq, Repr, Inhabited
+
+/-- Kinds of synchronous access trap produced by SVE/SME/FP checks. -/
+inductive AccessTrapKind where
+  | fpAccess
+  | sveAccess
+  | sme (etype : SmeAccessTrapType)
+deriving DecidableEq, Repr, Inhabited
+
+/-- An access trap plus the architectural target EL passed to the trap helper. -/
+structure AccessTrap where
+  kind : AccessTrapKind
+  target : ExceptionLevel
+deriving DecidableEq, Repr, Inhabited
+
+def smeTrapIss : SmeAccessTrapType → UInt32
+  | .accessTrap => 0
+  | .streaming => 1
+  | .notStreaming => 2
+  | .inactiveZA => 3
+  | .inaccessibleZT0 => 4
+
+/-- ESR value for an SME access trap: EC=0x1D, IL=1, ISS[2:0]=trap type. -/
+def esrForSmeAccessTrap (etype : SmeAccessTrapType) : UInt32 :=
+  (0x76000000 : UInt32) ||| smeTrapIss etype
+
+/-- ESR value for an SVE access trap: EC=0x19, IL=1. -/
+def esrForSveAccessTrap : UInt32 := 0x66000000
+
+/-- ESR value for an AdvSIMD/FP access trap: EC=0x07, IL=1. -/
+def esrForFpAccessTrap : UInt32 := 0x1E000000
+
+def cpacrCheckedAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  (el == .el0 || el == .el1) && !(el == .el0 && elIsInHost m .el0)
+
+def cptrCheckedAt (el : ExceptionLevel) : Bool :=
+  el == .el0 || el == .el1 || el == .el2
+
+def firstAccessTrap (a b : Option AccessTrap) : Option AccessTrap :=
+  match a with
+  | some t => some t
+  | none => b
+
+/-- CheckSMEEnabled: CPACR_EL1/CPTR_EL2 SMEN and FPEN availability. -/
+def checkSmeEnabledTarget (m : MachineState) : Option AccessTrap :=
+  let el := m.sys.currentEl
+  if cpacrCheckedAt m el && cpacrEl1SmenDisabledAt m el then
+    some { kind := .sme .accessTrap, target := .el1 }
+  else if cpacrCheckedAt m el && cpacrEl1FpDisabledAt m el then
+    some { kind := .fpAccess, target := .el1 }
+  else if cptrCheckedAt el && cptrEl2SmenDisabledAt m el then
+    some { kind := .sme .accessTrap, target := .el2 }
+  else if cptrCheckedAt el && cptrEl2FpDisabledAt m el then
+    some { kind := .fpAccess, target := .el2 }
+  else none
+
+/-- CheckOriginalSVEEnabled: CPACR_EL1/CPTR_EL2 ZEN and FPEN availability. -/
+def checkOriginalSveEnabledTarget (m : MachineState) : Option AccessTrap :=
+  let el := m.sys.currentEl
+  if cpacrCheckedAt m el && cpacrEl1ZenDisabledAt m el then
+    some { kind := .sveAccess, target := .el1 }
+  else if cpacrCheckedAt m el && cpacrEl1FpDisabledAt m el then
+    some { kind := .fpAccess, target := .el1 }
+  else if cptrCheckedAt el && cptrEl2ZenDisabledAt m el then
+    some { kind := .sveAccess, target := .el2 }
+  else if cptrCheckedAt el && cptrEl2FpDisabledAt m el then
+    some { kind := .fpAccess, target := .el2 }
+  else none
+
+/-- CheckSVEEnabled: streaming uses SME checks, non-streaming uses SVE checks. -/
+def checkSveEnabledTarget (m : MachineState) : Option AccessTrap :=
+  if m.cpu.sme.sm then checkSmeEnabledTarget m
+  else checkOriginalSveEnabledTarget m
+
+/-- CheckStreamingSVEEnabled: SME enabled and PSTATE.SM=1. -/
+def checkStreamingSveEnabledTarget (m : MachineState) : Option AccessTrap :=
+  match checkSmeEnabledTarget m with
+  | some t => some t
+  | none =>
+      if !m.cpu.sme.sm then
+        some { kind := .sme .notStreaming, target := m.sys.currentEl }
+      else none
+
+/-- CheckStreamingSVEAndZAEnabled: streaming SVE and PSTATE.ZA=1. -/
+def checkStreamingSveAndZaEnabledTarget (m : MachineState) : Option AccessTrap :=
+  match checkStreamingSveEnabledTarget m with
+  | some t => some t
+  | none =>
+      if !m.cpu.sme.zaActive then
+        some { kind := .sme .inactiveZA, target := m.sys.currentEl }
+      else none
+
+/-- CheckSMEAndZAEnabled: SME enabled and PSTATE.ZA=1. -/
+def checkSmeAndZaEnabledTarget (m : MachineState) : Option AccessTrap :=
+  match checkSmeEnabledTarget m with
+  | some t => some t
+  | none =>
+      if !m.cpu.sme.zaActive then
+        some { kind := .sme .inactiveZA, target := m.sys.currentEl }
+      else none
+
+/-- CheckSMEZT0Enabled: ZA must be active (ZT0 enable fields are not yet modeled). -/
+def checkSmeZt0EnabledTarget (m : MachineState) : Option AccessTrap :=
+  if !m.cpu.sme.zaActive then
+    some { kind := .sme .inactiveZA, target := m.sys.currentEl }
+  else none
+
+/-- Take an access trap, implementing the SME/SVE/FP route-to-EL2 rules and
+    exception-bank selection. -/
+def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
+  let target0 := if trap.target == .el0 then .el1 else trap.target
+  let routeToEl2 : Bool :=
+    match trap.kind with
+    | .sme _ =>
+        m.sys.currentEl == .el0 && target0 == .el1 && effectiveTge m
+    | .sveAccess => target0 == .el1 && effectiveTge m
+    | .fpAccess => target0 == .el1 && effectiveTge m
+  let target := if routeToEl2 then .el2 else target0
+  let esr :=
+    match trap.kind with
+    | .sme etype => esrForSmeAccessTrap etype
+    | .sveAccess => esrForSveAccessTrap
+    | .fpAccess =>
+        if routeToEl2 then (0 : UInt32) else esrForFpAccessTrap
+  let source :=
+    if m.sys.currentEl == target then svcSource m.sys.pstate else .lowerA64
+  match target with
+  | .el3 => takeExceptionToEl3 m .synchronous source esr
+  | .el2 => takeExceptionToEl2 m .synchronous source esr
+  | .el1 => takeException m .synchronous source esr
+  | .el0 => m
+
 /-- Architectural privilege/access class of a modeled system register. -/
 inductive SysRegClass where
   | el0 | el0Timer | el1 | el2 | el3

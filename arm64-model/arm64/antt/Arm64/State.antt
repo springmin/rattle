@@ -389,6 +389,24 @@ waitEsrBase = 0x06000000
 abbrev pub hcrTgeBit : ℕ
 hcrTgeBit = 0x8000000
 
+-- SVE/SME/FP access-trap ESR bases and SME ISS trap type encodings.
+abbrev pub smeAccessTrapEsrBase : ℕ
+smeAccessTrapEsrBase = 0x76000000
+abbrev pub smeTrapTypeAccess : ℕ
+smeTrapTypeAccess = 0
+abbrev pub smeTrapTypeStreaming : ℕ
+smeTrapTypeStreaming = 1
+abbrev pub smeTrapTypeNotStreaming : ℕ
+smeTrapTypeNotStreaming = 2
+abbrev pub smeTrapTypeInactiveZA : ℕ
+smeTrapTypeInactiveZA = 3
+abbrev pub smeTrapTypeInaccessibleZT0 : ℕ
+smeTrapTypeInaccessibleZT0 = 4
+abbrev pub sveAccessTrapEsrBase : ℕ
+sveAccessTrapEsrBase = 0x66000000
+abbrev pub fpAccessTrapEsrBase : ℕ
+fpAccessTrapEsrBase = 0x1E000000
+
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
 hcrViBit = 128

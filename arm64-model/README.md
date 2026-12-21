@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2030 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (2046 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -405,7 +405,14 @@ Implemented in `arm64/lean`:
   and from horizontal/vertical ZA slices with group-aligned index rounding and
   offset semantics, SME2p1 ZERO single/double/quad-vector groups across 1/2/4
   ZA vector groups with VL-strided row selection, and SME2 LUTI2/LUTI4 ZT0
-  lookup-table expansion with 1/2/4 destination registers and 8/16/32-bit elements
+  lookup-table expansion with 1/2/4 destination registers and 8/16/32-bit elements,
+  SVE/SME/FP access-trap checks (CheckSMEEnabled, CheckSVEEnabled,
+  CheckStreamingSVEEnabled, CheckStreamingSVEAndZAEnabled,
+  CheckSMEAndZAEnabled, CheckSMEZT0Enabled) with CPACR_EL1/CPTR_EL2 VHE format
+  handling, streaming/ZA state traps, SME access-trap ESR (EC=0x1D,
+  ISS[2:0] trap types), SVE/FP access-trap ESRs, and architectural
+  route-to-EL2/EL1/EL3 exception entry for trapped instruction execution in
+  the system step
 - System architecture slices: generic timer (`Arm64/State/Timer.lean`), GICv3-style
   raise/ack/EIO model (`Arm64/State/Gic.lean`), EL2 HCR/VTTBR guest entry, trap-to-EL2,
   virtual IRQ world switch and stage-2 translation (`Arm64/State/El2.lean`)
