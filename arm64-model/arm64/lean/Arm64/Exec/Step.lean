@@ -6564,7 +6564,8 @@ def smeLoadZa (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
           go fuel (i + 1) (cur + UInt64.ofNat ebytes)
             (acc.setElem vertical bits vl tile wvVal imm i v)
         else
-          go fuel (i + 1) cur (acc.setElem vertical bits vl tile wvVal imm i 0)
+          go fuel (i + 1) (cur + UInt64.ofNat ebytes)
+            (acc.setElem vertical bits vl tile wvVal imm i 0)
   go lanes 0 addr sme
 
 def smeStoreZa (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
@@ -6577,8 +6578,39 @@ def smeStoreZa (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
         if svePredLane pred ebytes i then
           let v := sme.getElem vertical bits vl tile wvVal imm i
           go fuel (i + 1) (cur + UInt64.ofNat ebytes) (writeLeAux acc cur v ebytes 0)
-        else go fuel (i + 1) cur acc
+        else go fuel (i + 1) (cur + UInt64.ofNat ebytes) acc
   go lanes 0 addr mem
+
+/-- Load a ZA array vector (SVL/8 bytes) from contiguous memory. -/
+def smeArrayLoadState (svl wvVal offset : Nat) (sme : SmeState)
+    (mem : Memory) (base : UInt64) : SmeState :=
+  let dim := svl / 8
+  if dim == 0 then sme
+  else
+    let vec := (wvVal + offset) % dim
+    let addr := base + UInt64.ofNat (offset * dim)
+    let rec go : Nat → Nat → ZReg → SmeState
+      | 0, _, row => smeSetRow sme vec row
+      | n + 1, e, row =>
+          let b := readLeAux mem (addr + UInt64.ofNat e) 1 0
+          go n (e + 1) (row.setLane 8 e b)
+    go dim 0 ZReg.zero
+
+/-- Store a ZA array vector (SVL/8 bytes) to contiguous memory. -/
+def smeArrayStoreMem (svl wvVal offset : Nat) (sme : SmeState)
+    (mem : Memory) (base : UInt64) : Memory :=
+  let dim := svl / 8
+  if dim == 0 then mem
+  else
+    let vec := (wvVal + offset) % dim
+    let addr := base + UInt64.ofNat (offset * dim)
+    let row := smeGetRow sme vec
+    let rec go : Nat → Nat → Memory → Memory
+      | 0, _, m => m
+      | n + 1, e, m =>
+          let v := row.getLane 8 e &&& 0xFF
+          go n (e + 1) (writeLeAux m (addr + UInt64.ofNat e) v 1 0)
+    go dim 0 mem
 
 def smeMovazZ (vertical : Bool) (bits vl : Nat) (tile wvVal imm : Nat)
     (sme : SmeState) : ZReg :=
@@ -7018,7 +7050,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .sveFpCmpZero _ _ _ _ _ => true
   | .sveCount _ _ _ _ _ _ => true
   | .smeMova _ _ _ _ _ _ _ _ => true
-  | .smeZaMem _ _ _ _ _ _ _ _ => true
+  | .smeZaMem _ _ _ _ _ _ _ _ _ => true
   | .smeMovaz _ _ _ _ _ _ => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
@@ -7035,7 +7067,7 @@ def instrUsesStreamingVl : Instr → Bool
 /-- SME instructions that depend on the streaming SVL even when PSTATE.SM=0. -/
 def miscUsesStreamingSvl : MiscOp → Bool
   | .smeZtOp (.rdSvl _ _) | .smeZtOp (.addSvl _ _ _)
-  | .smeZtOp (.addSpl _ _ _) => true
+  | .smeZtOp (.addSpl _ _ _) | .smeZtOp (.arrayMem _ _ _ _) => true
   | _ => false
 
 def instrUsesStreamingSvl : Instr → Bool
@@ -8621,10 +8653,15 @@ def execCore (s : State) (i : Instr) : Outcome :=
                 let z' := smeMovaReadZ vertical bits.toNat s.sve.vl tile.toNat
                   wvVal imm.toNat pred s.sme (s.sve.getZ z)
                 .running { next with sve := s.sve.setZ z z' }
-          | .smeZaMem isLoad bits vertical tile wv imm pg rn =>
+          | .smeZaMem isLoad bits vertical tile wv imm pg rn rm =>
               let pred := s.sve.getP pg.toNat
-              let wvVal := (s.getReg wv).toNat
-              let addr := s.getReg rn
+              let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+              let base := s.getReg rn true
+              let moffs := s.getReg rm
+              let shift : Nat :=
+                if bits == 8 then 0 else if bits == 16 then 1
+                else if bits == 32 then 2 else 3
+              let addr := base + (moffs <<< UInt64.ofNat shift)
               if isLoad then
                 let sme' := smeLoadZa vertical bits.toNat s.sve.vl tile.toNat
                   wvVal imm.toNat pred s.sme s.mem addr
@@ -8648,6 +8685,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let addr := s.getReg rn
                   let mem' := smeStoreZt0Mem s.sme.zt0 s.mem addr
                   .running { next with mem := mem' }
+              | .arrayMem isStore wv offset rn =>
+                  let svl := s.effectiveStreamingVl
+                  let wvVal := ((s.getReg wv) &&& 0xFFFFFFFF).toNat
+                  let base := s.getReg rn true
+                  if isStore then
+                    let mem' := smeArrayStoreMem svl wvVal offset.toNat
+                      s.sme s.mem base
+                    .running { next with mem := mem' }
+                  else
+                    let sme' := smeArrayLoadState svl wvVal offset.toNat
+                      s.sme s.mem base
+                    .running { next with sme := sme' }
               | .strided isStore bits nreg pg rn rt off =>
                   let bitsN := bits.toNat
                   let nregN := nreg.toNat

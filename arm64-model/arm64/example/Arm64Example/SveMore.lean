@@ -310,23 +310,23 @@ theorem sme_mova_read_d_encodes :
   decide +kernel
 
 theorem sme_ld1w_za_encodes :
-    encode (.vFp (.misc (.smeZaMem true 32 false 0 (x 12) 0 0 (x 0)))) = 0xE09F0000 := by
+    encode (.vFp (.misc (.smeZaMem true 32 false 0 (x 12) 0 0 (x 0) (x 31)))) = 0xE09F0000 := by
   decide +kernel
 
 theorem sme_st1w_za_encodes :
-    encode (.vFp (.misc (.smeZaMem false 32 false 0 (x 12) 0 0 (x 0)))) = 0xE0BF0000 := by
+    encode (.vFp (.misc (.smeZaMem false 32 false 0 (x 12) 0 0 (x 0) (x 31)))) = 0xE0BF0000 := by
   decide +kernel
 
 theorem sme_ld1b_za_encodes :
-    encode (.vFp (.misc (.smeZaMem true 8 false 0 (x 12) 0 0 (x 0)))) = 0xE01F0000 := by
+    encode (.vFp (.misc (.smeZaMem true 8 false 0 (x 12) 0 0 (x 0) (x 31)))) = 0xE01F0000 := by
   decide +kernel
 
 theorem sme_ld1d_za_encodes :
-    encode (.vFp (.misc (.smeZaMem true 64 false 0 (x 12) 0 0 (x 0)))) = 0xE0DF0000 := by
+    encode (.vFp (.misc (.smeZaMem true 64 false 0 (x 12) 0 0 (x 0) (x 31)))) = 0xE0DF0000 := by
   decide +kernel
 
 theorem sme_ld1w_za_full_encodes :
-    encode (.vFp (.misc (.smeZaMem true 32 true 3 (x 13) 3 5 (x 7)))) = 0xE09FB4EF := by
+    encode (.vFp (.misc (.smeZaMem true 32 true 3 (x 13) 3 5 (x 7) (x 31)))) = 0xE09FB4EF := by
   decide +kernel
 
 theorem sme_mova_read_roundtrip :
@@ -340,13 +340,13 @@ theorem sme_mova_write_roundtrip :
   decide +kernel
 
 theorem sme_ld1w_za_roundtrip :
-    decode? (encode (.vFp (.misc (.smeZaMem true 32 true 3 (x 13) 3 5 (x 7))))) =
-      some (.vFp (.misc (.smeZaMem true 32 true 3 (x 13) 3 5 (x 7)))) := by
+    decode? (encode (.vFp (.misc (.smeZaMem true 32 true 3 (x 13) 3 5 (x 7) (x 31))))) =
+      some (.vFp (.misc (.smeZaMem true 32 true 3 (x 13) 3 5 (x 7) (x 31)))) := by
   decide +kernel
 
 theorem sme_st1d_za_roundtrip :
-    decode? (encode (.vFp (.misc (.smeZaMem false 64 false 7 (x 15) 1 2 (x 3))))) =
-      some (.vFp (.misc (.smeZaMem false 64 false 7 (x 15) 1 2 (x 3)))) := by
+    decode? (encode (.vFp (.misc (.smeZaMem false 64 false 7 (x 15) 1 2 (x 3) (x 31))))) =
+      some (.vFp (.misc (.smeZaMem false 64 false 7 (x 15) 1 2 (x 3) (x 31)))) := by
   decide +kernel
 
 theorem sme_row_elem_roundtrip :

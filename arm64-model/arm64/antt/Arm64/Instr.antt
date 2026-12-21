@@ -501,7 +501,7 @@ pub data Instr : Type 0 where
   smeControl : Bool → Bool → Bool → Instr
   smeZeroZa : Instr
   smeMova : Bool → ℕ → Bool → ℕ → Reg → ℕ → ℕ → Reg → Instr
-  smeZaMem : Bool → ℕ → Bool → ℕ → Reg → ℕ → ℕ → Reg → Instr
+  smeZaMem : Bool → ℕ → Bool → ℕ → Reg → ℕ → ℕ → Reg → Reg → Instr
   smeMovaz : ℕ → Bool → ℕ → Reg → ℕ → Reg → Instr
   smeZtOp : ℕ → ℕ → Reg → Instr
   smeMovaMulti : Bool → ℕ → ℕ → Bool → ℕ → Reg → ℕ → Reg → Instr
@@ -2341,6 +2341,34 @@ abbrev pub smeFp8FmlallIdxTwoMask : ℕ
 smeFp8FmlallIdxTwoMask = 0xFFF09038
 abbrev pub smeFp8FmlallIdxFourMask : ℕ
 smeFp8FmlallIdxFourMask = 0xFFF09078
+abbrev pub smeTileSliceLoadBase : ℕ
+smeTileSliceLoadBase = 0xE0000000
+abbrev pub smeTileSliceMask : ℕ
+smeTileSliceMask = 0xFFE00010
+abbrev pub smeTileSliceVerticalBit : ℕ
+smeTileSliceVerticalBit = 0x8000
+abbrev pub smeTileSliceRmShift : ℕ
+smeTileSliceRmShift = 16
+abbrev pub smeTileSliceWvBase : ℕ
+smeTileSliceWvBase = 12
+abbrev pub smeTileSliceWvShift : ℕ
+smeTileSliceWvShift = 13
+abbrev pub smeTileSlicePgShift : ℕ
+smeTileSlicePgShift = 10
+abbrev pub smeTileSliceRnShift : ℕ
+smeTileSliceRnShift = 5
+abbrev pub smeArrayLdrBase : ℕ
+smeArrayLdrBase = 0xE1000000
+abbrev pub smeArrayStrBase : ℕ
+smeArrayStrBase = 0xE1200000
+abbrev pub smeArrayMask : ℕ
+smeArrayMask = 0xFFFF9C10
+abbrev pub smeArrayWvBase : ℕ
+smeArrayWvBase = 12
+abbrev pub smeArrayWvShift : ℕ
+smeArrayWvShift = 13
+abbrev pub smeArrayRnShift : ℕ
+smeArrayRnShift = 5
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ

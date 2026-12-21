@@ -278,6 +278,7 @@ deriving DecidableEq, Repr, Inhabited
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
+  | arrayMem (isStore : Bool) (wv : Reg) (offset : UInt32) (rn : Reg)
   | strided (isStore : Bool) (bits nreg : UInt32) (pg : UInt32)
       (rn rt : Reg) (off : SmeStrideOffset)
   | multiVec (zzw : Bool) (op : SmeMultiVecOp) (bits nreg : UInt32)
@@ -598,7 +599,7 @@ inductive MiscOp where
   | smeMova (toZa : Bool) (bits : UInt32) (vertical : Bool) (tile : UInt32)
       (wv : Reg) (imm : UInt32) (pg : UInt32) (z : Reg)
   | smeZaMem (isLoad : Bool) (bits : UInt32) (vertical : Bool) (tile : UInt32)
-      (wv : Reg) (imm : UInt32) (pg : UInt32) (rn : Reg)
+      (wv : Reg) (imm : UInt32) (pg : UInt32) (rn rm : Reg)
   | smeMovaz (bits : UInt32) (vertical : Bool) (tile : UInt32)
       (wv : Reg) (imm : UInt32) (z : Reg)
   | smeZtOp (op : SmeZtOp)

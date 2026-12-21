@@ -2238,6 +2238,14 @@ def encode (i : Instr) : UInt32 :=
                   (0xE11F8000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
               | .storeMem rn =>
                   (0xE13F8000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+              | .arrayMem isStore wv offset rn =>
+                  let wvBits : UInt32 :=
+                    if wv.val >= 12 && wv.val < 16 then
+                      (wv.val - 12).toUInt32 <<< 13
+                    else 0
+                  (if isStore then (0xE1200000 : UInt32)
+                   else (0xE1000000 : UInt32)) |||
+                    wvBits ||| (rn.val.toUInt32 <<< 5) ||| (offset &&& 0xF)
               | .strided isStore bits nreg pg rn rt off =>
                   if nreg != 2 && nreg != 4 then 0
                   else
@@ -3324,7 +3332,7 @@ def encode (i : Instr) : UInt32 :=
                 ||| (zm.val.toUInt32 <<< 16) ||| ((pg2 &&& 7) <<< 13)
                 ||| ((pg1 &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
                 ||| (tile &&& (3 : UInt32))
-          | .smeZaMem isLoad bits vertical tile wv imm pg rn =>
+          | .smeZaMem isLoad bits vertical tile wv imm pg rn rm =>
               let szLog : Nat :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
@@ -3335,9 +3343,10 @@ def encode (i : Instr) : UInt32 :=
                 ||| (imm &&& immMask)
               let wvBits : UInt32 :=
                 if wv.val >= 12 && wv.val < 16 then (wv.val - 12).toUInt32 else 0
-              (0xE01F0000 : UInt32) ||| (sz <<< 22)
+              (0xE0000000 : UInt32) ||| (sz <<< 22)
                 ||| (if isLoad then 0 else (0x200000 : UInt32))
                 ||| (if vertical then (0x8000 : UInt32) else 0)
+                ||| (rm.val.toUInt32 <<< 16)
                 ||| (wvBits <<< 13) ||| ((pg &&& 7) <<< 10)
                 ||| (rn.val.toUInt32 <<< 5) ||| comb
           | .atomicOp bits op acquire release rs rt rn =>

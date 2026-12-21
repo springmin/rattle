@@ -522,6 +522,30 @@ def decodeSmeZaQuadIdx? (w : UInt32) (bits nreg : UInt32) : Option Instr :=
   some (.vFp (.misc (.smeZtOp
     (.zaQuadIdx kind bits nreg wv offset zn zm index))))
 
+/-- Decode SME tile-slice LD1B/H/W/D or ST1B/H/W/D (scalar plus scalar). -/
+def decodeSmeZaMem? (w : UInt32) (isLoad : Bool) (bits : UInt32) : Option Instr :=
+  let szLog : Nat :=
+    if bits == 8 then 0 else if bits == 16 then 1
+    else if bits == 32 then 2 else 3
+  let immBits := 4 - szLog
+  let comb := field w 0 4
+  let tile := comb >>> UInt32.ofNat immBits
+  let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
+  let imm := comb &&& immMask
+  let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
+  let ws := x (12 + (field w 13 2).toNat)
+  let pg := field w 10 3
+  let rn := regField w 5
+  let rm := regField w 16
+  some (.vFp (.misc (.smeZaMem isLoad bits vertical tile ws imm pg rn rm)))
+
+/-- Decode SME array-vector LDR/STR ZA. -/
+def decodeSmeArrayMem? (w : UInt32) (isStore : Bool) : Option Instr :=
+  let wv := x (12 + (field w 13 2).toNat)
+  let offset := field w 0 4
+  let rn := regField w 5
+  some (.vFp (.misc (.smeZtOp (.arrayMem isStore wv offset rn))))
+
 /-- Decode SME2 multi-vector ZIP/UZP: two destination registers from two
     single source vectors, or four destination registers from a four-vector
     source group, including the 128-bit element class. -/
@@ -3101,20 +3125,26 @@ def decode? (w : UInt32) : Option Instr :=
     let wv := x (12 + (field w 13 2).toNat)
     some (.vFp (.misc (.smeMova true bits vertical tile wv imm
       (field w 10 3) (regField w 5))))
-  else if (w &&& 0xFF1F0000) = 0xE01F0000 then
-    let isStore := ((w >>> 21) &&& (1 : UInt32)) != 0
-    let sz := field w 22 2
-    let bits : UInt32 :=
-      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
-    let immBits := 4 - sz.toNat
-    let comb := field w 0 4
-    let tile := comb >>> UInt32.ofNat immBits
-    let immMask : UInt32 := ((1 : UInt32) <<< UInt32.ofNat immBits) - 1
-    let imm := comb &&& immMask
-    let vertical := ((w >>> 15) &&& (1 : UInt32)) != 0
-    let wv := x (12 + (field w 13 2).toNat)
-    some (.vFp (.misc (.smeZaMem (!isStore) bits vertical tile wv imm
-      (field w 10 3) (regField w 5))))
+  else if (w &&& 0xFFE00010) = 0xE0000000 then
+    decodeSmeZaMem? w true 8
+  else if (w &&& 0xFFE00010) = 0xE0200000 then
+    decodeSmeZaMem? w false 8
+  else if (w &&& 0xFFE00010) = 0xE0400000 then
+    decodeSmeZaMem? w true 16
+  else if (w &&& 0xFFE00010) = 0xE0600000 then
+    decodeSmeZaMem? w false 16
+  else if (w &&& 0xFFE00010) = 0xE0800000 then
+    decodeSmeZaMem? w true 32
+  else if (w &&& 0xFFE00010) = 0xE0A00000 then
+    decodeSmeZaMem? w false 32
+  else if (w &&& 0xFFE00010) = 0xE0C00000 then
+    decodeSmeZaMem? w true 64
+  else if (w &&& 0xFFE00010) = 0xE0E00000 then
+    decodeSmeZaMem? w false 64
+  else if (w &&& 0xFFFF9C10) = 0xE1000000 then
+    decodeSmeArrayMem? w false
+  else if (w &&& 0xFFFF9C10) = 0xE1200000 then
+    decodeSmeArrayMem? w true
   else if (w &&& 0xFF20F800) = 0x0420E000 then
     let sz := field w 22 2
     let bits : UInt32 :=

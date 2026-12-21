@@ -238,7 +238,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
   | .smeZeroZt0 =>
       firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
   | .smeMova _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
-  | .smeZaMem _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .smeZaMem _ _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeMovaz _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeZtOp op =>
       match op with
@@ -246,6 +246,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
       | .storeMem _ =>
           firstAccessTrap (checkSmeEnabledTarget m) (checkSmeZt0EnabledTarget m)
+      | .arrayMem _ _ _ _ => checkSmeAndZaEnabledTarget m
       | .strided _ _ _ _ _ _ _ =>
           checkStreamingSveEnabledTarget m
       | .multiVec _ _ _ _ _ _ =>
