@@ -2603,6 +2603,33 @@ def encode (i : Instr) : UInt32 :=
                   else (0x5E006000 : UInt32) |||
                     (vm.val.toUInt32 <<< 16) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSm3Ss1 vd vn vm va =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
+                      va.val >= 32 then 0
+                  else (0xCE400000 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (va.val.toUInt32 <<< 10) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSm3Tt kind imm2 vd vn vm =>
+                  if imm2 > 3 || vd.val >= 32 || vn.val >= 32 ||
+                      vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .tt1a => 0xCE408000
+                      | .tt1b => 0xCE408400
+                      | .tt2a => 0xCE408800
+                      | .tt2b => 0xCE408C00
+                    base ||| (vm.val.toUInt32 <<< 16) |||
+                      ((imm2 &&& 3) <<< 12) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSm3PartW isPart2 vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if isPart2 then 0xCE60C400 else 0xCE60C000
+                    base ||| (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

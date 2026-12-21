@@ -1995,6 +1995,27 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFFFFC00) = 0x5E282800 then
     some (.vFp (.misc (.smeZtOp (.vSha256Su0
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFE08000) = 0xCE400000 then
+    some (.vFp (.misc (.smeZtOp (.vSm3Ss1
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE0CC00) = 0xCE408000 then
+    some (.vFp (.misc (.smeZtOp (.vSm3Tt .tt1a
+      (field w 12 2) (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0CC00) = 0xCE408400 then
+    some (.vFp (.misc (.smeZtOp (.vSm3Tt .tt1b
+      (field w 12 2) (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0CC00) = 0xCE408800 then
+    some (.vFp (.misc (.smeZtOp (.vSm3Tt .tt2a
+      (field w 12 2) (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0CC00) = 0xCE408C00 then
+    some (.vFp (.misc (.smeZtOp (.vSm3Tt .tt2b
+      (field w 12 2) (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0xCE60C000 then
+    some (.vFp (.misc (.smeZtOp (.vSm3PartW false
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0xCE60C400 then
+    some (.vFp (.misc (.smeZtOp (.vSm3PartW true
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330BF then
     some (.vFp (.misc (.barrierOp .dmb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD503309F then

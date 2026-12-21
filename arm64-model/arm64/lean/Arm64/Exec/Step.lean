@@ -3252,6 +3252,79 @@ def vSha256Su1Result (vd vn vm : VReg) : VReg :=
   let r3 := (sha256Sigma1Small r1 + d3 + m0) &&& mask
   vFromWords32 r0 r1 r2 r3
 
+def vSm3Ss1Result (vn vm va : VReg) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let r := rotl32 ((rotl32 (vWord32 vn 3) 12 + vWord32 vm 3 +
+      vWord32 va 3) &&& mask) 7
+  vFromWords32 0 0 0 r
+
+def vSm3TtResult (kind : VSm3TtKind) (imm2 : Nat)
+    (vd vn vm : VReg) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let d0 := vWord32 vd 0
+  let d1 := vWord32 vd 1
+  let d2 := vWord32 vd 2
+  let d3 := vWord32 vd 3
+  let vn3 := vWord32 vn 3
+  let w := vWord32 vm imm2
+  let ss2 := (vn3 ^^^ rotl32 d3 12) &&& mask
+  match kind with
+  | .tt1a =>
+      let t0 := (d1 ^^^ (d3 ^^^ d2)) &&& mask
+      let tt1 := (t0 + d0 + ss2 + w) &&& mask
+      vFromWords32 d1 (rotl32 d2 9) d3 tt1
+  | .tt1b =>
+      let t0 := ((d3 &&& d1) ||| (d3 &&& d2) ||| (d1 &&& d2)) &&& mask
+      let tt1 := (t0 + d0 + ss2 + w) &&& mask
+      vFromWords32 d1 (rotl32 d2 9) d3 tt1
+  | .tt2a =>
+      let t0 := (d1 ^^^ (d3 ^^^ d2)) &&& mask
+      let tt2 := (t0 + d0 + vn3 + w) &&& mask
+      let r3 := (tt2 ^^^ rotl32 tt2 9 ^^^ rotl32 tt2 17) &&& mask
+      vFromWords32 d1 (rotl32 d2 19) d3 r3
+  | .tt2b =>
+      let t0 := ((d3 &&& d2) ||| ((~~~d3 &&& mask) &&& d1)) &&& mask
+      let tt2 := (t0 + d0 + vn3 + w) &&& mask
+      let r3 := (tt2 ^^^ rotl32 tt2 9 ^^^ rotl32 tt2 17) &&& mask
+      vFromWords32 d1 (rotl32 d2 19) d3 r3
+
+def vSm3PartWResult (isPart2 : Bool) (vd vn vm : VReg) : VReg :=
+  let mask := (0xFFFFFFFF : UInt64)
+  let d0 := vWord32 vd 0
+  let d1 := vWord32 vd 1
+  let d2 := vWord32 vd 2
+  let d3 := vWord32 vd 3
+  let n0 := vWord32 vn 0
+  let n1 := vWord32 vn 1
+  let n2 := vWord32 vn 2
+  let n3 := vWord32 vn 3
+  let m1 := vWord32 vm 1
+  let m2 := vWord32 vm 2
+  let m3 := vWord32 vm 3
+  if isPart2 then
+    let m0 := vWord32 vm 0
+    let t0 := (n0 ^^^ rotl32 m0 7) &&& mask
+    let t1 := (n1 ^^^ rotl32 m1 7) &&& mask
+    let t2 := (n2 ^^^ rotl32 m2 7) &&& mask
+    let t3 := (n3 ^^^ rotl32 m3 7) &&& mask
+    let r0 := (d0 ^^^ t0) &&& mask
+    let r1 := (d1 ^^^ t1) &&& mask
+    let r2 := (d2 ^^^ t2) &&& mask
+    let r3 := (d3 ^^^ t3) &&& mask
+    let tmp2 := rotl32 t0 15
+    let tmp2 := (tmp2 ^^^ rotl32 tmp2 15 ^^^ rotl32 tmp2 23) &&& mask
+    vFromWords32 r0 r1 r2 (r3 ^^^ tmp2)
+  else
+    let x0 := (d0 ^^^ n0 ^^^ rotl32 m1 15) &&& mask
+    let x1 := (d1 ^^^ n1 ^^^ rotl32 m2 15) &&& mask
+    let x2 := (d2 ^^^ n2 ^^^ rotl32 m3 15) &&& mask
+    let r0 := (x0 ^^^ rotl32 x0 15 ^^^ rotl32 x0 23) &&& mask
+    let r1 := (x1 ^^^ rotl32 x1 15 ^^^ rotl32 x1 23) &&& mask
+    let r2 := (x2 ^^^ rotl32 x2 15 ^^^ rotl32 x2 23) &&& mask
+    let x3 := (d3 ^^^ n3 ^^^ rotl32 r0 15) &&& mask
+    let r3 := (x3 ^^^ rotl32 x3 15 ^^^ rotl32 x3 23) &&& mask
+    vFromWords32 r0 r1 r2 r3
+
 
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
@@ -8949,6 +9022,9 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSha256Hash _ _ _ _) => true
   | .smeZtOp (.vSha256Su0 _ _) => true
   | .smeZtOp (.vSha256Su1 _ _ _) => true
+  | .smeZtOp (.vSm3Ss1 _ _ _ _) => true
+  | .smeZtOp (.vSm3Tt _ _ _ _ _) => true
+  | .smeZtOp (.vSm3PartW _ _ _ _) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -8994,6 +9070,9 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSha256Hash _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSha256Su0 _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSha256Su1 _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSm3Ss1 _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSm3Tt _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSm3PartW _ _ _ _))) => true
   | _ => false
 
 /-- SVE/SME MiscOps whose execution depends on CurrentVL. -/
@@ -11033,6 +11112,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := s.fp.setV vd out }
               | .vSha256Su1 vd vn vm =>
                   let out := vSha256Su1Result
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSm3Ss1 vd vn vm va =>
+                  let out := vSm3Ss1Result
+                    (s.fp.getV vn) (s.fp.getV vm) (s.fp.getV va)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSm3Tt kind imm2 vd vn vm =>
+                  let out := vSm3TtResult kind imm2.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSm3PartW isPart2 vd vn vm =>
+                  let out := vSm3PartWResult isPart2
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .sveFp8Cvt kind zd zn =>

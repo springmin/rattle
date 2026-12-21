@@ -301,6 +301,10 @@ inductive VSha1Kind where
   | sha1c | sha1p | sha1m
 deriving DecidableEq, Repr, Inhabited
 
+inductive VSm3TtKind where
+  | tt1a | tt1b | tt2a | tt2b
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveQvPermKind where
   | zipq1 | zipq2 | uzpq1 | uzpq2 | tblq | tbxq
 deriving DecidableEq, Repr, Inhabited
@@ -401,6 +405,9 @@ inductive SmeZtOp where
   | vSha256Hash (isH2 : Bool) (qd qn vm : Reg)
   | vSha256Su0 (vd vn : Reg)
   | vSha256Su1 (vd vn vm : Reg)
+  | vSm3Ss1 (vd vn vm va : Reg)
+  | vSm3Tt (kind : VSm3TtKind) (imm2 : UInt32) (vd vn vm : Reg)
+  | vSm3PartW (isPart2 : Bool) (vd vn vm : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)

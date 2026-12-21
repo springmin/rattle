@@ -536,6 +536,9 @@ pub data Instr : Type 0 where
   vSha256Hash : Bool → Reg → Reg → Reg → Instr
   vSha256Su0 : Reg → Reg → Instr
   vSha256Su1 : Reg → Reg → Reg → Instr
+  vSm3Ss1 : Reg → Reg → Reg → Reg → Instr
+  vSm3Tt : ℕ → ℕ → Reg → Reg → Reg → Instr
+  vSm3PartW : Bool → Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -3750,3 +3753,35 @@ vShaVmShift = 0x10
 
 abbrev pub vShaVnShift : ℕ
 vShaVnShift = 5
+abbrev pub vSm3Ss1Base : ℕ
+vSm3Ss1Base = 0xCE400000
+
+abbrev pub vSm3Ss1Mask : ℕ
+vSm3Ss1Mask = 0xFFE08000
+
+abbrev pub vSm3Ss1RaShift : ℕ
+vSm3Ss1RaShift = 0xA
+
+abbrev pub vSm3RmShift : ℕ
+vSm3RmShift = 0x10
+
+abbrev pub vSm3RnShift : ℕ
+vSm3RnShift = 5
+
+abbrev pub vSm3TtBase : ℕ
+vSm3TtBase = 0xCE408000
+
+abbrev pub vSm3TtMask : ℕ
+vSm3TtMask = 0xFFE0CC00
+
+abbrev pub vSm3TtImm2Shift : ℕ
+vSm3TtImm2Shift = 0xC
+
+abbrev pub vSm3PartWBase : ℕ
+vSm3PartWBase = 0xCE60C000
+
+abbrev pub vSm3PartW2Base : ℕ
+vSm3PartW2Base = 0xCE60C400
+
+abbrev pub vSm3PartWMask : ℕ
+vSm3PartWMask = 0xFFE0FC00
