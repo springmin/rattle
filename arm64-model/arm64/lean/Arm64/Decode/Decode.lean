@@ -616,6 +616,7 @@ def decodeSmeFvdot? (w : UInt32) (kind : SmeFvdotKind) : Option Instr :=
     match kind with
     | .f16 =>
         (((w >>> 10) &&& 3) <<< 1) ||| ((w >>> 3) &&& 1)
+    | .f16f32 => (w >>> 10) &&& 3
     | _ =>
         (((w >>> 10) &&& 1) <<< 1) ||| ((w >>> 3) &&& 1)
   some (.vFp (.misc (.smeZtOp (.fvdot kind wv offset zn zm index))))
@@ -1854,6 +1855,8 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeFvdot? w .b32
   else if (w &&& 0xFFF09830) = 0xC1D00810 then
     decodeSmeFvdot? w .t32
+  else if (w &&& 0xFFF09038) = 0xC1500008 then
+    decodeSmeFvdot? w .f16f32
   else if (w &&& 0xFFFE0000) = 0xC0900000 then
     let vertical := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeAddZa vertical (field w 0 2)

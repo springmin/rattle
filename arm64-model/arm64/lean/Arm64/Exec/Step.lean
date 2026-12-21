@@ -7297,6 +7297,23 @@ def smeFvdot16Vec (vl r index : Nat) (fpmr : UInt64)
         go fuel (acc.setLane 16 e res)
   go lanes ZReg.zero
 
+/-- FVDOT FP16->FP32 vector-row body with one indexed FP16 pair from Zm. -/
+def smeFvdotF16F32Vec (vl r index : Nat) (a b c old : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let s := (e - (e % 4)) + index
+        let e1a := a.getLane 16 (2 * e + r) &&& 0xFFFF
+        let e1b := b.getLane 16 (2 * e + r) &&& 0xFFFF
+        let e2a := c.getLane 16 (2 * s) &&& 0xFFFF
+        let e2b := c.getLane 16 (2 * s + 1) &&& 0xFFFF
+        let oldBits := old.getLane 32 e &&& 0xFFFFFFFF
+        let prod := fpDotF16Lane e1a e1b e2a e2b &&& 0xFFFFFFFF
+        let res := vecFpBinLane .s4 .fadd oldBits prod &&& 0xFFFFFFFF
+        go fuel (e + 1) (acc.setLane 32 e res)
+  go lanes 0 ZReg.zero
+
 /-- FVDOTB/FVDOTT FP8->FP32 vector-row body selecting even/odd halfwords. -/
 def smeFvdot32Vec (vl r index odd : Nat) (fpmr : UInt64)
     (a b c old : ZReg) : ZReg :=
@@ -7321,7 +7338,7 @@ def smeFvdotState (kind : SmeFvdotKind) (vl wvVal offset zn zm index : Nat)
     (fpmr : UInt64) (sve : SveState) (sme : SmeState) : SmeState :=
   let vectors := vl / 8
   let nrow :=
-    match kind with | .f16 => 2 | _ => 4
+    match kind with | .f16 => 2 | .f16f32 => 2 | _ => 4
   let vstride := vectors / nrow
   if vstride == 0 then sme
   else
@@ -7337,6 +7354,7 @@ def smeFvdotState (kind : SmeFvdotKind) (vl wvVal offset zn zm index : Nat)
           let res :=
             match kind with
             | .f16 => smeFvdot16Vec vl r index fpmr a b c old
+            | .f16f32 => smeFvdotF16F32Vec vl r index a b c old
             | .b32 => smeFvdot32Vec vl r index 0 fpmr a b c old
             | .t32 => smeFvdot32Vec vl r index 1 fpmr a b c old
           go fuel (r + 1) (smeSetRow acc row res)

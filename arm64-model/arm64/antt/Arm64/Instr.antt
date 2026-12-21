@@ -2963,3 +2963,8 @@ abbrev pub smeFmlalF8MaskI2 : ℕ
 smeFmlalF8MaskI2 = 0xFFF09030
 abbrev pub smeFmlalF8MaskI4 : ℕ
 smeFmlalF8MaskI4 = 0xFFF09070
+
+abbrev pub smeFvdotFp16Base : ℕ
+smeFvdotFp16Base = 0xC1500008
+abbrev pub smeFvdotFp16Mask : ℕ
+smeFvdotFp16Mask = 0xFFF09038

@@ -2455,6 +2455,7 @@ def encode (i : Instr) : UInt32 :=
                     | .f16 => 0xC1D01020
                     | .b32 => 0xC1D00800
                     | .t32 => 0xC1D00810
+                    | .f16f32 => 0xC1500008
                   let maxIndex : UInt32 :=
                     match kind with | .f16 => 7 | _ => 3
                   if wv.val < 8 || wv.val >= 12 || offset > 7 ||
@@ -2466,6 +2467,7 @@ def encode (i : Instr) : UInt32 :=
                       | .f16 =>
                           (((index >>> 1) &&& 7) <<< 10) |||
                             ((index &&& 1) <<< 3)
+                      | .f16f32 => (index &&& 3) <<< 10
                       | _ =>
                           (((index >>> 1) &&& 1) <<< 10) |||
                             ((index &&& 1) <<< 3)

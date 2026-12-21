@@ -281,7 +281,7 @@ inductive SmeMop4Kind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeFvdotKind where
-  | f16 | b32 | t32
+  | f16 | b32 | t32 | f16f32
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeStmopaKind where
