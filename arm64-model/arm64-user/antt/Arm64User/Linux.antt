@@ -100,6 +100,10 @@ abbrev pub futexWakeOp : ℕ
 futexWakeOp = 1
 abbrev pub cloneThreadFlag : ℕ
 cloneThreadFlag = 65536
+abbrev pub cloneVmFlag : ℕ
+cloneVmFlag = 256
+abbrev pub processPrivateVmId : ℕ
+processPrivateVmId = 0
 abbrev pub sysSigaltstack : ℕ
 sysSigaltstack = 132
 abbrev pub saOnStackFlag : ℕ

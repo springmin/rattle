@@ -65,6 +65,7 @@ structure Process where
   altStack : SigAltStack := {}
   pid : UInt64 := 1
   tid : UInt64 := 1
+  vmId : UInt64 := 0
   threads : List Thread := []
   parentPid : UInt64 := 0
   pgid : UInt64 := 0
@@ -204,6 +205,7 @@ def Process.execve (p : Process) (image : Arm64User.Elf.Image)
       brkCurrent := 0x10000000,
       mmapNext := 0x20000000,
       tid := p.pid,
+      vmId := 0,
       threads := [],
       handlers := p.handlers.filter (fun e => e.2.handler == sigIgn),
       altStack := {},
@@ -430,7 +432,8 @@ def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable Ã— 
   let pid := t.nextPid
   let pgid := if p.pgid == 0 then pid else p.pgid
   let sid := if p.sid == 0 then pid else p.sid
-  let p' := { p with pid := pid, tid := pid, pgid := pgid, sid := sid }
+  let vmId := if p.vmId == 0 then pid else p.vmId
+  let p' := { p with pid := pid, tid := pid, pgid := pgid, sid := sid, vmId := vmId }
   let nextTid := if t.nextTid <= pid then pid + 1 else t.nextTid
   ({ t with nextPid := pid + 1, nextTid := nextTid,
             entries := t.entries ++ [(pid, p')] }, pid)
@@ -452,8 +455,26 @@ def ProcessTable.fork (t : ProcessTable) (pid : UInt64) : Option (ProcessTable Ã
   | some p =>
       let (t', childPid) := t.spawn p
       let entries' := t'.entries.map (fun e =>
-        if e.1 == childPid then (e.1, { e.2 with parentPid := pid }) else e)
+        if e.1 == childPid then (e.1, { e.2 with parentPid := pid, vmId := childPid }) else e)
       some ({ t' with entries := entries' }, childPid)
+
+/-- Copy the shared VM fields (memory, brk, mmapNext) from `sourcePid` to all
+    processes sharing the same non-zero `vmId`. -/
+def ProcessTable.syncVmFrom (t : ProcessTable) (sourcePid : UInt64) : ProcessTable :=
+  match t.find? sourcePid with
+  | none => t
+  | some src =>
+      if src.vmId == 0 then t
+      else
+        { t with entries := t.entries.map (fun e =>
+            if e.1 != sourcePid && e.2.vmId == src.vmId then
+              (e.1, { e.2 with
+                brkBase := src.brkBase,
+                brkCurrent := src.brkCurrent,
+                mmapNext := src.mmapNext,
+                machine := { e.2.machine with
+                  cpu := { e.2.machine.cpu with mem := src.machine.cpu.mem } } })
+            else e) }
 
 def ProcessTable.hasPendingSignal (t : ProcessTable) (pid : UInt64) (signo : Nat) : Bool :=
   match t.find? pid with
@@ -479,8 +500,10 @@ def ProcessTable.cloneThread (t : ProcessTable) (pid flags childStack parentTid 
         let childMachine :=
           { p'.machine with cpu := { p'.machine.cpu with
               sp := if childStack != 0 then childStack else p.machine.cpu.sp } }
+        let parentVm := if p.vmId == 0 then pid else p.vmId
+        let childVm := if (flags &&& Arm64User.Linux.cloneVm) != 0 then parentVm else tid
         let child : Process :=
-          { p' with pid := tid, tid := tid, threads := [], parentPid := pid,
+          { p' with pid := tid, tid := tid, vmId := childVm, threads := [], parentPid := pid,
                     mainExited := false, mainExitCode := 0,
                     exitCode := none, machine := childMachine }
         let entries' :=

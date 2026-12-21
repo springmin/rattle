@@ -577,6 +577,7 @@ private structure RunnerProcess where
   parentPid : UInt64 := 0
   pgid : UInt64 := 1
   sid : UInt64 := 1
+  vmId : UInt64 := 0
   mem : Memory := fun _ => 0
   regions : List MemRegion := []
   brk : UInt64 := 0x10000000
@@ -603,6 +604,18 @@ private def updateProcess (ps : Array RunnerProcess) (p : RunnerProcess) : Array
   match findProcessIndex? ps p.pid with
   | some i => ps.set! i p
   | none => ps
+
+/-- Persist VM state for a process and mirror shared CLONE_VM address-space
+    fields (memory, regions, brk, mmapNext) to every process sharing `vmId`. -/
+private def propagateVm (ps : Array RunnerProcess) (p : RunnerProcess) : Array RunnerProcess :=
+  let ps' := updateProcess ps p
+  if p.vmId == 0 then ps'
+  else
+    ps'.map (fun q =>
+      if q.pid != p.pid && q.vmId == p.vmId then
+        { q with mem := p.mem, regions := p.regions, brk := p.brk,
+                 mmapNext := p.mmapNext }
+      else q)
 
 private def waitStatusWord (code : UInt32) : UInt32 :=
   (waitStatusOfExit code.toUInt64).toUInt32
@@ -662,8 +675,9 @@ private def wakeWait4ForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThre
                       | some pi =>
                           let parent := ps[pi]!
                           let mem' := writeWaitResult parent.mem req code
-                          ps := ps.set! pi { parent with mem := mem' }
-                          ps := ps.filter (fun p => p.pid != childPid)
+                          let parent' := { parent with mem := mem' }
+                          let psRemoved := ps.filter (fun p => p.pid != childPid)
+                          ps := propagateVm psRemoved parent'
                           let cpu' := t.cpu.setReg (x 0) childPid
                           ts := ts.set! j { t with waitingWait4 := none, cpu := cpu', restartPc := none }
                           woken := true
@@ -721,7 +735,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
       sve := { vl := vl } }
   let initialRegions : List MemRegion := imageRegions img restorerAddr
   let initialProcess : RunnerProcess :=
-    { pid := 1, parentPid := 0, pgid := 1, sid := 1, mem := restorerMem,
+    { pid := 1, parentPid := 0, pgid := 1, sid := 1, vmId := 1, mem := restorerMem,
       regions := initialRegions, brk := 0x10000000, mmapNext := 0x20000000 }
   let mut processes : Array RunnerProcess := #[initialProcess]
   let mut threads : Array RunnerThread := #[{ cpu := initial, tid := 1, pid := 1 }]
@@ -841,7 +855,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           blocked := threadSignals.blocked &&& ~~~(sigBit signo) }
         threadSigMeta := installSigInfo threadSigMeta signo info
         proc := { proc with mem := st.mem }
-        processes := updateProcess processes proc
+        processes := propagateVm processes proc
         threads := threads.set! idx { threads[idx]! with
           cpu := st
           signals := threadSignals
@@ -856,7 +870,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         match step st with
         | .running s' =>
             proc := { proc with mem := s'.mem }
-            processes := updateProcess processes proc
+            processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
               signals := threadSignals
@@ -880,7 +894,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               blocked := threadSignals.blocked &&& ~~~(sigBit signo) }
             threadSigMeta := installSigInfo threadSigMeta signo info
             proc := { proc with mem := st.mem }
-            processes := updateProcess processes proc
+            processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := st
               signals := threadSignals
@@ -915,7 +929,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         | .dcZva s' rt =>
             let s'' := dcZvaState s' rt
             proc := { proc with mem := s''.mem }
-            processes := updateProcess processes proc
+            processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s''
               signals := threadSignals
@@ -928,7 +942,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             current := (idx + 1) % threads.size
         | .wait s' _ =>
             proc := { proc with mem := s'.mem }
-            processes := updateProcess processes proc
+            processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
               signals := threadSignals
@@ -1058,7 +1072,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                   sigMeta := []
                   sigQueue := [] }
                 proc := { proc with mem := mem }
-                processes := updateProcess processes proc
+                processes := propagateVm processes proc
                 threads := threads.push childThread
                 st := { (s'.setReg (x 0) newId) with mem := mem }
               else
@@ -1072,17 +1086,20 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                   signals := childSignals
                   sigMeta := []
                   sigQueue := [] }
+                let sharesVm := (flags &&& cloneVm) != 0
+                let childVmId := if sharesVm then proc.vmId else newId
                 let childProc : RunnerProcess := {
                   proc with
                     pid := newId
                     parentPid := t0.pid
+                    vmId := childVmId
                     mem := mem
                     groupPending := 0
                     groupMeta := []
                     groupQueue := []
                     exitCode := none }
                 proc := { proc with mem := mem }
-                processes := updateProcess processes proc
+                processes := propagateVm processes proc
                 processes := processes.push childProc
                 threads := threads.push childThread
                 st := { (s'.setReg (x 0) newId) with mem := mem }
@@ -1394,7 +1411,10 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           let newCpu : State :=
                             { regs := RegFile.zero, sp := newSp, pc := newImg.entry,
                               mem := stackMem, sve := { vl := t0.cpu.sve.vl } }
+                          let newVmId := nextTid
+                          nextTid := nextTid + 1
                           proc := { proc with
+                            vmId := newVmId,
                             regions := newRegions,
                             brk := 0x10000000,
                             mmapNext := 0x20000000,
@@ -1427,7 +1447,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 if t.pid == tcur.pid then
                   { t with exited := true, waitingFutex := none, waitingWait4 := none }
                 else t)
-              processes := updateProcess processes proc
+              processes := propagateVm processes proc
               let (ps', ts') := wakeWait4ForExit processes threads proc.parentPid proc.pid
               processes := ps'
               threads := ts'
@@ -1454,15 +1474,15 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let anyLive := threads.any (fun t => t.pid == tcur.pid && !t.exited)
               if !anyLive then
                 proc := { proc with exitCode := some code }
-                processes := updateProcess processes proc
+                processes := propagateVm processes proc
                 let (ps', ts') := wakeWait4ForExit processes threads proc.parentPid proc.pid
                 processes := ps'
                 threads := ts'
               else
-                processes := updateProcess processes proc
+                processes := propagateVm processes proc
             else
               proc := { proc with mem := st.mem }
-              processes := updateProcess processes proc
+              processes := propagateVm processes proc
               match waitOn with
               | some (addr, bitset) =>
                   threads := threads.set! idx { tcur with

@@ -1488,6 +1488,12 @@ set +e; "$runner" "$tmp/fork_group_kill"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fork_group_kill failed: exit=$rc" >&2; exit 1; }
 echo "ok fork_group_kill: exit=$rc"
 
+# clone_vm_shared: CLONE_VM non-thread process shared memory and wait4
+build "$here/threads/clone_vm_shared.S" "$tmp/clone_vm_shared"
+set +e; "$runner" "$tmp/clone_vm_shared"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "clone_vm_shared failed: exit=$rc" >&2; exit 1; }
+echo "ok clone_vm_shared: exit=$rc"
+
 # wait4_restart: signal interruption of blocking wait4 (EINTR and SA_RESTART)
 build "$here/threads/wait4_restart.S" "$tmp/wait4_restart"
 set +e; "$runner" "$tmp/wait4_restart"; rc=$?; set -e

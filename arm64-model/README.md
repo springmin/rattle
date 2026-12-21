@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (1712 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (223 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -448,7 +448,11 @@ Implemented in `arm64/lean`:
   filters, pid-0 caller-group filters and blocking-wait EINTR/SA_RESTART handling;
   kill(0) caller-group and kill(-pgid) broadcast delivery; process identity and basic
   process-group/session syscalls `getpid`/`getppid`/`setpgid`/`getpgid`/`getsid`/`setsid`
-  with inherited parent/group/session metadata; `execve` ELF image loading with
+  with inherited parent/group/session metadata; `clone(CLONE_VM)` non-thread processes
+  sharing a functional VM-id address space with cross-process memory/brk/mmap
+  propagation and `execve` unsharing (exercised by `clone_vm_shared.S`; QEMU
+  8.2.2 user mode rejects `CLONE_VM` without `CLONE_THREAD` with `-EINVAL`);
+  `execve` ELF image loading with
   fresh 16-byte-aligned argc/argv/envp stack, restored restorer stub, reset
   caught handlers/altstack/threads, and ENOENT/ENOEXEC failure paths preserving
   the current image, tested end-to-end against QEMU by
