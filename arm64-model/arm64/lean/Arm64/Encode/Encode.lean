@@ -2641,6 +2641,69 @@ def encode (i : Instr) : UInt32 :=
                               else
                                 UInt32.ofNat ((zm.val / 4) % 8) <<< 18
                         base ||| wvBits ||| offBits ||| znBits ||| zmBits
+              | .zaFmaIdx kind bits nreg wv offset zn zm index =>
+                  if nreg != 2 && nreg != 4 then 0
+                  else
+                    let isBf : Bool :=
+                      match kind with | .bfmla | .bfmls => true | _ => false
+                    let isHalf : Bool :=
+                      match kind with
+                      | .fmlaHalf | .fmlsHalf => true
+                      | _ => false
+                    let isSub : Bool :=
+                      match kind with
+                      | .fmls | .fmlsHalf | .bfmls => true
+                      | _ => false
+                    let validBits : Bool :=
+                      if isBf || isHalf then bits == 16
+                      else bits == 32 || bits == 64
+                    let base? : Option UInt32 :=
+                      if !validBits then none
+                      else if isBf then
+                        some ((if nreg == 2 then 0xC1101020
+                               else 0xC1109020) |||
+                              (if isSub then (0x10 : UInt32) else 0))
+                      else if isHalf then
+                        some ((if nreg == 2 then 0xC1101000
+                               else 0xC1109000) |||
+                              (if isSub then (0x10 : UInt32) else 0))
+                      else if bits == 32 then
+                        some ((if nreg == 2 then 0xC1500000
+                               else 0xC1508000) |||
+                              (if isSub then (0x10 : UInt32) else 0))
+                      else
+                        some ((if nreg == 2 then 0xC1D00000
+                               else 0xC1D08000) |||
+                              (if isSub then (0x10 : UInt32) else 0))
+                    let maxIndex : UInt32 :=
+                      if bits == 16 then 7 else if bits == 32 then 3 else 1
+                    match base? with
+                    | none => 0
+                    | some base =>
+                        if index > maxIndex then 0
+                        else
+                          let wvBits : UInt32 :=
+                            if wv.val >= 8 && wv.val < 12 then
+                              (wv.val - 8).toUInt32 <<< 13
+                            else 0
+                          let offBits : UInt32 := offset &&& 7
+                          let znBits : UInt32 :=
+                            if nreg == 2 then
+                              UInt32.ofNat ((zn.val / 2) % 16) <<< 6
+                            else
+                              UInt32.ofNat ((zn.val / 4) % 8) <<< 7
+                          let zmBits : UInt32 :=
+                            UInt32.ofNat (zm.val % 16) <<< 16
+                          let idxBits : UInt32 :=
+                            if bits == 16 then
+                              (((index >>> 1) &&& 3) <<< 10) |||
+                                ((index &&& 1) <<< 3)
+                            else if bits == 32 then
+                              (index &&& 3) <<< 10
+                            else
+                              (index &&& 1) <<< 10
+                          base ||| wvBits ||| offBits ||| znBits ||| zmBits |||
+                            idxBits
               | .zaFpArith kind bits nreg wv offset zm =>
                   if nreg != 2 && nreg != 4 then 0
                   else

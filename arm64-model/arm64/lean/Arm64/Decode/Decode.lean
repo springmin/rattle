@@ -208,6 +208,32 @@ def decodeSmeZaFma? (w : UInt32) (isBf isHalf : Bool)
             x ((((w >>> 18) &&& 0x7).toNat) * 4))
   some (.vFp (.misc (.smeZtOp (.zaFma kind form bits nreg wv offset zn zm))))
 
+/-- Decode SME2 ZA single-vector indexed FMLA/FMLS (F16/F32/F64) and
+    BFMLA/BFMLS over 2/4 selected ZA rows with a single indexed Zm source. -/
+def decodeSmeZaFmaIdx? (w : UInt32) (isBf isHalf : Bool)
+    (bits nreg : UInt32) : Option Instr :=
+  let neg := ((w >>> 4) &&& 1) != 0
+  let kind : SmeZaFmaKind :=
+    if isBf then (if neg then .bfmls else .bfmla)
+    else if isHalf then (if neg then .fmlsHalf else .fmlaHalf)
+    else (if neg then .fmls else .fmla)
+  let wv := x (8 + ((w >>> 13) &&& 3).toNat)
+  let offset := (w >>> 0) &&& 7
+  let zn : Reg :=
+    if nreg == 2 then
+      x ((((w >>> 6) &&& 0xF).toNat) * 2)
+    else
+      x ((((w >>> 7) &&& 0x7).toNat) * 4)
+  let zm := x ((w >>> 16) &&& 0xF).toNat
+  let index : UInt32 :=
+    if bits == 16 then
+      (((w >>> 10) &&& 3) <<< 1) ||| ((w >>> 3) &&& 1)
+    else if bits == 32 then
+      (w >>> 10) &&& 3
+    else
+      (w >>> 10) &&& 1
+  some (.vFp (.misc (.smeZtOp (.zaFmaIdx kind bits nreg wv offset zn zm index))))
+
 /-- Decode SME2 ZA single-vector floating-point FADD/FSUB (F32/F64) and
     BFADD in zw form over 2/4 ZA rows with a matching source Z group. -/
 def decodeSmeZaFpArith? (w : UInt32) (isBf : Bool)
@@ -1118,6 +1144,22 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFpArith? w true 2
   else if (w &&& 0xFFFF9C78) = 0xC1E51C00 then
     decodeSmeZaFpArith? w true 4
+  else if (w &&& 0xFFF09020) = 0xC1101000 then
+    decodeSmeZaFmaIdx? w false true 16 2
+  else if (w &&& 0xFFF09060) = 0xC1109000 then
+    decodeSmeZaFmaIdx? w false true 16 4
+  else if (w &&& 0xFFF09020) = 0xC1101020 then
+    decodeSmeZaFmaIdx? w true false 16 2
+  else if (w &&& 0xFFF09060) = 0xC1109020 then
+    decodeSmeZaFmaIdx? w true false 16 4
+  else if (w &&& 0xFFF09028) = 0xC1500000 then
+    decodeSmeZaFmaIdx? w false false 32 2
+  else if (w &&& 0xFFF09068) = 0xC1508000 then
+    decodeSmeZaFmaIdx? w false false 32 4
+  else if (w &&& 0xFFF09828) = 0xC1D00000 then
+    decodeSmeZaFmaIdx? w false false 64 2
+  else if (w &&& 0xFFF09868) = 0xC1D08000 then
+    decodeSmeZaFmaIdx? w false false 64 4
   else if (w &&& 0xFFF09C00) = 0xC1600C00 then
     decodeSmeZaWide? w .zzv 1
   else if (w &&& 0xFFF09C04) = 0xC1600800 then

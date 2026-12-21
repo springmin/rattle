@@ -2057,6 +2057,52 @@ abbrev pub smeZaWideZnZzwTwoShift : ℕ
 smeZaWideZnZzwTwoShift = 6
 abbrev pub smeZaWideZnZzwFourShift : ℕ
 smeZaWideZnZzwFourShift = 7
+abbrev pub smeZaFmaIdxHalfTwoBase : ℕ
+smeZaFmaIdxHalfTwoBase = 0xC1101000
+abbrev pub smeZaFmaIdxHalfFourBase : ℕ
+smeZaFmaIdxHalfFourBase = 0xC1109000
+abbrev pub smeZaFmaIdxF32TwoBase : ℕ
+smeZaFmaIdxF32TwoBase = 0xC1500000
+abbrev pub smeZaFmaIdxF32FourBase : ℕ
+smeZaFmaIdxF32FourBase = 0xC1508000
+abbrev pub smeZaFmaIdxF64TwoBase : ℕ
+smeZaFmaIdxF64TwoBase = 0xC1D00000
+abbrev pub smeZaFmaIdxF64FourBase : ℕ
+smeZaFmaIdxF64FourBase = 0xC1D08000
+abbrev pub smeZaFmaIdxBfTwoBase : ℕ
+smeZaFmaIdxBfTwoBase = 0xC1101020
+abbrev pub smeZaFmaIdxBfFourBase : ℕ
+smeZaFmaIdxBfFourBase = 0xC1109020
+abbrev pub smeZaFmaIdxHalfTwoMask : ℕ
+smeZaFmaIdxHalfTwoMask = 0xFFF09020
+abbrev pub smeZaFmaIdxHalfFourMask : ℕ
+smeZaFmaIdxHalfFourMask = 0xFFF09060
+abbrev pub smeZaFmaIdxF32TwoMask : ℕ
+smeZaFmaIdxF32TwoMask = 0xFFF09028
+abbrev pub smeZaFmaIdxF32FourMask : ℕ
+smeZaFmaIdxF32FourMask = 0xFFF09068
+abbrev pub smeZaFmaIdxF64TwoMask : ℕ
+smeZaFmaIdxF64TwoMask = 0xFFF09828
+abbrev pub smeZaFmaIdxF64FourMask : ℕ
+smeZaFmaIdxF64FourMask = 0xFFF09868
+abbrev pub smeZaFmaIdxBfTwoMask : ℕ
+smeZaFmaIdxBfTwoMask = 0xFFF09020
+abbrev pub smeZaFmaIdxBfFourMask : ℕ
+smeZaFmaIdxBfFourMask = 0xFFF09060
+abbrev pub smeZaFmaIdxSubBit : ℕ
+smeZaFmaIdxSubBit = 0x10
+abbrev pub smeZaFmaIdxBfBit : ℕ
+smeZaFmaIdxBfBit = 0x20
+abbrev pub smeZaFmaIdxI3lShift : ℕ
+smeZaFmaIdxI3lShift = 3
+abbrev pub smeZaFmaIdxIHShift : ℕ
+smeZaFmaIdxIHShift = 10
+abbrev pub smeZaFmaIdxZnTwoShift : ℕ
+smeZaFmaIdxZnTwoShift = 6
+abbrev pub smeZaFmaIdxZnFourShift : ℕ
+smeZaFmaIdxZnFourShift = 7
+abbrev pub smeZaFmaIdxZmShift : ℕ
+smeZaFmaIdxZmShift = 16
 abbrev pub sveSatArithBase : ℕ
 sveSatArithBase = 0x04201000
 abbrev pub sveUnpkBase : ℕ
