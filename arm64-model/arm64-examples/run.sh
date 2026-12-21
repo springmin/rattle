@@ -1416,6 +1416,18 @@ set +e; "$runner" --vl 256 "$tmp/sve168"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve168 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve168: exit=$rc"
 
+# sve169: strict single-rounding fused SVE FMA/FTMAD edge cases at VL=128
+build_arch armv8.5-a+sve2 "$here/sve/sve169.S" "$tmp/sve169"
+set +e; "$runner" "$tmp/sve169"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve169 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve169: exit=$rc"
+
+# sve170: strict single-rounding fused SVE FMA/FTMAD edge cases at VL=256
+build_arch armv8.5-a+sve2 "$here/sve/sve170.S" "$tmp/sve170"
+set +e; "$runner" --vl 256 "$tmp/sve170"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve170 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve170: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

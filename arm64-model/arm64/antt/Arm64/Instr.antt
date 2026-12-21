@@ -1607,6 +1607,10 @@ abbrev pub sveFpFmaBaseH : ℕ
 sveFpFmaBaseH = 0x65600000
 abbrev pub sveFpFmaBase : ℕ
 sveFpFmaBase = 0x65A00000
+abbrev pub sveFpFmaBaseD : ℕ
+sveFpFmaBaseD = 0x65E00000
+abbrev pub sveFpFmaOpFmla : ℕ
+sveFpFmaOpFmla = 0
 abbrev pub sveFpFmaOpFmls : ℕ
 sveFpFmaOpFmls = 1
 abbrev pub sveFpFmaOpFnmla : ℕ
