@@ -1027,6 +1027,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD538A300 then some .amairEl1
   else if base = 0xD5381200 then some .zcrEl1
   else if base = 0xD5385600 then some .tfsrEl1
+  else if base = 0xD5385620 then some .tfsre0El1
   else if base = 0xD53810C0 then some .gcrEl1
   else if base = 0xD53810A0 then some .rgsrEl1
   else if base = 0xD5382100 then some .apiaKeyLoEl1
@@ -1194,6 +1195,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53B4240 then some .svcr
   else if base = 0xD53B4440 then some .fpmr
   else if base = 0xD53B4220 then some .daif
+  else if base = 0xD53B42E0 then some .tco
   else if base = 0xD5384240 then some .currentEl
   else if base = 0xD5384200 then some .spsel
   else if base = 0xD53CE060 then some .cntvoffEl2
@@ -1220,6 +1222,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53E1060 then some .sctlr2El3
   else if base = 0xD53E1140 then some .cptrEl3
   else if base = 0xD53E12C0 then some .smcrEl3
+  else if base = 0xD53E5600 then some .tfsrEl3
   else if base = 0xD53E2000 then some .ttbr0El3
   else if base = 0xD53E2040 then some .tcrEl3
   else if base = 0xD53EA200 then some .mairEl3
@@ -2231,6 +2234,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.clrex (field w 8 4))))
   else if w = 0xD503225F then
     some (.vFp (.misc (.dcSetWay 12 (x 31))))
+  else if (w &&& 0xFFFFFEFF) = 0xD503409F then
+    some (.vFp (.misc (.smeZtOp (.msrTcoImm (field w 8 1)))))
   else if (w &&& 0xFFFFF01F) = 0xD503201F then
     some (.vFp (.misc (.hint (field w 5 7))))
   else if (w &&& 0xFFF00000) = 0xD5300000 then

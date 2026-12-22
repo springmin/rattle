@@ -110,9 +110,10 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
     match debugExceptionBeforeExecution? m with
     | some mDebug => .running (tickAndService mDebug 1)
     | none =>
-    match mteTagFaultBeforeExecution? m with
-    | some mTag => .running (tickAndService mTag 1)
-    | none =>
+    match mtePreExecution m with
+    | .trapped mTag => .running (tickAndService mTag 1)
+    | .normal mPre =>
+    let m := mPre
     let pc := m.cpu.pc
     let w := m.cpu.mem.read32 pc
     match decode? w with

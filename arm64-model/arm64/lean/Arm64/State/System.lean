@@ -42,6 +42,8 @@ structure PState where
   spSel : Bool := false
   /-- SPSR reports virtual EL2 (M[3:2] = '10') without changing actual EL. -/
   virtualEl2 : Bool := false
+  /-- PSTATE.TCO: Tag Check Override (MTE tag check suppression). -/
+  tco : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
@@ -102,6 +104,8 @@ structure MteRegs where
   gcrEl1 : UInt64 := 0x1FFFF
   rgsrEl1 : UInt64 := 0
   tfsrEl1 : UInt64 := 0
+  tfsrEl0 : UInt64 := 0
+  tfsrEl3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- System registers needed by the initial EL1 exception/MMU model. -/
@@ -567,6 +571,22 @@ def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
 def sctlrAta0Bit : UInt64 := (1 : UInt64) <<< 42
 def sctlrAtaBit : UInt64 := (1 : UInt64) <<< 43
+/-- SCTLR_ELx.TCF/TCF0 tag check fault mode fields ([41:40] / [39:38]). -/
+def sctlrTcf0Shift : Nat := 38
+def sctlrTcfShift : Nat := 40
+def sctlrTcf0Mask : UInt64 := (3 : UInt64) <<< 38
+def sctlrTcfMask : UInt64 := (3 : UInt64) <<< 40
+def sctlrTcf0SyncMode : UInt64 := (1 : UInt64) <<< 38
+def sctlrTcf0AsyncMode : UInt64 := (2 : UInt64) <<< 38
+def sctlrTcf0AsymMode : UInt64 := (3 : UInt64) <<< 38
+def sctlrTcfSyncMode : UInt64 := (1 : UInt64) <<< 40
+def sctlrTcfAsyncMode : UInt64 := (2 : UInt64) <<< 40
+def sctlrTcfAsymMode : UInt64 := (3 : UInt64) <<< 40
+/-- PSTATE.TCO lives at SPSR bit 25. -/
+def spsrTcoBit : UInt64 := (1 : UInt64) <<< 25
+def tfsrTf0Bit : UInt64 := 1
+def tfsrTf1Bit : UInt64 := 2
+def tfsrWritableMask : UInt64 := 3
 def sctlrEnDbBit : UInt64 := (1 : UInt64) <<< 13
 def sctlrEnDaBit : UInt64 := (1 : UInt64) <<< 27
 def sctlrEnIbBit : UInt64 := (1 : UInt64) <<< 30
@@ -1140,22 +1160,63 @@ def mteEnabledAt (m : MachineState) : Bool :=
     else (m.sys.sctlrEl1 &&& sctlrAtaBit) != 0
   scrOk && hcrOk && sctlrOk
 
-def mteTagCheckPasses (m : MachineState) (va : UInt64) (size : Nat) : Bool :=
-  if !mteEnabledAt m then true
-  else if size == 0 then true
+/-- First allocation-tag granule address that fails the MTE tag check for a
+    scalar/FP access, or `none` when checking is disabled, overridden by TCO,
+    or all granules match the logical address tag. -/
+def mteTagMismatchAddr? (m : MachineState) (va : UInt64) (size : Nat) :
+    Option UInt64 :=
+  if !mteEnabledAt m || m.sys.pstate.tco || m.cpu.tco then none
+  else if size == 0 then none
   else
     let ltag := mteTagOfAddress va
     let firstGran := mteGranuleAlign va
     let lastGran := mteGranuleAlign (va + UInt64.ofNat (size - 1))
     let count := ((lastGran - firstGran) >>> 4).toNat + 1
-    let rec go (g : UInt64) (fuel : Nat) : Bool :=
+    let rec go (g : UInt64) (fuel : Nat) : Option UInt64 :=
       match fuel with
-      | 0 => true
+      | 0 => none
       | f + 1 =>
-          if g > lastGran then true
-          else if m.cpu.getMteTag g != ltag then false
+          if g > lastGran then none
+          else if m.cpu.getMteTag g != ltag then some g
           else go (g + 16) f
     go firstGran count
+
+/-- Boolean allocation-tag check used by the MTE tests and helpers. -/
+def mteTagCheckPasses (m : MachineState) (va : UInt64) (size : Nat) : Bool :=
+  (mteTagMismatchAddr? m va size).isNone
+
+/-- Effective two-bit SCTLR_ELx.TCF/TCF0 field for the current regime. -/
+def mteEffectiveTcfField (m : MachineState) : UInt64 :=
+  let el := m.sys.currentEl
+  if el == .el3 then (m.sys.sctlrEl3 >>> UInt64.ofNat sctlrTcfShift) &&& 3
+  else if el == .el2 then (m.sys.sctlrEl2 >>> UInt64.ofNat sctlrTcfShift) &&& 3
+  else if el == .el0 && elIsInHost m .el0 then
+    (m.sys.sctlrEl2 >>> UInt64.ofNat sctlrTcf0Shift) &&& 3
+  else if el == .el0 then
+    (m.sys.sctlrEl1 >>> UInt64.ofNat sctlrTcf0Shift) &&& 3
+  else (m.sys.sctlrEl1 >>> UInt64.ofNat sctlrTcfShift) &&& 3
+
+/-- Report an asynchronously accumulated MTE tag check fault into the
+    appropriate TFSR/TFSRE0 register, selected by EL and address bit 55. -/
+def mteReportTagCheckFault (m : MachineState) (va : UInt64) : MachineState :=
+  let bit :=
+    if ((va >>> 55) &&& 1) != 0 then tfsrTf1Bit else tfsrTf0Bit
+  let el := m.sys.currentEl
+  if el == .el3 then
+    { m with sys := { m.sys with
+        mte := { m.sys.mte with
+          tfsrEl3 := (m.sys.mte.tfsrEl3 ||| tfsrTf0Bit) &&& tfsrWritableMask } } }
+  else if el == .el2 then
+    { m with sys := { m.sys with
+        tfsrEl2 := (m.sys.tfsrEl2 ||| bit) &&& tfsrWritableMask } }
+  else if el == .el1 then
+    { m with sys := { m.sys with
+        mte := { m.sys.mte with
+          tfsrEl1 := (m.sys.mte.tfsrEl1 ||| bit) &&& tfsrWritableMask } } }
+  else
+    { m with sys := { m.sys with
+        mte := { m.sys.mte with
+          tfsrEl0 := (m.sys.mte.tfsrEl0 ||| bit) &&& tfsrWritableMask } } }
 
 def esrForTagCheckFault (isWrite : Bool) : UInt32 :=
   (0x90000011 : UInt32) ||| (if isWrite then (0x40 : UInt32) else 0)
@@ -1163,11 +1224,13 @@ def esrForTagCheckFault (isWrite : Bool) : UInt32 :=
 def syncMteToCpu (m : MachineState) : MachineState :=
   { m with cpu := { m.cpu with
       mteEnabled := mteEnabledAt m
+      tco := m.sys.pstate.tco
       gcrEl1Exclude := m.sys.mte.gcrEl1 &&& 0xFFFF
       rgsrEl1Tag := m.sys.mte.rgsrEl1 &&& 0xF } }
 
 def syncMteFromCpu (m : MachineState) : MachineState :=
   { m with sys := { m.sys with
+      pstate := { m.sys.pstate with tco := m.cpu.tco }
       mte := { m.sys.mte with
         rgsrEl1 := (m.sys.mte.rgsrEl1 &&& ~~~(0xF : UInt64)) |||
           (m.cpu.rgsrEl1Tag &&& 0xF) } } }
@@ -1405,7 +1468,7 @@ def takeExceptionToEl1 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el1 }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el1, tco := true }
   let spsrPstate :=
     if m.sys.currentEl == .el1 && nvxReportsVirtualEl2 m then
       { savedPstate with virtualEl2 := true }
@@ -1427,7 +1490,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   if exceptionTargetsEl3 m kind then
     let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el3 }
+      { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true }
     let sys :=
       { m.sys with
           currentEl := .el3
@@ -1441,7 +1504,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
     { m with cpu := cpu, sys := sys }
   else if exceptionTargetsEl2 m kind then
     let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el2 }
+      { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true }
     let sys :=
       { m.sys with
           currentEl := .el2
@@ -1460,7 +1523,7 @@ def takeExceptionToEl3 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el3 }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true }
   let sys :=
     { m.sys with
         currentEl := .el3
@@ -1478,7 +1541,7 @@ def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el2 }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true }
   let sys :=
     { m.sys with
         currentEl := .el2
@@ -1906,7 +1969,7 @@ deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
   | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl | .spsel
-  | .svcr | .fpmr
+  | .svcr | .fpmr | .tco
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
   | .pmccfiltrEl0 | .pmuserenrEl0
@@ -1926,6 +1989,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
+  | .tfsre0El1
   | .gcrEl1 | .rgsrEl1
   | .apiaKeyLoEl1 | .apiaKeyHiEl1 | .apibKeyLoEl1 | .apibKeyHiEl1
   | .apdaKeyLoEl1 | .apdaKeyHiEl1 | .apdbKeyLoEl1 | .apdbKeyHiEl1
@@ -1950,7 +2014,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3
-  | .fgwte3El3 | .mdcrEl3 => .el3
+  | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3

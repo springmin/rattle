@@ -505,6 +505,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .aes2 _ _ _ _ _ =>
           checkNonStreamingSveEnabledTarget m
       | .brk _ => none
+      | .msrTcoImm _ => none
       | .cpaAdd _ _ _ _ => none
       | .cpaMul _ _ _ _ _ => none
       | .sveQv _ _ _ _ _ => checkSveEnabledTarget m
@@ -879,23 +880,50 @@ def debugExceptionBeforeExecution? (m : MachineState) : Option MachineState :=
                   else none
               | none => none
 
+inductive MtePreOutcome where
+  | normal (m : MachineState)
+  | trapped (m : MachineState)
+
 /-- Pre-execution MTE tag check for ordinary scalar/FP load/store
-    instructions. Returns the state after entering the synchronous TagCheck
-    fault when an active granule tag does not match the logical address tag. -/
-def mteTagFaultBeforeExecution? (m : MachineState) : Option MachineState :=
-  if m.cpu.halted || !mteEnabledAt m then none
+    instructions, applying SCTLR_ELx.TCF/TCF0 modes and PSTATE.TCO:
+    mode 0 ignores faults, mode 1 raises synchronous TagCheck Data Aborts,
+    mode 2 accumulates asynchronously into TFSR/TFSRE0, and mode 3 is
+    synchronous on reads but asynchronous on writes. -/
+def mtePreExecution (m : MachineState) : MtePreOutcome :=
+  if m.cpu.halted then .normal m
   else
     let w := m.cpu.mem.read32 m.cpu.pc
     match decode? w with
-    | none => none
+    | none => .normal m
     | some i =>
         match instrWatchAccess? m.cpu i with
-        | none => none
+        | none => .normal m
         | some (addr, size, isWrite) =>
-            if mteTagCheckPasses m addr size then none
-            else
-              some (takeException m .synchronous (svcSource m.sys.pstate)
-                (esrForTagCheckFault isWrite) addr)
+            match mteTagMismatchAddr? m addr size with
+            | none => .normal m
+            | some _ =>
+                let tcf := mteEffectiveTcfField m
+                let syncMode :=
+                  if tcf == 1 then true
+                  else if tcf == 3 then !isWrite
+                  else false
+                let asyncMode :=
+                  if tcf == 2 then true
+                  else if tcf == 3 then isWrite
+                  else false
+                if syncMode then
+                  .trapped (takeException m .synchronous (svcSource m.sys.pstate)
+                    (esrForTagCheckFault isWrite) addr)
+                else if asyncMode then
+                  .normal (mteReportTagCheckFault m addr)
+                else .normal m
+
+/-- Compatibility wrapper returning only the synchronous pre-execution MTE
+    trap state (async accumulation is visible through `mtePreExecution`). -/
+def mteTagFaultBeforeExecution? (m : MachineState) : Option MachineState :=
+  match mtePreExecution m with
+  | .trapped m' => some m'
+  | .normal _ => none
 
 /-- Finish a normally executed instruction, taking a software-step debug
     exception when MDSCR_EL1.SS is active. -/
@@ -916,9 +944,10 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match debugExceptionBeforeExecution? m with
   | some mDebug => .running (advance mDebug)
   | none =>
-  match mteTagFaultBeforeExecution? m with
-  | some mTag => .running (advance mTag)
-  | none =>
+  match mtePreExecution m with
+  | .trapped mTag => .running (advance mTag)
+  | .normal mPre =>
+  let m := mPre
   match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c

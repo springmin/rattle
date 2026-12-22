@@ -146,6 +146,8 @@ structure State where
   mtetags : UInt64 → UInt8 := fun _ => 0
   /-- Aggregate MTE tag-access enable (modeled separately from SCTLR bits for now). -/
   mteEnabled : Bool := false
+  /-- PSTATE.TCO tag-check override (synced from SystemRegs.pstate.tco). -/
+  tco : Bool := false
   /-- Modeled GCR_EL1.Exclude[15:0]. -/
   gcrEl1Exclude : UInt64 := 0
   /-- Modeled RGSR_EL1.TAG deterministic selection state for IRG. -/

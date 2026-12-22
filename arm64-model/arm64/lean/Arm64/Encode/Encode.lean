@@ -2820,6 +2820,8 @@ def encode (i : Instr) : UInt32 :=
                       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
+              | .msrTcoImm imm =>
+                  (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
               | .sveFp8Cvt kind zd zn =>
                   if zd.val >= 32 || zn.val >= 32 then 0
                   else

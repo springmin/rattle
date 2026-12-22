@@ -594,6 +594,7 @@ pub data Instr : Type 0 where
   pauth : PauthOp → Reg → Reg → Reg → Instr
   pauthBranch : PauthBranchOp → Reg → Reg → Instr
   pauthRet : Bool → Bool → Instr
+  msrTcoImm : ℕ → Instr
   cpaAdd : Bool → Reg → Reg → Reg → Instr
   cpaMul : Bool → Reg → Reg → Reg → Reg → Instr
   sveCpaAdd : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
@@ -4108,3 +4109,11 @@ abbrev pub sveCpaMlaptBase : ℕ
 sveCpaMlaptBase = 0x44C0D000
 abbrev pub sveCpaMulMask : ℕ
 sveCpaMulMask = 0xFFE0FC00
+
+-- MTE PSTATE.TCO immediate MSR encoding.
+abbrev pub tcoMsrImmBase : ℕ
+tcoMsrImmBase = 0xD503409F
+abbrev pub tcoMsrImmMask : ℕ
+tcoMsrImmMask = 0xFFFFFEFF
+abbrev pub tcoMsrImmShift : ℕ
+tcoMsrImmShift = 8

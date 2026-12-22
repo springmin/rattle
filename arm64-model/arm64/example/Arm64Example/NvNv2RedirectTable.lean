@@ -223,10 +223,10 @@ theorem tfsr_el2_nv2_register_redirect :
       0x2000 0xCC)
     let sTrap := rtabRun (rtabBase .el1 0 0
       (Memory.zero.write32 0x2000 (encode (.mrs (x 0) .tfsrEl2))))
-    sW.cpu.pc = 0x2004 ∧ sW.sys.mte.tfsrEl1 = 0xAA ∧
+    sW.cpu.pc = 0x2004 ∧ sW.sys.mte.tfsrEl1 = 2 ∧
     sW.sys.tfsrEl2 = 0 ∧
     sR.cpu.pc = 0x2004 ∧ sR.cpu.getReg (x 0) = 0xBB ∧
-    sEl2.cpu.pc = 0x2004 ∧ sEl2.sys.tfsrEl2 = 0xCC ∧
+    sEl2.cpu.pc = 0x2004 ∧ sEl2.sys.tfsrEl2 = 0 ∧
     sEl2.sys.mte.tfsrEl1 = 0 ∧
     sTrap.sys.currentEl = .el2 ∧ sTrap.cpu.pc = 0x800400 ∧
     sTrap.sys.elrEl2 = 0x2004 ∧
@@ -252,11 +252,11 @@ theorem new_regs_el2_direct_rw :
     readSysReg w12 .cntpoffEl2 = 0x3333 ∧
     readSysReg w12 .hcrxEl2 = 0x4444 ∧
     readSysReg w12 .hstrEl2 = 0x5555 ∧
-    readSysReg w12 .tfsrEl2 = 0x6666 ∧
+    readSysReg w12 .tfsrEl2 = 2 ∧
     readSysReg w12 .contextidrEl1 = 0x7777 ∧
     readSysReg w12 .afsr0El1 = 0x8888 ∧
     readSysReg w12 .afsr1El1 = 0x9999 ∧
     readSysReg w12 .amairEl1 = 0xAAAA ∧
     readSysReg w12 .zcrEl1 = 0xB ∧
-    readSysReg w12 .tfsrEl1 = 0xCCCC := by
+    readSysReg w12 .tfsrEl1 = 0 := by
   native_decide

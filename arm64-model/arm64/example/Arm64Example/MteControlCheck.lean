@@ -98,7 +98,7 @@ abbrev mteCtrlProg (w : UInt32) (sctlr gcr rgsr : UInt64) : MachineState :=
 
 theorem mte_tag_check_ldr_str_fault :
     let va : UInt64 := 0x0500000000001000
-    let base := mteCtrlBase sctlrAtaBit
+    let base := mteCtrlBase (sctlrAtaBit ||| sctlrTcfSyncMode)
     let mPass := { base with cpu :=
       (base.cpu.setReg (x 1) va).setMteTag va 5 }
     let mFail := { base with cpu :=
@@ -127,7 +127,7 @@ theorem mte_tag_check_ldr_str_fault :
 
 theorem mte_tag_check_system_and_mmu_paths :
     let va : UInt64 := 0x0500000000001000
-    let base := mteCtrlBase sctlrAtaBit
+    let base := mteCtrlBase (sctlrAtaBit ||| sctlrTcfSyncMode)
     let mFail := { base with cpu :=
       (base.cpu.setReg (x 1) va).setMteTag va 4 }
     let ms : MachineState := match stepSystem mFail with

@@ -35,6 +35,7 @@ def packPState (p : PState) : UInt64 :=
   (if p.a then (1 : UInt64) <<< 8 else 0) |||
   (if p.i then (1 : UInt64) <<< 7 else 0) |||
   (if p.f then (1 : UInt64) <<< 6 else 0) |||
+  (if p.tco then spsrTcoBit else 0) |||
   ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
   (if p.spSel then 1 else 0)
 
@@ -60,6 +61,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .amairEl1 => m.sys.amairEl1
   | .zcrEl1 => m.sys.zcrEl1
   | .tfsrEl1 => m.sys.mte.tfsrEl1
+  | .tfsre0El1 => m.sys.mte.tfsrEl0
   | .gcrEl1 => m.sys.mte.gcrEl1 &&& gcrEl1WritableMask
   | .rgsrEl1 => m.sys.mte.rgsrEl1 &&& rgsrEl1SeedMask
   | .apiaKeyLoEl1 => m.cpu.pauth.apiaLo
@@ -249,6 +251,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ichLr3El2 => m.gic.getIchLr 3
   | .svcr => m.cpu.sme.svcr
   | .fpmr => m.cpu.fpmr &&& fpmrWritableMask
+  | .tco => if m.sys.pstate.tco then spsrTcoBit else 0
   | .scrEl3 => m.sys.scrEl3
   | .mdcrEl3 => m.sys.mdcrEl3
   | .vbarEl3 => m.sys.vbarEl3
@@ -263,6 +266,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ttbr0El3 => m.sys.ttbr0El3
   | .tcrEl3 => m.sys.tcrEl3
   | .mairEl3 => m.sys.mairEl3
+  | .tfsrEl3 => m.sys.mte.tfsrEl3
 
 def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
@@ -298,6 +302,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         f := (v &&& ((1 : UInt64) <<< 6)) != 0,
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
+        tco := (v &&& spsrTcoBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl1 := p' } }
   | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
@@ -308,7 +313,11 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .amairEl1 => { m with sys := { m.sys with amairEl1 := v } }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .tfsrEl1 => { m with sys := { m.sys with
-      mte := { m.sys.mte with tfsrEl1 := v } } }
+      mte := { m.sys.mte with tfsrEl1 := v &&& tfsrWritableMask } } }
+  | .tfsre0El1 => { m with sys := { m.sys with
+      mte := { m.sys.mte with tfsrEl0 := v &&& tfsrWritableMask } } }
+  | .tco => { m with sys := { m.sys with
+      pstate := { m.sys.pstate with tco := (v &&& spsrTcoBit) != 0 } } }
   | .gcrEl1 => { m with sys := { m.sys with
       mte := { m.sys.mte with gcrEl1 := v &&& gcrEl1WritableMask } } }
   | .rgsrEl1 => { m with sys := { m.sys with
@@ -403,6 +412,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         f := (v &&& ((1 : UInt64) <<< 6)) != 0,
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
+        tco := (v &&& spsrTcoBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl2 := p' } }
   | .esrEl2 => { m with sys := { m.sys with esrEl2 := v.toUInt32 } }
@@ -414,7 +424,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       syncPhysicalTimerStatus { m with sys := { m.sys with cntpoffEl2 := v } }
   | .hcrxEl2 => { m with sys := { m.sys with hcrxEl2 := v &&& hcrxEl2ValidMask } }
   | .hstrEl2 => { m with sys := { m.sys with hstrEl2 := v &&& hstrEl2ValidMask } }
-  | .tfsrEl2 => { m with sys := { m.sys with tfsrEl2 := v } }
+  | .tfsrEl2 => { m with sys := { m.sys with tfsrEl2 := v &&& tfsrWritableMask } }
   | .mdcrEl2 => { m with sys := { m.sys with mdcrEl2 := v } }
   | .hfgrtrEl2 => { m with sys := { m.sys with hfgrtrEl2 := v &&& hfgrtrEl2ValidMask } }
   | .hfgwtrEl2 => { m with sys := { m.sys with hfgwtrEl2 := v &&& hfgwtrEl2ValidMask } }
@@ -580,6 +590,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         f := (v &&& ((1 : UInt64) <<< 6)) != 0,
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
+        tco := (v &&& spsrTcoBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl3 := p' } }
   | .esrEl3 => { m with sys := { m.sys with esrEl3 := v.toUInt32 } }
@@ -592,6 +603,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .ttbr0El3 => { m with sys := { m.sys with ttbr0El3 := v } }
   | .tcrEl3 => { m with sys := { m.sys with tcrEl3 := v } }
   | .mairEl3 => { m with sys := { m.sys with mairEl3 := v } }
+  | .tfsrEl3 => { m with sys := { m.sys with
+      mte := { m.sys.mte with tfsrEl3 := v &&& tfsrWritableMask } } }
 
 def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
   match id with
@@ -622,9 +635,10 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match debugExceptionBeforeExecution? m with
   | some mDebug => .running (tickAndService mDebug 1)
   | none =>
-  match mteTagFaultBeforeExecution? m with
-  | some mTag => .running (tickAndService mTag 1)
-  | none =>
+  match mtePreExecution m with
+  | .trapped mTag => .running (tickAndService mTag 1)
+  | .normal mPre =>
+  let m := mPre
   match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c

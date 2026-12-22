@@ -149,6 +149,7 @@ pub data SysRegId : Type 0 where
   amairEl1 : SysRegId
   zcrEl1 : SysRegId
   tfsrEl1 : SysRegId
+  tfsre0El1 : SysRegId
   gcrEl1 : SysRegId
   rgsrEl1 : SysRegId
   apiaKeyLoEl1 : SysRegId
@@ -230,6 +231,7 @@ pub data SysRegId : Type 0 where
   iccHppir1El1 : SysRegId
   iccDirEl1 : SysRegId
   svcr : SysRegId
+  tco : SysRegId
   scrEl3 : SysRegId
   vbarEl3 : SysRegId
   elrEl3 : SysRegId
@@ -242,6 +244,7 @@ pub data SysRegId : Type 0 where
   ttbr0El3 : SysRegId
   tcrEl3 : SysRegId
   mairEl3 : SysRegId
+  tfsrEl3 : SysRegId
 
 abbrev pub sysRegCode : SysRegId → ℕ
 sysRegCode actlrEl1 = 0xD5381020
@@ -281,6 +284,7 @@ sysRegCode ccsidr2El1 = 0xD5390040
 sysRegCode csselrEl1 = 0xD53A0000
 sysRegCode spEl0 = 0xD5384100
 sysRegCode spEl1 = 0xD53C4100
+sysRegCode tco = 0xD53B42E0
 sysRegCode cntpTvalEl0 = 0xD53BE200
 sysRegCode cntvTvalEl0 = 0xD53BE300
 sysRegCode tpidrEl2 = 0xD53CD040
@@ -348,6 +352,7 @@ sysRegCode afsr1El1 = 0xD5385120
 sysRegCode amairEl1 = 0xD538A300
 sysRegCode zcrEl1 = 0xD5381200
 sysRegCode tfsrEl1 = 0xD5385600
+sysRegCode tfsre0El1 = 0xD5385620
 sysRegCode gcrEl1 = 0xD53810C0
 sysRegCode rgsrEl1 = 0xD53810A0
 sysRegCode apiaKeyLoEl1 = 0xD5382100
@@ -406,6 +411,7 @@ sysRegCode smcrEl3 = 0xD53E12C0
 sysRegCode ttbr0El3 = 0xD53E2000
 sysRegCode tcrEl3 = 0xD53E2040
 sysRegCode mairEl3 = 0xD53EA200
+sysRegCode tfsrEl3 = 0xD53E5600
 
 -- SCR_EL3 routing bits used by the EL3 exception path.
 abbrev pub scrNsBit : ℕ
@@ -1371,3 +1377,33 @@ abbrev pub cpaTop9Mask : ℕ
 cpaTop9Mask = 0xFF80000000000000
 abbrev pub cpaBit54Mask : ℕ
 cpaBit54Mask = 0x0040000000000000
+
+-- MTE asynchronous tag check fault and PSTATE.TCO constants.
+abbrev pub sctlrTcf0Shift : ℕ
+sctlrTcf0Shift = 38
+abbrev pub sctlrTcfShift : ℕ
+sctlrTcfShift = 40
+abbrev pub sctlrTcf0Mask : ℕ
+sctlrTcf0Mask = 0xC000000000
+abbrev pub sctlrTcfMask : ℕ
+sctlrTcfMask = 0x30000000000
+abbrev pub sctlrTcf0SyncMode : ℕ
+sctlrTcf0SyncMode = 0x4000000000
+abbrev pub sctlrTcf0AsyncMode : ℕ
+sctlrTcf0AsyncMode = 0x8000000000
+abbrev pub sctlrTcf0AsymMode : ℕ
+sctlrTcf0AsymMode = 0xC000000000
+abbrev pub sctlrTcfSyncMode : ℕ
+sctlrTcfSyncMode = 0x10000000000
+abbrev pub sctlrTcfAsyncMode : ℕ
+sctlrTcfAsyncMode = 0x20000000000
+abbrev pub sctlrTcfAsymMode : ℕ
+sctlrTcfAsymMode = 0x30000000000
+abbrev pub spsrTcoBit : ℕ
+spsrTcoBit = 0x2000000
+abbrev pub tfsrTf0Bit : ℕ
+tfsrTf0Bit = 1
+abbrev pub tfsrTf1Bit : ℕ
+tfsrTf1Bit = 2
+abbrev pub tfsrWritableMask : ℕ
+tfsrWritableMask = 3

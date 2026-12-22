@@ -9361,6 +9361,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.mteStgp _ _ _ _ _ _) => false
   | .smeZtOp (.cpaAdd _ _ _ _) => false
   | .smeZtOp (.cpaMul _ _ _ _ _) => false
+  | .smeZtOp (.msrTcoImm _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11072,6 +11073,8 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     zd.val zn.val s.fpmr s.sve
                   .running { next with sve := sve' }
               | .brk _ => .running next
+              | .msrTcoImm imm =>
+                  .running { next with tco := (imm &&& 1) != 0 }
               | .sveQv kind bits pg vd zn =>
                   let pred := s.sve.getP pg.toNat
                   let r := sveQvZ kind bits.toNat s.sve.vl pred (s.sve.getZ zn)
