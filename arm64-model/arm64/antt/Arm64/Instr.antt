@@ -373,6 +373,12 @@ pub data Instr : Type 0 where
   lsrv : Reg → Reg → Reg → Instr
   asrv : Reg → Reg → Reg → Instr
   rorv : Reg → Reg → Reg → Instr
+  udivW : Reg → Reg → Reg → Instr
+  sdivW : Reg → Reg → Reg → Instr
+  lslvW : Reg → Reg → Reg → Instr
+  lsrvW : Reg → Reg → Reg → Instr
+  asrvW : Reg → Reg → Reg → Instr
+  rorvW : Reg → Reg → Reg → Instr
   clz : Reg → Reg → Instr
   rbit : Reg → Reg → Instr
   rev16 : Reg → Reg → Instr
@@ -4472,3 +4478,17 @@ abbrev pub gcsprEl12MrsEncoding : ℕ
 gcsprEl12MrsEncoding = 0xD53D2520
 abbrev pub gcsprEl12MsrEncoding : ℕ
 gcsprEl12MsrEncoding = 0xD51D2521
+
+-- 32-bit data-processing two-source W-form encodings (x0, x1, x2).
+abbrev pub udivWEncoding : ℕ
+udivWEncoding = 0x1AC20820
+abbrev pub sdivWEncoding : ℕ
+sdivWEncoding = 0x1AC20C20
+abbrev pub lslvWEncoding : ℕ
+lslvWEncoding = 0x1AC22020
+abbrev pub lsrvWEncoding : ℕ
+lsrvWEncoding = 0x1AC22420
+abbrev pub asrvWEncoding : ℕ
+asrvWEncoding = 0x1AC22820
+abbrev pub rorvWEncoding : ℕ
+rorvWEncoding = 0x1AC22C20

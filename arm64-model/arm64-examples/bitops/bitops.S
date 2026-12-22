@@ -92,6 +92,57 @@ _start:
     subs x16, x15, x17
     b.ne fail
 
+    // 32-bit W forms of variable shifts and division.
+    movz x1, #1
+    movk x1, #0x8000, lsl #16   // low32 = 0x80000001
+    movk x1, #0x1234, lsl #32   // upper bits must be ignored
+    movz x2, #33                // shift amount 1 modulo 32
+    lsl w19, w1, w2
+    subs x20, x19, #2
+    b.ne fail
+    lsr w19, w1, w2
+    movz x20, #0x4000
+    lsl x20, x20, #16           // 0x40000000
+    subs x21, x19, x20
+    b.ne fail
+    asr w19, w1, w2
+    movz x20, #0xC000
+    lsl x20, x20, #16           // 0xC0000000 zero-extended
+    subs x21, x19, x20
+    b.ne fail
+    ror w19, w1, w2
+    subs x21, x19, x20
+    b.ne fail
+    movz x2, #32                // shift by 0 modulo 32
+    lsr w19, w1, w2
+    movz x20, #1
+    movk x20, #0x8000, lsl #16
+    subs x21, x19, x20
+    b.ne fail
+
+    movz x1, #100
+    movz x2, #7
+    udiv w19, w1, w2            // 14
+    subs x20, x19, #14
+    b.ne fail
+    sub w1, wzr, w1             // low32 = -100, zero-extended
+    sdiv w19, w1, w2            // -14
+    movz x20, #0xfff2
+    movk x20, #0xffff, lsl #16
+    subs x21, x19, x20
+    b.ne fail
+    movz x1, #0x8000
+    lsl x1, x1, #16             // 0x80000000
+    movn x2, #0                 // -1
+    sdiv w19, w1, w2            // INT32_MIN / -1 = INT32_MIN
+    subs x20, x19, x1
+    b.ne fail
+    movz x2, #0
+    udiv w19, w1, w2
+    cbnz x19, fail
+    sdiv w19, w1, w2
+    cbnz x19, fail
+
     mov x0, #0
     mov x8, #93
     svc #0

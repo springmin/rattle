@@ -891,6 +891,10 @@ inductive MiscOp where
   | fmovHToGpr (is64 : Bool) (rd rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
+inductive Dp2WKind where
+  | udiv | sdiv | lslv | lsrv | asrv | rorv
+deriving DecidableEq, Repr, Inhabited
+
 inductive VecFpOp where
   | bin (size : VecSize) (op : VecFpBinKind) (rd rn rm : Reg)
   | unary (size : VecSize) (op : VecFpUnaryKind) (rd rn : Reg)
@@ -899,6 +903,7 @@ inductive VecFpOp where
   | rint (size : VecSize) (mode : FRintSKind) (rd rn : Reg)
   | cvtInt (size : VecSize) (mode : FCvtIntSKind) (rd rn : Reg)
   | cmp (size : VecSize) (op : VecFpCmpKind) (rd rn rm : Reg)
+  | dp2W (kind : Dp2WKind) (rd rn rm : Reg)
   | misc (op : MiscOp)
 deriving DecidableEq, Repr, Inhabited
 

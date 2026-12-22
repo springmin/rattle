@@ -5674,6 +5674,19 @@ def decode? (w : UInt32) : Option Instr :=
     else if op = 10 then some (.asrv rd rn rm)
     else if op = 11 then some (.rorv rd rn rm)
     else none
+  else if (w &&& 0xFFE00000) = 0x1AC00000 then
+    let op := field w 10 6
+    let rd := regField w 0
+    let rn := regField w 5
+    let rm := regField w 16
+    let wrap (kind : Dp2WKind) := some (.vFp (.dp2W kind rd rn rm))
+    if op = 2 then wrap .udiv
+    else if op = 3 then wrap .sdiv
+    else if op = 8 then wrap .lslv
+    else if op = 9 then wrap .lsrv
+    else if op = 10 then wrap .asrv
+    else if op = 11 then wrap .rorv
+    else none
   else if (w &&& 0xFFFFFC00) = 0xDAC00000 then
     some (.rbit (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0xDAC00400 then

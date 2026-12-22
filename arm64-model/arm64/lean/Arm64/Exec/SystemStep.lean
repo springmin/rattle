@@ -995,6 +995,7 @@ def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
         | .rint _ _ _ _ => true
         | .cvtInt _ _ _ _ => true
         | .cmp _ _ _ _ _ => true
+        | .dp2W _ _ _ _ => false
         | .misc op => miscNeedsFa64 op
       if needsFa64 then checkFa64StreamingTarget m else none
   | .mrs _ id => if id == .svcr then checkSmeEnabledTarget m else none

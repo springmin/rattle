@@ -21,6 +21,10 @@ private def dp2Encode (opcode : UInt32) (rd rn rm : Reg) : UInt32 :=
   (0x9AC00000 : UInt32) ||| (opcode <<< 10) ||| (rm.val.toUInt32 <<< 16)
     ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
 
+private def dp2EncodeW (opcode : UInt32) (rd rn rm : Reg) : UInt32 :=
+  (0x1AC00000 : UInt32) ||| (opcode <<< 10) ||| (rm.val.toUInt32 <<< 16)
+    ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+
 private def oneSourceEncode (opcode : UInt32) (rd rn : Reg) : UInt32 :=
   (0xDAC00000 : UInt32) ||| (opcode <<< 10)
     ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
@@ -464,6 +468,16 @@ def encode (i : Instr) : UInt32 :=
             | .fcmge => 0x2E20E400
             | .facgt => 0x2EA0EC00
           vecFp3SameEncode base size rd rn rm
+      | .dp2W kind rd rn rm =>
+          let opcode : UInt32 :=
+            match kind with
+            | .udiv => 2
+            | .sdiv => 3
+            | .lslv => 8
+            | .lsrv => 9
+            | .asrv => 10
+            | .rorv => 11
+          dp2EncodeW opcode rd rn rm
       | .misc mop =>
           match mop with
           | .bitSelect kind rd rn rm =>

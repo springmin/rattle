@@ -10459,6 +10459,24 @@ def execCore (s : State) (i : Instr) : Outcome :=
       | .cmp size kind rd rn rm =>
           let r := vecMap2 size (vecFpCmpLane size kind) (s.fp.getV rn) (s.fp.getV rm)
           .running { next with fp := s.fp.setV rd r }
+      | .dp2W kind rd rn rm =>
+          let a := (s.getReg rn).toUInt32
+          let b := (s.getReg rm).toUInt32
+          let res : UInt32 :=
+            match kind with
+            | .udiv => if b == 0 then 0 else a / b
+            | .sdiv =>
+                if b == 0 then 0
+                else if a == 0x80000000 && b == 0xFFFFFFFF then 0x80000000
+                else
+                  let sa := u64ToInt (signExtend32 a.toUInt64)
+                  let sb := u64ToInt (signExtend32 b.toUInt64)
+                  (intToU64 (Int.tdiv sa sb)).toUInt32
+            | .lslv => a <<< UInt32.ofNat ((b &&& 31).toNat)
+            | .lsrv => a >>> UInt32.ofNat ((b &&& 31).toNat)
+            | .asrv => asr32 a ((b &&& 31).toNat)
+            | .rorv => ror32 a ((b &&& 31).toNat)
+          .running (next.setReg rd res.toUInt64)
       | .misc mop =>
           match mop with
           | .bitSelect kind rd rn rm =>

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5067 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (677 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -33,7 +33,11 @@ Implemented in `arm64/lean`:
 
 - `MOVZ`, `MOVK`, `MOVN`, `ADR`, `ADRP`
 - `UBFM`/`SBFM` (immediate `LSL/LSR/ASR`, `UBFX/SBFX` bitfield forms), `AND/ORR/EOR/ANDS` logical
-  immediates, `UDIV`/`SDIV`, `LSLV/LSRV/ASRV/RORV`, `CLZ`, `RBIT`, `REV16/REV32/REV`, `ERET`
+  immediates, `UDIV`/`SDIV`, `LSLV/LSRV/ASRV/RORV` (64- and 32-bit W forms including
+  variable-shift masking, divide-by-zero, signed overflow/truncation and zero-extension,
+  round-trip encode/decode and execution tested in `Arm64Example/Dp2W.lean`,
+  plus end-to-end runner checks in `arm64-examples/bitops/bitops.S`),
+  `CLZ`, `RBIT`, `REV16/REV32/REV`, `ERET`
 - `ADD/SUB/CMP` immediate, shifted-register and extended-register forms plus `ADDS/SUBS`,
   `ADD/SUB` extended-register SP operands and UXT/SXT byte/half/word/dword extensions, `MOV` register alias
 - `AND/ORR/EOR/ANDS` shifted-register forms, `MADD`/`MUL`
