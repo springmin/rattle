@@ -983,6 +983,10 @@ private def unmapRegions (regions : List MemRegion) (uStart uEnd : UInt64) : Lis
         [{ r with start := uEnd, size := rEnd - uEnd, fileOffset := r.fileOffset + (uEnd - rStart).toNat }]
        else []))
 
+private def truncateArray (content : Array UInt8) (newLen : Nat) : Array UInt8 :=
+  if newLen < content.size then content.extract 0 newLen
+  else content ++ (List.replicate (newLen - content.size) (0 : UInt8)).toArray
+
 private def dirExistsR (dirs : Array String) (path : String) : Bool :=
   let p := stripTrailingSlash path
   p == "." || p == "/" || dirs.contains p
@@ -1515,9 +1519,12 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             | none => st := s'.setReg (x 0) (errnoValue ebadf)
                             | some content =>
                                 let data := readMemBytes s'.mem buf count
-                                fsFiles := fsSet fsFiles desc.path (arrayWriteAt content desc.offset data)
+                                let writeOffset :=
+                                  if (desc.statusFlags &&& oAppend) != 0 then content.size
+                                  else desc.offset
+                                fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset data)
                                 openFiles := openFileSet openFiles fileId
-                                  { desc with offset := desc.offset + data.size }
+                                  { desc with offset := writeOffset + data.size }
                                 st := s'.setReg (x 0) (UInt64.ofNat count)
                   | .stdin | .pipeRead _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
@@ -1560,9 +1567,12 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                 match fsFind? fsFiles desc.path with
                                 | none => st := s'.setReg (x 0) (errnoValue ebadf)
                                 | some content =>
-                                    fsFiles := fsSet fsFiles desc.path (arrayWriteAt content desc.offset bytes)
+                                    let writeOffset :=
+                                      if (desc.statusFlags &&& oAppend) != 0 then content.size
+                                      else desc.offset
+                                    fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset bytes)
                                     openFiles := openFileSet openFiles fileId
-                                      { desc with offset := desc.offset + bytes.size }
+                                      { desc with offset := writeOffset + bytes.size }
                                     st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
                       | .stdin | .pipeRead _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
@@ -1821,7 +1831,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           | none => st := s'.setReg (x 0) (errnoValue emfile)
                           | some (fd, fds1) =>
                               openFiles := openFiles.push (nextFileId,
-                                { path := resolved, offset := 0, readable := true, writable := false, isDir := true })
+                                { path := resolved, offset := 0, readable := true, writable := false, isDir := true, statusFlags := oRdonly ||| oDirectory })
                               nextFileId := nextFileId + 1
                               proc := { proc with fds := fds1 }
                               st := s'.setReg (x 0) fd
@@ -1843,7 +1853,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                 | some (fd, fds1) =>
                                     fsFiles := fs1.push (resolved, #[])
                                     openFiles := openFiles.push (nextFileId,
-                                      { path := resolved, offset := 0, readable := readable, writable := writable })
+                                      { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) })
                                     nextFileId := nextFileId + 1
                                     proc := { proc with fds := fds1 }
                                     st := s'.setReg (x 0) fd
@@ -1858,7 +1868,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                       if (flags &&& oTrunc) != 0 then fsSet fs1 resolved #[]
                                       else fs1
                                     openFiles := openFiles.push (nextFileId,
-                                      { path := resolved, offset := 0, readable := readable, writable := writable })
+                                      { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) })
                                     nextFileId := nextFileId + 1
                                     proc := { proc with fds := fds1 }
                                     st := s'.setReg (x 0) fd
@@ -2061,6 +2071,107 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                 { desc with offset := newNat }
                               st := s'.setReg (x 0) (UInt64.ofNat newNat)
                   | _ => st := s'.setReg (x 0) (errnoValue espipe)
+            else if nr == Linux.sysFcntl then
+              let fd := s'.getReg (x 0)
+              let cmd := s'.getReg (x 1)
+              let arg := s'.getReg (x 2)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                  if cmd == fDupFd || cmd == fDupFdCloexec then
+                    if arg.toNat >= limit then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      match proc.fds.lowestFreeFrom arg.toNat limit with
+                      | none => st := s'.setReg (x 0) (errnoValue emfile)
+                      | some newfd =>
+                          let cloexec := cmd == fDupFdCloexec
+                          proc := { proc with fds := proc.fds.setEntry newfd { entry with cloexec := cloexec } }
+                          st := s'.setReg (x 0) newfd
+                  else if cmd == fGetFd then
+                    st := s'.setReg (x 0) (if entry.cloexec then fdCloexec else 0)
+                  else if cmd == fSetFd then
+                    let cloexec := (arg &&& fdCloexec) != 0
+                    proc := { proc with fds := proc.fds.setEntry fd { entry with cloexec := cloexec } }
+                    st := s'.setReg (x 0) 0
+                  else if cmd == fGetFl then
+                    let flags := match entry.kind with
+                      | .file fileId => (openFileLookup? openFiles fileId).map (fun d => d.statusFlags) |>.getD 0
+                      | .stdin | .pipeRead _ => oRdonly
+                      | .stdout | .stderr | .pipeWrite _ => oWronly
+                    st := s'.setReg (x 0) flags
+                  else if cmd == fSetFl then
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            let newFlags := (desc.statusFlags &&& ~~~fcntlSetFlMask) ||| (arg &&& fcntlSetFlMask)
+                            openFiles := openFileSet openFiles fileId { desc with statusFlags := newFlags }
+                            st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysTruncate then
+              let pathPtr := s'.getReg (x 0)
+              let length := s'.getReg (x 1)
+              match readCStringMem s'.mem pathPtr with
+              | none => st := s'.setReg (x 0) (errnoValue efault)
+              | some raw =>
+                  do
+                    let resolved := resolveSymlinkR symlinks (stripTrailingSlash raw)
+                    if dirExistsR dirs resolved then
+                      st := s'.setReg (x 0) (errnoValue eisdir)
+                    else if isError length then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if length.toNat > 16_777_216 then
+                      st := s'.setReg (x 0) (errnoValue enomem)
+                    else
+                      let (fs1, contentOpt) ← ensureFsFile fsFiles resolved
+                      match contentOpt with
+                      | none => st := s'.setReg (x 0) (errnoValue enoent)
+                      | some content =>
+                          fsFiles := fsSet fs1 resolved (truncateArray content length.toNat)
+                          st := s'.setReg (x 0) 0
+            else if nr == Linux.sysFtruncate then
+              let fd := s'.getReg (x 0)
+              let length := s'.getReg (x 1)
+              if isError length then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if length.toNat > 16_777_216 then
+                st := s'.setReg (x 0) (errnoValue enomem)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if desc.isDir then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if !desc.writable then
+                              st := s'.setReg (x 0) (errnoValue ebadf)
+                            else
+                              match fsFind? fsFiles desc.path with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some content =>
+                                  fsFiles := fsSet fsFiles desc.path (truncateArray content length.toNat)
+                                  st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysFsync || nr == Linux.sysFdatasync then
+              let fd := s'.getReg (x 0)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | some _ => st := s'.setReg (x 0) 0
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then

@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (447 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (475 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1225,7 +1225,11 @@ Implemented in `arm64/lean`:
   tested in `Arm64Example/UserDir.lean`; Linux shebang parsing (256-byte line,
   optional argument trimming, interpreter token), argv rewriting, recursive
   path-based `execvePath` with `ELOOP`/`ENOENT`/`ENOEXEC` and argv/envp stack
-  setup, tested in `Arm64Example/UserShebang.lean`
+  setup, tested in `Arm64Example/UserShebang.lean`; `fcntl` (`F_DUPFD`,
+  `F_DUPFD_CLOEXEC`, `F_GETFD`/`F_SETFD`, `F_GETFL`/`F_SETFL` with `O_APPEND`
+  and `O_NONBLOCK`), `truncate`/`ftruncate`, and `fsync`/`fdatasync` with
+  append-write/truncate/read-only/error semantics, tested in
+  `Arm64Example/UserFileMeta.lean`
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -1236,7 +1240,7 @@ Implemented in `arm64/lean`:
   (`arm64-examples/syscalls/syscalls.S`), Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`), and FP/SIMD assembly test
+  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`), and FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), plus the compiled freestanding C file/mmap program
   (`c-file-shared`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
@@ -1326,6 +1330,11 @@ Implemented in `arm64/lean`:
   envp, recursive script interpreter lookup with `ELOOP` limit, and
   `ENOENT`/`ENOEXEC` failure paths preserving the current image, tested by
   `arm64-examples/syscalls/shebang_main.S` + `shebang_interp.S`
+- `arm64-run` file metadata/descriptor controls: `fcntl` fd duplication with
+  minimum-fd allocation and `FD_CLOEXEC`, `F_GETFL`/`F_SETFL` status flags and
+  `O_APPEND` writes, `truncate`/`ftruncate` shrink/extend semantics,
+  `fsync`/`fdatasync` validation, tested by
+  `arm64-examples/syscalls/file_meta.S`
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and

@@ -433,6 +433,10 @@ def writeListAt (content : List UInt8) (off : Nat) (data : List UInt8) : List UI
   let tailPart := content.drop (off + data.length)
   padded ++ data ++ tailPart
 
+def truncateList (content : List UInt8) (newLen : Nat) : List UInt8 :=
+  if newLen < content.length then content.take newLen
+  else content ++ List.replicate (newLen - content.length) 0
+
 /-- Pure syscall dispatcher; IO syscalls (read/write) are completed by the runner. -/
 def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   match sys with
@@ -1402,7 +1406,7 @@ def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode 
                 | none => (t, errnoValue emfile)
                 | some (fd, fds') =>
                     let desc : FileDesc :=
-                      { path := resolved, offset := 0, readable := true, writable := false, isDir := true }
+                      { path := resolved, offset := 0, readable := true, writable := false, isDir := true, statusFlags := oRdonly ||| oDirectory }
                     let p' := { p with fds := fds' }
                     let entries' := t.entries.map (fun e =>
                       if e.1 == pid then (e.1, p') else e)
@@ -1419,7 +1423,7 @@ def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode 
                     | none => (t, errnoValue emfile)
                     | some (fd, fds') =>
                         let desc : FileDesc :=
-                          { path := resolved, offset := 0, readable := readable, writable := writable }
+                          { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) }
                         let p' := { p with fds := fds' }
                         let entries' := t.entries.map (fun e =>
                           if e.1 == pid then (e.1, p') else e)
@@ -1431,7 +1435,7 @@ def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode 
                     | none => (t, errnoValue emfile)
                     | some (fd, fds') =>
                         let desc : FileDesc :=
-                          { path := resolved, offset := 0, readable := readable, writable := writable }
+                          { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) }
                         let p' := { p with fds := fds' }
                         let entries' := t.entries.map (fun e =>
                           if e.1 == pid then (e.1, p') else e)
@@ -1560,6 +1564,121 @@ def ProcessTable.mmapSyscall (t : ProcessTable) (pid addr len prot flags fd offs
                           ({ tSynced with entries := entries' }, base)
             | _ => (t, errnoValue ebadf)
 
+def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match cmd with
+          | 0 =>
+              if arg.toNat >= p.fdLimit then (t, errnoValue einval)
+              else
+                match p.fds.lowestFreeFrom arg.toNat p.fdLimit with
+                | none => (t, errnoValue emfile)
+                | some newfd =>
+                    let fds' := p.fds.setEntry newfd { entry with cloexec := false }
+                    let entries' := t.entries.map (fun e =>
+                      if e.1 == pid then (e.1, { p with fds := fds' }) else e)
+                    ({ t with entries := entries' }, newfd)
+          | 1030 =>
+              if arg.toNat >= p.fdLimit then (t, errnoValue einval)
+              else
+                match p.fds.lowestFreeFrom arg.toNat p.fdLimit with
+                | none => (t, errnoValue emfile)
+                | some newfd =>
+                    let fds' := p.fds.setEntry newfd { entry with cloexec := true }
+                    let entries' := t.entries.map (fun e =>
+                      if e.1 == pid then (e.1, { p with fds := fds' }) else e)
+                    ({ t with entries := entries' }, newfd)
+          | 1 => (t, if entry.cloexec then fdCloexec else 0)
+          | 2 =>
+              let entry' := { entry with cloexec := (arg &&& fdCloexec) != 0 }
+              let fds' := p.fds.setEntry fd entry'
+              let entries' := t.entries.map (fun e =>
+                if e.1 == pid then (e.1, { p with fds := fds' }) else e)
+              ({ t with entries := entries' }, 0)
+          | 3 =>
+              let flags := match entry.kind with
+                | .file fileId => (t.openFiles.lookup fileId).map (fun d => d.statusFlags) |>.getD 0
+                | .stdin | .pipeRead _ => oRdonly
+                | .stdout | .stderr | .pipeWrite _ => oWronly
+              (t, flags)
+          | 4 =>
+              match entry.kind with
+              | .file fileId =>
+                  match t.openFiles.lookup fileId with
+                  | none => (t, errnoValue ebadf)
+                  | some desc =>
+                      let newFlags := (desc.statusFlags &&& ~~~fcntlSetFlMask) ||| (arg &&& fcntlSetFlMask)
+                      ({ t with openFiles := t.openFiles.setEntry fileId { desc with statusFlags := newFlags } }, 0)
+              | _ => (t, errnoValue einval)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.truncateSyscall (t : ProcessTable) (pid pathPtr length : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match readCStringAt p.machine.cpu.mem pathPtr with
+      | none => (t, errnoValue efault)
+      | some raw =>
+          if isError length then (t, errnoValue einval)
+          else if length.toNat > 16_777_216 then (t, errnoValue enomem)
+          else
+            let resolved := resolveSymlinkPath t.symlinks (stripTrailingSlash raw)
+            if t.isDirPath resolved then (t, errnoValue eisdir)
+            else
+              match t.fsFind? resolved with
+              | none => (t, errnoValue enoent)
+              | some content =>
+                  let content' := truncateList content length.toNat
+                  let fs' := (t.filesystem.filter (fun e => e.1 != resolved)) ++
+                    [(resolved, content')]
+                  ({ t with filesystem := fs' }, 0)
+
+def ProcessTable.ftruncateSyscall (t : ProcessTable) (pid fd length : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if isError length then (t, errnoValue einval)
+      else if length.toNat > 16_777_216 then (t, errnoValue enomem)
+      else
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some desc =>
+                    if desc.isDir then (t, errnoValue einval)
+                    else if !desc.writable then (t, errnoValue ebadf)
+                    else
+                      match t.fsFind? desc.path with
+                      | none => (t, errnoValue ebadf)
+                      | some content =>
+                          let content' := truncateList content length.toNat
+                          (t.fsSet desc.path content', 0)
+            | _ => (t, errnoValue einval)
+
+def ProcessTable.fsyncSyscall (t : ProcessTable) (pid fd : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              if (t.openFiles.lookup fileId).isSome then (t, 0)
+              else (t, errnoValue ebadf)
+          | _ => (t, errnoValue einval)
+
 def ProcessTable.pipeFind? (t : ProcessTable) (pipeId : UInt64) : Option PipeState :=
   (t.pipes.find? (fun e => e.1 == pipeId)).map (·.2)
 
@@ -1681,8 +1800,11 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                     | none => (t, errnoValue ebadf)
                     | some content =>
                         let data := fdReadBytesAt p.machine.cpu.mem buf countNat
-                        let content' := writeListAt content desc.offset data
-                        let desc' := { desc with offset := desc.offset + data.length }
+                        let writeOffset :=
+                          if (desc.statusFlags &&& oAppend) != 0 then content.length
+                          else desc.offset
+                        let content' := writeListAt content writeOffset data
+                        let desc' := { desc with offset := writeOffset + data.length }
                         let t1 := t.fsSet desc.path content'
                         ({ t1 with openFiles := t1.openFiles.setEntry fileId desc' },
                           UInt64.ofNat countNat)
@@ -1727,6 +1849,11 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .readlinkat dirfd pathPtr buf bufsiz => t.readlinkatSyscall pid dirfd pathPtr buf bufsiz
       | .fstatat dirfd pathPtr statbuf flags => t.fstatatSyscall pid dirfd pathPtr statbuf flags
       | .lseek fd offset whence => t.lseekSyscall pid fd offset whence
+      | .fcntl fd cmd arg => t.fcntlSyscall pid fd cmd arg
+      | .truncate pathPtr length => t.truncateSyscall pid pathPtr length
+      | .ftruncate fd length => t.ftruncateSyscall pid fd length
+      | .fsync fd => t.fsyncSyscall pid fd
+      | .fdatasync fd => t.fsyncSyscall pid fd
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset
       | .munmap addr len => t.munmapSyscall pid addr len
       | .pipe2 fdsPtr flags => t.pipe2Syscall pid fdsPtr flags

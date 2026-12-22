@@ -6,6 +6,11 @@ namespace Arm64User.Linux
 
 /-- Decoded AArch64 Linux syscall (x8 = number, x0..x5 = arguments). -/
 inductive Syscall where
+  | fcntl (fd cmd arg : UInt64)
+  | truncate (path length : UInt64)
+  | ftruncate (fd length : UInt64)
+  | fsync (fd : UInt64)
+  | fdatasync (fd : UInt64)
   | read (fd buf count : UInt64)
   | write (fd buf count : UInt64)
   | writev (fd iov iovcnt : UInt64)
@@ -69,6 +74,11 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   let a4 := s.getReg (Arm64.x 4)
   let a5 := s.getReg (Arm64.x 5)
   match nr with
+  | 25 => .fcntl a0 a1 a2
+  | 45 => .truncate a0 a1
+  | 46 => .ftruncate a0 a1
+  | 82 => .fsync a0
+  | 83 => .fdatasync a0
   | 63 => .read a0 a1 a2
   | 64 => .write a0 a1 a2
   | 65 => .readv a0 a1 a2

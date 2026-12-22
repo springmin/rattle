@@ -41,12 +41,15 @@ def setEntry (t : FdTable) (fd : UInt64) (entry : FdEntry) : FdTable :=
 def has (t : FdTable) (fd : UInt64) : Bool :=
   (t.lookup fd).isSome
 
-def lowestFree (t : FdTable) (limit : Nat) : Option UInt64 :=
+def lowestFreeFrom (t : FdTable) (minFd limit : Nat) : Option UInt64 :=
   let rec go (i : Nat) : Option UInt64 :=
     if i >= limit then none
     else if !t.has (UInt64.ofNat i) then some (UInt64.ofNat i)
     else go (i + 1)
-  go 0
+  go minFd
+
+def lowestFree (t : FdTable) (limit : Nat) : Option UInt64 :=
+  t.lowestFreeFrom 0 limit
 
 def alloc (t : FdTable) (limit : Nat) (kind : FdKind) (cloexec : Bool) :
     Option (UInt64 × FdTable) :=
@@ -71,6 +74,7 @@ structure FileDesc where
   readable : Bool := true
   writable : Bool := false
   isDir : Bool := false
+  statusFlags : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A file-backed mmap region recorded for munmap/read coherence and MAP_SHARED

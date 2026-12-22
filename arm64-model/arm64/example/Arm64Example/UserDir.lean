@@ -18,7 +18,7 @@ def dirDecodeState (nr a0 a1 a2 a3 : UInt64) : State :=
 def dirConstCheck : Bool :=
   sysMkdirat == 34 && sysUnlinkat == 35 && sysSymlinkat == 36 &&
   sysGetdents64 == 61 && sysReadlinkat == 78 &&
-  oDirectory == 0x4000 && openatSupportedFlagsMask == 0x84243 &&
+  oDirectory == 0x4000 && openatSupportedFlagsMask == 0x84643 &&
   atRemoveDir == 0x200 && atSymlinkNofollow == 0x100 &&
   dirent64NameOffset == 19 && dtDir == 4 && dtReg == 8 && dtLnk == 10 &&
   statFileModeDir == 0x41ED && statFileModeLnk == 0xA1FF &&

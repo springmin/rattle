@@ -20,7 +20,7 @@ def fileConstCheck : Bool :=
   sysOpenat == 56 && sysLseek == 62 && sysNewfstatat == 79 && sysMmap == 222 &&
   oRdonly == 0 && oWronly == 1 && oRdwr == 2 && oAccmode == 3 &&
   oCreat == 0x40 && oTrunc == 0x200 && oCloexec == 0x80000 &&
-  openatSupportedFlagsMask == 0x84243 &&
+  openatSupportedFlagsMask == 0x84643 &&
   atFdcwd == 0xFFFFFFFFFFFFFF9C && seekSet == 0 && seekCur == 1 && seekEnd == 2 &&
   mapAnonymous == 0x20 && mapPrivate == 2 && mapShared == 1 &&
   statStructSize == 128 && statModeOffset == 16 && statNlinkOffset == 20 &&

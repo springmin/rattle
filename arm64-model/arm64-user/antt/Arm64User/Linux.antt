@@ -389,7 +389,7 @@ oCreat = 64
 abbrev pub oTrunc : ℕ
 oTrunc = 512
 abbrev pub openatSupportedFlagsMask : ℕ
-openatSupportedFlagsMask = 541251
+openatSupportedFlagsMask = 542275
 abbrev pub atFdcwd : ℕ
 atFdcwd = 18446744073709551516
 abbrev pub seekSet : ℕ
@@ -474,3 +474,33 @@ abbrev pub shebangRecursionLimit : ℕ
 shebangRecursionLimit = 4
 abbrev pub eloopErrno : ℕ
 eloopErrno = 40
+
+-- fcntl, truncate/ftruncate and fsync/fdatasync constants.
+abbrev pub sysFcntl : ℕ
+sysFcntl = 25
+abbrev pub sysTruncate : ℕ
+sysTruncate = 45
+abbrev pub sysFtruncate : ℕ
+sysFtruncate = 46
+abbrev pub sysFsync : ℕ
+sysFsync = 82
+abbrev pub sysFdatasync : ℕ
+sysFdatasync = 83
+abbrev pub fDupFd : ℕ
+fDupFd = 0
+abbrev pub fGetFd : ℕ
+fGetFd = 1
+abbrev pub fSetFd : ℕ
+fSetFd = 2
+abbrev pub fGetFl : ℕ
+fGetFl = 3
+abbrev pub fSetFl : ℕ
+fSetFl = 4
+abbrev pub fDupFdCloexec : ℕ
+fDupFdCloexec = 1030
+abbrev pub fdCloexec : ℕ
+fdCloexec = 1
+abbrev pub oAppend : ℕ
+oAppend = 1024
+abbrev pub fcntlSetFlMask : ℕ
+fcntlSetFlMask = 3072

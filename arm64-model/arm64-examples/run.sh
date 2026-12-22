@@ -115,6 +115,12 @@ set +e; ( cd "$tmp" && "$runner" ./shebang_main ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "shebang failed: exit=$rc" >&2; exit 1; }
 echo "ok shebang: exit=$rc"
 
+# file_meta: fcntl/F_DUPFD/F_GETFL/F_SETFL/O_APPEND, truncate/ftruncate, fsync
+build "$here/syscalls/file_meta.S" "$tmp/file_meta"
+set +e; ( cd "$tmp" && "$runner" ./file_meta ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "file_meta failed: exit=$rc" >&2; exit 1; }
+echo "ok file_meta: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 
