@@ -466,3 +466,11 @@ abbrev pub eisdirErrno : ℕ
 eisdirErrno = 21
 abbrev pub enotemptyErrno : ℕ
 enotemptyErrno = 39
+
+-- Linux shebang interpreter-line limits and ELOOP errno.
+abbrev pub shebangMaxLine : ℕ
+shebangMaxLine = 256
+abbrev pub shebangRecursionLimit : ℕ
+shebangRecursionLimit = 4
+abbrev pub eloopErrno : ℕ
+eloopErrno = 40

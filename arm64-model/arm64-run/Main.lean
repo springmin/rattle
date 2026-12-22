@@ -43,6 +43,27 @@ private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String 
       | none => return out
     return out
 
+private def loadExecImage (path : String) (argv : List String) :
+    Nat → IO (Except UInt64 (Arm64User.Elf.Image × List String))
+  | 0 => pure (.error eloop)
+  | fuel + 1 => do
+      let data? ← try
+          let data ← IO.FS.readBinFile path
+          pure (some data)
+        catch _ =>
+          pure none
+      match data? with
+      | none => pure (.error enoent)
+      | some data =>
+          match parseShebangBytes data with
+          | some (interp, optArg) =>
+              let argv' := shebangArgv interp optArg path argv
+              loadExecImage interp argv' fuel
+          | none =>
+              match Arm64User.Elf.load data with
+              | .ok img => pure (.ok (img, argv))
+              | .error _ => pure (.error enoexec)
+
 private def writeRestorerStub (mem : Memory) (restorerAddr : UInt64) : Memory :=
   let m := mem.write32 restorerAddr (encode (.movz (x 8) 139 0))
   m.write32 (restorerAddr + 4) (encode (.svc 0))
@@ -2611,19 +2632,12 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               | some path =>
                   let argv := readStringVectorMem s'.mem argvPtr
                   let envp := readStringVectorMem s'.mem envpPtr
-                  let data? ← try
-                      let data ← IO.FS.readBinFile path
-                      pure (some data)
-                    catch _ =>
-                      pure none
-                  match data? with
-                  | none => st := s'.setReg (x 0) (0 - enoent)
-                  | some data =>
-                      match Arm64User.Elf.load data with
-                      | .error _ => st := s'.setReg (x 0) (0 - enoexec)
-                      | .ok newImg =>
+                  let loaded ← loadExecImage path argv (shebangRecursionLimit + 1)
+                  match loaded with
+                  | .error err => st := s'.setReg (x 0) (errnoValue err)
+                  | .ok (newImg, finalArgv) =>
                           let newMem := writeRestorerStub newImg.mem restorerAddr
-                          let (stackMem, newSp) := setupUserStack newMem argv envp newImg.sp
+                          let (stackMem, newSp) := setupUserStack newMem finalArgv envp newImg.sp
                           let newRegions := imageRegions newImg restorerAddr
                           let newCpu : State :=
                             { regs := RegFile.zero, sp := newSp, pc := newImg.entry,

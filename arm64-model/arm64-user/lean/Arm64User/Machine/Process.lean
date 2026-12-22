@@ -5,6 +5,7 @@ import Arm64User.Linux.Syscall
 import Arm64User.Linux.Signal
 import Arm64User.Linux.Vdso
 import Arm64User.Linux.Elf
+import Arm64User.Linux.Script
 import Arm64User.Machine.Fd
 
 namespace Arm64User.Machine
@@ -1117,6 +1118,38 @@ def ProcessTable.fsFind? (t : ProcessTable) (path : String) : Option (List UInt8
 
 def ProcessTable.fsSet (t : ProcessTable) (path : String) (content : List UInt8) : ProcessTable :=
   { t with filesystem := (t.filesystem.filter (fun e => e.1 != path)) ++ [(path, content)] }
+
+private def loadExecFromTable (t : ProcessTable) (path : String) (argv : List String) :
+    Nat → Except UInt64 (Arm64User.Elf.Image × List String)
+  | 0 => .error eloop
+  | fuel + 1 =>
+      let resolved := resolveSymlinkPath t.symlinks path
+      match t.fsFind? resolved with
+      | none => .error enoent
+      | some bytes =>
+          let data := ByteArray.mk bytes.toArray
+          match parseShebangBytes data with
+          | some (interp, optArg) =>
+              let argv' := shebangArgv interp optArg path argv
+              loadExecFromTable t interp argv' fuel
+          | none =>
+              match Arm64User.Elf.load data with
+              | .ok img => .ok (img, argv)
+              | .error _ => .error enoexec
+
+/-- Execute a modeled file path, handling ELF images and recursive shebang
+    scripts with Linux argv rewriting. Returns the Linux errno on failure. -/
+def ProcessTable.execvePath (t : ProcessTable) (pid : UInt64) (path : String)
+    (argv envp : List String) : Except UInt64 ProcessTable :=
+  match t.find? pid with
+  | none => .error esrch
+  | some p =>
+      match loadExecFromTable t path argv (shebangRecursionLimit + 1) with
+      | .error err => .error err
+      | .ok (image, finalArgv) =>
+          let entries' := t.entries.map (fun e =>
+            if e.1 == pid then (e.1, p.execve image finalArgv envp) else e)
+          .ok { t with entries := entries' }
 
 def ProcessTable.isDirPath (t : ProcessTable) (path : String) : Bool :=
   let p := stripTrailingSlash path

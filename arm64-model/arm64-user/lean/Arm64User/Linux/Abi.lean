@@ -266,6 +266,7 @@ abbrev emfile : UInt64 := 24
 abbrev espipe : UInt64 := 29
 abbrev epipe : UInt64 := 32
 abbrev enotempty : UInt64 := 39
+abbrev eloop : UInt64 := 40
 abbrev efault : UInt64 := 14
 abbrev einval : UInt64 := 22
 abbrev enosys : UInt64 := 38

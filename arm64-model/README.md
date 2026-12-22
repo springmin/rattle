@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (441 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (447 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1222,7 +1222,10 @@ Implemented in `arm64/lean`:
   `unlinkat`, `symlinkat`, `readlinkat`, `getdents64` (linux_dirent64
   `d_type`/`d_reclen` encoding, directory offsets), directory/symlink
   `fstatat` metadata, `openat(O_DIRECTORY)` and symlink-follow semantics,
-  tested in `Arm64Example/UserDir.lean`
+  tested in `Arm64Example/UserDir.lean`; Linux shebang parsing (256-byte line,
+  optional argument trimming, interpreter token), argv rewriting, recursive
+  path-based `execvePath` with `ELOOP`/`ENOENT`/`ENOEXEC` and argv/envp stack
+  setup, tested in `Arm64Example/UserShebang.lean`
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -1232,9 +1235,10 @@ Implemented in `arm64/lean`:
 - Additional ELF loader tests (`arm64-examples/elf/elf_tests.py`), syscall smoke test
   (`arm64-examples/syscalls/syscalls.S`), Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
-  `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`), and
-  FP/SIMD assembly test (`arm64-examples/fp/fp.S`), plus the compiled freestanding
-  C file/mmap program (`c-file-shared`)
+  `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
+  `shebang_main.S`/`shebang_interp.S`), and FP/SIMD assembly test
+  (`arm64-examples/fp/fp.S`), plus the compiled freestanding C file/mmap program
+  (`c-file-shared`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
   handler dispatch/return and `rt_sigreturn`, vDSO page code emission/execution and
   `clock_gettime` fallback syscall, process fork, round-robin scheduler with quantum ticks
@@ -1317,6 +1321,11 @@ Implemented in `arm64/lean`:
   `O_DIRECTORY` directory opens, symlink-following `openat`/`fstatat` and
   `AT_SYMLINK_NOFOLLOW` link metadata, tested by
   `arm64-examples/syscalls/dir_path.S`
+- `arm64-run` `execve` shebang interpreter support: first-line `#!interp [opt]`
+  parsing, interpreter argv rewriting with script path insertion and preserved
+  envp, recursive script interpreter lookup with `ELOOP` limit, and
+  `ENOENT`/`ENOEXEC` failure paths preserving the current image, tested by
+  `arm64-examples/syscalls/shebang_main.S` + `shebang_interp.S`
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and

@@ -103,6 +103,18 @@ set +e; ( cd "$tmp" && "$runner" ./dir_path ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "dir_path failed: exit=$rc" >&2; exit 1; }
 echo "ok dir_path: exit=$rc"
 
+# shebang: interpreter argv/envp rewriting, nested error paths and execve path
+build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
+build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"
+printf '#!./shebang_interp -opt -x\nignored body\n' > "$tmp/script.sh"
+printf 'not an elf\n' > "$tmp/bad_script"
+printf '#!./loopB\n' > "$tmp/loopA"
+printf '#!./loopA\n' > "$tmp/loopB"
+printf '#!./no_such_interp\n' > "$tmp/missing_interp.sh"
+set +e; ( cd "$tmp" && "$runner" ./shebang_main ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "shebang failed: exit=$rc" >&2; exit 1; }
+echo "ok shebang: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 
