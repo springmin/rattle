@@ -416,6 +416,7 @@ inductive PstateImmField where
   | uao
   | dit
   | ssbs
+  | allint
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_GCS instructions and SYS/SYSL aliases. -/
@@ -951,7 +952,7 @@ inductive SysRegId where
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
   | spEl0 | spEl1 | nzcv | daif | currentEl | spsel | tco
-  | pan | uao | dit | ssbs
+  | pan | uao | dit | ssbs | allint
   | cntvoffEl2 | cnthctlEl2 | sctlrEl2 | ttbr0El2 | tcrEl2 | mairEl2 | vpidrEl2
   | ichHcrEl2 | ichVmcrEl2 | ichLr0El2 | ichLr1El2 | ichLr2El2 | ichLr3El2
   | svcr
@@ -1153,6 +1154,7 @@ def SysRegId.code : SysRegId → UInt32
   | .uao => 0xD5384280
   | .dit => 0xD53B42A0
   | .ssbs => 0xD53B42C0
+  | .allint => 0xD5384300
   | .nzcv => 0xD53B4200
   | .daif => 0xD53B4220
   | .currentEl => 0xD5384240

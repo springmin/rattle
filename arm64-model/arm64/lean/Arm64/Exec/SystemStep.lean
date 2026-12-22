@@ -13,7 +13,8 @@ inductive SystemOutcome where
 
 /-- Raise an IRQ in the GIC and deliver it through the EL1 IRQ vector when unmasked. -/
 def deliverPendingIrq (m : MachineState) : MachineState :=
-  if m.sys.pstate.i then m
+  let target := physicalInterruptTarget m .irq
+  if m.sys.pstate.i || nmiMasksInterruptAt m target then m
   else
     match m.gic.pendingIrq? with
     | none => m
@@ -34,9 +35,11 @@ def deliverPendingVirtualInterrupt (m : MachineState) : MachineState :=
   let src := svcSource m.sys.pstate
   if !m.sys.pstate.a && virtualSerrorPending m then
     takeExceptionToEl1 m .serror src
-  else if !m.sys.pstate.f && virtualFiqPending m then
+  else if !m.sys.pstate.f && virtualFiqPending m &&
+      !nmiMasksInterruptAt m .el1 then
     takeExceptionToEl1 m .fiq src
-  else if !m.sys.pstate.i && virtualIrqPending m then
+  else if !m.sys.pstate.i && virtualIrqPending m &&
+      !nmiMasksInterruptAt m .el1 then
     takeExceptionToEl1 m .irq src
   else m
 
@@ -506,11 +509,17 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkNonStreamingSveEnabledTarget m
       | .brk _ => none
       | .msrTcoImm _ => none
-      | .msrPstateImm field _ =>
-          if m.sys.currentEl == .el0 && (field == .pan || field == .uao) then
+      | .msrPstateImm field imm =>
+          if m.sys.currentEl == .el0 &&
+              (field == .pan || field == .uao || field == .allint) then
             let target : ExceptionLevel :=
               if effectiveTge m then .el2 else .el1
             some { kind := .undefinedInstruction, target := target }
+          else if field == .allint && m.sys.currentEl == .el1 &&
+              hcrxTallintEnabled m && (imm &&& 1) != 0 then
+            let esr := esrForSysInstrTrapWord
+              ((0xD501401F : UInt32) ||| ((imm &&& 1) <<< 8))
+            some { kind := .systemRegisterTrap esr, target := .el2 }
           else none
       | .unprivMem _ _ _ _ _ _ _ => none
       | .mops kind _ _ rd rs rn =>

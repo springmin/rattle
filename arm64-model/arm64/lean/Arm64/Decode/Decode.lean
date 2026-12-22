@@ -1209,6 +1209,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5384280 then some .uao
   else if base = 0xD53B42A0 then some .dit
   else if base = 0xD53B42C0 then some .ssbs
+  else if base = 0xD5384300 then some .allint
   else if base = 0xD5384240 then some .currentEl
   else if base = 0xD5384200 then some .spsel
   else if base = 0xD53CE060 then some .cntvoffEl2
@@ -2403,6 +2404,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.msrPstateImm .dit (field w 8 1)))))
   else if (w &&& 0xFFFFFEFF) = 0xD503403F then
     some (.vFp (.misc (.smeZtOp (.msrPstateImm .ssbs (field w 8 1)))))
+  else if (w &&& 0xFFFFFEFF) = 0xD501401F then
+    some (.vFp (.misc (.smeZtOp (.msrPstateImm .allint (field w 8 1)))))
   else if (w &&& 0xFFFFFF3F) = 0xD503241F then
     let opBits := (w >>> 6) &&& 3
     let op : BtiOp :=

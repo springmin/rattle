@@ -57,6 +57,8 @@ structure PState where
   dit : Bool := false
   /-- PSTATE.SSBS: Speculative Store Bypass Safe. -/
   ssbs : Bool := false
+  /-- PSTATE.ALLINT: all IRQ/FIQ interrupt mask (FEAT_NMI). -/
+  allint : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
@@ -697,6 +699,10 @@ def spsrSsbsBit : UInt64 := (1 : UInt64) <<< 12
 def sctlrSpanBit : UInt64 := (1 : UInt64) <<< 23
 def sctlrDssbsBit : UInt64 := (1 : UInt64) <<< 44
 def sctlrEpanBit : UInt64 := (1 : UInt64) <<< 57
+/-- FEAT_NMI SCTLR_ELx fields NMI[61] and SPINTMASK[62], SPSR ALLINT[13]. -/
+def sctlrNmiBit : UInt64 := (1 : UInt64) <<< 61
+def sctlrSpintmaskBit : UInt64 := (1 : UInt64) <<< 62
+def spsrAllintBit : UInt64 := (1 : UInt64) <<< 13
 
 def elToBits (el : ExceptionLevel) : UInt64 :=
   match el with
@@ -716,6 +722,7 @@ def packPState (p : PState) : UInt64 :=
   (if p.uao then spsrUaoBit else 0) |||
   (if p.pan then spsrPanBit else 0) |||
   (if p.ssbs then spsrSsbsBit else 0) |||
+  (if p.allint then spsrAllintBit else 0) |||
   (((p.btype &&& (3 : UInt32)).toUInt64) <<< 10) |||
   (if p.exlock then spsrExlockBit else 0) |||
   ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
@@ -1097,6 +1104,10 @@ def gcsExceptionEntryExlock (m : MachineState) (target : ExceptionLevel) : Bool 
 
 def hcrxTmeaEnabled (m : MachineState) : Bool :=
   isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxTmeaBit) != 0
+
+/-- FEAT_NMI HCRX_EL2.TALLINT: traps EL1 ALLINT writes to EL2. -/
+def hcrxTallintEnabled (m : MachineState) : Bool :=
+  isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxTallintBit) != 0
 
 /-- HSTR_EL2 coarse AArch32 CP15 trap check: HSTR_EL2[major] where major is
     CRn for single-register transfers and CRm for register-pair transfers,
@@ -1787,7 +1798,8 @@ def syncPstateToCpu (m : MachineState) : MachineState :=
       pan := m.sys.pstate.pan
       uao := m.sys.pstate.uao
       dit := m.sys.pstate.dit
-      ssbs := m.sys.pstate.ssbs } }
+      ssbs := m.sys.pstate.ssbs
+      allint := m.sys.pstate.allint } }
 
 /-- Commit PAN/UAO/DIT/SSBS from the pure CPU state back to PSTATE. -/
 def syncPstateFromCpu (m : MachineState) : MachineState :=
@@ -1796,7 +1808,8 @@ def syncPstateFromCpu (m : MachineState) : MachineState :=
         pan := m.cpu.pan
         uao := m.cpu.uao
         dit := m.cpu.dit
-        ssbs := m.cpu.ssbs } } }
+        ssbs := m.cpu.ssbs
+        allint := m.cpu.allint } } }
 
 /-- EL2 is executing in host mode with HCR_EL2.E2H=1. -/
 def vheActive (m : MachineState) : Bool :=
@@ -1853,8 +1866,42 @@ def vectorOffset (kind : ExceptionKind) (source : ExceptionSource) : UInt64 :=
 def exceptionTarget (vbar : UInt64) (kind : ExceptionKind) (source : ExceptionSource) : UInt64 :=
   vectorBase vbar + vectorOffset kind source
 
+/-- SCTLR_ELx supplying FEAT_NMI NMI/SPINTMASK for execution at the
+    current exception level/regime. -/
+def nmiSctlrForCurrentEl (m : MachineState) : UInt64 :=
+  if m.sys.currentEl == .el3 then m.sys.sctlrEl3
+  else if m.sys.currentEl == .el2 then m.sys.sctlrEl2
+  else if m.sys.currentEl == .el0 && elIsInHost m .el0 then m.sys.sctlrEl2
+  else m.sys.sctlrEl1
+
+/-- SCTLR_ELx belonging to an exception target level. -/
+def sctlrForExceptionTarget (m : MachineState) (target : ExceptionLevel) : UInt64 :=
+  match target with
+  | .el0 => 0
+  | .el1 => m.sys.sctlrEl1
+  | .el2 => m.sys.sctlrEl2
+  | .el3 => m.sys.sctlrEl3
+
+/-- Whether an IRQ/FIQ targeted at `target` is masked by FEAT_NMI at the
+    current execution state: requires execution at `target` and NMI=1, with
+    either ALLINT=1 or (SPINTMASK=1 and PSTATE.SP=1). -/
+def nmiMasksInterruptAt (m : MachineState) (target : ExceptionLevel) : Bool :=
+  if target != m.sys.currentEl || target == .el0 then false
+  else
+    let sctlr := sctlrForExceptionTarget m target
+    (sctlr &&& sctlrNmiBit) != 0 &&
+      (m.sys.pstate.allint ||
+        ((sctlr &&& sctlrSpintmaskBit) != 0 && m.sys.pstate.spSel))
+
+/-- Interrupt target routed for a physical IRQ/FIQ exception. -/
+def physicalInterruptTarget (m : MachineState) (kind : ExceptionKind) : ExceptionLevel :=
+  if exceptionTargetsEl3 m kind then .el3
+  else if exceptionTargetsEl2 m kind then .el2
+  else .el1
+
 /-- Compute PSTATE on exception entry to `target`: mask DAIF, set TCO,
-    clear BTYPE and UAO, load SSBS from SCTLR_ELx.DSSBS, and set PAN when
+    clear BTYPE and UAO, load SSBS from SCTLR_ELx.DSSBS, set ALLINT from
+    NOT SCTLR_ELx.SPINTMASK, set SP=1, and set PAN when
     SCTLR_ELx.SPAN=0 for EL1 or VHE host EL2. -/
 def exceptionEntryPstate (m : MachineState) (target : ExceptionLevel)
     (saved : PState) : PState :=
@@ -1871,10 +1918,14 @@ def exceptionEntryPstate (m : MachineState) (target : ExceptionLevel)
         if effectiveHcrE2H m && effectiveTge m &&
             (m.sys.sctlrEl2 &&& sctlrSpanBit) == 0 then true else saved.pan
     | _ => saved.pan
+  let allint :=
+    if target == .el0 then saved.allint
+    else (sctlrForExceptionTarget m target &&& sctlrSpintmaskBit) == 0
   { saved with
       d := true, a := true, i := true, f := true, el := target,
-      tco := true, btype := 0, exlock := (gcsExceptionEntryExlock m target),
-      uao := false, ssbs := ssbs, pan := pan }
+      spSel := true, tco := true, btype := 0,
+      exlock := (gcsExceptionEntryExlock m target),
+      uao := false, ssbs := ssbs, pan := pan, allint := allint }
 
 /-- Take an exception directly to EL1, bypassing EL3/EL2 routing. This is
     used by virtual interrupt delivery, which always targets EL1. -/
@@ -2207,6 +2258,7 @@ inductive AccessTrapKind where
   | undefinedInstruction
   | pacTrap
   | otherInstr (iss : UInt32)
+  | systemRegisterTrap (esr : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 /-- An access trap plus the architectural target EL passed to the trap helper. -/
@@ -2423,6 +2475,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
     | .undefinedInstruction => false
     | .pacTrap => false
     | .otherInstr _ => false
+    | .systemRegisterTrap _ => false
   let target := if routeToEl2 then .el2 else target0
   let esr :=
     match trap.kind with
@@ -2433,6 +2486,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
     | .undefinedInstruction => esrForUndefinedInstruction
     | .pacTrap => esrForPacTrap
     | .otherInstr iss => otherInstrTrapEsrBase ||| (iss &&& 0x1FFFFFF)
+    | .systemRegisterTrap esr => esr
   let source :=
     if m.sys.currentEl == target then svcSource m.sys.pstate else .lowerA64
   match target with
@@ -2476,7 +2530,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
-  | .pan | .uao
+  | .pan | .uao | .allint
   | .tfsre0El1 | .accdataEl1
   | .gcscre0El1 | .gcscrEl1 | .gcsprEl0 | .gcsprEl1
   | .gcrEl1 | .rgsrEl1

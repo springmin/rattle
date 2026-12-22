@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4828 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4839 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -796,6 +796,15 @@ Implemented in `arm64/lean`:
   with FEAT_UAO, and Arm64Example/PstatePriv.lean. FEAT_DIF is not
   present in the referenced 2025-06 Arm architecture pseudocode and
   register documentation and remains unmodeled,
+  FEAT_NMI / PSTATE.ALLINT: ALLINT system register (S3_0_C4_C3_0),
+  `MSR ALLINT, #imm` and `MSR ALLINT, Xt`, EL0 undefined traps,
+  HCRX_EL2.TALLINT traps of EL1 ALLINT writes/imm=1 to EL2 with EC=0x18
+  syndrome, SPSR_ELx.ALLINT bit [13] pack/unpack, exception-entry
+  ALLINT = NOT SCTLR_ELx.SPINTMASK, PSTATE.SP=1 and ERET restore,
+  SCTLR_ELx.NMI[61]/SPINTMASK[62] interrupt masking of physical and
+  virtual IRQ/FIQ including superpriority-compatible ALLINT and SP masks,
+  corrected EC=0x18 system-register trap ISS layout, and
+  Arm64Example/Nmi.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

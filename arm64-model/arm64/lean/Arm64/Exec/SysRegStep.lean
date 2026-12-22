@@ -4,19 +4,14 @@ import Arm64.Exec.SysReg
 
 namespace Arm64
 
-/-- ESR_EL2 ISS value for a trapped MRS/MSR system-register instruction (EC=0x18). -/
+/-- ESR_EL2 syndrome value for a trapped MRS/MSR system-register instruction
+    (EC=0x18, IL=1), matching ESR_EL2 ISS Op0[21:20], Op2[19:17], Op1[16:14],
+    CRn[13:10], Rt[9:5], CRm[4:1], Direction[0]. -/
 def esrForSysRegTrap (id : SysRegId) (isWrite : Bool) (rt : Reg) : UInt32 :=
   let code := id.code
-  let op0 := (code >>> 19) &&& 3
-  let op1 := (code >>> 16) &&& 7
-  let crn := (code >>> 12) &&& 15
-  let crm := (code >>> 8) &&& 15
-  let op2 := (code >>> 5) &&& 7
-  let iss : UInt32 :=
-    (if isWrite then (1 : UInt32) <<< 24 else 0) |||
-    (op0 <<< 20) ||| (op1 <<< 17) ||| (crn <<< 14) ||| (crm <<< 10) |||
-    (op2 <<< 7) ||| rt.val.toUInt32
-  (0x62000000 : UInt32) ||| iss
+  let w := (if isWrite then (code &&& 0xFFDFFFFF) else code) |||
+    (rt.val.toUInt32 &&& 31)
+  esrForSysInstrTrapWord w
 
 def bitsToEl (v : UInt64) : ExceptionLevel :=
   let b := v &&& 3
@@ -252,6 +247,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .uao => if m.sys.pstate.uao then spsrUaoBit else 0
   | .dit => if m.sys.pstate.dit then spsrDitBit else 0
   | .ssbs => if m.sys.pstate.ssbs then spsrSsbsBit else 0
+  | .allint => if m.sys.pstate.allint then spsrAllintBit else 0
   | .scrEl3 => m.sys.scrEl3
   | .mdcrEl3 => m.sys.mdcrEl3
   | .vbarEl3 => m.sys.vbarEl3
@@ -307,6 +303,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         uao := (v &&& spsrUaoBit) != 0,
         pan := (v &&& spsrPanBit) != 0,
         ssbs := (v &&& spsrSsbsBit) != 0,
+        allint := (v &&& spsrAllintBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -382,6 +379,11 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with
           cpu := { m.cpu with ssbs := bit },
           sys := { m.sys with pstate := { m.sys.pstate with ssbs := bit } } }
+  | .allint =>
+      let bit := (v &&& spsrAllintBit) != 0
+      { m with
+          cpu := { m.cpu with allint := bit },
+          sys := { m.sys with pstate := { m.sys.pstate with allint := bit } } }
   | .gcrEl1 => { m with sys := { m.sys with
       mte := { m.sys.mte with gcrEl1 := v &&& gcrEl1WritableMask } } }
   | .rgsrEl1 => { m with sys := { m.sys with
@@ -481,6 +483,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         uao := (v &&& spsrUaoBit) != 0,
         pan := (v &&& spsrPanBit) != 0,
         ssbs := (v &&& spsrSsbsBit) != 0,
+        allint := (v &&& spsrAllintBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -665,6 +668,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         uao := (v &&& spsrUaoBit) != 0,
         pan := (v &&& spsrPanBit) != 0,
         ssbs := (v &&& spsrSsbsBit) != 0,
+        allint := (v &&& spsrAllintBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -691,8 +695,12 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
 
 def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=
-  if (id == .pan || id == .uao) && m.sys.currentEl == .el0 then
+  if (id == .pan || id == .uao || id == .allint) && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
+  else if id == .allint && isWrite && m.sys.currentEl == .el1 &&
+      hcrxTallintEnabled m then
+    some (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
+      (esrForSysRegTrap id true rt) 0)
   else if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isWrite && gcsExlockBlocksWrite m id then

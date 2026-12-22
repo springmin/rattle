@@ -320,6 +320,7 @@ pub data PstateImmField : Type 0 where
   uao : PstateImmField
   dit : PstateImmField
   ssbs : PstateImmField
+  allint : PstateImmField
 
 pub data GcsOp : Type 0 where
   barrier : GcsOp
@@ -4452,3 +4453,9 @@ abbrev pub ldtrshWEncoding : ℕ
 ldtrshWEncoding = 0x78C00820
 abbrev pub ldtrswEncoding : ℕ
 ldtrswEncoding = 0xB8800820
+
+-- FEAT_NMI ALLINT MSR (immediate) encodings.
+abbrev pub allintMsrImmBase : ℕ
+allintMsrImmBase = 0xD501401F
+abbrev pub allintMsrImmOneEncoding : ℕ
+allintMsrImmOneEncoding = 0xD501411F

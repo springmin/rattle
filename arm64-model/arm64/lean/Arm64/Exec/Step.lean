@@ -11273,6 +11273,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   | .uao => .running { next with uao := bit }
                   | .dit => .running { next with dit := bit }
                   | .ssbs => .running { next with ssbs := bit }
+                  | .allint => .running { next with allint := bit }
               | .unprivMem isLoad bits signed dest64 rt rn imm9 =>
                   let addr := se9Address (s.getReg rn true) imm9
                   if isLoad then

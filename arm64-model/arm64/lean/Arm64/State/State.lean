@@ -156,6 +156,8 @@ structure State where
   dit : Bool := false
   /-- PSTATE.SSBS (synced from SystemRegs.pstate.ssbs). -/
   ssbs : Bool := false
+  /-- PSTATE.ALLINT (synced from SystemRegs.pstate.allint). -/
+  allint : Bool := false
   /-- PSTATE.BTYPE carried into the next instruction for FEAT_BTI. -/
   btype : UInt32 := 0
   /-- Whether the current instruction was fetched from a guarded page (GP). -/

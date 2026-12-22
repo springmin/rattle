@@ -2840,6 +2840,7 @@ def encode (i : Instr) : UInt32 :=
                     | .uao => 0xD500407F
                     | .dit => 0xD503405F
                     | .ssbs => 0xD503403F
+                    | .allint => 0xD501401F
                   base ||| ((imm &&& 1) <<< 8)
               | .bti op =>
                   match op with
