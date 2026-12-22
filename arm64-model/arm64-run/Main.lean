@@ -962,6 +962,52 @@ private def unmapRegions (regions : List MemRegion) (uStart uEnd : UInt64) : Lis
         [{ r with start := uEnd, size := rEnd - uEnd, fileOffset := r.fileOffset + (uEnd - rStart).toNat }]
        else []))
 
+private def dirExistsR (dirs : Array String) (path : String) : Bool :=
+  let p := stripTrailingSlash path
+  p == "." || p == "/" || dirs.contains p
+
+private def pathExistsForDir (fsFiles : Array (String × Array UInt8))
+    (dirs : Array String) (symlinks : Array (String × String)) (path : String) : Bool :=
+  (fsFind? fsFiles path).isSome || dirExistsR dirs path ||
+    symlinks.any (fun e => e.1 == path)
+
+private def symlinkLookup? (symlinks : Array (String × String)) (path : String) :
+    Option String :=
+  Id.run do
+    for e in symlinks do
+      if e.1 == path then return some e.2
+    return none
+
+private def resolveSymlinkR (symlinks : Array (String × String)) (path : String) : String :=
+  resolveSymlinkPath symlinks.toList path
+
+private def dirEntriesR (fsFiles : Array (String × Array UInt8))
+    (dirs : Array String) (symlinks : Array (String × String)) (dirPath : String) :
+    List (String × UInt8) :=
+  let p := stripTrailingSlash dirPath
+  let norm := if p == "." || p == "/" then "" else p
+  let files := fsFiles.toList.filter (fun e => pathParent e.1 == norm)
+    |>.map (fun e => (pathBaseName e.1, dtReg))
+  let dlist := dirs.toList.filter (fun d => pathParent d == norm)
+    |>.map (fun d => (pathBaseName d, dtDir))
+  let llist := symlinks.toList.filter (fun e => pathParent e.1 == norm)
+    |>.map (fun e => (pathBaseName e.1, dtLnk))
+  [(".", dtDir), ("..", dtDir)] ++ files ++ dlist ++ llist
+
+private def packDirEntriesR (mem : Memory) (base : UInt64) (count : Nat)
+    (entries : List (String × UInt8)) (startIdx : Nat) (idx : Nat) (written : Nat) :
+    Memory × Nat × Nat :=
+  match entries with
+  | [] => (mem, written, idx)
+  | (name, dtype) :: rest =>
+      let reclen := direntReclen name
+      if written + reclen > count then (mem, written, idx)
+      else
+        let ino := if name == "." then 1 else if name == ".." then 2 else 100 + idx
+        let mem := writeDirent64 mem (base + UInt64.ofNat written)
+          (UInt64.ofNat ino) (UInt64.ofNat (startIdx + idx + 1)) reclen dtype name
+        packDirEntriesR mem base count rest startIdx (idx + 1) (written + reclen)
+
 private def scatterPipeBytes (mem : Memory) (entries : Array (UInt64 × Nat))
     (bytes : Array UInt8) : Memory × Nat :=
   Id.run do
@@ -1079,6 +1125,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let mut fsFiles : Array (String × Array UInt8) := #[]
   let mut openFiles : Array (UInt64 × FileDesc) := #[]
   let mut nextFileId : UInt64 := 1
+  let mut dirs : Array String := #[]
+  let mut symlinks : Array (String × String) := #[]
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
@@ -1738,62 +1786,231 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 | none => st := s'.setReg (x 0) (errnoValue efault)
                 | some path =>
                     do
-                      let (fs1, contentOpt) ← ensureFsFile fsFiles path
+                      let resolved := resolveSymlinkR symlinks path
                       let access := flags &&& oAccmode
                       let readable := access == oRdonly || access == oRdwr
                       let writable := access == oWronly || access == oRdwr
                       let cloexec := (flags &&& oCloexec) != 0
                       let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
-                      match contentOpt with
-                      | none =>
-                          if (flags &&& oCreat) == 0 then
-                            st := s'.setReg (x 0) (errnoValue enoent)
+                      if dirExistsR dirs resolved then
+                        if access != oRdonly then
+                          st := s'.setReg (x 0) (errnoValue eisdir)
+                        else
+                          match proc.fds.alloc limit (.file nextFileId) cloexec with
+                          | none => st := s'.setReg (x 0) (errnoValue emfile)
+                          | some (fd, fds1) =>
+                              openFiles := openFiles.push (nextFileId,
+                                { path := resolved, offset := 0, readable := true, writable := false, isDir := true })
+                              nextFileId := nextFileId + 1
+                              proc := { proc with fds := fds1 }
+                              st := s'.setReg (x 0) fd
+                      else if (flags &&& oDirectory) != 0 then
+                        if pathExistsForDir fsFiles dirs symlinks resolved then
+                          st := s'.setReg (x 0) (errnoValue enotdir)
+                        else
+                          st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        do
+                          let (fs1, contentOpt) ← ensureFsFile fsFiles resolved
+                          match contentOpt with
+                          | none =>
+                              if (flags &&& oCreat) == 0 then
+                                st := s'.setReg (x 0) (errnoValue enoent)
+                              else
+                                match proc.fds.alloc limit (.file nextFileId) cloexec with
+                                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                                | some (fd, fds1) =>
+                                    fsFiles := fs1.push (resolved, #[])
+                                    openFiles := openFiles.push (nextFileId,
+                                      { path := resolved, offset := 0, readable := readable, writable := writable })
+                                    nextFileId := nextFileId + 1
+                                    proc := { proc with fds := fds1 }
+                                    st := s'.setReg (x 0) fd
+                          | some _ =>
+                              if (flags &&& oTrunc) != 0 && !writable then
+                                st := s'.setReg (x 0) (errnoValue eacces)
+                              else
+                                match proc.fds.alloc limit (.file nextFileId) cloexec with
+                                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                                | some (fd, fds1) =>
+                                    fsFiles :=
+                                      if (flags &&& oTrunc) != 0 then fsSet fs1 resolved #[]
+                                      else fs1
+                                    openFiles := openFiles.push (nextFileId,
+                                      { path := resolved, offset := 0, readable := readable, writable := writable })
+                                    nextFileId := nextFileId + 1
+                                    proc := { proc with fds := fds1 }
+                                    st := s'.setReg (x 0) fd
+            else if nr == Linux.sysMkdirat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let mode := s'.getReg (x 2)
+              let _ := dirfd
+              let _ := mode
+              match readCStringMem s'.mem pathPtr with
+              | none => st := s'.setReg (x 0) (errnoValue efault)
+              | some raw =>
+                  let path := stripTrailingSlash raw
+                  if path == "" then
+                    st := s'.setReg (x 0) (errnoValue enoent)
+                  else if pathExistsForDir fsFiles dirs symlinks path then
+                    st := s'.setReg (x 0) (errnoValue eexist)
+                  else
+                    let parent := pathParent path
+                    if !(parent == "" || dirExistsR dirs parent) then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      dirs := dirs.push path
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysUnlinkat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              let _ := dirfd
+              if flags != 0 && flags != atRemoveDir then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path := stripTrailingSlash raw
+                    if path == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if dirs.contains path then
+                      if flags != atRemoveDir then
+                        st := s'.setReg (x 0) (errnoValue eisdir)
+                      else
+                        let dirPrefix := path ++ "/"
+                        let nonempty :=
+                          fsFiles.any (fun e => e.1.startsWith dirPrefix) ||
+                          dirs.any (fun d => d != path && d.startsWith dirPrefix) ||
+                          symlinks.any (fun e => e.1.startsWith dirPrefix)
+                        if nonempty then
+                          st := s'.setReg (x 0) (errnoValue enotempty)
+                        else
+                          dirs := dirs.filter (fun d => d != path)
+                          st := s'.setReg (x 0) 0
+                    else if symlinks.any (fun e => e.1 == path) then
+                      if flags == atRemoveDir then
+                        st := s'.setReg (x 0) (errnoValue enotdir)
+                      else
+                        symlinks := symlinks.filter (fun e => e.1 != path)
+                        st := s'.setReg (x 0) 0
+                    else if (fsFind? fsFiles path).isSome then
+                      if flags == atRemoveDir then
+                        st := s'.setReg (x 0) (errnoValue enotdir)
+                      else
+                        fsFiles := fsFiles.filter (fun e => e.1 != path)
+                        st := s'.setReg (x 0) 0
+                    else
+                      st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysSymlinkat then
+              let targetPtr := s'.getReg (x 0)
+              let newdirfd := s'.getReg (x 1)
+              let linkPtr := s'.getReg (x 2)
+              let _ := newdirfd
+              match readCStringMem s'.mem targetPtr, readCStringMem s'.mem linkPtr with
+              | some target, some raw =>
+                  let path := stripTrailingSlash raw
+                  if target == "" || path == "" then
+                    st := s'.setReg (x 0) (errnoValue enoent)
+                  else if pathExistsForDir fsFiles dirs symlinks path then
+                    st := s'.setReg (x 0) (errnoValue eexist)
+                  else
+                    let parent := pathParent path
+                    if !(parent == "" || dirExistsR dirs parent) then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      symlinks := symlinks.push (path, target)
+                      st := s'.setReg (x 0) 0
+              | _, _ => st := s'.setReg (x 0) (errnoValue efault)
+            else if nr == Linux.sysReadlinkat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let buf := s'.getReg (x 2)
+              let bufsiz := s'.getReg (x 3)
+              let _ := dirfd
+              match readCStringMem s'.mem pathPtr with
+              | none => st := s'.setReg (x 0) (errnoValue efault)
+              | some raw =>
+                  let path := stripTrailingSlash raw
+                  match symlinkLookup? symlinks path with
+                  | some target =>
+                      if bufsiz > 0 && buf == 0 then
+                        st := s'.setReg (x 0) (errnoValue efault)
+                      else
+                        let bytes := target.toUTF8.toList
+                        let n := min bufsiz.toNat bytes.length
+                        let mem := fdWriteBytesAt s'.mem buf (bytes.take n)
+                        st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
+                  | none =>
+                      if pathExistsForDir fsFiles dirs symlinks path then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else
+                        st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysGetdents64 then
+              let fd := s'.getReg (x 0)
+              let dirp := s'.getReg (x 1)
+              let count := s'.getReg (x 2)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if !desc.isDir then
+                            st := s'.setReg (x 0) (errnoValue enotdir)
                           else
-                            match proc.fds.alloc limit (.file nextFileId) cloexec with
-                            | none => st := s'.setReg (x 0) (errnoValue emfile)
-                            | some (fd, fds1) =>
-                                fsFiles := fs1.push (path, #[])
-                                openFiles := openFiles.push (nextFileId,
-                                  { path := path, offset := 0, readable := readable, writable := writable })
-                                nextFileId := nextFileId + 1
-                                proc := { proc with fds := fds1 }
-                                st := s'.setReg (x 0) fd
-                      | some _ =>
-                          if (flags &&& oTrunc) != 0 && !writable then
-                            st := s'.setReg (x 0) (errnoValue eacces)
-                          else
-                            match proc.fds.alloc limit (.file nextFileId) cloexec with
-                            | none => st := s'.setReg (x 0) (errnoValue emfile)
-                            | some (fd, fds1) =>
-                                fsFiles :=
-                                  if (flags &&& oTrunc) != 0 then fsSet fs1 path #[]
-                                  else fs1
-                                openFiles := openFiles.push (nextFileId,
-                                  { path := path, offset := 0, readable := readable, writable := writable })
-                                nextFileId := nextFileId + 1
-                                proc := { proc with fds := fds1 }
-                                st := s'.setReg (x 0) fd
+                            let countNat := min count.toNat 16_777_216
+                            let all := dirEntriesR fsFiles dirs symlinks desc.path
+                            let remaining := all.drop desc.offset
+                            match remaining with
+                            | [] => st := s'.setReg (x 0) 0
+                            | (firstName, _) :: _ =>
+                                if countNat < direntReclen firstName then
+                                  st := s'.setReg (x 0) (errnoValue einval)
+                                else
+                                  let (mem, written, newIdx) :=
+                                    packDirEntriesR s'.mem dirp countNat remaining desc.offset 0 0
+                                  openFiles := openFileSet openFiles fileId
+                                    { desc with offset := desc.offset + newIdx }
+                                  st := { (s'.setReg (x 0) (UInt64.ofNat written)) with mem := mem }
+                  | _ => st := s'.setReg (x 0) (errnoValue enotdir)
             else if nr == Linux.sysNewfstatat then
               let dirfd := s'.getReg (x 0)
               let pathPtr := s'.getReg (x 1)
               let statbuf := s'.getReg (x 2)
               let flags := s'.getReg (x 3)
               let _ := dirfd
-              let _ := flags
               match readCStringMem s'.mem pathPtr with
               | none => st := s'.setReg (x 0) (errnoValue efault)
-              | some path =>
+              | some raw =>
+                  let path := stripTrailingSlash raw
+                  let follow := (flags &&& atSymlinkNofollow) == 0
                   if statbuf == 0 then
                     st := s'.setReg (x 0) (errnoValue efault)
+                  else if !follow && symlinks.any (fun e => e.1 == path) then
+                    match symlinkLookup? symlinks path with
+                    | none => st := s'.setReg (x 0) (errnoValue enoent)
+                    | some target =>
+                        let mem := writeLnkStatStruct s'.mem statbuf target.toUTF8.toList.length
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
                   else
-                    do
-                      let (fs1, contentOpt) ← ensureFsFile fsFiles path
-                      match contentOpt with
-                      | none => st := s'.setReg (x 0) (errnoValue enoent)
-                      | some content =>
-                          fsFiles := fs1
-                          let mem := writeFileStatStruct s'.mem statbuf content.size
-                          st := { (s'.setReg (x 0) 0) with mem := mem }
+                    let resolved := resolveSymlinkR symlinks path
+                    if dirExistsR dirs resolved then
+                      let mem := writeDirStatStruct s'.mem statbuf
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                    else
+                      do
+                        let (fs1, contentOpt) ← ensureFsFile fsFiles resolved
+                        match contentOpt with
+                        | none => st := s'.setReg (x 0) (errnoValue enoent)
+                        | some content =>
+                            fsFiles := fs1
+                            let mem := writeFileStatStruct s'.mem statbuf content.size
+                            st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysLseek then
               let fd := s'.getReg (x 0)
               let offsetArg := s'.getReg (x 1)

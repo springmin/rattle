@@ -407,14 +407,24 @@ def clearStatStruct (mem : Memory) (addr : UInt64) : Memory :=
   (List.range (statStructSize / 8)).foldl
     (fun m i => m.write64 (addr + UInt64.ofNat (i * 8)) 0) mem
 
-def writeFileStatStruct (mem : Memory) (addr : UInt64) (size : Nat) : Memory :=
+def writeStatStruct (mem : Memory) (addr : UInt64) (size : Nat)
+    (mode : UInt32) (nlink : UInt32) : Memory :=
   let m := clearStatStruct mem addr
   let m := m.write64 (addr + UInt64.ofNat statInoOffset) 1
-  let m := m.write32 (addr + UInt64.ofNat statModeOffset) statFileModeReg
-  let m := m.write32 (addr + UInt64.ofNat statNlinkOffset) 1
+  let m := m.write32 (addr + UInt64.ofNat statModeOffset) mode
+  let m := m.write32 (addr + UInt64.ofNat statNlinkOffset) nlink
   let m := m.write64 (addr + UInt64.ofNat statSizeOffset) (UInt64.ofNat size)
   let m := m.write32 (addr + UInt64.ofNat statBlksizeOffset) statBlksizeValue
   m.write64 (addr + UInt64.ofNat statBlocksOffset) (UInt64.ofNat ((size + 511) / 512))
+
+def writeFileStatStruct (mem : Memory) (addr : UInt64) (size : Nat) : Memory :=
+  writeStatStruct mem addr size statFileModeReg 1
+
+def writeDirStatStruct (mem : Memory) (addr : UInt64) : Memory :=
+  writeStatStruct mem addr 4096 statFileModeDir 2
+
+def writeLnkStatStruct (mem : Memory) (addr : UInt64) (targetLen : Nat) : Memory :=
+  writeStatStruct mem addr targetLen statFileModeLnk 1
 
 def writeListAt (content : List UInt8) (off : Nat) (data : List UInt8) : List UInt8 :=
   let headPart := content.take off
@@ -623,6 +633,8 @@ structure ProcessTable where
   filesystem : List (String × List UInt8) := []
   openFiles : FileDescTable := []
   nextFileId : UInt64 := 1
+  directories : List String := []
+  symlinks : List (String × String) := []
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -1106,6 +1118,173 @@ def ProcessTable.fsFind? (t : ProcessTable) (path : String) : Option (List UInt8
 def ProcessTable.fsSet (t : ProcessTable) (path : String) (content : List UInt8) : ProcessTable :=
   { t with filesystem := (t.filesystem.filter (fun e => e.1 != path)) ++ [(path, content)] }
 
+def ProcessTable.isDirPath (t : ProcessTable) (path : String) : Bool :=
+  let p := stripTrailingSlash path
+  p == "." || p == "/" || t.directories.contains p
+
+def ProcessTable.pathExists (t : ProcessTable) (path : String) : Bool :=
+  (t.fsFind? path).isSome || t.isDirPath path ||
+    (t.symlinks.find? (fun e => e.1 == path)).isSome
+
+def ProcessTable.parentDirExists (t : ProcessTable) (path : String) : Bool :=
+  let parent := pathParent path
+  parent == "" || t.isDirPath parent
+
+def ProcessTable.isSymlinkPath (t : ProcessTable) (path : String) : Bool :=
+  (t.symlinks.find? (fun e => e.1 == path)).isSome
+
+def ProcessTable.dirEntries (t : ProcessTable) (dirPath : String) : List (String × UInt8) :=
+  let p := stripTrailingSlash dirPath
+  let norm := if p == "." || p == "/" then "" else p
+  let files := t.filesystem.filter (fun e => pathParent e.1 == norm)
+    |>.map (fun e => (pathBaseName e.1, dtReg))
+  let dirs := t.directories.filter (fun d => pathParent d == norm)
+    |>.map (fun d => (pathBaseName d, dtDir))
+  let links := t.symlinks.filter (fun e => pathParent e.1 == norm)
+    |>.map (fun e => (pathBaseName e.1, dtLnk))
+  [(".", dtDir), ("..", dtDir)] ++ files ++ dirs ++ links
+
+private def packDirEntries (mem : Memory) (base : UInt64) (count : Nat)
+    (entries : List (String × UInt8)) (startIdx : Nat) (idx : Nat) (written : Nat) :
+    Memory × Nat × Nat :=
+  match entries with
+  | [] => (mem, written, idx)
+  | (name, dtype) :: rest =>
+      let reclen := direntReclen name
+      if written + reclen > count then (mem, written, idx)
+      else
+        let ino := if name == "." then 1 else if name == ".." then 2 else 100 + idx
+        let mem := writeDirent64 mem (base + UInt64.ofNat written)
+          (UInt64.ofNat ino) (UInt64.ofNat (startIdx + idx + 1)) reclen dtype name
+        packDirEntries mem base count rest startIdx (idx + 1) (written + reclen)
+
+def ProcessTable.mkdiratSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  let _ := mode
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match readCStringAt p.machine.cpu.mem pathPtr with
+      | none => (t, errnoValue efault)
+      | some raw =>
+          let path := stripTrailingSlash raw
+          if path == "" then (t, errnoValue enoent)
+          else if t.pathExists path then (t, errnoValue eexist)
+          else if !t.parentDirExists path then (t, errnoValue enoent)
+          else ({ t with directories := t.directories ++ [path] }, 0)
+
+def ProcessTable.unlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  if flags != 0 && flags != atRemoveDir then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let path := stripTrailingSlash raw
+            if path == "" then (t, errnoValue enoent)
+            else if t.directories.contains path then
+              if flags != atRemoveDir then (t, errnoValue eisdir)
+              else
+                let dirPrefix := path ++ "/"
+                let nonempty :=
+                  t.filesystem.any (fun e => e.1.startsWith dirPrefix) ||
+                  t.directories.any (fun d => d != path && d.startsWith dirPrefix) ||
+                  t.symlinks.any (fun e => e.1.startsWith dirPrefix)
+                if nonempty then (t, errnoValue enotempty)
+                else ({ t with directories := t.directories.filter (fun d => d != path) }, 0)
+            else if t.isSymlinkPath path then
+              if flags == atRemoveDir then (t, errnoValue enotdir)
+              else
+                ({ t with symlinks := t.symlinks.filter (fun e => e.1 != path) }, 0)
+            else if (t.fsFind? path).isSome then
+              if flags == atRemoveDir then (t, errnoValue enotdir)
+              else
+                ({ t with filesystem := t.filesystem.filter (fun e => e.1 != path) }, 0)
+            else (t, errnoValue enoent)
+
+def ProcessTable.symlinkatSyscall (t : ProcessTable) (pid targetPtr newdirfd linkPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := newdirfd
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match readCStringAt p.machine.cpu.mem targetPtr,
+            readCStringAt p.machine.cpu.mem linkPtr with
+      | none, _ => (t, errnoValue efault)
+      | _, none => (t, errnoValue efault)
+      | some target, some raw =>
+          let path := stripTrailingSlash raw
+          if target == "" then (t, errnoValue enoent)
+          else if path == "" then (t, errnoValue enoent)
+          else if t.pathExists path then (t, errnoValue eexist)
+          else if !t.parentDirExists path then (t, errnoValue enoent)
+          else ({ t with symlinks := t.symlinks ++ [(path, target)] }, 0)
+
+def ProcessTable.readlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr buf bufsiz : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match readCStringAt p.machine.cpu.mem pathPtr with
+      | none => (t, errnoValue efault)
+      | some raw =>
+          let path := stripTrailingSlash raw
+          match t.symlinks.find? (fun e => e.1 == path) with
+          | some (_, target) =>
+              if bufsiz > 0 && buf == 0 then (t, errnoValue efault)
+              else
+                let bytes := target.toUTF8.toList
+                let n := min bufsiz.toNat bytes.length
+                let data := bytes.take n
+                let mem := fdWriteBytesAt p.machine.cpu.mem buf data
+                let p' := { p with machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem } } }
+                let entries' := t.entries.map (fun e =>
+                  if e.1 == pid then (e.1, p') else e)
+                ({ t with entries := entries' }, UInt64.ofNat n)
+          | none =>
+              if t.pathExists path then (t, errnoValue einval)
+              else (t, errnoValue enoent)
+
+def ProcessTable.getdents64Syscall (t : ProcessTable) (pid fd dirp count : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc =>
+                  if !desc.isDir then (t, errnoValue enotdir)
+                  else
+                    let countNat := min count.toNat 16_777_216
+                    let all := t.dirEntries desc.path
+                    let remaining := all.drop desc.offset
+                    match remaining with
+                    | [] => (t, 0)
+                    | (firstName, _) :: _ =>
+                        if countNat < direntReclen firstName then (t, errnoValue einval)
+                        else
+                          let (mem, written, newIdx) :=
+                            packDirEntries p.machine.cpu.mem dirp countNat remaining desc.offset 0 0
+                          let desc' := { desc with offset := desc.offset + newIdx }
+                          let p' := { p with machine := { p.machine with
+                            cpu := { p.machine.cpu with mem := mem } } }
+                          let entries' := t.entries.map (fun e =>
+                            if e.1 == pid then (e.1, p') else e)
+                          ({ t with entries := entries', openFiles := t.openFiles.setEntry fileId desc' }, UInt64.ofNat written)
+          | _ => (t, errnoValue enotdir)
+
 private def writeMappingBack (mem : Memory) (fs : List (String × List UInt8))
     (m : FileMapping) (uStart uEnd : UInt64) : List (String × List UInt8) :=
   if !m.shared then fs else
@@ -1182,34 +1361,51 @@ def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode 
             let readable := access == oRdonly || access == oRdwr
             let writable := access == oWronly || access == oRdwr
             let cloexec := (flags &&& oCloexec) != 0
-            match t.fsFind? path with
-            | none =>
-                if (flags &&& oCreat) == 0 then (t, errnoValue enoent)
-                else
-                  match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
-                  | none => (t, errnoValue emfile)
-                  | some (fd, fds') =>
-                      let desc : FileDesc :=
-                        { path := path, offset := 0, readable := readable, writable := writable }
-                      let p' := { p with fds := fds' }
-                      let entries' := t.entries.map (fun e =>
-                        if e.1 == pid then (e.1, p') else e)
-                      ({ t with entries := entries', filesystem := t.filesystem ++ [(path, [])], openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
-            | some _ =>
-                if (flags &&& oTrunc) != 0 && !writable then (t, errnoValue eacces)
-                else
-                  match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
-                  | none => (t, errnoValue emfile)
-                  | some (fd, fds') =>
-                      let desc : FileDesc :=
-                        { path := path, offset := 0, readable := readable, writable := writable }
-                      let p' := { p with fds := fds' }
-                      let entries' := t.entries.map (fun e =>
-                        if e.1 == pid then (e.1, p') else e)
-                      let fs' := if (flags &&& oTrunc) != 0 then
-                        (t.filesystem.filter (fun e => e.1 != path)) ++ [(path, [])]
-                        else t.filesystem
-                      ({ t with entries := entries', filesystem := fs', openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
+            let resolved := resolveSymlinkPath t.symlinks path
+            if t.isDirPath resolved then
+              if access != oRdonly then (t, errnoValue eisdir)
+              else
+                match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
+                | none => (t, errnoValue emfile)
+                | some (fd, fds') =>
+                    let desc : FileDesc :=
+                      { path := resolved, offset := 0, readable := true, writable := false, isDir := true }
+                    let p' := { p with fds := fds' }
+                    let entries' := t.entries.map (fun e =>
+                      if e.1 == pid then (e.1, p') else e)
+                    ({ t with entries := entries', openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
+            else if (flags &&& oDirectory) != 0 then
+              if t.pathExists resolved then (t, errnoValue enotdir)
+              else (t, errnoValue enoent)
+            else
+              match t.fsFind? resolved with
+              | none =>
+                  if (flags &&& oCreat) == 0 then (t, errnoValue enoent)
+                  else
+                    match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
+                    | none => (t, errnoValue emfile)
+                    | some (fd, fds') =>
+                        let desc : FileDesc :=
+                          { path := resolved, offset := 0, readable := readable, writable := writable }
+                        let p' := { p with fds := fds' }
+                        let entries' := t.entries.map (fun e =>
+                          if e.1 == pid then (e.1, p') else e)
+                        ({ t with entries := entries', filesystem := t.filesystem ++ [(resolved, [])], openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
+              | some _ =>
+                  if (flags &&& oTrunc) != 0 && !writable then (t, errnoValue eacces)
+                  else
+                    match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
+                    | none => (t, errnoValue emfile)
+                    | some (fd, fds') =>
+                        let desc : FileDesc :=
+                          { path := resolved, offset := 0, readable := readable, writable := writable }
+                        let p' := { p with fds := fds' }
+                        let entries' := t.entries.map (fun e =>
+                          if e.1 == pid then (e.1, p') else e)
+                        let fs' := if (flags &&& oTrunc) != 0 then
+                          (t.filesystem.filter (fun e => e.1 != resolved)) ++ [(resolved, [])]
+                          else t.filesystem
+                        ({ t with entries := entries', filesystem := fs', openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
 
 def ProcessTable.fstatatSyscall (t : ProcessTable) (pid dirfd pathPtr statbuf flags : UInt64) :
     ProcessTable × UInt64 :=
@@ -1220,18 +1416,39 @@ def ProcessTable.fstatatSyscall (t : ProcessTable) (pid dirfd pathPtr statbuf fl
   | some p =>
       match readCStringAt p.machine.cpu.mem pathPtr with
       | none => (t, errnoValue efault)
-      | some path =>
+      | some raw =>
+          let path := stripTrailingSlash raw
+          let follow := (flags &&& atSymlinkNofollow) == 0
           if statbuf == 0 then (t, errnoValue efault)
-          else
-            match t.fsFind? path with
+          else if !follow && t.isSymlinkPath path then
+            match t.symlinks.find? (fun e => e.1 == path) with
             | none => (t, errnoValue enoent)
-            | some content =>
-                let mem := writeFileStatStruct p.machine.cpu.mem statbuf content.length
+            | some (_, target) =>
+                let mem := writeLnkStatStruct p.machine.cpu.mem statbuf target.toUTF8.toList.length
                 let p' := { p with machine := { p.machine with
                   cpu := { p.machine.cpu with mem := mem } } }
                 let entries' := t.entries.map (fun e =>
                   if e.1 == pid then (e.1, p') else e)
                 ({ t with entries := entries' }, 0)
+          else
+            let resolved := resolveSymlinkPath t.symlinks path
+            if t.isDirPath resolved then
+              let mem := writeDirStatStruct p.machine.cpu.mem statbuf
+              let p' := { p with machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem } } }
+              let entries' := t.entries.map (fun e =>
+                if e.1 == pid then (e.1, p') else e)
+              ({ t with entries := entries' }, 0)
+            else
+              match t.fsFind? resolved with
+              | none => (t, errnoValue enoent)
+              | some content =>
+                  let mem := writeFileStatStruct p.machine.cpu.mem statbuf content.length
+                  let p' := { p with machine := { p.machine with
+                    cpu := { p.machine.cpu with mem := mem } } }
+                  let entries' := t.entries.map (fun e =>
+                    if e.1 == pid then (e.1, p') else e)
+                  ({ t with entries := entries' }, 0)
 
 def ProcessTable.lseekSyscall (t : ProcessTable) (pid fd offset whence : UInt64) :
     ProcessTable × UInt64 :=
@@ -1470,6 +1687,11 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .waitid idtype selectId infop options rusage =>
           t.waitid pid idtype selectId infop options rusage
       | .openat dirfd pathPtr flags mode => t.openatSyscall pid dirfd pathPtr flags mode
+      | .mkdirat dirfd pathPtr mode => t.mkdiratSyscall pid dirfd pathPtr mode
+      | .unlinkat dirfd pathPtr flags => t.unlinkatSyscall pid dirfd pathPtr flags
+      | .symlinkat targetPtr newdirfd linkPtr => t.symlinkatSyscall pid targetPtr newdirfd linkPtr
+      | .getdents64 fd dirp count => t.getdents64Syscall pid fd dirp count
+      | .readlinkat dirfd pathPtr buf bufsiz => t.readlinkatSyscall pid dirfd pathPtr buf bufsiz
       | .fstatat dirfd pathPtr statbuf flags => t.fstatatSyscall pid dirfd pathPtr statbuf flags
       | .lseek fd offset whence => t.lseekSyscall pid fd offset whence
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset

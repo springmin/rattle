@@ -97,6 +97,12 @@ set +e; ( cd "$tmp" && "$runner" ./file_map ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "file_map failed: exit=$rc" >&2; exit 1; }
 echo "ok file_map: exit=$rc"
 
+# dir_path: mkdirat/symlinkat/readlinkat/getdents64/unlinkat directory semantics
+build "$here/syscalls/dir_path.S" "$tmp/dir_path"
+set +e; ( cd "$tmp" && "$runner" ./dir_path ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "dir_path failed: exit=$rc" >&2; exit 1; }
+echo "ok dir_path: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

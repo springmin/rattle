@@ -389,7 +389,7 @@ oCreat = 64
 abbrev pub oTrunc : ℕ
 oTrunc = 512
 abbrev pub openatSupportedFlagsMask : ℕ
-openatSupportedFlagsMask = 524867
+openatSupportedFlagsMask = 541251
 abbrev pub atFdcwd : ℕ
 atFdcwd = 18446744073709551516
 abbrev pub seekSet : ℕ
@@ -428,3 +428,41 @@ abbrev pub mapPrivate : ℕ
 mapPrivate = 2
 abbrev pub mapAnonymous : ℕ
 mapAnonymous = 32
+
+-- Directory/path syscalls, dirent64 layout and directory/symlink stat modes.
+abbrev pub sysMkdirat : ℕ
+sysMkdirat = 34
+abbrev pub sysUnlinkat : ℕ
+sysUnlinkat = 35
+abbrev pub sysSymlinkat : ℕ
+sysSymlinkat = 36
+abbrev pub sysGetdents64 : ℕ
+sysGetdents64 = 61
+abbrev pub sysReadlinkat : ℕ
+sysReadlinkat = 78
+abbrev pub oDirectory : ℕ
+oDirectory = 16384
+abbrev pub atRemoveDir : ℕ
+atRemoveDir = 512
+abbrev pub atSymlinkNofollow : ℕ
+atSymlinkNofollow = 256
+abbrev pub dirent64NameOffset : ℕ
+dirent64NameOffset = 19
+abbrev pub dtDir : ℕ
+dtDir = 4
+abbrev pub dtReg : ℕ
+dtReg = 8
+abbrev pub dtLnk : ℕ
+dtLnk = 10
+abbrev pub statFileModeDir : ℕ
+statFileModeDir = 16877
+abbrev pub statFileModeLnk : ℕ
+statFileModeLnk = 41471
+abbrev pub eexistErrno : ℕ
+eexistErrno = 17
+abbrev pub enotdirErrno : ℕ
+enotdirErrno = 20
+abbrev pub eisdirErrno : ℕ
+eisdirErrno = 21
+abbrev pub enotemptyErrno : ℕ
+enotemptyErrno = 39

@@ -70,6 +70,7 @@ structure FileDesc where
   offset : Nat := 0
   readable : Bool := true
   writable : Bool := false
+  isDir : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- A file-backed mmap region recorded for munmap/read coherence and MAP_SHARED
@@ -102,5 +103,57 @@ def fdWriteBytesAt (mem : Memory) (addr : UInt64) : List UInt8 → Memory
 def fdReadBytesAt (mem : Memory) (addr : UInt64) : Nat → List UInt8
   | 0 => []
   | n + 1 => mem.read8 addr :: fdReadBytesAt mem (addr + 1) n
+
+def fdZeroBytesAt (mem : Memory) (addr : UInt64) : Nat → Memory
+  | 0 => mem
+  | n + 1 => fdZeroBytesAt (mem.write8 addr 0) (addr + 1) n
+
+def stripTrailingSlash (path : String) : String :=
+  if path.length > 1 && path.endsWith "/" then path.dropRight 1 else path
+
+def pathBaseName (path : String) : String :=
+  let parts := path.splitOn "/"
+  match parts.reverse with
+  | [] => ""
+  | last :: _ => last
+
+def pathParent (path : String) : String :=
+  let p := stripTrailingSlash path
+  let parts := p.splitOn "/"
+  match parts.reverse with
+  | [] => ""
+  | _ :: restRev =>
+      match restRev with
+      | [] => ""
+      | [""] => "/"
+      | rev => String.intercalate "/" rev.reverse
+
+def resolveSymlinkPath (symlinks : List (String × String)) (path : String) : String :=
+  let rec go (fuel : Nat) (p : String) : String :=
+    match fuel with
+    | 0 => p
+    | fuel + 1 =>
+        match symlinks.find? (fun e => e.1 == p) with
+        | none => p
+        | some (_, target) =>
+            if target.startsWith "/" then go fuel target
+            else
+              let parent := pathParent p
+              if parent == "" then go fuel target
+              else if parent == "/" then go fuel ("/" ++ target)
+              else go fuel (parent ++ "/" ++ target)
+  go 8 path
+
+def writeDirent64 (mem : Memory) (addr ino off : UInt64) (reclen : Nat)
+    (dtype : UInt8) (name : String) : Memory :=
+  let m := mem.write64 addr ino
+  let m := m.write64 (addr + 8) off
+  let m := m.write8 (addr + 16) (UInt8.ofNat (reclen &&& 0xFF))
+  let m := m.write8 (addr + 17) (UInt8.ofNat ((reclen >>> 8) &&& 0xFF))
+  let m := m.write8 (addr + 18) dtype
+  let nameBytes := name.toUTF8.toList ++ [0]
+  let m := fdWriteBytesAt m (addr + UInt64.ofNat dirent64NameOffset) nameBytes
+  let used := dirent64NameOffset + nameBytes.length
+  fdZeroBytesAt m (addr + UInt64.ofNat used) (reclen - used)
 
 end Arm64User.Machine

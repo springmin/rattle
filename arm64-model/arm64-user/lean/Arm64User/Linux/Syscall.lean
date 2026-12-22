@@ -16,6 +16,11 @@ inductive Syscall where
   | pipe2 (fds flags : UInt64)
   | lseek (fd offset whence : UInt64)
   | openat (dirfd path flags mode : UInt64)
+  | mkdirat (dirfd path mode : UInt64)
+  | unlinkat (dirfd path flags : UInt64)
+  | symlinkat (target newdirfd linkpath : UInt64)
+  | getdents64 (fd dirp count : UInt64)
+  | readlinkat (dirfd path buf bufsiz : UInt64)
   | fstatat (dirfd path statbuf flags : UInt64)
   | clone (flags childStack parentTid childTid tls : UInt64)
   | setpgid (pid pgid : UInt64)
@@ -74,6 +79,11 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 59 => .pipe2 a0 a1
   | 62 => .lseek a0 a1 a2
   | 56 => .openat a0 a1 a2 a3
+  | 34 => .mkdirat a0 a1 a2
+  | 35 => .unlinkat a0 a1 a2
+  | 36 => .symlinkat a0 a1 a2
+  | 61 => .getdents64 a0 a1 a2
+  | 78 => .readlinkat a0 a1 a2 a3
   | 79 => .fstatat a0 a1 a2 a3
   | 98 => .futex a0 a1 a2 a3 a4 a5
   | 96 => .setTidAddress a0

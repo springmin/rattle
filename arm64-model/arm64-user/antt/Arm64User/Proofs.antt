@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 from std.Path use ◌≡◌, refl
-use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, enoexecErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysGetpid, sysGetppid, sysClone, sysSetpgid, sysGetpgid, sysGetsid, sysSetsid, epermErrno, sysTgkill, sysTkill, sysKill, waitPidSelfGroup, waitPidAny, futexWaitOp, futexWakeOp, cloneThreadFlag, cloneVmFlag, processPrivateVmId, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024, sysReadv, sysWritev, sysSetTidAddress, sysGetgid, sysGetegid, sysGetrandom, iovMaxCount, iovSizeBytes, grndNonblockFlag, grndRandomFlag, grndInsecureFlag, grndValidFlagsMask, getrandomByteStep, getrandomByteSeed, getrandomLimit, sysWaitid, waitidPAll, waitidPPid, waitidPPgid, waitExitedFlag, waitNowaitFlag, waitidSupportedOptionsMask, cldExitedCode, siginfoSize, siginfoSignoOffset, siginfoErrnoOffset, siginfoCodeOffset, siginfoPidOffset, siginfoUidOffset, siginfoStatusOffset, siginfoUtimeOffset, siginfoStimeOffset, sysSetRobustList, sysGetRobustList, sysRseq, robustListHeadSize, rseqAreaSize, rseqFlagUnregister, rseqSig, ebusyErrno, sysPrlimit64, rlimInfinity, rlimitNofile, rlimitStack, rlimitNlimits, prlimitStructSize, rlimitNofileCurDefault, rlimitNofileMaxDefault, rlimitStackCurDefault, sysDup, sysDup3, sysClose, sysPipe2, oCloexec, oNonblock, pipe2SupportedFlagsMask, dup3SupportedFlagsMask, ebadfErrno, eagainErrno, emfileErrno, epipeErrno, sysOpenat, sysLseek, sysNewfstatat, oRdonly, oWronly, oRdwr, oAccmode, oCreat, oTrunc, openatSupportedFlagsMask, atFdcwd, seekSet, seekCur, seekEnd, mapShared, statStructSize, statModeOffset, statNlinkOffset, statSizeOffset, statBlksizeOffset, statBlocksOffset, statFileModeReg, statBlksizeValue, eaccesErrno, espipeErrno, sysMunmap, mapPrivate, mapAnonymous}
+use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, enoexecErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysGetpid, sysGetppid, sysClone, sysSetpgid, sysGetpgid, sysGetsid, sysSetsid, epermErrno, sysTgkill, sysTkill, sysKill, waitPidSelfGroup, waitPidAny, futexWaitOp, futexWakeOp, cloneThreadFlag, cloneVmFlag, processPrivateVmId, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024, sysReadv, sysWritev, sysSetTidAddress, sysGetgid, sysGetegid, sysGetrandom, iovMaxCount, iovSizeBytes, grndNonblockFlag, grndRandomFlag, grndInsecureFlag, grndValidFlagsMask, getrandomByteStep, getrandomByteSeed, getrandomLimit, sysWaitid, waitidPAll, waitidPPid, waitidPPgid, waitExitedFlag, waitNowaitFlag, waitidSupportedOptionsMask, cldExitedCode, siginfoSize, siginfoSignoOffset, siginfoErrnoOffset, siginfoCodeOffset, siginfoPidOffset, siginfoUidOffset, siginfoStatusOffset, siginfoUtimeOffset, siginfoStimeOffset, sysSetRobustList, sysGetRobustList, sysRseq, robustListHeadSize, rseqAreaSize, rseqFlagUnregister, rseqSig, ebusyErrno, sysPrlimit64, rlimInfinity, rlimitNofile, rlimitStack, rlimitNlimits, prlimitStructSize, rlimitNofileCurDefault, rlimitNofileMaxDefault, rlimitStackCurDefault, sysDup, sysDup3, sysClose, sysPipe2, oCloexec, oNonblock, pipe2SupportedFlagsMask, dup3SupportedFlagsMask, ebadfErrno, eagainErrno, emfileErrno, epipeErrno, sysOpenat, sysLseek, sysNewfstatat, oRdonly, oWronly, oRdwr, oAccmode, oCreat, oTrunc, openatSupportedFlagsMask, atFdcwd, seekSet, seekCur, seekEnd, mapShared, statStructSize, statModeOffset, statNlinkOffset, statSizeOffset, statBlksizeOffset, statBlocksOffset, statFileModeReg, statBlksizeValue, eaccesErrno, espipeErrno, sysMunmap, mapPrivate, mapAnonymous, sysMkdirat, sysUnlinkat, sysSymlinkat, sysGetdents64, sysReadlinkat, oDirectory, atRemoveDir, atSymlinkNofollow, dirent64NameOffset, dtDir, dtReg, dtLnk, statFileModeDir, statFileModeLnk, eexistErrno, enotdirErrno, eisdirErrno, enotemptyErrno}
 
 linux_read_nr : sysRead ≡ 63
 linux_read_nr = refl
@@ -548,7 +548,7 @@ o_creat = refl
 o_trunc : oTrunc ≡ 512
 o_trunc = refl
 
-openat_supported_flags_mask : openatSupportedFlagsMask ≡ 524867
+openat_supported_flags_mask : openatSupportedFlagsMask ≡ 541251
 openat_supported_flags_mask = refl
 
 at_fdcwd : atFdcwd ≡ 18446744073709551516
@@ -604,3 +604,57 @@ map_private = refl
 
 map_anonymous : mapAnonymous ≡ 32
 map_anonymous = refl
+
+sys_mkdirat_number : sysMkdirat ≡ 34
+sys_mkdirat_number = refl
+
+sys_unlinkat_number : sysUnlinkat ≡ 35
+sys_unlinkat_number = refl
+
+sys_symlinkat_number : sysSymlinkat ≡ 36
+sys_symlinkat_number = refl
+
+sys_getdents64_number : sysGetdents64 ≡ 61
+sys_getdents64_number = refl
+
+sys_readlinkat_number : sysReadlinkat ≡ 78
+sys_readlinkat_number = refl
+
+o_directory : oDirectory ≡ 16384
+o_directory = refl
+
+at_remove_dir : atRemoveDir ≡ 512
+at_remove_dir = refl
+
+at_symlink_nofollow : atSymlinkNofollow ≡ 256
+at_symlink_nofollow = refl
+
+dirent64_name_offset : dirent64NameOffset ≡ 19
+dirent64_name_offset = refl
+
+dt_dir : dtDir ≡ 4
+dt_dir = refl
+
+dt_reg : dtReg ≡ 8
+dt_reg = refl
+
+dt_lnk : dtLnk ≡ 10
+dt_lnk = refl
+
+stat_file_mode_dir : statFileModeDir ≡ 16877
+stat_file_mode_dir = refl
+
+stat_file_mode_lnk : statFileModeLnk ≡ 41471
+stat_file_mode_lnk = refl
+
+eexist_errno : eexistErrno ≡ 17
+eexist_errno = refl
+
+enotdir_errno : enotdirErrno ≡ 20
+enotdir_errno = refl
+
+eisdir_errno : eisdirErrno ≡ 21
+eisdir_errno = refl
+
+enotempty_errno : enotemptyErrno ≡ 39
+enotempty_errno = refl
