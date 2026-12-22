@@ -1100,12 +1100,83 @@ private def writeSignalfdInfoR (mem : Memory) (addr signo pid : UInt64) : Memory
   let m := m.write32 (addr + UInt64.ofNat ssiPidOffset) pid.toUInt32
   m.write32 (addr + UInt64.ofNat ssiUidOffset) 0
 
+private def timerfdLookup? (tfds : Array (UInt64 × TimerFdState)) (timerId : UInt64) :
+    Option TimerFdState :=
+  Id.run do
+    for e in tfds do
+      if e.1 == timerId then return some e.2
+    return none
+
+private def timerfdSet (tfds : Array (UInt64 × TimerFdState)) (timerId : UInt64)
+    (state : TimerFdState) : Array (UInt64 × TimerFdState) :=
+  Id.run do
+    let mut out := tfds
+    for i in [:out.size] do
+      if out[i]!.1 == timerId then out := out.set! i (timerId, state)
+    return out
+
+private def timespecNsR (sec nsec : UInt64) : Option UInt64 :=
+  if nsec >= nanosPerSec then none
+  else if sec > (0xFFFFFFFFFFFFFFFF - nsec) / nanosPerSec then none
+  else some (sec * nanosPerSec + nsec)
+
+private def writeItimerspecR (mem : Memory) (addr intervalNs valueNs : UInt64) : Memory :=
+  let m := mem.write64 addr (intervalNs / nanosPerSec)
+  let m := m.write64 (addr + 8) (intervalNs % nanosPerSec)
+  let m := m.write64 (addr + 16) (valueNs / nanosPerSec)
+  m.write64 (addr + 24) (valueNs % nanosPerSec)
+
+private def timerfdRemainingR (st : TimerFdState) (now : UInt64) : UInt64 :=
+  match st.nextExpiry with
+  | some d => if d > now then d - now else 0
+  | none => 0
+
+private def tickTimerfdR (st : TimerFdState) (now : UInt64) : TimerFdState :=
+  match st.nextExpiry with
+  | none => st
+  | some d =>
+      if now < d then st
+      else if st.intervalNs == 0 then
+        { st with expirations := st.expirations + 1, nextExpiry := none }
+      else
+        let elapsed := now - d
+        let count := elapsed / st.intervalNs + 1
+        let prod := count * st.intervalNs
+        let next? : Option UInt64 :=
+          if count != 0 && prod / count != st.intervalNs then none
+          else
+            let nd := d + prod
+            if nd < d then none else some nd
+        { st with expirations := st.expirations + count, nextExpiry := next? }
+
+private def earliestTimerDeadlineForR (proc : RunnerProcess)
+    (tfds : Array (UInt64 × TimerFdState)) (now : UInt64) : Option UInt64 :=
+  Id.run do
+    let mut best : Option UInt64 := none
+    for fd in proc.fds do
+      match fd.2.kind with
+      | .timerfd tid =>
+          match timerfdLookup? tfds tid with
+          | some stT =>
+              match stT.nextExpiry with
+              | some d =>
+                  if d > now then
+                    match best with
+                    | none => best := some d
+                    | some b => if d < b then best := some d
+              | none => pure ()
+          | none => pure ()
+      | _ => pure ()
+    return best
+
 private def runnerEpollReadyMask (ps : Array RunnerProcess)
     (efds : Array (UInt64 × EventFdState))
     (pipes : Array (UInt64 × Array UInt8))
     (socks : Array (UInt64 × SocketState))
     (sfds : Array (UInt64 × SignalFdState))
     (signalPending : UInt64)
+    (tfds : Array (UInt64 × TimerFdState))
+    (virtualNs : UInt64)
     (openFiles : Array (UInt64 × FileDesc)) (entry : FdEntry) : UInt32 :=
   match entry.kind with
   | .eventfd eventId =>
@@ -1141,6 +1212,12 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       match signalfdLookup? sfds signalFdId with
       | none => 0
       | some sf => if (sf.mask &&& signalPending) != 0 then epollIn else 0
+  | .timerfd timerId =>
+      match timerfdLookup? tfds timerId with
+      | none => 0
+      | some stT =>
+          let ticked := tickTimerfdR stT virtualNs
+          if ticked.expirations > 0 then epollIn else 0
   | .epoll _ => 0
 
 private def writeEpollEventsR (mem : Memory) (ptr : UInt64) (idx : Nat) :
@@ -1308,6 +1385,9 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let mut nextEphemeralPort : UInt32 := 40000
   let mut signalfds : Array (UInt64 × SignalFdState) := #[]
   let mut nextSignalFdId : UInt64 := 1
+  let mut timerfds : Array (UInt64 × TimerFdState) := #[]
+  let mut nextTimerFdId : UInt64 := 1
+  let mut virtualNs : UInt64 := 0
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
@@ -1702,6 +1782,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                       st := s'.setReg (x 0) (errnoValue ebadf)
                   | .signalfd _ =>
                       st := s'.setReg (x 0) (errnoValue einval)
+                  | .timerfd _ =>
+                      st := s'.setReg (x 0) (errnoValue einval)
                   | .socket socketId =>
                       match socketLookup? sockets socketId with
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)
@@ -1772,7 +1854,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                     st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
                       | .stdin | .pipeRead _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
-                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ =>
+                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ | .timerfd _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .pipeWrite pipeId =>
                           if !pipeHasReader processes pipeId then
@@ -1806,7 +1888,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
                       | .stdout | .stderr | .pipeWrite _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
-                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ =>
+                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ | .timerfd _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .file fileId =>
                           match openFileLookup? openFiles fileId with
@@ -2316,6 +2398,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             | some sf => if sf.nonblock then oNonblock else 0
                             | none => 0
                           oRdonly ||| nb
+                      | .timerfd timerId =>
+                          let nb := match timerfdLookup? timerfds timerId with
+                            | some stT => if stT.nonblock then oNonblock else 0
+                            | none => 0
+                          oRdonly ||| nb
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
                     match entry.kind with
@@ -2346,6 +2433,13 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         | some sf =>
                             signalfds := signalfdSet signalfds signalFdId
                               { sf with nonblock := (arg &&& oNonblock) != 0 }
+                            st := s'.setReg (x 0) 0
+                    | .timerfd timerId =>
+                        match timerfdLookup? timerfds timerId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some stT =>
+                            timerfds := timerfdSet timerfds timerId
+                              { stT with nonblock := (arg &&& oNonblock) != 0 }
                             st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
                   else
@@ -2521,13 +2615,29 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         match epollLookup? epolls epollId with
                         | none => st := s'.setReg (x 0) (errnoValue ebadf)
                         | some epState =>
-                            let ready := epState.interests.filterMap (fun (i : EpollInterest) =>
-                              match proc.fds.lookup i.targetFd with
-                              | none => none
-                              | some targetEntry =>
-                                  let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) openFiles targetEntry
-                                  let reported := (i.events &&& readyMask) ||| (readyMask &&& (epollErr ||| epollHup))
-                                  if reported == 0 then none else some (i, reported))
+                            let computeReady (now : UInt64) :=
+                              epState.interests.filterMap (fun (i : EpollInterest) =>
+                                match proc.fds.lookup i.targetFd with
+                                | none => none
+                                | some targetEntry =>
+                                    let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) timerfds now openFiles targetEntry
+                                    let reported := (i.events &&& readyMask) ||| (readyMask &&& (epollErr ||| epollHup))
+                                    if reported == 0 then none else some (i, reported))
+                            let mut ready := computeReady virtualNs
+                            if ready.isEmpty then
+                              let timeout := s'.getReg (x 3)
+                              if timeout != 0 then
+                                if isError timeout then
+                                  match earliestTimerDeadlineForR proc timerfds virtualNs with
+                                  | some d => virtualNs := d
+                                  | none => pure ()
+                                else
+                                  let delta :=
+                                    if timeout > 0xFFFFFFFFFFFFFFFF / 1_000_000 then 0xFFFFFFFFFFFFFFFF
+                                    else timeout * 1_000_000
+                                  let sum := virtualNs + delta
+                                  virtualNs := if sum < virtualNs then 0xFFFFFFFFFFFFFFFF else sum
+                                ready := computeReady virtualNs
                             let maxN := min maxevents.toNat 4096
                             let selected := ready.take maxN
                             let (mem, count) := writeEpollEventsR s'.mem eventsPtr 0 maxN selected
@@ -2839,6 +2949,86 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             sockets := socketSet sockets socketId
                               { stS with readShutdown := stS.readShutdown || readOff, writeShutdown := stS.writeShutdown || writeOff }
                             st := s'.setReg (x 0) 0
+                  | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysTimerfdCreate then
+              let clockid := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if clockid != clockRealtime && clockid != clockMonotonic && clockid != clockBoottime then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& ~~~tfdFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                let cloexec := (flags &&& tfdCloexec) != 0
+                match proc.fds.alloc limit (.timerfd nextTimerFdId) cloexec with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (fd, fds1) =>
+                    let stT : TimerFdState :=
+                      { clockId := clockid, nonblock := (flags &&& tfdNonblock) != 0 }
+                    proc := { proc with fds := fds1 }
+                    timerfds := timerfds.push (nextTimerFdId, stT)
+                    nextTimerFdId := nextTimerFdId + 1
+                    st := s'.setReg (x 0) fd
+            else if nr == Linux.sysTimerfdSettime then
+              let fd := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let newValue := s'.getReg (x 2)
+              let oldValue := s'.getReg (x 3)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .timerfd timerId =>
+                      match timerfdLookup? timerfds timerId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some stT =>
+                          if (flags &&& ~~~timerAbstime) != 0 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else if newValue == 0 then
+                            st := s'.setReg (x 0) (errnoValue efault)
+                          else
+                            let intSec := s'.mem.read64 newValue
+                            let intNsec := s'.mem.read64 (newValue + 8)
+                            let valSec := s'.mem.read64 (newValue + 16)
+                            let valNsec := s'.mem.read64 (newValue + 24)
+                            match timespecNsR intSec intNsec, timespecNsR valSec valNsec with
+                            | some intervalNs, some valueNs =>
+                                let oldRem := timerfdRemainingR stT virtualNs
+                                let mem :=
+                                  if oldValue != 0 then
+                                    writeItimerspecR s'.mem oldValue stT.intervalNs oldRem
+                                  else s'.mem
+                                let stT' :=
+                                  if valueNs == 0 then
+                                    { stT with intervalNs := intervalNs, nextExpiry := none, expirations := 0 }
+                                  else
+                                    let deadline :=
+                                      if (flags &&& timerAbstime) != 0 then valueNs
+                                      else
+                                        let d := virtualNs + valueNs
+                                        if d < virtualNs then 0xFFFFFFFFFFFFFFFF else d
+                                    { stT with intervalNs := intervalNs, nextExpiry := some deadline, expirations := 0 }
+                                timerfds := timerfdSet timerfds timerId stT'
+                                st := { (s'.setReg (x 0) 0) with mem := mem }
+                            | _, _ => st := s'.setReg (x 0) (errnoValue einval)
+                  | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysTimerfdGettime then
+              let fd := s'.getReg (x 0)
+              let currValue := s'.getReg (x 1)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .timerfd timerId =>
+                      match timerfdLookup? timerfds timerId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some stT =>
+                          if currValue == 0 then
+                            st := s'.setReg (x 0) (errnoValue efault)
+                          else
+                            let mem := writeItimerspecR s'.mem currValue stT.intervalNs
+                              (timerfdRemainingR stT virtualNs)
+                            st := { (s'.setReg (x 0) 0) with mem := mem }
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysSignalfd4 then
               let fdArg := s'.getReg (x 0)
@@ -3340,6 +3530,35 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                   threadSignals := { threadSignals with pending := threadSignals.pending &&& ~~~sigBit signo }
                                   proc := { proc with groupPending := proc.groupPending &&& ~~~sigBit signo }
                                   st := { (s'.setReg (x 0) (UInt64.ofNat signalfdInfoSize)) with mem := mem }
+                  | .timerfd timerId =>
+                      match timerfdLookup? timerfds timerId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some stT =>
+                          if count < 8 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            let ticked := tickTimerfdR stT virtualNs
+                            if ticked.expirations > 0 then
+                              let value := ticked.expirations
+                              let mem := s'.mem.write64 buf value
+                              timerfds := timerfdSet timerfds timerId { ticked with expirations := 0 }
+                              st := { (s'.setReg (x 0) 8) with mem := mem }
+                            else
+                              match ticked.nextExpiry with
+                              | some deadline =>
+                                  if !stT.nonblock && deadline > virtualNs then
+                                    let ticked2 := tickTimerfdR ticked deadline
+                                    let value := if ticked2.expirations > 0 then ticked2.expirations else 1
+                                    let mem := s'.mem.write64 buf value
+                                    virtualNs := deadline
+                                    timerfds := timerfdSet timerfds timerId { ticked2 with expirations := 0 }
+                                    st := { (s'.setReg (x 0) 8) with mem := mem }
+                                  else
+                                    timerfds := timerfdSet timerfds timerId ticked
+                                    st := s'.setReg (x 0) (errnoValue eagain)
+                              | none =>
+                                  timerfds := timerfdSet timerfds timerId ticked
+                                  st := s'.setReg (x 0) (errnoValue eagain)
                   | .socket socketId =>
                       match socketLookup? sockets socketId with
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)

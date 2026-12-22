@@ -79,6 +79,9 @@ inductive Syscall where
   | wait4 (pid status options rusage : UInt64)
   | waitid (idtype id infop options rusage : UInt64)
   | signalfd4 (fd mask sizemask flags : UInt64)
+  | timerfdCreate (clockid flags : UInt64)
+  | timerfdSettime (fd flags newValue oldValue : UInt64)
+  | timerfdGettime (fd currValue : UInt64)
   | prlimit64 (pid resource newLimit oldLimit : UInt64)
   | unknown (nr : UInt64) (arg0 arg1 arg2 : UInt64)
 deriving DecidableEq, Repr, Inhabited
@@ -165,6 +168,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 260 => .wait4 a0 a1 a2 a3
   | 95 => .waitid a0 a1 a2 a3 a4
   | 74 => .signalfd4 a0 a1 a2 a3
+  | 85 => .timerfdCreate a0 a1
+  | 86 => .timerfdSettime a0 a1 a2 a3
+  | 87 => .timerfdGettime a0 a1
   | 261 => .prlimit64 a0 a1 a2 a3
   | _ => .unknown nr a0 a1 a2
 

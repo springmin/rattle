@@ -317,6 +317,22 @@ abbrev ssiCodeOffset : Nat := 8
 abbrev ssiPidOffset : Nat := 12
 abbrev ssiUidOffset : Nat := 16
 
+/-- timerfd ABI constants and itimerspec layout. -/
+abbrev sysTimerfdCreate : UInt64 := 85
+abbrev sysTimerfdSettime : UInt64 := 86
+abbrev sysTimerfdGettime : UInt64 := 87
+abbrev tfdCloexec : UInt64 := oCloexec
+abbrev tfdNonblock : UInt64 := oNonblock
+abbrev tfdFlagsMask : UInt64 := tfdCloexec ||| tfdNonblock
+abbrev clockRealtime : UInt64 := 0
+abbrev clockMonotonic : UInt64 := 1
+abbrev clockBoottime : UInt64 := 7
+abbrev timerAbstime : UInt64 := 1
+abbrev itimerspecSize : Nat := 32
+abbrev itimerspecIntervalOffset : Nat := 0
+abbrev itimerspecValueOffset : Nat := 16
+abbrev nanosPerSec : UInt64 := 1000000000
+
 /-- eventfd/epoll/statx ABI constants. -/
 abbrev efdSemaphore : UInt64 := 1
 abbrev efdNonblock : UInt64 := oNonblock

@@ -19,6 +19,7 @@ inductive FdKind where
   | epoll (epollId : UInt64)
   | socket (socketId : UInt64)
   | signalfd (signalFdId : UInt64)
+  | timerfd (timerId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
@@ -82,6 +83,15 @@ deriving DecidableEq, Repr, Inhabited
 
 structure EpollState where
   interests : List EpollInterest := []
+deriving DecidableEq, Repr, Inhabited
+
+/-- A modeled Linux timerfd open description. -/
+structure TimerFdState where
+  clockId : UInt64 := 1
+  nonblock : Bool := false
+  intervalNs : UInt64 := 0
+  nextExpiry : Option UInt64 := none
+  expirations : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A modeled Linux signalfd open description. -/

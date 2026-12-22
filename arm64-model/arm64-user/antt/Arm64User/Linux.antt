@@ -652,3 +652,33 @@ abbrev pub ssiPidOffset : ℕ
 ssiPidOffset = 12
 abbrev pub ssiUidOffset : ℕ
 ssiUidOffset = 16
+
+-- timerfd ABI constants and itimerspec layout.
+abbrev pub sysTimerfdCreate : ℕ
+sysTimerfdCreate = 85
+abbrev pub sysTimerfdSettime : ℕ
+sysTimerfdSettime = 86
+abbrev pub sysTimerfdGettime : ℕ
+sysTimerfdGettime = 87
+abbrev pub tfdCloexec : ℕ
+tfdCloexec = 524288
+abbrev pub tfdNonblock : ℕ
+tfdNonblock = 2048
+abbrev pub tfdFlagsMask : ℕ
+tfdFlagsMask = 526336
+abbrev pub clockRealtime : ℕ
+clockRealtime = 0
+abbrev pub clockMonotonic : ℕ
+clockMonotonic = 1
+abbrev pub clockBoottime : ℕ
+clockBoottime = 7
+abbrev pub timerAbstime : ℕ
+timerAbstime = 1
+abbrev pub itimerspecSize : ℕ
+itimerspecSize = 32
+abbrev pub itimerspecIntervalOffset : ℕ
+itimerspecIntervalOffset = 0
+abbrev pub itimerspecValueOffset : ℕ
+itimerspecValueOffset = 16
+abbrev pub nanosPerSec : ℕ
+nanosPerSec = 1000000000

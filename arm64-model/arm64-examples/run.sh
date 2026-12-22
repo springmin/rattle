@@ -228,6 +228,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c signalfd-signal failed: exit=$rc" >&2; exit 1; }
   echo "ok c-signalfd-signal: exit=$rc"
 
+  # Realistic freestanding C static program: timerfd + virtual-time epoll waits.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/timerfd_timer.c" -o "$tmp/timerfd_timer.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/timerfd_timer_start.S" -o "$tmp/timerfd_timer_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/timerfd_timer_start.o" "$tmp/timerfd_timer.o" -o "$tmp/timerfd_timer.elf"
+  set +e; ( cd "$tmp" && "$runner" ./timerfd_timer.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c timerfd-timer failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-timerfd-timer: exit=$rc"
+
   # SVE2 auto-vectorized C kernels (scalar+scalar SVE memory, FMAD, FP compare/select).
   for ropt in O2 O3; do
     clang --target=aarch64-linux-gnu -march=armv8.5-a+sve2 -$ropt -ffreestanding -fno-stack-protector -c "$here/c/realprog_sve.c" -o "$tmp/realprog_sve_$ropt.o"
