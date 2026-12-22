@@ -170,6 +170,15 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
     echo "ok c-realprog-$ropt: exit=$rc"
   done
 
+  # Realistic freestanding C static program using regular files, read/write/lseek,
+  # MAP_SHARED coherence/writeback and MAP_PRIVATE non-writeback.
+  clang --target=aarch64-linux-gnu -O2 -ffreestanding -fno-stack-protector -c "$here/c/file_shared.c" -o "$tmp/file_shared.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/file_shared_start.S" -o "$tmp/file_shared_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/file_shared_start.o" "$tmp/file_shared.o" -o "$tmp/file_shared.elf"
+  set +e; ( cd "$tmp" && "$runner" ./file_shared.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c file-shared failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-file-shared: exit=$rc"
+
   # SVE2 auto-vectorized C kernels (scalar+scalar SVE memory, FMAD, FP compare/select).
   for ropt in O2 O3; do
     clang --target=aarch64-linux-gnu -march=armv8.5-a+sve2 -$ropt -ffreestanding -fno-stack-protector -c "$here/c/realprog_sve.c" -o "$tmp/realprog_sve_$ropt.o"

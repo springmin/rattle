@@ -146,6 +146,10 @@ private structure MemRegion where
   start : UInt64
   size : UInt64
   flags : UInt32
+  filePath : Option String := none
+  fileOffset : Nat := 0
+  fileLen : Nat := 0
+  shared : Bool := false
 deriving Inhabited
 
 private def MemRegion.contains (r : MemRegion) (addr : UInt64) (bytes : Nat) : Bool :=
@@ -908,6 +912,56 @@ private def arrayWriteAt (content : Array UInt8) (off : Nat) (data : Array UInt8
       out := out ++ c.extract tailStart c.size
     return out
 
+private def writeRegionBack (mem : Memory) (fs : Array (String × Array UInt8))
+    (r : MemRegion) (uStart uEnd : UInt64) : Array (String × Array UInt8) :=
+  if !r.shared then fs else
+    match r.filePath with
+    | none => fs
+    | some path =>
+        let rStart := r.start
+        let rEnd := rStart + r.size
+        let oStart := if rStart > uStart then rStart else uStart
+        let oEnd := if rEnd < uEnd then rEnd else uEnd
+        if oStart >= oEnd then fs else
+          let delta := (oStart - rStart).toNat
+          let fileAvail := if delta >= r.fileLen then 0 else r.fileLen - delta
+          let overlapAvail := (oEnd - oStart).toNat
+          let avail := if overlapAvail > fileAvail then fileAvail else overlapAvail
+          if avail == 0 then fs else
+            match fsFind? fs path with
+            | none => fs
+            | some content =>
+                let bytes := readMemBytes mem oStart avail
+                fsSet fs path (arrayWriteAt content (r.fileOffset + delta) bytes)
+
+private def flushSharedRegions (mem : Memory) (regions : List MemRegion)
+    (fs : Array (String × Array UInt8)) (uStart uEnd : UInt64) :
+    Array (String × Array UInt8) :=
+  regions.foldl (fun fs (r : MemRegion) => writeRegionBack mem fs r uStart uEnd) fs
+
+private def flushAllSharedRegions (mem : Memory) (regions : List MemRegion)
+    (fs : Array (String × Array UInt8)) : Array (String × Array UInt8) :=
+  regions.foldl (fun fs (r : MemRegion) =>
+    writeRegionBack mem fs r r.start (r.start + r.size)) fs
+
+private def flushSharedPathRegions (mem : Memory) (regions : List MemRegion)
+    (fs : Array (String × Array UInt8)) (path : String) : Array (String × Array UInt8) :=
+  regions.foldl (fun fs (r : MemRegion) =>
+    if r.shared && r.filePath == some path then
+      writeRegionBack mem fs r r.start (r.start + r.size)
+    else fs) fs
+
+private def unmapRegions (regions : List MemRegion) (uStart uEnd : UInt64) : List MemRegion :=
+  regions.flatMap (fun (r : MemRegion) =>
+    let rStart := r.start
+    let rEnd := rStart + r.size
+    if uEnd <= rStart || uStart >= rEnd then [r]
+    else
+      (if rStart < uStart then [{ r with size := uStart - rStart }] else []) ++
+      (if uEnd < rEnd then
+        [{ r with start := uEnd, size := rEnd - uEnd, fileOffset := r.fileOffset + (uEnd - rStart).toNat }]
+       else []))
+
 private def scatterPipeBytes (mem : Memory) (entries : Array (UInt64 × Nat))
     (bytes : Array UInt8) : Memory × Nat :=
   Id.run do
@@ -1482,9 +1536,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                               if !desc.readable then
                                 st := s'.setReg (x 0) (errnoValue ebadf)
                               else
-                                match fsFind? fsFiles desc.path with
-                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
-                                | some content =>
+                                do
+                                  fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles desc.path
+                                  match fsFind? fsFiles desc.path with
+                                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                  | some content =>
                                     if total == 0 || desc.offset >= content.size then
                                       st := s'.setReg (x 0) 0
                                     else
@@ -1569,30 +1625,46 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                   !desc.writable) then
                               st := s'.setReg (x 0) (errnoValue eacces)
                             else
-                              match fsFind? fsFiles desc.path with
-                              | none => st := s'.setReg (x 0) (errnoValue enoent)
-                              | some content =>
-                                  let requested := if len == 0 then 1 else len
-                                  let size := (requested + 0xFFF) &&& ~~~(0xFFF : UInt64)
-                                  let base := if addr != 0 then addr else proc.mmapNext
-                                  let next := (base + size + 0xFFF) &&& ~~~(0xFFF : UInt64)
-                                  let start := offset.toNat
-                                  let lenNat := requested.toNat
-                                  let mut mem := s'.mem
-                                  for i in [:size.toNat] do
-                                    let b :=
-                                      if i < lenNat then
-                                        let idx := start + i
-                                        if idx < content.size then content[idx]! else 0
-                                      else 0
-                                    mem := mem.write8 (base + UInt64.ofNat i) b
-                                  proc := { proc with
-                                    mmapNext := next,
-                                    regions := proc.regions ++
-                                      [{ start := base, size := size, flags := regionFlagsOfProt prot }] }
-                                  st := { (s'.setReg (x 0) base) with mem := mem }
+                              do
+                                fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles desc.path
+                                match fsFind? fsFiles desc.path with
+                                | none => st := s'.setReg (x 0) (errnoValue enoent)
+                                | some content =>
+                                    let requested := if len == 0 then 1 else len
+                                    let size := (requested + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                                    let base := if addr != 0 then addr else proc.mmapNext
+                                    let next := (base + size + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                                    let start := offset.toNat
+                                    let lenNat := requested.toNat
+                                    let mut mem := s'.mem
+                                    for i in [:size.toNat] do
+                                      let b :=
+                                        if i < lenNat then
+                                          let idx := start + i
+                                          if idx < content.size then content[idx]! else 0
+                                        else 0
+                                      mem := mem.write8 (base + UInt64.ofNat i) b
+                                    proc := { proc with
+                                      mmapNext := next,
+                                      regions := proc.regions ++
+                                        [{ start := base, size := size, flags := regionFlagsOfProt prot,
+                                           filePath := some desc.path, fileOffset := start,
+                                           fileLen := lenNat,
+                                           shared := (flags &&& mapShared) != 0 }] }
+                                    st := { (s'.setReg (x 0) base) with mem := mem }
                     | _ => st := s'.setReg (x 0) (errnoValue ebadf)
-            else if nr == Linux.sysMunmap || nr == Linux.sysMprotect then
+            else if nr == Linux.sysMunmap then
+              let addr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              if (addr &&& 0xFFF) != 0 || len == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let size := (len + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                let uEnd := addr + size
+                fsFiles := flushSharedRegions proc.mem proc.regions fsFiles addr uEnd
+                proc := { proc with regions := unmapRegions proc.regions addr uEnd }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMprotect then
               st := s'.setReg (x 0) 0
             else if nr == Linux.sysClose then
               let fd := s'.getReg (x 0)
@@ -2185,9 +2257,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           if !desc.readable then
                             st := s'.setReg (x 0) (errnoValue ebadf)
                           else
-                            match fsFind? fsFiles desc.path with
-                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
-                            | some content =>
+                            do
+                              fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles desc.path
+                              match fsFind? fsFiles desc.path with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some content =>
                                 if count == 0 || desc.offset >= content.size then
                                   st := s'.setReg (x 0) 0
                                 else
@@ -2338,6 +2412,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             { regs := RegFile.zero, sp := newSp, pc := newImg.entry,
                               mem := stackMem, sve := { vl := t0.cpu.sve.vl },
                               smcrEl1 := t0.cpu.smcrEl1 }
+                          fsFiles := flushAllSharedRegions s'.mem proc.regions fsFiles
                           let newVmId := nextTid
                           nextTid := nextTid + 1
                           proc := { proc with
@@ -2377,6 +2452,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             let tcur := threads[idx]!
             if doExitGroup then
               lastExitCode := exitGroupCode
+              fsFiles := flushAllSharedRegions st.mem proc.regions fsFiles
               proc := { proc with mem := st.mem, exitCode := some exitGroupCode, fds := [] }
               wakePipes := true
               threads := threads.map (fun t =>
@@ -2411,6 +2487,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 exited := true }
               let anyLive := threads.any (fun t => t.pid == tcur.pid && !t.exited)
               if !anyLive then
+                fsFiles := flushAllSharedRegions exitMem proc.regions fsFiles
                 proc := { proc with exitCode := some code, fds := [] }
                 wakePipes := true
                 processes := propagateVm processes proc

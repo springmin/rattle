@@ -72,6 +72,17 @@ structure FileDesc where
   writable : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
+/-- A file-backed mmap region recorded for munmap/read coherence and MAP_SHARED
+    writeback. -/
+structure FileMapping where
+  start : UInt64 := 0
+  size : Nat := 0
+  filePath : String := ""
+  fileOffset : Nat := 0
+  fileLen : Nat := 0
+  shared : Bool := false
+deriving DecidableEq, Repr, Inhabited
+
 abbrev FileDescTable := List (UInt64 × FileDesc)
 
 namespace FileDescTable

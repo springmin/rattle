@@ -131,3 +131,78 @@ def fileMmapCheck : Bool :=
 
 theorem file_mmap_loads_file_contents : fileMmapCheck = true := by
   native_decide
+
+def fileRwSetupTable : ProcessTable :=
+  let t := fileSetupTable
+  let (t1, _) := t.applySyscall 1 (.openat atFdcwd 0x6000 oRdwr 0)
+  t1
+
+private def fileWriteMem (t : ProcessTable) (pid : UInt64) (addr : UInt64)
+    (bytes : List UInt8) : ProcessTable :=
+  match t.find? pid with
+  | none => t
+  | some p =>
+      let mem := fdWriteBytesAt p.machine.cpu.mem addr bytes
+      { t with entries := t.entries.map (fun (e : UInt64 × Process) =>
+          if e.1 == pid then
+            (e.1, { e.2 with machine := { e.2.machine with
+              cpu := { e.2.machine.cpu with mem := mem } } })
+          else e) }
+
+def fileSharedWritebackCheck : Bool :=
+  let t := fileRwSetupTable
+  let fd := 3
+  let (t1, base) := t.applySyscall 1 (.mmap 0 6 (protRead ||| protWrite) mapShared fd 0)
+  let mappingOk := match t1.find? 1 with
+    | none => false
+    | some p => p.fileMappings.length == 1 &&
+        p.fileMappings.head?.map (fun m =>
+          m.shared && m.fileLen == 6 && m.filePath == "data.txt" &&
+          m.start == base && m.fileOffset == 0) == some true
+  let t2 := fileWriteMem t1 1 base [88, 89, 90]
+  let (t3, pos) := t2.applySyscall 1 (.lseek fd 0 seekSet)
+  let (t4, rRead) := t3.applySyscall 1 (.read fd 0x7100 6)
+  let readBeforeMunmap := match t4.find? 1 with
+    | none => false
+    | some p => fdReadBytesAt p.machine.cpu.mem 0x7100 6 == [88, 89, 90, 100, 101, 102]
+  let t5 := fileWriteMem t4 1 (base + 3) [68, 69, 70]
+  let (t6, rUnmap) := t5.applySyscall 1 (.munmap base 0x1000)
+  let (t7, _) := t6.applySyscall 1 (.lseek fd 0 seekSet)
+  let (t8, rRead2) := t7.applySyscall 1 (.read fd 0x7100 6)
+  let readAfterMunmap := match t8.find? 1 with
+    | none => false
+    | some p => p.fileMappings.isEmpty &&
+        fdReadBytesAt p.machine.cpu.mem 0x7100 6 == [88, 89, 90, 68, 69, 70]
+  base == 0x20000000 && mappingOk && pos == 0 && rRead == 6 && readBeforeMunmap &&
+  rUnmap == 0 && rRead2 == 6 && readAfterMunmap
+
+theorem file_mmap_shared_writeback_and_file_read_coherence :
+    fileSharedWritebackCheck = true := by
+  native_decide
+
+def filePrivateWritebackCheck : Bool :=
+  let t := fileRwSetupTable
+  let fd := 3
+  let (t1, base) := t.applySyscall 1 (.mmap 0 6 (protRead ||| protWrite) mapPrivate fd 0)
+  let mappingOk := match t1.find? 1 with
+    | none => false
+    | some p => p.fileMappings.head?.map (fun m => !m.shared) == some true
+  let t2 := fileWriteMem t1 1 base [65]
+  let (t3, rUnmap) := t2.applySyscall 1 (.munmap base 0x1000)
+  let (t4, _) := t3.applySyscall 1 (.lseek fd 0 seekSet)
+  let (t5, rRead) := t4.applySyscall 1 (.read fd 0x7100 6)
+  let unchanged := match t5.find? 1 with
+    | none => false
+    | some p => fdReadBytesAt p.machine.cpu.mem 0x7100 6 == [97, 98, 99, 100, 101, 102]
+  base == 0x20000000 && mappingOk && rUnmap == 0 && rRead == 6 && unchanged
+
+theorem file_mmap_private_not_written_back :
+    filePrivateWritebackCheck = true := by
+  native_decide
+
+theorem file_munmap_validation :
+    let t := fileRwSetupTable
+    (t.applySyscall 1 (.munmap 0x20000001 0x1000)).2 = errnoValue einval ∧
+    (t.applySyscall 1 (.munmap 0x20000000 0)).2 = errnoValue einval ∧
+    (t.applySyscall 1 (.munmap 0x30000000 0x1000)).2 = 0 := by
+  native_decide

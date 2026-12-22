@@ -420,3 +420,11 @@ abbrev pub eaccesErrno : ℕ
 eaccesErrno = 13
 abbrev pub espipeErrno : ℕ
 espipeErrno = 29
+
+-- mmap protection/mapping flags and munmap syscall constants.
+abbrev pub sysMunmap : ℕ
+sysMunmap = 215
+abbrev pub mapPrivate : ℕ
+mapPrivate = 2
+abbrev pub mapAnonymous : ℕ
+mapAnonymous = 32

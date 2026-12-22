@@ -84,6 +84,7 @@ structure Process where
   rseqSig : UInt64 := 0
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   fds : FdTable := defaultFdTable
+  fileMappings : List FileMapping := []
   vmId : UInt64 := 0
   threads : List Thread := []
   parentPid : UInt64 := 0
@@ -1105,6 +1106,66 @@ def ProcessTable.fsFind? (t : ProcessTable) (path : String) : Option (List UInt8
 def ProcessTable.fsSet (t : ProcessTable) (path : String) (content : List UInt8) : ProcessTable :=
   { t with filesystem := (t.filesystem.filter (fun e => e.1 != path)) ++ [(path, content)] }
 
+private def writeMappingBack (mem : Memory) (fs : List (String × List UInt8))
+    (m : FileMapping) (uStart uEnd : UInt64) : List (String × List UInt8) :=
+  if !m.shared then fs else
+    let rStart := m.start
+    let rEnd := rStart + UInt64.ofNat m.size
+    let oStart := if rStart > uStart then rStart else uStart
+    let oEnd := if rEnd < uEnd then rEnd else uEnd
+    if oStart >= oEnd then fs else
+      let delta := (oStart - rStart).toNat
+      let fileAvail := if delta >= m.fileLen then 0 else m.fileLen - delta
+      let overlapAvail := (oEnd - oStart).toNat
+      let avail := if overlapAvail > fileAvail then fileAvail else overlapAvail
+      if avail == 0 then fs else
+        let bytes := fdReadBytesAt mem oStart avail
+        let startInFile := m.fileOffset + delta
+        match fs.find? (fun e => e.1 == m.filePath) with
+        | some (_, content) =>
+            (fs.filter (fun e => e.1 != m.filePath)) ++
+              [(m.filePath, writeListAt content startInFile bytes)]
+        | none => fs
+
+private def flushAllSharedMappings (p : Process) (fs : List (String × List UInt8)) :
+    List (String × List UInt8) :=
+  p.fileMappings.foldl (fun fs (m : FileMapping) =>
+    writeMappingBack p.machine.cpu.mem fs m m.start (m.start + UInt64.ofNat m.size)) fs
+
+private def flushSharedMappingsPath (p : Process) (path : String)
+    (fs : List (String × List UInt8)) : List (String × List UInt8) :=
+  p.fileMappings.foldl (fun fs (m : FileMapping) =>
+    if m.filePath == path then
+      writeMappingBack p.machine.cpu.mem fs m m.start (m.start + UInt64.ofNat m.size)
+    else fs) fs
+
+def ProcessTable.munmapSyscall (t : ProcessTable) (pid addr len : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (addr &&& 0xFFF) != 0 || len == 0 then (t, errnoValue einval)
+      else
+        let size := pageAlignUp len
+        let uStart := addr
+        let uEnd := addr + size
+        let fs := p.fileMappings.foldl (fun fs (m : FileMapping) =>
+          writeMappingBack p.machine.cpu.mem fs m uStart uEnd) t.filesystem
+        let mappings := p.fileMappings.flatMap (fun (m : FileMapping) =>
+          let rStart := m.start
+          let rEnd := rStart + UInt64.ofNat m.size
+          if uEnd <= rStart || uStart >= rEnd then [m]
+          else
+            (if rStart < uStart then
+              [{ m with size := (uStart - rStart).toNat }]
+             else []) ++
+            (if uEnd < rEnd then
+              [{ m with start := uEnd, size := (rEnd - uEnd).toNat, fileOffset := m.fileOffset + (uEnd - rStart).toNat }]
+             else []))
+        let p' := { p with fileMappings := mappings }
+        let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries', filesystem := fs }, 0)
+
 def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode : UInt64) :
     ProcessTable × UInt64 :=
   let _ := dirfd
@@ -1227,7 +1288,9 @@ def ProcessTable.mmapSyscall (t : ProcessTable) (pid addr len prot flags fd offs
                           !desc.writable) then
                       (t, errnoValue eacces)
                     else
-                      match t.fsFind? desc.path with
+                      let tSynced :=
+                        { t with filesystem := flushSharedMappingsPath p desc.path t.filesystem }
+                      match tSynced.fsFind? desc.path with
                       | none => (t, errnoValue enoent)
                       | some content =>
                           let requested := if len == 0 then 1 else len
@@ -1240,10 +1303,11 @@ def ProcessTable.mmapSyscall (t : ProcessTable) (pid addr len prot flags fd offs
                           let mem := (List.range sizeNat).foldl (fun m i =>
                             let b := if i < lenNat then content.getD (start + i) 0 else 0
                             m.write8 (base + UInt64.ofNat i) b) p.machine.cpu.mem
-                          let p' := { p with mmapNext := next, machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
-                          let entries' := t.entries.map (fun e =>
+                          let mapping : FileMapping := { start := base, size := size.toNat, filePath := desc.path, fileOffset := start, fileLen := lenNat, shared := (flags &&& mapShared) != 0 }
+                          let p' := { p with mmapNext := next, fileMappings := p.fileMappings ++ [mapping], machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+                          let entries' := tSynced.entries.map (fun e =>
                             if e.1 == pid then (e.1, p') else e)
-                          ({ t with entries := entries' }, base)
+                          ({ tSynced with entries := entries' }, base)
             | _ => (t, errnoValue ebadf)
 
 def ProcessTable.pipeFind? (t : ProcessTable) (pipeId : UInt64) : Option PipeState :=
@@ -1306,21 +1370,23 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
               | some desc =>
                   if !desc.readable then (t, errnoValue ebadf)
                   else
-                    match t.fsFind? desc.path with
+                    let tSynced :=
+                      { t with filesystem := flushSharedMappingsPath p desc.path t.filesystem }
+                    match tSynced.fsFind? desc.path with
                     | none => (t, errnoValue ebadf)
                     | some content =>
-                        if countNat == 0 then (t, 0)
-                        else if desc.offset >= content.length then (t, 0)
+                        if countNat == 0 then (tSynced, 0)
+                        else if desc.offset >= content.length then (tSynced, 0)
                         else
                           let n := min countNat (content.length - desc.offset)
                           let data := (content.drop desc.offset).take n
                           let mem := fdWriteBytesAt p.machine.cpu.mem buf data
                           let p' := { p with machine := { p.machine with
                             cpu := { p.machine.cpu with mem := mem } } }
-                          let entries' := t.entries.map (fun e =>
+                          let entries' := tSynced.entries.map (fun e =>
                             if e.1 == pid then (e.1, p') else e)
                           let desc' := { desc with offset := desc.offset + n }
-                          ({ t with entries := entries', openFiles := t.openFiles.setEntry fileId desc' }, UInt64.ofNat n)
+                          ({ tSynced with entries := entries', openFiles := tSynced.openFiles.setEntry fileId desc' }, UInt64.ofNat n)
           | .pipeRead pipeId =>
               if countNat == 0 then (t, 0)
               else
@@ -1407,6 +1473,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .fstatat dirfd pathPtr statbuf flags => t.fstatatSyscall pid dirfd pathPtr statbuf flags
       | .lseek fd offset whence => t.lseekSyscall pid fd offset whence
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset
+      | .munmap addr len => t.munmapSyscall pid addr len
       | .pipe2 fdsPtr flags => t.pipe2Syscall pid fdsPtr flags
       | .read fd buf count => t.readSyscall pid fd buf count
       | .write fd buf count => t.writeSyscall pid fd buf count

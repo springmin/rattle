@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (399 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (405 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1216,7 +1216,9 @@ Implemented in `arm64/lean`:
   `openat` (`O_RDONLY`/`O_WRONLY`/`O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_CLOEXEC`),
   `read`/`write`, `lseek` (`SEEK_SET`/`SEEK_CUR`/`SEEK_END`, `ESPIPE`),
   `fstatat` Linux `struct stat` metadata, and file-backed `mmap` snapshot loading
-  with access/offset validation, tested in `Arm64Example/UserFileMap.lean`
+  with access/offset validation, `MAP_SHARED` writeback/coherence on mapped
+  memory modification/munmap and non-writeback `MAP_PRIVATE` mappings, tested
+  in `Arm64Example/UserFileMap.lean`
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -1227,7 +1229,8 @@ Implemented in `arm64/lean`:
   (`arm64-examples/syscalls/syscalls.S`), Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`), and FP/SIMD assembly
-  test (`arm64-examples/fp/fp.S`)
+  test (`arm64-examples/fp/fp.S`), plus the compiled freestanding C file/mmap
+  program (`c-file-shared`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
   handler dispatch/return and `rt_sigreturn`, vDSO page code emission/execution and
   `clock_gettime` fallback syscall, process fork, round-robin scheduler with quantum ticks
@@ -1301,8 +1304,14 @@ Implemented in `arm64/lean`:
   in-memory created/truncated file overlay, `read`/`write`/`readv`/`writev`,
   shared open-file offsets across dup/fork, `lseek`, `fstatat` 128-byte AArch64
   `struct stat`, and file-backed `mmap` loading at page-aligned file offsets with
-  `MAP_PRIVATE`/`MAP_SHARED` permission checks, tested by
-  `arm64-examples/syscalls/file_map.S`
+  `MAP_PRIVATE`/`MAP_SHARED` permission checks, `MAP_SHARED` writeback and
+  file-read coherence on `munmap`/process exit, and `MAP_PRIVATE` non-writeback,
+  tested by `arm64-examples/syscalls/file_map.S`
+- Realistic static AArch64 C program end-to-end test
+  (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
+  writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and
+  modification visibility through the file descriptor, unmaps and verifies
+  writeback, then verifies a `MAP_PRIVATE` write is discarded
 
 Run the assembly examples on the model:
 
