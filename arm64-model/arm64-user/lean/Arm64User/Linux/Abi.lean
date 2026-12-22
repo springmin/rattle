@@ -337,6 +337,20 @@ abbrev nanosPerSec : UInt64 := 1000000000
 abbrev clockRealtimeBaseNs : UInt64 := 1700000000000000123
 abbrev clockResolutionNs : UInt64 := 1
 
+/-- nanosleep/getitimer/setitimer ABI constants and itimerval/timeval layout. -/
+abbrev sysNanosleep : UInt64 := 101
+abbrev sysGetitimer : UInt64 := 102
+abbrev sysSetitimer : UInt64 := 103
+abbrev itimerReal : UInt64 := 0
+abbrev itimerVirtual : UInt64 := 1
+abbrev itimerProf : UInt64 := 2
+abbrev itimerNtimers : UInt64 := 3
+abbrev itimervalSize : Nat := 32
+abbrev itimervalIntervalOffset : Nat := 0
+abbrev itimervalValueOffset : Nat := 16
+abbrev microsPerSec : UInt64 := 1000000
+def itimerWhichSupported (which : UInt64) : Bool := which < itimerNtimers
+
 def clockIdSupported (clockId : UInt64) : Bool :=
   clockId == clockRealtime || clockId == clockMonotonic || clockId == clockBoottime
 

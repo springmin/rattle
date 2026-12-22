@@ -75,6 +75,9 @@ inductive Syscall where
   | sigaltstack (ss oldss : UInt64)
   | rtSigprocmask (how set oldset : UInt64)
   | rtSigreturn
+  | nanosleep (req rem : UInt64)
+  | getitimer (which curr : UInt64)
+  | setitimer (which newValue oldValue : UInt64)
   | clockGettime (clockid ts : UInt64)
   | clockGetres (clockid res : UInt64)
   | clockNanosleep (clockid flags req rem : UInt64)
@@ -168,6 +171,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 134 => .rtSigaction a0 a1 a2
   | 135 => .rtSigprocmask a0 a1 a2
   | 139 => .rtSigreturn
+  | 101 => .nanosleep a0 a1
+  | 102 => .getitimer a0 a1
+  | 103 => .setitimer a0 a1 a2
   | 113 => .clockGettime a0 a1
   | 114 => .clockGetres a0 a1
   | 115 => .clockNanosleep a0 a1 a2 a3

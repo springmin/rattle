@@ -244,6 +244,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c clock-time failed: exit=$rc" >&2; exit 1; }
   echo "ok c-clock-time: exit=$rc"
 
+  # Realistic freestanding C static program: nanosleep + POSIX interval timers.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/itimer_signal.c" -o "$tmp/itimer_signal.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/itimer_signal_start.S" -o "$tmp/itimer_signal_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/itimer_signal_start.o" "$tmp/itimer_signal.o" -o "$tmp/itimer_signal.elf"
+  set +e; ( cd "$tmp" && "$runner" ./itimer_signal.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c itimer-signal failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-itimer-signal: exit=$rc"
+
   # Realistic freestanding C static program: ppoll + pselect6 multiplexing.
   clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/poll_select.c" -o "$tmp/poll_select.o"
   clang --target=aarch64-linux-gnu -c "$here/c/poll_select_start.S" -o "$tmp/poll_select_start.o"

@@ -64,6 +64,17 @@ structure WaitidWaiter where
   rusage : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- One modeled POSIX interval timer (ITIMER_REAL/VIRTUAL/PROF). -/
+structure ItimerState where
+  intervalNs : UInt64 := 0
+  nextExpiry : Option UInt64 := none
+deriving DecidableEq, Repr, Inhabited
+
+abbrev ItimerTable := List (UInt64 × ItimerState)
+
+def defaultItimers : ItimerTable :=
+  [(itimerReal, {}), (itimerVirtual, {}), (itimerProf, {})]
+
 /-- A single AArch64 Linux user process managed by the initial `UserMachine` model. -/
 structure Process where
   machine : MachineState := {}
@@ -84,6 +95,7 @@ structure Process where
   rseqLen : UInt64 := 0
   rseqSig : UInt64 := 0
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
+  itimers : ItimerTable := defaultItimers
   fds : FdTable := defaultFdTable
   fileMappings : List FileMapping := []
   vmId : UInt64 := 0
@@ -330,6 +342,66 @@ def Process.raiseSignal (p : Process) (signo : Nat) : Process :=
 
 def Process.blockSignal (p : Process) (signo : Nat) : Process :=
   { p with signals := p.signals.block signo }
+
+def Process.itimer? (p : Process) (which : UInt64) : ItimerState :=
+  match p.itimers.find? (fun e => e.1 == which) with
+  | some e => e.2
+  | none => {}
+
+def Process.setItimer (p : Process) (which : UInt64) (st : ItimerState) : Process :=
+  { p with itimers := p.itimers.map (fun e =>
+      if e.1 == which then (e.1, st) else e) }
+
+def itimerSignal (which : UInt64) : Nat :=
+  if which == itimerReal then sigAlrm
+  else if which == itimerVirtual then sigVtalrm
+  else if which == itimerProf then sigProf
+  else 0
+
+private def timevalToNs (sec usec : UInt64) : Option UInt64 :=
+  if usec >= microsPerSec then none
+  else
+    let sub := usec * 1000
+    if sec > (0xFFFFFFFFFFFFFFFF - sub) / nanosPerSec then none
+    else some (sec * nanosPerSec + sub)
+
+private def writeItimerval (mem : Memory) (addr intervalNs valueNs : UInt64) : Memory :=
+  let m := mem.write64 addr (intervalNs / nanosPerSec)
+  let m := m.write64 (addr + 8) ((intervalNs % nanosPerSec) / 1000)
+  let m := m.write64 (addr + 16) (valueNs / nanosPerSec)
+  m.write64 (addr + 24) ((valueNs % nanosPerSec) / 1000)
+
+private def itimerRemaining (st : ItimerState) (now : UInt64) : UInt64 :=
+  match st.nextExpiry with
+  | some d => if d > now then d - now else 0
+  | none => 0
+
+private def tickItimerState (st : ItimerState) (target : UInt64) : ItimerState × Bool :=
+  match st.nextExpiry with
+  | none => (st, false)
+  | some d =>
+      if target < d then (st, false)
+      else
+        if st.intervalNs == 0 then
+          ({ st with nextExpiry := none }, true)
+        else
+          let count := (target - d) / st.intervalNs + 1
+          let prod := count * st.intervalNs
+          let next? : Option UInt64 :=
+            if count != 0 && prod / count != st.intervalNs then none
+            else
+              let nd := d + prod
+              if nd < d then none else some nd
+          ({ st with nextExpiry := next? }, true)
+
+private def tickItimers (target : UInt64) (pending : SigSet) :
+    List (UInt64 × ItimerState) → List (UInt64 × ItimerState) × SigSet
+  | [] => ([], pending)
+  | (which, st) :: rest =>
+      let (st', fired) := tickItimerState st target
+      let (rest', pending') := tickItimers target pending rest
+      let pending'' := if fired then pending' ||| sigBit (itimerSignal which) else pending'
+      ((which, st') :: rest', pending'')
 
 def pageAlignUp (n : UInt64) : UInt64 :=
   (n + 0xFFF) &&& ~~~(0xFFF : UInt64)
@@ -681,6 +753,17 @@ def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × 
 
 def ProcessTable.find? (t : ProcessTable) (pid : UInt64) : Option Process :=
   (t.entries.find? (fun e => e.1 == pid)).map (·.2)
+
+/-- Advance virtual time to `target` (never backwards) and fire every due
+    process interval timer, raising its POSIX signal. -/
+def ProcessTable.advanceVirtualTime (t : ProcessTable) (target : UInt64) : ProcessTable :=
+  let target := if target < t.virtualNs then t.virtualNs else target
+  let entries' := t.entries.map (fun e =>
+    let (its, fired) := tickItimers target 0 e.2.itimers
+    let p1 := { e.2 with itimers := its }
+    let p' := { p1 with signals := { p1.signals with pending := p1.signals.pending ||| fired } }
+    (e.1, p'))
+  { t with entries := entries', virtualNs := target }
 
 def ProcessTable.execve (t : ProcessTable) (pid : UInt64)
     (image : Arm64User.Elf.Image) (argv envp : List String) : Option ProcessTable :=
@@ -1735,6 +1818,79 @@ def ProcessTable.timerfdGettimeSyscall (t : ProcessTable) (pid fd currPtr : UInt
                     ({ t with entries := entries' }, 0)
           | _ => (t, errnoValue ebadf)
 
+def ProcessTable.nanosleepSyscall (t : ProcessTable) (pid req rem : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if req == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem
+        match timespecToNs (mem.read64 req) (mem.read64 (req + 8)) with
+        | none => (t, errnoValue einval)
+        | some valueNs =>
+            let mem' := if rem != 0 then (mem.write64 rem 0).write64 (rem + 8) 0 else mem
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem' } } }
+            let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+            let t1 := { t with entries := entries' }
+            let target :=
+              if t.virtualNs > 0xFFFFFFFFFFFFFFFF - valueNs then 0xFFFFFFFFFFFFFFFF
+              else t.virtualNs + valueNs
+            (t1.advanceVirtualTime target, 0)
+
+def ProcessTable.getitimerSyscall (t : ProcessTable) (pid which curr : UInt64) :
+    ProcessTable × UInt64 :=
+  if !itimerWhichSupported which then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        if curr == 0 then (t, errnoValue efault)
+        else
+          let st := p.itimer? which
+          let rem := itimerRemaining st t.virtualNs
+          let mem := writeItimerval p.machine.cpu.mem curr st.intervalNs rem
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem } } }
+          let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+          ({ t with entries := entries' }, 0)
+
+def ProcessTable.setitimerSyscall (t : ProcessTable) (pid which newPtr oldPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  if !itimerWhichSupported which then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        if newPtr == 0 then (t, errnoValue efault)
+        else
+          let mem := p.machine.cpu.mem
+          let intSec := mem.read64 newPtr
+          let intUsec := mem.read64 (newPtr + 8)
+          let valSec := mem.read64 (newPtr + 16)
+          let valUsec := mem.read64 (newPtr + 24)
+          match timevalToNs intSec intUsec, timevalToNs valSec valUsec with
+          | some intervalNs, some valueNs =>
+              let oldSt := p.itimer? which
+              let oldRem := itimerRemaining oldSt t.virtualNs
+              let mem2 :=
+                if oldPtr != 0 then
+                  writeItimerval mem oldPtr oldSt.intervalNs oldRem
+                else mem
+              let nextExpiry : Option UInt64 :=
+                if valueNs == 0 then none
+                else
+                  let d := t.virtualNs + valueNs
+                  some (if d < t.virtualNs then 0xFFFFFFFFFFFFFFFF else d)
+              let p' := { p with
+                itimers := p.setItimer which { intervalNs := intervalNs, nextExpiry := nextExpiry } |>.itimers,
+                machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem2 } } }
+              let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+              ({ t with entries := entries' }, 0)
+          | _, _ => (t, errnoValue einval)
+
 def ProcessTable.clockGettimeSyscall (t : ProcessTable) (pid clockid ts : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -1790,7 +1946,8 @@ def ProcessTable.clockNanosleepSyscall (t : ProcessTable) (pid clockid flags req
             let mem' := if rem != 0 then (mem.write64 rem 0).write64 (rem + 8) 0 else mem
             let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem' } } }
             let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
-            ({ t with entries := entries', virtualNs := target }, 0)
+            let t1 := { t with entries := entries' }
+            (t1.advanceVirtualTime target, 0)
 
 def ProcessTable.signalfdFind? (t : ProcessTable) (signalFdId : UInt64) : Option SignalFdState :=
   (t.signalfds.find? (fun e => e.1 == signalFdId)).map (·.2)
@@ -2465,9 +2622,10 @@ def ProcessTable.ppollSyscall (t : ProcessTable) (pid fdsPtr nfds timeout sigmas
                   match earliestTimerDeadlineFor t p t.virtualNs with
                   | some d => d
                   | none => t.virtualNs
-            let tAdv := { t with virtualNs := target }
-            let (mem2, count2) := ppollApplyGo tAdv p fdsPtr mem 0 snapshot
-            commitProcessMemory tAdv pid p mem2 (UInt64.ofNat count2)
+            let tAdv := t.advanceVirtualTime target
+            let pAdv := match tAdv.find? pid with | some pp => pp | none => p
+            let (mem2, count2) := ppollApplyGo tAdv pAdv fdsPtr mem 0 snapshot
+            commitProcessMemory tAdv pid pAdv mem2 (UInt64.ofNat count2)
 
 def ProcessTable.pselect6Syscall (t : ProcessTable) (pid nfds readfds writefds
     exceptfds timeout sigmask : UInt64) :
@@ -2499,8 +2657,9 @@ def ProcessTable.pselect6Syscall (t : ProcessTable) (pid nfds readfds writefds
                   match earliestTimerDeadlineFor t p t.virtualNs with
                   | some d => d
                   | none => t.virtualNs
-            let tAdv := { t with virtualNs := target }
-            pselectApply tAdv p pid readfds writefds exceptfds snapshot
+            let tAdv := t.advanceVirtualTime target
+            let pAdv := match tAdv.find? pid with | some pp => pp | none => p
+            pselectApply tAdv pAdv pid readfds writefds exceptfds snapshot
 
 def ProcessTable.epollPwaitSyscall (t : ProcessTable) (pid epfd eventsPtr maxevents
     timeout sigmask sigsetsize : UInt64) :
@@ -2537,9 +2696,10 @@ def ProcessTable.epollPwaitSyscall (t : ProcessTable) (pid epfd eventsPtr maxeve
                             else timeout * 1_000_000
                           let sum := t.virtualNs + delta
                           if sum < t.virtualNs then 0xFFFFFFFFFFFFFFFF else sum
-                      let tAdv := { t with virtualNs := targetNow }
-                      let ready1 := epollReadyList tAdv p epState
-                      completeEpollReady tAdv pid p eventsPtr maxevents ready1
+                      let tAdv := t.advanceVirtualTime targetNow
+                      let pAdv := match tAdv.find? pid with | some pp => pp | none => p
+                      let ready1 := epollReadyList tAdv pAdv epState
+                      completeEpollReady tAdv pid pAdv eventsPtr maxevents ready1
           | _ => (t, errnoValue einval)
 
 def ProcessTable.statxSyscall (t : ProcessTable) (pid dirfd pathPtr flags mask statxbuf : UInt64) :
@@ -2871,8 +3031,9 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                             let mem := p.machine.cpu.mem.write64 buf value
                             let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
                             let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
-                            let t1 := { t with entries := entries', virtualNs := newVirtual }
-                            (t1.timerfdSet timerId { ticked2 with expirations := 0 }, 8)
+                            let t1 := { t with entries := entries' }
+                            let tAdv := t1.advanceVirtualTime newVirtual
+                            (tAdv.timerfdSet timerId { ticked2 with expirations := 0 }, 8)
                           else (t.timerfdSet timerId ticked, errnoValue eagain)
                       | none => (t.timerfdSet timerId ticked, errnoValue eagain)
           | .socket socketId =>
@@ -3019,6 +3180,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .timerfdSettime fd flags newValue oldValue =>
           t.timerfdSettimeSyscall pid fd flags newValue oldValue
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
+      | .nanosleep req rem => t.nanosleepSyscall pid req rem
+      | .getitimer which curr => t.getitimerSyscall pid which curr
+      | .setitimer which newValue oldValue =>
+          t.setitimerSyscall pid which newValue oldValue
       | .clockGettime clockid ts => t.clockGettimeSyscall pid clockid ts
       | .clockGetres clockid res => t.clockGetresSyscall pid clockid res
       | .clockNanosleep clockid flags req rem =>

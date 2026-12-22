@@ -718,3 +718,33 @@ abbrev pub fdSetMaxFds : ℕ
 fdSetMaxFds = 1024
 abbrev pub pselectSigsetSize : ℕ
 pselectSigsetSize = 8
+
+-- nanosleep/getitimer/setitimer ABI constants and itimerval layout.
+abbrev pub sigAlrm : ℕ
+sigAlrm = 14
+abbrev pub sigVtalrm : ℕ
+sigVtalrm = 26
+abbrev pub sigProf : ℕ
+sigProf = 27
+abbrev pub sysNanosleep : ℕ
+sysNanosleep = 101
+abbrev pub sysGetitimer : ℕ
+sysGetitimer = 102
+abbrev pub sysSetitimer : ℕ
+sysSetitimer = 103
+abbrev pub itimerReal : ℕ
+itimerReal = 0
+abbrev pub itimerVirtual : ℕ
+itimerVirtual = 1
+abbrev pub itimerProf : ℕ
+itimerProf = 2
+abbrev pub itimerNtimers : ℕ
+itimerNtimers = 3
+abbrev pub itimervalSize : ℕ
+itimervalSize = 32
+abbrev pub itimervalIntervalOffset : ℕ
+itimervalIntervalOffset = 0
+abbrev pub itimervalValueOffset : ℕ
+itimervalValueOffset = 16
+abbrev pub microsPerSec : ℕ
+microsPerSec = 1000000

@@ -15,7 +15,10 @@ abbrev sigSegv : Nat := 11
 abbrev sigTerm : Nat := 15
 abbrev sigUsr1 : Nat := 10
 abbrev sigUsr2 : Nat := 12
+abbrev sigAlrm : Nat := 14
 abbrev sigChld : Nat := 17
+abbrev sigVtalrm : Nat := 26
+abbrev sigProf : Nat := 27
 abbrev sigStop : Nat := 19
 
 /-- siginfo si_code values for user-generated signals (int32 values). -/
