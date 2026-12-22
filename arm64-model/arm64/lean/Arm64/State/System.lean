@@ -96,7 +96,7 @@ structure S1PieRegs where
   porEl3 : UInt64 := 0
   s2pirEl2 : UInt64 := 0
   s2porEl1 : UInt64 := 0
-  idAa64Mmfr3El1 : UInt64 := 0x0000000000111100
+  idAa64Mmfr3El1 : UInt64 := 0x0000001100111100
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
@@ -624,6 +624,7 @@ def scrFgten2Bit : UInt64 := (1 : UInt64) <<< 59
 def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
 def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
 def scrGcsenBit : UInt64 := (1 : UInt64) <<< 39
+def scrD128enBit : UInt64 := (1 : UInt64) <<< 47
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
@@ -1596,13 +1597,18 @@ def syncPauthToCpu (m : MachineState) : MachineState :=
         enDA := (sctlr &&& sctlrEnDaBit) != 0
         enDB := (sctlr &&& sctlrEnDbBit) != 0 } } }
 
-/-- FCAT_S1PIE / FEAT_S1POE and FEAT_TCR2 control bits. -/
+/-- FCAT_S1PIE / FEAT_S1POE, FEAT_TCR2 and FEAT_D128 control bits. -/
 def tcr2PieBit : UInt64 := (1 : UInt64) <<< 1
 def tcr2E0poeBit : UInt64 := (1 : UInt64) <<< 2
 def tcr2PoeBit : UInt64 := (1 : UInt64) <<< 3
-def tcr2WritableMask : UInt64 := 0xE
+def tcr2D128Bit : UInt64 := (1 : UInt64) <<< 5
+def tcr2DisCH0Bit : UInt64 := (1 : UInt64) <<< 14
+def tcr2DisCH1Bit : UInt64 := (1 : UInt64) <<< 15
+def tcr2WritableMask : UInt64 := 0xC02E
 def tcr3PieBit : UInt64 := (1 : UInt64) <<< 35
 def tcr3PoeBit : UInt64 := (1 : UInt64) <<< 36
+def tcr3D128Bit : UInt64 := (1 : UInt64) <<< 38
+def tcr3DisCH0Bit : UInt64 := (1 : UInt64) <<< 43
 def porWritableMask : UInt64 := 0xFFFFFFFF
 def cpacrE0poeBit : UInt64 := (1 : UInt64) <<< 29
 
@@ -1620,41 +1626,89 @@ def effectiveTcr2El1 (m : MachineState) : UInt64 :=
 def effectiveTcr2El2 (m : MachineState) : UInt64 :=
   if isTcr2El2Enabled m then m.sys.fgt2.s1pie.tcr2El2 &&& tcr2WritableMask else 0
 
+/-- Arm IsD128Enabled for a specific exception level, including the VHE host
+    EL2 requirement that HCR_EL2.E2H is active. -/
+def isD128EnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  match el with
+  | .el0 =>
+      if !elIsInHost m .el0 then
+        (effectiveTcr2El1 m &&& tcr2D128Bit) != 0
+      else
+        (effectiveTcr2El2 m &&& tcr2D128Bit) != 0
+  | .el1 => (effectiveTcr2El1 m &&& tcr2D128Bit) != 0
+  | .el2 =>
+      isTcr2El2Enabled m && elIsInHost m .el2 &&
+        (effectiveTcr2El2 m &&& tcr2D128Bit) != 0
+  | .el3 => (m.sys.tcrEl3 &&& tcr3D128Bit) != 0
+
+/-- Whether VMSAv9-128 descriptors are active at the current exception level. -/
+def d128Enabled (m : MachineState) : Bool :=
+  isD128EnabledAt m m.sys.currentEl
+
+/-- Resolve the current translation regime's TCR/TTBR values into D128 walk
+    parameters. Returns `none` for an invalid TG0 encoding. -/
+def stage1D128Setup (m : MachineState) :
+    Option (TranslationGranule × UInt64 × D128WalkConfig) :=
+  let el := m.sys.currentEl
+  let build (tcr ttbr disch : UInt64) :=
+    match decodeTcrGranule tcr with
+    | none => none
+    | some g =>
+        let iaBits := 64 - (tcr &&& 0x3F).toNat
+        let skl := ttbrPrimarySkl ttbr
+        let startLevel := d128StartLevel g iaBits skl
+        let paBits := paBitsFromPs ((tcr >>> 16) &&& 7).toNat
+        some (g, ttbr, { startLevel := startLevel
+                         disch := disch != 0
+                         iaBits := iaBits
+                         paBits := paBits })
+  if el == .el3 then
+    build m.sys.tcrEl3 m.sys.ttbr0El3 (m.sys.tcrEl3 &&& tcr3DisCH0Bit)
+  else if el == .el2 || (el == .el0 && elIsInHost m .el0) then
+    build m.sys.tcrEl2 m.sys.ttbr0El2 (effectiveTcr2El2 m &&& tcr2DisCH0Bit)
+  else
+    build m.sys.tcrEl1 m.sys.ttbr0El1 (effectiveTcr2El1 m &&& tcr2DisCH0Bit)
+
+
 /-- Stage-1 permission configuration for the active translation regime,
     selecting PIR/PIRE0/POR and TCR2_EL1/EL2 or TCR_EL3 controls. SCR_EL3.PIEn
     is modeled as forcing PIR/POR to zero for non-EL3 regimes. -/
 def s1PermConfig (m : MachineState) : S1PermConfig :=
   let s := m.sys.fgt2.s1pie
   let scrPien := (m.sys.scrEl3 &&& scrPienBit) != 0
+  let d128 := d128Enabled m
   if m.sys.currentEl == .el3 then
     let tcr3 := m.sys.tcrEl3
-    { pie := (tcr3 &&& tcr3PieBit) != 0
+    { pie := d128 || (tcr3 &&& tcr3PieBit) != 0
       poePriv := (tcr3 &&& tcr3PoeBit) != 0
       poeUser := false
       pir := s.pirEl3
       pire0 := 0
       porPriv := s.porEl3
-      porUser := 0 }
+      porUser := 0
+      d128 := d128 }
   else if m.sys.currentEl == .el2 ||
       (m.sys.currentEl == .el0 && elIsInHost m .el0) then
     let tcr2 := effectiveTcr2El2 m
-    { pie := (tcr2 &&& tcr2PieBit) != 0
+    { pie := d128 || (tcr2 &&& tcr2PieBit) != 0
       poePriv := (tcr2 &&& tcr2PoeBit) != 0
       poeUser := (tcr2 &&& tcr2E0poeBit) != 0
       pir := if scrPien then s.pirEl2 else 0
       pire0 := if scrPien then s.pire0El2 else 0
       porPriv := if scrPien then s.porEl2 else 0
-      porUser := if scrPien then s.porEl0 else 0 }
+      porUser := if scrPien then s.porEl0 else 0
+      d128 := d128 }
   else
     let tcr2 := effectiveTcr2El1 m
     let nv1 := (effectiveHcrNvx m &&& (2 : UInt32)) != 0
-    { pie := (tcr2 &&& tcr2PieBit) != 0
+    { pie := d128 || (tcr2 &&& tcr2PieBit) != 0
       poePriv := (tcr2 &&& tcr2PoeBit) != 0
       poeUser := !nv1 && (tcr2 &&& tcr2E0poeBit) != 0
       pir := if scrPien then s.pirEl1 else 0
       pire0 := if scrPien && !nv1 then s.pire0El1 else 0
       porPriv := if scrPien then s.porEl1 else 0
-      porUser := if scrPien then s.porEl0 else 0 }
+      porUser := if scrPien then s.porEl0 else 0
+      d128 := d128 }
 /-- Stage-2 permission configuration from VTCR_EL2, S2PIR_EL2 and S2POR_EL1. -/
 def s2PermConfig (m : MachineState) : S2PermConfig :=
   S2PermConfig.make ((m.sys.scrEl3 &&& scrPienBit) != 0)
@@ -1888,10 +1942,20 @@ def guardedPageAt (m : MachineState) (pc : UInt64) : Bool :=
   else
     let priv : AccessPrivilege :=
       if m.sys.pstate.el == .el0 then .user else .kernel
-    match translateAccessWithNv1 .g4k m.sys.ttbr0El1 m.cpu.mem pc .execute priv
-        (nv1Stage1Enabled m) with
-    | .ok _ attrs => isGuardedAttrs attrs
-    | .fault _ => false
+    if d128Enabled m then
+      match stage1D128Setup m with
+      | some (g, ttbr, w) =>
+          match translateAccessD128 g ttbr m.cpu.mem pc .execute priv
+              (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m)
+              (s1PermConfig m) w with
+          | .ok _ attrs => isGuardedAttrs attrs
+          | .fault _ => false
+      | none => false
+    else
+      match translateAccessWithNv1 .g4k m.sys.ttbr0El1 m.cpu.mem pc .execute priv
+          (nv1Stage1Enabled m) with
+      | .ok _ attrs => isGuardedAttrs attrs
+      | .fault _ => false
 
 /-- Copy PSTATE.BTYPE and source-page guarded state into the pure CPU state
     so branch instructions can compute BTypeNext. -/

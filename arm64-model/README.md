@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4991 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5009 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -899,6 +899,20 @@ Implemented in `arm64/lean`:
   Group0/Group1S/Group1NS pending selection and secure acknowledge paths,
   and Arm64Example/GicSysReg.lean. Per-interrupt priority storage remains
   shared with security-filtered views rather than duplicated arrays,
+  FEAT_D128 / VMSAv9-128 128-bit translation table descriptors:
+  ID_AA64MMFR3_EL1.D128[35:32]/D128_2[39:36] feature fields, TCR2_EL1/
+  TCR2_EL2.D128 bit[5] and DisCH0/DisCH1 bits[14:15], TCR_EL3.D128 bit[38]
+  and DisCH0 bit[43], VTCR_EL2.D128 bit[38], SCR_EL3.D128En bit[47] and
+  TTBR0_ELx.SKL model bits, 16-byte low/high descriptor fetch,
+  descriptor[110:109] SKL table-skip/level advance and table-size alignment,
+  level -2/-1 lookup geometry and long-descriptor FSC encodings, 4/16/64 KiB
+  D128 page and block output-address mapping including OA[55:48], output
+  address-size faults, forced PIE/S2PIE with 4-bit PI[118:115] and
+  PO[124:121] indices and POR/S2POR 4-bit overlay indices, descriptor[113]
+  guarded-page mapping, stage-1 EL1/EL2-VHE/EL3 TCR/TTBR selection,
+  system-register controls and TLB invalidation, D128 stage-2 translation and
+  combined guest stage-1/stage-2 walks with guest TLB rechecks; tests in
+  Arm64Example/D128.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

@@ -80,7 +80,7 @@ theorem s2pie_sysreg_access_and_traps :
     rPir.cpu.getReg (x 0) = 0x123456789ABCDEF0 ∧
     rPir.cpu.pc = 0x2004 ∧
     rPor.cpu.getReg (x 0) = 0xFEDCBA9876543210 ∧
-    rId.cpu.getReg (x 0) = 0x0000000000111100 ∧
+    rId.cpu.getReg (x 0) = 0x0000001100111100 ∧
     rPorEl1.cpu.getReg (x 0) = 0 ∧ rPorEl1.cpu.pc = 0x2004 ∧
     rPorEl1W.cpu.getReg (x 0) = 0xAAAA5555AAAA5555 ∧
     rPorEl1NoPien.sys.currentEl = .el3 ∧

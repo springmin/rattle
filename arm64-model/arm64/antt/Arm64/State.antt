@@ -1700,16 +1700,28 @@ abbrev pub tcr2E0poeBit : ℕ
 tcr2E0poeBit = 4
 abbrev pub tcr2PoeBit : ℕ
 tcr2PoeBit = 8
+abbrev pub tcr2D128Bit : ℕ
+tcr2D128Bit = 0x20
+abbrev pub tcr2DisCH0Bit : ℕ
+tcr2DisCH0Bit = 0x4000
+abbrev pub tcr2DisCH1Bit : ℕ
+tcr2DisCH1Bit = 0x8000
 abbrev pub tcr2WritableMask : ℕ
-tcr2WritableMask = 0xE
+tcr2WritableMask = 0xC02E
 abbrev pub tcr3PieBit : ℕ
 tcr3PieBit = 0x800000000
 abbrev pub tcr3PoeBit : ℕ
 tcr3PoeBit = 0x1000000000
+abbrev pub tcr3D128Bit : ℕ
+tcr3D128Bit = 0x4000000000
+abbrev pub tcr3DisCH0Bit : ℕ
+tcr3DisCH0Bit = 0x800000000000
 abbrev pub scrTcr2enBit : ℕ
 scrTcr2enBit = 0x80000000000
 abbrev pub scrPienBit : ℕ
 scrPienBit = 0x200000000000
+abbrev pub scrD128enBit : ℕ
+scrD128enBit = 0x800000000000
 abbrev pub cpacrE0poeBit : ℕ
 cpacrE0poeBit = 0x20000000
 abbrev pub porWritableMask : ℕ
@@ -1719,3 +1731,9 @@ abbrev pub vtcrEl2S2pieBit : ℕ
 vtcrEl2S2pieBit = 0x1000000000
 abbrev pub vtcrEl2S2poeBit : ℕ
 vtcrEl2S2poeBit = 0x2000000000
+abbrev pub vtcrEl2D128Bit : ℕ
+vtcrEl2D128Bit = 0x4000000000
+abbrev pub ttbrSklShift : ℕ
+ttbrSklShift = 1
+abbrev pub ttbrSklMask : ℕ
+ttbrSklMask = 0x6

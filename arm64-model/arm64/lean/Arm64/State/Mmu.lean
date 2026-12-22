@@ -16,6 +16,12 @@ inductive TranslationFault where
   | externalAbort
   | tagCheck
   | alignment
+  /-- VMSAv9-128 faults carrying the lookup level, including levels -2 and -1
+      whose long-descriptor FSC encodings are distinct from levels 0..3. -/
+  | translationAt (level : Int)
+  | addressSizeAt (level : Int)
+  | accessFlagAt (level : Int)
+  | permissionAt (level : Int)
 deriving DecidableEq, Repr, Inhabited
 
 inductive AccessType where
@@ -88,6 +94,7 @@ def gcsAccessBit : UInt64 := (1 : UInt64) <<< 55
 def vtcrEl2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 34
 def vtcrEl2S2pieBit : UInt64 := (1 : UInt64) <<< 36
 def vtcrEl2S2poeBit : UInt64 := (1 : UInt64) <<< 37
+def vtcrEl2D128Bit : UInt64 := (1 : UInt64) <<< 38
 def vtcrEl2GcshBit : UInt64 := (1 : UInt64) <<< 40
 def stage2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 58
 def stage1AssuredBit : UInt64 := (1 : UInt64) <<< 52
@@ -183,6 +190,9 @@ structure S1PermConfig where
   pire0 : UInt64 := 0
   porPriv : UInt64 := 0
   porUser : UInt64 := 0
+  /-- VMSAv9-128 forces permission indirection on and uses the 4-bit
+      descriptor PI/PO index fields. -/
+  d128 : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- Decoded indirect permission nibble (PIR/PIRE0 entry). -/
@@ -236,7 +246,8 @@ def poeWrite (n : Nat) : Bool := n % 16 < 8 && (n % 16 / 4) % 2 == 1
 def checkPermissionFull (d : UInt64) (access : AccessType)
     (priv : AccessPrivilege) (nv1 pan epan : Bool)
     (cfg : S1PermConfig) : Bool :=
-  if !cfg.pie then
+  let pieOn := cfg.pie || cfg.d128
+  if !pieOn then
     let base := checkPermissionWithPanNv1 d access priv nv1 pan epan
     if !base then false
     else match access with
@@ -272,7 +283,9 @@ def checkPermissionFull (d : UInt64) (access : AccessType)
       { base with r := false, w := false } else base
     let poeOn := if user then cfg.poeUser else cfg.poePriv
     let overlayActive := base.overlay && poeOn
-    let poIdx := ((d >>> 60) &&& 7).toNat
+    let poIdx :=
+      if cfg.d128 then ((d >>> 59) &&& 0xF).toNat
+      else ((d >>> 60) &&& 7).toNat
     let poReg := if user then cfg.porUser else cfg.porPriv
     let poN := pieNibble poReg poIdx
     let poR := poeRead poN
@@ -291,14 +304,19 @@ structure S2PermConfig where
   s2poe : Bool := false
   s2pir : UInt64 := 0
   s2por : UInt64 := 0
+  /-- VMSAv9-128 stage 2 forces S2PIE on and widens the PI/PO indices to
+      4 bits. -/
+  d128 : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def S2PermConfig.make (pien : Bool) (vtcr s2pir s2por : UInt64) : S2PermConfig :=
-  let pie := (vtcr &&& vtcrEl2S2pieBit) != 0
+  let d128 := (vtcr &&& vtcrEl2D128Bit) != 0
+  let pie := d128 || (vtcr &&& vtcrEl2S2pieBit) != 0
   { s2pie := pie
     s2poe := pie && (vtcr &&& vtcrEl2S2poeBit) != 0
     s2pir := if pien then s2pir else 0
-    s2por := if pien then s2por else 0 }
+    s2por := if pien then s2por else 0
+    d128 := d128 }
 
 /-- Decoded stage-2 indirect/overlay permission nibble. -/
 structure S2Perm where
@@ -331,7 +349,8 @@ def decodeS2Perm (nibble : Nat) : S2Perm :=
     FEAT_S2POE overlay permissions (descriptor[62:59] into S2POR_EL1). -/
 def checkStage2Permission (d : UInt64) (access : AccessType)
     (priv : AccessPrivilege) (cfg : S2PermConfig) : Bool :=
-  if !cfg.s2pie then
+  let pieOn := cfg.s2pie || cfg.d128
+  if !pieOn then
     let directAccess := match access with
       | .gcsRead => .read
       | .gcsWrite => .write
@@ -433,6 +452,278 @@ def translateAccessWithNv1 (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : M
 def translateAccess (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : Memory)
     (va : UInt64) (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
   translateAccessWithNv1 g ttbr0El1 mem va access priv false
+
+
+/-! ## VMSAv9-128 / FEAT_D128 translation descriptors
+
+A 128-bit descriptor occupies two little-endian 64-bit words. Its valid bit is
+bit 0, its table-skip-level field is descriptor[110:109], and the effective
+lookup level is `level + SKL`. Permission indirection is architecturally forced
+on for D128, with the 4-bit PI index in descriptor[118:115] and the 4-bit PO
+index in descriptor[124:121]. The model stores translated leaf attributes in a
+synthetic 64-bit layout (PI index in the legacy index positions and PO index in
+bits [62:59]) so existing TLB rechecks can use `checkPermissionFull`. -/
+
+/-- Granule offset bits for a translation granule. -/
+def granuleOffsetBits : TranslationGranule → Nat
+  | .g4k => 12 | .g16k => 14 | .g64k => 16
+
+/-- D128 descriptor index stride: granule bits minus log2(16-byte descriptor). -/
+def d128Stride (g : TranslationGranule) : Nat := granuleOffsetBits g - 4
+
+/-- D128 translation size at a lookup level: number of IA bits below the
+    block/page base that are copied unchanged to the output address. -/
+def d128TranslationSize (g : TranslationGranule) (level : Int) : Nat :=
+  let stride := d128Stride g
+  let levels := Int.toNat (3 - level)
+  granuleOffsetBits g + stride * levels
+
+/-- D128 initial lookup level from input address size and TTBR0.SKL. -/
+def d128StartLevel (g : TranslationGranule) (iaBits : Nat) (skl : Nat := 0) : Int :=
+  let gb := granuleOffsetBits g
+  let stride := d128Stride g
+  let n := if iaBits <= gb + 1 then 0 else (iaBits - 1 - gb) / stride
+  (3 : Int) - (n : Int) + (skl : Int)
+
+/-- Decode TCR_ELx/VTCR_EL2.TG0 into a translation granule. -/
+def decodeTcrGranule (tcr : UInt64) : Option TranslationGranule :=
+  match ((tcr >>> 14) &&& 3).toNat with
+  | 0 => some .g4k
+  | 1 => some .g16k
+  | 2 => some .g64k
+  | _ => none
+
+/-- Decode TCR_ELx.IPS/PS or VTCR_EL2.PS into represented output address bits. -/
+def paBitsFromPs (ps : Nat) : Nat :=
+  match ps % 8 with
+  | 0 => 32 | 1 => 36 | 2 => 40 | 3 => 42
+  | 4 => 44 | 5 => 48 | 6 => 52 | _ => 56
+
+/-- Model TTBR0_ELx.SKL encoding. In VMSAv9-128 the base address starts at
+    bit [5]; the model places the 2-bit SKL field in TTBR bits [2:1]. -/
+def ttbrSklShift : Nat := 1
+def ttbrSklMask : UInt64 := 0x6
+def ttbrPrimarySkl (ttbr : UInt64) : Nat := (((ttbr >>> 1) &&& 3).toNat)
+def ttbrSklBits (skl : Nat) : UInt64 :=
+  (UInt64.ofNat (skl &&& 3)) <<< UInt64.ofNat ttbrSklShift
+
+/-- Work parameters for a VMSAv9-128 translation table walk. -/
+structure D128WalkConfig where
+  /-- Effective starting lookup level (including TTBR0.SKL), range -2..3. -/
+  startLevel : Int := -1
+  /-- Disable contiguous-bit behavior for the start table. -/
+  disch : Bool := false
+  /-- Input address size in bits (64 - T0SZ). -/
+  iaBits : Nat := 48
+  /-- Output physical address size in bits (from TCR/VTCR PS/IPS). -/
+  paBits : Nat := 48
+deriving DecidableEq, Repr, Inhabited
+
+private def alignDownMask (bits : Nat) : UInt64 :=
+  if bits >= 64 then 0
+  else ~~~(((1 : UInt64) <<< UInt64.ofNat bits) - 1)
+
+private def bitsAbove (v : UInt64) (width : Nat) : Bool :=
+  if width >= 64 then false else (v >>> UInt64.ofNat width) != 0
+
+/-- Compute the initial stage-1/stage-2 D128 translation table base from a
+    TTBR/VTTBR value, including the initial-table alignment. The 64-bit model
+    TTBR fields carry OA[47:5]; OA[55:48] is zero in the modelled 64-bit
+    TTBR register (the 128-bit MRRS view is not modelled). -/
+def d128RootTableBase (g : TranslationGranule) (w : D128WalkConfig)
+    (ttbr : UInt64) : UInt64 :=
+  let gb := granuleOffsetBits g
+  let stride := d128Stride g
+  let levels := Int.toNat (3 - w.startLevel)
+  let raw := levels * stride + gb
+  let tsize := max (if w.iaBits > raw then w.iaBits - raw + 4 else 0) 5
+  -- The model's 64-bit TTBR view supplies OA[47:5]; the high OA[55:48]
+  -- bits of the 128-bit TTBR register are zero in this view.
+  (ttbr &&& 0x0000FFFFFFFFFFE0) &&& alignDownMask tsize
+
+/-- Build the synthetic 64-bit leaf attributes for a D128 descriptor. -/
+def d128LeafAttrs (lo hi : UInt64) : UInt64 :=
+  let piIdx := ((hi >>> 51) &&& 0xF).toNat
+  let piBits :=
+    (if (piIdx &&& 8) != 0 then (1 : UInt64) <<< 54 else 0) |||
+    (if (piIdx &&& 4) != 0 then (1 : UInt64) <<< 53 else 0) |||
+    (if (piIdx &&& 2) != 0 then (1 : UInt64) <<< 51 else 0) |||
+    (if (piIdx &&& 1) != 0 then (1 : UInt64) <<< 6 else 0)
+  let poIdx := ((hi >>> 57) &&& 0xF).toNat
+  let poBits := (UInt64.ofNat poIdx) <<< 59
+  let base := (lo &&& (0xFFF : UInt64)) &&& ~~~((1 : UInt64) <<< 6)
+  let gp := if ((hi >>> 49) &&& 1) != 0 then guardedPageBit else 0
+  let protectedBit := ((hi >>> 50) &&& 1) != 0
+  let assured :=
+    if protectedBit then stage1AssuredBit ||| stage2AssuredOnlyBit else 0
+  base ||| piBits ||| poBits ||| gp ||| assured
+
+/-- Extract the descriptor SKL field (descriptor[110:109]). -/
+def d128DescSkl (hi : UInt64) : Nat := ((hi >>> 45) &&& 3).toNat
+/-- Extract the D128 4-bit permission indirection index (descriptor[118:115]). -/
+def d128DescPiIndex (hi : UInt64) : Nat := ((hi >>> 51) &&& 0xF).toNat
+/-- Extract the D128 4-bit permission overlay index (descriptor[124:121]). -/
+def d128DescPoIndex (hi : UInt64) : Nat := ((hi >>> 57) &&& 0xF).toNat
+
+private def readDescriptor128 (mem : Memory) (addr : UInt64) : UInt64 × UInt64 :=
+  (mem.read64 addr, mem.read64 (addr + 8))
+
+private def indexedBits (va : UInt64) (lsb msb : Nat) : UInt64 :=
+  if lsb >= 64 || msb < lsb then 0
+  else
+    let len := Nat.min (msb - lsb + 1) (64 - lsb)
+    u64Bits va lsb len
+
+private def slttEntryAddress128 (g : TranslationGranule) (w : D128WalkConfig)
+    (va tableBase : UInt64) : UInt64 :=
+  let gb := granuleOffsetBits g
+  let stride := d128Stride g
+  let levels := Int.toNat (3 - w.startLevel)
+  let lsb := levels * stride + gb
+  let msb := w.iaBits - 1
+  tableBase ||| (indexedBits va lsb msb <<< 4)
+
+private def ttEntryAddress128 (g : TranslationGranule) (level : Int) (skl : Nat)
+    (va tableBase : UInt64) : UInt64 :=
+  let gb := granuleOffsetBits g
+  let stride := d128Stride g
+  let levels := Int.toNat (3 - level)
+  let lsb := levels * stride + gb
+  let msb := lsb + stride * (skl + 1) - 1
+  tableBase ||| (indexedBits va lsb msb <<< 4)
+
+private def nextTableBase128 (g : TranslationGranule) (skl : Nat)
+    (lo : UInt64) : UInt64 :=
+  let stride := d128Stride g
+  let tablesize := stride * (1 + skl) + 4
+  let low := (lo &&& 0x0000FFFFFFFFFFFF) &&& alignDownMask tablesize
+  let high := lo &&& 0x00FF000000000000
+  low ||| high
+
+private def leafBase128 (g : TranslationGranule) (level : Int)
+    (lo : UInt64) : UInt64 :=
+  let leafSize := d128TranslationSize g level
+  let low := (lo &&& 0x0000FFFFFFFFFFFF) &&& alignDownMask leafSize
+  let high := lo &&& 0x00FF000000000000
+  low ||| high
+
+private def d128AccessFlag (lo : UInt64) : Bool :=
+  (lo &&& ((1 : UInt64) <<< 10)) != 0
+
+private def d128DescValid (lo : UInt64) : Bool := (lo &&& 1) != 0
+
+private def traverseD128Stage1 (g : TranslationGranule) (w : D128WalkConfig)
+    (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (nv1 pan epan : Bool) (permCfg : S1PermConfig) :
+    Nat → Int → UInt64 → TranslationResult
+  | 0, level, _ => .fault (.translationAt level)
+  | fuel + 1, level, descAddr =>
+      if bitsAbove descAddr w.paBits then .fault (.addressSizeAt level)
+      else
+        let (lo, hi) := readDescriptor128 mem descAddr
+        if !d128DescValid lo then .fault (.translationAt level)
+        else
+          let skl := d128DescSkl hi
+          let effective := level + Int.ofNat skl
+          if (g == .g16k || g == .g64k) && skl == 3 then
+            .fault (.translationAt level)
+          else if effective > 3 then
+            .fault (.translationAt level)
+          else if effective == 3 then
+            if !d128AccessFlag lo then .fault (.accessFlagAt level)
+            else
+              let attrs := d128LeafAttrs lo hi
+              if !checkPermissionFull attrs access priv nv1 pan epan permCfg then
+                .fault (.permissionAt level)
+              else
+                let base := leafBase128 g level lo
+                let tsize := d128TranslationSize g level
+                let lowMask :=
+                  if tsize >= 64 then 0
+                  else ((1 : UInt64) <<< UInt64.ofNat tsize) - 1
+                let pa := base ||| (va &&& lowMask)
+                if bitsAbove pa w.paBits then .fault (.addressSizeAt level)
+                else .ok pa attrs
+          else
+            let tbl := nextTableBase128 g skl lo
+            let nextLevel := level + Int.ofNat skl + 1
+            let nextAddr := ttEntryAddress128 g nextLevel skl va tbl
+            if bitsAbove nextAddr w.paBits then .fault (.addressSizeAt level)
+            else
+              traverseD128Stage1 g w mem va access priv nv1 pan epan permCfg
+                fuel nextLevel nextAddr
+
+/-- Stage-1 VMSAv9-128 translation with forced permission indirection. -/
+def translateAccessD128 (g : TranslationGranule) (ttbr : UInt64) (mem : Memory)
+    (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (nv1 pan epan : Bool) (cfg : S1PermConfig) (w : D128WalkConfig) :
+    TranslationResult :=
+  if w.startLevel > 3 then .fault (.translationAt 0)
+  else if w.iaBits == 0 || w.iaBits > 64 then .fault (.translationAt 0)
+  else
+    let root := d128RootTableBase g w ttbr
+    let startAddr := slttEntryAddress128 g w va root
+    if bitsAbove startAddr w.paBits then .fault (.addressSizeAt 0)
+    else
+      let cfgD := { cfg with d128 := true }
+      traverseD128Stage1 g w mem va access priv nv1 pan epan cfgD
+        8 w.startLevel startAddr
+
+private def traverseD128Stage2 (g : TranslationGranule) (w : D128WalkConfig)
+    (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (permCfg : S2PermConfig) :
+    Nat → Int → UInt64 → TranslationResult
+  | 0, level, _ => .fault (.translationAt level)
+  | fuel + 1, level, descAddr =>
+      if bitsAbove descAddr w.paBits then .fault (.addressSizeAt level)
+      else
+        let (lo, hi) := readDescriptor128 mem descAddr
+        if !d128DescValid lo then .fault (.translationAt level)
+        else
+          let skl := d128DescSkl hi
+          let effective := level + Int.ofNat skl
+          if (g == .g16k || g == .g64k) && skl == 3 then
+            .fault (.translationAt level)
+          else if effective > 3 then
+            .fault (.translationAt level)
+          else if effective == 3 then
+            if !d128AccessFlag lo then .fault (.accessFlagAt level)
+            else
+              let attrs := d128LeafAttrs lo hi
+              if !checkStage2Permission attrs access priv permCfg then
+                .fault (.permissionAt level)
+              else
+                let base := leafBase128 g level lo
+                let tsize := d128TranslationSize g level
+                let lowMask :=
+                  if tsize >= 64 then 0
+                  else ((1 : UInt64) <<< UInt64.ofNat tsize) - 1
+                let pa := base ||| (va &&& lowMask)
+                if bitsAbove pa w.paBits then .fault (.addressSizeAt level)
+                else .ok pa attrs
+          else
+            let tbl := nextTableBase128 g skl lo
+            let nextLevel := level + Int.ofNat skl + 1
+            let nextAddr := ttEntryAddress128 g nextLevel skl va tbl
+            if bitsAbove nextAddr w.paBits then .fault (.addressSizeAt level)
+            else
+              traverseD128Stage2 g w mem va access priv permCfg
+                fuel nextLevel nextAddr
+
+/-- Stage-2 VMSAv9-128 translation with forced S2PIE. -/
+def translateStage2AccessD128 (g : TranslationGranule) (vttbr : UInt64)
+    (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (cfg : S2PermConfig) (w : D128WalkConfig) : TranslationResult :=
+  if w.startLevel > 3 then .fault (.translationAt 0)
+  else if w.iaBits == 0 || w.iaBits > 64 then .fault (.translationAt 0)
+  else
+    let root := d128RootTableBase g w vttbr
+    let startAddr := slttEntryAddress128 g w va root
+    if bitsAbove startAddr w.paBits then .fault (.addressSizeAt 0)
+    else
+      let cfgD := { cfg with d128 := true, s2pie := true }
+      traverseD128Stage2 g w mem va access priv cfgD
+        8 w.startLevel startAddr
 
 /-- Backward-compatible 4 KiB kernel-read stage-1 translation through EL1 TTBR0. -/
 def translate4k (ttbr0El1 : UInt64) (mem : Memory) (va : UInt64) : TranslationResult :=

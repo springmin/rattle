@@ -6,11 +6,20 @@ import Arm64.State.System
 namespace Arm64
 
 /-- Stage-1 translation for an explicit access privilege, applying the
-    effective FEAT_NV1, FEAT_PAN and FEAT_PAN3 permission controls. -/
+    effective FEAT_NV1, FEAT_PAN and FEAT_PAN3 permission controls and
+    selecting VMSAv9-128 descriptors when TCR2/TCR_EL3.D128 is active. -/
 def translateStage1For (m : MachineState) (va : UInt64) (access : AccessType)
     (priv : AccessPrivilege) : TranslationResult :=
-  translateAccessWithConfig .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
-    (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m)
+  if d128Enabled m then
+    match stage1D128Setup m with
+    | some (g, ttbr, w) =>
+        translateAccessD128 g ttbr m.cpu.mem va access priv
+          (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m)
+          (s1PermConfig m) w
+    | none => .fault (.translationAt 0)
+  else
+    translateAccessWithConfig .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
+      (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m)
 
 private def tlbEntryPermitted (m : MachineState) (e : TlbEntry)
     (access : AccessType) (priv : AccessPrivilege) : Bool :=
@@ -37,6 +46,14 @@ def dataAbortEsrWriteBit : UInt32 := 0x40
 def dataAbortEsrTagCheckWrite (isWrite : Bool) : UInt32 :=
   dataAbortEsrTagCheck ||| (if isWrite then (0x40 : UInt32) else 0)
 
+/-- Encode a long-descriptor FSC for a lookup level, including the D128
+    level -2 and level -1 special encodings. -/
+def leveledFsc (base neg2 neg1 : UInt32) (level : Int) : UInt32 :=
+  if level == -2 then neg2
+  else if level == -1 then neg1
+  else if level < 0 then base
+  else base ||| UInt32.ofNat (level.toNat % 4)
+
 /-- Simplified data-abort ESR_EL1 for a stage-1 translation fault. -/
 def dataAbortEsr (f : TranslationFault) : UInt32 :=
   let dfsc : UInt32 :=
@@ -48,6 +65,10 @@ def dataAbortEsr (f : TranslationFault) : UInt32 :=
     | .externalAbort => 0x10
     | .tagCheck => 0x11
     | .alignment => 0x21
+    | .translationAt level => leveledFsc 0x04 0x2A 0x2B level
+    | .addressSizeAt level => leveledFsc 0x00 0x2C 0x29 level
+    | .accessFlagAt level => leveledFsc 0x08 0x08 0x08 level
+    | .permissionAt level => leveledFsc 0x0C 0x0C 0x0C level
   dataAbortEsrBase ||| dfsc
 
 /-- Data Abort ESR including the WnR bit for store-side accesses. -/

@@ -259,6 +259,28 @@ def VirtMachineState.s2PermConfig (v : VirtMachineState) : S2PermConfig :=
   S2PermConfig.make ((v.host.sys.scrEl3 &&& scrPienBit) != 0)
     v.el2.vtcrEl2 v.host.sys.fgt2.s1pie.s2pirEl2 v.host.sys.fgt2.s1pie.s2porEl1
 
+/-- Translate a guest physical address through the active stage-2 table
+    format, selecting VMSAv9-128 when VTCR_EL2.D128 is set. -/
+def VirtMachineState.translateStage2For (v : VirtMachineState) (gpa : UInt64)
+    (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
+  let vtcr := v.el2.vtcrEl2
+  if (vtcr &&& vtcrEl2D128Bit) != 0 then
+    match decodeTcrGranule vtcr with
+    | some g =>
+        let iaBits := 64 - (vtcr &&& 0x3F).toNat
+        let skl := ttbrPrimarySkl v.el2.vttbrEl2
+        let startLevel := d128StartLevel g iaBits skl
+        let paBits := paBitsFromPs ((vtcr >>> 16) &&& 7).toNat
+        let w : D128WalkConfig :=
+          { startLevel := startLevel, disch := false
+            iaBits := iaBits, paBits := paBits }
+        translateStage2AccessD128 g v.el2.vttbrEl2 v.host.cpu.mem gpa
+          access priv v.s2PermConfig w
+    | none => .fault (.translationAt 0)
+  else
+    translateStage2Access .g4k v.el2.vttbrEl2 v.host.cpu.mem gpa
+      access priv v.s2PermConfig
+
 inductive VirtTransOutcome where
   | ok (pa : UInt64) (v : VirtMachineState)
   | fault1 (v : VirtMachineState) (f : TranslationFault)
@@ -290,7 +312,7 @@ def VirtMachineState.guestTranslatePriv (v : VirtMachineState) (va : UInt64)
           let host' := translationFaultStateForAccess v.host f va wnr
           .fault1 { v with host := host' } f
       | .ok gpa _ =>
-          match translateStage2Access .g4k v.el2.vttbrEl2 mem gpa access priv s2cfg with
+          match v.translateStage2For gpa access priv with
           | .ok pa attrs2 =>
               let tlb' := v.vstlb.insert va pa attrs2
               .ok pa { v with vstlb := tlb' }
@@ -336,8 +358,7 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
           let host' := translationFaultStateForAccess v.host f va isWrite
           .fault1 { v with host := host' } f
       | .ok gpa attrs1 =>
-          match translateStage2Access .g4k v.el2.vttbrEl2 mem gpa
-              s2Access priv s2cfg with
+          match v.translateStage2For gpa s2Access priv with
           | .fault f =>
               let (host', el2') :=
                 trapToEl2With v.host v.el2 .synchronous .lowerA64
@@ -965,8 +986,7 @@ def VirtMachineState.gpaTranslate (v : VirtMachineState) (gpa : UInt64)
     (access : AccessType) : Option UInt64 :=
   if v.el2.vttbrEl2 == 0 then some gpa
   else
-    match translateStage2Access .g4k v.el2.vttbrEl2 v.host.cpu.mem gpa access
-        (dataAccessPrivilege v.host) (v.s2PermConfig) with
+    match v.translateStage2For gpa access (dataAccessPrivilege v.host) with
     | .ok pa _ => some pa
     | .fault _ => none
 
