@@ -362,6 +362,20 @@ abbrev epollOut : UInt32 := 0x4
 abbrev epollErr : UInt32 := 0x8
 abbrev epollHup : UInt32 := 0x10
 abbrev epollRdHup : UInt32 := 0x2000
+
+/-- ppoll/pselect6 ABI constants and fd_set/pollfd layout. -/
+abbrev sysPpoll : UInt64 := 73
+abbrev sysPselect6 : UInt64 := 72
+abbrev pollIn : UInt32 := 1
+abbrev pollOut : UInt32 := 4
+abbrev pollErr : UInt32 := 8
+abbrev pollHup : UInt32 := 16
+abbrev pollNval : UInt32 := 32
+abbrev pollfdSize : Nat := 8
+abbrev pollfdEventsOffset : Nat := 4
+abbrev fdSetBytes : Nat := 128
+abbrev fdSetMaxFds : Nat := 1024
+abbrev pselectSigsetSize : UInt64 := 8
 abbrev epollEventSize : Nat := 16
 abbrev epollEventDataOffset : Nat := 8
 abbrev statxStructSize : Nat := 256

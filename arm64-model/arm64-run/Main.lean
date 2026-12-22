@@ -1225,6 +1225,91 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
           if ticked.expirations > 0 then epollIn else 0
   | .epoll _ => 0
 
+private def fdSetBitGetR (mem : Memory) (addr : UInt64) (fd : Nat) : Bool :=
+  let byte := mem.read8 (addr + UInt64.ofNat (fd / 8))
+  ((byte.toNat >>> (fd % 8)) &&& 1) != 0
+
+private def fdSetBitSetR (mem : Memory) (addr : UInt64) (fd : Nat) : Memory :=
+  let a := addr + UInt64.ofNat (fd / 8)
+  let byte := mem.read8 a
+  let bit := UInt8.ofNat (1 <<< (fd % 8))
+  mem.write8 a (byte ||| bit)
+
+private def runnerPpollCompute (ps : Array RunnerProcess)
+    (efds : Array (UInt64 × EventFdState))
+    (pipes : Array (UInt64 × Array UInt8))
+    (socks : Array (UInt64 × SocketState))
+    (sfds : Array (UInt64 × SignalFdState))
+    (signalPending : UInt64)
+    (tfds : Array (UInt64 × TimerFdState))
+    (openFiles : Array (UInt64 × FileDesc))
+    (proc : RunnerProcess) (mem : Memory) (fdsPtr : UInt64) (nfds : Nat)
+    (virtualNs : UInt64) : Memory × UInt64 :=
+  Id.run do
+    let mut m := mem
+    let mut count : UInt64 := 0
+    for i in [:nfds] do
+      let base := fdsPtr + UInt64.ofNat (i * pollfdSize)
+      let fdWord := mem.read32 base
+      let evw := mem.read32 (base + UInt64.ofNat pollfdEventsOffset)
+      let events := evw &&& 0xFFFF
+      let revents : UInt32 :=
+        if fdWord >= 0x80000000 then 0
+        else
+          match proc.fds.lookup fdWord.toUInt64 with
+          | none => pollNval
+          | some entry =>
+              let ready := runnerEpollReadyMask ps efds pipes socks sfds signalPending
+                tfds virtualNs openFiles entry
+              (events &&& (ready &&& (pollIn ||| pollOut))) |||
+                (ready &&& (pollErr ||| pollHup))
+      if revents != 0 then count := count + 1
+      m := m.write32 (base + UInt64.ofNat pollfdEventsOffset)
+        (events ||| (revents <<< 16))
+    return (m, count)
+
+private def runnerPselectCompute (ps : Array RunnerProcess)
+    (efds : Array (UInt64 × EventFdState))
+    (pipes : Array (UInt64 × Array UInt8))
+    (socks : Array (UInt64 × SocketState))
+    (sfds : Array (UInt64 × SignalFdState))
+    (signalPending : UInt64)
+    (tfds : Array (UInt64 × TimerFdState))
+    (openFiles : Array (UInt64 × FileDesc))
+    (proc : RunnerProcess) (mem : Memory)
+    (readfds writefds exceptfds : UInt64) (nfds : Nat) (virtualNs : UInt64) :
+    Option (Memory × UInt64) :=
+  Id.run do
+    let mut m := mem
+    if readfds != 0 then m := fdZeroBytesAt m readfds fdSetBytes
+    if writefds != 0 then m := fdZeroBytesAt m writefds fdSetBytes
+    if exceptfds != 0 then m := fdZeroBytesAt m exceptfds fdSetBytes
+    let mut count : UInt64 := 0
+    for i in [:nfds] do
+      let r := readfds != 0 && fdSetBitGetR mem readfds i
+      let w := writefds != 0 && fdSetBitGetR mem writefds i
+      let e := exceptfds != 0 && fdSetBitGetR mem exceptfds i
+      if r || w || e then
+        let fd := UInt64.ofNat i
+        match proc.fds.lookup fd with
+        | none => return none
+        | some entry =>
+            let ready := runnerEpollReadyMask ps efds pipes socks sfds signalPending
+              tfds virtualNs openFiles entry
+            let rdyRead := r && ((ready &&& (epollIn ||| epollErr ||| epollHup)) != 0)
+            let rdyWrite := w && ((ready &&& (epollOut ||| epollErr ||| epollHup)) != 0)
+            let rdyExcept := e && ((ready &&& epollErr) != 0)
+            if rdyRead then
+              m := fdSetBitSetR m readfds i
+              count := count + 1
+            if rdyWrite then
+              m := fdSetBitSetR m writefds i
+              count := count + 1
+            if rdyExcept then
+              m := fdSetBitSetR m exceptfds i
+              count := count + 1
+    return some (m, count)
+
 private def writeEpollEventsR (mem : Memory) (ptr : UInt64) (idx : Nat) :
     Nat → List (EpollInterest × UInt32) → Memory × Nat
   | 0, _ => (mem, idx)
@@ -2648,6 +2733,87 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             let (mem, count) := writeEpollEventsR s'.mem eventsPtr 0 maxN selected
                             st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysPpoll then
+              let fdsPtr := s'.getReg (x 0)
+              let nfds := s'.getReg (x 1)
+              let timeout := s'.getReg (x 2)
+              let sigmask := s'.getReg (x 3)
+              let sigsetsize := s'.getReg (x 4)
+              if nfds > fdSetMaxFds.toUInt64 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if fdsPtr == 0 && nfds != 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if sigmask != 0 && sigsetsize != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let timeoutNsOpt : Option UInt64 :=
+                  if timeout == 0 then none
+                  else timespecNsR (s'.mem.read64 timeout) (s'.mem.read64 (timeout + 8))
+                if timeout != 0 && timeoutNsOpt.isNone then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let (mem1, count1) := runnerPpollCompute processes eventfds pipes sockets
+                    signalfds (threadSignals.pending ||| proc.groupPending) timerfds openFiles
+                    proc s'.mem fdsPtr nfds.toNat virtualNs
+                  if count1 != 0 || timeoutNsOpt == some 0 then
+                    st := { (s'.setReg (x 0) count1) with mem := mem1 }
+                  else
+                    let target :=
+                      match timeoutNsOpt with
+                      | some ns =>
+                          if virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
+                          else virtualNs + ns
+                      | none =>
+                          match earliestTimerDeadlineForR proc timerfds virtualNs with
+                          | some d => d
+                          | none => virtualNs
+                    virtualNs := target
+                    let (mem2, count2) := runnerPpollCompute processes eventfds pipes sockets
+                      signalfds (threadSignals.pending ||| proc.groupPending) timerfds openFiles
+                      proc s'.mem fdsPtr nfds.toNat virtualNs
+                    st := { (s'.setReg (x 0) count2) with mem := mem2 }
+            else if nr == Linux.sysPselect6 then
+              let nfds := s'.getReg (x 0)
+              let readfds := s'.getReg (x 1)
+              let writefds := s'.getReg (x 2)
+              let exceptfds := s'.getReg (x 3)
+              let timeout := s'.getReg (x 4)
+              let sigmask := s'.getReg (x 5)
+              if nfds > fdSetMaxFds.toUInt64 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if sigmask != 0 && s'.mem.read64 (sigmask + 8) != pselectSigsetSize then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let timeoutNsOpt : Option UInt64 :=
+                  if timeout == 0 then none
+                  else timespecNsR (s'.mem.read64 timeout) (s'.mem.read64 (timeout + 8))
+                if timeout != 0 && timeoutNsOpt.isNone then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  match runnerPselectCompute processes eventfds pipes sockets signalfds
+                      (threadSignals.pending ||| proc.groupPending) timerfds openFiles
+                      proc s'.mem readfds writefds exceptfds nfds.toNat virtualNs with
+                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | some (mem1, count1) =>
+                      if count1 != 0 || timeoutNsOpt == some 0 then
+                        st := { (s'.setReg (x 0) count1) with mem := mem1 }
+                      else
+                        let target :=
+                          match timeoutNsOpt with
+                          | some ns =>
+                              if virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
+                              else virtualNs + ns
+                          | none =>
+                              match earliestTimerDeadlineForR proc timerfds virtualNs with
+                              | some d => d
+                              | none => virtualNs
+                        virtualNs := target
+                        match runnerPselectCompute processes eventfds pipes sockets signalfds
+                            (threadSignals.pending ||| proc.groupPending) timerfds openFiles
+                            proc s'.mem readfds writefds exceptfds nfds.toNat virtualNs with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some (mem2, count2) =>
+                            st := { (s'.setReg (x 0) count2) with mem := mem2 }
             else if nr == Linux.sysStatx then
               let dirfd := s'.getReg (x 0)
               let pathPtr := s'.getReg (x 1)

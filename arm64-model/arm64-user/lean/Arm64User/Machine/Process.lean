@@ -2344,6 +2344,164 @@ private def earliestTimerDeadlineFor (t : ProcessTable) (p : Process) (now : UIn
         | _ => go best rest
   go none p.fds
 
+private def fdSetBitGet (mem : Memory) (addr : UInt64) (fd : Nat) : Bool :=
+  let byte := mem.read8 (addr + UInt64.ofNat (fd / 8))
+  ((byte.toNat >>> (fd % 8)) &&& 1) != 0
+
+private def fdSetBitSet (mem : Memory) (addr : UInt64) (fd : Nat) : Memory :=
+  let a := addr + UInt64.ofNat (fd / 8)
+  let byte := mem.read8 a
+  let bit := UInt8.ofNat (1 <<< (fd % 8))
+  mem.write8 a (byte ||| bit)
+
+private abbrev PollfdSnapshotEntry := Nat × UInt32 × UInt32
+private abbrev PselectSnapshotEntry := Nat × Bool × Bool × Bool
+
+private def ppollSnapshot (mem : Memory) (fdsPtr : UInt64) (nfds : Nat) :
+    List PollfdSnapshotEntry :=
+  (List.range nfds).map (fun i =>
+    let base := fdsPtr + UInt64.ofNat (i * pollfdSize)
+    let fdWord := mem.read32 base
+    let evw := mem.read32 (base + UInt64.ofNat pollfdEventsOffset)
+    (i, fdWord, evw &&& 0xFFFF))
+
+private def ppollApplyGo (t : ProcessTable) (p : Process) (fdsPtr : UInt64)
+    (m : Memory) (count : Nat) :
+    List PollfdSnapshotEntry → Memory × Nat
+  | [] => (m, count)
+  | (i, fdWord, events) :: rest =>
+      let base := fdsPtr + UInt64.ofNat (i * pollfdSize)
+      let revents : UInt32 :=
+        if fdWord >= 0x80000000 then 0
+        else
+          match p.fds.lookup fdWord.toUInt64 with
+          | none => pollNval
+          | some entry =>
+              let ready := epollReadyMask t p entry
+              (events &&& (ready &&& (pollIn ||| pollOut))) |||
+                (ready &&& (pollErr ||| pollHup))
+      let count' := if revents != 0 then count + 1 else count
+      let evw := events ||| (revents <<< 16)
+      let m' := m.write32 (base + UInt64.ofNat pollfdEventsOffset) evw
+      ppollApplyGo t p fdsPtr m' count' rest
+
+private def pselectSnapshot (mem : Memory) (readfds writefds exceptfds : UInt64)
+    (nfds : Nat) : List PselectSnapshotEntry :=
+  (List.range nfds).map (fun i =>
+    let r := readfds != 0 && fdSetBitGet mem readfds i
+    let w := writefds != 0 && fdSetBitGet mem writefds i
+    let e := exceptfds != 0 && fdSetBitGet mem exceptfds i
+    (i, r, w, e))
+
+private def pselectComputeGo (t : ProcessTable) (p : Process)
+    (readfds writefds exceptfds : UInt64) (m : Memory) (count : Nat) :
+    List PselectSnapshotEntry → Option (Memory × Nat)
+  | [] => some (m, count)
+  | (i, r, w, e) :: rest =>
+      if !r && !w && !e then
+        pselectComputeGo t p readfds writefds exceptfds m count rest
+      else
+        let fd := UInt64.ofNat i
+        match p.fds.lookup fd with
+        | none => none
+        | some entry =>
+            let ready := epollReadyMask t p entry
+            let rdyRead := r && ((ready &&& (epollIn ||| epollErr ||| epollHup)) != 0)
+            let rdyWrite := w && ((ready &&& (epollOut ||| epollErr ||| epollHup)) != 0)
+            let rdyExcept := e && ((ready &&& epollErr) != 0)
+            let m := if rdyRead then fdSetBitSet m readfds i else m
+            let m := if rdyWrite then fdSetBitSet m writefds i else m
+            let m := if rdyExcept then fdSetBitSet m exceptfds i else m
+            let count := count + (if rdyRead then 1 else 0) +
+              (if rdyWrite then 1 else 0) + (if rdyExcept then 1 else 0)
+            pselectComputeGo t p readfds writefds exceptfds m count rest
+
+private def commitProcessMemory (t : ProcessTable) (pid : UInt64) (p : Process)
+    (mem : Memory) (r : UInt64) : ProcessTable × UInt64 :=
+  let p' := { p with machine := { p.machine with
+    cpu := { p.machine.cpu with mem := mem } } }
+  let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+  ({ t with entries := entries' }, r)
+
+private def zeroFdSets (mem : Memory) (readfds writefds exceptfds : UInt64) : Memory :=
+  let m := if readfds != 0 then fdZeroBytesAt mem readfds fdSetBytes else mem
+  let m := if writefds != 0 then fdZeroBytesAt m writefds fdSetBytes else m
+  if exceptfds != 0 then fdZeroBytesAt m exceptfds fdSetBytes else m
+
+private def pselectApply (t : ProcessTable) (p : Process) (pid : UInt64)
+    (readfds writefds exceptfds : UInt64) (snapshot : List PselectSnapshotEntry) :
+    ProcessTable × UInt64 :=
+  let mem0 := zeroFdSets p.machine.cpu.mem readfds writefds exceptfds
+  match pselectComputeGo t p readfds writefds exceptfds mem0 0 snapshot with
+  | none => (t, errnoValue ebadf)
+  | some (mem, count) => commitProcessMemory t pid p mem (UInt64.ofNat count)
+
+def ProcessTable.ppollSyscall (t : ProcessTable) (pid fdsPtr nfds timeout sigmask sigsetsize : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if nfds > fdSetMaxFds.toUInt64 then (t, errnoValue einval)
+      else if fdsPtr == 0 && nfds != 0 then (t, errnoValue efault)
+      else if sigmask != 0 && sigsetsize != 8 then (t, errnoValue einval)
+      else
+        let mem := p.machine.cpu.mem
+        let timeoutNsOpt : Option UInt64 :=
+          if timeout == 0 then none
+          else timespecToNs (mem.read64 timeout) (mem.read64 (timeout + 8))
+        if timeout != 0 && timeoutNsOpt.isNone then (t, errnoValue einval)
+        else
+          let snapshot := ppollSnapshot mem fdsPtr nfds.toNat
+          let (mem1, count1) := ppollApplyGo t p fdsPtr mem 0 snapshot
+          if count1 != 0 || timeoutNsOpt == some 0 then
+            commitProcessMemory t pid p mem1 (UInt64.ofNat count1)
+          else
+            let target :=
+              match timeoutNsOpt with
+              | some ns =>
+                  if t.virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
+                  else t.virtualNs + ns
+              | none =>
+                  match earliestTimerDeadlineFor t p t.virtualNs with
+                  | some d => d
+                  | none => t.virtualNs
+            let tAdv := { t with virtualNs := target }
+            let (mem2, count2) := ppollApplyGo tAdv p fdsPtr mem 0 snapshot
+            commitProcessMemory tAdv pid p mem2 (UInt64.ofNat count2)
+
+def ProcessTable.pselect6Syscall (t : ProcessTable) (pid nfds readfds writefds
+    exceptfds timeout sigmask : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if nfds > fdSetMaxFds.toUInt64 then (t, errnoValue einval)
+      else if sigmask != 0 && p.machine.cpu.mem.read64 (sigmask + 8) != pselectSigsetSize then
+        (t, errnoValue einval)
+      else
+        let mem := p.machine.cpu.mem
+        let timeoutNsOpt : Option UInt64 :=
+          if timeout == 0 then none
+          else timespecToNs (mem.read64 timeout) (mem.read64 (timeout + 8))
+        if timeout != 0 && timeoutNsOpt.isNone then (t, errnoValue einval)
+        else
+          let snapshot := pselectSnapshot mem readfds writefds exceptfds nfds.toNat
+          let first := pselectApply t p pid readfds writefds exceptfds snapshot
+          if isError first.2 || first.2 != 0 || timeoutNsOpt == some 0 then
+            first
+          else
+            let target :=
+              match timeoutNsOpt with
+              | some ns =>
+                  if t.virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
+                  else t.virtualNs + ns
+              | none =>
+                  match earliestTimerDeadlineFor t p t.virtualNs with
+                  | some d => d
+                  | none => t.virtualNs
+            let tAdv := { t with virtualNs := target }
+            pselectApply tAdv p pid readfds writefds exceptfds snapshot
+
 def ProcessTable.epollPwaitSyscall (t : ProcessTable) (pid epfd eventsPtr maxevents
     timeout sigmask sigsetsize : UInt64) :
     ProcessTable × UInt64 :=
@@ -2878,6 +3036,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .epollCtl epfd op fd event => t.epollCtlSyscall pid epfd op fd event
       | .epollPwait epfd events maxevents timeout sigmask sigsetsize =>
           t.epollPwaitSyscall pid epfd events maxevents timeout sigmask sigsetsize
+      | .ppoll fds nfds timeout sigmask sigsetsize =>
+          t.ppollSyscall pid fds nfds timeout sigmask sigsetsize
+      | .pselect6 nfds readfds writefds exceptfds timeout sigmask =>
+          t.pselect6Syscall pid nfds readfds writefds exceptfds timeout sigmask
       | .statx dirfd pathPtr flags mask statxbuf =>
           t.statxSyscall pid dirfd pathPtr flags mask statxbuf
       | .socket domain typeArg protocol => t.socketSyscall pid domain typeArg protocol

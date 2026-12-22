@@ -692,3 +692,29 @@ abbrev pub clockRealtimeBaseNs : ℕ
 clockRealtimeBaseNs = 1700000000000000123
 abbrev pub clockResolutionNs : ℕ
 clockResolutionNs = 1
+
+-- ppoll/pselect6 ABI constants and fd_set/pollfd layout.
+abbrev pub sysPpoll : ℕ
+sysPpoll = 73
+abbrev pub sysPselect6 : ℕ
+sysPselect6 = 72
+abbrev pub pollIn : ℕ
+pollIn = 1
+abbrev pub pollOut : ℕ
+pollOut = 4
+abbrev pub pollErr : ℕ
+pollErr = 8
+abbrev pub pollHup : ℕ
+pollHup = 16
+abbrev pub pollNval : ℕ
+pollNval = 32
+abbrev pub pollfdSize : ℕ
+pollfdSize = 8
+abbrev pub pollfdEventsOffset : ℕ
+pollfdEventsOffset = 4
+abbrev pub fdSetBytes : ℕ
+fdSetBytes = 128
+abbrev pub fdSetMaxFds : ℕ
+fdSetMaxFds = 1024
+abbrev pub pselectSigsetSize : ℕ
+pselectSigsetSize = 8
