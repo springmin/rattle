@@ -586,6 +586,12 @@ private structure WaitidRequest where
   rusage : UInt64 := 0
 deriving Inhabited
 
+private structure PipeReadRequest where
+  pipeId : UInt64 := 0
+  entries : Array (UInt64 × Nat) := #[]
+  total : Nat := 0
+deriving Inhabited
+
 private structure RunnerThread where
   cpu : State := {}
   tid : UInt64 := 1
@@ -599,6 +605,7 @@ private structure RunnerThread where
   waitingFutex : Option (UInt64 × UInt64) := none
   waitingWait4 : Option Wait4Request := none
   waitingWaitid : Option WaitidRequest := none
+  waitingPipeRead : Option PipeReadRequest := none
   restartPc : Option UInt64 := none
   altStack : SigAltStack := {}
   signals : SignalState := {}
@@ -622,6 +629,7 @@ private structure RunnerProcess where
   groupMeta : List (Nat × SigInfo) := []
   groupQueue : List (Nat × SigInfo) := []
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
+  fds : FdTable := defaultFdTable
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -785,6 +793,122 @@ private def wakeWaitersForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerTh
   let (ps1, ts1) := wakeWait4ForExit ps0 ts0 parentPid childPid
   wakeWaitidForExit ps1 ts1 parentPid childPid
 
+private def pipeLookup? (pipes : Array (UInt64 × Array UInt8)) (pipeId : UInt64) :
+    Option (Array UInt8) :=
+  Id.run do
+    for e in pipes do
+      if e.1 == pipeId then return some e.2
+    return none
+
+private def pipeSet (pipes : Array (UInt64 × Array UInt8)) (pipeId : UInt64)
+    (buf : Array UInt8) : Array (UInt64 × Array UInt8) :=
+  Id.run do
+    let mut out := pipes
+    for i in [:out.size] do
+      if out[i]!.1 == pipeId then out := out.set! i (pipeId, buf)
+    return out
+
+private def pipeHasReader (ps : Array RunnerProcess) (pipeId : UInt64) : Bool :=
+  ps.any (fun p => p.fds.any (fun fd =>
+    match fd.2.kind with
+    | .pipeRead id => id == pipeId
+    | _ => false))
+
+private def pipeHasWriter (ps : Array RunnerProcess) (pipeId : UInt64) : Bool :=
+  ps.any (fun p => p.fds.any (fun fd =>
+    match fd.2.kind with
+    | .pipeWrite id => id == pipeId
+    | _ => false))
+
+private def readMemBytes (mem : Memory) (addr : UInt64) (count : Nat) : Array UInt8 :=
+  Id.run do
+    let mut arr : Array UInt8 := Array.mkEmpty count
+    for i in [:count] do
+      arr := arr.push (mem.read8 (addr + UInt64.ofNat i))
+    return arr
+
+private def parseIovecEntries (mem : Memory) (iov : UInt64) (iovcnt : Nat) :
+    Option (Array (UInt64 × Nat) × Nat) :=
+  if iovcnt > iovMaxCount.toNat then none
+  else Id.run do
+    let mut entries : Array (UInt64 × Nat) := #[]
+    let mut total := 0
+    for i in [:iovcnt] do
+      let base := mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
+      let len := (mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
+      if total + len > 16_777_216 then return none
+      entries := entries.push (base, len)
+      total := total + len
+    return some (entries, total)
+
+private def gatherIovecBytes (mem : Memory) (entries : Array (UInt64 × Nat)) : Array UInt8 :=
+  Id.run do
+    let mut bytes : Array UInt8 := #[]
+    for e in entries do
+      for j in [:e.2] do
+        bytes := bytes.push (mem.read8 (e.1 + UInt64.ofNat j))
+    return bytes
+
+private def scatterPipeBytes (mem : Memory) (entries : Array (UInt64 × Nat))
+    (bytes : Array UInt8) : Memory × Nat :=
+  Id.run do
+    let mut m := mem
+    let mut off := 0
+    for e in entries do
+      let mut k := 0
+      while k < e.2 && off < bytes.size do
+        m := m.write8 (e.1 + UInt64.ofNat k) (bytes[off]!)
+        k := k + 1
+        off := off + 1
+    return (m, off)
+
+private def performPipeRead (mem : Memory) (entries : Array (UInt64 × Nat))
+    (pipes : Array (UInt64 × Array UInt8)) (pipeId : UInt64) (total : Nat) :
+    Memory × Array (UInt64 × Array UInt8) × Nat :=
+  Id.run do
+    match pipeLookup? pipes pipeId with
+    | none => return (mem, pipes, 0)
+    | some buf =>
+        let n := min total buf.size
+        let chunk := buf.extract 0 n
+        let rest := buf.extract n buf.size
+        let (m, got) := scatterPipeBytes mem entries chunk
+        return (m, pipeSet pipes pipeId rest, got)
+
+private def wakePipeReaders (ps0 : Array RunnerProcess) (ts0 : Array RunnerThread)
+    (pipes0 : Array (UInt64 × Array UInt8)) :
+    Array RunnerProcess × Array RunnerThread × Array (UInt64 × Array UInt8) :=
+  Id.run do
+    let mut ps := ps0
+    let mut ts := ts0
+    let mut pipes := pipes0
+    for j in [:ts.size] do
+      let t := ts[j]!
+      match t.waitingPipeRead with
+      | none => pure ()
+      | some req =>
+          match findProcessIndex? ps t.pid with
+          | none =>
+              ts := ts.set! j { t with waitingPipeRead := none, restartPc := none }
+          | some pi =>
+              let proc := ps[pi]!
+              match pipeLookup? pipes req.pipeId with
+              | none =>
+                  let cpu' := t.cpu.setReg (x 0) (errnoValue ebadf)
+                  ts := ts.set! j { t with waitingPipeRead := none, cpu := cpu', restartPc := none }
+              | some buf =>
+                  if buf.size == 0 && pipeHasWriter ps req.pipeId then
+                    pure ()
+                  else
+                    let (mem', pipes', got) :=
+                      performPipeRead proc.mem req.entries pipes req.pipeId req.total
+                    let proc' := { proc with mem := mem' }
+                    ps := propagateVm ps proc'
+                    pipes := pipes'
+                    let cpu' := t.cpu.setReg (x 0) (UInt64.ofNat got)
+                    ts := ts.set! j { t with waitingPipeRead := none, cpu := cpu', restartPc := none }
+    return (ps, ts, pipes)
+
 private def runnerKillTargets (ps : Array RunnerProcess) (callerPid callerPgid targetPid : UInt64) :
     List UInt64 :=
   if targetPid == 0 then
@@ -837,6 +961,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
       regions := initialRegions, brk := 0x10000000, mmapNext := 0x20000000 }
   let mut processes : Array RunnerProcess := #[initialProcess]
   let mut threads : Array RunnerThread := #[{ cpu := initial, tid := 1, pid := 1 }]
+  let mut pipes : Array (UInt64 × Array UInt8) := #[]
+  let mut nextPipeId : UInt64 := 1
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
@@ -851,7 +977,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
       let t := threads[j]!
       let pending := match findProcess? processes t.pid with | some p => p.groupPending | none => 0
       let groupReady := (pending &&& ~~~t.signals.blocked) != 0
-      let blocked := t.waitingFutex.isSome || t.waitingWait4.isSome || t.waitingWaitid.isSome
+      let blocked := t.waitingFutex.isSome || t.waitingWait4.isSome ||
+        t.waitingWaitid.isSome || t.waitingPipeRead.isSome
       if !t.exited && (!blocked || t.signals.nextDeliverable?.isSome || groupReady) then
         picked := some j
       k := k + 1
@@ -878,9 +1005,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
     let mut threadWaiting := t0.waitingFutex
     let mut threadWait4 := t0.waitingWait4
     let mut threadWaitid := t0.waitingWaitid
+    let mut threadPipeRead := t0.waitingPipeRead
     let mut threadRestartPc := t0.restartPc
     let mut threadSigMeta := t0.sigMeta
     let mut threadSigQueue := t0.sigQueue
+    let mut wakePipes := false
 
     -- Deliver a process-directed (thread-group) pending signal to this thread if unblocked.
     if (proc.groupPending &&& ~~~threadSignals.blocked) != 0 then
@@ -954,6 +1083,22 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             threadRestartPc := none
       | none => pure ()
 
+    -- Signal interruption of a blocked pipe read: restart or return EINTR.
+    if threadPipeRead.isSome then
+      match threadSignals.nextDeliverable? with
+      | some signo =>
+          let action := signalActionFor proc.handlers signo
+          if action.handler != sigDfl && action.handler != sigIgn then
+            threadPipeRead := none
+            if (action.flags &&& saRestart) != 0 then
+              match threadRestartPc with
+              | some pc => st := { st with pc := pc }
+              | none => pure ()
+            else
+              st := st.setReg (x 0) (errnoValue eintr)
+            threadRestartPc := none
+      | none => pure ()
+
     match deliverOneSignal st threadSignals proc.handlers threadSigMeta threadSigQueue
         restorerAddr threadAlt with
     | some (some code, _, _, _, _) => return code
@@ -999,6 +1144,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           waitingFutex := threadWaiting
           waitingWait4 := threadWait4
           waitingWaitid := threadWaitid
+          waitingPipeRead := threadPipeRead
           restartPc := threadRestartPc }
         current := (idx + 1) % threads.size
     | none =>
@@ -1021,6 +1167,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
               waitingWaitid := threadWaitid
+              waitingPipeRead := threadPipeRead
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .halted c => return c.toNat.toUInt32
@@ -1052,6 +1199,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
               waitingWaitid := threadWaitid
+              waitingPipeRead := threadPipeRead
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .eret _ =>
@@ -1100,6 +1248,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
               waitingWaitid := threadWaitid
+              waitingPipeRead := threadPipeRead
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .dcSetWay s' _ _ =>
@@ -1120,6 +1269,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
               waitingWaitid := threadWaitid
+              waitingPipeRead := threadPipeRead
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .wait s' _ =>
@@ -1140,6 +1290,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
               waitingWaitid := threadWaitid
+              waitingPipeRead := threadPipeRead
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .gcs _ _ =>
@@ -1152,67 +1303,106 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             let mut waitOn : Option (UInt64 × UInt64) := none
             let mut wait4On : Option Wait4Request := none
             let mut waitidOn : Option WaitidRequest := none
+            let mut pipeReadOn : Option PipeReadRequest := none
             let nr := s'.getReg (x 8)
             if nr == Linux.sysWrite then
               let fd := s'.getReg (x 0)
               let buf := s'.getReg (x 1)
               let count := min (s'.getReg (x 2)).toNat 16_777_216
-              writeFd fd (readBytes s' buf count)
-              st := s'.setReg (x 0) (UInt64.ofNat count)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .stdout =>
+                      writeFd 1 (ByteArray.mk (readMemBytes s'.mem buf count))
+                      st := s'.setReg (x 0) (UInt64.ofNat count)
+                  | .stderr =>
+                      writeFd 2 (ByteArray.mk (readMemBytes s'.mem buf count))
+                      st := s'.setReg (x 0) (UInt64.ofNat count)
+                  | .stdin | .pipeRead _ =>
+                      st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .pipeWrite pipeId =>
+                      if !pipeHasReader processes pipeId then
+                        st := s'.setReg (x 0) (errnoValue epipe)
+                      else
+                        match pipeLookup? pipes pipeId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some bufPipe =>
+                            let bytes := readMemBytes s'.mem buf count
+                            pipes := pipeSet pipes pipeId (bufPipe ++ bytes)
+                            wakePipes := true
+                            st := s'.setReg (x 0) (UInt64.ofNat count)
             else if nr == Linux.sysWritev then
               let fd := s'.getReg (x 0)
               let iov := s'.getReg (x 1)
               let iovcnt := (s'.getReg (x 2)).toNat
-              if iovcnt > iovMaxCount.toNat then
-                st := s'.setReg (x 0) (errnoValue einval)
-              else do
-                let mut bytes : Array UInt8 := #[]
-                let mut tooLarge := false
-                for i in [:iovcnt] do
-                  let base := s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
-                  let len := (s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
-                  if len > 16_777_216 || bytes.size + len > 16_777_216 then
-                    tooLarge := true
-                  else
-                    for j in [:len] do
-                      bytes := bytes.push (s'.mem.read8 (base + UInt64.ofNat j))
-                if tooLarge then
-                  st := s'.setReg (x 0) (errnoValue einval)
-                else
-                  writeFd fd (ByteArray.mk bytes)
-                  st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
+              match parseIovecEntries s'.mem iov iovcnt with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some (entries, _) =>
+                  let bytes := gatherIovecBytes s'.mem entries
+                  match proc.fds.lookup fd with
+                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | some entry =>
+                      match entry.kind with
+                      | .stdout =>
+                          writeFd 1 (ByteArray.mk bytes)
+                          st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
+                      | .stderr =>
+                          writeFd 2 (ByteArray.mk bytes)
+                          st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
+                      | .stdin | .pipeRead _ =>
+                          st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .pipeWrite pipeId =>
+                          if !pipeHasReader processes pipeId then
+                            st := s'.setReg (x 0) (errnoValue epipe)
+                          else
+                            match pipeLookup? pipes pipeId with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some bufPipe =>
+                                pipes := pipeSet pipes pipeId (bufPipe ++ bytes)
+                                wakePipes := true
+                                st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
             else if nr == Linux.sysReadv then
               let fd := s'.getReg (x 0)
               let iov := s'.getReg (x 1)
               let iovcnt := (s'.getReg (x 2)).toNat
-              if fd > 2 || iovcnt > iovMaxCount.toNat then
-                st := s'.setReg (x 0) (errnoValue einval)
-              else do
-                let mut entries : Array (UInt64 × Nat) := #[]
-                let mut total := 0
-                let mut tooLarge := false
-                for i in [:iovcnt] do
-                  let base := s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
-                  let len := (s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
-                  if total + len > 16_777_216 then tooLarge := true
-                  else
-                    entries := entries.push (base, len)
-                    total := total + len
-                if tooLarge then
-                  st := s'.setReg (x 0) (errnoValue einval)
-                else do
-                  let inp ← IO.getStdin
-                  let bytes ← inp.read (USize.ofNat total)
-                  let mut mem := s'.mem
-                  let mut off := 0
-                  for e in entries do
-                    let mut idxInIov := 0
-                    while idxInIov < e.2 && off < bytes.size do
-                      mem := mem.write8 (e.1 + UInt64.ofNat idxInIov) (bytes.get! off)
-                      idxInIov := idxInIov + 1
-                      off := off + 1
-                  let st' := (s'.setReg (x 0) (UInt64.ofNat off)).setReg (x 1) iov
-                  st := { st' with mem := mem }
+              match parseIovecEntries s'.mem iov iovcnt with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some (entries, total) =>
+                  match proc.fds.lookup fd with
+                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | some entry =>
+                      match entry.kind with
+                      | .stdin =>
+                          do
+                            let inp ← IO.getStdin
+                            let bytes ← inp.read (USize.ofNat total)
+                            let mut arr : Array UInt8 := Array.mkEmpty bytes.size
+                            for i in [:bytes.size] do
+                              arr := arr.push (bytes.get! i)
+                            let (mem', got) := scatterPipeBytes s'.mem entries arr
+                            st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
+                      | .stdout | .stderr | .pipeWrite _ =>
+                          st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .pipeRead pipeId =>
+                          if total == 0 then
+                            st := s'.setReg (x 0) 0
+                          else
+                            match pipeLookup? pipes pipeId with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some bufPipe =>
+                                if bufPipe.size == 0 then
+                                  if pipeHasWriter processes pipeId then
+                                    pipeReadOn := some { pipeId := pipeId, entries := entries, total := total }
+                                    threadRestartPc := some (s'.pc - 4)
+                                    st := s'
+                                  else
+                                    st := s'.setReg (x 0) 0
+                                else
+                                  let (mem', pipes', got) :=
+                                    performPipeRead s'.mem entries pipes pipeId total
+                                  pipes := pipes'
+                                  st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
             else if nr == Linux.sysGetrandom then
               let buf := s'.getReg (x 0)
               let count := min (s'.getReg (x 1)).toNat 1_048_576
@@ -1249,8 +1439,66 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 regions := proc.regions ++
                   [{ start := base, size := size, flags := regionFlagsOfProt prot }] }
               st := s'.setReg (x 0) base
-            else if nr == Linux.sysMunmap || nr == Linux.sysMprotect || nr == Linux.sysClose then
+            else if nr == Linux.sysMunmap || nr == Linux.sysMprotect then
               st := s'.setReg (x 0) 0
+            else if nr == Linux.sysClose then
+              let fd := s'.getReg (x 0)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  proc := { proc with fds := proc.fds.remove fd }
+                  match entry.kind with
+                  | .pipeRead _ | .pipeWrite _ => wakePipes := true
+                  | _ => pure ()
+                  st := s'.setReg (x 0) 0
+            else if nr == Linux.sysDup then
+              let oldfd := s'.getReg (x 0)
+              match proc.fds.lookup oldfd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                  match proc.fds.lowestFree limit with
+                  | none => st := s'.setReg (x 0) (errnoValue emfile)
+                  | some newfd =>
+                      proc := { proc with fds := proc.fds.setEntry newfd { entry with cloexec := false } }
+                      st := s'.setReg (x 0) newfd
+            else if nr == Linux.sysDup3 then
+              let oldfd := s'.getReg (x 0)
+              let newfd := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if (flags &&& ~~~dup3SupportedFlagsMask) != 0 || oldfd == newfd then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup oldfd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                    if newfd.toNat >= limit then
+                      st := s'.setReg (x 0) (errnoValue ebadf)
+                    else
+                      let cloexec := (flags &&& oCloexec) != 0
+                      proc := { proc with fds := proc.fds.setEntry newfd { entry with cloexec := cloexec } }
+                      wakePipes := true
+                      st := s'.setReg (x 0) newfd
+            else if nr == Linux.sysPipe2 then
+              let fdsPtr := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if (flags &&& ~~~pipe2SupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                let cloexec := (flags &&& oCloexec) != 0
+                match proc.fds.alloc limit (.pipeRead nextPipeId) cloexec with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (rd, fds1) =>
+                    match fds1.alloc limit (.pipeWrite nextPipeId) cloexec with
+                    | none => st := s'.setReg (x 0) (errnoValue emfile)
+                    | some (wr, fds2) =>
+                        let mem := (s'.mem.write32 fdsPtr rd.toUInt32).write32 (fdsPtr + 4) wr.toUInt32
+                        proc := { proc with fds := fds2 }
+                        pipes := pipes.push (nextPipeId, #[])
+                        nextPipeId := nextPipeId + 1
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then
@@ -1663,17 +1911,42 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let fd := s'.getReg (x 0)
               let buf := s'.getReg (x 1)
               let count := min (s'.getReg (x 2)).toNat 16_777_216
-              if fd > 2 then
-                st := s'.setReg (x 0) (UInt64.ofNat (-22 : Int).toNat)
-              else do
-                let inp ← IO.getStdin
-                let bytes ← inp.read (USize.ofNat count)
-                let n := bytes.size
-                let mut mem := s'.mem
-                for i in [:n] do
-                  mem := mem.write8 (buf + UInt64.ofNat i) (bytes.get! i)
-                let st' := (s'.setReg (x 0) (UInt64.ofNat n)).setReg (x 1) buf
-                st := { st' with mem := mem }
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .stdin =>
+                      do
+                        let inp ← IO.getStdin
+                        let bytes ← inp.read (USize.ofNat count)
+                        let n := bytes.size
+                        let mut mem := s'.mem
+                        for i in [:n] do
+                          mem := mem.write8 (buf + UInt64.ofNat i) (bytes.get! i)
+                        st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
+                  | .stdout | .stderr | .pipeWrite _ =>
+                      st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .pipeRead pipeId =>
+                      if count == 0 then
+                        st := s'.setReg (x 0) 0
+                      else
+                        match pipeLookup? pipes pipeId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some bufPipe =>
+                            if bufPipe.size == 0 then
+                              if pipeHasWriter processes pipeId then
+                                let entries : Array (UInt64 × Nat) := #[(buf, count)]
+                                pipeReadOn := some { pipeId := pipeId, entries := entries, total := count }
+                                threadRestartPc := some (s'.pc - 4)
+                                st := s'
+                              else
+                                st := s'.setReg (x 0) 0
+                            else
+                              let entries : Array (UInt64 × Nat) := #[(buf, count)]
+                              let (mem', pipes', got) :=
+                                performPipeRead s'.mem entries pipes pipeId count
+                              pipes := pipes'
+                              st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
             else if nr == Linux.sysWait4 then
               let filterPid := s'.getReg (x 0)
               let statusAddr := s'.getReg (x 1)
@@ -1800,10 +2073,12 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             brk := 0x10000000,
                             mmapNext := 0x20000000,
                             handlers := proc.handlers.filter (fun e => e.2.handler == sigIgn),
+                            fds := proc.fds.filter (fun e => !e.2.cloexec),
                             exitCode := none }
+                          wakePipes := true
                           threads := threads.map (fun t =>
                             if t.pid == t0.pid && t.tid != t0.tid && !t.exited then
-                              { t with exited := true, waitingFutex := none, waitingWait4 := none, waitingWaitid := none }
+                              { t with exited := true, waitingFutex := none, waitingWait4 := none, waitingWaitid := none, waitingPipeRead := none }
                             else t)
                           threadAlt := {}
                           threadRobustHead := 0
@@ -1829,10 +2104,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             let tcur := threads[idx]!
             if doExitGroup then
               lastExitCode := exitGroupCode
-              proc := { proc with mem := st.mem, exitCode := some exitGroupCode }
+              proc := { proc with mem := st.mem, exitCode := some exitGroupCode, fds := [] }
+              wakePipes := true
               threads := threads.map (fun t =>
                 if t.pid == tcur.pid then
-                  { t with exited := true, waitingFutex := none, waitingWait4 := none, waitingWaitid := none }
+                  { t with exited := true, waitingFutex := none, waitingWait4 := none, waitingWaitid := none, waitingPipeRead := none }
                 else t)
               processes := propagateVm processes proc
               let (ps', ts') := wakeWaitersForExit processes threads proc.parentPid proc.pid
@@ -1858,10 +2134,12 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 altStack := threadAlt
                 waitingWait4 := none
                 waitingWaitid := none
+                waitingPipeRead := none
                 exited := true }
               let anyLive := threads.any (fun t => t.pid == tcur.pid && !t.exited)
               if !anyLive then
-                proc := { proc with exitCode := some code }
+                proc := { proc with exitCode := some code, fds := [] }
+                wakePipes := true
                 processes := propagateVm processes proc
                 let (ps', ts') := wakeWaitersForExit processes threads proc.parentPid proc.pid
                 processes := ps'
@@ -1888,6 +2166,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                     waitingFutex := some (addr, bitset)
                     waitingWait4 := threadWait4
                     waitingWaitid := threadWaitid
+                    waitingPipeRead := threadPipeRead
                     restartPc := threadRestartPc }
               | none =>
                   match wait4On with
@@ -1907,6 +2186,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         waitingFutex := threadWaiting
                         waitingWait4 := some req
                         waitingWaitid := threadWaitid
+                        waitingPipeRead := threadPipeRead
                         restartPc := threadRestartPc }
                   | none =>
                       match waitidOn with
@@ -1926,24 +2206,51 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             waitingFutex := threadWaiting
                             waitingWait4 := threadWait4
                             waitingWaitid := some req
+                            waitingPipeRead := threadPipeRead
                             restartPc := threadRestartPc }
                       | none =>
-                          threads := threads.set! idx { tcur with
-                            cpu := st
-                            clearTid := threadClearTid
-                            robustListHead := threadRobustHead
-                            robustListLen := threadRobustLen
-                            rseqArea := threadRseqArea
-                            rseqLen := threadRseqLen
-                            rseqSig := threadRseqSig
-                            signals := threadSignals
-                            sigMeta := threadSigMeta
-                            sigQueue := threadSigQueue
-                            altStack := threadAlt
-                            waitingFutex := threadWaiting
-                            waitingWait4 := threadWait4
-                            waitingWaitid := threadWaitid
-                            restartPc := threadRestartPc }
+                          match pipeReadOn with
+                          | some req =>
+                              threads := threads.set! idx { tcur with
+                                cpu := st
+                                clearTid := threadClearTid
+                                robustListHead := threadRobustHead
+                                robustListLen := threadRobustLen
+                                rseqArea := threadRseqArea
+                                rseqLen := threadRseqLen
+                                rseqSig := threadRseqSig
+                                signals := threadSignals
+                                sigMeta := threadSigMeta
+                                sigQueue := threadSigQueue
+                                altStack := threadAlt
+                                waitingFutex := threadWaiting
+                                waitingWait4 := threadWait4
+                                waitingWaitid := threadWaitid
+                                waitingPipeRead := some req
+                                restartPc := threadRestartPc }
+                          | none =>
+                              threads := threads.set! idx { tcur with
+                                cpu := st
+                                clearTid := threadClearTid
+                                robustListHead := threadRobustHead
+                                robustListLen := threadRobustLen
+                                rseqArea := threadRseqArea
+                                rseqLen := threadRseqLen
+                                rseqSig := threadRseqSig
+                                signals := threadSignals
+                                sigMeta := threadSigMeta
+                                sigQueue := threadSigQueue
+                                altStack := threadAlt
+                                waitingFutex := threadWaiting
+                                waitingWait4 := threadWait4
+                                waitingWaitid := threadWaitid
+                                waitingPipeRead := threadPipeRead
+                                restartPc := threadRestartPc }
+            if wakePipes then
+              let (psW, tsW, pipesW) := wakePipeReaders processes threads pipes
+              processes := psW
+              threads := tsW
+              pipes := pipesW
             current := (idx + 1) % threads.size
   IO.eprintln "arm64-run: out of fuel"
   return 1

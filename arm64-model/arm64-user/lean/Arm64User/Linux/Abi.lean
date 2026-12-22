@@ -129,6 +129,12 @@ abbrev rseqAreaSize : UInt64 := 32
 abbrev rseqFlagUnregister : UInt64 := 1
 abbrev rseqSig : UInt64 := 0x53053053
 
+/-- File-descriptor / pipe2 / dup3 ABI constants. -/
+abbrev oCloexec : UInt64 := 0x80000
+abbrev oNonblock : UInt64 := 0x800
+abbrev pipe2SupportedFlagsMask : UInt64 := oCloexec
+abbrev dup3SupportedFlagsMask : UInt64 := oCloexec
+
 /-- iovec ABI layout and maximum vector count. -/
 abbrev iovMaxCount : UInt64 := 1024
 abbrev iovSizeBytes : Nat := 16
@@ -201,6 +207,8 @@ abbrev ebadf : UInt64 := 9
 abbrev echild : UInt64 := 10
 abbrev enomem : UInt64 := 12
 abbrev ebusy : UInt64 := 16
+abbrev emfile : UInt64 := 24
+abbrev epipe : UInt64 := 32
 abbrev efault : UInt64 := 14
 abbrev einval : UInt64 := 22
 abbrev enosys : UInt64 := 38

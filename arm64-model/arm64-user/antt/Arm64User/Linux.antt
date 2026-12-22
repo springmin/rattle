@@ -342,3 +342,29 @@ abbrev pub rlimitNofileMaxDefault : ℕ
 rlimitNofileMaxDefault = 4096
 abbrev pub rlimitStackCurDefault : ℕ
 rlimitStackCurDefault = 8388608
+
+-- Per-process file-descriptor, pipe2, dup/dup3 and pipe error constants.
+abbrev pub sysDup : ℕ
+sysDup = 23
+abbrev pub sysDup3 : ℕ
+sysDup3 = 24
+abbrev pub sysClose : ℕ
+sysClose = 57
+abbrev pub sysPipe2 : ℕ
+sysPipe2 = 59
+abbrev pub oCloexec : ℕ
+oCloexec = 524288
+abbrev pub oNonblock : ℕ
+oNonblock = 2048
+abbrev pub pipe2SupportedFlagsMask : ℕ
+pipe2SupportedFlagsMask = 524288
+abbrev pub dup3SupportedFlagsMask : ℕ
+dup3SupportedFlagsMask = 524288
+abbrev pub ebadfErrno : ℕ
+ebadfErrno = 9
+abbrev pub eagainErrno : ℕ
+eagainErrno = 11
+abbrev pub emfileErrno : ℕ
+emfileErrno = 24
+abbrev pub epipeErrno : ℕ
+epipeErrno = 32

@@ -11,6 +11,9 @@ inductive Syscall where
   | writev (fd iov iovcnt : UInt64)
   | readv (fd iov iovcnt : UInt64)
   | close (fd : UInt64)
+  | dup (oldfd : UInt64)
+  | dup3 (oldfd newfd flags : UInt64)
+  | pipe2 (fds flags : UInt64)
   | lseek (fd offset whence : UInt64)
   | openat (dirfd path flags mode : UInt64)
   | fstatat (dirfd path statbuf flags : UInt64)
@@ -66,6 +69,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 65 => .readv a0 a1 a2
   | 66 => .writev a0 a1 a2
   | 57 => .close a0
+  | 23 => .dup a0
+  | 24 => .dup3 a0 a1 a2
+  | 59 => .pipe2 a0 a1
   | 62 => .lseek a0 a1 a2
   | 56 => .openat a0 a1 a2 a3
   | 79 => .fstatat a0 a1 a2 a3

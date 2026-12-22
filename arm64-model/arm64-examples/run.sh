@@ -84,6 +84,12 @@ set +e; "$runner" "$tmp/prlimit64"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "prlimit64 failed: exit=$rc" >&2; exit 1; }
 echo "ok prlimit64: exit=$rc"
 
+# fd_pipe: per-process fd table, pipe2, close, dup/dup3, read/write/writev/readv
+build "$here/syscalls/fd_pipe.S" "$tmp/fd_pipe"
+set +e; "$runner" "$tmp/fd_pipe"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fd_pipe failed: exit=$rc" >&2; exit 1; }
+echo "ok fd_pipe: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

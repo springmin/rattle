@@ -5,6 +5,7 @@ import Arm64User.Linux.Syscall
 import Arm64User.Linux.Signal
 import Arm64User.Linux.Vdso
 import Arm64User.Linux.Elf
+import Arm64User.Machine.Fd
 
 namespace Arm64User.Machine
 
@@ -82,6 +83,7 @@ structure Process where
   rseqLen : UInt64 := 0
   rseqSig : UInt64 := 0
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
+  fds : FdTable := defaultFdTable
   vmId : UInt64 := 0
   threads : List Thread := []
   parentPid : UInt64 := 0
@@ -90,6 +92,10 @@ structure Process where
   mainExited : Bool := false
   mainExitCode : UInt64 := 0
 deriving Inhabited
+
+/-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
+def Process.fdLimit (p : Process) : Nat :=
+  (rlimitGet p.rlimits rlimitNofile).cur.toNat
 
 /-- Linux wait status for a normally-exited process. -/
 def waitStatusOfExit (code : UInt64) : UInt64 :=
@@ -124,7 +130,7 @@ def Process.exitThread (p : Process) (tid code : UInt64) : Process :=
       | none => p.machine.cpu.mem
     let p1 := { p with clearTid := none, machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
     if p1.threads.isEmpty then
-      { p1 with exitCode := some code }
+      { p1 with exitCode := some code, fds := [] }
     else
       { p1 with mainExited := true, mainExitCode := code }
   else
@@ -138,13 +144,13 @@ def Process.exitThread (p : Process) (tid code : UInt64) : Process :=
         let ths := p.threads.filter (fun t => t.tid != tid)
         let p1 := { p with threads := ths, machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
         if p1.mainExited && ths.isEmpty then
-          { p1 with exitCode := some p1.mainExitCode }
+          { p1 with exitCode := some p1.mainExitCode, fds := [] }
         else p1
 
 /-- `exit_group`: terminate every thread in the process thread group. -/
 def Process.exitGroup (p : Process) (code : UInt64) : Process :=
   { p with exitCode := some code, threads := [], mainExited := true,
-           mainExitCode := code }
+           mainExitCode := code, fds := [] }
 
 /-- AArch64 Linux signal frame state saved on stack delivery. -/
 structure SignalFrame where
@@ -255,6 +261,7 @@ def Process.execve (p : Process) (image : Arm64User.Elf.Image)
       vmId := 0,
       threads := [],
       handlers := p.handlers.filter (fun e => e.2.handler == sigIgn),
+      fds := p.fds.filter (fun e => !e.2.cloexec),
       altStack := {},
       mainExited := false,
       mainExitCode := 0,
@@ -391,7 +398,29 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
       (p', res)
   | .munmap _ _ => (p, 0)
   | .mprotect _ _ _ => (p, 0)
-  | .close _ => (p, 0)
+  | .close fd =>
+      if (p.fds.lookup fd).isSome then ({ p with fds := p.fds.remove fd }, 0)
+      else (p, errnoValue ebadf)
+  | .dup oldfd =>
+      match p.fds.lookup oldfd with
+      | none => (p, errnoValue ebadf)
+      | some entry =>
+          match p.fds.lowestFree (p.fdLimit) with
+          | none => (p, errnoValue emfile)
+          | some newfd =>
+              ({ p with fds := p.fds.setEntry newfd { entry with cloexec := false } }, newfd)
+  | .dup3 oldfd newfd flags =>
+      if (flags &&& ~~~dup3SupportedFlagsMask) != 0 || oldfd == newfd then
+        (p, errnoValue einval)
+      else
+        match p.fds.lookup oldfd with
+        | none => (p, errnoValue ebadf)
+        | some entry =>
+            if newfd.toNat >= p.fdLimit then (p, errnoValue ebadf)
+            else
+              let cloexec := (flags &&& oCloexec) != 0
+              ({ p with fds := p.fds.setEntry newfd { entry with cloexec := cloexec } }, newfd)
+  | .pipe2 _ _ => (p, errnoValue enosys)
   | .execve _ _ _ => (p, errnoValue enosys)
   | .uname buf =>
       -- "arm" prefix; full `new_utsname` filling belongs to the Linux ABI phase.
@@ -556,6 +585,8 @@ structure ProcessTable where
   futexWaiters : List FutexWaiter := []
   wait4Waiters : List Wait4Waiter := []
   waitidWaiters : List WaitidWaiter := []
+  pipes : List (UInt64 × PipeState) := []
+  nextPipeId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -1033,6 +1064,104 @@ def ProcessTable.killSignal (t : ProcessTable) (callerPid targetPid signo : UInt
         else e)
       ({ t with entries := entries' }, 0)
 
+def ProcessTable.pipeFind? (t : ProcessTable) (pipeId : UInt64) : Option PipeState :=
+  (t.pipes.find? (fun e => e.1 == pipeId)).map (·.2)
+
+def ProcessTable.pipeSet (t : ProcessTable) (pipeId : UInt64) (state : PipeState) : ProcessTable :=
+  { t with pipes := t.pipes.map (fun e => if e.1 == pipeId then (e.1, state) else e) }
+
+def ProcessTable.pipeHasReadRef (t : ProcessTable) (pipeId : UInt64) : Bool :=
+  t.entries.any (fun e => e.2.fds.any (fun fd =>
+    match fd.2.kind with
+    | .pipeRead id => id == pipeId
+    | _ => false))
+
+def ProcessTable.pipeHasWriteRef (t : ProcessTable) (pipeId : UInt64) : Bool :=
+  t.entries.any (fun e => e.2.fds.any (fun fd =>
+    match fd.2.kind with
+    | .pipeWrite id => id == pipeId
+    | _ => false))
+
+def ProcessTable.pipe2Syscall (t : ProcessTable) (pid fdsPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (flags &&& ~~~pipe2SupportedFlagsMask) != 0 then (t, errnoValue einval)
+      else
+        let limit := p.fdLimit
+        let cloexec := (flags &&& oCloexec) != 0
+        match p.fds.alloc limit (.pipeRead t.nextPipeId) cloexec with
+        | none => (t, errnoValue emfile)
+        | some (rd, fds1) =>
+            match fds1.alloc limit (.pipeWrite t.nextPipeId) cloexec with
+            | none => (t, errnoValue emfile)
+            | some (wr, fds2) =>
+                let mem := p.machine.cpu.mem
+                let mem := mem.write32 fdsPtr rd.toUInt32
+                let mem := mem.write32 (fdsPtr + 4) wr.toUInt32
+                let p' := { p with fds := fds2, machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem } } }
+                let entries' := t.entries.map (fun e =>
+                  if e.1 == pid then (e.1, p') else e)
+                ({ t with entries := entries', pipes := t.pipes ++ [(t.nextPipeId, { buffer := [] })], nextPipeId := t.nextPipeId + 1 }, 0)
+
+def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          let countNat := min count.toNat 16_777_216
+          match entry.kind with
+          | .stdin => (t, 0)
+          | .stdout | .stderr | .pipeWrite _ => (t, errnoValue ebadf)
+          | .pipeRead pipeId =>
+              if countNat == 0 then (t, 0)
+              else
+                match t.pipeFind? pipeId with
+                | none => (t, errnoValue ebadf)
+                | some pipe =>
+                    if pipe.buffer.isEmpty then
+                      if t.pipeHasWriteRef pipeId then (t, errnoValue eagain)
+                      else (t, 0)
+                    else
+                      let n := min countNat pipe.buffer.length
+                      let data := pipe.buffer.take n
+                      let rest := pipe.buffer.drop n
+                      let mem := fdWriteBytesAt p.machine.cpu.mem buf data
+                      let p' := { p with machine := { p.machine with
+                        cpu := { p.machine.cpu with mem := mem } } }
+                      let entries' := t.entries.map (fun e =>
+                        if e.1 == pid then (e.1, p') else e)
+                      let t' := { t with entries := entries' }
+                      let t'' := t'.pipeSet pipeId { buffer := rest }
+                      (t'', UInt64.ofNat n)
+
+def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          let countNat := min count.toNat 16_777_216
+          match entry.kind with
+          | .stdin | .pipeRead _ => (t, errnoValue ebadf)
+          | .stdout | .stderr => (t, UInt64.ofNat countNat)
+          | .pipeWrite pipeId =>
+              if !t.pipeHasReadRef pipeId then (t, errnoValue epipe)
+              else
+                match t.pipeFind? pipeId with
+                | none => (t, errnoValue ebadf)
+                | some pipe =>
+                    let data := fdReadBytesAt p.machine.cpu.mem buf countNat
+                    let t' := t.pipeSet pipeId { buffer := pipe.buffer ++ data }
+                    (t', UInt64.ofNat countNat)
+
 /-- Process-table level Linux syscall dispatcher adding clone/futex/gettid/wait4. -/
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
@@ -1056,6 +1185,9 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.wait4 pid filterPid status options rusage
       | .waitid idtype selectId infop options rusage =>
           t.waitid pid idtype selectId infop options rusage
+      | .pipe2 fdsPtr flags => t.pipe2Syscall pid fdsPtr flags
+      | .read fd buf count => t.readSyscall pid fd buf count
+      | .write fd buf count => t.writeSyscall pid fd buf count
       | .prlimit64 targetPidArg resource newLimit oldLimit =>
           let targetPid := if targetPidArg == 0 then pid else targetPidArg
           if resource >= rlimitNlimits then (t, errnoValue einval)
