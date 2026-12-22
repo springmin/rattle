@@ -2822,6 +2822,25 @@ def encode (i : Instr) : UInt32 :=
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .msrTcoImm imm =>
                   (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
+              | .unprivMem isLoad bits signed dest64 rt rn imm9 =>
+                  let size : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  let opc : UInt32 :=
+                    if !isLoad then 0
+                    else if !signed then 1
+                    else if dest64 then 2 else 3
+                  (0x38000000 : UInt32) ||| (size <<< 30) ||| (opc <<< 22) |||
+                    ((imm9 &&& 0x1FF) <<< 12) ||| (0x800 : UInt32) |||
+                    (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .msrPstateImm field imm =>
+                  let base : UInt32 :=
+                    match field with
+                    | .pan => 0xD500409F
+                    | .uao => 0xD500407F
+                    | .dit => 0xD503405F
+                    | .ssbs => 0xD503403F
+                  base ||| ((imm &&& 1) <<< 8)
               | .bti op =>
                   match op with
                   | .none => (0xD503241F : UInt32)

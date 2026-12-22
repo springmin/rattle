@@ -1205,6 +1205,10 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53B4440 then some .fpmr
   else if base = 0xD53B4220 then some .daif
   else if base = 0xD53B42E0 then some .tco
+  else if base = 0xD5384260 then some .pan
+  else if base = 0xD5384280 then some .uao
+  else if base = 0xD53B42A0 then some .dit
+  else if base = 0xD53B42C0 then some .ssbs
   else if base = 0xD5384240 then some .currentEl
   else if base = 0xD5384200 then some .spsel
   else if base = 0xD53CE060 then some .cntvoffEl2
@@ -2391,6 +2395,14 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.dcSetWay 12 (x 31))))
   else if (w &&& 0xFFFFFEFF) = 0xD503409F then
     some (.vFp (.misc (.smeZtOp (.msrTcoImm (field w 8 1)))))
+  else if (w &&& 0xFFFFFEFF) = 0xD500409F then
+    some (.vFp (.misc (.smeZtOp (.msrPstateImm .pan (field w 8 1)))))
+  else if (w &&& 0xFFFFFEFF) = 0xD500407F then
+    some (.vFp (.misc (.smeZtOp (.msrPstateImm .uao (field w 8 1)))))
+  else if (w &&& 0xFFFFFEFF) = 0xD503405F then
+    some (.vFp (.misc (.smeZtOp (.msrPstateImm .dit (field w 8 1)))))
+  else if (w &&& 0xFFFFFEFF) = 0xD503403F then
+    some (.vFp (.misc (.smeZtOp (.msrPstateImm .ssbs (field w 8 1)))))
   else if (w &&& 0xFFFFFF3F) = 0xD503241F then
     let opBits := (w >>> 6) &&& 3
     let op : BtiOp :=
@@ -5903,6 +5915,45 @@ def decode? (w : UInt32) : Option Instr :=
     let release := ((w >>> 15) &&& 1) != 0
     some (.vFp (.misc (.atomicCas bits acquire release
       (regField w 16) (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFE00C00) = 0xF8400800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 64 false true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0xF8000800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem false 64 false true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0xB8400800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 32 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0xB8000800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem false 32 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x38400800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 8 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x38000800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem false 8 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x78400800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 16 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x78000800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem false 16 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x38800800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 8 true true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x38C00800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 8 true false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x78800800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 16 true true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x78C00800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 16 true false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0xB8800800 then
+    some (.vFp (.misc (.smeZtOp (.unprivMem true 32 true true
+      (regField w 0) (regField w 5) (field w 12 9)))))
   else if (w &&& 0xFFE00000) = 0xF8400000 && (w &&& 0xC00) != 0 then
     if (field w 10 2) = 1 then some (.ldr64Post (regField w 0) (regField w 5) (field w 12 9))
     else if (field w 10 2) = 3 then some (.ldr64Pre (regField w 0) (regField w 5) (field w 12 9))

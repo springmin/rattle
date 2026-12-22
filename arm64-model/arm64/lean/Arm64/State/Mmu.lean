@@ -121,11 +121,23 @@ def checkPermissionWithNv1 (d : UInt64) (access : AccessType)
       | .user => a.userAccessible
       | .kernel => true
 
+/-- Leaf permission check including FEAT_PAN/FEAT_PAN3. PAN blocks
+    privileged data accesses to a leaf with EL0 data permission (AP[1]=1)
+    and, when EPAN=1, to a leaf with EL0 instruction permission. -/
+def checkPermissionWithPanNv1 (d : UInt64) (access : AccessType)
+    (priv : AccessPrivilege) (nv1 : Bool) (pan epan : Bool) : Bool :=
+  let ok := checkPermissionWithNv1 d access priv nv1
+  if !ok then false
+  else if !pan || priv != .kernel || access == .execute then true
+  else
+    let a := if nv1 then decodeMemAttributesNv1 d else decodeMemAttributes d
+    !(a.userAccessible || (epan && !a.uxn))
+
 def checkPermission (d : UInt64) (access : AccessType) (priv : AccessPrivilege) : Bool :=
   checkPermissionWithNv1 d access priv false
 
 private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
-    (access : AccessType) (priv : AccessPrivilege) (nv1 isRoot : Bool) :
+    (access : AccessType) (priv : AccessPrivilege) (nv1 pan epan isRoot : Bool) :
     List Nat → UInt64 → TranslationResult
   | [], _ => .fault .invalidDescriptor
   | [last], table =>
@@ -133,7 +145,7 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       if !descValid d then .fault .invalidDescriptor
       else if !descIsTable d then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
-      else if !checkPermissionWithNv1 d access priv nv1 then .fault .permission
+      else if !checkPermissionWithPanNv1 d access priv nv1 pan epan then .fault .permission
       else
         let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
         .ok pa (leafAttrs d)
@@ -141,22 +153,29 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       let d := readDescriptor mem table (tableIndex va indexBits shift)
       if !descValid d then .fault .invalidDescriptor
       else if descIsTable d then
-        traverse mem va offsetBits indexBits access priv nv1 false rest (descTableAddr d offsetBits)
+        traverse mem va offsetBits indexBits access priv nv1 pan epan false rest (descTableAddr d offsetBits)
       else if isRoot then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
-      else if !checkPermissionWithNv1 d access priv nv1 then .fault .permission
+      else if !checkPermissionWithPanNv1 d access priv nv1 pan epan then .fault .permission
       else
         let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
         .ok pa (leafAttrs d)
+
+/-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules, with
+    FEAT_NV1 stage-1 permission interpretation and FEAT_PAN/PAN3 gates. -/
+def translateAccessWithControls (g : TranslationGranule) (ttbr0El1 : UInt64)
+    (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (nv1 pan epan : Bool) : TranslationResult :=
+  let (offsetBits, indexBits, shifts) := granuleGeometry g
+  let root := ttbr0El1 &&& outputAddrMask offsetBits
+  traverse mem va offsetBits indexBits access priv nv1 pan epan true shifts root
 
 /-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules, with
     an option for FEAT_NV1 stage-1 permission interpretation. -/
 def translateAccessWithNv1 (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : Memory)
     (va : UInt64) (access : AccessType) (priv : AccessPrivilege) (nv1 : Bool) :
     TranslationResult :=
-  let (offsetBits, indexBits, shifts) := granuleGeometry g
-  let root := ttbr0El1 &&& outputAddrMask offsetBits
-  traverse mem va offsetBits indexBits access priv nv1 true shifts root
+  translateAccessWithControls g ttbr0El1 mem va access priv nv1 false false
 
 def translateAccess (g : TranslationGranule) (ttbr0El1 : UInt64) (mem : Memory)
     (va : UInt64) (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=

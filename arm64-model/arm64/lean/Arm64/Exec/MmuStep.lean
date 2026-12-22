@@ -42,13 +42,15 @@ private inductive FaultLoadResult where
 
 private def translateFaultLoadRead (m : MachineState) (va : UInt64) :
     TranslationResult × MachineState :=
+  let priv := dataAccessPrivilege m
   match m.tlb.lookup va with
-  | some e => (.ok (e.paPage ||| (va &&& 0xFFF)) e.attrs, m)
+  | some e =>
+      if checkPermissionWithPanNv1 e.attrs .read priv (nv1Stage1Enabled m)
+          (dataPanEnabled m) (dataEpanEnabled m) then
+        (.ok (e.paPage ||| (va &&& 0xFFF)) e.attrs, m)
+      else (.fault .permission, m)
   | none =>
-      let priv :=
-        if m.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
-      match translateAccessWithNv1 .g4k m.sys.ttbr0El1 m.cpu.mem va .read priv
-          (nv1Stage1Enabled m) with
+      match translateStage1For m va .read priv with
       | .ok pa attrs =>
           (.ok pa attrs, { m with tlb := m.tlb.insert va pa attrs })
       | .fault f => (.fault f, m)
@@ -285,6 +287,25 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
         match mmuStore32Cached m va (m.cpu.getReg rt) with
         | .ok _ m' => mmuNextOk m' pc
         | .fault m' _ => .running m'
+    | some (.vFp (.misc (.smeZtOp (.unprivMem isLoad bits signed dest64 rt rn imm9)))) =>
+        let va := se9Address (m.cpu.getReg rn true) imm9
+        let priv := unprivAccessPrivilege m
+        if isLoad then
+          match mmuLoadSizedPriv m va (bits.toNat / 8) priv with
+          | .ok raw m' =>
+              let loaded : UInt64 :=
+                if !signed then raw
+                else if bits == 8 then
+                  if dest64 then signExtend8 raw else signExtend8 raw &&& 0xFFFFFFFF
+                else if bits == 16 then
+                  if dest64 then signExtend16 raw else signExtend16 raw &&& 0xFFFFFFFF
+                else signExtend32 raw
+              mmuNextOk (m'.setReg rt loaded) pc
+          | .fault m' _ => .running m'
+        else
+          match mmuStoreSizedPriv m va (m.cpu.getReg rt) (bits.toNat / 8) priv with
+          | .ok _ m' => mmuNextOk m' pc
+          | .fault m' _ => .running m'
     | some i@(.vFp (.misc (.sveFaultLoad nonFault signed srcBits bits pg zt rn isReg rm imm4))) =>
         match trappedInstructionState? m with
         | some trapped => .running (tickAndService trapped 1)

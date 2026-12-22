@@ -315,6 +315,12 @@ pub data BtiOp : Type 0 where
   j : BtiOp
   jc : BtiOp
 
+pub data PstateImmField : Type 0 where
+  pan : PstateImmField
+  uao : PstateImmField
+  dit : PstateImmField
+  ssbs : PstateImmField
+
 pub data GcsOp : Type 0 where
   barrier : GcsOp
   str : Bool → Reg → Reg → GcsOp
@@ -612,6 +618,8 @@ pub data Instr : Type 0 where
   pauthBranch : PauthBranchOp → Reg → Reg → Instr
   pauthRet : Bool → Bool → Instr
   msrTcoImm : ℕ → Instr
+  msrPstateImm : PstateImmField → ℕ → Instr
+  unprivMem : Bool → ℕ → Bool → Bool → Reg → Reg → ℕ → Instr
   mops : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   casp : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   ldxp : ℕ → Bool → Reg → Reg → Reg → Instr
@@ -4396,3 +4404,51 @@ abbrev pub btiBrkWord : ℕ
 btiBrkWord = 0xD4200000
 abbrev pub btiHltWord : ℕ
 btiHltWord = 0xD4400000
+
+-- FEAT_PAN / FEAT_UAO / FEAT_SSBS / FEAT_DIT MSR (immediate) encodings.
+abbrev pub panMsrImmBase : ℕ
+panMsrImmBase = 0xD500409F
+abbrev pub uaoMsrImmBase : ℕ
+uaoMsrImmBase = 0xD500407F
+abbrev pub ditMsrImmBase : ℕ
+ditMsrImmBase = 0xD503405F
+abbrev pub ssbsMsrImmBase : ℕ
+ssbsMsrImmBase = 0xD503403F
+abbrev pub pstateMsrImmMask : ℕ
+pstateMsrImmMask = 0xFFFFFEFF
+abbrev pub pstateMsrImmShift : ℕ
+pstateMsrImmShift = 8
+
+-- Unprivileged load/store (LDTR/STTR family) encodings.
+abbrev pub unprivMemBase : ℕ
+unprivMemBase = 0x38000000
+abbrev pub unprivMemUnprivBit : ℕ
+unprivMemUnprivBit = 0x800
+abbrev pub unprivMemMask : ℕ
+unprivMemMask = 0xFFE00C00
+abbrev pub ldtrXEncoding : ℕ
+ldtrXEncoding = 0xF8400820
+abbrev pub sttrXEncoding : ℕ
+sttrXEncoding = 0xF8000820
+abbrev pub ldtrWEncoding : ℕ
+ldtrWEncoding = 0xB8400820
+abbrev pub sttrWEncoding : ℕ
+sttrWEncoding = 0xB8000820
+abbrev pub ldtrbEncoding : ℕ
+ldtrbEncoding = 0x38400820
+abbrev pub sttrbEncoding : ℕ
+sttrbEncoding = 0x38000820
+abbrev pub ldtrhEncoding : ℕ
+ldtrhEncoding = 0x78400820
+abbrev pub sttrhEncoding : ℕ
+sttrhEncoding = 0x78000820
+abbrev pub ldtrsbXEncoding : ℕ
+ldtrsbXEncoding = 0x38800820
+abbrev pub ldtrsbWEncoding : ℕ
+ldtrsbWEncoding = 0x38C00820
+abbrev pub ldtrshXEncoding : ℕ
+ldtrshXEncoding = 0x78800820
+abbrev pub ldtrshWEncoding : ℕ
+ldtrshWEncoding = 0x78C00820
+abbrev pub ldtrswEncoding : ℕ
+ldtrswEncoding = 0xB8800820

@@ -248,6 +248,10 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .svcr => m.cpu.sme.svcr
   | .fpmr => m.cpu.fpmr &&& fpmrWritableMask
   | .tco => if m.sys.pstate.tco then spsrTcoBit else 0
+  | .pan => if m.sys.pstate.pan then spsrPanBit else 0
+  | .uao => if m.sys.pstate.uao then spsrUaoBit else 0
+  | .dit => if m.sys.pstate.dit then spsrDitBit else 0
+  | .ssbs => if m.sys.pstate.ssbs then spsrSsbsBit else 0
   | .scrEl3 => m.sys.scrEl3
   | .mdcrEl3 => m.sys.mdcrEl3
   | .vbarEl3 => m.sys.vbarEl3
@@ -299,6 +303,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        dit := (v &&& spsrDitBit) != 0,
+        uao := (v &&& spsrUaoBit) != 0,
+        pan := (v &&& spsrPanBit) != 0,
+        ssbs := (v &&& spsrSsbsBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -354,6 +362,26 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       mte := { m.sys.mte with tfsrEl0 := v &&& tfsrWritableMask } } }
   | .tco => { m with sys := { m.sys with
       pstate := { m.sys.pstate with tco := (v &&& spsrTcoBit) != 0 } } }
+  | .pan =>
+      let bit := (v &&& spsrPanBit) != 0
+      { m with
+          cpu := { m.cpu with pan := bit },
+          sys := { m.sys with pstate := { m.sys.pstate with pan := bit } } }
+  | .uao =>
+      let bit := (v &&& spsrUaoBit) != 0
+      { m with
+          cpu := { m.cpu with uao := bit },
+          sys := { m.sys with pstate := { m.sys.pstate with uao := bit } } }
+  | .dit =>
+      let bit := (v &&& spsrDitBit) != 0
+      { m with
+          cpu := { m.cpu with dit := bit },
+          sys := { m.sys with pstate := { m.sys.pstate with dit := bit } } }
+  | .ssbs =>
+      let bit := (v &&& spsrSsbsBit) != 0
+      { m with
+          cpu := { m.cpu with ssbs := bit },
+          sys := { m.sys with pstate := { m.sys.pstate with ssbs := bit } } }
   | .gcrEl1 => { m with sys := { m.sys with
       mte := { m.sys.mte with gcrEl1 := v &&& gcrEl1WritableMask } } }
   | .rgsrEl1 => { m with sys := { m.sys with
@@ -449,6 +477,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        dit := (v &&& spsrDitBit) != 0,
+        uao := (v &&& spsrUaoBit) != 0,
+        pan := (v &&& spsrPanBit) != 0,
+        ssbs := (v &&& spsrSsbsBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -629,6 +661,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        dit := (v &&& spsrDitBit) != 0,
+        uao := (v &&& spsrUaoBit) != 0,
+        pan := (v &&& spsrPanBit) != 0,
+        ssbs := (v &&& spsrSsbsBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -655,7 +691,9 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
 
 def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=
-  if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
+  if (id == .pan || id == .uao) && m.sys.currentEl == .el0 then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isWrite && gcsExlockBlocksWrite m id then
     some (takeGcsExlockException { m with cpu := s })
@@ -693,8 +731,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   | some mMops => .running (tickAndService mMops 1)
   | none =>
   match stepWithSystemVl
-      (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))))) with
-  | .running s => finishNormalStep m (syncBtiFromCpu (syncMteFromCpu { m with cpu := s }))
+      (syncPstateToCpu (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))))) with
+  | .running s => finishNormalStep m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

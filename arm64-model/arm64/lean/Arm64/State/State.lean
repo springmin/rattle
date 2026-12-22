@@ -148,6 +148,14 @@ structure State where
   mteEnabled : Bool := false
   /-- PSTATE.TCO tag-check override (synced from SystemRegs.pstate.tco). -/
   tco : Bool := false
+  /-- PSTATE.PAN (synced from SystemRegs.pstate.pan). -/
+  pan : Bool := false
+  /-- PSTATE.UAO (synced from SystemRegs.pstate.uao). -/
+  uao : Bool := false
+  /-- PSTATE.DIT (synced from SystemRegs.pstate.dit). -/
+  dit : Bool := false
+  /-- PSTATE.SSBS (synced from SystemRegs.pstate.ssbs). -/
+  ssbs : Bool := false
   /-- PSTATE.BTYPE carried into the next instruction for FEAT_BTI. -/
   btype : UInt32 := 0
   /-- Whether the current instruction was fetched from a guarded page (GP). -/

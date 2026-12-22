@@ -410,6 +410,14 @@ inductive BtiOp where
   | jc
 deriving DecidableEq, Repr, Inhabited
 
+/-- PSTATE fields writable by MSR (immediate) modeled here. -/
+inductive PstateImmField where
+  | pan
+  | uao
+  | dit
+  | ssbs
+deriving DecidableEq, Repr, Inhabited
+
 /-- FEAT_GCS instructions and SYS/SYSL aliases. -/
 inductive GcsOp where
   | barrier
@@ -500,6 +508,9 @@ inductive SmeZtOp where
   | sveCpaMul (isLapt : Bool) (zd zn zm : Reg)
   | brk (imm16 : UInt32)
   | msrTcoImm (imm : UInt32)
+  | msrPstateImm (field : PstateImmField) (imm : UInt32)
+  | unprivMem (isLoad : Bool) (bits : UInt32) (signed : Bool) (dest64 : Bool)
+      (rt rn : Reg) (imm9 : UInt32)
   | mops (kind : MopsKind) (stage : MopsStage) (options : UInt32)
       (rd rs rn : Reg)
   | casp (is64 acquire release : Bool) (rs rt rn : Reg)
@@ -940,6 +951,7 @@ inductive SysRegId where
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
   | spEl0 | spEl1 | nzcv | daif | currentEl | spsel | tco
+  | pan | uao | dit | ssbs
   | cntvoffEl2 | cnthctlEl2 | sctlrEl2 | ttbr0El2 | tcrEl2 | mairEl2 | vpidrEl2
   | ichHcrEl2 | ichVmcrEl2 | ichLr0El2 | ichLr1El2 | ichLr2El2 | ichLr3El2
   | svcr
@@ -1137,6 +1149,10 @@ def SysRegId.code : SysRegId → UInt32
   | .spEl0 => 0xD5384100
   | .spEl1 => 0xD53C4100
   | .tco => 0xD53B42E0
+  | .pan => 0xD5384260
+  | .uao => 0xD5384280
+  | .dit => 0xD53B42A0
+  | .ssbs => 0xD53B42C0
   | .nzcv => 0xD53B4200
   | .daif => 0xD53B4220
   | .currentEl => 0xD5384240

@@ -9533,6 +9533,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.cpaAdd _ _ _ _) => false
   | .smeZtOp (.cpaMul _ _ _ _ _) => false
   | .smeZtOp (.msrTcoImm _) => false
+  | .smeZtOp (.msrPstateImm _ _) => false
+  | .smeZtOp (.unprivMem _ _ _ _ _ _ _) => false
   | .smeZtOp (.mops _ _ _ _ _ _) => false
   | .smeZtOp (.casp _ _ _ _ _ _) => false
   | .smeZtOp (.ldxp _ _ _ _ _) => false
@@ -11264,6 +11266,46 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .brk _ => .running next
               | .msrTcoImm imm =>
                   .running { next with tco := (imm &&& 1) != 0 }
+              | .msrPstateImm field imm =>
+                  let bit := (imm &&& 1) != 0
+                  match field with
+                  | .pan => .running { next with pan := bit }
+                  | .uao => .running { next with uao := bit }
+                  | .dit => .running { next with dit := bit }
+                  | .ssbs => .running { next with ssbs := bit }
+              | .unprivMem isLoad bits signed dest64 rt rn imm9 =>
+                  let addr := se9Address (s.getReg rn true) imm9
+                  if isLoad then
+                    let raw : UInt64 :=
+                      if bits == 8 then (s.mem.read8 addr).toUInt64
+                      else if bits == 16 then
+                        let lo := (s.mem.read8 addr).toUInt64
+                        let hi := (s.mem.read8 (addr + 1)).toUInt64
+                        lo ||| (hi <<< 8)
+                      else if bits == 32 then (s.mem.read32 addr).toUInt64
+                      else s.mem.read64 addr
+                    let loaded : UInt64 :=
+                      if !signed then raw
+                      else if bits == 8 then
+                        if dest64 then signExtend8 raw else signExtend8 raw &&& 0xFFFFFFFF
+                      else if bits == 16 then
+                        if dest64 then signExtend16 raw else signExtend16 raw &&& 0xFFFFFFFF
+                      else signExtend32 raw
+                    .running (next.setReg rt loaded)
+                  else
+                    let v := s.getReg rt
+                    if bits == 8 then
+                      .running { next with mem :=
+                        (s.mem.write8 addr (UInt8.ofNat (v &&& 0xFF).toNat)) }
+                    else if bits == 16 then
+                      let lo := UInt8.ofNat (v &&& 0xFF).toNat
+                      let hi := UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat
+                      .running { next with mem :=
+                        (s.mem.write8 addr lo).write8 (addr + 1) hi }
+                    else if bits == 32 then
+                      .running { next with mem := (s.mem.write32 addr v.toUInt32) }
+                    else
+                      .running { next with mem := (s.mem.write64 addr v) }
               | .mops kind stage options rd rs rn =>
                   let isSet := match kind with
                     | .set | .setg => true

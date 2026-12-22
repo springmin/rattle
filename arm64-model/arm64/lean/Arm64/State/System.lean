@@ -49,6 +49,14 @@ structure PState where
   btype : UInt32 := 0
   /-- PSTATE.EXLOCK: GCS exception-state lock. -/
   exlock : Bool := false
+  /-- PSTATE.PAN: Privileged Access Never. -/
+  pan : Bool := false
+  /-- PSTATE.UAO: User Access Override. -/
+  uao : Bool := false
+  /-- PSTATE.DIT: Data Independent Timing. -/
+  dit : Bool := false
+  /-- PSTATE.SSBS: Speculative Store Bypass Safe. -/
+  ssbs : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
@@ -680,6 +688,15 @@ def sctlrTcfAsyncMode : UInt64 := (2 : UInt64) <<< 40
 def sctlrTcfAsymMode : UInt64 := (3 : UInt64) <<< 40
 /-- PSTATE.TCO lives at SPSR bit 25. -/
 def spsrTcoBit : UInt64 := (1 : UInt64) <<< 25
+/-- AArch64 SPSR PSTATE control bits: DIT[24], UAO[23], PAN[22], SSBS[12]. -/
+def spsrDitBit : UInt64 := (1 : UInt64) <<< 24
+def spsrUaoBit : UInt64 := (1 : UInt64) <<< 23
+def spsrPanBit : UInt64 := (1 : UInt64) <<< 22
+def spsrSsbsBit : UInt64 := (1 : UInt64) <<< 12
+/-- SCTLR_ELx PAN/SSBS control bits: SPAN[23], DSSBS[44], EPAN[57]. -/
+def sctlrSpanBit : UInt64 := (1 : UInt64) <<< 23
+def sctlrDssbsBit : UInt64 := (1 : UInt64) <<< 44
+def sctlrEpanBit : UInt64 := (1 : UInt64) <<< 57
 
 def elToBits (el : ExceptionLevel) : UInt64 :=
   match el with
@@ -695,6 +712,10 @@ def packPState (p : PState) : UInt64 :=
   (if p.i then (1 : UInt64) <<< 7 else 0) |||
   (if p.f then (1 : UInt64) <<< 6 else 0) |||
   (if p.tco then spsrTcoBit else 0) |||
+  (if p.dit then spsrDitBit else 0) |||
+  (if p.uao then spsrUaoBit else 0) |||
+  (if p.pan then spsrPanBit else 0) |||
+  (if p.ssbs then spsrSsbsBit else 0) |||
   (((p.btype &&& (3 : UInt32)).toUInt64) <<< 10) |||
   (if p.exlock then spsrExlockBit else 0) |||
   ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
@@ -1657,15 +1678,46 @@ def hcrEl2ValidMask : UInt64 :=
 /-- AArch64_IsUnprivAccessPriv: whether an unprivileged load/store is treated
     as privileged at the current exception level (FEAT_NV1/NVx and VHE host). -/
 def aarch64IsUnprivAccessPriv (m : MachineState) : Bool :=
-  match m.sys.currentEl with
-  | .el0 => false
-  | .el1 => (effectiveHcrNvx m &&& (3 : UInt32)) == 3
-  | .el2 => !(effectiveHcrE2H m && effectiveTge m)
-  | .el3 => true
+  let base :=
+    match m.sys.currentEl with
+    | .el0 => false
+    | .el1 => (effectiveHcrNvx m &&& (3 : UInt32)) == 3
+    | .el2 => !(effectiveHcrE2H m && effectiveTge m)
+    | .el3 => true
+  if m.sys.pstate.uao then m.sys.currentEl != .el0 else base
 
 /-- NV1 stage-1 translation permission mode: effective NVx[1]. -/
 def nv1Stage1Enabled (m : MachineState) : Bool :=
   (effectiveHcrNvx m &&& (2 : UInt32)) != 0
+
+/-- Privilege of an ordinary (privileged/user) data access at the current EL. -/
+def dataAccessPrivilege (m : MachineState) : AccessPrivilege :=
+  if m.sys.pstate.el == .el0 then .user else .kernel
+
+/-- Privilege of an unprivileged load/store (LDTR/STTR/GCSSTTR):
+    AArch64.IsUnprivAccessPriv, including FEAT_UAO at EL1/EL2/EL3. -/
+def unprivAccessPrivilege (m : MachineState) : AccessPrivilege :=
+  if aarch64IsUnprivAccessPriv m then .kernel else .user
+
+/-- PSTATE.PAN applies to privileged data accesses in the EL1&0 regime
+    (EL1 unless FEAT_NV1 stage-1 is active) and the VHE host EL2&0 regime. -/
+def panAppliesToData (m : MachineState) : Bool :=
+  match m.sys.currentEl with
+  | .el1 => !nv1Stage1Enabled m
+  | .el2 => effectiveHcrE2H m
+  | _ => false
+
+/-- Effective PSTATE.PAN gate on data accesses. -/
+def dataPanEnabled (m : MachineState) : Bool :=
+  m.sys.pstate.pan && panAppliesToData m
+
+/-- SCTLR_ELx supplying EPAN for the active translation regime. -/
+def panSctlrForEl (m : MachineState) : UInt64 :=
+  if m.sys.currentEl == .el2 then m.sys.sctlrEl2 else m.sys.sctlrEl1
+
+/-- Effective FEAT_PAN3 EPAN gate: PAN also blocks EL0-executable pages. -/
+def dataEpanEnabled (m : MachineState) : Bool :=
+  dataPanEnabled m && (panSctlrForEl m &&& sctlrEpanBit) != 0
 
 /-- SCTLR_ELx supplying FEAT_BTI BT/BT0 fields for the current EL. -/
 def btiSctlrForEl (m : MachineState) : UInt64 :=
@@ -1729,6 +1781,23 @@ def syncBtiFromCpu (m : MachineState) : MachineState :=
   { m with sys := { m.sys with
       pstate := { m.sys.pstate with btype := m.cpu.btype &&& (3 : UInt32) } } }
 
+/-- Copy PAN/UAO/DIT/SSBS PSTATE bits into the pure CPU state. -/
+def syncPstateToCpu (m : MachineState) : MachineState :=
+  { m with cpu := { m.cpu with
+      pan := m.sys.pstate.pan
+      uao := m.sys.pstate.uao
+      dit := m.sys.pstate.dit
+      ssbs := m.sys.pstate.ssbs } }
+
+/-- Commit PAN/UAO/DIT/SSBS from the pure CPU state back to PSTATE. -/
+def syncPstateFromCpu (m : MachineState) : MachineState :=
+  { m with sys := { m.sys with
+      pstate := { m.sys.pstate with
+        pan := m.cpu.pan
+        uao := m.cpu.uao
+        dit := m.cpu.dit
+        ssbs := m.cpu.ssbs } } }
+
 /-- EL2 is executing in host mode with HCR_EL2.E2H=1. -/
 def vheActive (m : MachineState) : Bool :=
   m.sys.currentEl == .el2 && effectiveHcrE2H m
@@ -1784,13 +1853,35 @@ def vectorOffset (kind : ExceptionKind) (source : ExceptionSource) : UInt64 :=
 def exceptionTarget (vbar : UInt64) (kind : ExceptionKind) (source : ExceptionSource) : UInt64 :=
   vectorBase vbar + vectorOffset kind source
 
+/-- Compute PSTATE on exception entry to `target`: mask DAIF, set TCO,
+    clear BTYPE and UAO, load SSBS from SCTLR_ELx.DSSBS, and set PAN when
+    SCTLR_ELx.SPAN=0 for EL1 or VHE host EL2. -/
+def exceptionEntryPstate (m : MachineState) (target : ExceptionLevel)
+    (saved : PState) : PState :=
+  let ssbs :=
+    match target with
+    | .el1 => (m.sys.sctlrEl1 &&& sctlrDssbsBit) != 0
+    | .el2 => (m.sys.sctlrEl2 &&& sctlrDssbsBit) != 0
+    | .el3 => (m.sys.sctlrEl3 &&& sctlrDssbsBit) != 0
+    | .el0 => saved.ssbs
+  let pan :=
+    match target with
+    | .el1 => if (m.sys.sctlrEl1 &&& sctlrSpanBit) == 0 then true else saved.pan
+    | .el2 =>
+        if effectiveHcrE2H m && effectiveTge m &&
+            (m.sys.sctlrEl2 &&& sctlrSpanBit) == 0 then true else saved.pan
+    | _ => saved.pan
+  { saved with
+      d := true, a := true, i := true, f := true, el := target,
+      tco := true, btype := 0, exlock := (gcsExceptionEntryExlock m target),
+      uao := false, ssbs := ssbs, pan := pan }
+
 /-- Take an exception directly to EL1, bypassing EL3/EL2 routing. This is
     used by virtual interrupt delivery, which always targets EL1. -/
 def takeExceptionToEl1 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
-  let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el1, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el1 }
+  let pstate : PState := exceptionEntryPstate m .el1 savedPstate
   let spsrPstate :=
     if m.sys.currentEl == .el1 && nvxReportsVirtualEl2 m then
       { savedPstate with virtualEl2 := true }
@@ -1811,8 +1902,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
     (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   if exceptionTargetsEl3 m kind then
-    let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el3 }
+    let pstate : PState := exceptionEntryPstate m .el3 savedPstate
     let sys :=
       { m.sys with
           currentEl := .el3
@@ -1825,8 +1915,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
     let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl3 kind source }
     { m with cpu := cpu, sys := sys }
   else if exceptionTargetsEl2 m kind then
-    let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el2 }
+    let pstate : PState := exceptionEntryPstate m .el2 savedPstate
     let sys :=
       { m.sys with
           currentEl := .el2
@@ -1844,8 +1933,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
 def takeExceptionToEl3 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
-  let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el3 }
+  let pstate : PState := exceptionEntryPstate m .el3 savedPstate
   let sys :=
     { m.sys with
         currentEl := .el3
@@ -1862,8 +1950,7 @@ def takeExceptionToEl3 (m : MachineState) (kind : ExceptionKind)
 def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
-  let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el2 }
+  let pstate : PState := exceptionEntryPstate m .el2 savedPstate
   let sys :=
     { m.sys with
         currentEl := .el2
@@ -2369,7 +2456,7 @@ deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
   | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl | .spsel
-  | .svcr | .fpmr | .tco
+  | .svcr | .fpmr | .tco | .dit | .ssbs
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
   | .pmccfiltrEl0 | .pmuserenrEl0
@@ -2389,6 +2476,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
+  | .pan | .uao
   | .tfsre0El1 | .accdataEl1
   | .gcscre0El1 | .gcscrEl1 | .gcsprEl0 | .gcsprEl1
   | .gcrEl1 | .rgsrEl1

@@ -506,6 +506,13 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkNonStreamingSveEnabledTarget m
       | .brk _ => none
       | .msrTcoImm _ => none
+      | .msrPstateImm field _ =>
+          if m.sys.currentEl == .el0 && (field == .pan || field == .uao) then
+            let target : ExceptionLevel :=
+              if effectiveTge m then .el2 else .el1
+            some { kind := .undefinedInstruction, target := target }
+          else none
+      | .unprivMem _ _ _ _ _ _ _ => none
       | .mops kind _ _ rd rs rn =>
           let valid :=
             match kind with
@@ -990,6 +997,8 @@ def instrWatchAccess? (s : State) (i : Instr) : Option (UInt64 × Nat × Bool) :
       some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, false)
   | .vFp (.misc (.sturSized bits _ rn imm9)) =>
       some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, true)
+  | .vFp (.misc (.smeZtOp (.unprivMem isLoad bits _ _ _ rn imm9))) =>
+      some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, !isLoad)
   | .vFp (.misc (.fpLoad isDouble mode _ rn imm9)) =>
       let base := s.getReg rn true
       let offset := UInt64.ofInt (sextBits imm9 9)
@@ -1202,8 +1211,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | some mMops => .running (advance mMops)
   | none =>
   match stepWithSystemVl
-      (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))))) with
-  | .running s => finishNormalStep m (syncBtiFromCpu (syncMteFromCpu { m with cpu := s }))
+      (syncPstateToCpu (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))))) with
+  | .running s => finishNormalStep m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

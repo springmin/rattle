@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4765 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4828 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -783,6 +783,19 @@ Implemented in `arm64/lean`:
   descriptor GP bit [50] guarded-page detection through the EL1 MMU with
   TLB attrs, BranchTarget exceptions (EC=0x0D, ISS=btype) with EL0/EL1/EL2/EL3
   and TGE routing, and Arm64Example/Bti.lean,
+  FEAT_PAN / FEAT_PAN3 / FEAT_UAO / FEAT_SSBS / FEAT_DIT PSTATE control
+  instructions and accessors: PAN/UAO/DIT/SSBS system registers,
+  `MSR PAN/UAO/DIT/SSBS, #imm`, EL0 undefined traps for PAN/UAO accesses,
+  SPSR_ELx bits DIT[24]/UAO[23]/PAN[22]/SSBS[12] pack/unpack, exception
+  entry clearing UAO, loading SSBS from SCTLR_ELx.DSSBS, setting PAN for
+  EL1 or VHE host EL2 when SCTLR_ELx.SPAN=0, preserving DIT, and ERET
+  restore; effective PAN/EPAN stage-1 permission checks on privileged
+  data accesses including TLB-hit re-checks and NV1 disable; UAO-aware
+  LDTR/STTR family encodings and MMU/pure execution (LDTR/LDTRB/LDTRH/
+  LDTRSB/LDTRSH/LDTRSW and STTR/STTRB/STTRH), AArch64.IsUnprivAccessPriv
+  with FEAT_UAO, and Arm64Example/PstatePriv.lean. FEAT_DIF is not
+  present in the referenced 2025-06 Arm architecture pseudocode and
+  register documentation and remains unmodeled,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

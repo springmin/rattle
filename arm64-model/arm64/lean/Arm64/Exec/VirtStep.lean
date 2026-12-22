@@ -235,12 +235,10 @@ def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
   | some e => .ok (e.paPage ||| (va &&& 0xFFF)) v
   | none =>
       let mem := v.host.cpu.mem
-      let priv :=
-        if v.host.sys.pstate.el == .el0 then AccessPrivilege.user else AccessPrivilege.kernel
+      let priv := dataAccessPrivilege v.host
       let s1 : TranslationResult :=
         if !mmuEnabled v.host.sys.sctlrEl1 then .ok va 0
-        else translateAccessWithNv1 .g4k v.host.sys.ttbr0El1 mem va access priv
-          (nv1Stage1Enabled v.host)
+        else translateStage1For v.host va access priv
       match s1 with
       | .fault f =>
           let host' := translationFaultState v.host f va

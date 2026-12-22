@@ -241,6 +241,10 @@ pub data SysRegId : Type 0 where
   iccDirEl1 : SysRegId
   svcr : SysRegId
   tco : SysRegId
+  pan : SysRegId
+  uao : SysRegId
+  dit : SysRegId
+  ssbs : SysRegId
   scrEl3 : SysRegId
   vbarEl3 : SysRegId
   elrEl3 : SysRegId
@@ -294,6 +298,10 @@ sysRegCode csselrEl1 = 0xD53A0000
 sysRegCode spEl0 = 0xD5384100
 sysRegCode spEl1 = 0xD53C4100
 sysRegCode tco = 0xD53B42E0
+sysRegCode pan = 0xD5384260
+sysRegCode uao = 0xD5384280
+sysRegCode dit = 0xD53B42A0
+sysRegCode ssbs = 0xD53B42C0
 sysRegCode cntpTvalEl0 = 0xD53BE200
 sysRegCode cntvTvalEl0 = 0xD53BE300
 sysRegCode tpidrEl2 = 0xD53CD040
@@ -1515,3 +1523,19 @@ abbrev pub esrForBranchTargetBase : ℕ
 esrForBranchTargetBase = 0x36000000
 abbrev pub guardedPageBit : ℕ
 guardedPageBit = 0x4000000000000
+
+-- FEAT_PAN / FEAT_PAN3 / FEAT_UAO / FEAT_SSBS / FEAT_DIT PSTATE/SCTLR bits.
+abbrev pub spsrDitBit : ℕ
+spsrDitBit = 0x1000000
+abbrev pub spsrUaoBit : ℕ
+spsrUaoBit = 0x800000
+abbrev pub spsrPanBit : ℕ
+spsrPanBit = 0x400000
+abbrev pub spsrSsbsBit : ℕ
+spsrSsbsBit = 0x1000
+abbrev pub sctlrSpanBit : ℕ
+sctlrSpanBit = 0x800000
+abbrev pub sctlrDssbsBit : ℕ
+sctlrDssbsBit = 0x100000000000
+abbrev pub sctlrEpanBit : ℕ
+sctlrEpanBit = 0x200000000000000
