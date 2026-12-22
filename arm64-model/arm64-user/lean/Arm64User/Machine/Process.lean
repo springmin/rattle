@@ -1891,6 +1891,97 @@ def ProcessTable.setitimerSyscall (t : ProcessTable) (pid which newPtr oldPtr : 
               ({ t with entries := entries' }, 0)
           | _, _ => (t, errnoValue einval)
 
+private def writeSigtimedwaitInfo (mem : Memory) (addr : UInt64) (signo : Nat) : Memory :=
+  let m := clearSiginfo mem addr
+  m.write32 (addr + UInt64.ofNat siginfoSignoOffset) (UInt32.ofNat signo)
+
+private def ProcessTable.consumeSigtimedwait (t : ProcessTable) (pid setMask infoPtr : UInt64) :
+    Option (ProcessTable × UInt64) :=
+  match t.find? pid with
+  | none => none
+  | some p =>
+      let due := p.signals.pending &&& setMask
+      if due == 0 then none
+      else
+        let probe : SignalState := { pending := due, blocked := 0 }
+        match probe.nextDeliverable? with
+        | none => none
+        | some signo =>
+            let mem :=
+              if infoPtr != 0 then writeSigtimedwaitInfo p.machine.cpu.mem infoPtr signo
+              else p.machine.cpu.mem
+            let p' := { p with
+              signals := { p.signals with pending := p.signals.pending &&& ~~~sigBit signo },
+              machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem } } }
+            let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+            some ({ t with entries := entries' }, signo.toUInt64)
+
+private def earliestItimerDeadline (p : Process) (now : UInt64) : Option UInt64 :=
+  let rec go (best : Option UInt64) : List (UInt64 × ItimerState) → Option UInt64
+    | [] => best
+    | (_, st) :: rest =>
+        match st.nextExpiry with
+        | some d =>
+            if d > now then
+              let best' := match best with
+                | none => some d
+                | some b => if d < b then some d else some b
+              go best' rest
+            else go best rest
+        | none => go best rest
+  go none p.itimers
+
+def ProcessTable.rtSigpendingSyscall (t : ProcessTable) (pid setPtr sigsetsize : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if sigsetsize != 8 then (t, errnoValue einval)
+      else if setPtr == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem.write64 setPtr (p.signals.pending &&& p.signals.blocked)
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries' }, 0)
+
+def ProcessTable.rtSigtimedwaitSyscall (t : ProcessTable) (pid setPtr infoPtr timeoutPtr
+    sigsetsize : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if sigsetsize != 8 then (t, errnoValue einval)
+      else if setPtr == 0 then (t, errnoValue efault)
+      else
+        let setMask := p.machine.cpu.mem.read64 setPtr
+        let timeoutNsOpt : Option UInt64 :=
+          if timeoutPtr == 0 then none
+          else timespecToNs (p.machine.cpu.mem.read64 timeoutPtr)
+            (p.machine.cpu.mem.read64 (timeoutPtr + 8))
+        if timeoutPtr != 0 && timeoutNsOpt.isNone then (t, errnoValue einval)
+        else
+          match t.consumeSigtimedwait pid setMask infoPtr with
+          | some res => res
+          | none =>
+              if timeoutPtr != 0 && timeoutNsOpt == some 0 then
+                (t, errnoValue eagain)
+              else
+                let target :=
+                  match timeoutNsOpt with
+                  | some ns =>
+                      if t.virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
+                      else t.virtualNs + ns
+                  | none =>
+                      match earliestItimerDeadline p t.virtualNs with
+                      | some d => d
+                      | none => t.virtualNs
+                let tAdv := t.advanceVirtualTime target
+                match tAdv.consumeSigtimedwait pid setMask infoPtr with
+                | some res => res
+                | none => (tAdv, errnoValue eagain)
+
 def ProcessTable.clockGettimeSyscall (t : ProcessTable) (pid clockid ts : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -3182,6 +3273,9 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
       | .nanosleep req rem => t.nanosleepSyscall pid req rem
       | .getitimer which curr => t.getitimerSyscall pid which curr
+      | .rtSigpending setPtr sigsetsize => t.rtSigpendingSyscall pid setPtr sigsetsize
+      | .rtSigtimedwait setPtr infoPtr timeoutPtr sigsetsize =>
+          t.rtSigtimedwaitSyscall pid setPtr infoPtr timeoutPtr sigsetsize
       | .setitimer which newValue oldValue =>
           t.setitimerSyscall pid which newValue oldValue
       | .clockGettime clockid ts => t.clockGettimeSyscall pid clockid ts

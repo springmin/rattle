@@ -252,6 +252,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c itimer-signal failed: exit=$rc" >&2; exit 1; }
   echo "ok c-itimer-signal: exit=$rc"
 
+  # Realistic freestanding C static program: rt_sigpending + rt_sigtimedwait.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/sigtimedwait_signal.c" -o "$tmp/sigtimedwait_signal.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/sigtimedwait_signal_start.S" -o "$tmp/sigtimedwait_signal_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/sigtimedwait_signal_start.o" "$tmp/sigtimedwait_signal.o" -o "$tmp/sigtimedwait_signal.elf"
+  set +e; ( cd "$tmp" && "$runner" ./sigtimedwait_signal.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c sigtimedwait-signal failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-sigtimedwait-signal: exit=$rc"
+
   # Realistic freestanding C static program: ppoll + pselect6 multiplexing.
   clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/poll_select.c" -o "$tmp/poll_select.o"
   clang --target=aarch64-linux-gnu -c "$here/c/poll_select_start.S" -o "$tmp/poll_select_start.o"

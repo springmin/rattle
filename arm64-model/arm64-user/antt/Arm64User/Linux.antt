@@ -748,3 +748,9 @@ abbrev pub itimervalValueOffset : ℕ
 itimervalValueOffset = 16
 abbrev pub microsPerSec : ℕ
 microsPerSec = 1000000
+
+-- rt_sigpending / rt_sigtimedwait syscall numbers.
+abbrev pub sysRtSigpending : ℕ
+sysRtSigpending = 136
+abbrev pub sysRtSigtimedwait : ℕ
+sysRtSigtimedwait = 137

@@ -717,6 +717,40 @@ private def advanceRunnerVirtual (proc : RunnerProcess) (now target : UInt64) :
   let (its, fired) := tickItimersR target 0 proc.itimers
   ({ proc with itimers := its, groupPending := proc.groupPending ||| fired }, target)
 
+private def consumeTimedWaitR (proc : RunnerProcess) (signals : SignalState)
+    (mem : Memory) (setMask infoPtr : UInt64) :
+    Option (RunnerProcess × SignalState × Memory × UInt64) :=
+  let due := (signals.pending ||| proc.groupPending) &&& setMask
+  if due == 0 then none
+  else
+    let probe : SignalState := { pending := due, blocked := 0 }
+    match probe.nextDeliverable? with
+    | none => none
+    | some signo =>
+        let mem' :=
+          if infoPtr != 0 then
+            let m := clearSiginfo mem infoPtr
+            m.write32 infoPtr (UInt32.ofNat signo)
+          else mem
+        let sigs' := { signals with pending := signals.pending &&& ~~~sigBit signo }
+        let proc' := { proc with groupPending := proc.groupPending &&& ~~~sigBit signo }
+        some (proc', sigs', mem', signo.toUInt64)
+
+private def earliestItimerDeadlineR (proc : RunnerProcess) (now : UInt64) : Option UInt64 :=
+  let rec go (best : Option UInt64) : List (UInt64 × ItimerState) → Option UInt64
+    | [] => best
+    | (_, st) :: rest =>
+        match st.nextExpiry with
+        | some d =>
+            if d > now then
+              let best' := match best with
+                | none => some d
+                | some b => if d < b then some d else some b
+              go best' rest
+            else go best rest
+        | none => go best rest
+  go none proc.itimers
+
 private def findProcessIndex? (ps : Array RunnerProcess) (pid : UInt64) : Option Nat :=
   Id.run do
     let mut res : Option Nat := none
@@ -3666,6 +3700,61 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 let size := mem.read64 (ss + 16)
                 threadAlt := if flags == ssDisable then {} else { sp := ssp, size := size, flags := flags }
                 st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysRtSigpending then
+              let setPtr := s'.getReg (x 0)
+              let sigsetsize := s'.getReg (x 1)
+              if sigsetsize != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if setPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let pending := (threadSignals.pending ||| proc.groupPending) &&& threadSignals.blocked
+                let mem := s'.mem.write64 setPtr pending
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysRtSigtimedwait then
+              let setPtr := s'.getReg (x 0)
+              let infoPtr := s'.getReg (x 1)
+              let timeoutPtr := s'.getReg (x 2)
+              let sigsetsize := s'.getReg (x 3)
+              if sigsetsize != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if setPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let setMask := s'.mem.read64 setPtr
+                let timeoutNsOpt : Option UInt64 :=
+                  if timeoutPtr == 0 then none
+                  else timespecNsR (s'.mem.read64 timeoutPtr) (s'.mem.read64 (timeoutPtr + 8))
+                if timeoutPtr != 0 && timeoutNsOpt.isNone then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  match consumeTimedWaitR proc threadSignals s'.mem setMask infoPtr with
+                  | some (p1, sigs1, mem1, r) =>
+                      proc := p1
+                      threadSignals := sigs1
+                      st := { (s'.setReg (x 0) r) with mem := mem1 }
+                  | none =>
+                      if timeoutPtr != 0 && timeoutNsOpt == some 0 then
+                        st := s'.setReg (x 0) (errnoValue eagain)
+                      else
+                        let target :=
+                          match timeoutNsOpt with
+                          | some ns =>
+                              if virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
+                              else virtualNs + ns
+                          | none =>
+                              match earliestItimerDeadlineR proc virtualNs with
+                              | some d => d
+                              | none => virtualNs
+                        let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                        proc := pAdv
+                        virtualNs := vAdv
+                        match consumeTimedWaitR proc threadSignals s'.mem setMask infoPtr with
+                        | some (p1, sigs1, mem1, r) =>
+                            proc := p1
+                            threadSignals := sigs1
+                            st := { (s'.setReg (x 0) r) with mem := mem1 }
+                        | none => st := s'.setReg (x 0) (errnoValue eagain)
             else if nr == Linux.sysRtSigaction then
               let signo := (s'.getReg (x 0)).toNat
               let act := s'.getReg (x 1)
