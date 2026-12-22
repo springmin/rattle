@@ -1160,10 +1160,15 @@ private def earliestTimerDeadlineForR (proc : RunnerProcess)
           | some stT =>
               match stT.nextExpiry with
               | some d =>
-                  if d > now then
+                  let nowClock := clockNowNs stT.clockId now
+                  if d > nowClock then
+                    let delta := d - nowClock
+                    let target :=
+                      if now > 0xFFFFFFFFFFFFFFFF - delta then 0xFFFFFFFFFFFFFFFF
+                      else now + delta
                     match best with
-                    | none => best := some d
-                    | some b => if d < b then best := some d
+                    | none => best := some target
+                    | some b => if target < b then best := some target
               | none => pure ()
           | none => pure ()
       | _ => pure ()
@@ -1216,7 +1221,7 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       match timerfdLookup? tfds timerId with
       | none => 0
       | some stT =>
-          let ticked := tickTimerfdR stT virtualNs
+          let ticked := tickTimerfdR stT (clockNowNs stT.clockId virtualNs)
           if ticked.expirations > 0 then epollIn else 0
   | .epoll _ => 0
 
@@ -2993,7 +2998,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             let valNsec := s'.mem.read64 (newValue + 24)
                             match timespecNsR intSec intNsec, timespecNsR valSec valNsec with
                             | some intervalNs, some valueNs =>
-                                let oldRem := timerfdRemainingR stT virtualNs
+                                let nowClock := clockNowNs stT.clockId virtualNs
+                                let oldRem := timerfdRemainingR stT nowClock
                                 let mem :=
                                   if oldValue != 0 then
                                     writeItimerspecR s'.mem oldValue stT.intervalNs oldRem
@@ -3005,8 +3011,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                     let deadline :=
                                       if (flags &&& timerAbstime) != 0 then valueNs
                                       else
-                                        let d := virtualNs + valueNs
-                                        if d < virtualNs then 0xFFFFFFFFFFFFFFFF else d
+                                        let d := nowClock + valueNs
+                                        if d < nowClock then 0xFFFFFFFFFFFFFFFF else d
                                     { stT with intervalNs := intervalNs, nextExpiry := some deadline, expirations := 0 }
                                 timerfds := timerfdSet timerfds timerId stT'
                                 st := { (s'.setReg (x 0) 0) with mem := mem }
@@ -3027,7 +3033,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             st := s'.setReg (x 0) (errnoValue efault)
                           else
                             let mem := writeItimerspecR s'.mem currValue stT.intervalNs
-                              (timerfdRemainingR stT virtualNs)
+                              (timerfdRemainingR stT (clockNowNs stT.clockId virtualNs))
                             st := { (s'.setReg (x 0) 0) with mem := mem }
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysSignalfd4 then
@@ -3473,10 +3479,60 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               threadSignals := { threadSignals with blocked := blockedRestored }
               st := stRestored
             else if nr == Linux.sysClockGettime then
+              let clockid := s'.getReg (x 0)
               let ts := s'.getReg (x 1)
-              let mem1 := s'.mem.write64 ts (1700000000 : UInt64)
-              let mem1 := mem1.write64 (ts + 8) (123 : UInt64)
-              st := (s'.setReg (x 0) 0) |> fun x => { x with mem := mem1 }
+              if !clockIdSupported clockid then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if ts == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let now := clockNowNs clockid virtualNs
+                let mem := s'.mem.write64 ts (now / nanosPerSec)
+                let mem := mem.write64 (ts + 8) (now % nanosPerSec)
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysClockGetres then
+              let clockid := s'.getReg (x 0)
+              let res := s'.getReg (x 1)
+              if !clockIdSupported clockid then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let mem :=
+                  if res != 0 then
+                    (s'.mem.write64 res 0).write64 (res + 8) clockResolutionNs
+                  else s'.mem
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysClockNanosleep then
+              let clockid := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let req := s'.getReg (x 2)
+              let rem := s'.getReg (x 3)
+              if !clockIdSupported clockid then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& ~~~timerAbstime) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if req == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let sec := s'.mem.read64 req
+                let nsec := s'.mem.read64 (req + 8)
+                match timespecNsR sec nsec with
+                | none => st := s'.setReg (x 0) (errnoValue einval)
+                | some valueNs =>
+                    let nowV := virtualNs
+                    let nowClock := clockNowNs clockid nowV
+                    let delta :=
+                      if (flags &&& timerAbstime) != 0 then
+                        if valueNs > nowClock then valueNs - nowClock else 0
+                      else valueNs
+                    let target :=
+                      if nowV > 0xFFFFFFFFFFFFFFFF - delta then 0xFFFFFFFFFFFFFFFF
+                      else nowV + delta
+                    virtualNs := target
+                    let mem :=
+                      if rem != 0 then
+                        (s'.mem.write64 rem 0).write64 (rem + 8) 0
+                      else s'.mem
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysRead then
               let fd := s'.getReg (x 0)
               let buf := s'.getReg (x 1)
@@ -3537,7 +3593,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           if count < 8 then
                             st := s'.setReg (x 0) (errnoValue einval)
                           else
-                            let ticked := tickTimerfdR stT virtualNs
+                            let nowClock := clockNowNs stT.clockId virtualNs
+                            let ticked := tickTimerfdR stT nowClock
                             if ticked.expirations > 0 then
                               let value := ticked.expirations
                               let mem := s'.mem.write64 buf value
@@ -3546,11 +3603,15 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             else
                               match ticked.nextExpiry with
                               | some deadline =>
-                                  if !stT.nonblock && deadline > virtualNs then
+                                  if !stT.nonblock && deadline > nowClock then
+                                    let delta := deadline - nowClock
+                                    let newVirtual :=
+                                      if virtualNs > 0xFFFFFFFFFFFFFFFF - delta then 0xFFFFFFFFFFFFFFFF
+                                      else virtualNs + delta
                                     let ticked2 := tickTimerfdR ticked deadline
                                     let value := if ticked2.expirations > 0 then ticked2.expirations else 1
                                     let mem := s'.mem.write64 buf value
-                                    virtualNs := deadline
+                                    virtualNs := newVirtual
                                     timerfds := timerfdSet timerfds timerId { ticked2 with expirations := 0 }
                                     st := { (s'.setReg (x 0) 8) with mem := mem }
                                   else

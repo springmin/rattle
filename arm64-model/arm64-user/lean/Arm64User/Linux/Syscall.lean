@@ -74,6 +74,8 @@ inductive Syscall where
   | rtSigprocmask (how set oldset : UInt64)
   | rtSigreturn
   | clockGettime (clockid ts : UInt64)
+  | clockGetres (clockid res : UInt64)
+  | clockNanosleep (clockid flags req rem : UInt64)
   | exit (code : UInt64)
   | exitGroup (code : UInt64)
   | wait4 (pid status options rusage : UInt64)
@@ -163,6 +165,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 135 => .rtSigprocmask a0 a1 a2
   | 139 => .rtSigreturn
   | 113 => .clockGettime a0 a1
+  | 114 => .clockGetres a0 a1
+  | 115 => .clockNanosleep a0 a1 a2 a3
   | 93 => .exit a0
   | 94 => .exitGroup a0
   | 260 => .wait4 a0 a1 a2 a3

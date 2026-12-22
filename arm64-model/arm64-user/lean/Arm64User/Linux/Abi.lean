@@ -54,6 +54,8 @@ abbrev sysFutex : UInt64 := 98
 abbrev sysSetRobustList : UInt64 := 99
 abbrev sysGetRobustList : UInt64 := 100
 abbrev sysClockGettime : UInt64 := 113
+abbrev sysClockGetres : UInt64 := 114
+abbrev sysClockNanosleep : UInt64 := 115
 abbrev sysRtSigaction : UInt64 := 134
 abbrev sysRtSigreturn : UInt64 := 139
 abbrev sysRtSigprocmask : UInt64 := 135
@@ -332,6 +334,19 @@ abbrev itimerspecSize : Nat := 32
 abbrev itimerspecIntervalOffset : Nat := 0
 abbrev itimerspecValueOffset : Nat := 16
 abbrev nanosPerSec : UInt64 := 1000000000
+abbrev clockRealtimeBaseNs : UInt64 := 1700000000000000123
+abbrev clockResolutionNs : UInt64 := 1
+
+def clockIdSupported (clockId : UInt64) : Bool :=
+  clockId == clockRealtime || clockId == clockMonotonic || clockId == clockBoottime
+
+/-- Modeled clock value in nanoseconds from `virtualNs` elapsed time. The
+    realtime clock starts at the same epoch as the vDSO clock_gettime model. -/
+def clockNowNs (clockId virtualNs : UInt64) : UInt64 :=
+  if clockId == clockRealtime then
+    if virtualNs > 0xFFFFFFFFFFFFFFFF - clockRealtimeBaseNs then 0xFFFFFFFFFFFFFFFF
+    else clockRealtimeBaseNs + virtualNs
+  else virtualNs
 
 /-- eventfd/epoll/statx ABI constants. -/
 abbrev efdSemaphore : UInt64 := 1

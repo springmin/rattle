@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (645 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (653 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1242,7 +1242,10 @@ Implemented in `arm64/lean`:
   `timerfd_settime`/`timerfd_gettime` with absolute/relative/periodic timers,
   deterministic virtual-time advancement on `epoll_pwait` timeouts and blocking
   reads, expiration counter reads, fcntl flags and epoll readiness, tested in
-  `Arm64Example/UserTimerfd.lean`
+  `Arm64Example/UserTimerfd.lean`; coherent `clock_gettime`/`clock_getres`/
+  `clock_nanosleep` virtual-time semantics with a realtime epoch base shared
+  with timerfd's realtime/monotonic/boottime clock domains, relative/absolute
+  sleeps and past-deadline handling, tested in `Arm64Example/UserClock.lean`
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -1255,8 +1258,9 @@ Implemented in `arm64/lean`:
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`), and FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), plus the compiled freestanding C file/mmap and
-  epoll/statx, socket, signalfd and timerfd programs (`c-file-shared`,
-  `c-epoll-statx`, `c-socket-echo`, `c-signalfd-signal`, `c-timerfd-timer`)
+  epoll/statx, socket, signalfd, timerfd and coherent clock programs
+  (`c-file-shared`, `c-epoll-statx`, `c-socket-echo`, `c-signalfd-signal`,
+  `c-timerfd-timer`, `c-clock-time`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
   handler dispatch/return and `rt_sigreturn`, vDSO page code emission/execution and
   `clock_gettime` fallback syscall, process fork, round-robin scheduler with quantum ticks
@@ -1370,6 +1374,12 @@ Implemented in `arm64/lean`:
   deterministic virtual-time advancement from `epoll_pwait` timeouts and drain
   readiness observed through epoll; validated by the compiled freestanding static
   AArch64 program `arm64-examples/c/timerfd_timer.c` (`c-timerfd-timer`)
+- `arm64-run` coherent clock syscalls: `clock_gettime` for realtime/monotonic/
+  boottime (realtime epoch base plus virtual elapsed time), `clock_getres`
+  (1ns resolution, NULL allowed), and `clock_nanosleep` relative/absolute with
+  realtime/monotonic clock domains, zeroed remaining-time buffer and virtual-time
+  advancement integrated with timerfd; validated by the compiled freestanding
+  static AArch64 program `arm64-examples/c/clock_time.c` (`c-clock-time`)
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and

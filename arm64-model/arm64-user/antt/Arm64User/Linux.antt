@@ -682,3 +682,13 @@ abbrev pub itimerspecValueOffset : ℕ
 itimerspecValueOffset = 16
 abbrev pub nanosPerSec : ℕ
 nanosPerSec = 1000000000
+
+-- clock_gettime/clock_getres/clock_nanosleep virtual-time ABI constants.
+abbrev pub sysClockGetres : ℕ
+sysClockGetres = 114
+abbrev pub sysClockNanosleep : ℕ
+sysClockNanosleep = 115
+abbrev pub clockRealtimeBaseNs : ℕ
+clockRealtimeBaseNs = 1700000000000000123
+abbrev pub clockResolutionNs : ℕ
+clockResolutionNs = 1
