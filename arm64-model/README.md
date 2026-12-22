@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4337 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4398 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -717,6 +717,14 @@ Implemented in `arm64/lean`:
   TCR-derived TBI0/TBI1/TBID0/TBID1/MTX0/MTX1 interaction preserving TBI
   top-byte/tag nibble or MTX tag nibble across sign/auth/strip;
   Arm64Example/PauthModes.lean,
+  Checked pointer arithmetic (FEAT_CPA/FEAT_CPA2): scalar ADDPT/SUBPT and
+  MADDPT/MSUBPT, SVE ADDPT/SUBPT (unpredicated and predicated) and SVE
+  MADPT/MLAPT with signed 64-bit multiply overflow detection,
+  SCTLR2_EL1/SCTLR2_EL2/SCTLR2_EL3 MRS/MSR with CPTA/CPTA0/CPTM/CPTM0
+  writable masks and SCR_EL3.SCTLR2En/HCRX_EL2.SCTLR2En enable and EL2/EL3
+  trap routing, PointerCheckAtEL top-byte and non-canonical bit-55/bit-54
+  poisoning, non-streaming SVE/FA64 access checks, and
+  Arm64Example/Cpa.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

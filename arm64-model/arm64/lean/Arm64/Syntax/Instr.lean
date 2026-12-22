@@ -458,6 +458,10 @@ inductive SmeZtOp where
   | pauth (op : PauthOp) (rd rn rm : Reg)
   | pauthBranch (op : PauthBranchOp) (rn rm : Reg)
   | pauthRet (isEret isKeyB : Bool)
+  | cpaAdd (isSub : Bool) (rd rn rm : Reg)
+  | cpaMul (isSub : Bool) (rd rn rm ra : Reg)
+  | sveCpaAdd (isSub predicated : Bool) (pg : UInt32) (zd zn zm : Reg)
+  | sveCpaMul (isLapt : Bool) (zd zn zm : Reg)
   | brk (imm16 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
@@ -833,7 +837,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive SysRegId where
   | actlrEl1
-  | ttbr0El1 | ttbr1El1 | sctlrEl1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
+  | ttbr0El1 | ttbr1El1 | sctlrEl1 | sctlr2El1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
   | gcrEl1 | rgsrEl1
@@ -854,6 +858,7 @@ inductive SysRegId where
   | erxPfGfEl1 | erxPfGctlEl1 | erxPfGcdnEl1
   | ctrEl0 | ccsidrEl1 | clidrEl1 | ccsidr2El1 | csselrEl1
   | hcrEl2 | vttbrEl2 | vncrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2
+  | sctlr2El2
   | esrEl2 | farEl2 | spEl2
   | tpidrEl2 | vmpidrEl2 | cntpoffEl2 | hcrxEl2 | hstrEl2 | tfsrEl2 | mdcrEl2
   | hfgrtrEl2 | hfgwtrEl2 | hdfgrtrEl2 | hdfgwtrEl2 | hfgitrEl2
@@ -882,7 +887,7 @@ inductive SysRegId where
   | svcr
   | fpmr
   | scrEl3 | vbarEl3 | elrEl3 | spsrEl3 | esrEl3 | farEl3
-  | sctlrEl3 | ttbr0El3 | tcrEl3 | mairEl3 | cptrEl3 | smcrEl3
+  | sctlrEl3 | sctlr2El3 | ttbr0El3 | tcrEl3 | mairEl3 | cptrEl3 | smcrEl3
   | fgwte3El3 | mdcrEl3
 deriving DecidableEq, Repr, Inhabited
 
@@ -891,6 +896,7 @@ def SysRegId.code : SysRegId → UInt32
   | .ttbr0El1 => 0xD5382000
   | .ttbr1El1 => 0xD5382020
   | .sctlrEl1 => 0xD5381000
+  | .sctlr2El1 => 0xD5381060
   | .tcrEl1 => 0xD5382040
   | .mairEl1 => 0xD538A200
   | .cpacrEl1 => 0xD5381040
@@ -1068,6 +1074,7 @@ def SysRegId.code : SysRegId → UInt32
   | .cntvoffEl2 => 0xD53CE060
   | .cnthctlEl2 => 0xD53CE100
   | .sctlrEl2 => 0xD53C1000
+  | .sctlr2El2 => 0xD53C1060
   | .ttbr0El2 => 0xD53C2000
   | .tcrEl2 => 0xD53C2040
   | .mairEl2 => 0xD53CA200
@@ -1087,6 +1094,7 @@ def SysRegId.code : SysRegId → UInt32
   | .esrEl3 => 0xD53E5200
   | .farEl3 => 0xD53E6000
   | .sctlrEl3 => 0xD53E1000
+  | .sctlr2El3 => 0xD53E1060
   | .cptrEl3 => 0xD53E1140
   | .smcrEl3 => 0xD53E12C0
   | .ttbr0El3 => 0xD53E2000

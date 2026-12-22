@@ -594,6 +594,10 @@ pub data Instr : Type 0 where
   pauth : PauthOp → Reg → Reg → Reg → Instr
   pauthBranch : PauthBranchOp → Reg → Reg → Instr
   pauthRet : Bool → Bool → Instr
+  cpaAdd : Bool → Reg → Reg → Reg → Instr
+  cpaMul : Bool → Reg → Reg → Reg → Reg → Instr
+  sveCpaAdd : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  sveCpaMul : Bool → Reg → Reg → Reg → Instr
   sveFpCvtNt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtLt : ℕ → ℕ → Reg → Reg → Instr
   sveFpCvtX : ℕ → Reg → Reg → Instr
@@ -4062,3 +4066,45 @@ abbrev pub pauthEretaaEncoding : ℕ
 pauthEretaaEncoding = 0xD69F0BFF
 abbrev pub pauthEretabEncoding : ℕ
 pauthEretabEncoding = 0xD69F0FFF
+
+-- FEAT_CPA scalar and SVE instruction encodings.
+abbrev pub cpaAddBase : ℕ
+cpaAddBase = 0x9A002000
+abbrev pub cpaSubBase : ℕ
+cpaSubBase = 0xDA002000
+abbrev pub cpaAddMask : ℕ
+cpaAddMask = 0xFFE0FC00
+abbrev pub cpaMulBase : ℕ
+cpaMulBase = 0x9B600000
+abbrev pub cpaMsubBase : ℕ
+cpaMsubBase = 0x9B608000
+abbrev pub cpaMulMask : ℕ
+cpaMulMask = 0xFFE08000
+abbrev pub cpaRdShift : ℕ
+cpaRdShift = 0
+abbrev pub cpaRnShift : ℕ
+cpaRnShift = 5
+abbrev pub cpaRaShift : ℕ
+cpaRaShift = 10
+abbrev pub cpaRmShift : ℕ
+cpaRmShift = 16
+abbrev pub sveCpaAddBase : ℕ
+sveCpaAddBase = 0x04E00800
+abbrev pub sveCpaSubBase : ℕ
+sveCpaSubBase = 0x04E00C00
+abbrev pub sveCpaAddMask : ℕ
+sveCpaAddMask = 0xFFE0FC00
+abbrev pub sveCpaPredAddBase : ℕ
+sveCpaPredAddBase = 0x04C40000
+abbrev pub sveCpaPredSubBase : ℕ
+sveCpaPredSubBase = 0x04C50000
+abbrev pub sveCpaPredMask : ℕ
+sveCpaPredMask = 0xFFFFE000
+abbrev pub sveCpaPgShift : ℕ
+sveCpaPgShift = 10
+abbrev pub sveCpaMadptBase : ℕ
+sveCpaMadptBase = 0x44C0D800
+abbrev pub sveCpaMlaptBase : ℕ
+sveCpaMlaptBase = 0x44C0D000
+abbrev pub sveCpaMulMask : ℕ
+sveCpaMulMask = 0xFFE0FC00

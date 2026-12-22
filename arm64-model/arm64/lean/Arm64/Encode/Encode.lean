@@ -2783,6 +2783,41 @@ def encode (i : Instr) : UInt32 :=
                     if isKeyB then 0xD69F0FFF else 0xD69F0BFF
                   else
                     if isKeyB then 0xD65F0FFF else 0xD65F0BFF
+              | .cpaAdd isSub rd rn rm =>
+                  if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
+                  else
+                    let base : UInt32 := if isSub then 0xDA002000 else 0x9A002000
+                    base ||| (rm.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .cpaMul isSub rd rn rm ra =>
+                  if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 ||
+                      ra.val >= 32 then 0
+                  else
+                    let base : UInt32 := if isSub then 0x9B608000 else 0x9B600000
+                    base ||| (rm.val.toUInt32 <<< 16) |||
+                      (ra.val.toUInt32 <<< 10) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .sveCpaAdd isSub predicated pg zd zn zm =>
+                  if zd.val >= 32 || zn.val >= 32 || zm.val >= 32 then 0
+                  else if predicated then
+                    if pg > 7 then 0
+                    else
+                      let base : UInt32 :=
+                        if isSub then 0x04C50000 else 0x04C40000
+                      base ||| ((pg &&& 7) <<< 10) |||
+                        (zm.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                  else
+                    let base : UInt32 :=
+                      if isSub then 0x04E00C00 else 0x04E00800
+                    base ||| (zm.val.toUInt32 <<< 16) |||
+                      (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+              | .sveCpaMul isLapt zd zn zm =>
+                  if zd.val >= 32 || zn.val >= 32 || zm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if isLapt then 0x44C0D000 else 0x44C0D800
+                    base ||| (zm.val.toUInt32 <<< 16) |||
+                      (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .brk imm16 =>
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .sveFp8Cvt kind zd zn =>

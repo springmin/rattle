@@ -190,6 +190,9 @@ pub data SysRegId : Type 0 where
   ichLr2El2 : SysRegId
   ichLr3El2 : SysRegId
   actlrEl1 : SysRegId
+  sctlr2El1 : SysRegId
+  sctlr2El2 : SysRegId
+  sctlr2El3 : SysRegId
   dczidEl0 : SysRegId
   idAa64Pfr0El1 : SysRegId
   idAa64Mmfr0El1 : SysRegId
@@ -242,6 +245,7 @@ pub data SysRegId : Type 0 where
 
 abbrev pub sysRegCode : SysRegId → ℕ
 sysRegCode actlrEl1 = 0xD5381020
+sysRegCode sctlr2El1 = 0xD5381060
 sysRegCode dczidEl0 = 0xD53B00E0
 sysRegCode idAa64Pfr0El1 = 0xD5380400
 sysRegCode idAa64Mmfr0El1 = 0xD5380700
@@ -369,6 +373,7 @@ sysRegCode spsel = 0xD5384200
 sysRegCode cntvoffEl2 = 0xD53CE060
 sysRegCode cnthctlEl2 = 0xD53CE100
 sysRegCode sctlrEl2 = 0xD53C1000
+sysRegCode sctlr2El2 = 0xD53C1060
 sysRegCode cpacrEl1 = 0xD5381040
 sysRegCode smcrEl1 = 0xD53812C0
 sysRegCode cptrEl2 = 0xD53C1140
@@ -395,6 +400,7 @@ sysRegCode spsrEl3 = 0xD53E4000
 sysRegCode esrEl3 = 0xD53E5200
 sysRegCode farEl3 = 0xD53E6000
 sysRegCode sctlrEl3 = 0xD53E1000
+sysRegCode sctlr2El3 = 0xD53E1060
 sysRegCode cptrEl3 = 0xD53E1140
 sysRegCode smcrEl3 = 0xD53E12C0
 sysRegCode ttbr0El3 = 0xD53E2000
@@ -1345,3 +1351,23 @@ abbrev pub pauthTcrSingleTbidShift : ℕ
 pauthTcrSingleTbidShift = 29
 abbrev pub pauthTcrSingleMtxShift : ℕ
 pauthTcrSingleMtxShift = 33
+
+-- FEAT_CPA2 SCTLR2 controls and checked-pointer field masks.
+abbrev pub scrSctlr2enBit : ℕ
+scrSctlr2enBit = 0x100000000000
+abbrev pub sctlr2CptaBit : ℕ
+sctlr2CptaBit = 0x200
+abbrev pub sctlr2Cpta0Bit : ℕ
+sctlr2Cpta0Bit = 0x400
+abbrev pub sctlr2CptmBit : ℕ
+sctlr2CptmBit = 0x800
+abbrev pub sctlr2Cptm0Bit : ℕ
+sctlr2Cptm0Bit = 0x1000
+abbrev pub sctlr2WritableMask : ℕ
+sctlr2WritableMask = 0x1E00
+abbrev pub cpaTopByteMask : ℕ
+cpaTopByteMask = 0xFF00000000000000
+abbrev pub cpaTop9Mask : ℕ
+cpaTop9Mask = 0xFF80000000000000
+abbrev pub cpaBit54Mask : ℕ
+cpaBit54Mask = 0x0040000000000000

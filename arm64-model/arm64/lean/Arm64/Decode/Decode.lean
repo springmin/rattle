@@ -1011,6 +1011,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5382000 then some .ttbr0El1
   else if base = 0xD5382020 then some .ttbr1El1
   else if base = 0xD5381000 then some .sctlrEl1
+  else if base = 0xD5381060 then some .sctlr2El1
   else if base = 0xD5382040 then some .tcrEl1
   else if base = 0xD538A200 then some .mairEl1
   else if base = 0xD5381040 then some .cpacrEl1
@@ -1198,6 +1199,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53CE060 then some .cntvoffEl2
   else if base = 0xD53CE100 then some .cnthctlEl2
   else if base = 0xD53C1000 then some .sctlrEl2
+  else if base = 0xD53C1060 then some .sctlr2El2
   else if base = 0xD53C2000 then some .ttbr0El2
   else if base = 0xD53C2040 then some .tcrEl2
   else if base = 0xD53CA200 then some .mairEl2
@@ -1215,6 +1217,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53E5200 then some .esrEl3
   else if base = 0xD53E6000 then some .farEl3
   else if base = 0xD53E1000 then some .sctlrEl3
+  else if base = 0xD53E1060 then some .sctlr2El3
   else if base = 0xD53E1140 then some .cptrEl3
   else if base = 0xD53E12C0 then some .smcrEl3
   else if base = 0xD53E2000 then some .ttbr0El3
@@ -1679,6 +1682,36 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFFFFC1F) = 0xD63F0C1F then
     some (.vFp (.misc (.smeZtOp (.pauthBranch .blrabz
       (regField w 5) (x 31)))))
+  else if (w &&& 0xFFE0FC00) = 0x9A002000 then
+    some (.vFp (.misc (.smeZtOp (.cpaAdd false
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0xDA002000 then
+    some (.vFp (.misc (.smeZtOp (.cpaAdd true
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE08000) = 0x9B600000 then
+    some (.vFp (.misc (.smeZtOp (.cpaMul false
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE08000) = 0x9B608000 then
+    some (.vFp (.misc (.smeZtOp (.cpaMul true
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE0FC00) = 0x04E00800 then
+    some (.vFp (.misc (.smeZtOp (.sveCpaAdd false false 0
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x04E00C00 then
+    some (.vFp (.misc (.smeZtOp (.sveCpaAdd true false 0
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFFFE000) = 0x04C40000 then
+    some (.vFp (.misc (.smeZtOp (.sveCpaAdd false true (field w 10 3)
+      (regField w 0) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFE000) = 0x04C50000 then
+    some (.vFp (.misc (.smeZtOp (.sveCpaAdd true true (field w 10 3)
+      (regField w 0) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFE0FC00) = 0x44C0D800 then
+    some (.vFp (.misc (.smeZtOp (.sveCpaMul false
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x44C0D000 then
+    some (.vFp (.misc (.smeZtOp (.sveCpaMul true
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFF3FFC00) = 0x05243800 then
     let sz := field w 22 2
     let bits : UInt32 :=

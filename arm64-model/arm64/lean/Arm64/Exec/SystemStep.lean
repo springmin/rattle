@@ -465,6 +465,8 @@ def sveMiscNonStreaming? : MiscOp → Option Bool
   | .smeZtOp (.sveWhileMem _ _ _ _ _) => some false
   | .smeZtOp (.sveClamp3 _ _ _ _ _) => some false
   | .smeZtOp (.sveFamaxMin _ _ _ _ _) => some false
+  | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => some true
+  | .smeZtOp (.sveCpaMul _ _ _ _) => some true
   | _ => none
 
 /-- Access-check classification for decoded SVE/SME instructions. -/
@@ -503,6 +505,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .aes2 _ _ _ _ _ =>
           checkNonStreamingSveEnabledTarget m
       | .brk _ => none
+      | .cpaAdd _ _ _ _ => none
+      | .cpaMul _ _ _ _ _ => none
       | .sveQv _ _ _ _ _ => checkSveEnabledTarget m
       | .sveDupq _ _ _ _ => checkSveEnabledTarget m
       | .sveExtq _ _ _ => checkSveEnabledTarget m
@@ -521,6 +525,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .sveWhileMem _ _ _ _ _ => checkSveEnabledTarget m
       | .sveClamp3 _ _ _ _ _ => checkSveEnabledTarget m
       | .sveFamaxMin _ _ _ _ _ => checkSveEnabledTarget m
+      | .sveCpaAdd _ _ _ _ _ _ => checkNonStreamingSveEnabledTarget m
+      | .sveCpaMul _ _ _ _ => checkNonStreamingSveEnabledTarget m
       | .vAesRound _ _ _ => checkFpEnabledTarget m
       | .vAesMix _ _ _ => checkFpEnabledTarget m
       | .vSm4e _ _ => checkFpEnabledTarget m
@@ -913,7 +919,7 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match mteTagFaultBeforeExecution? m with
   | some mTag => .running (advance mTag)
   | none =>
-  match stepWithSystemVl (syncPauthToCpu (syncMteToCpu m)) with
+  match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r

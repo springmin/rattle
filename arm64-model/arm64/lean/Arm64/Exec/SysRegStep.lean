@@ -43,6 +43,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ttbr0El1 => m.sys.ttbr0El1
   | .ttbr1El1 => m.sys.ttbr1El1
   | .sctlrEl1 => m.sys.sctlrEl1
+  | .sctlr2El1 => m.sys.fgt2.sctlr2El1
   | .actlrEl1 => m.sys.actlrEl1
   | .tcrEl1 => m.sys.tcrEl1
   | .mairEl1 => m.sys.mairEl1
@@ -235,6 +236,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .cntvoffEl2 => m.sys.cntvoffEl2
   | .cnthctlEl2 => m.sys.cnthctlEl2
   | .sctlrEl2 => m.sys.sctlrEl2
+  | .sctlr2El2 => m.sys.fgt2.sctlr2El2
   | .ttbr0El2 => m.sys.ttbr0El2
   | .tcrEl2 => m.sys.tcrEl2
   | .mairEl2 => m.sys.mairEl2
@@ -255,6 +257,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .esrEl3 => m.sys.esrEl3.toUInt64
   | .farEl3 => m.sys.farEl3
   | .sctlrEl3 => m.sys.sctlrEl3
+  | .sctlr2El3 => m.sys.fgt2.sctlr2El3
   | .cptrEl3 => m.sys.cptrEl3
   | .smcrEl3 => m.sys.smcrEl3
   | .ttbr0El3 => m.sys.ttbr0El3
@@ -263,7 +266,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
 
 def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
-  | .sctlrEl1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
+  | .sctlrEl1 | .sctlr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 =>
       readSysRegRaw m (vheSysRegRedirect m id)
   | _ => readSysRegRaw m id
@@ -273,6 +276,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .ttbr0El1 => writeTtbr0El1 m v
   | .ttbr1El1 => writeTtbr1El1 m v
   | .sctlrEl1 => writeSctlrEl1 m v
+  | .sctlr2El1 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with sctlr2El1 := v &&& sctlr2WritableMask } } }
   | .actlrEl1 => { m with sys := { m.sys with actlrEl1 := v } }
   | .tcrEl1 => writeTcrEl1 m v
   | .mairEl1 => writeMairEl1 m v
@@ -539,6 +544,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       syncPhysicalTimerStatus
         { m with sys := { m.sys with cnthctlEl2 := v &&& cnthctlEl2ValidMask } }
   | .sctlrEl2 => { m with sys := { m.sys with sctlrEl2 := v } }
+  | .sctlr2El2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with sctlr2El2 := v &&& sctlr2WritableMask } } }
   | .ttbr0El2 => { m with sys := { m.sys with ttbr0El2 := v } }
   | .tcrEl2 => { m with sys := { m.sys with tcrEl2 := v } }
   | .mairEl2 => { m with sys := { m.sys with mairEl2 := v } }
@@ -578,6 +585,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .esrEl3 => { m with sys := { m.sys with esrEl3 := v.toUInt32 } }
   | .farEl3 => { m with sys := { m.sys with farEl3 := v } }
   | .sctlrEl3 => { m with sys := { m.sys with sctlrEl3 := v } }
+  | .sctlr2El3 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with sctlr2El3 := v &&& sctlr2WritableMask } } }
   | .cptrEl3 => { m with sys := { m.sys with cptrEl3 := v } }
   | .smcrEl3 => { m with sys := { m.sys with smcrEl3 := v } }
   | .ttbr0El3 => { m with sys := { m.sys with ttbr0El3 := v } }
@@ -586,7 +595,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
 
 def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
   match id with
-  | .sctlrEl1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
+  | .sctlrEl1 | .sctlr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 =>
       writeSysRegRaw m (vheSysRegRedirect m id) v
   | _ => writeSysRegRaw m id v
@@ -616,7 +625,7 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match mteTagFaultBeforeExecution? m with
   | some mTag => .running (tickAndService mTag 1)
   | none =>
-  match stepWithSystemVl (syncPauthToCpu (syncMteToCpu m)) with
+  match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r

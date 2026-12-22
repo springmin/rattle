@@ -3,6 +3,7 @@ import Arm64.Syntax.Instr
 import Arm64.State.FpSimd
 import Arm64.State.Sve
 import Arm64.State.Pauth
+import Arm64.State.Cpa
 
 namespace Arm64
 
@@ -151,6 +152,9 @@ structure State where
   rgsrEl1Tag : UInt64 := 0
   /-- PAuth keys and SCTLR_ELx.EnIA/EnIB/EnDA/EnDB enable state. -/
   pauth : PauthState := {}
+  /-- Effective SCTLR2_ELx.CPTA/CPTM checked-pointer controls. -/
+  cpaCpta : Bool := false
+  cpaCptm : Bool := false
   /-- If non-empty, only these ranges are readable; empty preserves unrestricted
       flat-memory behavior for the pure model. -/
   readRanges : List AddrRange := []

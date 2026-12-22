@@ -1652,6 +1652,35 @@ def sveArithZ (isSub : Bool) (bits vl : Nat) (zn zm : ZReg) : ZReg :=
         go fuel (i + 1) (acc.setLane bits i r)
   go lanes 0 ZReg.zero
 
+def sveCpaAddZ (cpta cptm isSub predicated : Bool) (vl : Nat)
+    (pred : PReg) (zdn zm : ZReg) : ZReg :=
+  let lanes := vl / 64
+  let acc0 := if predicated then zdn else ZReg.zero
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if predicated && !svePredLane pred 8 i then go fuel (i + 1) acc
+        else
+          let a := zdn.getLane 64 i
+          let b := zm.getLane 64 i
+          let raw := if isSub then a - b else a + b
+          let r := cpaPointerCheck cpta cptm raw a false
+          go fuel (i + 1) (acc.setLane 64 i r)
+  go lanes 0 acc0
+
+def sveCpaMulZ (cpta cptm isLapt : Bool) (vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  let lanes := vl / 64
+  let zMul := if isLapt then zn else zd
+  let zAdd := if isLapt then zd else zn
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let r := cpaMultiplyAdd cpta cptm false
+          (zMul.getLane 64 i) (zm.getLane 64 i) (zAdd.getLane 64 i)
+        go fuel (i + 1) (acc.setLane 64 i r)
+  go lanes 0 ZReg.zero
+
 def sveLogicZ (kind : SveLogicKind) (a b : ZReg) : ZReg :=
   ⟨fun i =>
     match kind with
@@ -9103,6 +9132,8 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSha512H _ _ _ _) => true
   | .smeZtOp (.vSha512Su0 _ _) => true
   | .smeZtOp (.vSha512Su1 _ _ _) => true
+  | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
+  | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -9154,6 +9185,8 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSha512H _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSha512Su0 _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSha512Su1 _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
 
 /-- SVE/SME MiscOps whose execution depends on CurrentVL. -/
@@ -9326,6 +9359,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.mteGmi _ _ _) => false
   | .smeZtOp (.mteMem _ _ _ _ _ _) => false
   | .smeZtOp (.mteStgp _ _ _ _ _ _) => false
+  | .smeZtOp (.cpaAdd _ _ _ _) => false
+  | .smeZtOp (.cpaMul _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11324,6 +11359,26 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       .pacFail next
                         (pauthFailSyndrome false (if isKeyB then 1 else 0))
                     else .running { next with pc := res.value }
+              | .cpaAdd isSub rd rn rm =>
+                  let a := s.getReg rn
+                  let b := s.getReg rm
+                  let r := if isSub then cpaSub s.cpaCpta s.cpaCptm a b
+                    else cpaAdd s.cpaCpta s.cpaCptm a b
+                  .running (next.setReg rd r)
+              | .cpaMul isSub rd rn rm ra =>
+                  let r := cpaMultiplyAdd s.cpaCpta s.cpaCptm isSub
+                    (s.getReg rn) (s.getReg rm) (s.getReg ra)
+                  .running (next.setReg rd r)
+              | .sveCpaAdd isSub predicated pg zd zn zm =>
+                  let pred := if predicated then s.sve.getP pg.toNat else PReg.zero
+                  let src1 := if predicated then s.sve.getZ zd else s.sve.getZ zn
+                  let z := sveCpaAddZ s.cpaCpta s.cpaCptm isSub predicated
+                    s.sve.vl pred src1 (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveCpaMul isLapt zd zn zm =>
+                  let z := sveCpaMulZ s.cpaCpta s.cpaCptm isLapt s.sve.vl
+                    (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
               | .sveFp8Cvt kind zd zn =>
                   let sve' := sveFp8CvtState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
