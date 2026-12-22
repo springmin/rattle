@@ -534,3 +534,48 @@ def d128SystemGuardScenario : Bool :=
 theorem d128_system_guarded_page :
     d128SystemGuardScenario = true := by
   native_decide
+
+theorem d128_contiguous_bit_and_disch :
+    d128ContiguousHiBit = (1 : UInt64) <<< 47 ∧
+    d128DischHiBit = (1 : UInt64) <<< 48 ∧
+    d128ContiguousSize .g4k 1 = 2 ∧
+    d128ContiguousSize .g4k 3 = 4 ∧
+    d128ContiguousSize .g16k 1 = 2 ∧
+    d128ContiguousSize .g16k 2 = 4 ∧
+    d128ContiguousSize .g16k 3 = 6 ∧
+    d128ContiguousSize .g64k 2 = 6 ∧
+    d128ContiguousSize .g64k 3 = 4 ∧
+    d128ContiguousBit .g4k 0 false d128ContiguousHiBit = false ∧
+    d128ContiguousBit .g64k 1 false d128ContiguousHiBit = false ∧
+    let cfg := d128CfgRW
+    let memPage := d128Tree4k d128ContiguousHiBit 0x80000
+    d128Pa? .g4k 0x10000 memPage 0x1234 .read .kernel cfg d128Walk48 =
+      some 0x81234 ∧
+    -- DisCH0 suppresses contiguous on a leaf in the start table.
+    let wStartLeaf : D128WalkConfig :=
+      { startLevel := 2, disch := false, iaBits := 28, paBits := 48 }
+    let wStartLeafDisch : D128WalkConfig := { wStartLeaf with disch := true }
+    let memStartLeaf := writeDesc128 Memory.zero (0x10000 + 16)
+      (d128LeafLo 0x1000000) (d128HiBits 1 0 0 ||| d128ContiguousHiBit)
+    d128Pa? .g4k 0x10000 memStartLeaf 0x101234 .read .kernel cfg wStartLeaf =
+      some 0x1101234 ∧
+    d128Pa? .g4k 0x10000 memStartLeaf 0x101234 .read .kernel cfg
+      wStartLeafDisch = some 0x1001234 ∧
+    let memDisch := Memory.zero
+    let memDisch := writeDesc128 memDisch 0x10000 0x11001 d128DischHiBit
+    let memDisch := writeDesc128 memDisch 0x11000 0x12001 d128DischHiBit
+    let memDisch := writeDesc128 memDisch 0x12000 0x13001 d128DischHiBit
+    let memDisch := writeDesc128 memDisch 0x13000 0x14001 d128DischHiBit
+    let memDisch := writeDesc128 memDisch (0x14000 + 16)
+      (d128LeafLo 0x80000) d128ContiguousHiBit
+    d128Pa? .g4k 0x10000 memDisch 0x1234 .read .kernel cfg d128Walk48 =
+      some 0x80234 ∧
+    let memBlock := Memory.zero
+    let memBlock := writeDesc128 memBlock 0x10000 0x11001 0
+    let memBlock := writeDesc128 memBlock 0x11000 0x12001 0
+    let memBlock := writeDesc128 memBlock 0x12000 0x13001 0
+    let memBlock := writeDesc128 memBlock (0x13000 + 16)
+      (d128LeafLo 0x1000000) (d128HiBits 1 0 0 ||| d128ContiguousHiBit)
+    d128Pa? .g4k 0x10000 memBlock 0x101234 .read .kernel cfg d128Walk48 =
+      some 0x1101234 := by
+  native_decide

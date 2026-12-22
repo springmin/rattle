@@ -485,6 +485,26 @@ def d128StartLevel (g : TranslationGranule) (iaBits : Nat) (skl : Nat := 0) : In
   let n := if iaBits <= gb + 1 then 0 else (iaBits - 1 - gb) / stride
   (3 : Int) - (n : Int) + (skl : Int)
 
+/-- D128 descriptor[111] contiguous bit in the high descriptor word. -/
+def d128ContiguousHiBit : UInt64 := (1 : UInt64) <<< 47
+/-- D128 descriptor[112] DisCH (disable contiguous for lower tables). -/
+def d128DischHiBit : UInt64 := (1 : UInt64) <<< 48
+
+/-- D128 contiguous-bit value with RES0 cases and optional start/table
+    DisCH suppression. -/
+def d128ContiguousBit (g : TranslationGranule) (level : Int) (disch : Bool)
+    (hi : UInt64) : Bool :=
+  if disch || (g == .g64k && level == 1) || (g == .g4k && level == 0) then false
+  else (hi &&& d128ContiguousHiBit) != 0
+
+/-- ContiguousSize for a D128 leaf: log2 of the number of contiguous
+    entries represented by descriptor[111]. -/
+def d128ContiguousSize (g : TranslationGranule) (level : Int) : Nat :=
+  match g with
+  | .g4k => if level == 1 then 2 else 4
+  | .g16k => if level == 1 then 2 else if level == 2 then 4 else 6
+  | .g64k => if level == 2 then 6 else 4
+
 /-- Decode TCR_ELx/VTCR_EL2.TG0 into a translation granule. -/
 def decodeTcrGranule (tcr : UInt64) : Option TranslationGranule :=
   match ((tcr >>> 14) &&& 3).toNat with
@@ -615,9 +635,9 @@ private def d128DescValid (lo : UInt64) : Bool := (lo &&& 1) != 0
 private def traverseD128Stage1 (g : TranslationGranule) (w : D128WalkConfig)
     (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
     (nv1 pan epan : Bool) (permCfg : S1PermConfig) :
-    Nat → Int → UInt64 → TranslationResult
-  | 0, level, _ => .fault (.translationAt level)
-  | fuel + 1, level, descAddr =>
+    Nat → Bool → Int → UInt64 → TranslationResult
+  | 0, _, level, _ => .fault (.translationAt level)
+  | fuel + 1, disch, level, descAddr =>
       if bitsAbove descAddr w.paBits then .fault (.addressSizeAt level)
       else
         let (lo, hi) := readDescriptor128 mem descAddr
@@ -638,20 +658,27 @@ private def traverseD128Stage1 (g : TranslationGranule) (w : D128WalkConfig)
               else
                 let base := leafBase128 g level lo
                 let tsize := d128TranslationSize g level
-                let lowMask :=
-                  if tsize >= 64 then 0
-                  else ((1 : UInt64) <<< UInt64.ofNat tsize) - 1
-                let pa := base ||| (va &&& lowMask)
-                if bitsAbove pa w.paBits then .fault (.addressSizeAt level)
-                else .ok pa attrs
+                let contiguous := d128ContiguousBit g level disch hi
+                let csize := if contiguous then d128ContiguousSize g level else 0
+                let outBits := tsize + csize
+                if contiguous && outBits > w.iaBits then
+                  .fault (.translationAt level)
+                else
+                  let lowMask :=
+                    if outBits >= 64 then 0
+                    else ((1 : UInt64) <<< UInt64.ofNat outBits) - 1
+                  let pa := base ||| (va &&& lowMask)
+                  if bitsAbove pa w.paBits then .fault (.addressSizeAt level)
+                  else .ok pa attrs
           else
             let tbl := nextTableBase128 g skl lo
             let nextLevel := level + Int.ofNat skl + 1
             let nextAddr := ttEntryAddress128 g nextLevel skl va tbl
             if bitsAbove nextAddr w.paBits then .fault (.addressSizeAt level)
             else
+              let nextDisch := (hi &&& d128DischHiBit) != 0
               traverseD128Stage1 g w mem va access priv nv1 pan epan permCfg
-                fuel nextLevel nextAddr
+                fuel nextDisch nextLevel nextAddr
 
 /-- Stage-1 VMSAv9-128 translation with forced permission indirection. -/
 def translateAccessD128 (g : TranslationGranule) (ttbr : UInt64) (mem : Memory)
@@ -667,7 +694,7 @@ def translateAccessD128 (g : TranslationGranule) (ttbr : UInt64) (mem : Memory)
     else
       let cfgD := { cfg with d128 := true }
       traverseD128Stage1 g w mem va access priv nv1 pan epan cfgD
-        8 w.startLevel startAddr
+        8 w.disch w.startLevel startAddr
 
 private def traverseD128Stage2 (g : TranslationGranule) (w : D128WalkConfig)
     (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
@@ -695,12 +722,18 @@ private def traverseD128Stage2 (g : TranslationGranule) (w : D128WalkConfig)
               else
                 let base := leafBase128 g level lo
                 let tsize := d128TranslationSize g level
-                let lowMask :=
-                  if tsize >= 64 then 0
-                  else ((1 : UInt64) <<< UInt64.ofNat tsize) - 1
-                let pa := base ||| (va &&& lowMask)
-                if bitsAbove pa w.paBits then .fault (.addressSizeAt level)
-                else .ok pa attrs
+                let contiguous := d128ContiguousBit g level false hi
+                let csize := if contiguous then d128ContiguousSize g level else 0
+                let outBits := tsize + csize
+                if contiguous && outBits > w.iaBits then
+                  .fault (.translationAt level)
+                else
+                  let lowMask :=
+                    if outBits >= 64 then 0
+                    else ((1 : UInt64) <<< UInt64.ofNat outBits) - 1
+                  let pa := base ||| (va &&& lowMask)
+                  if bitsAbove pa w.paBits then .fault (.addressSizeAt level)
+                  else .ok pa attrs
           else
             let tbl := nextTableBase128 g skl lo
             let nextLevel := level + Int.ofNat skl + 1
