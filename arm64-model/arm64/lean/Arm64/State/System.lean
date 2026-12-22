@@ -2048,16 +2048,19 @@ def isrEl1Value (m : MachineState) : UInt64 :=
   let irqVirtualView := el == .el1 && (m.sys.hcrEl2 &&& hcrImoBit) != 0
   let fiqVirtualView := el == .el1 && (m.sys.hcrEl2 &&& hcrFmoBit) != 0
   let serrVirtualView := el == .el1 && virtualSerrorRoutingEnabled m
-  let gicIrqPending := m.gic.pendingNmi?.isSome || m.gic.pendingIrq?.isSome
+  let gicNmiPending := m.gic.pendingNmi?.isSome
+  let gicVlpiNmiPending := m.gic.pendingNmiVlpi?.isSome
+  let gicIrqPending := gicNmiPending || m.gic.pendingIrq?.isSome
   let virtIrqPending :=
     virtualIrqPending m ||
-      ((m.sys.hcrEl2 &&& hcrImoBit) != 0 && gicIrqPending)
+      ((m.sys.hcrEl2 &&& hcrImoBit) != 0 &&
+        (gicIrqPending || gicVlpiNmiPending))
   let virtIrqSuper :=
     (virtualIrqPending m && hcrxVinmiEnabled m &&
         (m.sys.hcrEl2 &&& hcrViBit) != 0) ||
-      m.gic.pendingNmi?.isSome
+      gicNmiPending || gicVlpiNmiPending
   let irqPend := if irqVirtualView then virtIrqPending else gicIrqPending
-  let irqSuper := if irqVirtualView then virtIrqSuper else m.gic.pendingNmi?.isSome
+  let irqSuper := if irqVirtualView then virtIrqSuper else gicNmiPending
   let fiqPend := if fiqVirtualView then virtualFiqPending m else false
   let fiqSuper := if fiqVirtualView then virtualFiqSuperpriority m else false
   let serrPend := if serrVirtualView then virtualSerrorPending m else false

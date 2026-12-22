@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4979 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4981 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -872,10 +872,17 @@ Implemented in `arm64/lean`:
   access rules, superpriority IRQ/FIQ bypassing PSTATE.I/F when
   SCTLR_ELx.NMI=1 while ALLINT/SPINTMASK still mask all priorities,
   HCRX_EL2.VINMI/VFNMI forced virtual NMI delivery, ICH_LR_EL2.NMI bit [59]
-  with list-register NMI acknowledge and guest ISR/NMIAR handling, and
+  with list-register NMI acknowledge and guest ISR/NMIAR handling,
+  LPI/vLPI NMI configuration-table bit[1] read/write and round-trip,
+  Non-maskable LPI/vLPI selection (excluding them from normal maskable
+  LPI/vLPI selection), acknowledge/EOI/ICC_DIR and ICC_RPR run-priority NMI
+  bit for active NMI LPIs/vLPIs, ICC_NMIAR1_EL1 actual INTID versus
+  ICC_IAR1_EL1/ICC_HPPIR1_EL1 special INTID 1022, guest vLPI NMI HPPIR,
+  acknowledge and virtual IRQ superpriority delivery, and
   Arm64Example/NmiGic.lean. The GIC NMI model covers INTIDs 0..63 with
-  INTID-ordered NMI selection; LPI/vLPI NMI attributes, GIC security-state
-  (DS/Group) priority variants and physical FIQ sources remain unmodeled,
+  INTID-ordered NMI selection plus priority-ordered Non-maskable LPIs and
+  vLPIs; GIC security-state (DS/Group) priority variants and physical FIQ
+  sources remain unmodeled,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

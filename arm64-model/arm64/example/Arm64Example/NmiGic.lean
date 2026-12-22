@@ -377,3 +377,142 @@ theorem nmi_virt_forced_superpriority_delivery :
     fiq.host.cpu.pc = 0x400100 ∧ fiq.host.sys.currentEl = .el1 ∧
     fiqNoNmi.host.cpu.pc = 0x1000 := by
   native_decide
+
+/-! FEAT_GICv3_NMI Non-maskable LPI and vLPI attributes. -/
+
+theorem lpi_vlpi_nmi_config_table_roundtrip :
+    let g := ({} : GicState).setLpiConfig 8192 true 0x80 true
+    let gW : GicState := { g with gicrPropbaser := 0x500000 }
+    let mem := gW.writeLpiConfigTable Memory.zero
+    let gL : GicState := { ({} : GicState) with gicrPropbaser := 0x500000 }
+    let gLoaded := gL.loadLpiConfig mem 8192
+    let gNorm := ({} : GicState).setLpiConfig 8192 true 0x80 false
+    lpiConfigByte { intid := 8192, enabled := true, priority := 0x80, nmi := true } =
+        0x83 ∧
+    lpiConfigByte { intid := 8192, enabled := true, priority := 0x80, nmi := false } =
+        0x81 ∧
+    (g.lpiEntry? 8192).map (fun e => (e.enabled, e.priority, e.nmi)) =
+        some (true, 0x80, true) ∧
+    mem.read8 0x500000 = 0x83 ∧
+    (gLoaded.lpiEntry? 8192).map (fun e => (e.enabled, e.priority, e.nmi)) =
+        some (true, 0x80, true) ∧
+    (gNorm.lpiEntry? 8192).map (fun e => e.nmi) = some false ∧
+    let gv : GicState := { ({} : GicState) with gicrVpropbaser := 0x520000 ||| 15 }
+    let gvSet := gv.setVlpiConfig 3 8192 true 0x40 true
+    let memV := gvSet.writeVlpiConfigTable Memory.zero
+    let gvLoaded := gv.loadVlpiConfig memV 3 8192
+    vlpiConfigByte { vpeId := 3, intid := 8192, enabled := true,
+                     priority := 0x40, nmi := true } = 0x43 ∧
+    memV.read8 0x520000 = 0x43 ∧
+    (gvLoaded.vlpiEntry? 3 8192).map (fun e => (e.enabled, e.priority, e.nmi)) =
+        some (true, 0x40, true) := by
+  native_decide
+
+theorem lpi_nmi_selection_ack_eoi_and_registers :
+    let g0 : GicState :=
+      ({} : GicState).setLpiConfig 8192 true 0x80 true |>.raiseLpi 8192
+        |>.setLpiConfig 8193 true 0x40 true |>.raiseLpi 8193
+        |>.setLpiConfig 8194 true 0x20 false |>.raiseLpi 8194
+    let (a1, g1) := g0.acknowledgeNmi
+    let g1e := g1.eoi 8193
+    let (a2, g2) := g1e.acknowledgeNmi
+    let g2d := g2.deactivate 8192
+    let mNmi := nmiGicState .el1 sctlrNmiBit 0 0 0 false false true false false g0
+    let mAct := { mNmi with gic := g1 }
+    let mDg := { mNmi with gic := g2d }
+    g0.pendingLpi? = some 8194 ∧
+    g0.pendingNmiLpi? = some 8193 ∧
+    g0.pendingNmi? = some 8193 ∧
+    a1 = some 8193 ∧ g1.activeNmi = true ∧
+    (g1.lpiEntry? 8193).map (fun e => (e.pending, e.active)) =
+        some (false, true) ∧
+    g1.pendingNmi? = some 8192 ∧
+    g1e.activeNmi = false ∧ g1e.pendingNmi? = some 8192 ∧
+    a2 = some 8192 ∧ g2.activeNmi = true ∧
+    g2d.activeNmi = false ∧
+    (g2d.lpiEntry? 8192).map (fun e => e.active) = some false ∧
+    g1e.pendingLpi? = some 8194 ∧
+    readSysReg mNmi .isrEl1 = isrIsBit ||| isrIBit ∧
+    readSysReg mNmi .iccHppir1El1 = UInt64.ofNat intidNmi ∧
+    readSysReg mNmi .iccRprEl1 = 0xFF ∧
+    readSysReg mAct .iccRprEl1 = iccRprNmiBit ||| 0xFF ∧
+    readSysReg mDg .iccRprEl1 = 0xFF := by
+  native_decide
+
+theorem lpi_nmi_system_program_and_eoir_dir :
+    let g0 : GicState :=
+      ({} : GicState).setLpiConfig 8193 true 0x40 true |>.raiseLpi 8193
+    let m0 := nmiGicState .el1 sctlrNmiBit 0 0 0 true false true false false g0
+    let mem := Memory.zero.write32 0x2000 (encode (.mrs (x 0) .isrEl1))
+    let mem := mem.write32 0x2004 (encode (.mrs (x 1) .iccIar1El1))
+    let mem := mem.write32 0x2008 (encode (.mrs (x 2) .iccNmiar1El1))
+    let mem := mem.write32 0x200C (encode (.mrs (x 3) .isrEl1))
+    let mem := mem.write32 0x2010 (encode (.msr .iccEoir1El1 (x 2)))
+    let mem := mem.write32 0x2014 (encode (.nop))
+    let m0 := { m0 with cpu := { m0.cpu with pc := 0x2000, mem := mem } }
+    let r := runSysN 6 m0
+    let gd := ((g0.acknowledgeNmi).2)
+    let mDir0 := nmiGicState .el1 sctlrNmiBit 0 0 0 false false true false false gd
+    let mDir0 := { mDir0 with cpu := { mDir0.cpu with pc := 0x2000, regs := (RegFile.zero.set (x 2) 8193), mem := Memory.write32 Memory.zero 0x2000 (encode (.msr .iccDirEl1 (x 2))) } }
+    let rDir := runSysN 1 mDir0
+    r.cpu.getReg (x 0) = UInt64.ofNat (isrIsBit.toNat ||| isrIBit.toNat) ∧
+    r.cpu.getReg (x 1) = UInt64.ofNat intidNmi ∧
+    r.cpu.getReg (x 2) = 8193 ∧
+    r.cpu.getReg (x 3) = 0 ∧
+    r.gic.pendingNmi? = none ∧
+    r.gic.activeNmi = false ∧
+    (r.gic.lpiEntry? 8193).map (fun e => (e.pending, e.active)) =
+        some (false, false) ∧
+    r.cpu.pc = 0x2018 ∧
+    rDir.gic.activeNmi = false ∧
+    (rDir.gic.lpiEntry? 8193).map (fun e => e.active) = some false := by
+  native_decide
+
+theorem vlpi_nmi_attributes_ack_and_delivery :
+    let g0 : GicState := ({} : GicState).raiseNmiVlpi 3 8192
+    let gNorm : GicState :=
+      ({} : GicState).setVlpiConfig 3 8192 true 0x40 false |>.raiseVlpi 3 8192
+    let g0Ack := (g0.guestAcknowledgeNmi).2
+    let mNmi := nmiGicState .el1 sctlrNmiBit 0 0 0 false false true false false g0
+    let mDur := virtNmiBase g0 sctlrNmiBit (hcrImoBit ||| hcrViBit) 0 false true
+    let mDurI := virtNmiBase g0 0 (hcrImoBit ||| hcrViBit) 0 false true
+    let mDurAllint := virtNmiBase g0 sctlrNmiBit (hcrImoBit ||| hcrViBit) 0 true true
+    let deliv := mDur.deliverPendingIrq
+    let delivAllint := mDurAllint.deliverPendingIrq
+    let memSys := Memory.zero.write32 0x2000 (encode (.mrs (x 0) .iccIar1El1))
+    let memSys := memSys.write32 0x2004 (encode (.mrs (x 1) .iccNmiar1El1))
+    let mSys : MachineState :=
+      { mNmi with sys := { mNmi.sys with hcrEl2 := hcrImoBit },
+                  cpu := { pc := 0x2000, mem := memSys } }
+    let rSys := runSysN 2 mSys
+    g0.pendingNmiVlpi? = some (3, 8192) ∧
+    g0.pendingVlpi? = none ∧
+    g0.guestHppir1? = some intidNmi ∧
+    g0.guestAcknowledge.1 = none ∧
+    (g0.guestAcknowledgeNmi).1 = some 8192 ∧
+    g0Ack.pendingNmiVlpi? = none ∧
+    (g0Ack.vlpiEntry? 3 8192).map (fun e => (e.pending, e.active)) =
+        some (false, true) ∧
+    g0Ack.activeNmi = true ∧
+    g0Ack.guestHppir1? = none ∧
+    gNorm.pendingNmiVlpi? = none ∧
+    gNorm.pendingVlpi? = some (3, 8192) ∧
+    gNorm.guestAcknowledgeNmi.1 = none ∧
+    readSysReg mNmi .isrEl1 = 0 ∧
+    readSysReg
+      { mNmi with sys := { mNmi.sys with hcrEl2 := hcrImoBit } }
+      .isrEl1 = isrIsBit ||| isrIBit ∧
+    readSysReg
+      { mNmi with sys := { mNmi.sys with hcrEl2 := hcrImoBit } }
+      .iccHppir1El1 = UInt64.ofNat intidNmi ∧
+    readSysReg { mNmi with gic := g0Ack } .iccRprEl1 =
+        iccRprNmiBit ||| 0xFF ∧
+    deliv.host.cpu.pc = 0x400080 ∧ deliv.host.sys.currentEl = .el1 ∧
+    deliv.vgic.pendingNmiVlpi? = none ∧
+    (deliv.vgic.vlpiEntry? 3 8192).map (fun e => e.active) = some true ∧
+    mDurI.deliverPendingIrq.host.cpu.pc = 0x1000 ∧
+    delivAllint.host.cpu.pc = 0x1000 ∧
+    rSys.cpu.getReg (x 0) = UInt64.ofNat intidNmi ∧
+    rSys.cpu.getReg (x 1) = 8192 ∧
+    (rSys.gic.vlpiEntry? 3 8192).map (fun e => e.active) = some true := by
+  native_decide

@@ -1078,6 +1078,8 @@ abbrev pub gicLpiFirstIntid : ℕ
 gicLpiFirstIntid = 8192
 abbrev pub gicLpiConfigEnableBit : ℕ
 gicLpiConfigEnableBit = 1
+abbrev pub gicLpiConfigNmiBit : ℕ
+gicLpiConfigNmiBit = 2
 abbrev pub gicLpiConfigPriorityMask : ℕ
 gicLpiConfigPriorityMask = 252
 abbrev pub gicVirtTimerPpi : ℕ

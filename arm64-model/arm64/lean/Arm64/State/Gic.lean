@@ -57,6 +57,8 @@ structure LpiEntry where
   pending : Bool := false
   active : Bool := false
   priority : UInt8 := 0x80
+  /-- FEAT_GICv3_NMI: LPI configuration byte bit[1] Non-maskable property. -/
+  nmi : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- ITS command queue entries using the ARM GICv3 4x64-bit command word layout.
@@ -139,6 +141,8 @@ structure VlpiEntry where
   active : Bool := false
   enabled : Bool := true
   priority : UInt8 := 0x80
+  /-- FEAT_GICv3_NMI: virtual LPI configuration byte bit[1]. -/
+  nmi : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- Virtual SGI state for a vPE (GICv4.1 VSGI command). -/
@@ -332,12 +336,66 @@ def GicState.recomputeRunningPriority (g : GicState) : UInt8 :=
           go f (i + 1) best'
     go 64 0 0xFF
 
+private def pickPendingNmiLpiAux (best : Option (UInt8 × Nat)) :
+    List LpiEntry → Option (UInt8 × Nat)
+  | [] => best
+  | e :: es =>
+      if e.enabled && e.pending && !e.active && e.nmi then
+        match best with
+        | none => pickPendingNmiLpiAux (some (e.priority, e.intid)) es
+        | some (bp, bi) =>
+            if e.priority < bp || (e.priority == bp && e.intid < bi) then
+              pickPendingNmiLpiAux (some (e.priority, e.intid)) es
+            else pickPendingNmiLpiAux best es
+      else pickPendingNmiLpiAux best es
+
+/-- Pending Non-maskable LPI (LPI configuration byte bit[1]). -/
+def GicState.pendingNmiLpi? (g : GicState) : Option Nat :=
+  match pickPendingNmiLpiAux none g.lpiEntries with
+  | some (_, intid) => some intid
+  | none => none
+
+/-- Pending Non-maskable virtual LPI for a vPE, ordered by priority then
+    INTID (and vPE ID as a final tie-break). -/
+private def pickPendingNmiVlpiAux :
+    Option (UInt8 × Nat × Nat) → List VlpiEntry → Option (UInt8 × Nat × Nat)
+  | best, [] => best
+  | best, e :: es =>
+      if e.enabled && e.pending && !e.active && e.nmi then
+        match best with
+        | none =>
+            pickPendingNmiVlpiAux (some (e.priority, e.intid, e.vpeId)) es
+        | some (bp, bi, bv) =>
+            if e.priority < bp ||
+                (e.priority == bp &&
+                  (e.intid < bi || (e.intid == bi && e.vpeId < bv))) then
+              pickPendingNmiVlpiAux (some (e.priority, e.intid, e.vpeId)) es
+            else pickPendingNmiVlpiAux best es
+      else pickPendingNmiVlpiAux best es
+
+private def findPendingNmiVlpiAux : List VlpiEntry → Option (Nat × Nat) :=
+  fun es =>
+    match pickPendingNmiVlpiAux none es with
+    | some (_, intid, vpeId) => some (vpeId, intid)
+    | none => none
+
+def GicState.pendingNmiVlpi? (g : GicState) : Option (Nat × Nat) :=
+  findPendingNmiVlpiAux g.vlpiEntries
+
+/-- Whether any Non-maskable interrupt (INTID 0..63 bitmap, LPI or vLPI) is
+    currently active, controlling ICC_RPR_EL1 bit[63]. -/
+def GicState.activeNmi (g : GicState) : Bool :=
+  ((g.active &&& g.nmiMask) != 0) ||
+    g.lpiEntries.any (fun e => e.active && e.nmi) ||
+    g.vlpiEntries.any (fun e => e.active && e.nmi)
+
 /-- Pending interrupt with Non-maskable property. Superpriority overrides the
-    priority mask and running priority; ties select the lowest INTID. -/
+    priority mask and running priority; INTIDs 0..63 are selected in INTID
+    order, then Non-maskable LPIs (INTIDs >= 8192) via the LPI NMI attribute. -/
 def GicState.pendingNmi? (g : GicState) : Option Nat :=
   let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.groupAllowedMask &&& g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
-  if base == 0 then none else lowestSet 64 base
+  if base != 0 then lowestSet 64 base else g.pendingNmiLpi?
 
 def GicState.pendingIrq? (g : GicState) : Option Nat :=
   let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.groupAllowedMask &&& ~~~g.nmiMask
@@ -388,11 +446,19 @@ def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
     | none => none
 
 def GicState.deactivate (g : GicState) (irq : Nat) : GicState :=
-  let bit := gicBit irq
-  let g1 := { g with
-    active := g.active &&& ~~~bit
-    priorityDropped := g.priorityDropped &&& ~~~bit }
-  { g1 with runningPriority := g1.recomputeRunningPriority }
+  if irq >= 8192 then
+    let rec clear : List LpiEntry → List LpiEntry
+      | [] => []
+      | e :: es =>
+          if e.intid == irq then { e with active := false } :: es
+          else e :: clear es
+    { g with lpiEntries := clear g.lpiEntries }
+  else
+    let bit := gicBit irq
+    let g1 := { g with
+      active := g.active &&& ~~~bit
+      priorityDropped := g.priorityDropped &&& ~~~bit }
+    { g1 with runningPriority := g1.recomputeRunningPriority }
 
 def GicState.preemptibleIrq? (g : GicState) : Option Nat :=
   match g.pendingIrq? with
@@ -410,31 +476,50 @@ def GicState.acknowledge (g : GicState) : Option Nat × GicState :=
                           lastAck := irq }
       (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
 
-/-- Acknowledge the highest-priority pending NMI, activating it. -/
+/-- Acknowledge the highest-priority pending NMI, activating it. Handles both
+    INTIDs 0..63 bitmap NMIs and Non-maskable LPIs. -/
 def GicState.acknowledgeNmi (g : GicState) : Option Nat × GicState :=
   match g.pendingNmi? with
   | none => (none, g)
   | some irq =>
-      let bit := gicBit irq
-      let g1 := { g with pending := g.pending &&& ~~~bit,
-                          active := g.active ||| bit,
-                          priorityDropped := g.priorityDropped &&& ~~~bit,
-                          lastAck := irq }
-      (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+      if irq >= 64 then
+        let rec mark : List LpiEntry → List LpiEntry
+          | [] => []
+          | e :: es =>
+              if e.intid == irq then
+                { e with pending := false, active := true } :: es
+              else e :: mark es
+        let g1 := { g with lpiEntries := mark g.lpiEntries, lastAck := irq }
+        (some irq, g1)
+      else
+        let bit := gicBit irq
+        let g1 := { g with pending := g.pending &&& ~~~bit,
+                            active := g.active ||| bit,
+                            priorityDropped := g.priorityDropped &&& ~~~bit,
+                            lastAck := irq }
+        (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
 
 def GicState.eoi (g : GicState) (irq : Nat) : GicState :=
-  let bit := gicBit irq
-  if g.eoiMode then
-    let g1 :=
-      if (g.active &&& bit) != 0 then
-        { g with priorityDropped := g.priorityDropped ||| bit }
-      else g
-    { g1 with runningPriority := g1.recomputeRunningPriority }
+  if irq >= 8192 then
+    let rec clear : List LpiEntry → List LpiEntry
+      | [] => []
+      | e :: es =>
+          if e.intid == irq then { e with active := false } :: es
+          else e :: clear es
+    { g with lpiEntries := clear g.lpiEntries }
   else
-    let g1 := { g with
-      active := g.active &&& ~~~bit
-      priorityDropped := g.priorityDropped &&& ~~~bit }
-    { g1 with runningPriority := g1.recomputeRunningPriority }
+    let bit := gicBit irq
+    if g.eoiMode then
+      let g1 :=
+        if (g.active &&& bit) != 0 then
+          { g with priorityDropped := g.priorityDropped ||| bit }
+        else g
+      { g1 with runningPriority := g1.recomputeRunningPriority }
+    else
+      let g1 := { g with
+        active := g.active &&& ~~~bit
+        priorityDropped := g.priorityDropped &&& ~~~bit }
+      { g1 with runningPriority := g1.recomputeRunningPriority }
 
 def GicState.setCpuMask (g : GicState) (mask : UInt64) : GicState :=
   { g with cpuMask := mask }
@@ -528,7 +613,7 @@ private def pickPendingLpiAux (best : Option (UInt8 × Nat)) :
     List LpiEntry → Option (UInt8 × Nat)
   | [] => best
   | e :: es =>
-      if e.enabled && e.pending && !e.active then
+      if e.enabled && e.pending && !e.active && !e.nmi then
         match best with
         | none => pickPendingLpiAux (some (e.priority, e.intid)) es
         | some (bp, bi) =>
@@ -566,14 +651,19 @@ def GicState.lpiEntry? (g : GicState) (intid : Nat) : Option LpiEntry :=
   findLpiAux intid g.lpiEntries
 
 def GicState.setLpiConfig (g : GicState) (intid : Nat) (enabled : Bool)
-    (priority : UInt8) : GicState :=
+    (priority : UInt8) (nmi : Bool := false) : GicState :=
   let entries := updateLpiAux intid
-    (fun e => { e with enabled := enabled, priority := priority }) g.lpiEntries
+    (fun e => { e with enabled := enabled, priority := priority, nmi := nmi })
+    g.lpiEntries
   { g with lpiEntries := entries }
 
 def GicState.raiseLpi (g : GicState) (intid : Nat) : GicState :=
   { g with lpiEntries :=
       updateLpiAux intid (fun e => { e with pending := true }) g.lpiEntries }
+
+/-- Configure an LPI as Non-maskable and raise it pending. -/
+def GicState.raiseNmiLpi (g : GicState) (intid : Nat) : GicState :=
+  ((g.setLpiConfig intid true 0x80 true).raiseLpi intid)
 
 def GicState.clearLpiPending (g : GicState) (intid : Nat) : GicState :=
   { g with lpiEntries :=
@@ -646,7 +736,7 @@ private def removeVlpiByVpeAux (vpeId : Nat) : List VlpiEntry → List VlpiEntry
 private def findPendingVlpiAux : List VlpiEntry → Option (Nat × Nat)
   | [] => none
   | e :: es =>
-      if e.enabled && e.pending && !e.active then some (e.vpeId, e.intid)
+      if e.enabled && e.pending && !e.active && !e.nmi then some (e.vpeId, e.intid)
       else findPendingVlpiAux es
 
 private def findActiveVlpiAux : List VlpiEntry → Option (Nat × Nat)
@@ -690,7 +780,8 @@ def vptPendingLastBit : UInt64 := (1 : UInt64) <<< 61
 def vptIdaiBit : UInt64 := (1 : UInt64) <<< 62
 
 private def vptHasPending (g : GicState) : Bool :=
-  (findPendingVlpiAux g.vlpiEntries).isSome
+  (findPendingVlpiAux g.vlpiEntries).isSome ||
+    (findPendingNmiVlpiAux g.vlpiEntries).isSome
 
 private def vptMarkStatus (g : GicState) (dirty pendingLast : Bool) : GicState :=
   if (g.gicrVpendbaser &&& vpendValidBit) == 0 then g
@@ -701,9 +792,21 @@ private def vptMarkStatus (g : GicState) (dirty pendingLast : Bool) : GicState :
               else b1 &&& ~~~vptPendingLastBit
     { g with gicrVpendbaser := b2 }
 
+def GicState.setVlpiConfig (g : GicState) (vpeId intid : Nat)
+    (enabled : Bool) (priority : UInt8) (nmi : Bool := false) : GicState :=
+  { g with
+      vlpiEntries :=
+        updateVlpiAux vpeId intid
+          (fun e => { e with enabled := enabled, priority := priority, nmi := nmi })
+          g.vlpiEntries }
+
 def GicState.raiseVlpi (g : GicState) (vpeId intid : Nat) : GicState :=
   let g1 := { g with vlpiEntries := updateVlpiAux vpeId intid (fun e => { e with pending := true }) g.vlpiEntries }
   vptMarkStatus g1 true true
+
+/-- Configure a virtual LPI as Non-maskable and raise it pending. -/
+def GicState.raiseNmiVlpi (g : GicState) (vpeId intid : Nat) : GicState :=
+  ((g.setVlpiConfig vpeId intid true 0x80 true).raiseVlpi vpeId intid)
 
 def GicState.clearVlpiPending (g : GicState) (vpeId intid : Nat) : GicState :=
   let g1 := { g with vlpiEntries := updateVlpiAux vpeId intid (fun e => { e with pending := false }) g.vlpiEntries }
@@ -835,11 +938,17 @@ def GicState.guestAcknowledge (g : GicState) : Option Nat × GicState :=
 
 /-- Guest/host NMI acknowledge used by ICV_NMIAR1_EL1/ICC_NMIAR1_EL1:
     pending list registers with the NMI property take precedence over the
-    virtual/physical distributor NMI bitmap. -/
+    virtual/physical distributor NMI bitmap/LPI, then Non-maskable vLPIs. -/
 def GicState.guestAcknowledgeNmi (g : GicState) : Option Nat × GicState :=
   match g.pendingNmiListIrq? with
   | some (idx, _) => g.ackListReg idx
-  | none => g.acknowledgeNmi
+  | none =>
+      match g.pendingNmi? with
+      | some _ => g.acknowledgeNmi
+      | none =>
+          match g.pendingNmiVlpi? with
+          | some (vpeId, id) => g.acknowledgeVlpi vpeId id
+          | none => (none, g)
 
 /-- Guest EOI deactivates both physical and virtual list-register state. -/
 def GicState.guestEoi (g : GicState) (irq : Nat) : GicState :=
@@ -858,7 +967,8 @@ private def highestPendingLrAux : List VgicListReg → Option VgicListReg
       else tail
 
 def GicState.guestHppir1? (g : GicState) : Option Nat :=
-  if g.pendingNmiListIrq?.isSome || g.pendingNmi?.isSome then some intidNmi
+  if g.pendingNmiListIrq?.isSome || g.pendingNmi?.isSome ||
+      g.pendingNmiVlpi?.isSome then some intidNmi
   else
   match highestPendingLrAux g.listRegs with
   | some lr => some lr.vintid
@@ -1569,7 +1679,9 @@ def GicState.itsMemoryLookupVirtual (g : GicState) (mem : Memory)
   | none => none
 
 def lpiConfigByte (e : LpiEntry) : UInt8 :=
-  (e.priority &&& (0xFC : UInt8)) ||| (if e.enabled then (1 : UInt8) else 0)
+  (e.priority &&& (0xFC : UInt8)) |||
+    (if e.nmi then (2 : UInt8) else 0) |||
+    (if e.enabled then (1 : UInt8) else 0)
 
 private def lpiTableBase (baser : UInt64) : UInt64 :=
   baser &&& ~~~(0xFFF : UInt64)
@@ -1600,7 +1712,9 @@ def GicState.vlpiConfigBase (g : GicState) : UInt64 :=
   g.gicrVpropbaser &&& vpropAddrMask
 
 def vlpiConfigByte (e : VlpiEntry) : UInt8 :=
-  (e.priority &&& (0xFC : UInt8)) ||| (if e.enabled then (1 : UInt8) else 0)
+  (e.priority &&& (0xFC : UInt8)) |||
+    (if e.nmi then (2 : UInt8) else 0) |||
+    (if e.enabled then (1 : UInt8) else 0)
 
 def GicState.vlpiConfigTableAddr (g : GicState) (intid : Nat) : UInt64 :=
   g.vlpiConfigBase + UInt64.ofNat (intid - 8192)
@@ -1613,7 +1727,10 @@ def GicState.loadVlpiConfig (g : GicState) (mem : Memory) (vpeId intid : Nat) :
     { g with
         vlpiEntries :=
           updateVlpiAux vpeId intid
-            (fun e : VlpiEntry => { e with enabled := (b &&& (1 : UInt8)) != 0, priority := b &&& (0xFC : UInt8) })
+            (fun e : VlpiEntry => { e with
+              enabled := (b &&& (1 : UInt8)) != 0,
+              priority := b &&& (0xFC : UInt8),
+              nmi := (b &&& (2 : UInt8)) != 0 })
             g.vlpiEntries }
 
 def GicState.writeVlpiConfigTable (g : GicState) (mem : Memory) : Memory :=
@@ -1971,6 +2088,7 @@ def GicState.loadLpiConfig (g : GicState) (mem : Memory) (intid : Nat) : GicStat
   else
     let b := mem.read8 (g.lpiConfigTableAddr intid)
     g.setLpiConfig intid ((b &&& (1 : UInt8)) != 0) (b &&& (0xFC : UInt8))
+      ((b &&& (2 : UInt8)) != 0)
 
 def GicState.lpiPendingInMemory (g : GicState) (mem : Memory) (intid : Nat) : Bool :=
   if intid < 8192 then false

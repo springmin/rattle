@@ -222,14 +222,18 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .iccCtlrEl1 => m.gic.iccCtlrEl1
   | .iccRprEl1 =>
       m.gic.runningPriority.toUInt64 |||
-        (if (m.gic.active &&& m.gic.nmiMask) != 0 then iccRprNmiBit else 0)
+        (if m.gic.activeNmi then iccRprNmiBit else 0)
   | .iccHppir1El1 =>
+      let virtualVlpiNmi :=
+        (m.sys.hcrEl2 &&& hcrImoBit) != 0 && m.gic.pendingNmiVlpi?.isSome
       match m.gic.pendingNmi? with
       | some _ => intidNmi.toUInt64
       | none =>
-          match m.gic.pendingGroup1Irq? with
-          | some irq => UInt64.ofNat irq
-          | none => intidSpurious.toUInt64
+          if virtualVlpiNmi then intidNmi.toUInt64
+          else
+            match m.gic.pendingGroup1Irq? with
+            | some irq => UInt64.ofNat irq
+            | none => intidSpurious.toUInt64
   | .iccNmiar1El1 => intidSpurious.toUInt64
   | .isrEl1 => isrEl1Value m
   | .iccDirEl1 => 0
@@ -853,16 +857,25 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                         (takeAccessTrap { m with cpu := s } trap) 1)
                   | none =>
                       if id == .iccIar1El1 then
-                        match m.gic.pendingNmi? with
-                        | some _ =>
-                            finishNormalStep m { m with cpu := s.setReg rd intidNmi.toUInt64 }
-                        | none =>
-                            let (irq?, gic') := m.gic.acknowledge
-                            let v : UInt64 :=
-                              match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
-                            finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
+                        let virtualVlpiNmi :=
+                          (m.sys.hcrEl2 &&& hcrImoBit) != 0 &&
+                            m.gic.pendingNmiVlpi?.isSome
+                        if m.gic.pendingNmi?.isSome || virtualVlpiNmi then
+                          finishNormalStep m { m with cpu := s.setReg rd intidNmi.toUInt64 }
+                        else
+                          let (irq?, gic') := m.gic.acknowledge
+                          let v : UInt64 :=
+                            match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
+                          finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
                       else if id == .iccNmiar1El1 then
-                        let (irq?, gic') := m.gic.acknowledgeNmi
+                        let (irq?, gic') :=
+                          if m.gic.pendingNmi?.isSome then m.gic.acknowledgeNmi
+                          else if (m.sys.hcrEl2 &&& hcrImoBit) != 0 then
+                            match m.gic.pendingNmiVlpi? with
+                            | some (vpeId, intid) =>
+                                m.gic.acknowledgeVlpi vpeId intid
+                            | none => (none, m.gic)
+                          else (none, m.gic)
                         let v : UInt64 :=
                           match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
                         finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }

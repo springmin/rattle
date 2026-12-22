@@ -43,6 +43,11 @@ def VirtMachineState.takeVirtualGicIrq? (v : VirtMachineState) :
           let (_, gic') := v.vgic.acknowledgeNmi
           enter gic'
       | none =>
+      match v.vgic.pendingNmiVlpi? with
+      | some (vpeId, vlpi) =>
+          let (_, gic') := v.vgic.acknowledgeVlpi vpeId vlpi
+          enter gic'
+      | none =>
           match v.vgic.pendingListIrq? with
           | some (idx, _) =>
               let (_, gic') := v.vgic.ackListReg idx
@@ -80,7 +85,8 @@ def VirtMachineState.takeVirtIrq? (v : VirtMachineState) :
     let host := { v.host with
       sys := { v.host.sys with hcrEl2 := v.el2.hcrEl2 } }
     let superpriority :=
-      (v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome) ||
+      (v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome ||
+          v.vgic.pendingNmiVlpi?.isSome) ||
         (v.el2.hasForcedVirtualIrq && hcrxVinmiEnabled host)
     if (v.el2.hcrEl2 &&& hcrImoBit) == 0 ||
         interruptBlockedAt host .irq .el1 superpriority then none
@@ -864,7 +870,8 @@ def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachine
     let w := v.host.cpu.mem.read32 v.host.cpu.pc
     match decode? w with
     | some (.mrs rt .iccIar1El1) =>
-        if v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome then
+        if v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome ||
+            v.vgic.pendingNmiVlpi?.isSome then
           let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt
             intidNmi.toUInt64
           some { v with host := { v.host with cpu := cpu } }
@@ -895,7 +902,8 @@ def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachine
         some { v with host := { v.host with cpu := cpu },
                       vgic := v.vgic.afterGuestEoi ichHcr irq }
     | some (.mrs rt .iccRprEl1) =>
-        let val : UInt64 := v.vgic.guestRunningPriority.toUInt64
+        let val : UInt64 := v.vgic.guestRunningPriority.toUInt64 |||
+          (if v.vgic.activeNmi then iccRprNmiBit else 0)
         let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
         some { v with host := { v.host with cpu := cpu } }
     | some (.mrs rt .iccHppir1El1) =>
