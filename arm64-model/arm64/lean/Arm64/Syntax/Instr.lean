@@ -422,6 +422,7 @@ deriving DecidableEq, Repr, Inhabited
 /-- FEAT_GCS instructions and SYS/SYSL aliases. -/
 inductive GcsOp where
   | barrier
+  | chkfeat
   | str (isUnpriv : Bool) (rt rn : Reg)
   | pushm (rt : Reg)
   | pushx
@@ -907,8 +908,8 @@ inductive SysRegId where
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
   | accdataEl1
-  | gcscre0El1 | gcscrEl1 | gcscrEl2 | gcscrEl3
-  | gcsprEl0 | gcsprEl1 | gcsprEl2 | gcsprEl3
+  | gcscre0El1 | gcscrEl1 | gcscrEl2 | gcscrEl3 | gcscrEl12
+  | gcsprEl0 | gcsprEl1 | gcsprEl2 | gcsprEl3 | gcsprEl12
   | tfsre0El1
   | gcrEl1 | rgsrEl1
   | apiaKeyLoEl1 | apiaKeyHiEl1 | apibKeyLoEl1 | apibKeyHiEl1
@@ -989,10 +990,12 @@ def SysRegId.code : SysRegId → UInt32
   | .gcscrEl1 => 0xD5382500
   | .gcscrEl2 => 0xD53C2500
   | .gcscrEl3 => 0xD53E2500
+  | .gcscrEl12 => 0xD53D2500
   | .gcsprEl0 => 0xD53B2520
   | .gcsprEl1 => 0xD5382520
   | .gcsprEl2 => 0xD53C2520
   | .gcsprEl3 => 0xD53E2520
+  | .gcsprEl12 => 0xD53D2520
   | .tfsrEl1 => 0xD5385600
   | .tfsre0El1 => 0xD5385620
   | .gcrEl1 => 0xD53810C0

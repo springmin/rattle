@@ -1031,10 +1031,12 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5382500 then some .gcscrEl1
   else if base = 0xD53C2500 then some .gcscrEl2
   else if base = 0xD53E2500 then some .gcscrEl3
+  else if base = 0xD53D2500 then some .gcscrEl12
   else if base = 0xD53B2520 then some .gcsprEl0
   else if base = 0xD5382520 then some .gcsprEl1
   else if base = 0xD53C2520 then some .gcsprEl2
   else if base = 0xD53E2520 then some .gcsprEl3
+  else if base = 0xD53D2520 then some .gcsprEl12
   else if base = 0xD5385600 then some .tfsrEl1
   else if base = 0xD5385620 then some .tfsre0El1
   else if base = 0xD53810C0 then some .gcrEl1
@@ -2416,6 +2418,8 @@ def decode? (w : UInt32) : Option Instr :=
       else if opBits == 2 then .j
       else .jc
     some (.vFp (.misc (.smeZtOp (.bti op))))
+  else if w = 0xD503251F then
+    some (.vFp (.misc (.smeZtOp (.gcs .chkfeat))))
   else if (w &&& 0xFFFFF01F) = 0xD503201F then
     some (.vFp (.misc (.hint (field w 5 7))))
   else if (w &&& 0xFFF00000) = 0xD5300000 then

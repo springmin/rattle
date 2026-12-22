@@ -45,12 +45,14 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
         m.sys.fgt2.gcs.gcscrEl2 else m.sys.fgt2.gcs.gcscrEl1) &&& gcscrWritableMask
   | .gcscrEl2 => m.sys.fgt2.gcs.gcscrEl2 &&& gcscrWritableMask
   | .gcscrEl3 => m.sys.fgt2.gcs.gcscrEl3 &&& gcscrWritableMask
+  | .gcscrEl12 => m.sys.fgt2.gcs.gcscrEl1 &&& gcscrWritableMask
   | .gcsprEl0 => m.sys.fgt2.gcs.gcsprEl0 &&& gcsprPtrMask
   | .gcsprEl1 =>
       (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
         m.sys.fgt2.gcs.gcsprEl2 else m.sys.fgt2.gcs.gcsprEl1) &&& gcsprPtrMask
   | .gcsprEl2 => m.sys.fgt2.gcs.gcsprEl2 &&& gcsprPtrMask
   | .gcsprEl3 => m.sys.fgt2.gcs.gcsprEl3 &&& gcsprPtrMask
+  | .gcsprEl12 => m.sys.fgt2.gcs.gcsprEl1 &&& gcsprPtrMask
   | .tfsrEl1 => m.sys.mte.tfsrEl1
   | .tfsre0El1 => m.sys.mte.tfsrEl0
   | .gcrEl1 => m.sys.mte.gcrEl1 &&& gcrEl1WritableMask
@@ -342,6 +344,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .gcscrEl3 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
         gcscrEl3 := v &&& gcscrWritableMask } } } }
+  | .gcscrEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcscrEl1 := v &&& gcscrWritableMask } } } }
   | .gcsprEl0 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
         gcsprEl0 := v &&& gcsprPtrMask } } } }
@@ -360,6 +365,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .gcsprEl3 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
         gcsprEl3 := v &&& gcsprPtrMask } } } }
+  | .gcsprEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcsprEl1 := v &&& gcsprPtrMask } } } }
   | .tfsrEl1 => { m with sys := { m.sys with
       mte := { m.sys.mte with tfsrEl1 := v &&& tfsrWritableMask } } }
   | .tfsre0El1 => { m with sys := { m.sys with
@@ -754,7 +762,7 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   | none =>
   match stepWithSystemVl
       (syncPstateToCpu (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))))) with
-  | .running s => finishNormalStep m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))
+  | .running s => finishNormalStepGcs m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

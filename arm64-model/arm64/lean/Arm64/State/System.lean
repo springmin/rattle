@@ -651,11 +651,16 @@ def esrForGcsStrtrap (rn rt : Reg) : UInt32 :=
   esrForGcsFailBase ||| ((2 : UInt32) <<< 20) |||
     ((rn.val.toUInt32 &&& (0x1F : UInt32)) <<< 10) |||
     ((rt.val.toUInt32 &&& (0x1F : UInt32)) <<< 5)
+def gcsItPret : UInt32 := 0
 def gcsItPopm : UInt32 := 1
+def gcsItPretaa : UInt32 := 2
+def gcsItPretab : UInt32 := 3
 def gcsItSs1 : UInt32 := 4
 def gcsItSs2 : UInt32 := 5
 def gcsItPopcx : UInt32 := 8
 def gcsItPopx : UInt32 := 9
+def nv2GcsprEl1Offset : UInt64 := 0x8C0
+def nv2GcscrEl1Offset : UInt64 := 0x8D0
 
 /-- ESR for a trapped AArch64 SYS/SYSL system instruction (EC=0x18, IL=1). -/
 def esrForSysInstrTrapWord (w : UInt32) : UInt32 :=
@@ -1187,6 +1192,12 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .hfgitr2El2 => some 0x310
     | .cntpoffEl2 => some 0x1A8
     | .mdscrEl1 => some 0x158
+    | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
+    | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
+    | .gcscrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some nv2GcscrEl1Offset else none
+    | .gcsprEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some nv2GcsprEl1Offset else none
     | .spEl1 => some 0x240
     | .contextidrEl1 => if nv1 then some 0x108 else none
     | .afsr0El1 => if nv1 then some 0x128 else none
@@ -2613,7 +2624,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .sctlr2El2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
-  | .mdcrEl2 | .gcscrEl2 | .gcsprEl2
+  | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
@@ -2723,8 +2734,8 @@ def fgtTrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
 
 /-- FEAT_GCS system registers. -/
 def isGcsSysReg : SysRegId → Bool
-  | .gcscre0El1 | .gcscrEl1 | .gcscrEl2 | .gcscrEl3
-  | .gcsprEl0 | .gcsprEl1 | .gcsprEl2 | .gcsprEl3 => true
+  | .gcscre0El1 | .gcscrEl1 | .gcscrEl2 | .gcscrEl3 | .gcscrEl12
+  | .gcsprEl0 | .gcsprEl1 | .gcsprEl2 | .gcsprEl3 | .gcsprEl12 => true
   | _ => false
 
 def isGcsEl0ClassReg : SysRegId → Bool
@@ -2736,6 +2747,12 @@ def isGcsEl0ClassReg : SysRegId → Bool
 def isGcsUndefinedAccess (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : Bool :=
   if !isGcsSysReg id then false
+  else if id == .gcscrEl12 || id == .gcsprEl12 then
+    match m.sys.currentEl with
+    | .el0 => true
+    | .el1 => (effectiveHcrNvx m &&& (1 : UInt32)) == 0
+    | .el2 => !effectiveHcrE2H m
+    | .el3 => !effectiveHcrE2H m
   else
     match m.sys.currentEl with
     | .el0 => !(id == .gcsprEl0 && !isWrite)
@@ -2750,6 +2767,13 @@ def isGcsUndefinedAccess (m : MachineState) (id : SysRegId)
 def gcsSysRegTrapTarget (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   if !isGcsSysReg id || isGcsUndefinedAccess m id isWrite then .none
+  else if id == .gcscrEl12 || id == .gcsprEl12 then
+    let el := m.sys.currentEl
+    if el == .el1 then
+      if effectiveHcrNvx m == (5 : UInt32) then .none else .toEl2
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrGcsenBit) == 0 then .toEl3 else .none
+    else .none
   else
     let el := m.sys.currentEl
     let fgtr := if isWrite then m.sys.hfgwtrEl2 else m.sys.hfgrtrEl2

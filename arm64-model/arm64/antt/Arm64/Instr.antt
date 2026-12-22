@@ -324,6 +324,7 @@ pub data PstateImmField : Type 0 where
 
 pub data GcsOp : Type 0 where
   barrier : GcsOp
+  chkfeat : GcsOp
   str : Bool → Reg → Reg → GcsOp
   pushm : Reg → GcsOp
   pushx : GcsOp
@@ -4459,3 +4460,15 @@ abbrev pub allintMsrImmBase : ℕ
 allintMsrImmBase = 0xD501401F
 abbrev pub allintMsrImmOneEncoding : ℕ
 allintMsrImmOneEncoding = 0xD501411F
+
+-- FEAT_GCS CHKFEAT and EL12 system-register encodings.
+abbrev pub gcsChkfeatEncoding : ℕ
+gcsChkfeatEncoding = 0xD503251F
+abbrev pub gcscrEl12MrsEncoding : ℕ
+gcscrEl12MrsEncoding = 0xD53D2500
+abbrev pub gcscrEl12MsrEncoding : ℕ
+gcscrEl12MsrEncoding = 0xD51D2501
+abbrev pub gcsprEl12MrsEncoding : ℕ
+gcsprEl12MrsEncoding = 0xD53D2520
+abbrev pub gcsprEl12MsrEncoding : ℕ
+gcsprEl12MsrEncoding = 0xD51D2521

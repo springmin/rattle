@@ -2851,6 +2851,7 @@ def encode (i : Instr) : UInt32 :=
               | .gcs op =>
                   match op with
                   | .barrier => (0xD503227F : UInt32)
+                  | .chkfeat => (0xD503251F : UInt32)
                   | .str isUnpriv rt rn =>
                       if rt.val >= 32 || rn.val >= 32 then 0
                       else

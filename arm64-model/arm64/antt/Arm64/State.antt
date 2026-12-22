@@ -154,10 +154,12 @@ pub data SysRegId : Type 0 where
   gcscrEl1 : SysRegId
   gcscrEl2 : SysRegId
   gcscrEl3 : SysRegId
+  gcscrEl12 : SysRegId
   gcsprEl0 : SysRegId
   gcsprEl1 : SysRegId
   gcsprEl2 : SysRegId
   gcsprEl3 : SysRegId
+  gcsprEl12 : SysRegId
   tfsre0El1 : SysRegId
   gcrEl1 : SysRegId
   rgsrEl1 : SysRegId
@@ -377,10 +379,12 @@ sysRegCode gcscre0El1 = 0xD5382540
 sysRegCode gcscrEl1 = 0xD5382500
 sysRegCode gcscrEl2 = 0xD53C2500
 sysRegCode gcscrEl3 = 0xD53E2500
+sysRegCode gcscrEl12 = 0xD53D2500
 sysRegCode gcsprEl0 = 0xD53B2520
 sysRegCode gcsprEl1 = 0xD5382520
 sysRegCode gcsprEl2 = 0xD53C2520
 sysRegCode gcsprEl3 = 0xD53E2520
+sysRegCode gcsprEl12 = 0xD53D2520
 sysRegCode tfsrEl1 = 0xD5385600
 sysRegCode tfsre0El1 = 0xD5385620
 sysRegCode gcrEl1 = 0xD53810C0
@@ -1583,3 +1587,15 @@ abbrev pub hcrxVinmiBit : ℕ
 hcrxVinmiBit = 0x80
 abbrev pub hcrxVfnmiBit : ℕ
 hcrxVfnmiBit = 0x100
+
+-- FEAT_GCS implicit linkage constants, CHKFEAT and NV2 VNCR offsets.
+abbrev pub gcsItPret : ℕ
+gcsItPret = 0
+abbrev pub gcsItPretaa : ℕ
+gcsItPretaa = 2
+abbrev pub gcsItPretab : ℕ
+gcsItPretab = 3
+abbrev pub nv2GcsprEl1Offset : ℕ
+nv2GcsprEl1Offset = 0x8C0
+abbrev pub nv2GcscrEl1Offset : ℕ
+nv2GcscrEl1Offset = 0x8D0

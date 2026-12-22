@@ -751,6 +751,10 @@ def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
   let base : MachineState := { m with cpu := s }
   match op with
   | .barrier => base
+  | .chkfeat =>
+      let featEn : UInt64 := if gcsCurrentEnabled base then 1 else 0
+      let v := base.cpu.getReg (x 16) &&& ~~~featEn
+      { base with cpu := base.cpu.setReg (x 16) v }
   | .str isUnpriv rt rn =>
       let checkEnabled := !isUnpriv || m.sys.currentEl == .el0
       match (if checkEnabled then gcsStrTrapTarget? base else none) with
@@ -1201,6 +1205,67 @@ def finishNormalStep (mBefore mAfter : MachineState) : SystemOutcome :=
     else mAfter
   .running (tickAndService mDone 1)
 
+/-- Implicit FEAT_GCS linkage action for BL/BLR, PAuth link branches, RET and
+    RETAA/RETAB. ERETAA/ERETAB do not perform GCS linkage. -/
+inductive GcsBranchAction where
+  | pushReturn
+  | retCheck (it : UInt32) (rn : Reg)
+deriving DecidableEq, Repr, Inhabited
+
+def gcsBranchActionOf : Instr → Option GcsBranchAction
+  | .bl _ => some .pushReturn
+  | .blr _ => some .pushReturn
+  | .vFp (.misc (.smeZtOp (.pauthBranch op _ _))) =>
+      if op.isLink then some .pushReturn else none
+  | .ret rn => some (.retCheck gcsItPret rn)
+  | .vFp (.misc (.smeZtOp (.pauthRet false isKeyB))) =>
+      some (.retCheck (if isKeyB then gcsItPretab else gcsItPretaa) (x 30))
+  | _ => none
+
+def gcsImplicitBranchAction? (m : MachineState) : Option GcsBranchAction :=
+  if m.cpu.halted then none
+  else
+    match decode? (m.cpu.mem.read32 m.cpu.pc) with
+    | some i => gcsBranchActionOf i
+    | none => none
+
+inductive GcsBranchResult where
+  | normal (m : MachineState)
+  | fault (m : MachineState)
+
+/-- Apply implicit GCS linkage after a branch instruction executed normally.
+    BL/BLR/PAuth-link push PC+4; RET/RETAA/RETAB load the top record, enforce
+    return-value checking when GCSCR_ELx.RVCHKEN=1, branch to the recorded
+    address and increment the pointer by 8. -/
+def applyGcsBranchAction (mBefore mAfter : MachineState) : GcsBranchResult :=
+  match gcsImplicitBranchAction? mBefore with
+  | none => .normal mAfter
+  | some .pushReturn =>
+      if !gcsCurrentEnabled mBefore then .normal mAfter
+      else
+        let ptr := getCurrentGcsPointer mBefore
+        let addr := ptr - 8
+        let m1 := { mAfter with cpu := { mAfter.cpu with
+            mem := mAfter.cpu.mem.write64 addr (mBefore.cpu.pc + 4) } }
+        .normal (setCurrentGcsPointer m1 addr)
+  | some (.retCheck it rn) =>
+      if !gcsCurrentEnabled mBefore then .normal mAfter
+      else
+        let ptr := getCurrentGcsPointer mBefore
+        let recorded := mAfter.cpu.mem.read64 ptr
+        if gcsReturnValueCheckEnabled mBefore && recorded != mAfter.cpu.pc then
+          .fault (takeGcsDataCheck mBefore it rn)
+        else
+          let m1 := { mAfter with cpu := { mAfter.cpu with pc := recorded } }
+          .normal (setCurrentGcsPointer m1 (ptr + 8))
+
+/-- Finish a normally executed instruction including implicit GCS linkage.
+    GCS data-check faults are taken instead of normal completion. -/
+def finishNormalStepGcs (mBefore mAfter : MachineState) : SystemOutcome :=
+  match applyGcsBranchAction mBefore mAfter with
+  | .normal m' => finishNormalStep mBefore m'
+  | .fault m' => .running (tickAndService m' 1)
+
 /-- Execute one instruction in the machine+system-register state. SVC enters EL1,
     ERET returns, and timer/GIC interrupts are serviced after the instruction. -/
 def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
@@ -1223,7 +1288,7 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | none =>
   match stepWithSystemVl
       (syncPstateToCpu (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))))) with
-  | .running s => finishNormalStep m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))
+  | .running s => finishNormalStepGcs m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4869 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4891 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -774,7 +774,17 @@ Implemented in `arm64/lean`:
   stack switching with exception/procedure records and 8-byte atomic
   stack caps, CheckGCSSTREnabled/PUSHMEn/HFGITR nGCSSTR/nGCSPUSHM/nGCSEPP
   traps, GCSFail EC=0x2D data-check/STR/EXLOCK syndromes, PSTATE.EXLOCK
-  save/restore across exception entry and ERET, and Arm64Example/Gcs.lean,
+  save/restore across exception entry and ERET, and Arm64Example/Gcs.lean;
+  FEAT_GCS implicit linkage and EL12/NV2 routing: BL/BLR and
+  BLRAA/BLRAAZ/BLRAB/BLRABZ push PC+4 procedure records when GCSPCREnabled,
+  RET/RETAA/RETAB perform LoadCheckGCSRecord (RVCHKEN return-value check,
+  PRET/PRETAA/PRETAB GCS Data Check ESRS with Rn=30/instruction Rn,
+  branching to the recorded address and pointer increment by 8), CHKFEAT X16
+  decoding/execution clearing bit 0 when GCSEnabled (0xD503251F),
+  GCSCR_EL12/GCSPR_EL12 encodings and EL1 NVx=101 VNCR redirection to
+  offsets 0x8D0/0x8C0, EL1 NVx xx1 trap-to-EL2 and no-NV undefined rules,
+  EL2/E2H host and EL3 E2H=1 access to GCSCR_EL1/GCSPR_EL1, GCSCR_EL1/
+  GCSPR_EL1 NV2 redirect at NVx=111, and Arm64Example/GcsImplicit.lean,
   FEAT_BTI / PSTATE.BTYPE branch target identification: BTI/BTI c/BTI j/BTI jc
   hint encodings, PSTATE.BTYPE and SPSR_ELx.BTYPE bits [11:10] save/restore,
   BTypeNext propagation for BR/BRAA (x16/x17 and source guarded-page rules),
