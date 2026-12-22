@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (349 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (399 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1212,7 +1212,11 @@ Implemented in `arm64/lean`:
   buffers, tested in `Arm64Example/UserPrlimit.lean`; per-process file-descriptor
   tables with stdin/stdout/stderr, `pipe2`/`read`/`write`/`writev`/`readv`,
   `close`, `dup`/`dup3`, pipe EOF/EPIPE/EMFILE and shared pipe state across fork,
-  tested in `Arm64Example/UserFdPipe.lean`
+  tested in `Arm64Example/UserFdPipe.lean`; regular-file descriptors via
+  `openat` (`O_RDONLY`/`O_WRONLY`/`O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_CLOEXEC`),
+  `read`/`write`, `lseek` (`SEEK_SET`/`SEEK_CUR`/`SEEK_END`, `ESPIPE`),
+  `fstatat` Linux `struct stat` metadata, and file-backed `mmap` snapshot loading
+  with access/offset validation, tested in `Arm64Example/UserFileMap.lean`
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -1221,9 +1225,9 @@ Implemented in `arm64/lean`:
   lanes, FMAD and FP compare/select (`c-realprog-sve-O2`, `c-realprog-sve-O3`)
 - Additional ELF loader tests (`arm64-examples/elf/elf_tests.py`), syscall smoke test
   (`arm64-examples/syscalls/syscalls.S`), Linux ABI extras, robust-list/rseq,
-  prlimit64 and fd/pipe tests (`arm64-examples/syscalls/linux_abi.S`,
-  `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`), and FP/SIMD assembly test
-  (`arm64-examples/fp/fp.S`)
+  prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
+  `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`), and FP/SIMD assembly
+  test (`arm64-examples/fp/fp.S`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
   handler dispatch/return and `rt_sigreturn`, vDSO page code emission/execution and
   `clock_gettime` fallback syscall, process fork, round-robin scheduler with quantum ticks
@@ -1293,6 +1297,12 @@ Implemented in `arm64/lean`:
   EOF and EPIPE handling, RLIMIT_NOFILE EMFILE, inherited/cloned fds, and blocking
   cross-process pipe reads woken by writes/close/process exit, tested by
   `arm64-examples/syscalls/fd_pipe.S`
+- `arm64-run` regular-file descriptors: `openat` with host-file loading and an
+  in-memory created/truncated file overlay, `read`/`write`/`readv`/`writev`,
+  shared open-file offsets across dup/fork, `lseek`, `fstatat` 128-byte AArch64
+  `struct stat`, and file-backed `mmap` loading at page-aligned file offsets with
+  `MAP_PRIVATE`/`MAP_SHARED` permission checks, tested by
+  `arm64-examples/syscalls/file_map.S`
 
 Run the assembly examples on the model:
 

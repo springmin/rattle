@@ -368,3 +368,55 @@ abbrev pub emfileErrno : ℕ
 emfileErrno = 24
 abbrev pub epipeErrno : ℕ
 epipeErrno = 32
+
+-- Regular-file openat/lseek/fstatat and file-backed mmap constants.
+abbrev pub sysOpenat : ℕ
+sysOpenat = 56
+abbrev pub sysLseek : ℕ
+sysLseek = 62
+abbrev pub sysNewfstatat : ℕ
+sysNewfstatat = 79
+abbrev pub oRdonly : ℕ
+oRdonly = 0
+abbrev pub oWronly : ℕ
+oWronly = 1
+abbrev pub oRdwr : ℕ
+oRdwr = 2
+abbrev pub oAccmode : ℕ
+oAccmode = 3
+abbrev pub oCreat : ℕ
+oCreat = 64
+abbrev pub oTrunc : ℕ
+oTrunc = 512
+abbrev pub openatSupportedFlagsMask : ℕ
+openatSupportedFlagsMask = 524867
+abbrev pub atFdcwd : ℕ
+atFdcwd = 18446744073709551516
+abbrev pub seekSet : ℕ
+seekSet = 0
+abbrev pub seekCur : ℕ
+seekCur = 1
+abbrev pub seekEnd : ℕ
+seekEnd = 2
+abbrev pub mapShared : ℕ
+mapShared = 1
+abbrev pub statStructSize : ℕ
+statStructSize = 128
+abbrev pub statModeOffset : ℕ
+statModeOffset = 16
+abbrev pub statNlinkOffset : ℕ
+statNlinkOffset = 20
+abbrev pub statSizeOffset : ℕ
+statSizeOffset = 48
+abbrev pub statBlksizeOffset : ℕ
+statBlksizeOffset = 56
+abbrev pub statBlocksOffset : ℕ
+statBlocksOffset = 64
+abbrev pub statFileModeReg : ℕ
+statFileModeReg = 33188
+abbrev pub statBlksizeValue : ℕ
+statBlksizeValue = 4096
+abbrev pub eaccesErrno : ℕ
+eaccesErrno = 13
+abbrev pub espipeErrno : ℕ
+espipeErrno = 29

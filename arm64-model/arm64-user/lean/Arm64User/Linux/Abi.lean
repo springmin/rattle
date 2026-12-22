@@ -54,6 +54,7 @@ abbrev protWrite : UInt64 := 2
 abbrev protExec : UInt64 := 4
 
 /-- `mmap` flags used by the initial user-machine model. -/
+abbrev mapShared : UInt64 := 1
 abbrev mapPrivate : UInt64 := 2
 abbrev mapFixed : UInt64 := 0x10
 abbrev mapAnonymous : UInt64 := 0x20
@@ -132,8 +133,38 @@ abbrev rseqSig : UInt64 := 0x53053053
 /-- File-descriptor / pipe2 / dup3 ABI constants. -/
 abbrev oCloexec : UInt64 := 0x80000
 abbrev oNonblock : UInt64 := 0x800
+abbrev oRdonly : UInt64 := 0
+abbrev oWronly : UInt64 := 1
+abbrev oRdwr : UInt64 := 2
+abbrev oAccmode : UInt64 := 3
+abbrev oCreat : UInt64 := 0x40
+abbrev oTrunc : UInt64 := 0x200
+abbrev oAppend : UInt64 := 0x400
+abbrev openatSupportedFlagsMask : UInt64 := oAccmode ||| oCloexec ||| oCreat ||| oTrunc
 abbrev pipe2SupportedFlagsMask : UInt64 := oCloexec
 abbrev dup3SupportedFlagsMask : UInt64 := oCloexec
+abbrev atFdcwd : UInt64 := 0xFFFFFFFFFFFFFF9C
+abbrev seekSet : UInt64 := 0
+abbrev seekCur : UInt64 := 1
+abbrev seekEnd : UInt64 := 2
+
+/-- Linux AArch64 struct stat offsets and regular-file metadata. -/
+abbrev statStructSize : Nat := 128
+abbrev statDevOffset : Nat := 0
+abbrev statInoOffset : Nat := 8
+abbrev statModeOffset : Nat := 16
+abbrev statNlinkOffset : Nat := 20
+abbrev statUidOffset : Nat := 24
+abbrev statGidOffset : Nat := 28
+abbrev statRdevOffset : Nat := 32
+abbrev statSizeOffset : Nat := 48
+abbrev statBlksizeOffset : Nat := 56
+abbrev statBlocksOffset : Nat := 64
+abbrev statFileModeReg : UInt32 := 0x81A4
+abbrev statBlksizeValue : UInt32 := 4096
+
+def openatFlagsValid (flags : UInt64) : Bool :=
+  (flags &&& ~~~openatSupportedFlagsMask) == 0 && (flags &&& oAccmode) != 3
 
 /-- iovec ABI layout and maximum vector count. -/
 abbrev iovMaxCount : UInt64 := 1024
@@ -206,8 +237,10 @@ abbrev eagain : UInt64 := 11
 abbrev ebadf : UInt64 := 9
 abbrev echild : UInt64 := 10
 abbrev enomem : UInt64 := 12
+abbrev eacces : UInt64 := 13
 abbrev ebusy : UInt64 := 16
 abbrev emfile : UInt64 := 24
+abbrev espipe : UInt64 := 29
 abbrev epipe : UInt64 := 32
 abbrev efault : UInt64 := 14
 abbrev einval : UInt64 := 22

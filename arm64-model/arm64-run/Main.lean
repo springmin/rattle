@@ -849,6 +849,65 @@ private def gatherIovecBytes (mem : Memory) (entries : Array (UInt64 × Nat)) : 
         bytes := bytes.push (mem.read8 (e.1 + UInt64.ofNat j))
     return bytes
 
+private def byteArrayToU8Array (bytes : ByteArray) : Array UInt8 :=
+  Id.run do
+    let mut arr : Array UInt8 := Array.mkEmpty bytes.size
+    for i in [:bytes.size] do
+      arr := arr.push (bytes.get! i)
+    return arr
+
+private def fsFind? (fs : Array (String × Array UInt8)) (path : String) :
+    Option (Array UInt8) :=
+  Id.run do
+    for e in fs do
+      if e.1 == path then return some e.2
+    return none
+
+private def fsSet (fs : Array (String × Array UInt8)) (path : String)
+    (content : Array UInt8) : Array (String × Array UInt8) :=
+  let rest := fs.filter (fun e => e.1 != path)
+  rest.push (path, content)
+
+private def ensureFsFile (fs : Array (String × Array UInt8)) (path : String) :
+    IO (Array (String × Array UInt8) × Option (Array UInt8)) := do
+  match fsFind? fs path with
+  | some content => pure (fs, some content)
+  | none =>
+      try
+        let data ← IO.FS.readBinFile path
+        let arr := byteArrayToU8Array data
+        pure (fs.push (path, arr), some arr)
+      catch _ =>
+        pure (fs, none)
+
+private def openFileLookup? (ofs : Array (UInt64 × FileDesc)) (fileId : UInt64) :
+    Option FileDesc :=
+  Id.run do
+    for e in ofs do
+      if e.1 == fileId then return some e.2
+    return none
+
+private def openFileSet (ofs : Array (UInt64 × FileDesc)) (fileId : UInt64)
+    (desc : FileDesc) : Array (UInt64 × FileDesc) :=
+  Id.run do
+    let mut out := ofs
+    for i in [:out.size] do
+      if out[i]!.1 == fileId then out := out.set! i (fileId, desc)
+    return out
+
+private def arrayWriteAt (content : Array UInt8) (off : Nat) (data : Array UInt8) :
+    Array UInt8 :=
+  Id.run do
+    let mut c := content
+    while c.size < off do
+      c := c.push 0
+    let mut out := c.extract 0 off
+    out := out ++ data
+    let tailStart := off + data.size
+    if tailStart < c.size then
+      out := out ++ c.extract tailStart c.size
+    return out
+
 private def scatterPipeBytes (mem : Memory) (entries : Array (UInt64 × Nat))
     (bytes : Array UInt8) : Memory × Nat :=
   Id.run do
@@ -963,6 +1022,9 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let mut threads : Array RunnerThread := #[{ cpu := initial, tid := 1, pid := 1 }]
   let mut pipes : Array (UInt64 × Array UInt8) := #[]
   let mut nextPipeId : UInt64 := 1
+  let mut fsFiles : Array (String × Array UInt8) := #[]
+  let mut openFiles : Array (UInt64 × FileDesc) := #[]
+  let mut nextFileId : UInt64 := 1
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
@@ -1319,6 +1381,21 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                   | .stderr =>
                       writeFd 2 (ByteArray.mk (readMemBytes s'.mem buf count))
                       st := s'.setReg (x 0) (UInt64.ofNat count)
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if !desc.writable then
+                            st := s'.setReg (x 0) (errnoValue ebadf)
+                          else
+                            match fsFind? fsFiles desc.path with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some content =>
+                                let data := readMemBytes s'.mem buf count
+                                fsFiles := fsSet fsFiles desc.path (arrayWriteAt content desc.offset data)
+                                openFiles := openFileSet openFiles fileId
+                                  { desc with offset := desc.offset + data.size }
+                                st := s'.setReg (x 0) (UInt64.ofNat count)
                   | .stdin | .pipeRead _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
                   | .pipeWrite pipeId =>
@@ -1350,6 +1427,20 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                       | .stderr =>
                           writeFd 2 (ByteArray.mk bytes)
                           st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
+                      | .file fileId =>
+                          match openFileLookup? openFiles fileId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some desc =>
+                              if !desc.writable then
+                                st := s'.setReg (x 0) (errnoValue ebadf)
+                              else
+                                match fsFind? fsFiles desc.path with
+                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                | some content =>
+                                    fsFiles := fsSet fsFiles desc.path (arrayWriteAt content desc.offset bytes)
+                                    openFiles := openFileSet openFiles fileId
+                                      { desc with offset := desc.offset + bytes.size }
+                                    st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
                       | .stdin | .pipeRead _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .pipeWrite pipeId =>
@@ -1384,6 +1475,25 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
                       | .stdout | .stderr | .pipeWrite _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .file fileId =>
+                          match openFileLookup? openFiles fileId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some desc =>
+                              if !desc.readable then
+                                st := s'.setReg (x 0) (errnoValue ebadf)
+                              else
+                                match fsFind? fsFiles desc.path with
+                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                | some content =>
+                                    if total == 0 || desc.offset >= content.size then
+                                      st := s'.setReg (x 0) 0
+                                    else
+                                      let n := min total (content.size - desc.offset)
+                                      let chunk := content.extract desc.offset (desc.offset + n)
+                                      let (mem', got) := scatterPipeBytes s'.mem entries chunk
+                                      openFiles := openFileSet openFiles fileId
+                                        { desc with offset := desc.offset + got }
+                                      st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
                       | .pipeRead pipeId =>
                           if total == 0 then
                             st := s'.setReg (x 0) 0
@@ -1432,13 +1542,56 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let addr := s'.getReg (x 0)
               let len := s'.getReg (x 1)
               let prot := s'.getReg (x 2)
-              let size := ((if len == 0 then 1 else len) + 0xFFF) &&& ~~~(0xFFF : UInt64)
-              let base := if addr != 0 then addr else proc.mmapNext
-              proc := { proc with
-                mmapNext := (base + size + 0xFFF) &&& ~~~(0xFFF : UInt64),
-                regions := proc.regions ++
-                  [{ start := base, size := size, flags := regionFlagsOfProt prot }] }
-              st := s'.setReg (x 0) base
+              let flags := s'.getReg (x 3)
+              let fd := s'.getReg (x 4)
+              let offset := s'.getReg (x 5)
+              if (flags &&& mapAnonymous) != 0 then
+                let size := ((if len == 0 then 1 else len) + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                let base := if addr != 0 then addr else proc.mmapNext
+                proc := { proc with
+                  mmapNext := (base + size + 0xFFF) &&& ~~~(0xFFF : UInt64),
+                  regions := proc.regions ++
+                    [{ start := base, size := size, flags := regionFlagsOfProt prot }] }
+                st := s'.setReg (x 0) base
+              else if (offset &&& 0xFFF) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if (!desc.readable && (prot &&& protRead) != 0) ||
+                                ((flags &&& mapShared) != 0 && (prot &&& protWrite) != 0 &&
+                                  !desc.writable) then
+                              st := s'.setReg (x 0) (errnoValue eacces)
+                            else
+                              match fsFind? fsFiles desc.path with
+                              | none => st := s'.setReg (x 0) (errnoValue enoent)
+                              | some content =>
+                                  let requested := if len == 0 then 1 else len
+                                  let size := (requested + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                                  let base := if addr != 0 then addr else proc.mmapNext
+                                  let next := (base + size + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                                  let start := offset.toNat
+                                  let lenNat := requested.toNat
+                                  let mut mem := s'.mem
+                                  for i in [:size.toNat] do
+                                    let b :=
+                                      if i < lenNat then
+                                        let idx := start + i
+                                        if idx < content.size then content[idx]! else 0
+                                      else 0
+                                    mem := mem.write8 (base + UInt64.ofNat i) b
+                                  proc := { proc with
+                                    mmapNext := next,
+                                    regions := proc.regions ++
+                                      [{ start := base, size := size, flags := regionFlagsOfProt prot }] }
+                                  st := { (s'.setReg (x 0) base) with mem := mem }
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysMunmap || nr == Linux.sysMprotect then
               st := s'.setReg (x 0) 0
             else if nr == Linux.sysClose then
@@ -1499,6 +1652,105 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         pipes := pipes.push (nextPipeId, #[])
                         nextPipeId := nextPipeId + 1
                         st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysOpenat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              let mode := s'.getReg (x 3)
+              let _ := dirfd
+              let _ := mode
+              if !openatFlagsValid flags then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some path =>
+                    do
+                      let (fs1, contentOpt) ← ensureFsFile fsFiles path
+                      let access := flags &&& oAccmode
+                      let readable := access == oRdonly || access == oRdwr
+                      let writable := access == oWronly || access == oRdwr
+                      let cloexec := (flags &&& oCloexec) != 0
+                      let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                      match contentOpt with
+                      | none =>
+                          if (flags &&& oCreat) == 0 then
+                            st := s'.setReg (x 0) (errnoValue enoent)
+                          else
+                            match proc.fds.alloc limit (.file nextFileId) cloexec with
+                            | none => st := s'.setReg (x 0) (errnoValue emfile)
+                            | some (fd, fds1) =>
+                                fsFiles := fs1.push (path, #[])
+                                openFiles := openFiles.push (nextFileId,
+                                  { path := path, offset := 0, readable := readable, writable := writable })
+                                nextFileId := nextFileId + 1
+                                proc := { proc with fds := fds1 }
+                                st := s'.setReg (x 0) fd
+                      | some _ =>
+                          if (flags &&& oTrunc) != 0 && !writable then
+                            st := s'.setReg (x 0) (errnoValue eacces)
+                          else
+                            match proc.fds.alloc limit (.file nextFileId) cloexec with
+                            | none => st := s'.setReg (x 0) (errnoValue emfile)
+                            | some (fd, fds1) =>
+                                fsFiles :=
+                                  if (flags &&& oTrunc) != 0 then fsSet fs1 path #[]
+                                  else fs1
+                                openFiles := openFiles.push (nextFileId,
+                                  { path := path, offset := 0, readable := readable, writable := writable })
+                                nextFileId := nextFileId + 1
+                                proc := { proc with fds := fds1 }
+                                st := s'.setReg (x 0) fd
+            else if nr == Linux.sysNewfstatat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let statbuf := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              let _ := dirfd
+              let _ := flags
+              match readCStringMem s'.mem pathPtr with
+              | none => st := s'.setReg (x 0) (errnoValue efault)
+              | some path =>
+                  if statbuf == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    do
+                      let (fs1, contentOpt) ← ensureFsFile fsFiles path
+                      match contentOpt with
+                      | none => st := s'.setReg (x 0) (errnoValue enoent)
+                      | some content =>
+                          fsFiles := fs1
+                          let mem := writeFileStatStruct s'.mem statbuf content.size
+                          st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysLseek then
+              let fd := s'.getReg (x 0)
+              let offsetArg := s'.getReg (x 1)
+              let whence := s'.getReg (x 2)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if whence > seekEnd then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            let size := (fsFind? fsFiles desc.path).map (fun c => c.size) |>.getD 0
+                            let baseInt : Int :=
+                              if whence == seekSet then 0
+                              else if whence == seekCur then Int.ofNat desc.offset
+                              else Int.ofNat size
+                            let newOff := baseInt + signedUInt64ToInt offsetArg
+                            if newOff < 0 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              let newNat := newOff.toNat
+                              openFiles := openFileSet openFiles fileId
+                                { desc with offset := newNat }
+                              st := s'.setReg (x 0) (UInt64.ofNat newNat)
+                  | _ => st := s'.setReg (x 0) (errnoValue espipe)
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then
@@ -1926,6 +2178,27 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
                   | .stdout | .stderr | .pipeWrite _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if !desc.readable then
+                            st := s'.setReg (x 0) (errnoValue ebadf)
+                          else
+                            match fsFind? fsFiles desc.path with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some content =>
+                                if count == 0 || desc.offset >= content.size then
+                                  st := s'.setReg (x 0) 0
+                                else
+                                  let n := min count (content.size - desc.offset)
+                                  let chunk := content.extract desc.offset (desc.offset + n)
+                                  let mut mem := s'.mem
+                                  for i in [:chunk.size] do
+                                    mem := mem.write8 (buf + UInt64.ofNat i) (chunk[i]!)
+                                  openFiles := openFileSet openFiles fileId
+                                    { desc with offset := desc.offset + n }
+                                  st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
                   | .pipeRead pipeId =>
                       if count == 0 then
                         st := s'.setReg (x 0) 0

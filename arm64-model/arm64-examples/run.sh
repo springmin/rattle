@@ -90,6 +90,13 @@ set +e; "$runner" "$tmp/fd_pipe"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fd_pipe failed: exit=$rc" >&2; exit 1; }
 echo "ok fd_pipe: exit=$rc"
 
+# file_map: openat/lseek/fstatat/read/write and file-backed mmap
+printf 'abcdef' > "$tmp/data.txt"
+build "$here/syscalls/file_map.S" "$tmp/file_map"
+set +e; ( cd "$tmp" && "$runner" ./file_map ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "file_map failed: exit=$rc" >&2; exit 1; }
+echo "ok file_map: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

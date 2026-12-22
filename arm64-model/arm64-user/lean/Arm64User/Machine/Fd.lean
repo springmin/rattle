@@ -14,6 +14,7 @@ inductive FdKind where
   | stderr
   | pipeRead (pipeId : UInt64)
   | pipeWrite (pipeId : UInt64)
+  | file (fileId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
@@ -62,6 +63,26 @@ end FdTable
 structure PipeState where
   buffer : List UInt8 := []
 deriving DecidableEq, Repr, Inhabited
+
+/-- An open regular-file description (shared by dup/fork file descriptors). -/
+structure FileDesc where
+  path : String := ""
+  offset : Nat := 0
+  readable : Bool := true
+  writable : Bool := false
+deriving DecidableEq, Repr, Inhabited
+
+abbrev FileDescTable := List (UInt64 × FileDesc)
+
+namespace FileDescTable
+
+def lookup (t : FileDescTable) (fileId : UInt64) : Option FileDesc :=
+  (List.find? (fun (e : UInt64 × FileDesc) => e.1 == fileId) t).map (·.2)
+
+def setEntry (t : FileDescTable) (fileId : UInt64) (desc : FileDesc) : FileDescTable :=
+  (t.filter (fun e => e.1 != fileId)) ++ [(fileId, desc)]
+
+end FileDescTable
 
 def fdWriteBytesAt (mem : Memory) (addr : UInt64) : List UInt8 → Memory
   | [] => mem
