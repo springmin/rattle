@@ -2822,6 +2822,34 @@ def encode (i : Instr) : UInt32 :=
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .msrTcoImm imm =>
                   (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
+              | .mops kind stage options rd rs rn =>
+                  if rd.val >= 32 || rs.val >= 32 || rn.val >= 32 then 0
+                  else
+                    match kind with
+                    | .cpy | .cpyf =>
+                        let kindBit : UInt32 :=
+                          if kind == .cpy then (1 : UInt32) <<< 26 else 0
+                        let stageBits : UInt32 :=
+                          match stage with
+                          | .prologue => 0
+                          | .main => (1 : UInt32) <<< 22
+                          | .epilogue => (1 : UInt32) <<< 23
+                        (0x19000400 : UInt32) ||| kindBit ||| stageBits |||
+                          ((options &&& 0xF) <<< 12) |||
+                          (rs.val.toUInt32 <<< 16) |||
+                          (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+                    | .set | .setg =>
+                        let kindBit : UInt32 :=
+                          if kind == .setg then (1 : UInt32) <<< 26 else 0
+                        let stageBits : UInt32 :=
+                          match stage with
+                          | .prologue => 0
+                          | .main => (1 : UInt32) <<< 14
+                          | .epilogue => (1 : UInt32) <<< 15
+                        (0x19C00400 : UInt32) ||| kindBit ||| stageBits |||
+                          ((options &&& 0x3) <<< 12) |||
+                          (rs.val.toUInt32 <<< 16) |||
+                          (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .sveFp8Cvt kind zd zn =>
                   if zd.val >= 32 || zn.val >= 32 then 0
                   else

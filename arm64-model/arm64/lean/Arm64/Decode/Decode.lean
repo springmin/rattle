@@ -1592,9 +1592,42 @@ private def sveLoadReplicateDtype? (a b : UInt32) :
   else if idx == 15 then some (false, 64, 64)
   else none
 
+/-- Decode FEAT_MOPS CPYF*/CPY*/SET*/SETG* instructions. The operand
+    fields are `rd` [4:0], `rs` [20:16], `rn` [9:5] and options [15:12]
+    (CPY, 4 bits) or [13:12] (SET, 2 bits). -/
+def decodeMops? (w : UInt32) : Option Instr :=
+  if (w &&& 0xFB200C00) = 0x19000400 then
+    let isCopyFamily := ((w >>> 22) &&& 3) != 3
+    if isCopyFamily then
+      let stageBits := (w >>> 22) &&& 3
+      let stage : MopsStage :=
+        if stageBits == 0 then .prologue
+        else if stageBits == 1 then .main
+        else .epilogue
+      let kind : MopsKind :=
+        if ((w >>> 26) &&& 1) != 0 then .cpy else .cpyf
+      let options := (w >>> 12) &&& 0xF
+      some (.vFp (.misc (.smeZtOp (.mops kind stage options
+        (regField w 0) (regField w 16) (regField w 5)))))
+    else
+      let stageBits := (w >>> 14) &&& 3
+      if stageBits == 3 then none
+      else
+        let stage : MopsStage :=
+          if stageBits == 0 then .prologue
+          else if stageBits == 1 then .main
+          else .epilogue
+        let kind : MopsKind :=
+          if ((w >>> 26) &&& 1) != 0 then .setg else .set
+        let options := (w >>> 12) &&& 0x3
+        some (.vFp (.misc (.smeZtOp (.mops kind stage options
+          (regField w 0) (regField w 16) (regField w 5)))))
+  else none
+
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
-  if w = 0xD503201F then some .nop
+  if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if w = 0xD503201F then some .nop
   else if (w &&& 0xFFE0001F) = 0xD4200000 then
     some (.vFp (.misc (.smeZtOp (.brk ((w >>> 5) &&& 0xFFFF)))))
   else if (w &&& 0xFFFFE000) = 0xDAC10000 then

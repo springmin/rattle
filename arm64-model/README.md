@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4435 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4501 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -733,6 +733,16 @@ Implemented in `arm64/lean`:
   MSR TCO/#imm (0xD503409F/0xD503419F), SPSR bit-25 save/restore,
   exception-entry TCO setting and ERET restoration, and
   Arm64Example/MteAsyncTco.lean,
+  FEAT_MOPS memory copy and set: CPYFP/CPYFM/CPYFE forward-only and
+  CPYP/CPYM/CPYE move prologue/main/epilogue with deterministic Option A
+  64-byte stages, forward/backward overlap direction selection, Xd/Xs/Xn
+  Option A register updates, NZCV option signalling, SETP/SETM/SETE and
+  SETGP/SETGM/SETGE with per-granule MTE allocation-tag setting, all
+  read/write/non-temporal/unprivileged encoding option bits,
+  SCTLR_ELx.MSCEn/HCRX_EL2.MSCEn/MCE2 enable checks with undefined
+  instruction traps, constrained-unpredictable register checks, and
+  EC=0x27 MismatchedMemCpy/MemSet exceptions with Option A/size/wrong-option
+  syndrome fields and EL2 MCE2 routing; Arm64Example/Mops.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

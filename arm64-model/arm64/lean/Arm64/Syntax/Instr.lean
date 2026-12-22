@@ -387,6 +387,16 @@ inductive SmeTmopFpKind where
   | ftmopaH | ftmopaS | bftmopaH | ftmopaW | bftmopaW
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_MOPS memory copy/set kind. -/
+inductive MopsKind where
+  | cpyf | cpy | set | setg
+deriving DecidableEq, Repr, Inhabited
+
+/-- FEAT_MOPS prologue/main/epilogue stage. -/
+inductive MopsStage where
+  | prologue | main | epilogue
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -464,6 +474,8 @@ inductive SmeZtOp where
   | sveCpaMul (isLapt : Bool) (zd zn zm : Reg)
   | brk (imm16 : UInt32)
   | msrTcoImm (imm : UInt32)
+  | mops (kind : MopsKind) (stage : MopsStage) (options : UInt32)
+      (rd rs rn : Reg)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
   | satNarrow (kind : SmeSatNarrowKind) (nreg esize : UInt32) (zd zn : Reg)

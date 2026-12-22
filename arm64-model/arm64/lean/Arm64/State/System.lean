@@ -571,6 +571,10 @@ def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
 def sctlrAta0Bit : UInt64 := (1 : UInt64) <<< 42
 def sctlrAtaBit : UInt64 := (1 : UInt64) <<< 43
+/-- FEAT_MOPS enable bit SCTLR_ELx.MSCEn[33] and mismatch ESR base. -/
+def sctlrMscenBit : UInt64 := (1 : UInt64) <<< 33
+def esrForMopsMismatchBase : UInt32 := 0x9E000000
+
 /-- SCTLR_ELx.TCF/TCF0 tag check fault mode fields ([41:40] / [39:38]). -/
 def sctlrTcf0Shift : Nat := 38
 def sctlrTcfShift : Nat := 40
@@ -1220,6 +1224,39 @@ def mteReportTagCheckFault (m : MachineState) (va : UInt64) : MachineState :=
 
 def esrForTagCheckFault (isWrite : Bool) : UInt32 :=
   (0x90000011 : UInt32) ||| (if isWrite then (0x40 : UInt32) else 0)
+
+/-- CheckMOPSEnabled: CPY*/SET* undefined when the controlling HCRX/SCTLR
+    MSCEn bits are not enabled for the current execution regime. -/
+def mopsEnabledAt (m : MachineState) : Bool :=
+  let el := m.sys.currentEl
+  let inHost0 := elIsInHost m .el0
+  if (el == .el0 || el == .el1) && !inHost0 &&
+      (!isHcrxEl2Enabled m || (m.sys.hcrxEl2 &&& hcrxMscenBit) == 0) then
+    false
+  else if el == .el0 && !inHost0 &&
+      (m.sys.sctlrEl1 &&& sctlrMscenBit) == 0 then
+    false
+  else if el == .el0 && inHost0 &&
+      (m.sys.sctlrEl2 &&& sctlrMscenBit) == 0 then
+    false
+  else true
+
+def mopsCpyRegsValid (rd rs rn : Reg) : Bool :=
+  rd.val != 31 && rs.val != 31 && rn.val != 31 &&
+    rd.val != rs.val && rd.val != rn.val && rs.val != rn.val
+
+def mopsSetRegsValid (rd rs rn : Reg) : Bool :=
+  rd.val != 31 && rn.val != 31 &&
+    rd.val != rs.val && rd.val != rn.val && rs.val != rn.val
+
+/-- Target EL for a MSTRICT MOPS mismatched-parameters exception (EC=0x27). -/
+def mopsMismatchTargetEl (m : MachineState) : ExceptionLevel :=
+  let el := m.sys.currentEl
+  if el == .el3 || el == .el2 then el
+  else if el == .el0 && effectiveTge m then .el2
+  else if el == .el1 && isHcrxEl2Enabled m &&
+      (m.sys.hcrxEl2 &&& hcrxMce2Bit) != 0 then .el2
+  else .el1
 
 def syncMteToCpu (m : MachineState) : MachineState :=
   { m with cpu := { m.cpu with

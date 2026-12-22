@@ -3430,6 +3430,157 @@ def mteChooseTagOrZero (s : State) (exclude0 : UInt64) :
     let rtag := mteChooseNonExcludedTag ((s.rgsrEl1Tag + 1) &&& 0xF) 0 exclude
     (rtag, { s with rgsrEl1Tag := rtag })
 
+/-- Deterministic Option A stage block size for FEAT_MOPS. -/
+def mopsBlockBytes : Nat := 64
+def mopsMaxCpyFSize : UInt64 := 0x7FFFFFFFFFFFFFFF
+def mopsMaxCpySize : UInt64 := 0x007FFFFFFFFFFFFF
+
+def mopsClampCpySize (isMove : Bool) (size : UInt64) : UInt64 :=
+  if isMove then
+    if size > mopsMaxCpySize then mopsMaxCpySize else size
+  else
+    if size > mopsMaxCpyFSize then mopsMaxCpyFSize else size
+
+def mopsClampSetSize (isSetG : Bool) (size : UInt64) : UInt64 :=
+  let s := if size > mopsMaxCpyFSize then mopsMaxCpyFSize else size
+  if isSetG then s &&& ~~~(0xF : UInt64) else s
+
+def mopsLow56 (a : UInt64) : UInt64 := a &&& 0x00FFFFFFFFFFFFFF
+
+/-- Direction choice for CPY* move semantics: copy backwards only for an
+    overlapping range whose destination lies above the source. -/
+def mopsCpyForwardDirection (to src size : UInt64) : Bool :=
+  if mopsLow56 src < mopsLow56 to &&
+      mopsLow56 (src + size) > mopsLow56 to then false
+  else true
+
+def mopsCopyMemForward (mem : Memory) (dst src : UInt64) (count : Nat) : Memory :=
+  let rec go : Nat → UInt64 → Memory → Memory
+    | 0, _, m => m
+    | fuel + 1, off, m =>
+        let d := dst + off
+        let sv := src + off
+        go fuel (off + 1) (m.write8 d (m.read8 sv))
+  go count 0 mem
+
+def mopsCopyMemBackward (mem : Memory) (dst src : UInt64) (count : Nat) : Memory :=
+  let rec go : Nat → Memory → Memory
+    | 0, m => m
+    | fuel + 1, m =>
+        let d := dst + UInt64.ofNat fuel
+        let sv := src + UInt64.ofNat fuel
+        go fuel (m.write8 d (m.read8 sv))
+  go count mem
+
+def mopsSetMem (mem : Memory) (dst : UInt64) (b : UInt8) (count : Nat) : Memory :=
+  let rec go : Nat → UInt64 → Memory → Memory
+    | 0, _, m => m
+    | fuel + 1, off, m => go fuel (off + 1) (m.write8 (dst + off) b)
+  go count 0 mem
+
+def mopsSetTags (st : State) (dst tag : UInt64) (count : Nat) : State :=
+  let granules := count / 16
+  let rec go : Nat → UInt64 → State → State
+    | 0, _, acc => acc
+    | fuel + 1, off, acc => go fuel (off + 16) (acc.setMteTag (dst + off) tag)
+  go granules 0 st
+
+def mopsExecCpyStage (s : State) (isMove : Bool) (stage : MopsStage)
+    (rd rs rn : Reg) : State :=
+  match stage with
+  | .prologue =>
+      let to0 := s.getReg rd
+      let from0 := s.getReg rs
+      let size := mopsClampCpySize isMove (s.getReg rn)
+      let forward := if isMove then mopsCpyForwardDirection to0 from0 size
+        else true
+      let countNat := min size.toNat mopsBlockBytes
+      let mem' :=
+        if forward then mopsCopyMemForward s.mem to0 from0 countNat
+        else
+          let baseDst := to0 + size - UInt64.ofNat countNat
+          let baseSrc := from0 + size - UInt64.ofNat countNat
+          mopsCopyMemBackward s.mem baseDst baseSrc countNat
+      let remaining := size - UInt64.ofNat countNat
+      let st0 := { s with mem := mem' }
+      if forward then
+        let st1 := (st0.setReg rd (to0 + size)).setReg rs (from0 + size)
+        { (st1.setReg rn ((0 : UInt64) - remaining)) with flags := {} }
+      else
+        { (st0.setReg rn remaining) with flags := {} }
+  | .main =>
+      let rnVal := s.getReg rn
+      let forward :=
+        if isMove then (rnVal >>> 63) != 0 else true
+      let remaining : UInt64 :=
+        if forward then (0 : UInt64) - rnVal else rnVal
+      let blocks := (remaining / UInt64.ofNat mopsBlockBytes).toNat
+      let copyCount := blocks * mopsBlockBytes
+      let mem' :=
+        if forward then
+          let curDst := s.getReg rd + rnVal
+          let curSrc := s.getReg rs + rnVal
+          mopsCopyMemForward s.mem curDst curSrc copyCount
+        else
+          let baseDst := s.getReg rd + remaining - UInt64.ofNat copyCount
+          let baseSrc := s.getReg rs + remaining - UInt64.ofNat copyCount
+          mopsCopyMemBackward s.mem baseDst baseSrc copyCount
+      let remaining' := remaining - UInt64.ofNat copyCount
+      let rnNew := if forward then (0 : UInt64) - remaining' else remaining'
+      ({ s with mem := mem' }).setReg rn rnNew
+  | .epilogue =>
+      let rnVal := s.getReg rn
+      let forward :=
+        if isMove then (rnVal >>> 63) != 0 else true
+      let remaining : UInt64 :=
+        if forward then (0 : UInt64) - rnVal else rnVal
+      let copyCount := remaining.toNat
+      let mem' :=
+        if forward then
+          let curDst := s.getReg rd + rnVal
+          let curSrc := s.getReg rs + rnVal
+          mopsCopyMemForward s.mem curDst curSrc copyCount
+        else
+          let baseDst := s.getReg rd + remaining - UInt64.ofNat copyCount
+          let baseSrc := s.getReg rs + remaining - UInt64.ofNat copyCount
+          mopsCopyMemBackward s.mem baseDst baseSrc copyCount
+      ({ s with mem := mem' }).setReg rn 0
+
+def mopsExecSetStage (s : State) (isSetG : Bool) (stage : MopsStage)
+    (rd rs rn : Reg) : State :=
+  let dataWord := s.getReg rs
+  let dataByte := UInt8.ofNat (dataWord &&& 0xFF).toNat
+  let tag := dataWord &&& 0xF
+  match stage with
+  | .prologue =>
+      let dst0 := s.getReg rd
+      let size := mopsClampSetSize isSetG (s.getReg rn)
+      let countNat := min size.toNat mopsBlockBytes
+      let st0 := { s with mem := mopsSetMem s.mem dst0 dataByte countNat }
+      let st1 := if isSetG then mopsSetTags st0 dst0 tag countNat else st0
+      let remaining := size - UInt64.ofNat countNat
+      let st2 := (st1.setReg rd (dst0 + size)).setReg rn
+        ((0 : UInt64) - remaining)
+      { st2 with flags := {} }
+  | .main =>
+      let rnVal := s.getReg rn
+      let remaining : UInt64 := (0 : UInt64) - rnVal
+      let blocks := (remaining / UInt64.ofNat mopsBlockBytes).toNat
+      let copyCount := blocks * mopsBlockBytes
+      let dst := s.getReg rd + rnVal
+      let st0 := { s with mem := mopsSetMem s.mem dst dataByte copyCount }
+      let st1 := if isSetG then mopsSetTags st0 dst tag copyCount else st0
+      let remaining' := remaining - UInt64.ofNat copyCount
+      st1.setReg rn ((0 : UInt64) - remaining')
+  | .epilogue =>
+      let rnVal := s.getReg rn
+      let remaining : UInt64 := (0 : UInt64) - rnVal
+      let copyCount := remaining.toNat
+      let dst := s.getReg rd + rnVal
+      let st0 := { s with mem := mopsSetMem s.mem dst dataByte copyCount }
+      let st1 := if isSetG then mopsSetTags st0 dst tag copyCount else st0
+      st1.setReg rn 0
+
 def sveFpCrossZ (vl : Nat) (op : SveFpCrossOp) (sFromD : Bool)
     (pred : PReg) (zd zn : ZReg) : ZReg :=
   let lanes := vl / 64
@@ -9362,6 +9513,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.cpaAdd _ _ _ _) => false
   | .smeZtOp (.cpaMul _ _ _ _ _) => false
   | .smeZtOp (.msrTcoImm _) => false
+  | .smeZtOp (.mops _ _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11075,6 +11227,25 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .brk _ => .running next
               | .msrTcoImm imm =>
                   .running { next with tco := (imm &&& 1) != 0 }
+              | .mops kind stage options rd rs rn =>
+                  let isSet := match kind with
+                    | .set | .setg => true
+                    | _ => false
+                  let sizeZero := s.getReg rn == 0
+                  if stage != .prologue && sizeZero then .running next
+                  else if stage != .prologue && s.flags.c then
+                    .fault "MOPS option mismatch"
+                  else if stage != .prologue &&
+                      (match kind with
+                       | .set | .setg | .cpyf => ((s.getReg rn) >>> 63) == 0
+                       | .cpy => false) then
+                    .fault "MOPS malformed parameters"
+                  else
+                    match kind with
+                    | .cpyf => .running (mopsExecCpyStage next false stage rd rs rn)
+                    | .cpy => .running (mopsExecCpyStage next true stage rd rs rn)
+                    | .set => .running (mopsExecSetStage next false stage rd rs rn)
+                    | .setg => .running (mopsExecSetStage next true stage rd rs rn)
               | .sveQv kind bits pg vd zn =>
                   let pred := s.sve.getP pg.toNat
                   let r := sveQvZ kind bits.toNat s.sve.vl pred (s.sve.getZ zn)

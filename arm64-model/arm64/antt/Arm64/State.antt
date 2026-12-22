@@ -1407,3 +1407,15 @@ abbrev pub tfsrTf1Bit : ℕ
 tfsrTf1Bit = 2
 abbrev pub tfsrWritableMask : ℕ
 tfsrWritableMask = 3
+
+-- FEAT_MOPS enable and exception constants.
+abbrev pub sctlrMscenBit : ℕ
+sctlrMscenBit = 0x200000000
+abbrev pub hcrxMscenBit : ℕ
+hcrxMscenBit = 0x800
+abbrev pub hcrxMce2Bit : ℕ
+hcrxMce2Bit = 0x400
+abbrev pub esrForMopsMismatchBase : ℕ
+esrForMopsMismatchBase = 0x9E000000
+abbrev pub mopsBlockBytes : ℕ
+mopsBlockBytes = 64

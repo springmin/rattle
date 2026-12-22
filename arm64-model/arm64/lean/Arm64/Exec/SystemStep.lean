@@ -506,6 +506,17 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           checkNonStreamingSveEnabledTarget m
       | .brk _ => none
       | .msrTcoImm _ => none
+      | .mops kind _ _ rd rs rn =>
+          let valid :=
+            match kind with
+            | .cpy | .cpyf => mopsCpyRegsValid rd rs rn
+            | .set | .setg => mopsSetRegsValid rd rs rn
+          if !mopsEnabledAt m || !valid then
+            let el := m.sys.currentEl
+            let target :=
+              if el == .el3 then .el3 else if el == .el2 then .el2 else .el1
+            some { kind := .undefinedInstruction, target := target }
+          else none
       | .cpaAdd _ _ _ _ => none
       | .cpaMul _ _ _ _ _ => none
       | .sveQv _ _ _ _ _ => checkSveEnabledTarget m
@@ -925,6 +936,65 @@ def mteTagFaultBeforeExecution? (m : MachineState) : Option MachineState :=
   | .trapped m' => some m'
   | .normal _ => none
 
+/-- FEAT_MOPS Option A mismatched-parameter syndrome (EC=0x27 ISS).
+    The wrong-option check uses formatoption=11 (bit17 wrong option,
+    bit16 option A). -/
+def mopsMismatchIss (kind : MopsKind) (stage : MopsStage) (options : UInt32)
+    (wrongOption : Bool) (rd rs rn : Reg) : UInt32 :=
+  let isSet := match kind with | .set | .setg => true | _ => false
+  let isSetG := match kind with | .setg => true | _ => false
+  let common : UInt32 :=
+    ((if stage == .epilogue then (1 : UInt32) <<< 18 else 0) |||
+      (if wrongOption then (1 : UInt32) <<< 17 else 0) |||
+      (1 : UInt32) <<< 16 |||
+      (rd.val.toUInt32 <<< 10) ||| (rs.val.toUInt32 <<< 5) |||
+      rn.val.toUInt32)
+  if isSet then
+    (1 : UInt32) <<< 24 |||
+      (if isSetG then (1 : UInt32) <<< 23 else 0) |||
+      ((options &&& 0x3) <<< 19) ||| common
+  else
+    ((options &&& 0xF) <<< 19) ||| common
+
+def mopsMismatchException (m : MachineState) (syndrome : UInt32) : MachineState :=
+  let esr := esrForMopsMismatchBase ||| (syndrome &&& 0x01FFFFFF)
+  let target := mopsMismatchTargetEl m
+  let source :=
+    if m.sys.currentEl == target then svcSource m.sys.pstate else .lowerA64
+  match target with
+  | .el3 => takeExceptionToEl3 m .synchronous source esr
+  | .el2 => takeExceptionToEl2 m .synchronous source esr
+  | .el1 => takeExceptionToEl1 m .synchronous source esr
+  | .el0 => m
+
+/-- Pre-execution FEAT_MOPS consistency check for Option A main/epilogue
+    instructions: size zero is a NOP, and C=1 selects the wrong option and
+    raises the MismatchedMemCpy/MemSet (EC=0x27) exception. -/
+def mopsMismatchBeforeExecution? (m : MachineState) : Option MachineState :=
+  if m.cpu.halted then none
+  else
+    let w := m.cpu.mem.read32 m.cpu.pc
+    match decode? w with
+    | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
+        if stage == .prologue then none
+        else
+          let pat := m.cpu.getReg rn
+          if pat == 0 then none
+          else if m.cpu.flags.c then
+            some (mopsMismatchException m
+              (mopsMismatchIss kind stage options true rd rs rn))
+          else
+            let malformed :=
+              match kind with
+              | .set | .setg | .cpyf => (pat >>> 63) == 0
+              | .cpy => false
+            if malformed then
+              some (mopsMismatchException m
+                (mopsMismatchIss kind stage options false rd rs rn))
+            else none
+    | some _ => none
+    | none => none
+
 /-- Finish a normally executed instruction, taking a software-step debug
     exception when MDSCR_EL1.SS is active. -/
 def finishNormalStep (mBefore mAfter : MachineState) : SystemOutcome :=
@@ -948,6 +1018,9 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | .trapped mTag => .running (advance mTag)
   | .normal mPre =>
   let m := mPre
+  match mopsMismatchBeforeExecution? m with
+  | some mMops => .running (advance mMops)
+  | none =>
   match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c

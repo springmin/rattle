@@ -639,6 +639,9 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   | .trapped mTag => .running (tickAndService mTag 1)
   | .normal mPre =>
   let m := mPre
+  match mopsMismatchBeforeExecution? m with
+  | some mMops => .running (tickAndService mMops 1)
+  | none =>
   match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
