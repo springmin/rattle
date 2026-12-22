@@ -1109,6 +1109,14 @@ def hcrxTmeaEnabled (m : MachineState) : Bool :=
 def hcrxTallintEnabled (m : MachineState) : Bool :=
   isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxTallintBit) != 0
 
+/-- FEAT_NMI HCRX_EL2.VINMI: a forced virtual IRQ (VI=1) has Superpriority. -/
+def hcrxVinmiEnabled (m : MachineState) : Bool :=
+  isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxVinmiBit) != 0
+
+/-- FEAT_NMI HCRX_EL2.VFNMI: a forced virtual FIQ (VF=1) has Superpriority. -/
+def hcrxVfnmiEnabled (m : MachineState) : Bool :=
+  isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxVfnmiBit) != 0
+
 /-- HSTR_EL2 coarse AArch32 CP15 trap check: HSTR_EL2[major] where major is
     CRn for single-register transfers and CRm for register-pair transfers,
     except CRn/CRm 4 and 14 which are never trapped by HSTR_EL2. -/
@@ -1893,6 +1901,63 @@ def nmiMasksInterruptAt (m : MachineState) (target : ExceptionLevel) : Bool :=
       (m.sys.pstate.allint ||
         ((sctlr &&& sctlrSpintmaskBit) != 0 && m.sys.pstate.spSel))
 
+/-- SCTLR_ELx.NMI for an interrupt target EL (EL0 has no SCTLR/NMI control). -/
+def nmiEnabledForTarget (m : MachineState) (target : ExceptionLevel) : Bool :=
+  target != .el0 && (sctlrForExceptionTarget m target &&& sctlrNmiBit) != 0
+
+/-- Whether an IRQ/FIQ targeted at `target` is masked. PSTATE.I/F mask normal
+    interrupts; a Superpriority interrupt bypasses PSTATE.I/F only when the
+    target EL's SCTLR_ELx.NMI=1. ALLINT=1 and SPINTMASK=1&PSTATE.SP=1 mask both
+    normal and Superpriority interrupts when executing at the target EL.
+    SError is not controlled by ALLINT. -/
+def interruptBlockedAt (m : MachineState) (kind : ExceptionKind)
+    (target : ExceptionLevel) (superpriority : Bool) : Bool :=
+  match kind with
+  | .irq =>
+      (m.sys.pstate.i && !(superpriority && nmiEnabledForTarget m target)) ||
+        nmiMasksInterruptAt m target
+  | .fiq =>
+      (m.sys.pstate.f && !(superpriority && nmiEnabledForTarget m target)) ||
+        nmiMasksInterruptAt m target
+  | _ => false
+
+/-- Whether a pending virtual IRQ has Superpriority via HCRX_EL2.VINMI and
+    HCR_EL2.VI=1 (with HCR_EL2.IMO=1 and TGE=0 already required). -/
+def virtualIrqSuperpriority (m : MachineState) : Bool :=
+  virtualIrqPending m && hcrxVinmiEnabled m && (m.sys.hcrEl2 &&& hcrViBit) != 0
+
+/-- Whether a pending virtual FIQ has Superpriority via HCRX_EL2.VFNMI and
+    HCR_EL2.VF=1. -/
+def virtualFiqSuperpriority (m : MachineState) : Bool :=
+  virtualFiqPending m && hcrxVfnmiEnabled m && (m.sys.hcrEl2 &&& hcrVfBit) != 0
+
+/-- ISR_EL1 value: pending status for IRQ/FIQ/SError, plus FEAT_NMI IS/FS
+    Superpriority bits. At EL1 with HCR_EL2.IMO/FMO/AMO set, the corresponding
+    fields report virtual interrupts (including GIC NMI pending state). -/
+def isrEl1Value (m : MachineState) : UInt64 :=
+  let el := m.sys.currentEl
+  let irqVirtualView := el == .el1 && (m.sys.hcrEl2 &&& hcrImoBit) != 0
+  let fiqVirtualView := el == .el1 && (m.sys.hcrEl2 &&& hcrFmoBit) != 0
+  let serrVirtualView := el == .el1 && virtualSerrorRoutingEnabled m
+  let gicIrqPending := m.gic.pendingNmi?.isSome || m.gic.pendingIrq?.isSome
+  let virtIrqPending :=
+    virtualIrqPending m ||
+      ((m.sys.hcrEl2 &&& hcrImoBit) != 0 && gicIrqPending)
+  let virtIrqSuper :=
+    (virtualIrqPending m && hcrxVinmiEnabled m &&
+        (m.sys.hcrEl2 &&& hcrViBit) != 0) ||
+      m.gic.pendingNmi?.isSome
+  let irqPend := if irqVirtualView then virtIrqPending else gicIrqPending
+  let irqSuper := if irqVirtualView then virtIrqSuper else m.gic.pendingNmi?.isSome
+  let fiqPend := if fiqVirtualView then virtualFiqPending m else false
+  let fiqSuper := if fiqVirtualView then virtualFiqSuperpriority m else false
+  let serrPend := if serrVirtualView then virtualSerrorPending m else false
+  (if irqSuper then isrIsBit else 0) |||
+    (if fiqSuper then isrFsBit else 0) |||
+    (if serrPend then isrABit else 0) |||
+    (if irqPend then isrIBit else 0) |||
+    (if fiqPend then isrFBit else 0)
+
 /-- Interrupt target routed for a physical IRQ/FIQ exception. -/
 def physicalInterruptTarget (m : MachineState) (kind : ExceptionKind) : ExceptionLevel :=
   if exceptionTargetsEl3 m kind then .el3
@@ -2539,7 +2604,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .apgaKeyLoEl1 | .apgaKeyHiEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
-  | .iccHppir1El1 | .iccDirEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1
+  | .iccHppir1El1 | .iccDirEl1 | .iccNmiar1El1 | .isrEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _

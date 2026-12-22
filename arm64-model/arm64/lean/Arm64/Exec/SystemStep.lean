@@ -14,12 +14,14 @@ inductive SystemOutcome where
 /-- Raise an IRQ in the GIC and deliver it through the EL1 IRQ vector when unmasked. -/
 def deliverPendingIrq (m : MachineState) : MachineState :=
   let target := physicalInterruptTarget m .irq
-  if m.sys.pstate.i || nmiMasksInterruptAt m target then m
+  let nmiPending := (m.gic.pendingNmi?).isSome
+  if interruptBlockedAt m .irq target nmiPending then m
   else
-    match m.gic.pendingIrq? with
+    match (if nmiPending then m.gic.pendingNmi? else m.gic.pendingIrq?) with
     | none => m
     | some _ =>
-        let (_, gic') := m.gic.acknowledge
+        let (_, gic') :=
+          if nmiPending then m.gic.acknowledgeNmi else m.gic.acknowledge
         let src := svcSource m.sys.pstate
         let m' := { m with gic := gic' }
         takeException m' .irq src
@@ -35,11 +37,11 @@ def deliverPendingVirtualInterrupt (m : MachineState) : MachineState :=
   let src := svcSource m.sys.pstate
   if !m.sys.pstate.a && virtualSerrorPending m then
     takeExceptionToEl1 m .serror src
-  else if !m.sys.pstate.f && virtualFiqPending m &&
-      !nmiMasksInterruptAt m .el1 then
+  else if virtualFiqPending m &&
+      !interruptBlockedAt m .fiq .el1 (virtualFiqSuperpriority m) then
     takeExceptionToEl1 m .fiq src
-  else if !m.sys.pstate.i && virtualIrqPending m &&
-      !nmiMasksInterruptAt m .el1 then
+  else if virtualIrqPending m &&
+      !interruptBlockedAt m .irq .el1 (virtualIrqSuperpriority m) then
     takeExceptionToEl1 m .irq src
   else m
 

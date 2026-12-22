@@ -239,6 +239,8 @@ pub data SysRegId : Type 0 where
   iccRprEl1 : SysRegId
   iccHppir1El1 : SysRegId
   iccDirEl1 : SysRegId
+  iccNmiar1El1 : SysRegId
+  isrEl1 : SysRegId
   svcr : SysRegId
   tco : SysRegId
   pan : SysRegId
@@ -425,6 +427,8 @@ sysRegCode ichLr3El2 = 0xD53CCC60
 sysRegCode iccRprEl1 = 0xD538CB60
 sysRegCode iccHppir1El1 = 0xD538CC40
 sysRegCode iccDirEl1 = 0xD538CB20
+sysRegCode iccNmiar1El1 = 0xD538C9A0
+sysRegCode isrEl1 = 0xD538C100
 sysRegCode svcr = 0xD53B4240
 sysRegCode scrEl3 = 0xD53E1100
 sysRegCode vbarEl3 = 0xD53EC000
@@ -1549,3 +1553,33 @@ abbrev pub sctlrNmiBit : ℕ
 sctlrNmiBit = 0x2000000000000000
 abbrev pub sctlrSpintmaskBit : ℕ
 sctlrSpintmaskBit = 0x4000000000000000
+
+-- FEAT_NMI / FEAT_GICv3_NMI GIC superpriority and ISR_EL1 constants.
+abbrev pub intidNmi : ℕ
+intidNmi = 1022
+abbrev pub intidSpurious : ℕ
+intidSpurious = 1023
+abbrev pub gicdTyperNmiBit : ℕ
+gicdTyperNmiBit = 0x200
+abbrev pub gicdInmirOffset : ℕ
+gicdInmirOffset = 0xF80
+abbrev pub gicrInmir0Offset : ℕ
+gicrInmir0Offset = 0x10F80
+abbrev pub ichLrNmiBit : ℕ
+ichLrNmiBit = 0x800000000000000
+abbrev pub iccRprNmiBit : ℕ
+iccRprNmiBit = 0x8000000000000000
+abbrev pub isrABit : ℕ
+isrABit = 0x100
+abbrev pub isrFsBit : ℕ
+isrFsBit = 0x200
+abbrev pub isrIsBit : ℕ
+isrIsBit = 0x400
+abbrev pub isrIBit : ℕ
+isrIBit = 0x80
+abbrev pub isrFBit : ℕ
+isrFBit = 0x40
+abbrev pub hcrxVinmiBit : ℕ
+hcrxVinmiBit = 0x80
+abbrev pub hcrxVfnmiBit : ℕ
+hcrxVfnmiBit = 0x100

@@ -200,11 +200,18 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .iccIgrpen1El1 => m.gic.iccIgrpen1El1
   | .iccBpr1El1 => m.gic.iccBpr1El1
   | .iccCtlrEl1 => m.gic.iccCtlrEl1
-  | .iccRprEl1 => m.gic.runningPriority.toUInt64
+  | .iccRprEl1 =>
+      m.gic.runningPriority.toUInt64 |||
+        (if (m.gic.active &&& m.gic.nmiMask) != 0 then iccRprNmiBit else 0)
   | .iccHppir1El1 =>
-      match m.gic.pendingGroup1Irq? with
-      | some irq => UInt64.ofNat irq
-      | none => 1023
+      match m.gic.pendingNmi? with
+      | some _ => intidNmi.toUInt64
+      | none =>
+          match m.gic.pendingGroup1Irq? with
+          | some irq => UInt64.ofNat irq
+          | none => intidSpurious.toUInt64
+  | .iccNmiar1El1 => intidSpurious.toUInt64
+  | .isrEl1 => isrEl1Value m
   | .iccDirEl1 => 0
   | .tpidrEl0 => m.sys.tpidrEl0
   | .tpidrEl1 => m.sys.tpidrEl1
@@ -594,6 +601,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .iccHppir1El1 => m
   | .iccDirEl1 => { m with gic := m.gic.deactivate v.toNat }
   | .iccIar1El1 => m
+  | .iccNmiar1El1 => m
+  | .isrEl1 => m
   | .tpidrEl0 => { m with sys := { m.sys with tpidrEl0 := v } }
   | .tpidrEl1 => { m with sys := { m.sys with tpidrEl1 := v } }
   | .tpidrroEl0 => { m with sys := { m.sys with tpidrroEl0 := v } }
@@ -697,6 +706,11 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=
   if (id == .pan || id == .uao || id == .allint) && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
+  else if (id == .isrEl1 || id == .iccNmiar1El1) && m.sys.currentEl == .el0 then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if id == .iccNmiar1El1 && !isWrite &&
+      (nmiSctlrForCurrentEl m &&& sctlrNmiBit) == 0 then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .allint && isWrite && m.sys.currentEl == .el1 &&
       hcrxTallintEnabled m then
     some (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
@@ -783,8 +797,18 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                         (takeAccessTrap { m with cpu := s } trap) 1)
                   | none =>
                       if id == .iccIar1El1 then
-                        let (irq?, gic') := m.gic.acknowledge
-                        let v : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
+                        match m.gic.pendingNmi? with
+                        | some _ =>
+                            finishNormalStep m { m with cpu := s.setReg rd intidNmi.toUInt64 }
+                        | none =>
+                            let (irq?, gic') := m.gic.acknowledge
+                            let v : UInt64 :=
+                              match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
+                            finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
+                      else if id == .iccNmiar1El1 then
+                        let (irq?, gic') := m.gic.acknowledgeNmi
+                        let v : UInt64 :=
+                          match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
                         finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
                       else
                         finishNormalStep m { m with cpu := s.setReg rd (readSysReg m id) }

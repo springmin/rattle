@@ -26,64 +26,89 @@ def VirtMachineState.enterGuestVirt (v : VirtMachineState) (guestPc : UInt64)
   let (m', e') := enterGuest v.host v.el2 guestPc guestPstate
   { v with host := m', el2 := e' }
 
-/-- Acknowledge one pending virtual GIC interrupt and enter EL1's IRQ vector. -/
+/-- Acknowledge one pending virtual GIC interrupt (NMI first) and enter EL1's
+    IRQ vector. -/
 def VirtMachineState.takeVirtualGicIrq? (v : VirtMachineState) :
     Option VirtMachineState :=
-  match v.vgic.pendingListIrq? with
+  let enter (gic' : GicState) : Option VirtMachineState :=
+    let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
+    some { v with host := host', vgic := gic' }
+  match v.vgic.pendingNmiListIrq? with
   | some (idx, _) =>
       let (_, gic') := v.vgic.ackListReg idx
-      let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
-      some { v with host := host', vgic := gic' }
+      enter gic'
   | none =>
-      match v.vgic.pendingLpi? with
-      | some lpi =>
-          let (_, gic') := v.vgic.acknowledgeLpi lpi
-          let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
-          some { v with host := host', vgic := gic' }
+      match v.vgic.pendingNmi? with
+      | some _ =>
+          let (_, gic') := v.vgic.acknowledgeNmi
+          enter gic'
       | none =>
-          match v.vgic.pendingVlpi? with
-          | some (vpeId, vlpi) =>
-              let (_, gic') := v.vgic.acknowledgeVlpi vpeId vlpi
-              let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
-              some { v with host := host', vgic := gic' }
+          match v.vgic.pendingListIrq? with
+          | some (idx, _) =>
+              let (_, gic') := v.vgic.ackListReg idx
+              enter gic'
           | none =>
-              match (if v.vgic.vpeActive then
-                       v.vgic.pendingVsgi? v.vgic.runningVpe else none) with
-              | some sgi =>
-                  let (_, gic') := v.vgic.acknowledgeVsgi v.vgic.runningVpe sgi
-                  let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
-                  some { v with host := host', vgic := gic' }
+              match v.vgic.pendingLpi? with
+              | some lpi =>
+                  let (_, gic') := v.vgic.acknowledgeLpi lpi
+                  enter gic'
               | none =>
-                  match v.vgic.pendingIrq? with
-                  | some _ =>
-                      let (_, gic') := v.vgic.acknowledge
-                      let host' := takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate)
-                      some { v with host := host', vgic := gic' }
-                  | none => none
+                  match v.vgic.pendingVlpi? with
+                  | some (vpeId, vlpi) =>
+                      let (_, gic') := v.vgic.acknowledgeVlpi vpeId vlpi
+                      enter gic'
+                  | none =>
+                      match (if v.vgic.vpeActive then
+                               v.vgic.pendingVsgi? v.vgic.runningVpe else none) with
+                      | some sgi =>
+                          let (_, gic') := v.vgic.acknowledgeVsgi v.vgic.runningVpe sgi
+                          enter gic'
+                      | none =>
+                          match v.vgic.pendingIrq? with
+                          | some _ =>
+                              let (_, gic') := v.vgic.acknowledge
+                              enter gic'
+                          | none => none
 
-/-- Deliver a virtual IRQ to EL1 when HCR_EL2.IMO=1 and PSTATE.I=0. -/
+/-- Deliver a virtual IRQ to EL1 when HCR_EL2.IMO=1 and unmasked. A virtual
+    GIC NMI or forced virtual IRQ with HCRX_EL2.VINMI=1 and VI=1 has
+    Superpriority and bypasses PSTATE.I when SCTLR_EL1.NMI=1. -/
 def VirtMachineState.takeVirtIrq? (v : VirtMachineState) :
     Option VirtMachineState :=
   if !v.el2.inGuest then none
-  else if (v.el2.hcrEl2 &&& hcrImoBit) == 0 || v.host.sys.pstate.i then none
   else
-    match v.takeVirtualGicIrq? with
-    | some v' => some v'
-    | none =>
-        if v.el2.hasForcedVirtualIrq then
-          some { v with host :=
-            takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate) }
-        else none
+    let host := { v.host with
+      sys := { v.host.sys with hcrEl2 := v.el2.hcrEl2 } }
+    let superpriority :=
+      (v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome) ||
+        (v.el2.hasForcedVirtualIrq && hcrxVinmiEnabled host)
+    if (v.el2.hcrEl2 &&& hcrImoBit) == 0 ||
+        interruptBlockedAt host .irq .el1 superpriority then none
+    else
+      match v.takeVirtualGicIrq? with
+      | some v' => some v'
+      | none =>
+          if v.el2.hasForcedVirtualIrq then
+            some { v with host :=
+              takeExceptionToEl1 v.host .irq (svcSource v.host.sys.pstate) }
+          else none
 
-/-- Deliver a virtual FIQ to EL1 when HCR_EL2.FMO=1 and PSTATE.F=0. -/
+/-- Deliver a virtual FIQ to EL1 when HCR_EL2.FMO=1 and unmasked. Forced
+    virtual FIQ with HCRX_EL2.VFNMI=1 and VF=1 has Superpriority. -/
 def VirtMachineState.takeVirtFiq? (v : VirtMachineState) :
     Option VirtMachineState :=
   if !v.el2.inGuest then none
-  else if (v.el2.hcrEl2 &&& hcrFmoBit) == 0 || v.host.sys.pstate.f then none
-  else if v.el2.hasForcedVirtualFiq then
-    some { v with host :=
-      takeExceptionToEl1 v.host .fiq (svcSource v.host.sys.pstate) }
-  else none
+  else
+    let host := { v.host with
+      sys := { v.host.sys with hcrEl2 := v.el2.hcrEl2 } }
+    let superpriority :=
+      v.el2.hasForcedVirtualFiq && hcrxVfnmiEnabled host
+    if (v.el2.hcrEl2 &&& hcrFmoBit) == 0 ||
+        interruptBlockedAt host .fiq .el1 superpriority then none
+    else if v.el2.hasForcedVirtualFiq then
+      some { v with host :=
+        takeExceptionToEl1 v.host .fiq (svcSource v.host.sys.pstate) }
+    else none
 
 /-- Deliver a virtual SError to EL1 when HCR_EL2.AMO=1 and PSTATE.A=0. -/
 def VirtMachineState.takeVirtSerror? (v : VirtMachineState) :
@@ -366,10 +391,30 @@ def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachine
     let w := v.host.cpu.mem.read32 v.host.cpu.pc
     match decode? w with
     | some (.mrs rt .iccIar1El1) =>
-        let (irq?, gic') := v.vgic.guestAcknowledge
-        let val : UInt64 := match irq? with | some irq => UInt64.ofNat irq | none => 1023
-        let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
-        some { v with host := { v.host with cpu := cpu }, vgic := gic' }
+        if v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome then
+          let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt
+            intidNmi.toUInt64
+          some { v with host := { v.host with cpu := cpu } }
+        else
+          let (irq?, gic') := v.vgic.guestAcknowledge
+          let val : UInt64 :=
+            match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
+          let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
+          some { v with host := { v.host with cpu := cpu }, vgic := gic' }
+    | some (.mrs rt .iccNmiar1El1) =>
+        if v.host.sys.currentEl == .el0 ||
+            (v.host.sys.sctlrEl1 &&& sctlrNmiBit) == 0 then none
+        else
+          let (irq?, gic') := v.vgic.guestAcknowledgeNmi
+          let val : UInt64 :=
+            match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
+          let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
+          some { v with host := { v.host with cpu := cpu }, vgic := gic' }
+    | some (.mrs rt .isrEl1) =>
+        let m := { v.host with gic := v.vgic, sys := { v.host.sys with hcrEl2 := v.el2.hcrEl2 } }
+        let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt
+          (isrEl1Value m)
+        some { v with host := { v.host with cpu := cpu } }
     | some (.msr .iccEoir1El1 rt) =>
         let irq := (v.host.cpu.getReg rt).toNat
         let cpu := { v.host.cpu with pc := v.host.cpu.pc + 4 }

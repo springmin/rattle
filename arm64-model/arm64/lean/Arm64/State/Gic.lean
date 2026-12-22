@@ -11,10 +11,25 @@ structure VgicListReg where
   priority : UInt8 := 0
   group : Bool := false
   hw : Bool := false
+  nmi : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def lrStatePendingBit : UInt64 := 1
 def lrStateActiveBit : UInt64 := 2
+
+/-- FEAT_GICv3_NMI special INTIDs and register bit positions. -/
+def intidNmi : Nat := 1022
+def intidSpurious : Nat := 1023
+def gicdTyperNmiBit : UInt64 := (1 : UInt64) <<< 9
+def gicdInmirOffset : Nat := 0xF80
+def gicrInmir0Offset : Nat := 0x10F80
+def ichLrNmiBit : UInt64 := (1 : UInt64) <<< 59
+def iccRprNmiBit : UInt64 := (1 : UInt64) <<< 63
+def isrABit : UInt64 := (1 : UInt64) <<< 8
+def isrFsBit : UInt64 := (1 : UInt64) <<< 9
+def isrIsBit : UInt64 := (1 : UInt64) <<< 10
+def isrIBit : UInt64 := (1 : UInt64) <<< 7
+def isrFBit : UInt64 := (1 : UInt64) <<< 6
 
 def ichHcrEnBit : UInt64 := 1
 def ichHcrUieBit : UInt64 := 2
@@ -142,6 +157,8 @@ structure GicState where
   enabled : UInt64 := 0xFFFFFFFFFFFFFFFF
   pending : UInt64 := 0
   active : UInt64 := 0
+  /-- GICR_INMIR0/GICD_INMIR Non-maskable property bits for INTIDs 0..63. -/
+  nmiMask : UInt64 := 0
   priorityMask : UInt8 := 0xFF
   lastAck : Nat := 0
   listRegs : List VgicListReg := defaultListRegs
@@ -194,6 +211,22 @@ def gicBit (irq : Nat) : UInt64 :=
 
 def GicState.raiseIrq (g : GicState) (irq : Nat) : GicState :=
   if irq >= 64 then g else { g with pending := g.pending ||| gicBit irq }
+
+/-- Set or clear the Non-maskable property for an INTID. -/
+def GicState.setNmi (g : GicState) (irq : Nat) (isNmi : Bool) : GicState :=
+  if irq >= 64 then g
+  else
+    { g with nmiMask :=
+        if isNmi then g.nmiMask ||| gicBit irq
+        else g.nmiMask &&& ~~~(gicBit irq) }
+
+/-- Whether an INTID has the Non-maskable (Superpriority) property. -/
+def GicState.isNmi (g : GicState) (irq : Nat) : Bool :=
+  if irq >= 64 then false else (g.nmiMask &&& gicBit irq) != 0
+
+/-- Configure an INTID as NMI and make it pending. -/
+def GicState.raiseNmiIrq (g : GicState) (irq : Nat) : GicState :=
+  (g.setNmi irq true).raiseIrq irq
 
 def GicState.enableIrq (g : GicState) (irq : Nat) : GicState :=
   if irq >= 64 then g else { g with enabled := g.enabled ||| gicBit irq }
@@ -299,8 +332,15 @@ def GicState.recomputeRunningPriority (g : GicState) : UInt8 :=
           go f (i + 1) best'
     go 64 0 0xFF
 
+/-- Pending interrupt with Non-maskable property. Superpriority overrides the
+    priority mask and running priority; ties select the lowest INTID. -/
+def GicState.pendingNmi? (g : GicState) : Option Nat :=
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.groupAllowedMask &&& g.nmiMask
+  let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
+  if base == 0 then none else lowestSet 64 base
+
 def GicState.pendingIrq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.groupAllowedMask
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.groupAllowedMask &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
   else if g.priorityMask == 0xFF && g.priorities == defaultGicPriorities then
@@ -324,7 +364,7 @@ def GicState.pendingIrq? (g : GicState) : Option Nat :=
     | none => none
 
 def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1 &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
   else if g.priorities == defaultGicPriorities then
@@ -361,6 +401,18 @@ def GicState.preemptibleIrq? (g : GicState) : Option Nat :=
 
 def GicState.acknowledge (g : GicState) : Option Nat × GicState :=
   match g.preemptibleIrq? with
+  | none => (none, g)
+  | some irq =>
+      let bit := gicBit irq
+      let g1 := { g with pending := g.pending &&& ~~~bit,
+                          active := g.active ||| bit,
+                          priorityDropped := g.priorityDropped &&& ~~~bit,
+                          lastAck := irq }
+      (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+
+/-- Acknowledge the highest-priority pending NMI, activating it. -/
+def GicState.acknowledgeNmi (g : GicState) : Option Nat × GicState :=
+  match g.pendingNmi? with
   | none => (none, g)
   | some irq =>
       let bit := gicBit irq
@@ -426,11 +478,21 @@ def GicState.injectListIrq (g : GicState) (idx vintid : Nat) : GicState :=
 private def findPendingLrAux (idx : Nat) : List VgicListReg → Option (Nat × VgicListReg)
   | [] => none
   | lr :: rest =>
-      if (lr.state &&& lrStatePendingBit) != 0 then some (idx, lr)
+      if (lr.state &&& lrStatePendingBit) != 0 && !lr.nmi then some (idx, lr)
       else findPendingLrAux (idx + 1) rest
 
 def GicState.pendingListIrq? (g : GicState) : Option (Nat × VgicListReg) :=
   findPendingLrAux 0 g.listRegs
+
+private def findPendingNmiLrAux (idx : Nat) : List VgicListReg → Option (Nat × VgicListReg)
+  | [] => none
+  | lr :: rest =>
+      if (lr.state &&& lrStatePendingBit) != 0 && lr.nmi then some (idx, lr)
+      else findPendingNmiLrAux (idx + 1) rest
+
+/-- Pending virtual GIC list-register interrupt with NMI property. -/
+def GicState.pendingNmiListIrq? (g : GicState) : Option (Nat × VgicListReg) :=
+  findPendingNmiLrAux 0 g.listRegs
 
 def GicState.ackListReg (g : GicState) (idx : Nat) : Option Nat × GicState :=
   match g.listReg? idx with
@@ -771,6 +833,14 @@ def GicState.guestAcknowledge (g : GicState) : Option Nat × GicState :=
                                   | some id => (some id, g)
                                   | none => g.acknowledge
 
+/-- Guest/host NMI acknowledge used by ICV_NMIAR1_EL1/ICC_NMIAR1_EL1:
+    pending list registers with the NMI property take precedence over the
+    virtual/physical distributor NMI bitmap. -/
+def GicState.guestAcknowledgeNmi (g : GicState) : Option Nat × GicState :=
+  match g.pendingNmiListIrq? with
+  | some (idx, _) => g.ackListReg idx
+  | none => g.acknowledgeNmi
+
 /-- Guest EOI deactivates both physical and virtual list-register state. -/
 def GicState.guestEoi (g : GicState) (irq : Nat) : GicState :=
   let g1 := if irq >= 8192 then (g.eoiLpi irq).eoiVlpiIntid irq
@@ -788,6 +858,8 @@ private def highestPendingLrAux : List VgicListReg → Option VgicListReg
       else tail
 
 def GicState.guestHppir1? (g : GicState) : Option Nat :=
+  if g.pendingNmiListIrq?.isSome || g.pendingNmi?.isSome then some intidNmi
+  else
   match highestPendingLrAux g.listRegs with
   | some lr => some lr.vintid
   | none =>
@@ -2049,6 +2121,11 @@ def GicState.gicdRead (g : GicState) (offset : Nat) : UInt64 :=
   if offset == 0x0 then
     (if g.group0Enabled then (1 : UInt64) else 0) |||
     (if g.distributorEnabled then (2 : UInt64) else 0)
+  else if offset == 0x4 then
+    gicdTyperNmiBit
+  else if offset >= gicdInmirOffset && offset < gicdInmirOffset + 0x40 &&
+      (offset - gicdInmirOffset) % 4 == 0 then
+    (getWord32 g.nmiMask ((offset - gicdInmirOffset) / 4)).toUInt64
   else if offset >= 0x80 && offset < 0x100 && (offset - 0x80) % 4 == 0 then
     (getWord32 g.group1 ((offset - 0x80) / 4)).toUInt64
   else if offset >= 0x100 && offset < 0x180 && (offset - 0x100) % 4 == 0 then
@@ -2074,6 +2151,9 @@ def GicState.gicdWrite (g : GicState) (offset : Nat) (v : UInt64) : GicState :=
         distributorEnabled := (v &&& 2) != 0 }
   else if offset >= 0x80 && offset < 0x100 && (offset - 0x80) % 4 == 0 then
     { g with group1 := setWord32 g.group1 ((offset - 0x80) / 4) v.toUInt32 }
+  else if offset >= gicdInmirOffset && offset < gicdInmirOffset + 0x40 &&
+      (offset - gicdInmirOffset) % 4 == 0 then
+    { g with nmiMask := setWord32 g.nmiMask ((offset - gicdInmirOffset) / 4) v.toUInt32 }
   else if offset >= 0x100 && offset < 0x180 && (offset - 0x100) % 4 == 0 then
     let w := (offset - 0x100) / 4
     let old := getWord32 g.enabled w
@@ -2110,6 +2190,8 @@ def GicState.gicrRead (g : GicState) (offset : Nat) : UInt64 :=
     (getWord32 g.pending 0).toUInt64
   else if offset >= 0x10400 && offset < 0x10420 && (offset - 0x10400) % 4 == 0 then
     (getPriorityWord g (((offset - 0x10400) / 4) * 4)).toUInt64
+  else if offset == gicrInmir0Offset then
+    (getWord32 g.nmiMask 0).toUInt64
   else if offset == 0x70 then g.gicrPropbaser
   else if offset == 0x78 then g.gicrPendbaser
   else if offset == 0x20070 then g.gicrVpropbaser
@@ -2136,6 +2218,8 @@ def GicState.gicrWrite (g : GicState) (offset : Nat) (v : UInt64) : GicState :=
     { g with pending := setWord32 g.pending 0 (old &&& ~~~v.toUInt32) }
   else if offset >= 0x10400 && offset < 0x10420 && (offset - 0x10400) % 4 == 0 then
     setPriorityWord g (((offset - 0x10400) / 4) * 4) v.toUInt32
+  else if offset == gicrInmir0Offset then
+    { g with nmiMask := setWord32 g.nmiMask 0 v.toUInt32 }
   else if offset == 0x70 then { g with gicrPropbaser := v }
   else if offset == 0x78 then { g with gicrPendbaser := v }
   else if offset == 0x20070 then { g with gicrVpropbaser := v }
@@ -2148,6 +2232,7 @@ def vgicListRegToRaw (lr : VgicListReg) : UInt64 :=
   (lr.vintid.toUInt64 &&& (0xFFFFFFFF : UInt64)) |||
   ((lr.pintid.toUInt64 &&& (0x3FF : UInt64)) <<< 32) |||
   ((lr.priority.toUInt64 &&& (0xFF : UInt64)) <<< 48) |||
+  ((if lr.nmi then (1 : UInt64) else 0) <<< 59) |||
   ((if lr.group then (1 : UInt64) else 0) <<< 60) |||
   ((if lr.hw then (1 : UInt64) else 0) <<< 61) |||
   ((lr.state &&& (3 : UInt64)) <<< 62)
@@ -2156,6 +2241,7 @@ def vgicListRegOfRaw (v : UInt64) : VgicListReg :=
   { vintid := (v &&& (0xFFFFFFFF : UInt64)).toNat,
     pintid := ((v >>> 32) &&& (0x3FF : UInt64)).toNat,
     priority := ((v >>> 48) &&& (0xFF : UInt64)).toUInt8,
+    nmi := ((v >>> 59) &&& (1 : UInt64)) != 0,
     group := ((v >>> 60) &&& (1 : UInt64)) != 0,
     hw := ((v >>> 61) &&& (1 : UInt64)) != 0,
     state := (v >>> 62) &&& (3 : UInt64) }
