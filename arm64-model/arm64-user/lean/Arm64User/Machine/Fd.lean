@@ -18,6 +18,7 @@ inductive FdKind where
   | eventfd (eventId : UInt64)
   | epoll (epollId : UInt64)
   | socket (socketId : UInt64)
+  | signalfd (signalFdId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
@@ -81,6 +82,12 @@ deriving DecidableEq, Repr, Inhabited
 
 structure EpollState where
   interests : List EpollInterest := []
+deriving DecidableEq, Repr, Inhabited
+
+/-- A modeled Linux signalfd open description. -/
+structure SignalFdState where
+  mask : UInt64 := 0
+  nonblock : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- A modeled Linux stream socket endpoint (loopback / AF_UNIX). -/

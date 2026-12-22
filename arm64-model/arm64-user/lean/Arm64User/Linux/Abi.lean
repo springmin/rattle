@@ -46,6 +46,7 @@ abbrev sysReadlinkat : UInt64 := 78
 abbrev sysNewfstatat : UInt64 := 79
 abbrev sysExit : UInt64 := 93
 abbrev sysExitGroup : UInt64 := 94
+abbrev sysSignalfd4 : UInt64 := 74
 abbrev sysWaitid : UInt64 := 95
 abbrev sysWait4 : UInt64 := 260
 abbrev sysSetTidAddress : UInt64 := 96
@@ -304,6 +305,17 @@ abbrev eaddrinuse : UInt64 := 98
 abbrev eisconn : UInt64 := 106
 abbrev enotconn : UInt64 := 107
 abbrev econnrefused : UInt64 := 111
+
+/-- signalfd4 constants and signalfd_siginfo layout. -/
+abbrev sfdCloexec : UInt64 := oCloexec
+abbrev sfdNonblock : UInt64 := oNonblock
+abbrev signalfdFlagsMask : UInt64 := sfdCloexec ||| sfdNonblock
+abbrev signalfdInfoSize : Nat := 128
+abbrev ssiSignoOffset : Nat := 0
+abbrev ssiErrnoOffset : Nat := 4
+abbrev ssiCodeOffset : Nat := 8
+abbrev ssiPidOffset : Nat := 12
+abbrev ssiUidOffset : Nat := 16
 
 /-- eventfd/epoll/statx ABI constants. -/
 abbrev efdSemaphore : UInt64 := 1

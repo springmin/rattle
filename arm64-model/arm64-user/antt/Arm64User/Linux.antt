@@ -630,3 +630,25 @@ abbrev pub enotconnErrno : ℕ
 enotconnErrno = 107
 abbrev pub econnrefusedErrno : ℕ
 econnrefusedErrno = 111
+
+-- signalfd4 ABI constants and signalfd_siginfo layout.
+abbrev pub sysSignalfd4 : ℕ
+sysSignalfd4 = 74
+abbrev pub sfdCloexec : ℕ
+sfdCloexec = 524288
+abbrev pub sfdNonblock : ℕ
+sfdNonblock = 2048
+abbrev pub signalfdFlagsMask : ℕ
+signalfdFlagsMask = 526336
+abbrev pub signalfdInfoSize : ℕ
+signalfdInfoSize = 128
+abbrev pub ssiSignoOffset : ℕ
+ssiSignoOffset = 0
+abbrev pub ssiErrnoOffset : ℕ
+ssiErrnoOffset = 4
+abbrev pub ssiCodeOffset : ℕ
+ssiCodeOffset = 8
+abbrev pub ssiPidOffset : ℕ
+ssiPidOffset = 12
+abbrev pub ssiUidOffset : ℕ
+ssiUidOffset = 16

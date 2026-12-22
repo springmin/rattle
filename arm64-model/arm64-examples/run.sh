@@ -220,6 +220,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c socket-echo failed: exit=$rc" >&2; exit 1; }
   echo "ok c-socket-echo: exit=$rc"
 
+  # Realistic freestanding C static program: signalfd4 + blocked signals + epoll.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/signalfd_signal.c" -o "$tmp/signalfd_signal.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/signalfd_signal_start.S" -o "$tmp/signalfd_signal_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/signalfd_signal_start.o" "$tmp/signalfd_signal.o" -o "$tmp/signalfd_signal.elf"
+  set +e; ( cd "$tmp" && "$runner" ./signalfd_signal.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c signalfd-signal failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-signalfd-signal: exit=$rc"
+
   # SVE2 auto-vectorized C kernels (scalar+scalar SVE memory, FMAD, FP compare/select).
   for ropt in O2 O3; do
     clang --target=aarch64-linux-gnu -march=armv8.5-a+sve2 -$ropt -ffreestanding -fno-stack-protector -c "$here/c/realprog_sve.c" -o "$tmp/realprog_sve_$ropt.o"

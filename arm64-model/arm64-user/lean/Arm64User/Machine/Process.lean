@@ -657,6 +657,8 @@ structure ProcessTable where
   sockets : List (UInt64 × SocketState) := []
   nextSocketId : UInt64 := 1
   nextEphemeralPort : UInt32 := 40000
+  signalfds : List (UInt64 × SignalFdState) := []
+  nextSignalFdId : UInt64 := 1
   filesystem : List (String × List UInt8) := []
   openFiles : FileDescTable := []
   nextFileId : UInt64 := 1
@@ -1604,6 +1606,50 @@ def ProcessTable.pipeHasWriteRef (t : ProcessTable) (pipeId : UInt64) : Bool :=
     | .pipeWrite id => id == pipeId
     | _ => false))
 
+def ProcessTable.signalfdFind? (t : ProcessTable) (signalFdId : UInt64) : Option SignalFdState :=
+  (t.signalfds.find? (fun e => e.1 == signalFdId)).map (·.2)
+
+def ProcessTable.signalfdSet (t : ProcessTable) (signalFdId : UInt64)
+    (state : SignalFdState) : ProcessTable :=
+  { t with signalfds := t.signalfds.map (fun e =>
+      if e.1 == signalFdId then (e.1, state) else e) }
+
+def ProcessTable.signalfd4Syscall (t : ProcessTable) (pid fd maskPtr sizemask flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if sizemask != 8 then (t, errnoValue einval)
+      else if (flags &&& ~~~signalfdFlagsMask) != 0 then (t, errnoValue einval)
+      else if maskPtr == 0 then (t, errnoValue efault)
+      else if fd != 0xFFFFFFFFFFFFFFFF then
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .signalfd signalFdId =>
+                let mask := p.machine.cpu.mem.read64 maskPtr
+                if (mask &&& (sigBit sigKill ||| sigBit sigStop)) != 0 then
+                  (t, errnoValue einval)
+                else
+                  match t.signalfdFind? signalFdId with
+                  | none => (t, errnoValue ebadf)
+                  | some sf => (t.signalfdSet signalFdId { sf with mask := mask }, fd)
+            | _ => (t, errnoValue einval)
+      else
+        let mask := p.machine.cpu.mem.read64 maskPtr
+        if (mask &&& (sigBit sigKill ||| sigBit sigStop)) != 0 then (t, errnoValue einval)
+        else
+          let cloexec := (flags &&& sfdCloexec) != 0
+          match p.fds.alloc p.fdLimit (.signalfd t.nextSignalFdId) cloexec with
+          | none => (t, errnoValue emfile)
+          | some (newfd, fds') =>
+              let sf : SignalFdState :=
+                { mask := mask, nonblock := (flags &&& sfdNonblock) != 0 }
+              let p' := { p with fds := fds' }
+              let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+              ({ t with entries := entries', signalfds := t.signalfds ++ [(t.nextSignalFdId, sf)], nextSignalFdId := t.nextSignalFdId + 1 }, newfd)
+
 def ProcessTable.socketFind? (t : ProcessTable) (socketId : UInt64) : Option SocketState :=
   (t.sockets.find? (fun e => e.1 == socketId)).map (·.2)
 
@@ -2011,7 +2057,7 @@ def ProcessTable.epollCtlSyscall (t : ProcessTable) (pid epfd op fd eventPtr : U
                                     if e.1 == epollId then (e.1, state') else e) }, 0)
           | _ => (t, errnoValue einval)
 
-private def epollReadyMask (t : ProcessTable) (entry : FdEntry) : UInt32 :=
+private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : UInt32 :=
   match entry.kind with
   | .eventfd eventId =>
       match t.eventfdFind? eventId with
@@ -2042,6 +2088,10 @@ private def epollReadyMask (t : ProcessTable) (entry : FdEntry) : UInt32 :=
           let inBit := if !st.recvQueue.isEmpty || st.readShutdown then epollIn else 0
           let outBit := if !st.writeShutdown && st.peerId.isSome then epollOut else 0
           inBit ||| outBit
+  | .signalfd signalFdId =>
+      match t.signalfdFind? signalFdId with
+      | none => 0
+      | some sf => if (p.signals.pending &&& sf.mask) != 0 then epollIn else 0
   | .epoll _ => 0
 
 private def writeEpollEvents (mem : Memory) (ptr : UInt64) (idx : Nat) :
@@ -2078,7 +2128,7 @@ def ProcessTable.epollPwaitSyscall (t : ProcessTable) (pid epfd eventsPtr maxeve
                       match p.fds.lookup i.targetFd with
                       | none => none
                       | some targetEntry =>
-                          let readyMask := epollReadyMask t targetEntry
+                          let readyMask := epollReadyMask t p targetEntry
                           let reported := (i.events &&& readyMask) |||
                             (readyMask &&& (epollErr ||| epollHup))
                           if reported == 0 then none else some (i, reported))
@@ -2181,6 +2231,11 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                       | some st => if st.nonblock then oNonblock else 0
                       | none => 0
                     oRdwr ||| nb
+                | .signalfd signalFdId =>
+                    let nb := match t.signalfdFind? signalFdId with
+                      | some sf => if sf.nonblock then oNonblock else 0
+                      | none => 0
+                    oRdonly ||| nb
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -2202,6 +2257,11 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                   | none => (t, errnoValue ebadf)
                   | some st =>
                       (t.socketSet socketId { st with nonblock := (arg &&& oNonblock) != 0 }, 0)
+              | .signalfd signalFdId =>
+                  match t.signalfdFind? signalFdId with
+                  | none => (t, errnoValue ebadf)
+                  | some sf =>
+                      (t.signalfdSet signalFdId { sf with nonblock := (arg &&& oNonblock) != 0 }, 0)
               | _ => (t, errnoValue einval)
           | _ => (t, errnoValue einval)
 
@@ -2291,6 +2351,21 @@ def ProcessTable.pipe2Syscall (t : ProcessTable) (pid fdsPtr flags : UInt64) :
                   if e.1 == pid then (e.1, p') else e)
                 ({ t with entries := entries', pipes := t.pipes ++ [(t.nextPipeId, { buffer := [] })], nextPipeId := t.nextPipeId + 1 }, 0)
 
+private def lowestSignalIn (x : UInt64) : Option Nat :=
+  let rec go (i : Nat) : Option Nat :=
+    if i >= 64 then none
+    else if (x &&& sigBit i) != 0 then some i
+    else go (i + 1)
+  go 1
+
+private def writeSignalfdInfo (mem : Memory) (addr signo pid : UInt64) : Memory :=
+  let m := clearSiginfo mem addr
+  let m := m.write32 (addr + UInt64.ofNat ssiSignoOffset) (UInt32.ofNat signo.toNat)
+  let m := m.write32 (addr + UInt64.ofNat ssiErrnoOffset) 0
+  let m := m.write32 (addr + UInt64.ofNat ssiCodeOffset) 0
+  let m := m.write32 (addr + UInt64.ofNat ssiPidOffset) pid.toUInt32
+  m.write32 (addr + UInt64.ofNat ssiUidOffset) 0
+
 def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -2341,6 +2416,23 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                     let t1 := { t with entries := entries' }
                     (t1.eventfdSet eventId { st with counter := counter' }, 8)
           | .epoll _ => (t, errnoValue ebadf)
+          | .signalfd signalFdId =>
+              match t.signalfdFind? signalFdId with
+              | none => (t, errnoValue ebadf)
+              | some sf =>
+                  if countNat < signalfdInfoSize then (t, errnoValue einval)
+                  else
+                    let due := p.signals.pending &&& sf.mask
+                    if due == 0 then (t, errnoValue eagain)
+                    else
+                      match lowestSignalIn due with
+                      | none => (t, errnoValue eagain)
+                      | some signo =>
+                          let mem := writeSignalfdInfo p.machine.cpu.mem buf signo.toUInt64 p.pid
+                          let p' := { p with signals := { p.signals with pending := p.signals.pending &&& ~~~sigBit signo }, machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+                          let entries' := t.entries.map (fun e =>
+                            if e.1 == pid then (e.1, p') else e)
+                          ({ t with entries := entries' }, UInt64.ofNat signalfdInfoSize)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -2427,6 +2519,7 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                     else if newCounter < st.counter || newCounter > 0xFFFFFFFFFFFFFFFE then (t, errnoValue eagain)
                     else (t.eventfdSet eventId { st with counter := newCounter }, 8)
           | .epoll _ => (t, errnoValue ebadf)
+          | .signalfd _ => (t, errnoValue einval)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -2477,6 +2570,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.wait4 pid filterPid status options rusage
       | .waitid idtype selectId infop options rusage =>
           t.waitid pid idtype selectId infop options rusage
+      | .signalfd4 fd maskPtr sizemask flags =>
+          t.signalfd4Syscall pid fd maskPtr sizemask flags
       | .openat dirfd pathPtr flags mode => t.openatSyscall pid dirfd pathPtr flags mode
       | .mkdirat dirfd pathPtr mode => t.mkdiratSyscall pid dirfd pathPtr mode
       | .unlinkat dirfd pathPtr flags => t.unlinkatSyscall pid dirfd pathPtr flags

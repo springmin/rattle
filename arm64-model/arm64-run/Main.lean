@@ -1071,10 +1071,41 @@ private def parseSockaddrInR (mem : Memory) (addr : UInt64) (addrlen : UInt64) :
       let ip := mem.read32 (addr + 4)
       if ip != loopbackAddr && ip != 0 then none else some port
 
+private def signalfdLookup? (sfds : Array (UInt64 × SignalFdState)) (signalFdId : UInt64) :
+    Option SignalFdState :=
+  Id.run do
+    for e in sfds do
+      if e.1 == signalFdId then return some e.2
+    return none
+
+private def signalfdSet (sfds : Array (UInt64 × SignalFdState)) (signalFdId : UInt64)
+    (state : SignalFdState) : Array (UInt64 × SignalFdState) :=
+  Id.run do
+    let mut out := sfds
+    for i in [:out.size] do
+      if out[i]!.1 == signalFdId then out := out.set! i (signalFdId, state)
+    return out
+
+private def lowestSignalInR (x : UInt64) : Option Nat :=
+  Id.run do
+    for i in [1:64] do
+      if (x &&& sigBit i) != 0 then return some i
+    return none
+
+private def writeSignalfdInfoR (mem : Memory) (addr signo pid : UInt64) : Memory :=
+  let m := clearSiginfo mem addr
+  let m := m.write32 (addr + UInt64.ofNat ssiSignoOffset) (UInt32.ofNat signo.toNat)
+  let m := m.write32 (addr + UInt64.ofNat ssiErrnoOffset) 0
+  let m := m.write32 (addr + UInt64.ofNat ssiCodeOffset) 0
+  let m := m.write32 (addr + UInt64.ofNat ssiPidOffset) pid.toUInt32
+  m.write32 (addr + UInt64.ofNat ssiUidOffset) 0
+
 private def runnerEpollReadyMask (ps : Array RunnerProcess)
     (efds : Array (UInt64 × EventFdState))
     (pipes : Array (UInt64 × Array UInt8))
     (socks : Array (UInt64 × SocketState))
+    (sfds : Array (UInt64 × SignalFdState))
+    (signalPending : UInt64)
     (openFiles : Array (UInt64 × FileDesc)) (entry : FdEntry) : UInt32 :=
   match entry.kind with
   | .eventfd eventId =>
@@ -1106,6 +1137,10 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
           let inBit := if !st.recvQueue.isEmpty || st.readShutdown then epollIn else 0
           let outBit := if !st.writeShutdown && st.peerId.isSome then epollOut else 0
           inBit ||| outBit
+  | .signalfd signalFdId =>
+      match signalfdLookup? sfds signalFdId with
+      | none => 0
+      | some sf => if (sf.mask &&& signalPending) != 0 then epollIn else 0
   | .epoll _ => 0
 
 private def writeEpollEventsR (mem : Memory) (ptr : UInt64) (idx : Nat) :
@@ -1271,6 +1306,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let mut sockets : Array (UInt64 × SocketState) := #[]
   let mut nextSocketId : UInt64 := 1
   let mut nextEphemeralPort : UInt32 := 40000
+  let mut signalfds : Array (UInt64 × SignalFdState) := #[]
+  let mut nextSignalFdId : UInt64 := 1
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
@@ -1663,6 +1700,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                               st := s'.setReg (x 0) 8
                   | .epoll _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .signalfd _ =>
+                      st := s'.setReg (x 0) (errnoValue einval)
                   | .socket socketId =>
                       match socketLookup? sockets socketId with
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)
@@ -1733,7 +1772,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                     st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
                       | .stdin | .pipeRead _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
-                      | .eventfd _ | .epoll _ | .socket _ =>
+                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .pipeWrite pipeId =>
                           if !pipeHasReader processes pipeId then
@@ -1767,7 +1806,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
                       | .stdout | .stderr | .pipeWrite _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
-                      | .eventfd _ | .epoll _ | .socket _ =>
+                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .file fileId =>
                           match openFileLookup? openFiles fileId with
@@ -2272,6 +2311,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             | some stS => if stS.nonblock then oNonblock else 0
                             | none => 0
                           oRdwr ||| nb
+                      | .signalfd signalFdId =>
+                          let nb := match signalfdLookup? signalfds signalFdId with
+                            | some sf => if sf.nonblock then oNonblock else 0
+                            | none => 0
+                          oRdonly ||| nb
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
                     match entry.kind with
@@ -2295,6 +2339,13 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         | some stS =>
                             sockets := socketSet sockets socketId
                               { stS with nonblock := (arg &&& oNonblock) != 0 }
+                            st := s'.setReg (x 0) 0
+                    | .signalfd signalFdId =>
+                        match signalfdLookup? signalfds signalFdId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some sf =>
+                            signalfds := signalfdSet signalfds signalFdId
+                              { sf with nonblock := (arg &&& oNonblock) != 0 }
                             st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
                   else
@@ -2474,7 +2525,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                               match proc.fds.lookup i.targetFd with
                               | none => none
                               | some targetEntry =>
-                                  let readyMask := runnerEpollReadyMask processes eventfds pipes sockets openFiles targetEntry
+                                  let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) openFiles targetEntry
                                   let reported := (i.events &&& readyMask) ||| (readyMask &&& (epollErr ||| epollHup))
                                   if reported == 0 then none else some (i, reported))
                             let maxN := min maxevents.toNat 4096
@@ -2789,6 +2840,45 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                               { stS with readShutdown := stS.readShutdown || readOff, writeShutdown := stS.writeShutdown || writeOff }
                             st := s'.setReg (x 0) 0
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysSignalfd4 then
+              let fdArg := s'.getReg (x 0)
+              let maskPtr := s'.getReg (x 1)
+              let sizemask := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if sizemask != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& ~~~signalfdFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if maskPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mask := s'.mem.read64 maskPtr
+                if (mask &&& (sigBit sigKill ||| sigBit sigStop)) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if fdArg != 0xFFFFFFFFFFFFFFFF then
+                  match proc.fds.lookup fdArg with
+                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | some entry =>
+                      match entry.kind with
+                      | .signalfd signalFdId =>
+                          match signalfdLookup? signalfds signalFdId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some sf =>
+                              signalfds := signalfdSet signalfds signalFdId { sf with mask := mask }
+                              st := s'.setReg (x 0) fdArg
+                      | _ => st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                  let cloexec := (flags &&& sfdCloexec) != 0
+                  match proc.fds.alloc limit (.signalfd nextSignalFdId) cloexec with
+                  | none => st := s'.setReg (x 0) (errnoValue emfile)
+                  | some (newfd, fds1) =>
+                      let sf : SignalFdState :=
+                        { mask := mask, nonblock := (flags &&& sfdNonblock) != 0 }
+                      proc := { proc with fds := fds1 }
+                      signalfds := signalfds.push (nextSignalFdId, sf)
+                      nextSignalFdId := nextSignalFdId + 1
+                      st := s'.setReg (x 0) newfd
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then
@@ -3232,6 +3322,24 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             st := { (s'.setReg (x 0) 8) with mem := mem }
                   | .epoll _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .signalfd signalFdId =>
+                      match signalfdLookup? signalfds signalFdId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some sf =>
+                          if count < signalfdInfoSize then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            let due := (threadSignals.pending ||| proc.groupPending) &&& sf.mask
+                            if due == 0 then
+                              st := s'.setReg (x 0) (errnoValue eagain)
+                            else
+                              match lowestSignalInR due with
+                              | none => st := s'.setReg (x 0) (errnoValue eagain)
+                              | some signo =>
+                                  let mem := writeSignalfdInfoR s'.mem buf signo.toUInt64 t0.pid
+                                  threadSignals := { threadSignals with pending := threadSignals.pending &&& ~~~sigBit signo }
+                                  proc := { proc with groupPending := proc.groupPending &&& ~~~sigBit signo }
+                                  st := { (s'.setReg (x 0) (UInt64.ofNat signalfdInfoSize)) with mem := mem }
                   | .socket socketId =>
                       match socketLookup? sockets socketId with
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)
