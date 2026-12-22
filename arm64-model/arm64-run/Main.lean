@@ -578,6 +578,14 @@ private structure Wait4Request where
   rusage : UInt64 := 0
 deriving Inhabited
 
+private structure WaitidRequest where
+  idtype : UInt64 := 0
+  selectId : UInt64 := 0
+  infop : UInt64 := 0
+  options : UInt64 := 0
+  rusage : UInt64 := 0
+deriving Inhabited
+
 private structure RunnerThread where
   cpu : State := {}
   tid : UInt64 := 1
@@ -585,6 +593,7 @@ private structure RunnerThread where
   clearTid : Option UInt64 := none
   waitingFutex : Option (UInt64 × UInt64) := none
   waitingWait4 : Option Wait4Request := none
+  waitingWaitid : Option WaitidRequest := none
   restartPc : Option UInt64 := none
   altStack : SigAltStack := {}
   signals : SignalState := {}
@@ -649,6 +658,11 @@ private def writeWaitResult (mem : Memory) (req : Wait4Request) (code : UInt32) 
   let mem := if req.statusAddr != 0 then mem.write32 req.statusAddr (waitStatusWord code) else mem
   if req.rusage != 0 then zeroMemWords mem req.rusage 18 else mem
 
+private def writeWaitidResult (mem : Memory) (req : WaitidRequest) (childPid : UInt64)
+    (code : UInt32) : Memory :=
+  let mem := writeChildExitSiginfo mem req.infop childPid code.toUInt64
+  if req.rusage != 0 then zeroMemWords mem req.rusage 18 else mem
+
 private def runnerWaitPidMatches (callerPgid filterPid childPid childPgid : UInt64) : Bool :=
   if filterPid == 0 then
     childPgid == callerPgid
@@ -708,6 +722,62 @@ private def wakeWait4ForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThre
             | none => pure ()
         | none => pure ()
     return (ps, ts)
+
+private def findExitedWaitidChildIndex? (ps : Array RunnerProcess) (parentPid idtype selectId : UInt64) :
+    Option Nat :=
+  Id.run do
+    let mut res : Option Nat := none
+    for i in [:ps.size] do
+      let p := ps[i]!
+      if res.isNone && p.parentPid == parentPid &&
+          waitidMatches idtype selectId p.pid p.pgid && p.exitCode.isSome then
+        res := some i
+    return res
+
+private def hasMatchingWaitidChild (ps : Array RunnerProcess) (parentPid idtype selectId : UInt64) : Bool :=
+  ps.any (fun p => p.parentPid == parentPid && waitidMatches idtype selectId p.pid p.pgid)
+
+private def wakeWaitidForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThread)
+    (parentPid childPid : UInt64) : Array RunnerProcess × Array RunnerThread :=
+  Id.run do
+    let mut ps := ps0
+    let mut ts := ts0
+    let mut woken := false
+    for j in [:ts.size] do
+      let t := ts[j]!
+      if !woken && t.pid == parentPid then
+        match t.waitingWaitid with
+        | some req =>
+            match findProcessIndex? ps childPid with
+            | some ci =>
+                let child := ps[ci]!
+                match child.exitCode with
+                | some code =>
+                    if waitidMatches req.idtype req.selectId child.pid child.pgid then
+                      match findProcessIndex? ps parentPid with
+                      | some pi =>
+                          let parent := ps[pi]!
+                          let mem' := writeWaitidResult parent.mem req childPid code
+                          let parent' := { parent with mem := mem' }
+                          let psBase :=
+                            if (req.options &&& waitNowait) == 0 then
+                              ps.filter (fun p => p.pid != childPid)
+                            else ps
+                          ps := propagateVm psBase parent'
+                          let cpu' := t.cpu.setReg (x 0) 0
+                          ts := ts.set! j { t with waitingWaitid := none, cpu := cpu', restartPc := none }
+                          woken := true
+                      | none => pure ()
+                    else pure ()
+                | none => pure ()
+            | none => pure ()
+        | none => pure ()
+    return (ps, ts)
+
+private def wakeWaitersForExit (ps0 : Array RunnerProcess) (ts0 : Array RunnerThread)
+    (parentPid childPid : UInt64) : Array RunnerProcess × Array RunnerThread :=
+  let (ps1, ts1) := wakeWait4ForExit ps0 ts0 parentPid childPid
+  wakeWaitidForExit ps1 ts1 parentPid childPid
 
 private def runnerKillTargets (ps : Array RunnerProcess) (callerPid callerPgid targetPid : UInt64) :
     List UInt64 :=
@@ -775,7 +845,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
       let t := threads[j]!
       let pending := match findProcess? processes t.pid with | some p => p.groupPending | none => 0
       let groupReady := (pending &&& ~~~t.signals.blocked) != 0
-      let blocked := t.waitingFutex.isSome || t.waitingWait4.isSome
+      let blocked := t.waitingFutex.isSome || t.waitingWait4.isSome || t.waitingWaitid.isSome
       if !t.exited && (!blocked || t.signals.nextDeliverable?.isSome || groupReady) then
         picked := some j
       k := k + 1
@@ -796,6 +866,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
     let mut threadAlt := t0.altStack
     let mut threadWaiting := t0.waitingFutex
     let mut threadWait4 := t0.waitingWait4
+    let mut threadWaitid := t0.waitingWaitid
     let mut threadRestartPc := t0.restartPc
     let mut threadSigMeta := t0.sigMeta
     let mut threadSigQueue := t0.sigQueue
@@ -856,6 +927,22 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             threadRestartPc := none
       | none => pure ()
 
+    -- Signal interruption of a blocked waitid syscall: restart or return EINTR.
+    if threadWaitid.isSome then
+      match threadSignals.nextDeliverable? with
+      | some signo =>
+          let action := signalActionFor proc.handlers signo
+          if action.handler != sigDfl && action.handler != sigIgn then
+            threadWaitid := none
+            if (action.flags &&& saRestart) != 0 then
+              match threadRestartPc with
+              | some pc => st := { st with pc := pc }
+              | none => pure ()
+            else
+              st := st.setReg (x 0) (errnoValue eintr)
+            threadRestartPc := none
+      | none => pure ()
+
     match deliverOneSignal st threadSignals proc.handlers threadSigMeta threadSigQueue
         restorerAddr threadAlt with
     | some (some code, _, _, _, _) => return code
@@ -895,6 +982,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
           altStack := threadAlt
           waitingFutex := threadWaiting
           waitingWait4 := threadWait4
+          waitingWaitid := threadWaitid
           restartPc := threadRestartPc }
         current := (idx + 1) % threads.size
     | none =>
@@ -911,6 +999,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               altStack := threadAlt
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
+              waitingWaitid := threadWaitid
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .halted c => return c.toNat.toUInt32
@@ -936,6 +1025,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               altStack := threadAlt
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
+              waitingWaitid := threadWaitid
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .eret _ =>
@@ -978,6 +1068,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               altStack := threadAlt
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
+              waitingWaitid := threadWaitid
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .dcSetWay s' _ _ =>
@@ -992,6 +1083,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               altStack := threadAlt
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
+              waitingWaitid := threadWaitid
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .wait s' _ =>
@@ -1006,6 +1098,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               altStack := threadAlt
               waitingFutex := threadWaiting
               waitingWait4 := threadWait4
+              waitingWaitid := threadWaitid
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
         | .gcs _ _ =>
@@ -1017,6 +1110,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             let mut exitGroupCode : UInt32 := 0
             let mut waitOn : Option (UInt64 × UInt64) := none
             let mut wait4On : Option Wait4Request := none
+            let mut waitidOn : Option WaitidRequest := none
             let nr := s'.getReg (x 8)
             if nr == Linux.sysWrite then
               let fd := s'.getReg (x 0)
@@ -1513,6 +1607,38 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                     wait4On := some { filterPid := filterPid, callerPgid := proc.pgid, statusAddr := statusAddr, rusage := rusage }
                     threadRestartPc := some (s'.pc - 4)
                     st := s'
+            else if nr == Linux.sysWaitid then
+              let idtype := s'.getReg (x 0)
+              let selectId := s'.getReg (x 1)
+              let infop := s'.getReg (x 2)
+              let options := s'.getReg (x 3)
+              let rusage := s'.getReg (x 4)
+              match waitidArgError? idtype selectId infop options with
+              | some err =>
+                  st := s'.setReg (x 0) (errnoValue err)
+              | none =>
+                  match findExitedWaitidChildIndex? processes t0.pid idtype selectId with
+                  | some ci =>
+                      let child := processes[ci]!
+                      let code := match child.exitCode with | some c => c | none => 0
+                      let req : WaitidRequest :=
+                        { idtype := idtype, selectId := selectId, infop := infop,
+                          options := options, rusage := rusage }
+                      let mem := writeWaitidResult s'.mem req child.pid code
+                      if (options &&& waitNowait) == 0 then
+                        processes := processes.filter (fun p => p.pid != child.pid)
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                      threadRestartPc := none
+                  | none =>
+                      if !hasMatchingWaitidChild processes t0.pid idtype selectId then
+                        st := s'.setReg (x 0) (errnoValue echild)
+                      else if (options &&& waitNohang) != 0 then
+                        let mem := clearSiginfo s'.mem infop
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
+                      else
+                        waitidOn := some { idtype := idtype, selectId := selectId, infop := infop, options := options, rusage := rusage }
+                        threadRestartPc := some (s'.pc - 4)
+                        st := s'
             else if nr == Linux.sysExecve then
               let pathPtr := s'.getReg (x 0)
               let argvPtr := s'.getReg (x 1)
@@ -1551,10 +1677,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             exitCode := none }
                           threads := threads.map (fun t =>
                             if t.pid == t0.pid && t.tid != t0.tid && !t.exited then
-                              { t with exited := true, waitingFutex := none, waitingWait4 := none }
+                              { t with exited := true, waitingFutex := none, waitingWait4 := none, waitingWaitid := none }
                             else t)
                           threadAlt := {}
                           threadWait4 := none
+                          threadWaitid := none
                           threadWaiting := none
                           threadRestartPc := none
                           st := newCpu
@@ -1574,10 +1701,10 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               proc := { proc with mem := st.mem, exitCode := some exitGroupCode }
               threads := threads.map (fun t =>
                 if t.pid == tcur.pid then
-                  { t with exited := true, waitingFutex := none, waitingWait4 := none }
+                  { t with exited := true, waitingFutex := none, waitingWait4 := none, waitingWaitid := none }
                 else t)
               processes := propagateVm processes proc
-              let (ps', ts') := wakeWait4ForExit processes threads proc.parentPid proc.pid
+              let (ps', ts') := wakeWaitersForExit processes threads proc.parentPid proc.pid
               processes := ps'
               threads := ts'
             else if doExitThread then
@@ -1599,12 +1726,13 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 sigQueue := threadSigQueue
                 altStack := threadAlt
                 waitingWait4 := none
+                waitingWaitid := none
                 exited := true }
               let anyLive := threads.any (fun t => t.pid == tcur.pid && !t.exited)
               if !anyLive then
                 proc := { proc with exitCode := some code }
                 processes := propagateVm processes proc
-                let (ps', ts') := wakeWait4ForExit processes threads proc.parentPid proc.pid
+                let (ps', ts') := wakeWaitersForExit processes threads proc.parentPid proc.pid
                 processes := ps'
                 threads := ts'
               else
@@ -1623,6 +1751,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                     altStack := threadAlt
                     waitingFutex := some (addr, bitset)
                     waitingWait4 := threadWait4
+                    waitingWaitid := threadWaitid
                     restartPc := threadRestartPc }
               | none =>
                   match wait4On with
@@ -1636,18 +1765,34 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         altStack := threadAlt
                         waitingFutex := threadWaiting
                         waitingWait4 := some req
+                        waitingWaitid := threadWaitid
                         restartPc := threadRestartPc }
                   | none =>
-                      threads := threads.set! idx { tcur with
-                        cpu := st
-                        clearTid := threadClearTid
-                        signals := threadSignals
-                        sigMeta := threadSigMeta
-                        sigQueue := threadSigQueue
-                        altStack := threadAlt
-                        waitingFutex := threadWaiting
-                        waitingWait4 := threadWait4
-                        restartPc := threadRestartPc }
+                      match waitidOn with
+                      | some req =>
+                          threads := threads.set! idx { tcur with
+                            cpu := st
+                            clearTid := threadClearTid
+                            signals := threadSignals
+                            sigMeta := threadSigMeta
+                            sigQueue := threadSigQueue
+                            altStack := threadAlt
+                            waitingFutex := threadWaiting
+                            waitingWait4 := threadWait4
+                            waitingWaitid := some req
+                            restartPc := threadRestartPc }
+                      | none =>
+                          threads := threads.set! idx { tcur with
+                            cpu := st
+                            clearTid := threadClearTid
+                            signals := threadSignals
+                            sigMeta := threadSigMeta
+                            sigQueue := threadSigQueue
+                            altStack := threadAlt
+                            waitingFutex := threadWaiting
+                            waitingWait4 := threadWait4
+                            waitingWaitid := threadWaitid
+                            restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
   IO.eprintln "arm64-run: out of fuel"
   return 1

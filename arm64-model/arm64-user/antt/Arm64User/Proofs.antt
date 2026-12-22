@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 from std.Path use ◌≡◌, refl
-use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, enoexecErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysGetpid, sysGetppid, sysClone, sysSetpgid, sysGetpgid, sysGetsid, sysSetsid, epermErrno, sysTgkill, sysTkill, sysKill, waitPidSelfGroup, waitPidAny, futexWaitOp, futexWakeOp, cloneThreadFlag, cloneVmFlag, processPrivateVmId, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024, sysReadv, sysWritev, sysSetTidAddress, sysGetgid, sysGetegid, sysGetrandom, iovMaxCount, iovSizeBytes, grndNonblockFlag, grndRandomFlag, grndInsecureFlag, grndValidFlagsMask, getrandomByteStep, getrandomByteSeed, getrandomLimit}
+use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, enoexecErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysGetpid, sysGetppid, sysClone, sysSetpgid, sysGetpgid, sysGetsid, sysSetsid, epermErrno, sysTgkill, sysTkill, sysKill, waitPidSelfGroup, waitPidAny, futexWaitOp, futexWakeOp, cloneThreadFlag, cloneVmFlag, processPrivateVmId, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024, sysReadv, sysWritev, sysSetTidAddress, sysGetgid, sysGetegid, sysGetrandom, iovMaxCount, iovSizeBytes, grndNonblockFlag, grndRandomFlag, grndInsecureFlag, grndValidFlagsMask, getrandomByteStep, getrandomByteSeed, getrandomLimit, sysWaitid, waitidPAll, waitidPPid, waitidPPgid, waitExitedFlag, waitNowaitFlag, waitidSupportedOptionsMask, cldExitedCode, siginfoSize, siginfoSignoOffset, siginfoErrnoOffset, siginfoCodeOffset, siginfoPidOffset, siginfoUidOffset, siginfoStatusOffset, siginfoUtimeOffset, siginfoStimeOffset}
 
 linux_read_nr : sysRead ≡ 63
 linux_read_nr = refl
@@ -382,3 +382,54 @@ getrandom_byte_seed = refl
 
 getrandom_limit : getrandomLimit ≡ 1048576
 getrandom_limit = refl
+
+sys_waitid_number : sysWaitid ≡ 95
+sys_waitid_number = refl
+
+waitid_p_all : waitidPAll ≡ 0
+waitid_p_all = refl
+
+waitid_p_pid : waitidPPid ≡ 1
+waitid_p_pid = refl
+
+waitid_p_pgid : waitidPPgid ≡ 2
+waitid_p_pgid = refl
+
+wait_exited_flag : waitExitedFlag ≡ 4
+wait_exited_flag = refl
+
+wait_nowait_flag : waitNowaitFlag ≡ 16777216
+wait_nowait_flag = refl
+
+waitid_supported_options_mask : waitidSupportedOptionsMask ≡ 16777221
+waitid_supported_options_mask = refl
+
+cld_exited_code : cldExitedCode ≡ 1
+cld_exited_code = refl
+
+siginfo_size : siginfoSize ≡ 128
+siginfo_size = refl
+
+siginfo_signo_offset : siginfoSignoOffset ≡ 0
+siginfo_signo_offset = refl
+
+siginfo_errno_offset : siginfoErrnoOffset ≡ 4
+siginfo_errno_offset = refl
+
+siginfo_code_offset : siginfoCodeOffset ≡ 8
+siginfo_code_offset = refl
+
+siginfo_pid_offset : siginfoPidOffset ≡ 16
+siginfo_pid_offset = refl
+
+siginfo_uid_offset : siginfoUidOffset ≡ 20
+siginfo_uid_offset = refl
+
+siginfo_status_offset : siginfoStatusOffset ≡ 24
+siginfo_status_offset = refl
+
+siginfo_utime_offset : siginfoUtimeOffset ≡ 32
+siginfo_utime_offset = refl
+
+siginfo_stime_offset : siginfoStimeOffset ≡ 40
+siginfo_stime_offset = refl

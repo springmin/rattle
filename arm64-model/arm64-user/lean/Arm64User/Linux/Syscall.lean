@@ -44,6 +44,7 @@ inductive Syscall where
   | exit (code : UInt64)
   | exitGroup (code : UInt64)
   | wait4 (pid status options rusage : UInt64)
+  | waitid (idtype id infop options rusage : UInt64)
   | unknown (nr : UInt64) (arg0 arg1 arg2 : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
@@ -94,6 +95,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 93 => .exit a0
   | 94 => .exitGroup a0
   | 260 => .wait4 a0 a1 a2 a3
+  | 95 => .waitid a0 a1 a2 a3 a4
   | _ => .unknown nr a0 a1 a2
 
 end Arm64User.Linux

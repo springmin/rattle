@@ -26,6 +26,18 @@ abbrev siIllIllopc : Int32 := 1
 abbrev siSegvMapErr : Int32 := 1
 abbrev siSegvAccErr : Int32 := 2
 
+/-- Linux AArch64 siginfo_t layout (128 bytes) and SIGCHLD si_code. -/
+abbrev siginfoSize : Nat := 128
+abbrev siginfoSignoOffset : Nat := 0
+abbrev siginfoErrnoOffset : Nat := 4
+abbrev siginfoCodeOffset : Nat := 8
+abbrev siginfoPidOffset : Nat := 16
+abbrev siginfoUidOffset : Nat := 20
+abbrev siginfoStatusOffset : Nat := 24
+abbrev siginfoUtimeOffset : Nat := 32
+abbrev siginfoStimeOffset : Nat := 40
+abbrev cldExited : UInt32 := 1
+
 /-- AArch64 ESR values populated into the signal frame `esr_context`. -/
 abbrev esrUnknownInsn : UInt64 := 0x02000000
 abbrev esrDataAbortLowerEl : UInt64 := 0x92000000

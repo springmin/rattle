@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (257 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (291 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1200,7 +1200,10 @@ Implemented in `arm64/lean`:
   and masked-signal deferral; Linux ABI extras `getgid`/`getegid`, `set_tid_address`
   (returning tid and clearing the registered address on thread exit), deterministic
   `getrandom` with GRND flag validation, and `readv`/`writev` iovec validation
-  (`IOV_MAX`, length overflow, scatter/gather IO in `arm64-run`)
+  (`IOV_MAX`, length overflow, scatter/gather IO in `arm64-run`); `waitid` with
+  `P_ALL`/`P_PID`/`P_PGID` selection, `WEXITED`/`WNOHANG`/`WNOWAIT`, blocking child-exit
+  wakeups, `EINTR`/`SA_RESTART`, `SIGCHLD`/`CLD_EXITED` 128-byte `siginfo_t` layout and
+  rusage zeroing, tested in `Arm64Example/UserWaitid.lean`
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -1231,6 +1234,8 @@ Implemented in `arm64/lean`:
   signal handlers; `wait4` supports blocking wait queues, child-exit wakeup, ECHILD,
   WNOHANG, status encoding and rusage zeroing; wait4 negative-pid process-group
   filters, pid-0 caller-group filters and blocking-wait EINTR/SA_RESTART handling;
+  `waitid` P_ALL/P_PID/P_PGID selection, WEXITED/WNOHANG/WNOWAIT, siginfo child-exit
+  reporting and blocking-wait EINTR/SA_RESTART handling;
   kill(0) caller-group and kill(-pgid) broadcast delivery; process identity and basic
   process-group/session syscalls `getpid`/`getppid`/`setpgid`/`getpgid`/`getsid`/`setsid`
   with inherited parent/group/session metadata; `clone(CLONE_VM)` non-thread processes
@@ -1242,7 +1247,7 @@ Implemented in `arm64/lean`:
   caught handlers/altstack/threads, and ENOENT/ENOEXEC failure paths preserving
   the current image, tested end-to-end against QEMU by
   `arm64-examples/threads/fork_wait4.S`, `fork_wait_group.S`, `fork_group_kill.S`,
-  `wait4_restart.S` and `execve_main.S`/`execve_target.S`
+  `wait4_restart.S`, `waitid.S` and `execve_main.S`/`execve_target.S`
 - `arm64-run` `tgkill` thread-directed signals, SA_RESTART restart vs EINTR return for
   signal-interrupted futex waits, SA_NODEFER/SA_RESETHAND action flags, and Linux AArch64
   signal frame layout: 128-byte siginfo, 4560-byte ucontext with uc_mcontext at offset 176,

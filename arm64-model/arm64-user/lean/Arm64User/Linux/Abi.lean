@@ -66,9 +66,27 @@ abbrev sysSetsid : UInt64 := 157
 abbrev sysTgkill : UInt64 := 131
 abbrev sysTkill : UInt64 := 130
 
-/-- wait4 option flags. -/
+/-- wait4/waitid option flags. -/
 abbrev waitNohang : UInt64 := 1
 abbrev waitUntraced : UInt64 := 2
+abbrev waitExited : UInt64 := 4
+abbrev waitContinued : UInt64 := 8
+abbrev waitNowait : UInt64 := 0x01000000
+
+/-- waitid idtype values and the modeled option mask. -/
+abbrev waitidPAll : UInt64 := 0
+abbrev waitidPPid : UInt64 := 1
+abbrev waitidPPgid : UInt64 := 2
+abbrev waitidPPidfd : UInt64 := 3
+abbrev waitidSupportedOptionsMask : UInt64 := waitNohang ||| waitExited ||| waitNowait
+
+/-- waitid child selector: P_ALL matches any child, P_PID one pid,
+    and P_PGID children in the selected process group. -/
+def waitidMatches (idtype selectId childPid childPgid : UInt64) : Bool :=
+  if idtype == waitidPAll then true
+  else if idtype == waitidPPid then selectId == childPid
+  else if idtype == waitidPPgid then selectId == childPgid
+  else false
 
 /-- Linux futex operations and flags. -/
 abbrev futexWait : UInt64 := 0
@@ -138,6 +156,16 @@ abbrev enosys : UInt64 := 38
 def errnoValue (e : UInt64) : UInt64 := 0 - e
 
 def isError (v : UInt64) : Bool := v >= 0x8000000000000000
+
+/-- Validate waitid arguments; returns the Linux errno to report, if any. -/
+def waitidArgError? (idtype selectId infop options : UInt64) : Option UInt64 :=
+  if infop == 0 then some efault
+  else if (options &&& ~~~waitidSupportedOptionsMask) != 0 then some einval
+  else if (options &&& waitExited) == 0 then some einval
+  else if idtype == waitidPAll then none
+  else if idtype == waitidPPid || idtype == waitidPPgid then
+    if selectId == 0 || isError selectId then some einval else none
+  else some einval
 
 def errnoOf (v : UInt64) : UInt64 := 0 - v
 

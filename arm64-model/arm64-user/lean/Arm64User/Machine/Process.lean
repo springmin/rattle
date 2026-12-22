@@ -52,6 +52,16 @@ structure Wait4Waiter where
   rusage : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- A blocked waitid waiter (parent pid, idtype/selector and user buffers). -/
+structure WaitidWaiter where
+  pid : UInt64 := 0
+  idtype : UInt64 := 0
+  selectId : UInt64 := 0
+  infop : UInt64 := 0
+  options : UInt64 := 0
+  rusage : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- A single AArch64 Linux user process managed by the initial `UserMachine` model. -/
 structure Process where
   machine : MachineState := {}
@@ -78,6 +88,21 @@ deriving Inhabited
 /-- Linux wait status for a normally-exited process. -/
 def waitStatusOfExit (code : UInt64) : UInt64 :=
   (code &&& 0xFF) <<< 8
+
+/-- Clear a 128-byte Linux siginfo_t in memory. -/
+def clearSiginfo (mem : Memory) (addr : UInt64) : Memory :=
+  (List.range (siginfoSize / 8)).foldl
+    (fun m i => m.write64 (addr + UInt64.ofNat (i * 8)) 0) mem
+
+/-- Write a SIGCHLD/CLD_EXITED siginfo_t for a reaped child. -/
+def writeChildExitSiginfo (mem : Memory) (addr childPid code : UInt64) : Memory :=
+  let m := clearSiginfo mem addr
+  let m := m.write32 (addr + UInt64.ofNat siginfoSignoOffset) (UInt32.ofNat sigChld)
+  let m := m.write32 (addr + UInt64.ofNat siginfoErrnoOffset) 0
+  let m := m.write32 (addr + UInt64.ofNat siginfoCodeOffset) cldExited
+  let m := m.write32 (addr + UInt64.ofNat siginfoPidOffset) childPid.toUInt32
+  let m := m.write32 (addr + UInt64.ofNat siginfoUidOffset) 0
+  m.write32 (addr + UInt64.ofNat siginfoStatusOffset) code.toUInt32
 
 /-- Exit the calling thread; the process becomes a zombie only when no live
     threads remain in its thread group. -/
@@ -455,6 +480,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
       else ({ p with mainExited := true, mainExitCode := code }, 0)
   | .exitGroup code => (p.exitGroup code, 0)
   | .wait4 _ _ _ _ => (p, errnoValue enosys)
+  | .waitid _ _ _ _ _ => (p, errnoValue enosys)
   | .clockGettime _ ts =>
       let mem := p.machine.cpu.mem.write64 ts (1700000000 : UInt64)
       let mem := mem.write64 (ts + 8) (123 : UInt64)
@@ -474,6 +500,7 @@ structure ProcessTable where
   entries : List (UInt64 × Process) := []
   futexWaiters : List FutexWaiter := []
   wait4Waiters : List Wait4Waiter := []
+  waitidWaiters : List WaitidWaiter := []
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -770,6 +797,110 @@ def ProcessTable.wait4 (t : ProcessTable) (parentPid filterPid statusAddr option
                   ({ t with wait4Waiters := waiters }, 0)
       else (t, errnoValue echild)
 
+/-- Find an exited child selected by waitid's idtype/id pair. -/
+def ProcessTable.findExitedWaitidChildFor? (t : ProcessTable) (parentPid idtype selectId : UInt64) :
+    Option (UInt64 × Process) :=
+  t.entries.find? (fun e =>
+    e.2.parentPid == parentPid &&
+    waitidMatches idtype selectId e.1 e.2.pgid &&
+    match e.2.exitCode with | some _ => true | none => false)
+
+def ProcessTable.hasMatchingWaitidChild (t : ProcessTable) (parentPid idtype selectId : UInt64) : Bool :=
+  t.entries.any (fun e =>
+    e.2.parentPid == parentPid && waitidMatches idtype selectId e.1 e.2.pgid)
+
+/-- Complete waitid for one exited child: write its siginfo/rusage and reap it
+    unless WNOWAIT was requested. -/
+def ProcessTable.completeWaitidFor (t : ProcessTable) (parentPid childPid : UInt64)
+    (child : Process) (infop options rusage : UInt64) : ProcessTable :=
+  let code := match child.exitCode with | some c => c | none => 0
+  let entries' := t.entries.map (fun e =>
+    if e.1 == parentPid then
+      let p := e.2
+      let mem := writeChildExitSiginfo p.machine.cpu.mem infop childPid code
+      let mem := if rusage != 0 then zeroRusageWords mem rusage 18 else mem
+      (e.1, { p with machine := { p.machine with
+        cpu := { p.machine.cpu with mem := mem } } })
+    else e)
+  let entries'' :=
+    if (options &&& waitNowait) != 0 then entries'
+    else entries'.filter (fun e => e.1 != childPid)
+  { t with entries := entries'' }
+
+private def waitidWakeLoop (ws : List WaitidWaiter) (t : ProcessTable)
+    (remaining : List WaitidWaiter) (woken : List UInt64) : ProcessTable × List UInt64 :=
+  match ws with
+  | [] => ({ t with waitidWaiters := remaining }, woken)
+  | w :: rest =>
+      match t.findExitedWaitidChildFor? w.pid w.idtype w.selectId with
+      | some (childPid, child) =>
+          let t' := t.completeWaitidFor w.pid childPid child w.infop w.options w.rusage
+          let t'' := t'.setProcessReg w.pid (x 0) 0
+          waitidWakeLoop rest t'' remaining (woken ++ [w.pid])
+      | none =>
+          match t.find? w.pid with
+          | some p =>
+              match p.signals.nextDeliverable? with
+              | some signo =>
+                  let action := p.sigactionFor signo
+                  let realHandler := action.handler != sigDfl && action.handler != sigIgn
+                  if action.handler == sigIgn ||
+                      (realHandler && (action.flags &&& saRestart) != 0) then
+                    waitidWakeLoop rest t (remaining ++ [w]) woken
+                  else
+                    let t' := t.setProcessReg w.pid (x 0) (errnoValue eintr)
+                    waitidWakeLoop rest t' remaining (woken ++ [w.pid])
+              | none => waitidWakeLoop rest t (remaining ++ [w]) woken
+          | none => waitidWakeLoop rest t remaining woken
+
+/-- Complete or interrupt blocked waitid waiters after a child exit or signal. -/
+def ProcessTable.wakeWaitidWaiters (t : ProcessTable) : ProcessTable × List UInt64 :=
+  waitidWakeLoop t.waitidWaiters t [] []
+
+/-- Linux waitid: select an exited child via P_ALL/P_PID/P_PGID, write its
+    siginfo (and zero rusage), optionally leave it waitable with WNOWAIT,
+    or block until an event or signal. Returns 0 on event/no-event. -/
+def ProcessTable.waitid (t : ProcessTable) (parentPid idtype selectId infop options rusage : UInt64) :
+    ProcessTable × UInt64 :=
+  match waitidArgError? idtype selectId infop options with
+  | some err => (t, errnoValue err)
+  | none =>
+      match t.findExitedWaitidChildFor? parentPid idtype selectId with
+      | some (childPid, child) =>
+          (t.completeWaitidFor parentPid childPid child infop options rusage, 0)
+      | none =>
+          if t.hasMatchingWaitidChild parentPid idtype selectId then
+            if (options &&& waitNohang) != 0 then
+              match t.find? parentPid with
+              | none => (t, errnoValue esrch)
+              | some p =>
+                  let mem := clearSiginfo p.machine.cpu.mem infop
+                  let p' := { p with machine := { p.machine with
+                    cpu := { p.machine.cpu with mem := mem } } }
+                  let entries' := t.entries.map (fun e =>
+                    if e.1 == parentPid then (e.1, p') else e)
+                  ({ t with entries := entries' }, 0)
+            else
+              match t.find? parentPid with
+              | none => (t, errnoValue esrch)
+              | some p =>
+                  let waiter : WaitidWaiter :=
+                    { pid := parentPid, idtype := idtype, selectId := selectId,
+                      infop := infop, options := options, rusage := rusage }
+                  let waiters :=
+                    (t.waitidWaiters.filter (fun w => w.pid != parentPid)) ++ [waiter]
+                  match p.signals.nextDeliverable? with
+                  | some signo =>
+                      let action := p.sigactionFor signo
+                      if action.handler != sigDfl && action.handler != sigIgn &&
+                          (action.flags &&& saRestart) != 0 then
+                        ({ t with waitidWaiters := waiters }, 0)
+                      else if action.handler == sigIgn then
+                        ({ t with waitidWaiters := waiters }, 0)
+                      else (t, errnoValue eintr)
+                  | none => ({ t with waitidWaiters := waiters }, 0)
+          else (t, errnoValue echild)
+
 def ProcessTable.setPgid (t : ProcessTable) (callerPid pidArg pgidArg : UInt64) :
     ProcessTable × UInt64 :=
   let targetPid := if pidArg == 0 then callerPid else pidArg
@@ -868,6 +999,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .setsid => t.setSid pid
       | .wait4 filterPid status options rusage =>
           t.wait4 pid filterPid status options rusage
+      | .waitid idtype selectId infop options rusage =>
+          t.waitid pid idtype selectId infop options rusage
       | .kill targetPid signo => t.killSignal pid targetPid signo
       | _ =>
           let (p', r) := p.applySyscall sys

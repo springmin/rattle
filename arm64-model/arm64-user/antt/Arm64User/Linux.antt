@@ -268,3 +268,39 @@ abbrev pub getrandomByteSeed : ℕ
 getrandomByteSeed = 90
 abbrev pub getrandomLimit : ℕ
 getrandomLimit = 1048576
+
+-- Linux waitid(2) ABI constants and siginfo_t layout.
+abbrev pub sysWaitid : ℕ
+sysWaitid = 95
+abbrev pub waitidPAll : ℕ
+waitidPAll = 0
+abbrev pub waitidPPid : ℕ
+waitidPPid = 1
+abbrev pub waitidPPgid : ℕ
+waitidPPgid = 2
+abbrev pub waitExitedFlag : ℕ
+waitExitedFlag = 4
+abbrev pub waitNowaitFlag : ℕ
+waitNowaitFlag = 16777216
+abbrev pub waitidSupportedOptionsMask : ℕ
+waitidSupportedOptionsMask = 16777221
+abbrev pub cldExitedCode : ℕ
+cldExitedCode = 1
+abbrev pub siginfoSize : ℕ
+siginfoSize = 128
+abbrev pub siginfoSignoOffset : ℕ
+siginfoSignoOffset = 0
+abbrev pub siginfoErrnoOffset : ℕ
+siginfoErrnoOffset = 4
+abbrev pub siginfoCodeOffset : ℕ
+siginfoCodeOffset = 8
+abbrev pub siginfoPidOffset : ℕ
+siginfoPidOffset = 16
+abbrev pub siginfoUidOffset : ℕ
+siginfoUidOffset = 20
+abbrev pub siginfoStatusOffset : ℕ
+siginfoStatusOffset = 24
+abbrev pub siginfoUtimeOffset : ℕ
+siginfoUtimeOffset = 32
+abbrev pub siginfoStimeOffset : ℕ
+siginfoStimeOffset = 40

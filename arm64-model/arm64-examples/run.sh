@@ -1709,6 +1709,12 @@ set +e; "$runner" "$tmp/wait4_restart"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "wait4_restart failed: exit=$rc" >&2; exit 1; }
 echo "ok wait4_restart: exit=$rc"
 
+# waitid: idtype selection, WEXITED/WNOHANG/WNOWAIT, siginfo/rusage, EINTR/SA_RESTART
+build "$here/threads/waitid.S" "$tmp/waitid"
+set +e; "$runner" "$tmp/waitid"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "waitid failed: exit=$rc" >&2; exit 1; }
+echo "ok waitid: exit=$rc"
+
 # execve: failed execve preserves image; successful execve loads target with argv/envp
 build "$here/threads/execve_target.S" "$tmp/execve_target"
 build "$here/threads/execve_main.S" "$tmp/execve_main"
