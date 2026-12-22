@@ -125,6 +125,79 @@ def smcrLenMask : UInt64 := 0xF
 def smcrEzt0Bit : UInt64 := (1 : UInt64) <<< 30
 def smcrFa64Bit : UInt64 := (1 : UInt64) <<< 31
 
+/-- Deterministic FEAT_MOPS non-temporal/cache timing model geometry. -/
+def mopsCacheLineBytes : Nat := 64
+def mopsCacheSets : Nat := 4
+
+structure MopsCacheLine where
+  valid : Bool := false
+  tag : Nat := 0
+deriving DecidableEq, Repr, Inhabited
+
+/-- Modeled data-cache state and timing counters for FEAT_MOPS accesses.
+    Temporal accesses allocate on miss; non-temporal accesses do not allocate
+    and non-temporal stores invalidate an already-present line. -/
+structure MopsCacheState where
+  lines : List MopsCacheLine := List.replicate mopsCacheSets {}
+  hits : Nat := 0
+  misses : Nat := 0
+  evictions : Nat := 0
+  nonTemporalReads : Nat := 0
+  nonTemporalWrites : Nat := 0
+deriving DecidableEq, Repr, Inhabited
+
+private def setMopsCacheLine : List MopsCacheLine → Nat → MopsCacheLine →
+    List MopsCacheLine
+  | [], _, _ => []
+  | _ :: xs, 0, v => v :: xs
+  | x :: xs, n + 1, v => x :: setMopsCacheLine xs n v
+
+def MopsCacheState.access (c : MopsCacheState) (addr : UInt64)
+    (temporal isWrite : Bool) : MopsCacheState :=
+  let lineNo := addr.toNat / mopsCacheLineBytes
+  let idx := lineNo % mopsCacheSets
+  let tag := lineNo / mopsCacheSets
+  let cur := c.lines.getD idx {}
+  let hit := cur.valid && cur.tag == tag
+  if temporal then
+    if hit then
+      { c with hits := c.hits + 1 }
+    else
+      let evict := if cur.valid then 1 else 0
+      { c with
+          lines := setMopsCacheLine c.lines idx { valid := true, tag := tag }
+          misses := c.misses + 1
+          evictions := c.evictions + evict }
+  else if isWrite then
+    { c with
+        lines := if hit then setMopsCacheLine c.lines idx {} else c.lines
+        hits := if hit then c.hits + 1 else c.hits
+        misses := if hit then c.misses else c.misses + 1
+        nonTemporalWrites := c.nonTemporalWrites + 1 }
+  else
+    { c with
+        hits := if hit then c.hits + 1 else c.hits
+        misses := if hit then c.misses else c.misses + 1
+        nonTemporalReads := c.nonTemporalReads + 1 }
+
+/-- Apply one cache-line access for every cache line touched by a contiguous
+    byte range, in forward or backward order. -/
+def MopsCacheState.accessRange (c : MopsCacheState) (base : UInt64)
+    (bytes : Nat) (forward temporal isWrite : Bool) : MopsCacheState :=
+  if bytes == 0 then c
+  else
+    let firstLine := base.toNat / mopsCacheLineBytes
+    let lastLine := (base.toNat + bytes - 1) / mopsCacheLineBytes
+    let count := lastLine - firstLine + 1
+    let rec go (fuel i : Nat) (acc : MopsCacheState) : MopsCacheState :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let lineNo := if forward then firstLine + i else lastLine - i
+          let addr := UInt64.ofNat (lineNo * mopsCacheLineBytes)
+          go f (i + 1) (acc.access addr temporal isWrite)
+    go count 0 c
+
 structure State where
   regs : RegFile := RegFile.zero
   sp : UInt64 := 0
@@ -132,6 +205,8 @@ structure State where
   flags : Flags := {}
   /-- FEAT_MOPS implementation choice: true = Option A, false = Option B. -/
   mopsOptionA : Bool := true
+  /-- Deterministic FEAT_MOPS data-cache timing model. -/
+  mopsCache : MopsCacheState := {}
   mem : Memory := Memory.zero
   fp : FpState := {}
   /-- Floating-point mode register FPMR (FP8 scaling/format controls). -/
@@ -206,6 +281,14 @@ def State.setMteTag (s : State) (addr tag : UInt64) : State :=
 
 /-- Number of FEAT_MOPS implementation choices modeled (A and B). -/
 def mopsImplementationCount : Nat := 2
+
+/-- FEAT_MOPS option-bit masks (matching the AnTT constants). -/
+def mopsCpyWriteUnprivBit : UInt32 := 1
+def mopsCpyReadUnprivBit : UInt32 := 2
+def mopsCpyWriteNtBit : UInt32 := 4
+def mopsCpyReadNtBit : UInt32 := 8
+def mopsSetUnprivBit : UInt32 := 1
+def mopsSetNtBit : UInt32 := 2
 
 /-- Deterministic Option A/option B stage block size for FEAT_MOPS. -/
 def mopsBlockBytes : Nat := 64

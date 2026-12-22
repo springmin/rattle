@@ -1525,6 +1525,10 @@ abbrev pub mopsMaxSetGSize : ℕ
 mopsMaxSetGSize = 0x7FFFFFFFFFFFFFF0
 abbrev pub dataAbortEsrAlignmentWrite : ℕ
 dataAbortEsrAlignmentWrite = 0x90000061
+abbrev pub mopsCacheLineBytes : ℕ
+mopsCacheLineBytes = 64
+abbrev pub mopsCacheSets : ℕ
+mopsCacheSets = 4
 abbrev pub mopsImplementationCount : ℕ
 mopsImplementationCount = 2
 abbrev pub mopsOptionABit : ℕ

@@ -1201,3 +1201,117 @@ theorem mops_option_b_guest_stage2_translation :
     v1.host.cpu.mem.read8 0x5000 = 0 ∧
     v1.vstlb.entries.length = 2 := by
   native_decide
+
+/-! FEAT_MOPS non-temporal/cache timing model: deterministic 4-set,
+    64-byte-line cache with temporal allocation, non-temporal no-allocate
+    reads, non-temporal store bypass/invalidate, hit/miss/eviction and
+    non-temporal access counters across pure, MMU and guest paths. -/
+
+def mopsCacheValidLines (c : MopsCacheState) : Nat :=
+  (c.lines.filter (fun l => l.valid)).length
+
+def mopsCacheSetProg (optionA : Bool) (options : UInt32)
+    (cache : MopsCacheState) : State :=
+  { pc := 0x2000, mopsOptionA := optionA, mopsCache := cache
+    mem := mopsWriteInstrs Memory.zero 0x2000
+      [ encode (mopsInstr .set .prologue options (x 0) (x 1) (x 2)) ]
+    regs := ((RegFile.zero.set (x 0) 0x6000).set (x 1) 0x5A).set (x 2) 64 }
+
+def mopsCacheCpyProg (options : UInt32) (dst : UInt64)
+    (cache : MopsCacheState) : State :=
+  { pc := 0x2000, mopsCache := cache
+    mem := mopsWriteInstrs (mopsFillMem 0x3040 64 Memory.zero) 0x2000
+      [ encode (mopsInstr .cpyf .prologue options (x 0) (x 1) (x 2)) ]
+    regs := ((RegFile.zero.set (x 0) dst).set (x 1) 0x3040).set (x 2) 64 }
+
+theorem mops_nontemporal_set_cache_timing :
+    let t1 := mopsRunN 1 (mopsCacheSetProg true 0 {})
+    let t2 := mopsRunN 1 (mopsCacheSetProg true 0 t1.mopsCache)
+    let nt1 := mopsRunN 1 (mopsCacheSetProg true mopsSetNtBit {})
+    let nt2 := mopsRunN 1 (mopsCacheSetProg true mopsSetNtBit nt1.mopsCache)
+    let pre := mopsRunN 1 (mopsCacheSetProg true 0 {})
+    let inv := mopsRunN 1
+      (mopsCacheSetProg true mopsSetNtBit pre.mopsCache)
+    let inv2 := mopsRunN 1
+      (mopsCacheSetProg true mopsSetNtBit inv.mopsCache)
+    let b1 := mopsRunN 1 (mopsCacheSetProg false 0 {})
+    let b2 := mopsRunN 1 (mopsCacheSetProg false 0 b1.mopsCache)
+    mopsCacheLineBytes = 64 ∧ mopsCacheSets = 4 ∧
+    t1.mopsCache.hits = 0 ∧ t1.mopsCache.misses = 1 ∧
+    t1.mopsCache.evictions = 0 ∧ mopsCacheValidLines t1.mopsCache = 1 ∧
+    t2.mopsCache.hits = 1 ∧ t2.mopsCache.misses = 1 ∧
+    mopsCacheValidLines t2.mopsCache = 1 ∧
+    nt1.mopsCache.hits = 0 ∧ nt1.mopsCache.misses = 1 ∧
+    nt1.mopsCache.nonTemporalWrites = 1 ∧
+    mopsCacheValidLines nt1.mopsCache = 0 ∧
+    nt2.mopsCache.hits = 0 ∧ nt2.mopsCache.misses = 2 ∧
+    nt2.mopsCache.nonTemporalWrites = 2 ∧
+    mopsCacheValidLines nt2.mopsCache = 0 ∧
+    pre.mopsCache.misses = 1 ∧ mopsCacheValidLines pre.mopsCache = 1 ∧
+    inv.mopsCache.hits = 1 ∧ inv.mopsCache.misses = 1 ∧
+    inv.mopsCache.nonTemporalWrites = 1 ∧
+    mopsCacheValidLines inv.mopsCache = 0 ∧
+    inv2.mopsCache.hits = 1 ∧ inv2.mopsCache.misses = 2 ∧
+    inv2.mopsCache.nonTemporalWrites = 2 ∧
+    mopsCacheValidLines inv2.mopsCache = 0 ∧
+    b1.mopsCache.hits = 0 ∧ b1.mopsCache.misses = 1 ∧
+    b2.mopsCache.hits = 1 ∧ b2.mopsCache.misses = 1 ∧
+    mopsCacheValidLines b2.mopsCache = 1 := by
+  native_decide
+
+theorem mops_nontemporal_copy_cache_timing :
+    let c1 := mopsRunN 1 (mopsCacheCpyProg 0 0x5000 {})
+    let c2 := mopsRunN 1 (mopsCacheCpyProg 0 0x5000 c1.mopsCache)
+    let rnt1 := mopsRunN 1 (mopsCacheCpyProg mopsCpyReadNtBit 0x5000 {})
+    let rnt2 := mopsRunN 1
+      (mopsCacheCpyProg mopsCpyReadNtBit 0x5000 rnt1.mopsCache)
+    let wnt1 := mopsRunN 1 (mopsCacheCpyProg mopsCpyWriteNtBit 0x5000 {})
+    let wnt2 := mopsRunN 1
+      (mopsCacheCpyProg mopsCpyWriteNtBit 0x5000 wnt1.mopsCache)
+    let conf := mopsRunN 1 (mopsCacheCpyProg 0 0x5040 {})
+    c1.mopsCache.hits = 0 ∧ c1.mopsCache.misses = 2 ∧
+    c1.mopsCache.nonTemporalReads = 0 ∧
+    mopsCacheValidLines c1.mopsCache = 2 ∧
+    c2.mopsCache.hits = 2 ∧ c2.mopsCache.misses = 2 ∧
+    mopsCacheValidLines c2.mopsCache = 2 ∧
+    rnt1.mopsCache.hits = 0 ∧ rnt1.mopsCache.misses = 2 ∧
+    rnt1.mopsCache.nonTemporalReads = 1 ∧
+    mopsCacheValidLines rnt1.mopsCache = 1 ∧
+    rnt2.mopsCache.hits = 1 ∧ rnt2.mopsCache.misses = 3 ∧
+    rnt2.mopsCache.nonTemporalReads = 2 ∧
+    mopsCacheValidLines rnt2.mopsCache = 1 ∧
+    wnt1.mopsCache.hits = 0 ∧ wnt1.mopsCache.misses = 2 ∧
+    wnt1.mopsCache.nonTemporalWrites = 1 ∧
+    mopsCacheValidLines wnt1.mopsCache = 1 ∧
+    wnt2.mopsCache.hits = 1 ∧ wnt2.mopsCache.misses = 3 ∧
+    wnt2.mopsCache.nonTemporalWrites = 2 ∧
+    mopsCacheValidLines wnt2.mopsCache = 1 ∧
+    conf.mopsCache.misses = 2 ∧ conf.mopsCache.evictions = 1 ∧
+    mopsCacheValidLines conf.mopsCache = 1 := by
+  native_decide
+
+theorem mops_nontemporal_mmu_and_guest_cache_timing :
+    let mmuTab := mopsMmuTables4 0 0 (mopsMmuLeafUser 0xA000) 0
+    let mmuT := mopsMmuRun
+      (mopsMmuState .set .prologue 0 0x5000 0x5A 16 {} mmuTab)
+    let mmuNt := mopsMmuRun
+      (mopsMmuState .set .prologue mopsSetNtBit 0x5000 0x5A 16 {} mmuTab)
+    let gtab := mopsGuestTables
+      (0x5000 ||| 0x443) (0x8000 ||| 0x443)
+      (0x6000 ||| 0x443) (0x7000 ||| 0x443)
+      (0x9000 ||| 0x403) (0xA000 ||| 0x403) 0 (0xB000 ||| 0x403)
+    let gT := mopsGuestStep
+      (mopsGuestState gtab .set .prologue 0 0x5000 0x5A 16)
+    let gNt := mopsGuestStep
+      (mopsGuestState gtab .set .prologue mopsSetNtBit 0x5000 0x5A 16)
+    mmuT.cpu.mopsCache.hits = 0 ∧ mmuT.cpu.mopsCache.misses = 1 ∧
+    mopsCacheValidLines mmuT.cpu.mopsCache = 1 ∧
+    mmuNt.cpu.mopsCache.hits = 0 ∧ mmuNt.cpu.mopsCache.misses = 1 ∧
+    mmuNt.cpu.mopsCache.nonTemporalWrites = 1 ∧
+    mopsCacheValidLines mmuNt.cpu.mopsCache = 0 ∧
+    mopsCacheValidLines gT.host.cpu.mopsCache = 1 ∧
+    gT.host.cpu.mopsCache.misses = 1 ∧
+    mopsCacheValidLines gNt.host.cpu.mopsCache = 0 ∧
+    gNt.host.cpu.mopsCache.misses = 1 ∧
+    gNt.host.cpu.mopsCache.nonTemporalWrites = 1 := by
+  native_decide

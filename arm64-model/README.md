@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5017 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5021 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -760,8 +760,14 @@ Implemented in `arm64/lean`:
   syndromes, and is covered through pure, MMU and guest stage-2 paths in
   Arm64Example/Mops.lean. Model implementation choices are 64-byte
   prologue/epilogue and full-block main for both options,
-  MemStageZeroSizeCheck=true and MemZeroSizeCheck=false; non-temporal
-  hints are decoded without a cache timing model,
+  MemStageZeroSizeCheck=true and MemZeroSizeCheck=false. The
+  non-temporal read/write and set hints feed a deterministic model
+  extension cache timer (`State.mopsCache`, 4 sets x 64-byte lines):
+  temporal accesses allocate on miss, non-temporal reads do not allocate,
+  non-temporal stores bypass and invalidate matching lines, with hit,
+  miss, eviction and non-temporal read/write counters updated for pure,
+  stage-1 MMU and guest stage-2 MOPS paths (tested in
+  Arm64Example/Mops.lean),
   Extended atomics and ordered memory accesses: CASP/CASPA/CASPAL/CASPL
   32/64-bit compare-and-swap pairs, LDXP/LDAXP/STXP/STLXP 32/64-bit
   exclusive pairs with pair-register fields, FEAT_LSE128

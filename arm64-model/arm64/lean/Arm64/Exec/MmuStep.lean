@@ -113,7 +113,9 @@ private def mopsExecCopyBytesMmu (plan : MopsPlan) (rpriv wpriv : AccessPrivileg
   let total := plan.stageBytes
   let rec go : Nat → Nat → MachineState → MopsMmuOutcome
     | 0, copied, m =>
-        let cpu' := mopsCommitCpySuccess m.cpu plan rdv rsv rnv
+        let cache' := plan.updateCache m.cpu.mopsCache
+        let cpu' := mopsCommitCpySuccess
+          { m.cpu with mopsCache := cache' } plan rdv rsv rnv
         .ok { m with cpu := cpu' }
     | fuel + 1, copied, m =>
         let offNat := if plan.forward then copied else total - 1 - copied
@@ -138,7 +140,9 @@ private def mopsExecSetBytesMmu (plan : MopsPlan) (priv : AccessPrivilege)
   let total := plan.stageBytes
   let rec go : Nat → Nat → MachineState → MopsMmuOutcome
     | 0, copied, m =>
-        let cpu' := mopsCommitSetSuccess m.cpu plan rdv rnv
+        let cache' := plan.updateCache m.cpu.mopsCache
+        let cpu' := mopsCommitSetSuccess
+          { m.cpu with mopsCache := cache' } plan rdv rnv
         .ok { m with cpu := cpu' }
     | fuel + 1, copied, m =>
         let va := plan.memDst + UInt64.ofNat copied
@@ -174,15 +178,15 @@ def mopsExecStageMmu (m : MachineState) (kind : MopsKind) (stage : MopsStage)
       else match kind with
       | .cpy | .cpyf =>
           let rpriv :=
-            if (options &&& 2) != 0 then unprivAccessPrivilege m
+            if (options &&& mopsCpyReadUnprivBit) != 0 then unprivAccessPrivilege m
             else dataAccessPrivilege m
           let wpriv :=
-            if (options &&& 1) != 0 then unprivAccessPrivilege m
+            if (options &&& mopsCpyWriteUnprivBit) != 0 then unprivAccessPrivilege m
             else dataAccessPrivilege m
           mopsExecCopyBytesMmu plan rpriv wpriv rdv rsv rnv m
       | .set | .setg =>
           let priv :=
-            if (options &&& 1) != 0 then unprivAccessPrivilege m
+            if (options &&& mopsCpyWriteUnprivBit) != 0 then unprivAccessPrivilege m
             else dataAccessPrivilege m
           mopsExecSetBytesMmu plan priv rdv rnv m
   | _ => .ok m

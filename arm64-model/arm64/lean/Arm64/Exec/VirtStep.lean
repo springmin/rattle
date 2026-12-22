@@ -669,7 +669,9 @@ private def vMopsExecCopy (plan : MopsPlan) (rpriv wpriv : AccessPrivilege)
   let total := plan.stageBytes
   let rec go : Nat → Nat → VirtMachineState → VMopsOutcome
     | 0, copied, v =>
-        let cpu' := mopsCommitCpySuccess v.host.cpu plan rdv rsv rnv
+        let cache' := plan.updateCache v.host.cpu.mopsCache
+        let cpu' := mopsCommitCpySuccess
+          { v.host.cpu with mopsCache := cache' } plan rdv rsv rnv
         .ok { v with host := { v.host with cpu := cpu' } }
     | fuel + 1, copied, v =>
         let offNat := if plan.forward then copied else total - 1 - copied
@@ -692,7 +694,9 @@ private def vMopsExecSet (plan : MopsPlan) (priv : AccessPrivilege)
   let total := plan.stageBytes
   let rec go : Nat → Nat → VirtMachineState → VMopsOutcome
     | 0, copied, v =>
-        let cpu' := mopsCommitSetSuccess v.host.cpu plan rdv rnv
+        let cache' := plan.updateCache v.host.cpu.mopsCache
+        let cpu' := mopsCommitSetSuccess
+          { v.host.cpu with mopsCache := cache' } plan rdv rnv
         .ok { v with host := { v.host with cpu := cpu' } }
     | fuel + 1, copied, v =>
         let va := plan.memDst + UInt64.ofNat copied
@@ -752,15 +756,15 @@ private def vstepMopsStage2 (v : VirtMachineState) (kind : MopsKind)
           match kind with
           | .cpy | .cpyf =>
               let rpriv :=
-                if (options &&& 2) != 0 then unprivAccessPrivilege vNext.host
+                if (options &&& mopsCpyReadUnprivBit) != 0 then unprivAccessPrivilege vNext.host
                 else dataAccessPrivilege vNext.host
               let wpriv :=
-                if (options &&& 1) != 0 then unprivAccessPrivilege vNext.host
+                if (options &&& mopsCpyWriteUnprivBit) != 0 then unprivAccessPrivilege vNext.host
                 else dataAccessPrivilege vNext.host
               vMopsExecCopy plan rpriv wpriv rdv rsv rnv vNext
           | .set | .setg =>
               let priv :=
-                if (options &&& 1) != 0 then unprivAccessPrivilege vNext.host
+                if (options &&& mopsCpyWriteUnprivBit) != 0 then unprivAccessPrivilege vNext.host
                 else dataAccessPrivilege vNext.host
               vMopsExecSet plan priv rdv rnv vNext
         match res with

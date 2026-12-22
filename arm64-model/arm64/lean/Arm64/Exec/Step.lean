@@ -3745,10 +3745,35 @@ def mopsCommitSetFault (s : State) (plan : MopsPlan)
     | .main | .epilogue =>
         s.setReg plan.rn (rnv + k)
 
+/-- Update the deterministic FEAT_MOPS cache timing model for a completed
+    stage. Copy reads precede writes in the architectural block sequence;
+    options bit[3]/bit[2] mark non-temporal copy reads/writes and bit[1] marks
+    non-temporal set writes. -/
+def MopsPlan.updateCache (plan : MopsPlan) (c : MopsCacheState) :
+    MopsCacheState :=
+  if plan.stageBytes == 0 then c
+  else
+    let readTemporal :=
+      match plan.kind with
+      | .cpy | .cpyf => (plan.options &&& mopsCpyReadNtBit) == 0
+      | .set | .setg => true
+    let writeTemporal :=
+      match plan.kind with
+      | .cpy | .cpyf => (plan.options &&& mopsCpyWriteNtBit) == 0
+      | .set | .setg => (plan.options &&& mopsSetNtBit) == 0
+    let c1 :=
+      match plan.kind with
+      | .cpy | .cpyf =>
+          c.accessRange plan.memSrc plan.stageBytes plan.forward
+            readTemporal false
+      | .set | .setg => c
+    c1.accessRange plan.memDst plan.stageBytes plan.forward writeTemporal true
+
 def mopsExecPlan (s : State) (plan : MopsPlan) : State :=
   let rdv := s.getReg plan.rd
   let rsv := s.getReg plan.rs
   let rnv := s.getReg plan.rn
+  let cache' := plan.updateCache s.mopsCache
   match plan.kind with
   | .cpy | .cpyf =>
       let mem' :=
@@ -3756,15 +3781,18 @@ def mopsExecPlan (s : State) (plan : MopsPlan) : State :=
           mopsCopyMemForward s.mem plan.memDst plan.memSrc plan.stageBytes
         else
           mopsCopyMemBackward s.mem plan.memDst plan.memSrc plan.stageBytes
-      mopsCommitCpySuccess { s with mem := mem' } plan rdv rsv rnv
+      mopsCommitCpySuccess { s with mem := mem', mopsCache := cache' }
+        plan rdv rsv rnv
   | .set =>
       let dataByte := UInt8.ofNat ((s.getReg plan.rs &&& 0xFF).toNat)
       let mem' := mopsSetMem s.mem plan.memDst dataByte plan.stageBytes
-      mopsCommitSetSuccess { s with mem := mem' } plan rdv rnv
+      mopsCommitSetSuccess { s with mem := mem', mopsCache := cache' }
+        plan rdv rnv
   | .setg =>
       let dataByte := UInt8.ofNat ((s.getReg plan.rs &&& 0xFF).toNat)
       let mem' := mopsSetMem s.mem plan.memDst dataByte plan.stageBytes
-      let st1 := mopsSetTags { s with mem := mem' } plan.memDst plan.stageBytes
+      let st1 := mopsSetTags { s with mem := mem', mopsCache := cache' }
+        plan.memDst plan.stageBytes
       mopsCommitSetSuccess st1 plan rdv rnv
 
 def mopsExecCpyStage (s : State) (isMove : Bool) (stage : MopsStage)
