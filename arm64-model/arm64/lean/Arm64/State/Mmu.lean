@@ -91,11 +91,14 @@ def guardedPageBit : UInt64 := (1 : UInt64) <<< 50
 def gcsAccessBit : UInt64 := (1 : UInt64) <<< 55
 
 /-- FEAT_THE/AssuredOnly model bits. -/
+def vtcrEl2HaBit : UInt64 := (1 : UInt64) <<< 21
+def vtcrEl2HdBit : UInt64 := (1 : UInt64) <<< 22
 def vtcrEl2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 34
 def vtcrEl2S2pieBit : UInt64 := (1 : UInt64) <<< 36
 def vtcrEl2S2poeBit : UInt64 := (1 : UInt64) <<< 37
 def vtcrEl2D128Bit : UInt64 := (1 : UInt64) <<< 38
 def vtcrEl2GcshBit : UInt64 := (1 : UInt64) <<< 40
+def vtcrEl2HaftBit : UInt64 := (1 : UInt64) <<< 44
 def stage2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 58
 def stage1AssuredBit : UInt64 := (1 : UInt64) <<< 52
 
@@ -401,6 +404,113 @@ def translateStage2Access (g : TranslationGranule) (vttbrEl2 : UInt64)
   let (offsetBits, indexBits, shifts) := granuleGeometry g
   let root := vttbrEl2 &&& outputAddrMask offsetBits
   traverseStage2 mem va offsetBits indexBits access priv cfg true shifts root
+
+/-- Stage-2 descriptor hardware AF/dirty update (FEAT_HAF/HAFDBS/HAFT).
+    Returns both the translation result and the possibly updated descriptor
+    memory. The direct-mode model keeps the existing model convention that
+    descriptor bit [7] is read-only (1) and writable (0); with VTCR_EL2.HD=1
+    and descriptor[51] DBM=1 a write to a bit-7 read-only descriptor is
+    permitted and hardware clears bit [7]. In S2PIE mode descriptor bit [7]
+    is the dirty indicator and is set on a successful write when HD=1. -/
+private def traverseStage2Hw (mem : Memory) (va : UInt64)
+    (offsetBits indexBits : Nat) (access : AccessType)
+    (priv : AccessPrivilege) (cfg : S2PermConfig) (isRoot ha hd haft : Bool) :
+    List Nat → UInt64 → TranslationResult × Memory
+  | [], _ => (.fault .invalidDescriptor, mem)
+  | [last], table =>
+      let descAddr := table + tableIndex va indexBits last * 8
+      let d := readDescriptor mem table (tableIndex va indexBits last)
+      if !descValid d then (.fault .invalidDescriptor, mem)
+      else if !descIsTable d then (.fault .invalidDescriptor, mem)
+      else if !descAccessFlag d && !ha then (.fault .accessFlag, mem)
+      else
+        let dAF := if !descAccessFlag d then d ||| ((1 : UInt64) <<< 10) else d
+        let memAF := if dAF != d then mem.write64 descAddr dAF else mem
+        let pieOn := cfg.s2pie || cfg.d128
+        let isWrite := access == .write || access == .gcsWrite
+        let roBit := ((dAF >>> 7) &&& 1) != 0
+        let dbm := ((dAF >>> 51) &&& 1) != 0
+        let dEff :=
+          if !pieOn && hd && dbm && roBit && isWrite then
+            dAF &&& ~~~((1 : UInt64) <<< 7)
+          else dAF
+        if !checkStage2Permission dEff access priv cfg then
+          (.fault .permission, memAF)
+        else if isWrite && pieOn && !hd && !roBit then
+          (.fault .permission, memAF)
+        else
+          let dirtyUpdate :=
+            if !hd || !isWrite then false
+            else if pieOn then !roBit
+            else dbm && roBit
+          let dFinal :=
+            if dirtyUpdate then
+              if pieOn then dAF ||| ((1 : UInt64) <<< 7)
+              else dAF &&& ~~~((1 : UInt64) <<< 7)
+            else dAF
+          let memFinal := if dFinal != d then mem.write64 descAddr dFinal else memAF
+          let pa := (dFinal &&& outputAddrMask last) |||
+            (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
+          (.ok pa (leafAttrs dFinal), memFinal)
+  | shift :: rest, table =>
+      let descAddr := table + tableIndex va indexBits shift * 8
+      let d := readDescriptor mem table (tableIndex va indexBits shift)
+      if !descValid d then (.fault .invalidDescriptor, mem)
+      else if descIsTable d then
+        let dAF :=
+          if ha && haft && !descAccessFlag d then d ||| ((1 : UInt64) <<< 10)
+          else d
+        let mem1 := if dAF != d then mem.write64 descAddr dAF else mem
+        traverseStage2Hw mem1 va offsetBits indexBits access priv cfg false
+          ha hd haft rest (descTableAddr d offsetBits)
+      else if isRoot then (.fault .invalidDescriptor, mem)
+      else if !descAccessFlag d && !ha then (.fault .accessFlag, mem)
+      else
+        let dAF := if !descAccessFlag d then d ||| ((1 : UInt64) <<< 10) else d
+        let memAF := if dAF != d then mem.write64 descAddr dAF else mem
+        let pieOn := cfg.s2pie || cfg.d128
+        let isWrite := access == .write || access == .gcsWrite
+        let roBit := ((dAF >>> 7) &&& 1) != 0
+        let dbm := ((dAF >>> 51) &&& 1) != 0
+        let dEff :=
+          if !pieOn && hd && dbm && roBit && isWrite then
+            dAF &&& ~~~((1 : UInt64) <<< 7)
+          else dAF
+        if !checkStage2Permission dEff access priv cfg then
+          (.fault .permission, memAF)
+        else if isWrite && pieOn && !hd && !roBit then
+          (.fault .permission, memAF)
+        else
+          let dirtyUpdate :=
+            if !hd || !isWrite then false
+            else if pieOn then !roBit
+            else dbm && roBit
+          let dFinal :=
+            if dirtyUpdate then
+              if pieOn then dAF ||| ((1 : UInt64) <<< 7)
+              else dAF &&& ~~~((1 : UInt64) <<< 7)
+            else dAF
+          let memFinal := if dFinal != d then mem.write64 descAddr dFinal else memAF
+          let pa := (dFinal &&& outputAddrMask shift) |||
+            (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
+          (.ok pa (leafAttrs dFinal), memFinal)
+
+/-- Generic stage-2 translation for 4 KiB, 16 KiB and 64 KiB granules with
+    FEAT_HAF/HAFDBS/HAFT hardware descriptor AF/dirty updates driven by
+    VTCR_EL2.HA/HD/HAFT. Returns the updated descriptor memory as well. -/
+def translateStage2AccessWithHwUpdate (g : TranslationGranule) (vttbrEl2 : UInt64)
+    (mem : Memory) (vtcrEl2 : UInt64) (va : UInt64) (access : AccessType)
+    (priv : AccessPrivilege) (cfg : S2PermConfig) : TranslationResult × Memory :=
+  let ha := (vtcrEl2 &&& vtcrEl2HaBit) != 0
+  let hd := ha && (vtcrEl2 &&& vtcrEl2HdBit) != 0
+  let haft := ha && (vtcrEl2 &&& vtcrEl2HaftBit) != 0
+  if !ha then
+    (translateStage2Access g vttbrEl2 mem va access priv cfg, mem)
+  else
+    let (offsetBits, indexBits, shifts) := granuleGeometry g
+    let root := vttbrEl2 &&& outputAddrMask offsetBits
+    traverseStage2Hw mem va offsetBits indexBits access priv cfg true
+      ha hd haft shifts root
 
 private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
     (access : AccessType) (priv : AccessPrivilege) (nv1 pan epan isRoot : Bool)

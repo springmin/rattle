@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5023 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5029 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -939,6 +939,17 @@ Implemented in `arm64/lean`:
   vectors and ELR/ESR/SPSR state, instruction-boundary delivery after a
   normal step, SError priority ahead of a pending physical IRQ, and
   Arm64Example/AsyncSerror.lean,
+  FEAT_HAF/FEAT_HAFDBS/FEAT_HAFT stage-2 hardware descriptor updates:
+  VTCR_EL2.HA bit 21, HD bit 22 and HAFT bit 44 constants;
+  `translateStage2AccessWithHwUpdate` walks 4K/16K/64K stage-2 tables,
+  sets descriptor AF[10] on leaves (and on table descriptors when HAFT=1),
+  applies direct-mode DBM-bit51/HD dirty write transitions under the model's
+  descriptor[7] writable convention, applies S2PIE dirty-bit[7] updates and
+  dirty permission faults, returns updated descriptor memory, and is wired
+  into guest stage-1/stage-2 translation with descriptor writeback and TLB
+  bypass while HA is enabled; tests in Arm64Example/Stage2Hafdbs.lean cover
+  direct and S2PIE updates, guest STR descriptor writeback and stage-2
+  permission faults,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

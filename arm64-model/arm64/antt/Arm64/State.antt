@@ -1736,6 +1736,13 @@ abbrev pub cpacrE0poeBit : ℕ
 cpacrE0poeBit = 0x20000000
 abbrev pub porWritableMask : ℕ
 porWritableMask = 0xFFFFFFFF
+-- FEAT_HAF / FEAT_HAFDBS / FEAT_HAFT stage-2 bits.
+abbrev pub vtcrEl2HaBit : ℕ
+vtcrEl2HaBit = 0x200000
+abbrev pub vtcrEl2HdBit : ℕ
+vtcrEl2HdBit = 0x400000
+abbrev pub vtcrEl2HaftBit : ℕ
+vtcrEl2HaftBit = 0x100000000000
 -- FEAT_S2PIE / FEAT_S2POE constants.
 abbrev pub vtcrEl2S2pieBit : ℕ
 vtcrEl2S2pieBit = 0x1000000000

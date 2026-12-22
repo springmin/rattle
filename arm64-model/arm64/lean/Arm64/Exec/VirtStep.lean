@@ -259,27 +259,43 @@ def VirtMachineState.s2PermConfig (v : VirtMachineState) : S2PermConfig :=
   S2PermConfig.make ((v.host.sys.scrEl3 &&& scrPienBit) != 0)
     v.el2.vtcrEl2 v.host.sys.fgt2.s1pie.s2pirEl2 v.host.sys.fgt2.s1pie.s2porEl1
 
+/-- Whether stage-2 hardware descriptor AF/dirty updates are enabled
+    (VTCR_EL2.HA=1). -/
+def VirtMachineState.stage2HwUpdateActive (v : VirtMachineState) : Bool :=
+  (v.el2.vtcrEl2 &&& vtcrEl2HaBit) != 0
+
+/-- Translate a guest physical address through the active stage-2 table
+    format and return the possibly updated descriptor memory. For 64-bit
+    tables with VTCR_EL2.HA=1, FEAT_HAF/HAFDBS/HAFT hardware AF and dirty
+    updates are applied to the stage-2 table walk. VMSAv9-128 keeps its
+    existing translation model and returns memory unchanged. -/
+def VirtMachineState.translateStage2Update (v : VirtMachineState) (gpa : UInt64)
+    (access : AccessType) (priv : AccessPrivilege) : TranslationResult × Memory :=
+  let vtcr := v.el2.vtcrEl2
+  if (vtcr &&& vtcrEl2D128Bit) != 0 then
+    let res :=
+      match decodeTcrGranule vtcr with
+      | some g =>
+          let iaBits := 64 - (vtcr &&& 0x3F).toNat
+          let skl := ttbrPrimarySkl v.el2.vttbrEl2
+          let startLevel := d128StartLevel g iaBits skl
+          let paBits := paBitsFromPs ((vtcr >>> 16) &&& 7).toNat
+          let w : D128WalkConfig :=
+            { startLevel := startLevel, disch := false
+              iaBits := iaBits, paBits := paBits }
+          translateStage2AccessD128 g v.el2.vttbrEl2 v.host.cpu.mem gpa
+            access priv v.s2PermConfig w
+      | none => .fault (.translationAt 0)
+    (res, v.host.cpu.mem)
+  else
+    translateStage2AccessWithHwUpdate .g4k v.el2.vttbrEl2 v.host.cpu.mem
+      vtcr gpa access priv v.s2PermConfig
+
 /-- Translate a guest physical address through the active stage-2 table
     format, selecting VMSAv9-128 when VTCR_EL2.D128 is set. -/
 def VirtMachineState.translateStage2For (v : VirtMachineState) (gpa : UInt64)
     (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
-  let vtcr := v.el2.vtcrEl2
-  if (vtcr &&& vtcrEl2D128Bit) != 0 then
-    match decodeTcrGranule vtcr with
-    | some g =>
-        let iaBits := 64 - (vtcr &&& 0x3F).toNat
-        let skl := ttbrPrimarySkl v.el2.vttbrEl2
-        let startLevel := d128StartLevel g iaBits skl
-        let paBits := paBitsFromPs ((vtcr >>> 16) &&& 7).toNat
-        let w : D128WalkConfig :=
-          { startLevel := startLevel, disch := false
-            iaBits := iaBits, paBits := paBits }
-        translateStage2AccessD128 g v.el2.vttbrEl2 v.host.cpu.mem gpa
-          access priv v.s2PermConfig w
-    | none => .fault (.translationAt 0)
-  else
-    translateStage2Access .g4k v.el2.vttbrEl2 v.host.cpu.mem gpa
-      access priv v.s2PermConfig
+  (v.translateStage2Update gpa access priv).1
 
 inductive VirtTransOutcome where
   | ok (pa : UInt64) (v : VirtMachineState)
@@ -293,7 +309,7 @@ def VirtMachineState.guestTranslatePriv (v : VirtMachineState) (va : UInt64)
     (access : AccessType) (priv : AccessPrivilege) (wnr : Bool := false) :
     VirtTransOutcome :=
   let s2cfg := v.s2PermConfig
-  match v.vstlb.lookup va with
+  match (if v.stage2HwUpdateActive then none else v.vstlb.lookup va) with
   | some e =>
       if checkStage2Permission e.attrs access priv s2cfg then
         .ok (e.paPage ||| (va &&& 0xFFF)) v
@@ -312,15 +328,18 @@ def VirtMachineState.guestTranslatePriv (v : VirtMachineState) (va : UInt64)
           let host' := translationFaultStateForAccess v.host f va wnr
           .fault1 { v with host := host' } f
       | .ok gpa _ =>
-          match v.translateStage2For gpa access priv with
+          let (s2res, mem2) := v.translateStage2Update gpa access priv
+          let vMem := { v with host := { v.host with
+            cpu := { v.host.cpu with mem := mem2 } } }
+          match s2res with
           | .ok pa attrs2 =>
-              let tlb' := v.vstlb.insert va pa attrs2
-              .ok pa { v with vstlb := tlb' }
+              let tlb' := vMem.vstlb.insert va pa attrs2
+              .ok pa { vMem with vstlb := tlb' }
           | .fault f =>
               let esr := dataAbortEsrForAccess f wnr
               let (host', el2') :=
-                trapToEl2With v.host v.el2 .synchronous .lowerA64 esr va
-              .fault2 { v with host := host', el2 := el2' } f
+                trapToEl2With vMem.host vMem.el2 .synchronous .lowerA64 esr va
+              .fault2 { vMem with host := host', el2 := el2' } f
 
 /-- Translate a guest VA through stage-1 and stage-2 page tables with a guest TLB. -/
 def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
@@ -358,25 +377,28 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
           let host' := translationFaultStateForAccess v.host f va isWrite
           .fault1 { v with host := host' } f
       | .ok gpa attrs1 =>
-          match v.translateStage2For gpa s2Access priv with
+          let (s2res, mem2) := v.translateStage2Update gpa s2Access priv
+          let vMem := { v with host := { v.host with
+            cpu := { v.host.cpu with mem := mem2 } } }
+          match s2res with
           | .fault f =>
               let (host', el2') :=
-                trapToEl2With v.host v.el2 .synchronous .lowerA64
+                trapToEl2With vMem.host vMem.el2 .synchronous .lowerA64
                   (dataAbortEsrForAccess f isWrite) va
-              .fault2 { v with host := host', el2 := el2' } f
+              .fault2 { vMem with host := host', el2 := el2' } f
           | .ok pa attrs2 =>
               if stage2GcsAssuredCheck v.el2.vtcrEl2 attrs1 attrs2
                   (priv == .kernel) then
-                let tlb' := v.vstlb.insert va pa attrs2
-                .ok pa { v with vstlb := tlb' }
+                let tlb' := vMem.vstlb.insert va pa attrs2
+                .ok pa { vMem with vstlb := tlb' }
               else
                 let (host', el2') :=
-                  trapToEl2With v.host v.el2 .synchronous .lowerA64
+                  trapToEl2With vMem.host vMem.el2 .synchronous .lowerA64
                     (dataAbortEsrForAccess .permission isWrite) va
-                .fault2 { v with host := host', el2 := el2' } .permission
+                .fault2 { vMem with host := host', el2 := el2' } .permission
     if needsAssuredCheck then fresh
     else
-      match v.vstlb.lookup va with
+      match (if v.stage2HwUpdateActive then none else v.vstlb.lookup va) with
       | some e =>
           if checkStage2Permission e.attrs s2Access priv s2cfg then
             .ok (e.paPage ||| (va &&& 0xFFF)) v
