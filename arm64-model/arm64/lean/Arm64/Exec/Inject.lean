@@ -18,6 +18,16 @@ def injectFiqVector (m : MachineState) (source : ExceptionSource) : MachineState
 def injectSErrorVector (m : MachineState) (source : ExceptionSource) : MachineState :=
   injectException m .serror source
 
+/-- Latch an asynchronous physical SError pending, for later delivery at an
+    instruction boundary when PSTATE.A permits. -/
+def injectAsyncSerror (m : MachineState) : MachineState :=
+  setAsyncSerrorPending m
+
+/-- Deliver a pending asynchronous physical SError according to SCR_EL3.EA /
+    HCR_EL2.AMO routing and PSTATE.A masking. -/
+def servicePendingSerror (m : MachineState) : MachineState :=
+  deliverPendingPhysicalSerror m
+
 /-- Inject a synchronous external abort using SyncExternalAbortTarget routing. -/
 def injectSyncExternalAbort (m : MachineState)
     (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=

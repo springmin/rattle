@@ -304,6 +304,8 @@ structure MachineState where
   vtimer : GenericTimer := {}
   gic : GicState := {}
   tlb : TlbState := {}
+  /-- Latched asynchronous physical SError pending state (ISR_EL1.A). -/
+  serrorPending : Bool := false
   /-- True while the host state is driven by VirtMachineState, which owns
       virtual timer/vGIC interrupt injection separately. -/
   virtGuestMode : Bool := false
@@ -962,6 +964,19 @@ def exceptionTargetsEl2 (m : MachineState) (kind : ExceptionKind) : Bool :=
     | .fiq => (m.sys.hcrEl2 &&& hcrFmoBit) != 0
     | .serror => (m.sys.hcrEl2 &&& hcrAmoBit) != 0
     | .synchronous => false
+
+/-- Number of physical asynchronous SError target exception levels modeled
+    (EL1, EL2 and EL3). -/
+def physicalSerrorTargets : Nat := 3
+
+/-- Latch an asynchronous physical SError as pending (ISR_EL1.A). -/
+def setAsyncSerrorPending (m : MachineState) : MachineState :=
+  { m with serrorPending := true }
+
+def clearAsyncSerrorPending (m : MachineState) : MachineState :=
+  { m with serrorPending := false }
+
+def physicalSerrorPending (m : MachineState) : Bool := m.serrorPending
 
 /-- Effective HCR_EL2.E2H for this model (FEAT_VHE without FEAT_E2H0). -/
 def effectiveHcrE2H (m : MachineState) : Bool :=
@@ -2128,7 +2143,8 @@ def isrEl1Value (m : MachineState) : UInt64 :=
   let gicFiqPending := m.gic.pendingFiq?.isSome
   let fiqPend := if fiqVirtualView then virtualFiqPending m else gicFiqPending
   let fiqSuper := if fiqVirtualView then virtualFiqSuperpriority m else false
-  let serrPend := if serrVirtualView then virtualSerrorPending m else false
+  let serrPend :=
+    if serrVirtualView then virtualSerrorPending m else m.serrorPending
   (if irqSuper then isrIsBit else 0) |||
     (if fiqSuper then isrFsBit else 0) |||
     (if serrPend then isrABit else 0) |||
@@ -2474,6 +2490,20 @@ def svcSource (p : PState) : ExceptionSource :=
   match p.el with
   | .el0 => .lowerA64
   | _ => if p.spSel then .currentSPx else .currentSP0
+
+/-- Deliver a latched asynchronous physical SError when unmasked by
+    PSTATE.A, routing through SCR_EL3.EA and HCR_EL2.AMO/TGE precedence via
+    `takeException`, and clearing the pending latch on delivery. -/
+def deliverPendingPhysicalSerror (m : MachineState) : MachineState :=
+  if !m.serrorPending || m.sys.pstate.a then m
+  else
+    let target := physicalInterruptTarget m .serror
+    let source : ExceptionSource :=
+      if m.sys.currentEl == .el0 || target != m.sys.currentEl then .lowerA64
+      else if m.sys.pstate.spSel then .currentSPx else .currentSP0
+    let m' := clearAsyncSerrorPending m
+    takeException m' .serror source
+
 
 /-- ESR value for an AArch64 SVC exception: EC=0x15, IL=1, ISS=imm16. -/
 def esrForSvc (imm : UInt32) : UInt32 :=

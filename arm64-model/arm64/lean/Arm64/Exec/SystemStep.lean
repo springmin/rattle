@@ -43,6 +43,7 @@ def deliverPendingFiq (m : MachineState) : MachineState :=
 /-- Deliver the highest-priority pending physical interrupt: NMI
     Superpriority first, then Group0 FIQ, otherwise Group1 IRQ. -/
 def deliverPendingPhysical (m : MachineState) : MachineState :=
+  let m := deliverPendingPhysicalSerror m
   let targetI := physicalInterruptTarget m .irq
   if m.gic.pendingNmi?.isSome &&
       !interruptBlockedAt m .irq targetI true then
