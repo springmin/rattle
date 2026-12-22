@@ -1751,6 +1751,11 @@ abbrev pub vtcrEl2HdBit : ℕ
 vtcrEl2HdBit = 0x400000
 abbrev pub vtcrEl2HaftBit : ℕ
 vtcrEl2HaftBit = 0x100000000000
+-- HAFDBS descriptor bits.
+abbrev pub descriptorAccessFlagBit : ℕ
+descriptorAccessFlagBit = 0x400
+abbrev pub stage2DirtyStateBit : ℕ
+stage2DirtyStateBit = 0x80
 -- FEAT_S2PIE / FEAT_S2POE constants.
 abbrev pub vtcrEl2S2pieBit : ℕ
 vtcrEl2S2pieBit = 0x1000000000

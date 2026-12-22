@@ -99,6 +99,8 @@ def vtcrEl2S2poeBit : UInt64 := (1 : UInt64) <<< 37
 def vtcrEl2D128Bit : UInt64 := (1 : UInt64) <<< 38
 def vtcrEl2GcshBit : UInt64 := (1 : UInt64) <<< 40
 def vtcrEl2HaftBit : UInt64 := (1 : UInt64) <<< 44
+def descriptorAccessFlagBit : UInt64 := (1 : UInt64) <<< 10
+def stage2DirtyStateBit : UInt64 := (1 : UInt64) <<< 7
 def stage2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 58
 def stage1AssuredBit : UInt64 := (1 : UInt64) <<< 52
 
@@ -866,6 +868,106 @@ def translateStage2AccessD128 (g : TranslationGranule) (vttbr : UInt64)
     else
       let cfgD := { cfg with d128 := true, s2pie := true }
       traverseD128Stage2 g w mem va access priv cfgD
+        8 w.startLevel startAddr
+
+/-- D128 stage-2 walk with FEAT_HAF/HAFDBS/HAFT hardware descriptor updates.
+    Descriptor AF bit [10] is set on leaves and, when HAFT=1, on table
+    descriptors. D128 stage 2 always uses S2PIE, so descriptor bit [7] is the
+    S2 dirty state: with HD=1 a successful write sets bit [7]; with HD=0 a
+    write to a clean descriptor raises a stage-2 Permission fault. Returns the
+    updated descriptor memory. -/
+private def traverseD128Stage2Hw (g : TranslationGranule) (w : D128WalkConfig)
+    (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (permCfg : S2PermConfig) (ha hd haft : Bool) :
+    Nat → Int → UInt64 → TranslationResult × Memory
+  | 0, level, _ => (.fault (.translationAt level), mem)
+  | fuel + 1, level, descAddr =>
+      if bitsAbove descAddr w.paBits then (.fault (.addressSizeAt level), mem)
+      else
+        let (lo, hi) := readDescriptor128 mem descAddr
+        if !d128DescValid lo then (.fault (.translationAt level), mem)
+        else
+          let skl := d128DescSkl hi
+          let effective := level + Int.ofNat skl
+          if (g == .g16k || g == .g64k) && skl == 3 then
+            (.fault (.translationAt level), mem)
+          else if effective > 3 then
+            (.fault (.translationAt level), mem)
+          else if effective == 3 then
+            if !d128AccessFlag lo && !ha then
+              (.fault (.accessFlagAt level), mem)
+            else
+              let loAF :=
+                if !d128AccessFlag lo then lo ||| descriptorAccessFlagBit else lo
+              let memAF := if loAF != lo then mem.write64 descAddr loAF else mem
+              let attrs := d128LeafAttrs loAF hi
+              let isWrite := access == .write || access == .gcsWrite
+              let dirty := ((loAF >>> 7) &&& 1) != 0
+              if !checkStage2Permission attrs access priv permCfg then
+                (.fault (.permissionAt level), memAF)
+              else if isWrite && !hd && !dirty then
+                (.fault (.permissionAt level), memAF)
+              else
+                let loFinal :=
+                  if hd && isWrite && !dirty then
+                    loAF ||| stage2DirtyStateBit
+                  else loAF
+                let memFinal :=
+                  if loFinal != lo then mem.write64 descAddr loFinal else memAF
+                let attrsFinal := d128LeafAttrs loFinal hi
+                let base := leafBase128 g level loFinal
+                let tsize := d128TranslationSize g level
+                let contiguous := d128ContiguousBit g level false hi
+                let csize := if contiguous then d128ContiguousSize g level else 0
+                let outBits := tsize + csize
+                if contiguous && outBits > w.iaBits then
+                  (.fault (.translationAt level), memFinal)
+                else
+                  let lowMask :=
+                    if outBits >= 64 then 0
+                    else ((1 : UInt64) <<< UInt64.ofNat outBits) - 1
+                  let pa := base ||| (va &&& lowMask)
+                  if bitsAbove pa w.paBits then
+                    (.fault (.addressSizeAt level), memFinal)
+                  else (.ok pa attrsFinal, memFinal)
+          else
+            let loAF :=
+              if ha && haft && !d128AccessFlag lo then
+                lo ||| descriptorAccessFlagBit
+              else lo
+            let memAF := if loAF != lo then mem.write64 descAddr loAF else mem
+            let tbl := nextTableBase128 g skl loAF
+            let nextLevel := level + Int.ofNat skl + 1
+            let nextAddr := ttEntryAddress128 g nextLevel skl va tbl
+            if bitsAbove nextAddr w.paBits then
+              (.fault (.addressSizeAt level), memAF)
+            else
+              traverseD128Stage2Hw g w memAF va access priv permCfg
+                ha hd haft fuel nextLevel nextAddr
+
+/-- D128 stage-2 translation with hardware AF/dirty updates driven by
+    VTCR_EL2.HA/HD/HAFT. Returns updated descriptor memory. -/
+def translateStage2AccessD128WithHwUpdate (g : TranslationGranule)
+    (vttbr : UInt64) (mem : Memory) (vtcr : UInt64) (va : UInt64)
+    (access : AccessType) (priv : AccessPrivilege) (cfg : S2PermConfig)
+    (w : D128WalkConfig) : TranslationResult × Memory :=
+  let ha := (vtcr &&& vtcrEl2HaBit) != 0
+  let hd := ha && (vtcr &&& vtcrEl2HdBit) != 0
+  let haft := ha && (vtcr &&& vtcrEl2HaftBit) != 0
+  if !ha then
+    (translateStage2AccessD128 g vttbr mem va access priv cfg w, mem)
+  else if w.startLevel > 3 then
+    (.fault (.translationAt 0), mem)
+  else if w.iaBits == 0 || w.iaBits > 64 then
+    (.fault (.translationAt 0), mem)
+  else
+    let root := d128RootTableBase g w vttbr
+    let startAddr := slttEntryAddress128 g w va root
+    if bitsAbove startAddr w.paBits then
+      (.fault (.addressSizeAt 0), mem)
+    else
+      let cfgD := { cfg with d128 := true, s2pie := true }
+      traverseD128Stage2Hw g w mem va access priv cfgD ha hd haft
         8 w.startLevel startAddr
 
 /-- Backward-compatible 4 KiB kernel-read stage-1 translation through EL1 TTBR0. -/

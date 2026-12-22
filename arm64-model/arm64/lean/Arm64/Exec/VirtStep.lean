@@ -269,28 +269,25 @@ def VirtMachineState.stage2HwUpdateActive (v : VirtMachineState) : Bool :=
   (v.el2.vtcrEl2 &&& vtcrEl2HaBit) != 0
 
 /-- Translate a guest physical address through the active stage-2 table
-    format and return the possibly updated descriptor memory. For 64-bit
-    tables with VTCR_EL2.HA=1, FEAT_HAF/HAFDBS/HAFT hardware AF and dirty
-    updates are applied to the stage-2 table walk. VMSAv9-128 keeps its
-    existing translation model and returns memory unchanged. -/
+    format and return the possibly updated descriptor memory. With
+    VTCR_EL2.HA=1, FEAT_HAF/HAFDBS/HAFT hardware AF and dirty updates are
+    applied to both 64-bit and VMSAv9-128 stage-2 table walks. -/
 def VirtMachineState.translateStage2Update (v : VirtMachineState) (gpa : UInt64)
     (access : AccessType) (priv : AccessPrivilege) : TranslationResult × Memory :=
   let vtcr := v.el2.vtcrEl2
   if (vtcr &&& vtcrEl2D128Bit) != 0 then
-    let res :=
-      match decodeTcrGranule vtcr with
-      | some g =>
-          let iaBits := 64 - (vtcr &&& 0x3F).toNat
-          let skl := ttbrPrimarySkl v.el2.vttbrEl2
-          let startLevel := d128StartLevel g iaBits skl
-          let paBits := paBitsFromPs ((vtcr >>> 16) &&& 7).toNat
-          let w : D128WalkConfig :=
-            { startLevel := startLevel, disch := false
-              iaBits := iaBits, paBits := paBits }
-          translateStage2AccessD128 g v.el2.vttbrEl2 v.host.cpu.mem gpa
-            access priv v.s2PermConfig w
-      | none => .fault (.translationAt 0)
-    (res, v.host.cpu.mem)
+    match decodeTcrGranule vtcr with
+    | some g =>
+        let iaBits := 64 - (vtcr &&& 0x3F).toNat
+        let skl := ttbrPrimarySkl v.el2.vttbrEl2
+        let startLevel := d128StartLevel g iaBits skl
+        let paBits := paBitsFromPs ((vtcr >>> 16) &&& 7).toNat
+        let w : D128WalkConfig :=
+          { startLevel := startLevel, disch := false
+            iaBits := iaBits, paBits := paBits }
+        translateStage2AccessD128WithHwUpdate g v.el2.vttbrEl2 v.host.cpu.mem
+          vtcr gpa access priv v.s2PermConfig w
+    | none => (.fault (.translationAt 0), v.host.cpu.mem)
   else
     translateStage2AccessWithHwUpdate .g4k v.el2.vttbrEl2 v.host.cpu.mem
       vtcr gpa access priv v.s2PermConfig

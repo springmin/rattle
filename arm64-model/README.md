@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5037 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -961,6 +961,12 @@ Implemented in `arm64/lean`:
   virtual PC, stage-2 fetch faults trapping to EL2 with an Instruction Abort
   ESR and ELR_EL2/FAR_EL2 set to the virtual PC, and tests in
   Arm64Example/GuestFetch.lean,
+  VMSAv9-128/FEAT_D128 stage-2 HAFDBS hardware descriptor updates:
+  `translateStage2AccessD128WithHwUpdate` with VTCR_EL2.HA/HD/HAFT, leaf AF
+  bit[10] and table-descriptor AF updates when HAFT=1, high-word preservation,
+  forced-S2PIE dirty bit[7] setting on writes with HD=1, dirty Permission
+  faults with HD=0, 128-bit guest-stage-2 descriptor writeback and D128 guest
+  instruction fetch integration, and tests in Arm64Example/D128Hafdbs.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,
