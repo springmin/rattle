@@ -53,6 +53,18 @@ inductive Syscall where
   | getpgid (pid : UInt64)
   | getsid (pid : UInt64)
   | setsid
+  | setregid (rgid egid : UInt64)
+  | setgid (gid : UInt64)
+  | setreuid (ruid euid : UInt64)
+  | setuid (uid : UInt64)
+  | setresuid (ruid euid suid : UInt64)
+  | getresuid (ruid euid suid : UInt64)
+  | setresgid (rgid egid sgid : UInt64)
+  | getresgid (rgid egid sgid : UInt64)
+  | setfsuid (fsuid : UInt64)
+  | setfsgid (fsgid : UInt64)
+  | getgroups (size list : UInt64)
+  | setgroups (size list : UInt64)
   | futex (uaddr op val timeout uaddr2 val3 : UInt64)
   | gettid
   | setTidAddress (addr : UInt64)
@@ -169,6 +181,18 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 155 => .getpgid a0
   | 156 => .getsid a0
   | 157 => .setsid
+  | 143 => .setregid a0 a1
+  | 144 => .setgid a0
+  | 145 => .setreuid a0 a1
+  | 146 => .setuid a0
+  | 147 => .setresuid a0 a1 a2
+  | 148 => .getresuid a0 a1 a2
+  | 149 => .setresgid a0 a1 a2
+  | 150 => .getresgid a0 a1 a2
+  | 151 => .setfsuid a0
+  | 152 => .setfsgid a0
+  | 158 => .getgroups a0 a1
+  | 159 => .setgroups a0 a1
   | 221 => .execve a0 a1 a2
   | 172 => .getpid
   | 178 => .gettid

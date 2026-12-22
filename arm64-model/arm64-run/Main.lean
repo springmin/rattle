@@ -1,5 +1,6 @@
 import Arm64User
 
+set_option maxHeartbeats 1000000
 open Arm64 Arm64User
 open Arm64User.Linux Arm64User.Machine
 set_option maxRecDepth 8192
@@ -657,6 +658,15 @@ private structure RunnerProcess where
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
   umask : UInt64 := umaskDefault
+  uid : UInt64 := 0
+  euid : UInt64 := 0
+  suid : UInt64 := 0
+  fsuid : UInt64 := 0
+  gid : UInt64 := 0
+  egid : UInt64 := 0
+  sgid : UInt64 := 0
+  fsgid : UInt64 := 0
+  groups : List UInt64 := []
   fds : FdTable := defaultFdTable
   exitCode : Option UInt32 := none
 deriving Inhabited
@@ -3516,7 +3526,163 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetuid || nr == Linux.sysGeteuid ||
                 nr == Linux.sysGetgid || nr == Linux.sysGetegid then
-              st := s'.setReg (x 0) 0
+              let v :=
+                if nr == Linux.sysGetuid then proc.uid
+                else if nr == Linux.sysGeteuid then proc.euid
+                else if nr == Linux.sysGetgid then proc.gid
+                else proc.egid
+              st := s'.setReg (x 0) v
+            else if nr == Linux.sysSetuid then
+              let v := s'.getReg (x 0)
+              if proc.euid == 0 then
+                proc := { proc with uid := v, euid := v, suid := v, fsuid := v }
+                st := s'.setReg (x 0) 0
+              else if v == proc.uid || v == proc.euid || v == proc.suid then
+                proc := { proc with euid := v, fsuid := v }
+                st := s'.setReg (x 0) 0
+              else
+                st := s'.setReg (x 0) (errnoValue eperm)
+            else if nr == Linux.sysSetgid then
+              let v := s'.getReg (x 0)
+              if proc.euid == 0 then
+                proc := { proc with gid := v, egid := v, sgid := v, fsgid := v }
+                st := s'.setReg (x 0) 0
+              else if v == proc.gid || v == proc.egid || v == proc.sgid then
+                proc := { proc with egid := v, fsgid := v }
+                st := s'.setReg (x 0) 0
+              else
+                st := s'.setReg (x 0) (errnoValue eperm)
+            else if nr == Linux.sysSetresuid then
+              let r := s'.getReg (x 0)
+              let e := s'.getReg (x 1)
+              let su := s'.getReg (x 2)
+              let ok (v : UInt64) : Bool :=
+                proc.euid == 0 || v == invalidId || v == proc.uid ||
+                  v == proc.euid || v == proc.suid
+              if !ok r || !ok e || !ok su then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                let nu := if r == invalidId then proc.uid else r
+                let ne := if e == invalidId then proc.euid else e
+                let ns := if su == invalidId then proc.suid else su
+                let nf := if e == invalidId then proc.fsuid else ne
+                proc := { proc with uid := nu, euid := ne, suid := ns, fsuid := nf }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSetresgid then
+              let r := s'.getReg (x 0)
+              let e := s'.getReg (x 1)
+              let sg := s'.getReg (x 2)
+              let ok (v : UInt64) : Bool :=
+                proc.euid == 0 || v == invalidId || v == proc.gid ||
+                  v == proc.egid || v == proc.sgid
+              if !ok r || !ok e || !ok sg then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                let ng := if r == invalidId then proc.gid else r
+                let ne := if e == invalidId then proc.egid else e
+                let ns := if sg == invalidId then proc.sgid else sg
+                let nf := if e == invalidId then proc.fsgid else ne
+                proc := { proc with gid := ng, egid := ne, sgid := ns, fsgid := nf }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSetreuid then
+              let r := s'.getReg (x 0)
+              let e := s'.getReg (x 1)
+              let ok (v : UInt64) : Bool :=
+                proc.euid == 0 || v == invalidId || v == proc.uid ||
+                  v == proc.euid || v == proc.suid
+              if !ok r || !ok e then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                let nu := if r == invalidId then proc.uid else r
+                let ne := if e == invalidId then proc.euid else e
+                let ns := if r != invalidId || e != invalidId then ne else proc.suid
+                let nf := if e != invalidId then ne else proc.fsuid
+                proc := { proc with uid := nu, euid := ne, suid := ns, fsuid := nf }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSetregid then
+              let r := s'.getReg (x 0)
+              let e := s'.getReg (x 1)
+              let ok (v : UInt64) : Bool :=
+                proc.euid == 0 || v == invalidId || v == proc.gid ||
+                  v == proc.egid || v == proc.sgid
+              if !ok r || !ok e then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                let ng := if r == invalidId then proc.gid else r
+                let ne := if e == invalidId then proc.egid else e
+                let ns := if r != invalidId || e != invalidId then ne else proc.sgid
+                let nf := if e != invalidId then ne else proc.fsgid
+                proc := { proc with gid := ng, egid := ne, sgid := ns, fsgid := nf }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysGetresuid then
+              let rp := s'.getReg (x 0)
+              let ep := s'.getReg (x 1)
+              let sp := s'.getReg (x 2)
+              if rp == 0 || ep == 0 || sp == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem := s'.mem.write32 rp proc.uid.toUInt32
+                let mem := mem.write32 ep proc.euid.toUInt32
+                let mem := mem.write32 sp proc.suid.toUInt32
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysGetresgid then
+              let rp := s'.getReg (x 0)
+              let ep := s'.getReg (x 1)
+              let sp := s'.getReg (x 2)
+              if rp == 0 || ep == 0 || sp == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem := s'.mem.write32 rp proc.gid.toUInt32
+                let mem := mem.write32 ep proc.egid.toUInt32
+                let mem := mem.write32 sp proc.sgid.toUInt32
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysSetfsuid then
+              let v := s'.getReg (x 0)
+              let old := proc.fsuid
+              let allowed := proc.euid == 0 || v == proc.uid || v == proc.euid ||
+                v == proc.suid || v == proc.fsuid
+              if allowed then proc := { proc with fsuid := v }
+              st := s'.setReg (x 0) old
+            else if nr == Linux.sysSetfsgid then
+              let v := s'.getReg (x 0)
+              let old := proc.fsgid
+              let allowed := proc.euid == 0 || v == proc.gid || v == proc.egid ||
+                v == proc.sgid || v == proc.fsgid
+              if allowed then proc := { proc with fsgid := v }
+              st := s'.setReg (x 0) old
+            else if nr == Linux.sysGetgroups then
+              let size := s'.getReg (x 0)
+              let listPtr := s'.getReg (x 1)
+              if size > maxGroups.toUInt64 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if size == 0 then
+                st := s'.setReg (x 0) (UInt64.ofNat proc.groups.length)
+              else if listPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if size.toNat < proc.groups.length then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let mut mem := s'.mem
+                for i in [:proc.groups.length] do
+                  mem := mem.write32 (listPtr + UInt64.ofNat (i * 4))
+                    (proc.groups.getD i 0).toUInt32
+                st := { (s'.setReg (x 0) (UInt64.ofNat proc.groups.length)) with mem := mem }
+            else if nr == Linux.sysSetgroups then
+              let size := s'.getReg (x 0)
+              let listPtr := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if size.toNat > maxGroups then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if size != 0 && listPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mut groups : List UInt64 := []
+                for i in [:size.toNat] do
+                  groups := groups ++
+                    [(s'.mem.read32 (listPtr + UInt64.ofNat (i * 4))).toUInt64]
+                proc := { proc with groups := groups }
+                st := s'.setReg (x 0) 0
             else if nr == Linux.sysGettid then
               st := s'.setReg (x 0) threads[idx]!.tid
             else if nr == Linux.sysSetTidAddress then

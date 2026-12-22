@@ -844,3 +844,33 @@ abbrev pub tmsCutimeOffset : ℕ
 tmsCutimeOffset = 16
 abbrev pub tmsCstimeOffset : ℕ
 tmsCstimeOffset = 24
+
+-- Process credential and supplementary-group constants.
+abbrev pub sysSetregid : ℕ
+sysSetregid = 143
+abbrev pub sysSetgid : ℕ
+sysSetgid = 144
+abbrev pub sysSetreuid : ℕ
+sysSetreuid = 145
+abbrev pub sysSetuid : ℕ
+sysSetuid = 146
+abbrev pub sysSetresuid : ℕ
+sysSetresuid = 147
+abbrev pub sysGetresuid : ℕ
+sysGetresuid = 148
+abbrev pub sysSetresgid : ℕ
+sysSetresgid = 149
+abbrev pub sysGetresgid : ℕ
+sysGetresgid = 150
+abbrev pub sysSetfsuid : ℕ
+sysSetfsuid = 151
+abbrev pub sysSetfsgid : ℕ
+sysSetfsgid = 152
+abbrev pub sysGetgroups : ℕ
+sysGetgroups = 158
+abbrev pub sysSetgroups : ℕ
+sysSetgroups = 159
+abbrev pub invalidId : ℕ
+invalidId = 18446744073709551615
+abbrev pub maxGroups : ℕ
+maxGroups = 65536

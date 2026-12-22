@@ -359,6 +359,22 @@ abbrev itimervalIntervalOffset : Nat := 0
 abbrev itimervalValueOffset : Nat := 16
 abbrev microsPerSec : UInt64 := 1000000
 
+/-- Process credential and supplementary group ABI constants. -/
+abbrev sysSetregid : UInt64 := 143
+abbrev sysSetgid : UInt64 := 144
+abbrev sysSetreuid : UInt64 := 145
+abbrev sysSetuid : UInt64 := 146
+abbrev sysSetresuid : UInt64 := 147
+abbrev sysGetresuid : UInt64 := 148
+abbrev sysSetresgid : UInt64 := 149
+abbrev sysGetresgid : UInt64 := 150
+abbrev sysSetfsuid : UInt64 := 151
+abbrev sysSetfsgid : UInt64 := 152
+abbrev sysGetgroups : UInt64 := 158
+abbrev sysSetgroups : UInt64 := 159
+abbrev invalidId : UInt64 := 0xFFFFFFFFFFFFFFFF
+abbrev maxGroups : Nat := 65536
+
 /-- Resource accounting, sysinfo, times and umask ABI constants. -/
 abbrev sysUmask : UInt64 := 166
 abbrev sysGetrusage : UInt64 := 165

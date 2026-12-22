@@ -97,6 +97,15 @@ structure Process where
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
   umask : UInt64 := umaskDefault
+  uid : UInt64 := 0
+  euid : UInt64 := 0
+  suid : UInt64 := 0
+  fsuid : UInt64 := 0
+  gid : UInt64 := 0
+  egid : UInt64 := 0
+  sgid : UInt64 := 0
+  fsgid : UInt64 := 0
+  groups : List UInt64 := []
   fds : FdTable := defaultFdTable
   fileMappings : List FileMapping := []
   vmId : UInt64 := 0
@@ -357,6 +366,74 @@ def Process.setItimer (p : Process) (which : UInt64) (st : ItimerState) : Proces
   { p with itimers := p.itimers.map (fun e =>
       if e.1 == which then (e.1, st) else e) }
 
+def Process.setResuid (p : Process) (ruid euid suid : UInt64) : Option Process :=
+  let ok (v : UInt64) : Bool :=
+    p.euid == 0 || v == invalidId || v == p.uid || v == p.euid || v == p.suid
+  if !ok ruid || !ok euid || !ok suid then none
+  else
+    let nu := if ruid == invalidId then p.uid else ruid
+    let ne := if euid == invalidId then p.euid else euid
+    let ns := if suid == invalidId then p.suid else suid
+    let nf := if euid == invalidId then p.fsuid else ne
+    some { p with uid := nu, euid := ne, suid := ns, fsuid := nf }
+
+def Process.setResgid (p : Process) (rgid egid sgid : UInt64) : Option Process :=
+  let ok (v : UInt64) : Bool :=
+    p.euid == 0 || v == invalidId || v == p.gid || v == p.egid || v == p.sgid
+  if !ok rgid || !ok egid || !ok sgid then none
+  else
+    let ng := if rgid == invalidId then p.gid else rgid
+    let ne := if egid == invalidId then p.egid else egid
+    let ns := if sgid == invalidId then p.sgid else sgid
+    let nf := if egid == invalidId then p.fsgid else ne
+    some { p with gid := ng, egid := ne, sgid := ns, fsgid := nf }
+
+def Process.setReuid (p : Process) (ruid euid : UInt64) : Option Process :=
+  let ok (v : UInt64) : Bool :=
+    p.euid == 0 || v == invalidId || v == p.uid || v == p.euid || v == p.suid
+  if !ok ruid || !ok euid then none
+  else
+    let nu := if ruid == invalidId then p.uid else ruid
+    let ne := if euid == invalidId then p.euid else euid
+    let ns := if ruid != invalidId || euid != invalidId then ne else p.suid
+    let nf := if euid != invalidId then ne else p.fsuid
+    some { p with uid := nu, euid := ne, suid := ns, fsuid := nf }
+
+def Process.setRegid (p : Process) (rgid egid : UInt64) : Option Process :=
+  let ok (v : UInt64) : Bool :=
+    p.euid == 0 || v == invalidId || v == p.gid || v == p.egid || v == p.sgid
+  if !ok rgid || !ok egid then none
+  else
+    let ng := if rgid == invalidId then p.gid else rgid
+    let ne := if egid == invalidId then p.egid else egid
+    let ns := if rgid != invalidId || egid != invalidId then ne else p.sgid
+    let nf := if egid != invalidId then ne else p.fsgid
+    some { p with gid := ng, egid := ne, sgid := ns, fsgid := nf }
+
+def Process.setUid (p : Process) (v : UInt64) : Option Process :=
+  if p.euid == 0 then
+    some { p with uid := v, euid := v, suid := v, fsuid := v }
+  else if v == p.uid || v == p.euid || v == p.suid then
+    some { p with euid := v, fsuid := v }
+  else none
+
+def Process.setGid (p : Process) (v : UInt64) : Option Process :=
+  if p.euid == 0 then
+    some { p with gid := v, egid := v, sgid := v, fsgid := v }
+  else if v == p.gid || v == p.egid || v == p.sgid then
+    some { p with egid := v, fsgid := v }
+  else none
+
+def Process.setFsuid (p : Process) (v : UInt64) : Process :=
+  let allowed := p.euid == 0 || v == p.uid || v == p.euid ||
+    v == p.suid || v == p.fsuid
+  if allowed then { p with fsuid := v } else p
+
+def Process.setFsgid (p : Process) (v : UInt64) : Process :=
+  let allowed := p.euid == 0 || v == p.gid || v == p.egid ||
+    v == p.sgid || v == p.fsgid
+  if allowed then { p with fsgid := v } else p
+
 def itimerSignal (which : UInt64) : Nat :=
   if which == itimerReal then sigAlrm
   else if which == itimerVirtual then sigVtalrm
@@ -577,10 +654,10 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .setsid => (p, p.sid)
   | .futex _ _ _ _ _ _ => (p, errnoValue enosys)
   | .getppid => (p, p.parentPid)
-  | .getuid => (p, 0)
-  | .geteuid => (p, 0)
-  | .getgid => (p, 0)
-  | .getegid => (p, 0)
+  | .getuid => (p, p.uid)
+  | .geteuid => (p, p.euid)
+  | .getgid => (p, p.gid)
+  | .getegid => (p, p.egid)
   | .setTidAddress addr =>
       ({ p with clearTid := if addr == 0 then none else some addr }, p.tid)
   | .setRobustList head len =>
@@ -2060,6 +2137,126 @@ private def writeProcessTimeval (mem : Memory) (addr : UInt64) (ns : UInt64) : M
   let m := mem.write64 addr (ns / nanosPerSec)
   m.write64 (addr + 8) ((ns % nanosPerSec) / 1000)
 
+private def ProcessTable.replaceProcess (t : ProcessTable) (pid : UInt64) (p : Process) :
+    ProcessTable :=
+  { t with entries := t.entries.map (fun e => if e.1 == pid then (e.1, p) else e) }
+
+private def ProcessTable.credentialResult (t : ProcessTable) (pid : UInt64)
+    (res : Option Process) : ProcessTable × UInt64 :=
+  match res with
+  | some p' => (t.replaceProcess pid p', 0)
+  | none => (t, errnoValue eperm)
+
+def ProcessTable.setResuidSyscall (t : ProcessTable) (pid r e s : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.credentialResult pid (p.setResuid r e s)
+
+def ProcessTable.setResgidSyscall (t : ProcessTable) (pid r e s : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.credentialResult pid (p.setResgid r e s)
+
+def ProcessTable.setReuidSyscall (t : ProcessTable) (pid r e : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.credentialResult pid (p.setReuid r e)
+
+def ProcessTable.setRegidSyscall (t : ProcessTable) (pid r e : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.credentialResult pid (p.setRegid r e)
+
+def ProcessTable.setUidSyscall (t : ProcessTable) (pid v : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.credentialResult pid (p.setUid v)
+
+def ProcessTable.setGidSyscall (t : ProcessTable) (pid v : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.credentialResult pid (p.setGid v)
+
+def ProcessTable.getresuidSyscall (t : ProcessTable) (pid rp ep sp : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if rp == 0 || ep == 0 || sp == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem.write32 rp p.uid.toUInt32
+        let mem := mem.write32 ep p.euid.toUInt32
+        let mem := mem.write32 sp p.suid.toUInt32
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        (t.replaceProcess pid p', 0)
+
+def ProcessTable.getresgidSyscall (t : ProcessTable) (pid rp ep sp : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if rp == 0 || ep == 0 || sp == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem.write32 rp p.gid.toUInt32
+        let mem := mem.write32 ep p.egid.toUInt32
+        let mem := mem.write32 sp p.sgid.toUInt32
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        (t.replaceProcess pid p', 0)
+
+def ProcessTable.setfsuidSyscall (t : ProcessTable) (pid v : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let old := p.fsuid
+      (t.replaceProcess pid (p.setFsuid v), old)
+
+def ProcessTable.setfsgidSyscall (t : ProcessTable) (pid v : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let old := p.fsgid
+      (t.replaceProcess pid (p.setFsgid v), old)
+
+def ProcessTable.getgroupsSyscall (t : ProcessTable) (pid size listPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if size > maxGroups.toUInt64 then (t, errnoValue einval)
+      else if size == 0 then (t, UInt64.ofNat p.groups.length)
+      else if listPtr == 0 then (t, errnoValue efault)
+      else if size.toNat < p.groups.length then (t, errnoValue einval)
+      else
+        let mem := (List.range p.groups.length).foldl (fun m i =>
+          let gid := p.groups.getD i 0
+          m.write32 (listPtr + UInt64.ofNat (i * 4)) gid.toUInt32) p.machine.cpu.mem
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        (t.replaceProcess pid p', UInt64.ofNat p.groups.length)
+
+def ProcessTable.setgroupsSyscall (t : ProcessTable) (pid size listPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if size.toNat > maxGroups then (t, errnoValue einval)
+      else if size != 0 && listPtr == 0 then (t, errnoValue efault)
+      else
+        let groups := (List.range size.toNat).map (fun i =>
+          (p.machine.cpu.mem.read32 (listPtr + UInt64.ofNat (i * 4))).toUInt64)
+        (t.replaceProcess pid { p with groups := groups }, 0)
+
 def ProcessTable.umaskSyscall (t : ProcessTable) (pid mask : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -3491,6 +3688,18 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
       | .nanosleep req rem => t.nanosleepSyscall pid req rem
       | .getitimer which curr => t.getitimerSyscall pid which curr
+      | .setregid rgid egid => t.setRegidSyscall pid rgid egid
+      | .setgid gid => t.setGidSyscall pid gid
+      | .setreuid ruid euid => t.setReuidSyscall pid ruid euid
+      | .setuid uid => t.setUidSyscall pid uid
+      | .setresuid ruid euid suid => t.setResuidSyscall pid ruid euid suid
+      | .getresuid ruid euid suid => t.getresuidSyscall pid ruid euid suid
+      | .setresgid rgid egid sgid => t.setResgidSyscall pid rgid egid sgid
+      | .getresgid rgid egid sgid => t.getresgidSyscall pid rgid egid sgid
+      | .setfsuid fsuid => t.setfsuidSyscall pid fsuid
+      | .setfsgid fsgid => t.setfsgidSyscall pid fsgid
+      | .getgroups size listPtr => t.getgroupsSyscall pid size listPtr
+      | .setgroups size listPtr => t.setgroupsSyscall pid size listPtr
       | .umask mask => t.umaskSyscall pid mask
       | .getrusage who usage => t.getrusageSyscall pid who usage
       | .sysinfo info => t.sysinfoSyscall pid info

@@ -284,6 +284,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c resource-info failed: exit=$rc" >&2; exit 1; }
   echo "ok c-resource-info: exit=$rc"
 
+  # Realistic freestanding C static program: process credentials + groups.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/cred_process.c" -o "$tmp/cred_process.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/cred_process_start.S" -o "$tmp/cred_process_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/cred_process_start.o" "$tmp/cred_process.o" -o "$tmp/cred_process.elf"
+  set +e; ( cd "$tmp" && "$runner" ./cred_process.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c cred-process failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-cred-process: exit=$rc"
+
   # Realistic freestanding C static program: ppoll + pselect6 multiplexing.
   clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/poll_select.c" -o "$tmp/poll_select.o"
   clang --target=aarch64-linux-gnu -c "$here/c/poll_select_start.S" -o "$tmp/poll_select_start.o"
