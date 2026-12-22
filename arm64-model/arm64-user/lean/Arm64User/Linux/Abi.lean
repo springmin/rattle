@@ -104,6 +104,22 @@ abbrev saResethand : UInt64 := 0x80000000
 abbrev ssOnStack : UInt64 := 1
 abbrev ssDisable : UInt64 := 2
 
+/-- iovec ABI layout and maximum vector count. -/
+abbrev iovMaxCount : UInt64 := 1024
+abbrev iovSizeBytes : Nat := 16
+
+/-- getrandom flags and deterministic model byte stream. -/
+abbrev grndNonblock : UInt64 := 1
+abbrev grndRandom : UInt64 := 2
+abbrev grndInsecure : UInt64 := 4
+abbrev grndValidFlagsMask : UInt64 := 7
+def getrandomValidFlags (flags : UInt64) : Bool :=
+  (flags &&& ~~~grndValidFlagsMask) == 0
+def getrandomByteStep : Nat := 73
+def getrandomByteSeed : Nat := 90
+def getrandomByte (i : Nat) : UInt8 :=
+  UInt8.ofNat ((i * getrandomByteStep + getrandomByteSeed) % 256)
+
 /-- Linux errno values. -/
 abbrev enoent : UInt64 := 2
 abbrev enoexec : UInt64 := 8

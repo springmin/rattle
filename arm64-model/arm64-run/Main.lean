@@ -792,6 +792,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
     let mut proc := processes[pidx]!
     let mut st : State := { t0.cpu with mem := proc.mem }
     let mut threadSignals := t0.signals
+    let mut threadClearTid := t0.clearTid
     let mut threadAlt := t0.altStack
     let mut threadWaiting := t0.waitingFutex
     let mut threadWait4 := t0.waitingWait4
@@ -887,6 +888,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         processes := propagateVm processes proc
         threads := threads.set! idx { threads[idx]! with
           cpu := st
+          clearTid := threadClearTid
           signals := threadSignals
           sigMeta := threadSigMeta
           sigQueue := threadSigQueue
@@ -902,6 +904,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
+              clearTid := threadClearTid
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -926,6 +929,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := st
+              clearTid := threadClearTid
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -967,6 +971,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s''
+              clearTid := threadClearTid
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -980,6 +985,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
+              clearTid := threadClearTid
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -993,6 +999,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
+              clearTid := threadClearTid
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -1017,6 +1024,71 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let count := min (s'.getReg (x 2)).toNat 16_777_216
               writeFd fd (readBytes s' buf count)
               st := s'.setReg (x 0) (UInt64.ofNat count)
+            else if nr == Linux.sysWritev then
+              let fd := s'.getReg (x 0)
+              let iov := s'.getReg (x 1)
+              let iovcnt := (s'.getReg (x 2)).toNat
+              if iovcnt > iovMaxCount.toNat then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else do
+                let mut bytes : Array UInt8 := #[]
+                let mut tooLarge := false
+                for i in [:iovcnt] do
+                  let base := s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
+                  let len := (s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
+                  if len > 16_777_216 || bytes.size + len > 16_777_216 then
+                    tooLarge := true
+                  else
+                    for j in [:len] do
+                      bytes := bytes.push (s'.mem.read8 (base + UInt64.ofNat j))
+                if tooLarge then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  writeFd fd (ByteArray.mk bytes)
+                  st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
+            else if nr == Linux.sysReadv then
+              let fd := s'.getReg (x 0)
+              let iov := s'.getReg (x 1)
+              let iovcnt := (s'.getReg (x 2)).toNat
+              if fd > 2 || iovcnt > iovMaxCount.toNat then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else do
+                let mut entries : Array (UInt64 × Nat) := #[]
+                let mut total := 0
+                let mut tooLarge := false
+                for i in [:iovcnt] do
+                  let base := s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
+                  let len := (s'.mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
+                  if total + len > 16_777_216 then tooLarge := true
+                  else
+                    entries := entries.push (base, len)
+                    total := total + len
+                if tooLarge then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else do
+                  let inp ← IO.getStdin
+                  let bytes ← inp.read (USize.ofNat total)
+                  let mut mem := s'.mem
+                  let mut off := 0
+                  for e in entries do
+                    let mut idxInIov := 0
+                    while idxInIov < e.2 && off < bytes.size do
+                      mem := mem.write8 (e.1 + UInt64.ofNat idxInIov) (bytes.get! off)
+                      idxInIov := idxInIov + 1
+                      off := off + 1
+                  let st' := (s'.setReg (x 0) (UInt64.ofNat off)).setReg (x 1) iov
+                  st := { st' with mem := mem }
+            else if nr == Linux.sysGetrandom then
+              let buf := s'.getReg (x 0)
+              let count := min (s'.getReg (x 1)).toNat 1_048_576
+              let flags := s'.getReg (x 2)
+              if !getrandomValidFlags flags then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let mut mem := s'.mem
+                for i in [:count] do
+                  mem := mem.write8 (buf + UInt64.ofNat i) (getrandomByte i)
+                st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
             else if nr == Linux.sysBrk then
               let req := s'.getReg (x 0)
               if req == 0 then
@@ -1088,9 +1160,14 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               else
                 proc := { proc with pgid := t0.pid, sid := t0.pid }
                 st := s'.setReg (x 0) t0.pid
-            else if nr == Linux.sysGetuid || nr == Linux.sysGeteuid then
+            else if nr == Linux.sysGetuid || nr == Linux.sysGeteuid ||
+                nr == Linux.sysGetgid || nr == Linux.sysGetegid then
               st := s'.setReg (x 0) 0
             else if nr == Linux.sysGettid then
+              st := s'.setReg (x 0) threads[idx]!.tid
+            else if nr == Linux.sysSetTidAddress then
+              let addr := s'.getReg (x 0)
+              threadClearTid := if addr == 0 then none else some addr
               st := s'.setReg (x 0) threads[idx]!.tid
             else if nr == Linux.sysClone then
               let flags := s'.getReg (x 0)
@@ -1539,6 +1616,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               | some (addr, bitset) =>
                   threads := threads.set! idx { tcur with
                     cpu := st
+                    clearTid := threadClearTid
                     signals := threadSignals
                     sigMeta := threadSigMeta
                     sigQueue := threadSigQueue
@@ -1551,6 +1629,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                   | some req =>
                       threads := threads.set! idx { tcur with
                         cpu := st
+                        clearTid := threadClearTid
                         signals := threadSignals
                         sigMeta := threadSigMeta
                         sigQueue := threadSigQueue
@@ -1561,6 +1640,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                   | none =>
                       threads := threads.set! idx { tcur with
                         cpu := st
+                        clearTid := threadClearTid
                         signals := threadSignals
                         sigMeta := threadSigMeta
                         sigQueue := threadSigQueue

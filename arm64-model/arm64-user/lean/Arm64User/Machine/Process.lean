@@ -65,6 +65,7 @@ structure Process where
   altStack : SigAltStack := {}
   pid : UInt64 := 1
   tid : UInt64 := 1
+  clearTid : Option UInt64 := none
   vmId : UInt64 := 0
   threads : List Thread := []
   parentPid : UInt64 := 0
@@ -82,17 +83,28 @@ def waitStatusOfExit (code : UInt64) : UInt64 :=
     threads remain in its thread group. -/
 def Process.exitThread (p : Process) (tid code : UInt64) : Process :=
   if tid == p.tid then
-    if p.threads.isEmpty then
-      { p with exitCode := some code }
+    let mem :=
+      match p.clearTid with
+      | some addr => p.machine.cpu.mem.write32 addr 0
+      | none => p.machine.cpu.mem
+    let p1 := { p with clearTid := none, machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+    if p1.threads.isEmpty then
+      { p1 with exitCode := some code }
     else
-      { p with mainExited := true, mainExitCode := code }
+      { p1 with mainExited := true, mainExitCode := code }
   else
-    let ths := p.threads.filter (fun th => th.tid != tid)
-    if ths.length == p.threads.length then p
-    else if p.mainExited && ths.isEmpty then
-      { p with threads := ths, exitCode := some p.mainExitCode }
-    else
-      { p with threads := ths }
+    match p.threads.find? (fun th => th.tid == tid) with
+    | none => p
+    | some th =>
+        let mem :=
+          match th.clearChildTid with
+          | some addr => p.machine.cpu.mem.write32 addr 0
+          | none => p.machine.cpu.mem
+        let ths := p.threads.filter (fun t => t.tid != tid)
+        let p1 := { p with threads := ths, machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+        if p1.mainExited && ths.isEmpty then
+          { p1 with exitCode := some p1.mainExitCode }
+        else p1
 
 /-- `exit_group`: terminate every thread in the process thread group. -/
 def Process.exitGroup (p : Process) (code : UInt64) : Process :=
@@ -320,6 +332,21 @@ def Process.cloneThread (p : Process) (newTid flags childStack parentTid childTi
     { p' with threads := p'.threads ++ [th] }
   else p'
 
+/-- Total byte length described by a Linux iovec array. Returns none when
+    iovcnt exceeds IOV_MAX or the accumulated length overflows. -/
+def iovecTotalBytes (mem : Memory) (iov : UInt64) (iovcnt : Nat) : Option UInt64 :=
+  if iovcnt > iovMaxCount.toNat then none
+  else
+    let rec go (i : Nat) (acc : UInt64) : Option UInt64 :=
+      if i >= iovcnt then some acc
+      else
+        let len := mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))
+        if acc + len < acc then none
+        else go (i + 1) (acc + len)
+    go 0 0
+
+def getrandomLimit : Nat := 1_048_576
+
 /-- Pure syscall dispatcher; IO syscalls (read/write) are completed by the runner. -/
 def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   match sys with
@@ -348,6 +375,27 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .getppid => (p, p.parentPid)
   | .getuid => (p, 0)
   | .geteuid => (p, 0)
+  | .getgid => (p, 0)
+  | .getegid => (p, 0)
+  | .setTidAddress addr =>
+      ({ p with clearTid := if addr == 0 then none else some addr }, p.tid)
+  | .getrandom buf count flags =>
+      if !getrandomValidFlags flags then (p, errnoValue einval)
+      else
+        let n := min count.toNat getrandomLimit
+        let mem := (List.range n).foldl
+          (fun m i => m.write8 (buf + UInt64.ofNat i) (getrandomByte i))
+          p.machine.cpu.mem
+        ({ p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem } } }, UInt64.ofNat n)
+  | .writev _ iov iovcnt =>
+      match iovecTotalBytes p.machine.cpu.mem iov iovcnt.toNat with
+      | some total => (p, total)
+      | none => (p, errnoValue einval)
+  | .readv _ iov iovcnt =>
+      match iovecTotalBytes p.machine.cpu.mem iov iovcnt.toNat with
+      | some _ => (p, 0)
+      | none => (p, errnoValue einval)
   | .kill pid signo =>
       let _ := pid
       ({ p with signals := p.signals.raise signo.toNat }, 0)

@@ -21,6 +21,8 @@ inductive Syscall where
   | setsid
   | futex (uaddr op val timeout uaddr2 val3 : UInt64)
   | gettid
+  | setTidAddress (addr : UInt64)
+  | getrandom (buf count flags : UInt64)
   | brk (addr : UInt64)
   | mmap (addr len prot flags fd offset : UInt64)
   | munmap (addr len : UInt64)
@@ -31,6 +33,8 @@ inductive Syscall where
   | getppid
   | getuid
   | geteuid
+  | getgid
+  | getegid
   | kill (pid signo : UInt64)
   | rtSigaction (signo act oldact : UInt64)
   | sigaltstack (ss oldss : UInt64)
@@ -61,6 +65,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 56 => .openat a0 a1 a2 a3
   | 79 => .fstatat a0 a1 a2 a3
   | 98 => .futex a0 a1 a2 a3 a4 a5
+  | 96 => .setTidAddress a0
+  | 278 => .getrandom a0 a1 a2
   | 214 => .brk a0
   | 222 => .mmap a0 a1 a2 a3 a4 a5
   | 215 => .munmap a0 a1
@@ -77,6 +83,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 173 => .getppid
   | 174 => .getuid
   | 175 => .geteuid
+  | 176 => .getgid
+  | 177 => .getegid
   | 129 => .kill a0 a1
   | 132 => .sigaltstack a0 a1
   | 134 => .rtSigaction a0 a1 a2

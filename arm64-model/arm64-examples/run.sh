@@ -62,6 +62,16 @@ set +e; "$runner" "$tmp/syscalls"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "syscalls failed: exit=$rc" >&2; exit 1; }
 echo "ok syscalls: exit=$rc"
 
+# linux_abi: getgid/getegid, set_tid_address/clear_child_tid, getrandom, writev/readv
+build "$here/syscalls/linux_abi.S" "$tmp/linux_abi"
+set +e
+printf 'abcdefgh' | "$runner" "$tmp/linux_abi" > "$tmp/linux_abi.out"; rc=$?
+set -e
+[ "$rc" -eq 0 ] || { echo "linux_abi failed: exit=$rc" >&2; exit 1; }
+[ "$(cat "$tmp/linux_abi.out")" = "hello linuxv" ] || {
+  echo "linux_abi output mismatch: [$(cat "$tmp/linux_abi.out")]" >&2; exit 1; }
+echo "ok linux_abi: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

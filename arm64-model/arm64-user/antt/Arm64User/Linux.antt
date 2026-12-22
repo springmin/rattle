@@ -236,3 +236,35 @@ abbrev pub signalFrameExtraHeaderSize : ℕ
 signalFrameExtraHeaderSize = 32
 abbrev pub signalFrameSizeVl1024 : ℕ
 signalFrameSizeVl1024 = 5584
+
+-- Linux AArch64 ABI extension constants (iovec, getrandom, ids, set_tid_address).
+abbrev pub sysReadv : ℕ
+sysReadv = 65
+abbrev pub sysWritev : ℕ
+sysWritev = 66
+abbrev pub sysSetTidAddress : ℕ
+sysSetTidAddress = 96
+abbrev pub sysGetgid : ℕ
+sysGetgid = 176
+abbrev pub sysGetegid : ℕ
+sysGetegid = 177
+abbrev pub sysGetrandom : ℕ
+sysGetrandom = 278
+abbrev pub iovMaxCount : ℕ
+iovMaxCount = 1024
+abbrev pub iovSizeBytes : ℕ
+iovSizeBytes = 16
+abbrev pub grndNonblockFlag : ℕ
+grndNonblockFlag = 1
+abbrev pub grndRandomFlag : ℕ
+grndRandomFlag = 2
+abbrev pub grndInsecureFlag : ℕ
+grndInsecureFlag = 4
+abbrev pub grndValidFlagsMask : ℕ
+grndValidFlagsMask = 7
+abbrev pub getrandomByteStep : ℕ
+getrandomByteStep = 73
+abbrev pub getrandomByteSeed : ℕ
+getrandomByteSeed = 90
+abbrev pub getrandomLimit : ℕ
+getrandomLimit = 1048576
