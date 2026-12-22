@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4947 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4979 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -733,16 +733,28 @@ Implemented in `arm64/lean`:
   MSR TCO/#imm (0xD503409F/0xD503419F), SPSR bit-25 save/restore,
   exception-entry TCO setting and ERET restoration, and
   Arm64Example/MteAsyncTco.lean,
-  FEAT_MOPS memory copy and set: CPYFP/CPYFM/CPYFE forward-only and
-  CPYP/CPYM/CPYE move prologue/main/epilogue with deterministic Option A
-  64-byte stages, forward/backward overlap direction selection, Xd/Xs/Xn
-  Option A register updates, NZCV option signalling, SETP/SETM/SETE and
-  SETGP/SETGM/SETGE with per-granule MTE allocation-tag setting, all
-  read/write/non-temporal/unprivileged encoding option bits,
-  SCTLR_ELx.MSCEn/HCRX_EL2.MSCEn/MCE2 enable checks with undefined
-  instruction traps, constrained-unpredictable register checks, and
-  EC=0x27 MismatchedMemCpy/MemSet exceptions with Option A/size/wrong-option
-  syndrome fields and EL2 MCE2 routing; Arm64Example/Mops.lean,
+  FEAT_MOPS complete Option A memory copy and set semantics:
+  CPYFP/CPYFM/CPYFE forward-only and CPYP/CPYM/CPYE move
+  prologue/main/epilogue with deterministic 64-byte stages, exact
+  ArchMax* size saturation and 56-bit overlap direction comparison,
+  Xd/Xs/Xn updates including UpdateCpyRegisters/UpdateSetRegisters fault
+  resumption values, NZCV option signalling (0000 on Option A prologue,
+  C=1 wrong-option checks on main/epilogue), zero-size NOPs, SETP/SETM/SETE
+  and SETGP/SETGM/SETGE least-significant-byte data with address-tag
+  granule allocation-tag writes, SETG granule alignment Data Aborts
+  (EC=0x25, DFSC=0x21, WnR=1), constrained-unpredictable register checks,
+  CheckMemCpyParams/CheckMemSetParams malformed/size/option validation,
+  EC=0x27 MismatchedMemCpy/MemSet ISS fields and EL0-TGE/EL1-MCE2/EL2/EL3
+  routing, SCTLR/HCRX MSCEn enable traps, read/write unprivileged and
+  non-temporal option bits (UAO-aware), hardware breakpoints/watchpoints,
+  software single-step, BTI priority, MTE sync/async tag checks (SETG
+  exempt), and stage-1 MMU byte-level execution with TLB caching, WnR
+  Data Aborts and partial-progress fault updates;
+  Arm64Example/Mops.lean. Model implementation choices are Option A with
+  64-byte prologue/epilogue and full-block main, MemStageZeroSizeCheck=true
+  and MemZeroSizeCheck=false; non-temporal hints are decoded without a
+  cache timing model, and guest stage-2 MOPS currently uses the guest
+  stage-1 path,
   Extended atomics and ordered memory accesses: CASP/CASPA/CASPAL/CASPL
   32/64-bit compare-and-swap pairs, LDXP/LDAXP/STXP/STLXP 32/64-bit
   exclusive pairs with pair-register fields, FEAT_LSE128

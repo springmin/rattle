@@ -1503,6 +1503,38 @@ abbrev pub esrForMopsMismatchBase : ℕ
 esrForMopsMismatchBase = 0x9E000000
 abbrev pub mopsBlockBytes : ℕ
 mopsBlockBytes = 64
+abbrev pub mopsMaxBlockSize : ℕ
+mopsMaxBlockSize = 0x7FFFFFFFFFFFFFFF
+abbrev pub mopsMaxCpySize : ℕ
+mopsMaxCpySize = 0x007FFFFFFFFFFFFF
+abbrev pub mopsMaxSetGSize : ℕ
+mopsMaxSetGSize = 0x7FFFFFFFFFFFFFF0
+abbrev pub dataAbortEsrAlignmentWrite : ℕ
+dataAbortEsrAlignmentWrite = 0x90000061
+abbrev pub mopsOptionABit : ℕ
+mopsOptionABit = 0x10000
+abbrev pub mopsWrongOptionBit : ℕ
+mopsWrongOptionBit = 0x20000
+abbrev pub mopsEpilogueIssBit : ℕ
+mopsEpilogueIssBit = 0x40000
+abbrev pub mopsSetIssBit : ℕ
+mopsSetIssBit = 0x1000000
+abbrev pub mopsSetGIssBit : ℕ
+mopsSetGIssBit = 0x800000
+abbrev pub mopsCpyReadUnprivBit : ℕ
+mopsCpyReadUnprivBit = 2
+abbrev pub mopsCpyWriteUnprivBit : ℕ
+mopsCpyWriteUnprivBit = 1
+abbrev pub mopsCpyReadNtBit : ℕ
+mopsCpyReadNtBit = 8
+abbrev pub mopsCpyWriteNtBit : ℕ
+mopsCpyWriteNtBit = 4
+abbrev pub mopsSetUnprivBit : ℕ
+mopsSetUnprivBit = 1
+abbrev pub mopsSetNtBit : ℕ
+mopsSetNtBit = 2
+abbrev pub mopsSetGAlignMask : ℕ
+mopsSetGAlignMask = 0xF
 
 -- FEAT_MTE_STORE_ONLY SCTLR_ELx.TCSO/TCSO0 bits.
 abbrev pub sctlrTcso0Bit : ℕ

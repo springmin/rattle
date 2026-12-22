@@ -1486,6 +1486,9 @@ def mteReportTagCheckFault (m : MachineState) (va : UInt64) : MachineState :=
 def esrForTagCheckFault (isWrite : Bool) : UInt32 :=
   (0x90000011 : UInt32) ||| (if isWrite then (0x40 : UInt32) else 0)
 
+/-- Data Abort ESR for an alignment fault on a store (WnR=1), used by SETG*. -/
+def dataAbortEsrAlignmentWrite : UInt32 := 0x90000061
+
 /-- CheckMOPSEnabled: CPY*/SET* undefined when the controlling HCRX/SCTLR
     MSCEn bits are not enabled for the current execution regime. -/
 def mopsEnabledAt (m : MachineState) : Bool :=

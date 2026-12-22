@@ -247,6 +247,35 @@ def mmuLoadSized (m : MachineState) (va : UInt64) (size : Nat) : AccessOutcome :
 def mmuStoreSized (m : MachineState) (va value : UInt64) (size : Nat) : AccessOutcome :=
   mmuStoreSizedPriv m va value size (dataAccessPrivilege m)
 
+/-- FEAT_MOPS byte load through stage-1 translation with an explicit access
+    privilege (CPY option bit 1 selects the unprivileged privilege). -/
+def mmuLoadByteMops (m : MachineState) (va : UInt64)
+    (priv : AccessPrivilege) : AccessOutcome :=
+  mmuLoadSizedPriv m va 1 priv
+
+/-- FEAT_MOPS byte store through stage-1 translation with an explicit access
+    privilege and WnR=1 on translation faults (CPY option bit 0 / SET bit 0
+    select the unprivileged privilege). -/
+def mmuStoreByteMops (m : MachineState) (va : UInt64) (value : UInt8)
+    (priv : AccessPrivilege) : AccessOutcome :=
+  if !mmuEnabled m.sys.sctlrEl1 then
+    .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write8 va value } }
+  else
+    match m.tlb.lookup va with
+    | some e =>
+        if tlbEntryPermitted m e .write priv then
+          let pa := e.paPage ||| (va &&& 0xFFF)
+          .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write8 pa value } }
+        else
+          .fault (translationFaultStateForAccess m .permission va true) .permission
+    | none =>
+        match translateStage1 m va .write priv with
+        | .ok pa attrs =>
+            let tlb' := m.tlb.insert va pa attrs
+            .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write8 pa value } }
+        | .fault f =>
+            .fault (translationFaultStateForAccess m f va true) f
+
 /-- Translate a FEAT_GCS 64-bit data access through the stage-1 MMU.
     GCS accesses are always 8-byte aligned (Alignment fault otherwise) and use
     AccessType_GCS, whose single model permission bit is descriptor[55].

@@ -532,7 +532,10 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
           if !mopsEnabledAt m || !valid then
             let el := m.sys.currentEl
             let target :=
-              if el == .el3 then .el3 else if el == .el2 then .el2 else .el1
+              if el == .el3 then .el3
+              else if el == .el2 then .el2
+              else if el == .el0 && effectiveTge m then .el2
+              else .el1
             some { kind := .undefinedInstruction, target := target }
           else none
       | .casp _ _ _ _ _ _ => none
@@ -1198,33 +1201,84 @@ def mopsMismatchException (m : MachineState) (syndrome : UInt32) : MachineState 
   | .el1 => takeExceptionToEl1 m .synchronous source esr
   | .el0 => m
 
-/-- Pre-execution FEAT_MOPS consistency check for Option A main/epilogue
-    instructions: size zero is a NOP, and C=1 selects the wrong option and
-    raises the MismatchedMemCpy/MemSet (EC=0x27) exception. -/
-def mopsMismatchBeforeExecution? (m : MachineState) : Option MachineState :=
-  if m.cpu.halted then none
+inductive MopsPreOutcome where
+  | normal (m : MachineState)
+  | trapped (m : MachineState)
+
+private def mopsMteAccessStep (acc : MopsPreOutcome) (m : MachineState)
+    (va : UInt64) (size : Nat) (isWrite : Bool) : MopsPreOutcome :=
+  match acc with
+  | .trapped _ => acc
+  | .normal m0 =>
+      if !isWrite && mteStoreOnlyEnabledAt m0 then .normal m0
+      else match mteTagMismatchAddr? m0 va size with
+      | none => .normal m0
+      | some _ =>
+          let tcf := mteEffectiveTcfField m0
+          let syncMode :=
+            if tcf == 1 then true
+            else if tcf == 3 then !isWrite
+            else false
+          let asyncMode :=
+            if tcf == 2 then true
+            else if tcf == 3 then isWrite
+            else false
+          if syncMode then
+            .trapped (takeException m0 .synchronous (svcSource m0.sys.pstate)
+              (esrForTagCheckFault isWrite) va)
+          else if asyncMode then
+            .normal (mteReportTagCheckFault m0 va)
+          else .normal m0
+
+/-- Pre-execution FEAT_MOPS checks: enabled/constrained checks and debug/BRK
+    are handled by the surrounding step pipeline, while this phase performs
+    CheckMemCpyParams/CheckMemSetParams (EC=0x27 mismatched parameters),
+    SETG alignment aborts, data watchpoints, and MTE tag checking for the
+    planned address ranges. Async MTE faults accumulate into TFSR and allow
+    execution to continue. -/
+def mopsPreExecution (m : MachineState) : MopsPreOutcome :=
+  if m.cpu.halted then .normal m
   else
     let w := m.cpu.mem.read32 m.cpu.pc
     match decode? w with
     | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
-        if stage == .prologue then none
-        else
-          let pat := m.cpu.getReg rn
-          if pat == 0 then none
-          else if m.cpu.flags.c then
-            some (mopsMismatchException m
-              (mopsMismatchIss kind stage options true rd rs rn))
-          else
-            let malformed :=
-              match kind with
-              | .set | .setg | .cpyf => (pat >>> 63) == 0
-              | .cpy => false
-            if malformed then
-              some (mopsMismatchException m
-                (mopsMismatchIss kind stage options false rd rs rn))
-            else none
-    | some _ => none
-    | none => none
+        let rdv := m.cpu.getReg rd
+        let rsv := m.cpu.getReg rs
+        let rnv := m.cpu.getReg rn
+        match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv m.cpu.flags with
+        | .mismatch wrongOption =>
+            .trapped (mopsMismatchException m
+              (mopsMismatchIss kind stage options wrongOption rd rs rn))
+        | .alignment far =>
+            .trapped (takeException m .synchronous (svcSource m.sys.pstate)
+              dataAbortEsrAlignmentWrite far)
+        | .ok plan =>
+            if plan.stageBytes == 0 then .normal m
+            else if dbgWatchpointHit m plan.memDst plan.stageBytes true then
+              .trapped (takeDebugException m
+                (esrForWatchpoint (dbgSameEl m) true) plan.memDst)
+            else
+              let isCopy :=
+                match kind with
+                | .cpy | .cpyf => true
+                | _ => false
+              if isCopy && dbgWatchpointHit m plan.memSrc plan.stageBytes false then
+                .trapped (takeDebugException m
+                  (esrForWatchpoint (dbgSameEl m) false) plan.memSrc)
+              else
+                let acc : MopsPreOutcome :=
+                  if isCopy then
+                    mopsMteAccessStep (.normal m) m plan.memSrc plan.stageBytes false
+                  else .normal m
+                match kind with
+                | .setg => acc
+                | _ =>
+                    match acc with
+                    | .normal m0 =>
+                        mopsMteAccessStep (.normal m0) m0 plan.memDst
+                          plan.stageBytes true
+                    | .trapped _ => acc
+    | _ => .normal m
 
 inductive BtiPreOutcome where
   | normal (m : MachineState)
@@ -1343,10 +1397,9 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match mtePreExecution mBti with
   | .trapped mTag => .running (advance mTag)
   | .normal mPre =>
-  let m := mPre
-  match mopsMismatchBeforeExecution? m with
-  | some mMops => .running (advance mMops)
-  | none =>
+  match mopsPreExecution mPre with
+  | .trapped mMops => .running (advance mMops)
+  | .normal m =>
   match stepWithSystemVl
       (syncPstateToCpu (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))))) with
   | .running s => finishNormalStepGcs m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))

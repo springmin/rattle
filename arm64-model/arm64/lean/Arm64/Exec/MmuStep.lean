@@ -104,6 +104,83 @@ private def sveFaultLoadSystem (m : MachineState) (nonFault signed : Bool)
           go fuel (i + 1) zacc ffr' firstPending faulted mAcc
   go lanes 0 ZReg.zero m.cpu.sve.ffr (not nonFault) false m
 
+inductive MopsMmuOutcome where
+  | ok (m : MachineState)
+  | fault (m : MachineState)
+
+private def mopsExecCopyBytesMmu (plan : MopsPlan) (rpriv wpriv : AccessPrivilege)
+    (rdv rsv rnv : UInt64) (m0 : MachineState) : MopsMmuOutcome :=
+  let total := plan.stageBytes
+  let rec go : Nat → Nat → MachineState → MopsMmuOutcome
+    | 0, copied, m =>
+        let cpu' := mopsCommitCpySuccess m.cpu plan rdv rsv rnv
+        .ok { m with cpu := cpu' }
+    | fuel + 1, copied, m =>
+        let offNat := if plan.forward then copied else total - 1 - copied
+        let vaDst := plan.memDst + UInt64.ofNat offNat
+        let vaSrc := plan.memSrc + UInt64.ofNat offNat
+        match mmuLoadByteMops m vaSrc rpriv with
+        | .fault mF _ =>
+            let cpu' := mopsCommitCpyFault mF.cpu plan rdv rsv rnv copied
+            .fault { mF with cpu := cpu' }
+        | .ok value m1 =>
+            let byte := UInt8.ofNat (value &&& 0xFF).toNat
+            match mmuStoreByteMops m1 vaDst byte wpriv with
+            | .fault mF _ =>
+                let cpu' := mopsCommitCpyFault mF.cpu plan rdv rsv rnv copied
+                .fault { mF with cpu := cpu' }
+            | .ok _ m2 => go fuel (copied + 1) m2
+  go total 0 m0
+
+private def mopsExecSetBytesMmu (plan : MopsPlan) (priv : AccessPrivilege)
+    (rdv rnv : UInt64) (m0 : MachineState) : MopsMmuOutcome :=
+  let dataByte := UInt8.ofNat ((m0.cpu.getReg plan.rs &&& 0xFF).toNat)
+  let total := plan.stageBytes
+  let rec go : Nat → Nat → MachineState → MopsMmuOutcome
+    | 0, copied, m =>
+        let cpu' := mopsCommitSetSuccess m.cpu plan rdv rnv
+        .ok { m with cpu := cpu' }
+    | fuel + 1, copied, m =>
+        let va := plan.memDst + UInt64.ofNat copied
+        match mmuStoreByteMops m va dataByte priv with
+        | .fault mF _ =>
+            let cpu' := mopsCommitSetFault mF.cpu plan rdv rnv copied
+            .fault { mF with cpu := cpu' }
+        | .ok _ m1 =>
+            let m2 :=
+              if plan.kind == .setg then
+                { m1 with cpu := m1.cpu.setMteTag va (mteTagOfAddress va) }
+              else m1
+            go fuel (copied + 1) m2
+  go total 0 m0
+
+/-- Execute one FEAT_MOPS stage through stage-1 translation byte-by-byte,
+    applying CPY/SET option privilege bits, partial-progress register updates
+    on the first translation fault, and SETG address-tag updates. -/
+def mopsExecStageMmu (m : MachineState) (kind : MopsKind) (stage : MopsStage)
+    (options : UInt32) (rd rs rn : Reg) : MopsMmuOutcome :=
+  let rdv := m.cpu.getReg rd
+  let rsv := m.cpu.getReg rs
+  let rnv := m.cpu.getReg rn
+  match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv m.cpu.flags with
+  | .ok plan =>
+      if plan.stageBytes == 0 then .ok m
+      else match kind with
+      | .cpy | .cpyf =>
+          let rpriv :=
+            if (options &&& 2) != 0 then unprivAccessPrivilege m
+            else dataAccessPrivilege m
+          let wpriv :=
+            if (options &&& 1) != 0 then unprivAccessPrivilege m
+            else dataAccessPrivilege m
+          mopsExecCopyBytesMmu plan rpriv wpriv rdv rsv rnv m
+      | .set | .setg =>
+          let priv :=
+            if (options &&& 1) != 0 then unprivAccessPrivilege m
+            else dataAccessPrivilege m
+          mopsExecSetBytesMmu plan priv rdv rnv m
+  | _ => .ok m
+
 /-- Execute one instruction with EL1 stage-1 MMU translation for scalar LDR/STR forms. -/
 def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   if !mmuEnabled m.sys.sctlrEl1 then
@@ -118,7 +195,9 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
     match mtePreExecution mBti with
     | .trapped mTag => .running (tickAndService mTag 1)
     | .normal mPre =>
-    let m := mPre
+    match mopsPreExecution mPre with
+    | .trapped mMops => .running (tickAndService mMops 1)
+    | .normal m =>
     let pc := m.cpu.pc
     let w := m.cpu.mem.read32 pc
     match decode? w with
@@ -306,6 +385,13 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
           match mmuStoreSizedPriv m va (m.cpu.getReg rt) (bits.toNat / 8) priv with
           | .ok _ m' => mmuNextOk m' pc
           | .fault m' _ => .running m'
+    | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
+        match mopsExecStageMmu m kind stage options rd rs rn with
+        | .ok m' =>
+            let mAfter : MachineState :=
+              { m' with cpu := { m'.cpu with pc := pc + 4 } }
+            finishNormalStep m mAfter
+        | .fault mFault => .running (tickAndService mFault 1)
     | some i@(.vFp (.misc (.sveFaultLoad nonFault signed srcBits bits pg zt rn isReg rm imm4))) =>
         match trappedInstructionState? m with
         | some trapped => .running (tickAndService trapped 1)

@@ -805,10 +805,9 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match mtePreExecution mBti with
   | .trapped mTag => .running (tickAndService mTag 1)
   | .normal mPre =>
-  let m := mPre
-  match mopsMismatchBeforeExecution? m with
-  | some mMops => .running (tickAndService mMops 1)
-  | none =>
+  match mopsPreExecution mPre with
+  | .trapped mMops => .running (tickAndService mMops 1)
+  | .normal m =>
   match stepWithSystemVl
       (syncPstateToCpu (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))))) with
   | .running s => finishNormalStepGcs m (syncPstateFromCpu (syncBtiFromCpu (syncMteFromCpu { m with cpu := s })))

@@ -200,6 +200,48 @@ def State.setMteTag (s : State) (addr tag : UInt64) : State :=
   { s with mtetags := fun i =>
       if i = idx then UInt8.ofNat (tag &&& 0xF).toNat else s.mtetags i }
 
+/-! FEAT_MOPS deterministic Option A implementation choices. -/
+
+/-- Deterministic Option A stage block size for FEAT_MOPS. -/
+def mopsBlockBytes : Nat := 64
+
+/-- ArchMaxMOPSBlockSize, also used to saturate SETP/SETGP and CPYFP. -/
+def mopsMaxBlockSize : UInt64 := 0x7FFFFFFFFFFFFFFF
+
+/-- ArchMaxMOPSCPYSize used to saturate CPYP move sizes. -/
+def mopsMaxCpySize : UInt64 := 0x007FFFFFFFFFFFFF
+
+/-- ArchMaxMOPSSETGSize used to saturate SETGP tag-setting sizes. -/
+def mopsMaxSetGSize : UInt64 := 0x7FFFFFFFFFFFFFF0
+
+def mopsLow56 (a : UInt64) : UInt64 := a &&& 0x00FFFFFFFFFFFFFF
+
+def mopsClampCpySize (isMove : Bool) (size : UInt64) : UInt64 :=
+  if isMove then
+    if size > mopsMaxCpySize then mopsMaxCpySize else size
+  else
+    if size > mopsMaxBlockSize then mopsMaxBlockSize else size
+
+def mopsClampSetSize (isSetG : Bool) (size : UInt64) : UInt64 :=
+  if isSetG then
+    if size > mopsMaxSetGSize then mopsMaxSetGSize else size
+  else
+    if size > mopsMaxBlockSize then mopsMaxBlockSize else size
+
+/-- IsMemCpyForward: backwards only for an overlapping range whose destination
+    lies above the source; compare `[55:0]` starting addresses with the full
+    extended source end address as the architecture requires. -/
+def mopsCpyForwardDirection (to src size : UInt64) : Bool :=
+  let s := mopsLow56 src
+  let t := mopsLow56 to
+  if s > t && s < t + size then true
+  else if s < t && s + size > t then false
+  else true
+
+/-- SETG* granule alignment check for the original prologue address/size. -/
+def mopsSetGAlignmentBad (dst size : UInt64) : Bool :=
+  (size != 0 && (dst &&& 0xF) != 0) || (size &&& 0xF) != 0
+
 /-- Effective streaming SVE vector length for pure/user-mode State execution. -/
 def State.effectiveStreamingVl (s : State) : Nat :=
   min s.sve.vl (((s.smcrEl1 &&& smcrLenMask).toNat + 1) * 128)
