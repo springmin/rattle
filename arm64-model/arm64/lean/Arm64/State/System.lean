@@ -1631,7 +1631,7 @@ def tcr2PoeBit : UInt64 := (1 : UInt64) <<< 3
 def tcr2D128Bit : UInt64 := (1 : UInt64) <<< 5
 def tcr2DisCH0Bit : UInt64 := (1 : UInt64) <<< 14
 def tcr2DisCH1Bit : UInt64 := (1 : UInt64) <<< 15
-def tcr2WritableMask : UInt64 := 0xC02E
+def tcr2WritableMask : UInt64 := 0xC82E
 def tcr3PieBit : UInt64 := (1 : UInt64) <<< 35
 def tcr3PoeBit : UInt64 := (1 : UInt64) <<< 36
 def tcr3D128Bit : UInt64 := (1 : UInt64) <<< 38
@@ -1652,6 +1652,39 @@ def effectiveTcr2El1 (m : MachineState) : UInt64 :=
 
 def effectiveTcr2El2 (m : MachineState) : UInt64 :=
   if isTcr2El2Enabled m then m.sys.fgt2.s1pie.tcr2El2 &&& tcr2WritableMask else 0
+
+/-- Effective stage-1 HAFDBS controls `(HA, HD, HAFT)` for the current
+    translation regime. EL1/EL0 use TCR_EL1.HA[39]/HD[40] and
+    TCR2_EL1.HAFT[11] (when TCR2_EL1 is enabled); VHE host EL2 uses the
+    TCR_EL2 VHE layout at bits 39/40 with TCR2_EL2.HAFT; non-VHE EL2 and EL3
+    use bits 21/22 (with TCR_EL3.HAFT bit 42 for EL3 and TCR2_EL2.HAFT for
+    non-VHE EL2). HD and HAFT are effective only when HA=1. -/
+def stage1HafControls (m : MachineState) : Bool × Bool × Bool :=
+  let el := m.sys.currentEl
+  if el == .el3 then
+    let tcr := m.sys.tcrEl3
+    let ha := (tcr &&& tcrSingleRangeHaBit) != 0
+    (ha, ha && (tcr &&& tcrSingleRangeHdBit) != 0,
+      ha && (tcr &&& tcrEl3HaftBit) != 0)
+  else if el == .el2 || (el == .el0 && elIsInHost m .el0) then
+    let tcr := m.sys.tcrEl2
+    let haBit := if effectiveHcrE2H m then tcrHaBit else tcrSingleRangeHaBit
+    let hdBit := if effectiveHcrE2H m then tcrHdBit else tcrSingleRangeHdBit
+    let ha := (tcr &&& haBit) != 0
+    let hd := ha && (tcr &&& hdBit) != 0
+    let haft := ha && isTcr2El2Enabled m &&
+      (effectiveTcr2El2 m &&& tcr2HaftBit) != 0
+    (ha, hd, haft)
+  else
+    let tcr := m.sys.tcrEl1
+    let ha := (tcr &&& tcrHaBit) != 0
+    let hd := ha && (tcr &&& tcrHdBit) != 0
+    let haft := ha && isTcr2El1Enabled m &&
+      (effectiveTcr2El1 m &&& tcr2HaftBit) != 0
+    (ha, hd, haft)
+
+def stage1HwUpdateActive (m : MachineState) : Bool :=
+  (stage1HafControls m).1
 
 /-- Arm IsD128Enabled for a specific exception level, including the VHE host
     EL2 requirement that HCR_EL2.E2H is active. -/

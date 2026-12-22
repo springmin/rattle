@@ -1725,7 +1725,7 @@ tcr2DisCH0Bit = 0x4000
 abbrev pub tcr2DisCH1Bit : ℕ
 tcr2DisCH1Bit = 0x8000
 abbrev pub tcr2WritableMask : ℕ
-tcr2WritableMask = 0xC02E
+tcr2WritableMask = 0xC82E
 abbrev pub tcr3PieBit : ℕ
 tcr3PieBit = 0x800000000
 abbrev pub tcr3PoeBit : ℕ
@@ -1751,6 +1751,21 @@ abbrev pub vtcrEl2HdBit : ℕ
 vtcrEl2HdBit = 0x400000
 abbrev pub vtcrEl2HaftBit : ℕ
 vtcrEl2HaftBit = 0x100000000000
+-- Stage-1 HAFDBS control bits.
+abbrev pub tcrHaBit : ℕ
+tcrHaBit = 0x8000000000
+abbrev pub tcrHdBit : ℕ
+tcrHdBit = 0x10000000000
+abbrev pub tcrSingleRangeHaBit : ℕ
+tcrSingleRangeHaBit = 0x200000
+abbrev pub tcrSingleRangeHdBit : ℕ
+tcrSingleRangeHdBit = 0x400000
+abbrev pub tcrEl3HaftBit : ℕ
+tcrEl3HaftBit = 0x40000000000
+abbrev pub tcr2HaftBit : ℕ
+tcr2HaftBit = 0x800
+abbrev pub stage1DirtyStateBit : ℕ
+stage1DirtyStateBit = 0x80
 -- HAFDBS descriptor bits.
 abbrev pub descriptorAccessFlagBit : ℕ
 descriptorAccessFlagBit = 0x400

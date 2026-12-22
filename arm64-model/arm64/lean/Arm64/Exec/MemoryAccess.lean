@@ -6,29 +6,33 @@ import Arm64.State.System
 namespace Arm64
 
 /-- Stage-1 translation for an explicit access privilege, applying the
-    effective FEAT_NV1, FEAT_PAN and FEAT_PAN3 permission controls and
-    selecting VMSAv9-128 descriptors when TCR2/TCR_EL3.D128 is active. -/
-def translateStage1For (m : MachineState) (va : UInt64) (access : AccessType)
-    (priv : AccessPrivilege) : TranslationResult :=
+    effective FEAT_NV1, FEAT_PAN/FEAT_PAN3 controls, hardware AF/dirty
+    controls from the active TCR, and selecting VMSAv9-128 descriptors when
+    D128 is active. Returns the possibly updated descriptor memory. -/
+def translateStage1ForUpdate (m : MachineState) (va : UInt64) (access : AccessType)
+    (priv : AccessPrivilege) : TranslationResult × Memory :=
+  let (ha, hd, haft) := stage1HafControls m
   if d128Enabled m then
     match stage1D128Setup m with
     | some (g, ttbr, w) =>
-        translateAccessD128 g ttbr m.cpu.mem va access priv
+        translateAccessD128WithHwUpdate g ttbr m.cpu.mem va access priv
           (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m)
-          (s1PermConfig m) w
-    | none => .fault (.translationAt 0)
+          (s1PermConfig m) w ha hd haft
+    | none => (.fault (.translationAt 0), m.cpu.mem)
   else
-    translateAccessWithConfig .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
+    translateAccessWithConfigHwUpdate .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
       (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m)
+      ha hd haft
+
+/-- Stage-1 translation for an explicit access privilege (result-only view). -/
+def translateStage1For (m : MachineState) (va : UInt64) (access : AccessType)
+    (priv : AccessPrivilege) : TranslationResult :=
+  (translateStage1ForUpdate m va access priv).1
 
 private def tlbEntryPermitted (m : MachineState) (e : TlbEntry)
     (access : AccessType) (priv : AccessPrivilege) : Bool :=
   checkPermissionFull e.attrs access priv (nv1Stage1Enabled m)
     (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m)
-
-private def translateStage1 (m : MachineState) (va : UInt64)
-    (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
-  translateStage1For m va access priv
 
 inductive AccessOutcome where
   | ok (value : UInt64) (m : MachineState)
@@ -134,10 +138,12 @@ def mmuLoad64 (m : MachineState) (va : UInt64) : AccessOutcome :=
     .ok (m.cpu.mem.read64 va) m
   else
     let priv := dataAccessPrivilege m
-    match translateStage1 m va .read priv with
-    | .ok pa _ => .ok (m.cpu.mem.read64 pa) m
+    let (tr, mem') := translateStage1ForUpdate m va .read priv
+    let mMem := { m with cpu := { m.cpu with mem := mem' } }
+    match tr with
+    | .ok pa _ => .ok (mMem.cpu.mem.read64 pa) mMem
     | .fault f =>
-        let m' := translationFaultState m f va
+        let m' := translationFaultState mMem f va
         .fault m' f
 
 /-- Store 64 bits through stage-1 MMU when enabled; faults enter the synchronous vector. -/
@@ -146,11 +152,13 @@ def mmuStore64 (m : MachineState) (va value : UInt64) : AccessOutcome :=
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 va value } }
   else
     let priv := dataAccessPrivilege m
-    match translateStage1 m va .write priv with
+    let (tr, mem') := translateStage1ForUpdate m va .write priv
+    let mMem := { m with cpu := { m.cpu with mem := mem' } }
+    match tr with
     | .ok pa _ =>
-        .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 pa value } }
+        .ok 0 { mMem with cpu := { mMem.cpu with mem := mMem.cpu.mem.write64 pa value } }
     | .fault f =>
-        let m' := translationFaultState m f va
+        let m' := translationFaultState mMem f va
         .fault m' f
 
 
@@ -160,19 +168,21 @@ def mmuLoad64Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
     .ok (m.cpu.mem.read64 va) m
   else
     let priv := dataAccessPrivilege m
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if tlbEntryPermitted m e .read priv then
           .ok (m.cpu.mem.read64 (e.paPage ||| (va &&& 0xFFF))) m
         else
           .fault (translationFaultState m .permission va) .permission
     | none =>
-        match translateStage1 m va .read priv with
+        let (tr, mem') := translateStage1ForUpdate m va .read priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok (m.cpu.mem.read64 pa) { m with tlb := tlb' }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok (mMem.cpu.mem.read64 pa) { mMem with tlb := tlb' }
         | .fault f =>
-            let m' := translationFaultState m f va
+            let m' := translationFaultState mMem f va
             .fault m' f
 
 /-- MMU store with a 4 KiB TLB cache in `MachineState.tlb`. -/
@@ -181,7 +191,7 @@ def mmuStore64Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 va value } }
   else
     let priv := dataAccessPrivilege m
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if tlbEntryPermitted m e .write priv then
           let pa := e.paPage ||| (va &&& 0xFFF)
@@ -189,12 +199,14 @@ def mmuStore64Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
         else
           .fault (translationFaultState m .permission va) .permission
     | none =>
-        match translateStage1 m va .write priv with
+        let (tr, mem') := translateStage1ForUpdate m va .write priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write64 pa value } }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok 0 { mMem with tlb := tlb', cpu := { mMem.cpu with mem := mMem.cpu.mem.write64 pa value } }
         | .fault f =>
-            let m' := translationFaultState m f va
+            let m' := translationFaultState mMem f va
             .fault m' f
 
 
@@ -204,19 +216,21 @@ def mmuLoad32Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
     .ok (m.cpu.mem.read32 va).toUInt64 m
   else
     let priv := dataAccessPrivilege m
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if tlbEntryPermitted m e .read priv then
           .ok (m.cpu.mem.read32 (e.paPage ||| (va &&& 0xFFF))).toUInt64 m
         else
           .fault (translationFaultState m .permission va) .permission
     | none =>
-        match translateStage1 m va .read priv with
+        let (tr, mem') := translateStage1ForUpdate m va .read priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok (m.cpu.mem.read32 pa).toUInt64 { m with tlb := tlb' }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok (mMem.cpu.mem.read32 pa).toUInt64 { mMem with tlb := tlb' }
         | .fault f =>
-            let m' := translationFaultState m f va
+            let m' := translationFaultState mMem f va
             .fault m' f
 
 /-- MMU 32-bit store with TLB. -/
@@ -225,7 +239,7 @@ def mmuStore32Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write32 va value.toUInt32 } }
   else
     let priv := dataAccessPrivilege m
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if tlbEntryPermitted m e .write priv then
           let pa := e.paPage ||| (va &&& 0xFFF)
@@ -233,12 +247,14 @@ def mmuStore32Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
         else
           .fault (translationFaultState m .permission va) .permission
     | none =>
-        match translateStage1 m va .write priv with
+        let (tr, mem') := translateStage1ForUpdate m va .write priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write32 pa value.toUInt32 } }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok 0 { mMem with tlb := tlb', cpu := { mMem.cpu with mem := mMem.cpu.mem.write32 pa value.toUInt32 } }
         | .fault f =>
-            let m' := translationFaultState m f va
+            let m' := translationFaultState mMem f va
             .fault m' f
 
 
@@ -259,19 +275,21 @@ def mmuLoadSizedPriv (m : MachineState) (va : UInt64) (size : Nat)
   if !mmuEnabled m.sys.sctlrEl1 then
     .ok (readN m.cpu.mem va size) m
   else
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if tlbEntryPermitted m e .read priv then
           .ok (readN m.cpu.mem (e.paPage ||| (va &&& 0xFFF)) size) m
         else
           .fault (translationFaultState m .permission va) .permission
     | none =>
-        match translateStage1 m va .read priv with
+        let (tr, mem') := translateStage1ForUpdate m va .read priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok (readN m.cpu.mem pa size) { m with tlb := tlb' }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok (readN mMem.cpu.mem pa size) { mMem with tlb := tlb' }
         | .fault f =>
-            let m' := translationFaultState m f va
+            let m' := translationFaultState mMem f va
             .fault m' f
 
 /-- Generic 1/2/4/8-byte MMU store with TLB caching and explicit privilege. -/
@@ -280,7 +298,7 @@ def mmuStoreSizedPriv (m : MachineState) (va value : UInt64) (size : Nat)
   if !mmuEnabled m.sys.sctlrEl1 then
     .ok 0 { m with cpu := { m.cpu with mem := writeN m.cpu.mem va value size } }
   else
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if tlbEntryPermitted m e .write priv then
           let pa := e.paPage ||| (va &&& 0xFFF)
@@ -288,12 +306,14 @@ def mmuStoreSizedPriv (m : MachineState) (va value : UInt64) (size : Nat)
         else
           .fault (translationFaultState m .permission va) .permission
     | none =>
-        match translateStage1 m va .write priv with
+        let (tr, mem') := translateStage1ForUpdate m va .write priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := writeN m.cpu.mem pa value size } }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok 0 { mMem with tlb := tlb', cpu := { mMem.cpu with mem := writeN mMem.cpu.mem pa value size } }
         | .fault f =>
-            let m' := translationFaultState m f va
+            let m' := translationFaultState mMem f va
             .fault m' f
 
 /-- Generic 1/2/4/8-byte MMU load with TLB caching. -/
@@ -318,7 +338,7 @@ def mmuStoreByteMops (m : MachineState) (va : UInt64) (value : UInt8)
   if !mmuEnabled m.sys.sctlrEl1 then
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write8 va value } }
   else
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if tlbEntryPermitted m e .write priv then
           let pa := e.paPage ||| (va &&& 0xFFF)
@@ -326,12 +346,14 @@ def mmuStoreByteMops (m : MachineState) (va : UInt64) (value : UInt8)
         else
           .fault (translationFaultStateForAccess m .permission va true) .permission
     | none =>
-        match translateStage1 m va .write priv with
+        let (tr, mem') := translateStage1ForUpdate m va .write priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok 0 { m with tlb := tlb', cpu := { m.cpu with mem := m.cpu.mem.write8 pa value } }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok 0 { mMem with tlb := tlb', cpu := { mMem.cpu with mem := mMem.cpu.mem.write8 pa value } }
         | .fault f =>
-            .fault (translationFaultStateForAccess m f va true) f
+            .fault (translationFaultStateForAccess mMem f va true) f
 
 /-- Translate a FEAT_GCS 64-bit data access through the stage-1 MMU.
     GCS accesses are always 8-byte aligned (Alignment fault otherwise) and use
@@ -345,7 +367,7 @@ def mmuTranslateGcsPriv (m : MachineState) (va : UInt64) (isWrite : Bool)
     .ok va m
   else
     let access : AccessType := if isWrite then .gcsWrite else .gcsRead
-    match m.tlb.lookup va with
+    match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
     | some e =>
         if checkPermissionFull e.attrs access priv (nv1Stage1Enabled m)
             (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m) then
@@ -353,12 +375,14 @@ def mmuTranslateGcsPriv (m : MachineState) (va : UInt64) (isWrite : Bool)
         else
           .fault (translationFaultStateForAccess m .permission va isWrite) .permission
     | none =>
-        match translateStage1For m va access priv with
+        let (tr, mem') := translateStage1ForUpdate m va access priv
+        let mMem := { m with cpu := { m.cpu with mem := mem' } }
+        match tr with
         | .ok pa attrs =>
-            let tlb' := m.tlb.insert va pa attrs
-            .ok pa { m with tlb := tlb' }
+            let tlb' := mMem.tlb.insert va pa attrs
+            .ok pa { mMem with tlb := tlb' }
         | .fault f =>
-            .fault (translationFaultStateForAccess m f va isWrite) f
+            .fault (translationFaultStateForAccess mMem f va isWrite) f
 
 /-- Plan a sequence of GCS accesses: translate every address first, returning
     all PAs and the resulting state (including any TLB fills), or the state

@@ -43,17 +43,19 @@ private inductive FaultLoadResult where
 private def translateFaultLoadRead (m : MachineState) (va : UInt64) :
     TranslationResult × MachineState :=
   let priv := dataAccessPrivilege m
-  match m.tlb.lookup va with
+  match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
   | some e =>
       if checkPermissionFull e.attrs .read priv (nv1Stage1Enabled m)
           (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m) then
         (.ok (e.paPage ||| (va &&& 0xFFF)) e.attrs, m)
       else (.fault .permission, m)
   | none =>
-      match translateStage1For m va .read priv with
+      let (tr, mem') := translateStage1ForUpdate m va .read priv
+      let mMem := { m with cpu := { m.cpu with mem := mem' } }
+      match tr with
       | .ok pa attrs =>
-          (.ok pa attrs, { m with tlb := m.tlb.insert va pa attrs })
-      | .fault f => (.fault f, m)
+          (.ok pa attrs, { mMem with tlb := mMem.tlb.insert va pa attrs })
+      | .fault f => (.fault f, mMem)
 
 /-- Per-element SVE first-fault/non-fault read with stage-1 translation, TLB
     caching and MemSingleNF Device-memory suppression. -/

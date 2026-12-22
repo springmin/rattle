@@ -48,7 +48,7 @@ theorem s1pie_register_bits_and_helpers :
     sysRegClass .tcr2El1 = .el1 ∧ sysRegClass .tcr2El2 = .el2 ∧
     sysRegClass .pirEl3 = .el3 ∧ sysRegClass .porEl3 = .el3 ∧
     tcr2PieBit = 2 ∧ tcr2E0poeBit = 4 ∧ tcr2PoeBit = 8 ∧
-    tcr2WritableMask = 0xC02E ∧ porWritableMask = 0xFFFFFFFF ∧
+    tcr2WritableMask = 0xC82E ∧ porWritableMask = 0xFFFFFFFF ∧
     tcr3PieBit = (1 : UInt64) <<< 35 ∧
     tcr3PoeBit = (1 : UInt64) <<< 36 ∧
     scrPienBit = (1 : UInt64) <<< 45 ∧
@@ -132,7 +132,7 @@ theorem s1pie_register_access_and_traps :
     wPire0.sys.fgt2.s1pie.pire0El1 = 0xFEDCBA9876543210 ∧
     wPor1.sys.fgt2.s1pie.porEl1 = 0xFFFFFFFF ∧
     wPor0.sys.fgt2.s1pie.porEl0 = 0x55667788 ∧
-    rTcr2.cpu.getReg (x 0) = 0xC02E ∧
+    rTcr2.cpu.getReg (x 0) = 0xC82E ∧
     rId.cpu.getReg (x 0) = 0x0000001100111100 ∧
     rEl12El2.cpu.getReg (x 0) = 0xAA ∧ rEl12El2.cpu.pc = 0x2004 ∧
     rEl12Trap.sys.currentEl = .el2 ∧ rEl12Trap.cpu.pc = 0x800400 ∧
@@ -362,7 +362,7 @@ theorem s1pie_el2_el3_register_access :
     rPir2.cpu.getReg (x 0) = 0x1111222233334444 ∧
     rPire02.cpu.getReg (x 0) = 0x5555666677778888 ∧
     rPor2.cpu.getReg (x 0) = 0xFFFFFFFF ∧
-    rTcr2.cpu.getReg (x 0) = 0xC02E ∧
+    rTcr2.cpu.getReg (x 0) = 0xC82E ∧
     rPir12.cpu.getReg (x 0) = 0xAAAABBBBCCCCDDDD ∧
     rPir3.cpu.getReg (x 0) = 0x123456789ABCDEF0 ∧
     rPor3.cpu.getReg (x 0) = 0xFFFFFFFF ∧

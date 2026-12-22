@@ -315,22 +315,24 @@ def VirtMachineState.fetchGuestInstruction (v : VirtMachineState) :
   let pc := v.host.cpu.pc
   let priv : AccessPrivilege :=
     if v.host.sys.pstate.el == .el0 then .user else .kernel
-  let s1 : TranslationResult :=
-    if !mmuEnabled v.host.sys.sctlrEl1 then .ok pc 0
-    else translateStage1For v.host pc .execute priv
+  let (s1, s1mem) :=
+    if !mmuEnabled v.host.sys.sctlrEl1 then (.ok pc 0, v.host.cpu.mem)
+    else translateStage1ForUpdate v.host pc .execute priv
+  let vS1 := { v with host := { v.host with
+    cpu := { v.host.cpu with mem := s1mem } } }
   match s1 with
   | .fault f =>
-      let host' := instructionAbortFaultState v.host f pc
-      .fault { v with host := host' }
+      let host' := instructionAbortFaultState vS1.host f pc
+      .fault { vS1 with host := host' }
   | .ok gpa _ =>
-      if !v.stage2Active then
-        let w := v.host.cpu.mem.read32 gpa
-        .ok { v with host := { v.host with
-          cpu := { v.host.cpu with fetchedInstr := some w } } } w
+      if !vS1.stage2Active then
+        let w := vS1.host.cpu.mem.read32 gpa
+        .ok { vS1 with host := { vS1.host with
+          cpu := { vS1.host.cpu with fetchedInstr := some w } } } w
       else
-        let (s2res, mem2) := v.translateStage2Update gpa .execute priv
-        let vMem := { v with host := { v.host with
-          cpu := { v.host.cpu with mem := mem2 } } }
+        let (s2res, mem2) := vS1.translateStage2Update gpa .execute priv
+        let vMem := { vS1 with host := { vS1.host with
+          cpu := { vS1.host.cpu with mem := mem2 } } }
         match s2res with
         | .fault f =>
             let esr := instructionAbortEsr f
@@ -358,7 +360,8 @@ def VirtMachineState.guestTranslatePriv (v : VirtMachineState) (va : UInt64)
     (access : AccessType) (priv : AccessPrivilege) (wnr : Bool := false) :
     VirtTransOutcome :=
   let s2cfg := v.s2PermConfig
-  match (if v.stage2HwUpdateActive then none else v.vstlb.lookup va) with
+  let tlbBypass := v.stage2HwUpdateActive || stage1HwUpdateActive v.host
+  match (if tlbBypass then none else v.vstlb.lookup va) with
   | some e =>
       if checkStage2Permission e.attrs access priv s2cfg then
         .ok (e.paPage ||| (va &&& 0xFFF)) v
@@ -368,18 +371,19 @@ def VirtMachineState.guestTranslatePriv (v : VirtMachineState) (va : UInt64)
           trapToEl2With v.host v.el2 .synchronous .lowerA64 esr va
         .fault2 { v with host := host', el2 := el2' } .permission
   | none =>
-      let mem := v.host.cpu.mem
-      let s1 : TranslationResult :=
-        if !mmuEnabled v.host.sys.sctlrEl1 then .ok va 0
-        else translateStage1For v.host va access priv
+      let (s1, s1mem) :=
+        if !mmuEnabled v.host.sys.sctlrEl1 then (.ok va 0, v.host.cpu.mem)
+        else translateStage1ForUpdate v.host va access priv
+      let vS1 := { v with host := { v.host with
+        cpu := { v.host.cpu with mem := s1mem } } }
       match s1 with
       | .fault f =>
-          let host' := translationFaultStateForAccess v.host f va wnr
-          .fault1 { v with host := host' } f
+          let host' := translationFaultStateForAccess vS1.host f va wnr
+          .fault1 { vS1 with host := host' } f
       | .ok gpa _ =>
-          let (s2res, mem2) := v.translateStage2Update gpa access priv
-          let vMem := { v with host := { v.host with
-            cpu := { v.host.cpu with mem := mem2 } } }
+          let (s2res, mem2) := vS1.translateStage2Update gpa access priv
+          let vMem := { vS1 with host := { vS1.host with
+            cpu := { vS1.host.cpu with mem := mem2 } } }
           match s2res with
           | .ok pa attrs2 =>
               let tlb' := vMem.vstlb.insert va pa attrs2
@@ -417,18 +421,20 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
     let needsAssuredCheck :=
       (v.el2.vtcrEl2 &&& (vtcrEl2AssuredOnlyBit ||| vtcrEl2GcshBit)) != 0
     let fresh : VirtTransOutcome :=
-      let s1 : TranslationResult :=
-        if !mmuEnabled v.host.sys.sctlrEl1 then .ok va 0
-        else translateStage1For v.host va
+      let (s1, s1mem) :=
+        if !mmuEnabled v.host.sys.sctlrEl1 then (.ok va 0, v.host.cpu.mem)
+        else translateStage1ForUpdate v.host va
           (if isWrite then .gcsWrite else .gcsRead) priv
+      let vS1 := { v with host := { v.host with
+        cpu := { v.host.cpu with mem := s1mem } } }
       match s1 with
       | .fault f =>
-          let host' := translationFaultStateForAccess v.host f va isWrite
-          .fault1 { v with host := host' } f
+          let host' := translationFaultStateForAccess vS1.host f va isWrite
+          .fault1 { vS1 with host := host' } f
       | .ok gpa attrs1 =>
-          let (s2res, mem2) := v.translateStage2Update gpa s2Access priv
-          let vMem := { v with host := { v.host with
-            cpu := { v.host.cpu with mem := mem2 } } }
+          let (s2res, mem2) := vS1.translateStage2Update gpa s2Access priv
+          let vMem := { vS1 with host := { vS1.host with
+            cpu := { vS1.host.cpu with mem := mem2 } } }
           match s2res with
           | .fault f =>
               let (host', el2') :=
@@ -445,9 +451,10 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
                   trapToEl2With vMem.host vMem.el2 .synchronous .lowerA64
                     (dataAbortEsrForAccess .permission isWrite) va
                 .fault2 { vMem with host := host', el2 := el2' } .permission
+    let tlbBypass := v.stage2HwUpdateActive || stage1HwUpdateActive v.host
     if needsAssuredCheck then fresh
     else
-      match (if v.stage2HwUpdateActive then none else v.vstlb.lookup va) with
+      match (if tlbBypass then none else v.vstlb.lookup va) with
       | some e =>
           if checkStage2Permission e.attrs s2Access priv s2cfg then
             .ok (e.paPage ||| (va &&& 0xFFF)) v

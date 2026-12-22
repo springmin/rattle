@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5041 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -967,6 +967,16 @@ Implemented in `arm64/lean`:
   forced-S2PIE dirty bit[7] setting on writes with HD=1, dirty Permission
   faults with HD=0, 128-bit guest-stage-2 descriptor writeback and D128 guest
   instruction fetch integration, and tests in Arm64Example/D128Hafdbs.lean,
+  stage-1 FEAT_HAF/FEAT_HAFDBS/FEAT_HAFT hardware descriptor updates for
+  64-bit and VMSAv9-128 tables: TCR_EL1 HA[39]/HD[40], VHE-host/non-VHE
+  TCR_EL2 layouts, TCR_EL3 HA[21]/HD[22]/HAFT[42], TCR2_EL1/EL2 HAFT[11] with
+  expanded TCR2 writable mask 0xC82E, `translateAccessWithConfigHwUpdate` and
+  `translateAccessD128WithHwUpdate`, leaf AF[10] and table AF updates when
+  HAFT=1, direct-mode DBM[51]/HD AP[2] clearing, S1PIE/D128 nDirty bit[7]
+  clearing and dirty Permission faults with HD=0, descriptor writeback through
+  stage-1 MMU loads/stores/SVE fault loads/GCS/MOPS/guest fetch and data
+  translation with TLB bypass while HA is active, and tests in
+  Arm64Example/Stage1Hafdbs.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,
