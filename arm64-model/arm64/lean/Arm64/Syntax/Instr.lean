@@ -490,6 +490,10 @@ inductive SmeZtOp where
   | ldapur (bits : UInt32) (signed is64 : Bool) (rt rn : Reg)
       (imm9 : UInt32)
   | stlur (bits : UInt32) (rt rn : Reg) (imm9 : UInt32)
+  | ld64b (rt rn : Reg)
+  | st64b (rt rn : Reg)
+  | st64bv (rs rt rn : Reg)
+  | st64bv0 (rs rt rn : Reg)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
   | satNarrow (kind : SmeSatNarrowKind) (nreg esize : UInt32) (zd zn : Reg)
@@ -867,6 +871,7 @@ inductive SysRegId where
   | ttbr0El1 | ttbr1El1 | sctlrEl1 | sctlr2El1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
+  | accdataEl1
   | tfsre0El1
   | gcrEl1 | rgsrEl1
   | apiaKeyLoEl1 | apiaKeyHiEl1 | apibKeyLoEl1 | apibKeyHiEl1
@@ -940,6 +945,7 @@ def SysRegId.code : SysRegId → UInt32
   | .afsr1El1 => 0xD5385120
   | .amairEl1 => 0xD538A300
   | .zcrEl1 => 0xD5381200
+  | .accdataEl1 => 0xD538D0A0
   | .tfsrEl1 => 0xD5385600
   | .tfsre0El1 => 0xD5385620
   | .gcrEl1 => 0xD53810C0

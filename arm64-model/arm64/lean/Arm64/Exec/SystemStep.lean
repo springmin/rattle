@@ -524,6 +524,10 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none
+      | .ld64b _ _ => ls64AccessTrap? m 0
+      | .st64b _ _ => ls64AccessTrap? m 0
+      | .st64bv _ _ _ => ls64AccessTrap? m 1
+      | .st64bv0 _ _ _ => ls64AccessTrap? m 2
       | .cpaAdd _ _ _ _ => none
       | .cpaMul _ _ _ _ _ => none
       | .sveQv _ _ _ _ _ => checkSveEnabledTarget m
@@ -1029,7 +1033,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match mopsMismatchBeforeExecution? m with
   | some mMops => .running (advance mMops)
   | none =>
-  match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
+  match stepWithSystemVl
+      (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r

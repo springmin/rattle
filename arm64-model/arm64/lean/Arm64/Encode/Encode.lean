@@ -2822,6 +2822,28 @@ def encode (i : Instr) : UInt32 :=
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .msrTcoImm imm =>
                   (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
+              | .ld64b rt rn =>
+                  if rn.val >= 32 || rt.val >= 32 || (rt.val % 2) != 0 ||
+                      rt.val >= 24 then 0
+                  else (0xF83FD000 : UInt32) |||
+                    (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .st64b rt rn =>
+                  if rn.val >= 32 || rt.val >= 32 || (rt.val % 2) != 0 ||
+                      rt.val >= 24 then 0
+                  else (0xF83F9000 : UInt32) |||
+                    (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .st64bv rs rt rn =>
+                  if rs.val >= 32 || rn.val >= 32 || rt.val >= 32 ||
+                      (rt.val % 2) != 0 || rt.val >= 24 then 0
+                  else (0xF820B000 : UInt32) |||
+                    (rs.val.toUInt32 <<< 16) |||
+                    (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .st64bv0 rs rt rn =>
+                  if rs.val >= 32 || rn.val >= 32 || rt.val >= 32 ||
+                      (rt.val % 2) != 0 || rt.val >= 24 then 0
+                  else (0xF820A000 : UInt32) |||
+                    (rs.val.toUInt32 <<< 16) |||
+                    (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .casp is64 acquire release rs rt rn =>
                   if rs.val >= 32 || rt.val >= 32 || rn.val >= 32 then 0
                   else

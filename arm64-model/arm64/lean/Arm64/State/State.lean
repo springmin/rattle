@@ -157,6 +157,8 @@ structure State where
   /-- Effective SCTLR2_ELx.CPTA/CPTM checked-pointer controls. -/
   cpaCpta : Bool := false
   cpaCptm : Bool := false
+  /-- Modeled ACCDATA_EL1 low 32 bits for FEAT_LS64_ACCDATA ST64BV0. -/
+  accdataEl1 : UInt64 := 0
   /-- If non-empty, only these ranges are readable; empty preserves unrestricted
       flat-memory behavior for the pure model. -/
   readRanges : List AddrRange := []

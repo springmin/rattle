@@ -60,6 +60,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .afsr1El1 => m.sys.afsr1El1
   | .amairEl1 => m.sys.amairEl1
   | .zcrEl1 => m.sys.zcrEl1
+  | .accdataEl1 => m.sys.fgt2.accdataEl1 &&& 0xFFFFFFFF
   | .tfsrEl1 => m.sys.mte.tfsrEl1
   | .tfsre0El1 => m.sys.mte.tfsrEl0
   | .gcrEl1 => m.sys.mte.gcrEl1 &&& gcrEl1WritableMask
@@ -312,6 +313,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .afsr1El1 => { m with sys := { m.sys with afsr1El1 := v } }
   | .amairEl1 => { m with sys := { m.sys with amairEl1 := v } }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
+  | .accdataEl1 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with accdataEl1 := v &&& 0xFFFFFFFF } } }
   | .tfsrEl1 => { m with sys := { m.sys with
       mte := { m.sys.mte with tfsrEl1 := v &&& tfsrWritableMask } } }
   | .tfsre0El1 => { m with sys := { m.sys with
@@ -615,7 +618,10 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
 
 def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=
-  match sysRegTrapTarget m id isWrite with
+  if id == .accdataEl1 && m.sys.currentEl == .el0 then
+    some (takeException { m with cpu := s } .synchronous .lowerA64
+      esrForUndefinedInstruction 0)
+  else match sysRegTrapTarget m id isWrite with
   | .none => none
   | .toEl1 =>
       some (takeException { m with cpu := s } .synchronous .lowerA64
@@ -642,7 +648,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match mopsMismatchBeforeExecution? m with
   | some mMops => .running (tickAndService mMops 1)
   | none =>
-  match stepWithSystemVl (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))) with
+  match stepWithSystemVl
+      (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))) with
   | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
   | .halted c => .halted c
   | .fault r => .fault r

@@ -3430,6 +3430,25 @@ def mteChooseTagOrZero (s : State) (exclude0 : UInt64) :
     let rtag := mteChooseNonExcludedTag ((s.rgsrEl1Tag + 1) &&& 0xF) 0 exclude
     (rtag, { s with rgsrEl1Tag := rtag })
 
+def ls64LoadRegisters (st : State) (addr : UInt64) (mem : Memory)
+    (rt : Reg) : State :=
+  let rec go : Nat → State → State
+    | 0, acc => acc
+    | n + 1, acc =>
+        let acc' := go n acc
+        acc'.setReg (x (rt.val + n))
+          (mem.read64 (addr + UInt64.ofNat (8 * n)))
+  go 8 st
+
+def ls64StoreMemory (mem : Memory) (addr : UInt64)
+    (wordAt : Nat → UInt64) : Memory :=
+  let rec go : Nat → Memory → Memory
+    | 0, m => m
+    | n + 1, m =>
+        let m' := go n m
+        m'.write64 (addr + UInt64.ofNat (8 * n)) (wordAt n)
+  go 8 mem
+
 /-- Deterministic Option A stage block size for FEAT_MOPS. -/
 def mopsBlockBytes : Nat := 64
 def mopsMaxCpyFSize : UInt64 := 0x7FFFFFFFFFFFFFFF
@@ -9521,6 +9540,10 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.ldapr _ _ _) => false
   | .smeZtOp (.ldapur _ _ _ _ _ _) => false
   | .smeZtOp (.stlur _ _ _ _) => false
+  | .smeZtOp (.ld64b _ _) => false
+  | .smeZtOp (.st64b _ _) => false
+  | .smeZtOp (.st64bv _ _ _) => false
+  | .smeZtOp (.st64bv0 _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11326,6 +11349,31 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let mem' := writeLeAux s.mem addr (s.getReg rt)
                     (bits / 8).toNat 0
                   .running { next with mem := mem' }
+              | .ld64b rt rn =>
+                  let addr := s.getReg rn true
+                  .running (ls64LoadRegisters next addr s.mem rt)
+              | .st64b rt rn =>
+                  let addr := s.getReg rn true
+                  let mem' := ls64StoreMemory s.mem addr
+                    (fun i => s.getReg (x (rt.val + i)))
+                  .running { next with mem := mem' }
+              | .st64bv rs rt rn =>
+                  let addr := s.getReg rn true
+                  let mem' := ls64StoreMemory s.mem addr
+                    (fun i => s.getReg (x (rt.val + i)))
+                  let st := if rs.val == 31 then next else next.setReg rs 0
+                  .running { st with mem := mem' }
+              | .st64bv0 rs rt rn =>
+                  let addr := s.getReg rn true
+                  let first : UInt64 :=
+                    (s.getReg rt &&& 0xFFFFFFFF00000000) |||
+                      (s.accdataEl1 &&& 0xFFFFFFFF)
+                  let mem' := ls64StoreMemory s.mem addr
+                    (fun i =>
+                      if i == 0 then first
+                      else s.getReg (x (rt.val + i)))
+                  let st := if rs.val == 31 then next else next.setReg rs 0
+                  .running { st with mem := mem' }
               | .sveQv kind bits pg vd zn =>
                   let pred := s.sve.getP pg.toNat
                   let r := sveQvZ kind bits.toNat s.sve.vl pred (s.sve.getZ zn)

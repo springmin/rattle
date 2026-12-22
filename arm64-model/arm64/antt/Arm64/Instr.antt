@@ -603,6 +603,10 @@ pub data Instr : Type 0 where
   ldapr : ℕ → Reg → Reg → Instr
   ldapur : ℕ → Bool → Bool → Reg → Reg → ℕ → Instr
   stlur : ℕ → Reg → Reg → ℕ → Instr
+  ld64b : Reg → Reg → Instr
+  st64b : Reg → Reg → Instr
+  st64bv : Reg → Reg → Reg → Instr
+  st64bv0 : Reg → Reg → Reg → Instr
   cpaAdd : Bool → Reg → Reg → Reg → Instr
   cpaMul : Bool → Reg → Reg → Reg → Reg → Instr
   sveCpaAdd : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
@@ -4285,3 +4289,31 @@ abbrev pub stlurXEncoding : ℕ
 stlurXEncoding = 0xD9000041
 abbrev pub stlurWEncoding : ℕ
 stlurWEncoding = 0x99000041
+
+-- FEAT_LS64 single-copy atomic 64-byte load/store encodings.
+abbrev pub ls64Ld64bBase : ℕ
+ls64Ld64bBase = 0xF83FD000
+abbrev pub ls64St64bBase : ℕ
+ls64St64bBase = 0xF83F9000
+abbrev pub ls64St64bvBase : ℕ
+ls64St64bvBase = 0xF820B000
+abbrev pub ls64St64bv0Base : ℕ
+ls64St64bv0Base = 0xF820A000
+abbrev pub ls64LoadMask : ℕ
+ls64LoadMask = 0xFFFFFC00
+abbrev pub ls64StoreMask : ℕ
+ls64StoreMask = 0xFFE0FC00
+abbrev pub ls64RnShift : ℕ
+ls64RnShift = 5
+abbrev pub ls64RtShift : ℕ
+ls64RtShift = 0
+abbrev pub ls64RsShift : ℕ
+ls64RsShift = 16
+abbrev pub ls64Ld64bEncoding : ℕ
+ls64Ld64bEncoding = 0xF83FD020
+abbrev pub ls64St64bEncoding : ℕ
+ls64St64bEncoding = 0xF83F9020
+abbrev pub ls64St64bvEncoding : ℕ
+ls64St64bvEncoding = 0xF820B062
+abbrev pub ls64St64bv0Encoding : ℕ
+ls64St64bv0Encoding = 0xF820A062

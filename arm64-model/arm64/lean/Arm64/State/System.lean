@@ -65,6 +65,8 @@ structure Fgt2Regs where
   sctlr2El1 : UInt64 := 0
   sctlr2El2 : UInt64 := 0
   sctlr2El3 : UInt64 := 0
+  /-- ACCDATA_EL1 low 32-bit accelerator data for FEAT_LS64_ACCDATA. -/
+  accdataEl1 : UInt64 := 0
   tcrMaskEl1 : UInt64 := 0
   tcr2MaskEl1 : UInt64 := 0
   cpacrAliasEl1 : UInt64 := 0
@@ -557,6 +559,8 @@ def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
 def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
 def scrApkBit : UInt64 := (1 : UInt64) <<< 16
+def scrEnas0Bit : UInt64 := (1 : UInt64) <<< 36
+def scrAdenBit : UInt64 := (1 : UInt64) <<< 37
 def scrSctlr2enBit : UInt64 := (1 : UInt64) <<< 44
 def scrApiBit : UInt64 := (1 : UInt64) <<< 17
 def scrAtaBit : UInt64 := (1 : UInt64) <<< 26
@@ -574,9 +578,14 @@ def sctlrAtaBit : UInt64 := (1 : UInt64) <<< 43
 /-- FEAT_MTE_STORE_ONLY store-only tag check controls. -/
 def sctlrTcso0Bit : UInt64 := (1 : UInt64) <<< 58
 def sctlrTcsoBit : UInt64 := (1 : UInt64) <<< 59
+/-- FEAT_LS64 access-enable bits SCTLR_ELx.EnASR/EnAS0/EnALS. -/
+def sctlrEnAsrBit : UInt64 := (1 : UInt64) <<< 54
+def sctlrEnAs0Bit : UInt64 := (1 : UInt64) <<< 55
+def sctlrEnAlsBit : UInt64 := (1 : UInt64) <<< 56
 /-- FEAT_MOPS enable bit SCTLR_ELx.MSCEn[33] and mismatch ESR base. -/
 def sctlrMscenBit : UInt64 := (1 : UInt64) <<< 33
 def esrForMopsMismatchBase : UInt32 := 0x9E000000
+def otherInstrTrapEsrBase : UInt32 := 0x2A000000
 
 /-- SCTLR_ELx.TCF/TCF0 tag check fault mode fields ([41:40] / [39:38]). -/
 def sctlrTcf0Shift : Nat := 38
@@ -1391,6 +1400,46 @@ def syncCpaToCpu (m : MachineState) : MachineState :=
       cpaCpta := effectiveCpta m
       cpaCptm := effectiveCptm m } }
 
+def syncLs64ToCpu (m : MachineState) : MachineState :=
+  { m with cpu := { m.cpu with
+      accdataEl1 := m.sys.fgt2.accdataEl1 &&& 0xFFFFFFFF } }
+
+/-- LS64 LS64 instruction access check (OtherInstrTrap EC=0x0A).
+    `kind`: 0 = LD64B/ST64B (EnALS/ISS 2), 1 = ST64BV (EnASR/ISS 0),
+    2 = ST64BV0 (EnAS0/ISS 1). -/
+def ls64TrapTarget? (m : MachineState) (kind : Nat) : Option ExceptionLevel :=
+  let el := m.sys.currentEl
+  let inHost0 := elIsInHost m .el0
+  let sctlrBit : UInt64 :=
+    if kind == 0 then sctlrEnAlsBit
+    else if kind == 1 then sctlrEnAsrBit else sctlrEnAs0Bit
+  let hcrxBit : UInt64 :=
+    if kind == 0 then hcrxEnalsBit
+    else if kind == 1 then hcrxEnasrBit else hcrxEnas0Bit
+  let base : Option ExceptionLevel :=
+    if el == .el0 then
+      if !inHost0 then
+        if (m.sys.sctlrEl1 &&& sctlrBit) == 0 then
+          some (if effectiveTge m then .el2 else .el1)
+        else if !isHcrxEl2Enabled m || (m.sys.hcrxEl2 &&& hcrxBit) == 0 then
+          some .el2
+        else none
+      else
+        if (m.sys.sctlrEl2 &&& sctlrBit) == 0 then some .el2 else none
+    else if el == .el1 then
+      if !isHcrxEl2Enabled m || (m.sys.hcrxEl2 &&& hcrxBit) == 0 then
+        some .el2
+      else none
+    else none
+  if kind == 2 then
+    match base with
+    | some t => some t
+    | none =>
+        if el != .el3 && (m.sys.scrEl3 &&& scrEnas0Bit) == 0 then
+          some .el3
+        else none
+  else base
+
 /-- ESR value for a PAuth instruction trap: EC=0x09, IL=1. -/
 def esrForPacTrap : UInt32 := 0x26000000
 
@@ -1781,6 +1830,7 @@ inductive AccessTrapKind where
   | sme (etype : SmeAccessTrapType)
   | undefinedInstruction
   | pacTrap
+  | otherInstr (iss : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 /-- An access trap plus the architectural target EL passed to the trap helper. -/
@@ -1996,6 +2046,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
     | .fpAccess => target0 == .el1 && effectiveTge m
     | .undefinedInstruction => false
     | .pacTrap => false
+    | .otherInstr _ => false
   let target := if routeToEl2 then .el2 else target0
   let esr :=
     match trap.kind with
@@ -2005,6 +2056,7 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
         if routeToEl2 then (0 : UInt32) else esrForFpAccessTrap
     | .undefinedInstruction => esrForUndefinedInstruction
     | .pacTrap => esrForPacTrap
+    | .otherInstr iss => otherInstrTrapEsrBase ||| (iss &&& 0x1FFFFFF)
   let source :=
     if m.sys.currentEl == target then svcSource m.sys.pstate else .lowerA64
   match target with
@@ -2012,6 +2064,14 @@ def takeAccessTrap (m : MachineState) (trap : AccessTrap) : MachineState :=
   | .el2 => takeExceptionToEl2 m .synchronous source esr
   | .el1 => takeException m .synchronous source esr
   | .el0 => m
+
+def ls64AccessTrap? (m : MachineState) (kind : Nat) : Option AccessTrap :=
+  match ls64TrapTarget? m kind with
+  | some target =>
+      let iss : UInt32 :=
+        if kind == 0 then 2 else if kind == 1 then 0 else 1
+      some { kind := .otherInstr iss, target := target }
+  | none => none
 
 /-- Architectural privilege/access class of a modeled system register. -/
 inductive SysRegClass where
@@ -2040,7 +2100,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
-  | .tfsre0El1
+  | .tfsre0El1 | .accdataEl1
   | .gcrEl1 | .rgsrEl1
   | .apiaKeyLoEl1 | .apiaKeyHiEl1 | .apibKeyLoEl1 | .apibKeyHiEl1
   | .apdaKeyLoEl1 | .apdaKeyHiEl1 | .apdbKeyLoEl1 | .apdbKeyHiEl1
@@ -2262,6 +2322,7 @@ def fgtReadBit? : SysRegId → Option Nat
   | .mairEl1 => some 24
   | .revidrEl1 => some 28
   | .sctlrEl1 | .sctlr2El1 => some 29
+  | .accdataEl1 => some 50
   | .tcrEl1 => some 32
   | .tpidrEl1 => some 33
   | .tpidrroEl0 => some 34
@@ -2298,6 +2359,7 @@ def fgtWriteBit? : SysRegId → Option Nat
   | .lorSaEl1 => some 23
   | .mairEl1 => some 24
   | .sctlrEl1 | .sctlr2El1 => some 29
+  | .accdataEl1 => some 50
   | .tcrEl1 => some 32
   | .tpidrEl1 => some 33
   | .tpidrroEl0 => some 34
@@ -2429,7 +2491,11 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
       else if el == .el0 || el == .el1 then .toEl2
       else .none
   | .el1 =>
-      if id == .sctlr2El1 then
+      if id == .accdataEl1 then
+        if el == .el0 then .toEl1
+        else if el != .el3 && (m.sys.scrEl3 &&& scrAdenBit) == 0 then .toEl3
+        else .none
+      else if id == .sctlr2El1 then
         if el == .el0 then .toEl1
         else if el == .el1 then
           let tvm := (m.sys.hcrEl2 &&& hcrTvmBit) != 0

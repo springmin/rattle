@@ -1026,6 +1026,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5385120 then some .afsr1El1
   else if base = 0xD538A300 then some .amairEl1
   else if base = 0xD5381200 then some .zcrEl1
+  else if base = 0xD538D0A0 then some .accdataEl1
   else if base = 0xD5385600 then some .tfsrEl1
   else if base = 0xD5385620 then some .tfsre0El1
   else if base = 0xD53810C0 then some .gcrEl1
@@ -1627,6 +1628,24 @@ def decodeMops? (w : UInt32) : Option Instr :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if (w &&& 0xFFFFFC00) = 0xF83FD000 then
+    let rt := regField w 0
+    if (rt.val % 2) != 0 || rt.val >= 24 then none
+    else some (.vFp (.misc (.smeZtOp (.ld64b rt (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0xF83F9000 then
+    let rt := regField w 0
+    if (rt.val % 2) != 0 || rt.val >= 24 then none
+    else some (.vFp (.misc (.smeZtOp (.st64b rt (regField w 5)))))
+  else if (w &&& 0xFFE0FC00) = 0xF820B000 then
+    let rt := regField w 0
+    if (rt.val % 2) != 0 || rt.val >= 24 then none
+    else some (.vFp (.misc (.smeZtOp (.st64bv
+      (regField w 16) rt (regField w 5)))))
+  else if (w &&& 0xFFE0FC00) = 0xF820A000 then
+    let rt := regField w 0
+    if (rt.val % 2) != 0 || rt.val >= 24 then none
+    else some (.vFp (.misc (.smeZtOp (.st64bv0
+      (regField w 16) rt (regField w 5)))))
   else if (w &&& 0x3FFFFC00) = 0x38BFC000 then
     let sz := (w >>> 30) &&& 3
     let bits : UInt32 :=
