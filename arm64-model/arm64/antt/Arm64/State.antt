@@ -826,6 +826,8 @@ abbrev pub ichHcrNpieBit : ℕ
 ichHcrNpieBit = 8
 abbrev pub gicDefaultPriority : ℕ
 gicDefaultPriority = 128
+abbrev pub gicNumPriorityBanks : ℕ
+gicNumPriorityBanks = 2
 abbrev pub gicGroup1All : ℕ
 gicGroup1All = 0xFFFFFFFFFFFFFFFF
 abbrev pub gicIgrpenEnableBit : ℕ

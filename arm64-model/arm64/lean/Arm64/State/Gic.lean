@@ -38,6 +38,8 @@ def ichHcrNpieBit : UInt64 := 8
 
 def defaultListRegs : List VgicListReg := [{}, {}, {}, {}]
 def defaultGicPriorities : List UInt8 := List.replicate 64 0x80
+/-- Number of per-interrupt priority banks (Secure and Non-secure). -/
+def gicNumPriorityBanks : Nat := 2
 def defaultSpiTargets : List Nat := List.replicate 32 0
 
 private def setNatListAtAux : List Nat → Nat → Nat → List Nat
@@ -189,7 +191,12 @@ structure GicState where
   spiTargets : List Nat := defaultSpiTargets
   cpuMask : UInt64 := 1
   runningPriority : UInt8 := 0xFF
+  /-- Secure CPU interface running priority bank. -/
+  runningPrioritySecure : UInt8 := 0xFF
+  /-- Non-secure per-interrupt priority bank (GICD/GICR NS view). -/
   priorities : List UInt8 := defaultGicPriorities
+  /-- Secure per-interrupt priority bank (Secure/EL3 register view). -/
+  prioritiesSecure : List UInt8 := defaultGicPriorities
   priorityDropped : UInt64 := 0
   maintenancePending : Bool := false
   lpiEntries : List LpiEntry := []
@@ -256,26 +263,62 @@ private def lowestSet (fuel : Nat) (x : UInt64) : Option Nat :=
       if (x &&& gicBit (64 - n)) != 0 then some (64 - n)
       else lowestSet n x
 
+/-- Per-interrupt priority for a security bank; `secure = true` selects the
+    Secure priority view and `false` the Non-secure view. -/
+def GicState.irqPriorityFor (g : GicState) (secure : Bool) (irq : Nat) : UInt8 :=
+  if secure then g.prioritiesSecure.getD irq 0xFF
+  else g.priorities.getD irq 0xFF
+
+/-- Non-secure view priority accessor (legacy default). -/
 def GicState.irqPriority (g : GicState) (irq : Nat) : UInt8 :=
-  g.priorities.getD irq 0xFF
+  g.irqPriorityFor false irq
 
-def GicState.setPriority (g : GicState) (irq : Nat) (p : UInt8) : GicState :=
+/-- Secure view priority accessor. -/
+def GicState.irqPrioritySecure (g : GicState) (irq : Nat) : UInt8 :=
+  g.irqPriorityFor true irq
+
+def GicState.setPriorityFor (g : GicState) (secure : Bool) (irq : Nat)
+    (p : UInt8) : GicState :=
   if irq >= 64 then g else
-    { g with priorities := setListAtAux g.priorities irq p }
+    if secure then
+      { g with prioritiesSecure := setListAtAux g.prioritiesSecure irq p }
+    else
+      { g with priorities := setListAtAux g.priorities irq p }
 
-private def priorityAllowedMaskAuxFor (g : GicState) (pmr : UInt8) :
+/-- Legacy convenience setter updating both security priority banks. -/
+def GicState.setPriority (g : GicState) (irq : Nat) (p : UInt8) : GicState :=
+  (g.setPriorityFor false irq p).setPriorityFor true irq p
+
+def GicState.setNonSecurePriority (g : GicState) (irq : Nat) (p : UInt8) : GicState :=
+  g.setPriorityFor false irq p
+
+def GicState.setSecurePriority (g : GicState) (irq : Nat) (p : UInt8) : GicState :=
+  g.setPriorityFor true irq p
+
+def GicState.prioritiesDefaultFor (g : GicState) (secure : Bool) : Bool :=
+  if secure then g.prioritiesSecure == defaultGicPriorities
+  else g.priorities == defaultGicPriorities
+
+private def priorityAllowedMaskAuxFor (g : GicState) (secure : Bool) (pmr : UInt8) :
     Nat → Nat → UInt64 → UInt64
   | 0, _, acc => acc
   | n + 1, i, acc =>
-      let allowed := g.irqPriority i < pmr
-      priorityAllowedMaskAuxFor g pmr n (i + 1)
+      let allowed := g.irqPriorityFor secure i < pmr
+      priorityAllowedMaskAuxFor g secure pmr n (i + 1)
         (if allowed then acc ||| gicBit i else acc)
 
+def GicState.priorityAllowedMaskForSecurity (g : GicState) (secure : Bool)
+    (pmr : UInt8) : UInt64 :=
+  priorityAllowedMaskAuxFor g secure pmr 64 0 0
+
 def GicState.priorityAllowedMaskFor (g : GicState) (pmr : UInt8) : UInt64 :=
-  priorityAllowedMaskAuxFor g pmr 64 0 0
+  g.priorityAllowedMaskForSecurity false pmr
 
 def GicState.priorityAllowedMask (g : GicState) : UInt64 :=
   g.priorityAllowedMaskFor g.priorityMask
+
+def GicState.priorityAllowedMaskSecure (g : GicState) : UInt64 :=
+  g.priorityAllowedMaskForSecurity true g.priorityMaskSecure
 
 def GicState.setGroup (g : GicState) (irq : Nat) (isGroup1 : Bool) : GicState :=
   if irq >= 64 then g else
@@ -387,19 +430,33 @@ private def runningPriorityAux (g : GicState) : Nat → Nat → UInt8 → UInt8
 def GicState.eoiMode (g : GicState) : Bool :=
   (g.iccCtlrEl1 &&& 2) != 0
 
-def GicState.recomputeRunningPriority (g : GicState) : UInt8 :=
-  let effActive := g.active &&& ~~~g.priorityDropped
-  if g.priorities == defaultGicPriorities then
+def GicState.runningPriorityFor (g : GicState) (secure : Bool) : UInt8 :=
+  if secure then g.runningPrioritySecure else g.runningPriority
+
+private def recomputeRunningPriorityWithMask (g : GicState) (secure : Bool)
+    (effActive : UInt64) : UInt8 :=
+  if g.prioritiesDefaultFor secure then
     if effActive != 0 then 0x80 else 0xFF
   else
     let rec go (fuel i : Nat) (best : UInt8) : UInt8 :=
       match fuel with
       | 0 => best
       | f + 1 =>
-          let p := g.irqPriority i
+          let p := g.irqPriorityFor secure i
           let best' := if (effActive &&& gicBit i) != 0 && p < best then p else best
           go f (i + 1) best'
     go 64 0 0xFF
+
+/-- Non-secure/legacy running priority over the active set. -/
+def GicState.recomputeRunningPriority (g : GicState) : UInt8 :=
+  let effActive := g.active &&& ~~~g.priorityDropped
+  recomputeRunningPriorityWithMask g false effActive
+
+/-- Secure running priority over active Secure (Group0/Group1S) interrupts. -/
+def GicState.recomputeRunningPrioritySecure (g : GicState) : UInt8 :=
+  let effActive := g.active &&& ~~~g.priorityDropped
+  let secureGroups := g.group0Mask ||| g.group1SMask
+  recomputeRunningPriorityWithMask g true (effActive &&& secureGroups)
 
 private def pickPendingNmiLpiAux (best : Option (UInt8 × Nat)) :
     List LpiEntry → Option (UInt8 × Nat)
@@ -464,22 +521,22 @@ def GicState.pendingNmi? (g : GicState) : Option Nat :=
 
 /-- Select the highest-priority pending interrupt from an allowed mask,
     applying the supplied priority mask view. -/
-private def pickPendingAllowed (g : GicState) (allowed : UInt64) (pmr : UInt8) :
-    Option Nat :=
+private def pickPendingAllowed (g : GicState) (allowed : UInt64) (pmr : UInt8)
+    (secure : Bool) : Option Nat :=
   let pre := g.pending &&& g.enabled &&& ~~~g.active &&& allowed &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
-  else if pmr == 0xFF && g.priorities == defaultGicPriorities then
+  else if pmr == 0xFF && g.prioritiesDefaultFor secure then
     lowestSet 64 base
   else
-    let due := base &&& g.priorityAllowedMaskFor pmr
+    let due := base &&& g.priorityAllowedMaskForSecurity secure pmr
     let rec pick (fuel : Nat) (i : Nat) (best : Option (UInt8 × Nat)) :
         Option (UInt8 × Nat) :=
       match fuel with
       | 0 => best
       | f + 1 =>
           if (due &&& gicBit i) != 0 then
-            let p := g.irqPriority i
+            let p := g.irqPriorityFor secure i
             match best with
             | none => pick f (i + 1) (some (p, i))
             | some (bp, _) =>
@@ -492,22 +549,22 @@ private def pickPendingAllowed (g : GicState) (allowed : UInt64) (pmr : UInt8) :
 /-- Pick the highest-priority pending Non-secure Group1 IRQ (respecting the
     Non-secure PMR and the current routing target). -/
 def GicState.pendingIrq? (g : GicState) : Option Nat :=
-  pickPendingAllowed g g.group1NSAllowedMask g.priorityMask
+  pickPendingAllowed g g.group1NSAllowedMask g.priorityMask false
 
 /-- Pick the highest-priority pending Group0 FIQ (respecting the legacy/NS
     PMR and routing). When DS=1 Group0 is disabled so this returns none. -/
 def GicState.pendingFiq? (g : GicState) : Option Nat :=
-  pickPendingAllowed g g.group0AllowedMask g.priorityMask
+  pickPendingAllowed g g.group0AllowedMask g.priorityMask false
 
 /-- Secure view: highest-priority pending Secure Group1 IRQ using the
     Secure priority mask bank. -/
 def GicState.pendingSecureIrq? (g : GicState) : Option Nat :=
-  pickPendingAllowed g g.group1SAllowedMask g.priorityMaskSecure
+  pickPendingAllowed g g.group1SAllowedMask g.priorityMaskSecure true
 
 /-- Secure view: highest-priority pending Group0 FIQ using the Secure
     priority mask bank. -/
 def GicState.pendingSecureFiq? (g : GicState) : Option Nat :=
-  pickPendingAllowed g g.group0AllowedMask g.priorityMaskSecure
+  pickPendingAllowed g g.group0AllowedMask g.priorityMaskSecure true
 
 def GicState.pendingIrqForSecurity? (g : GicState) (secure : Bool) :
     Option Nat :=
@@ -521,7 +578,7 @@ def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
   let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1NSAllowedMask &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
-  else if g.priorities == defaultGicPriorities then
+  else if g.prioritiesDefaultFor false then
     lowestSet 64 base
   else
     let rec pick (fuel : Nat) (i : Nat) (best : Option (UInt8 × Nat)) :
@@ -530,7 +587,7 @@ def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
       | 0 => best
       | f + 1 =>
           if (base &&& gicBit i) != 0 then
-            let p := g.irqPriority i
+            let p := g.irqPriorityFor false i
             match best with
             | none => pick f (i + 1) (some (p, i))
             | some (bp, _) =>
@@ -554,12 +611,15 @@ def GicState.deactivate (g : GicState) (irq : Nat) : GicState :=
     let g1 := { g with
       active := g.active &&& ~~~bit
       priorityDropped := g.priorityDropped &&& ~~~bit }
-    { g1 with runningPriority := g1.recomputeRunningPriority }
+    { g1 with
+        runningPriority := g1.recomputeRunningPriority
+        runningPrioritySecure := g1.recomputeRunningPrioritySecure }
 
 def GicState.preemptibleIrq? (g : GicState) : Option Nat :=
   match g.pendingIrq? with
   | none => none
-  | some irq => if g.irqPriority irq < g.runningPriority then some irq else none
+  | some irq =>
+      if g.irqPriorityFor false irq < g.runningPriorityFor false then some irq else none
 
 def GicState.acknowledge (g : GicState) : Option Nat × GicState :=
   match g.preemptibleIrq? with
@@ -575,7 +635,8 @@ def GicState.acknowledge (g : GicState) : Option Nat × GicState :=
 def GicState.preemptibleFiq? (g : GicState) : Option Nat :=
   match g.pendingFiq? with
   | none => none
-  | some irq => if g.irqPriority irq < g.runningPriority then some irq else none
+  | some irq =>
+      if g.irqPriorityFor false irq < g.runningPriorityFor false then some irq else none
 
 /-- Acknowledge the highest-priority pending Group0 FIQ, activating it. -/
 def GicState.acknowledgeFiq (g : GicState) : Option Nat × GicState :=
@@ -592,7 +653,8 @@ def GicState.acknowledgeFiq (g : GicState) : Option Nat × GicState :=
 def GicState.preemptibleSecureIrq? (g : GicState) : Option Nat :=
   match g.pendingSecureIrq? with
   | none => none
-  | some irq => if g.irqPriority irq < g.runningPriority then some irq else none
+  | some irq =>
+      if g.irqPriorityFor true irq < g.runningPriorityFor true then some irq else none
 
 def GicState.acknowledgeSecureIrq (g : GicState) : Option Nat × GicState :=
   match g.preemptibleSecureIrq? with
@@ -603,12 +665,14 @@ def GicState.acknowledgeSecureIrq (g : GicState) : Option Nat × GicState :=
                           active := g.active ||| bit,
                           priorityDropped := g.priorityDropped &&& ~~~bit,
                           lastAck := irq }
-      (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+      (some irq, { g1 with
+        runningPrioritySecure := g1.recomputeRunningPrioritySecure })
 
 def GicState.preemptibleSecureFiq? (g : GicState) : Option Nat :=
   match g.pendingSecureFiq? with
   | none => none
-  | some irq => if g.irqPriority irq < g.runningPriority then some irq else none
+  | some irq =>
+      if g.irqPriorityFor true irq < g.runningPriorityFor true then some irq else none
 
 def GicState.acknowledgeSecureFiq (g : GicState) : Option Nat × GicState :=
   match g.preemptibleSecureFiq? with
@@ -619,7 +683,8 @@ def GicState.acknowledgeSecureFiq (g : GicState) : Option Nat × GicState :=
                           active := g.active ||| bit,
                           priorityDropped := g.priorityDropped &&& ~~~bit,
                           lastAck := irq }
-      (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+      (some irq, { g1 with
+        runningPrioritySecure := g1.recomputeRunningPrioritySecure })
 
 /-- Acknowledge the highest-priority pending NMI, activating it. Handles both
     INTIDs 0..63 bitmap NMIs and Non-maskable LPIs. -/
@@ -642,7 +707,9 @@ def GicState.acknowledgeNmi (g : GicState) : Option Nat × GicState :=
                             active := g.active ||| bit,
                             priorityDropped := g.priorityDropped &&& ~~~bit,
                             lastAck := irq }
-        (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+        (some irq, { g1 with
+          runningPriority := g1.recomputeRunningPriority
+          runningPrioritySecure := g1.recomputeRunningPrioritySecure })
 
 def GicState.eoi (g : GicState) (irq : Nat) : GicState :=
   if irq >= 8192 then
@@ -659,12 +726,16 @@ def GicState.eoi (g : GicState) (irq : Nat) : GicState :=
         if (g.active &&& bit) != 0 then
           { g with priorityDropped := g.priorityDropped ||| bit }
         else g
-      { g1 with runningPriority := g1.recomputeRunningPriority }
+      { g1 with
+        runningPriority := g1.recomputeRunningPriority
+        runningPrioritySecure := g1.recomputeRunningPrioritySecure }
     else
       let g1 := { g with
         active := g.active &&& ~~~bit
         priorityDropped := g.priorityDropped &&& ~~~bit }
-      { g1 with runningPriority := g1.recomputeRunningPriority }
+      { g1 with
+        runningPriority := g1.recomputeRunningPriority
+        runningPrioritySecure := g1.recomputeRunningPrioritySecure }
 
 def GicState.setCpuMask (g : GicState) (mask : UInt64) : GicState :=
   { g with cpuMask := mask }
@@ -2367,17 +2438,26 @@ private def setWord32 (x : UInt64) (wordIndex : Nat) (v : UInt32) : UInt64 :=
   else if wordIndex == 1 then (x &&& (0x00000000FFFFFFFF : UInt64)) ||| (v.toUInt64 <<< 32)
   else x
 
-private def getPriorityWord (g : GicState) (base : Nat) : UInt32 :=
-  let p0 := g.irqPriority base
-  let p1 := g.irqPriority (base + 1)
-  let p2 := g.irqPriority (base + 2)
-  let p3 := g.irqPriority (base + 3)
+private def getPriorityWordFor (g : GicState) (secure : Bool)
+    (base : Nat) : UInt32 :=
+  let p0 := g.irqPriorityFor secure base
+  let p1 := g.irqPriorityFor secure (base + 1)
+  let p2 := g.irqPriorityFor secure (base + 2)
+  let p3 := g.irqPriorityFor secure (base + 3)
   p0.toUInt32 ||| (p1.toUInt32 <<< 8) ||| (p2.toUInt32 <<< 16) ||| (p3.toUInt32 <<< 24)
 
-private def setPriorityWord (g : GicState) (base : Nat) (v : UInt32) : GicState :=
+private def getPriorityWord (g : GicState) (base : Nat) : UInt32 :=
+  getPriorityWordFor g true base
+
+private def setPriorityWordFor (g : GicState) (secure : Bool)
+    (base : Nat) (v : UInt32) : GicState :=
   let b (j : Nat) : UInt8 := ((v >>> UInt32.ofNat (8 * j)) &&& 0xFF).toUInt8
-  g.setPriority base (b 0) |>.setPriority (base + 1) (b 1)
-    |>.setPriority (base + 2) (b 2) |>.setPriority (base + 3) (b 3)
+  g.setPriorityFor secure base (b 0) |>.setPriorityFor secure (base + 1) (b 1)
+    |>.setPriorityFor secure (base + 2) (b 2) |>.setPriorityFor secure (base + 3) (b 3)
+
+private def setPriorityWord (g : GicState) (base : Nat) (v : UInt32) : GicState :=
+  let g1 := setPriorityWordFor g false base v
+  setPriorityWordFor g1 true base v
 
 private def nsMaskWord (g : GicState) (w : Nat) : UInt32 :=
   if w >= 2 then 0
@@ -2387,20 +2467,20 @@ private def getPriorityWordMasked (g : GicState) (base : Nat)
     (mask : UInt64) : UInt32 :=
   let b (j : Nat) : UInt32 :=
     let idx := base + j
-    if (mask &&& gicBit idx) != 0 then (g.irqPriority idx).toUInt32 else 0
+    if (mask &&& gicBit idx) != 0 then (g.irqPriorityFor false idx).toUInt32 else 0
   b 0 ||| (b 1 <<< 8) ||| (b 2 <<< 16) ||| (b 3 <<< 24)
 
 private def setPriorityWordMasked (g : GicState) (base : Nat) (v : UInt32)
     (mask : UInt64) : GicState :=
   let b (j : Nat) : UInt8 := ((v >>> UInt32.ofNat (8 * j)) &&& 0xFF).toUInt8
-  let g1 := if (mask &&& gicBit base) != 0 then g.setPriority base (b 0) else g
+  let g1 := if (mask &&& gicBit base) != 0 then g.setPriorityFor false base (b 0) else g
   let g2 :=
-    if (mask &&& gicBit (base + 1)) != 0 then g1.setPriority (base + 1) (b 1)
+    if (mask &&& gicBit (base + 1)) != 0 then g1.setPriorityFor false (base + 1) (b 1)
     else g1
   let g3 :=
-    if (mask &&& gicBit (base + 2)) != 0 then g2.setPriority (base + 2) (b 2)
+    if (mask &&& gicBit (base + 2)) != 0 then g2.setPriorityFor false (base + 2) (b 2)
     else g2
-  if (mask &&& gicBit (base + 3)) != 0 then g3.setPriority (base + 3) (b 3)
+  if (mask &&& gicBit (base + 3)) != 0 then g3.setPriorityFor false (base + 3) (b 3)
   else g3
 
 /-- Minimal GICD memory-mapped register read used by the GICv3 model. -/
@@ -2524,13 +2604,17 @@ def GicState.gicrWrite (g : GicState) (offset : Nat) (v : UInt64) : GicState :=
              vpeActive := (v &&& vpendValidBit) != 0 }
   else g
 
-/-- Secure register-view reads/writes of GICD. -/
+/-- Secure register-view reads/writes of GICD. Priority registers access the
+    Secure priority bank; legacy `gicdRead` also uses that bank. -/
 def GicState.gicdReadSecure (g : GicState) (offset : Nat) : UInt64 :=
   g.gicdRead offset
 
 def GicState.gicdWriteSecure (g : GicState) (offset : Nat) (v : UInt64) :
     GicState :=
-  g.gicdWrite offset v
+  if offset >= 0x400 && offset < 0x500 && (offset - 0x400) % 4 == 0 then
+    setPriorityWordFor g true (((offset - 0x400) / 4) * 4) v.toUInt32
+  else
+    g.gicdWrite offset v
 
 /-- Non-secure GICD view: only Group1 Non-secure interrupts are visible; the
     CTLR NS view exposes EnableGrp1NS and DS but not EnableGrp0/EnableGrp1S,
@@ -2631,13 +2715,16 @@ def GicState.gicdWriteNonSecure (g : GicState) (offset : Nat) (v : UInt64) :
     else g
   else g
 
-/-- Secure GICR view. -/
+/-- Secure GICR view: priority registers access the Secure bank. -/
 def GicState.gicrReadSecure (g : GicState) (offset : Nat) : UInt64 :=
   g.gicrRead offset
 
 def GicState.gicrWriteSecure (g : GicState) (offset : Nat) (v : UInt64) :
     GicState :=
-  g.gicrWrite offset v
+  if offset >= 0x10400 && offset < 0x10420 && (offset - 0x10400) % 4 == 0 then
+    setPriorityWordFor g true (((offset - 0x10400) / 4) * 4) v.toUInt32
+  else
+    g.gicrWrite offset v
 
 /-- Non-secure GICR view: masks SGI/PPI enable, pending, priority and INMIR0
     state to Group1 Non-secure INTIDs and hides secure group configuration. -/
@@ -3257,6 +3344,51 @@ theorem gic_secure_nonsecure_priority_views :
     getWord32 gR3.enabled 0 = 0x80 ∧
     getWord32 gR4.pending 0 = 0x80 ∧
     getWord32 gR5.group1 0 = 0x80 := by
+  native_decide
+
+theorem gic_per_interrupt_secure_nonsecure_priority_split :
+    let base : GicState :=
+      ({} : GicState).setGroup 7 true |>.setGroup 8 true
+        |>.setGroupSecure 8 true |>.setSecureGroup1Enabled true
+        |>.setPriorityFor false 7 0x40 |>.setPriorityFor true 7 0x60
+        |>.setPriorityFor false 8 0x80 |>.setPriorityFor true 8 0x20
+        |>.raiseIrq 7 |>.raiseIrq 8
+    let gNsMask := base.setPriorityMaskFor false 0x30
+    let gSecMask := base.setPriorityMaskFor true 0x10
+    let gShowSec := base.gicdWriteSecure 0x404 0x10203040
+    let gShowNs := base.gicdWriteNonSecure 0x404 0x11223344
+    let gR1 := base.gicrWriteSecure 0x10404 0x01020304
+    let gR2 := base.gicrWriteNonSecure 0x10404 0x11223344
+    let ackS := base.acknowledgeSecureIrq
+    gicNumPriorityBanks = 2 ∧
+    base.pendingIrq? = some 7 ∧
+    base.pendingSecureIrq? = some 8 ∧
+    base.irqPriority 7 = 0x40 ∧ base.irqPrioritySecure 7 = 0x60 ∧
+    base.irqPriority 8 = 0x80 ∧ base.irqPrioritySecure 8 = 0x20 ∧
+    base.gicdReadSecure 0x404 = 0x60808080 ∧
+    base.gicdReadNonSecure 0x404 = 0x40808080 ∧
+    base.gicdReadSecure 0x408 = 0x80808020 ∧
+    base.gicdReadNonSecure 0x408 = 0x80808000 ∧
+    base.gicrReadSecure 0x10404 = 0x60808080 ∧
+    base.gicrReadNonSecure 0x10404 = 0x40808080 ∧
+    base.gicrReadSecure 0x10408 = 0x80808020 ∧
+    base.gicrReadNonSecure 0x10408 = 0x80808000 ∧
+    gNsMask.pendingIrq? = none ∧ gNsMask.pendingSecureIrq? = some 8 ∧
+    gSecMask.pendingIrq? = some 7 ∧ gSecMask.pendingSecureIrq? = none ∧
+    gShowSec.irqPrioritySecure 7 = 0x10 ∧
+    gShowSec.irqPriority 7 = 0x40 ∧
+    gShowNs.irqPriority 4 = 0x44 ∧ gShowNs.irqPriority 5 = 0x33 ∧
+    gShowNs.irqPriority 6 = 0x22 ∧ gShowNs.irqPriority 7 = 0x11 ∧
+    gShowNs.irqPrioritySecure 4 = 0x80 ∧
+    gShowNs.irqPrioritySecure 7 = 0x60 ∧
+    gR1.irqPrioritySecure 4 = 0x04 ∧ gR1.irqPrioritySecure 7 = 0x01 ∧
+    gR1.irqPriority 7 = 0x40 ∧
+    gR2.irqPriority 4 = 0x44 ∧ gR2.irqPriority 7 = 0x11 ∧
+    gR2.irqPrioritySecure 7 = 0x60 ∧
+    ackS.1 = some 8 ∧
+    ackS.2.runningPrioritySecure = 0x20 ∧
+    ackS.2.runningPriority = 0xFF ∧
+    (ackS.2.eoi 8).runningPrioritySecure = 0xFF := by
   native_decide
 
 end Arm64

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5009 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5011 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -897,8 +897,13 @@ Implemented in `arm64/lean`:
   secure/priorityMaskSecure and Non-secure priorityMask banks with
   ICC_PMR_EL1 system-register bank selection by security state,
   Group0/Group1S/Group1NS pending selection and secure acknowledge paths,
-  and Arm64Example/GicSysReg.lean. Per-interrupt priority storage remains
-  shared with security-filtered views rather than duplicated arrays,
+  and Arm64Example/GicSysReg.lean. Per-interrupt secure and non-secure
+  priority banks are stored independently (`priorities` and
+  `prioritiesSecure`), secure/NS GICD/GICR priority register accesses update
+  their respective bank (NS writes masked to Group1NS INTIDs), pending
+  selection and PMR filtering use the matching security priority bank, and
+  secure acknowledge/EOI tracks a separate running-priority bank
+  (`runningPrioritySecure`, `gicNumPriorityBanks = 2`),
   FEAT_D128 / VMSAv9-128 128-bit translation table descriptors:
   ID_AA64MMFR3_EL1.D128[35:32]/D128_2[39:36] feature fields, TCR2_EL1/
   TCR2_EL2.D128 bit[5] and DisCH0/DisCH1 bits[14:15], TCR_EL3.D128 bit[38]
