@@ -74,6 +74,7 @@ inductive Syscall where
   | rtSigaction (signo act oldact : UInt64)
   | sigaltstack (ss oldss : UInt64)
   | rtSigprocmask (how set oldset : UInt64)
+  | rtSigsuspend (mask sigsetsize : UInt64)
   | rtSigpending (set sigsetsize : UInt64)
   | rtSigtimedwait (set info timeout sigsetsize : UInt64)
   | rtSigreturn
@@ -172,6 +173,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 132 => .sigaltstack a0 a1
   | 134 => .rtSigaction a0 a1 a2
   | 135 => .rtSigprocmask a0 a1 a2
+  | 133 => .rtSigsuspend a0 a1
   | 136 => .rtSigpending a0 a1
   | 137 => .rtSigtimedwait a0 a1 a2 a3
   | 139 => .rtSigreturn

@@ -297,7 +297,8 @@ def Process.handlerFor (p : Process) (signo : Nat) : Option UInt64 :=
   (p.handlers.find? (fun e => e.1 == signo)).map (fun e => e.2.handler)
 
 /-- Deliver the next signal by writing a frame on the user/alternate stack and jumping to its handler. -/
-def Process.deliverSignalToHandler (p : Process) : Option (SignalFrame × Process) :=
+def Process.deliverSignalToHandlerWithSavedMask (p : Process) (savedBlocked : SigSet) :
+    Option (SignalFrame × Process) :=
   match p.signals.takeDeliverable with
   | (none, _) => none
   | (some signo, sigs') =>
@@ -311,7 +312,7 @@ def Process.deliverSignalToHandler (p : Process) : Option (SignalFrame × Proces
         let frameAddr := (baseSp - UInt64.ofNat SignalFrame.memorySize) &&& ~~~(0xF : UInt64)
         let frame : SignalFrame :=
           { signo := signo, savedPc := p.machine.cpu.pc, savedSp := oldSp,
-            savedBlocked := p.signals.blocked }
+            savedBlocked := savedBlocked }
         let mem := frame.writeToMemory p.machine.cpu.mem frameAddr
         let cpu := { p.machine.cpu with pc := action.handler, sp := frameAddr, mem := mem }
         let p' :=
@@ -320,6 +321,9 @@ def Process.deliverSignalToHandler (p : Process) : Option (SignalFrame × Proces
               signals := { sigs' with
                 blocked := sigs'.blocked ||| sigBit signo ||| action.mask } }
         some (frame, p')
+
+def Process.deliverSignalToHandler (p : Process) : Option (SignalFrame × Process) :=
+  p.deliverSignalToHandlerWithSavedMask p.signals.blocked
 
 /-- Return from a signal handler using the frame stored at `frameAddr`. -/
 def Process.returnFromSignalHandler (p : Process) (frameAddr : UInt64) : Process :=
@@ -1932,6 +1936,24 @@ private def earliestItimerDeadline (p : Process) (now : UInt64) : Option UInt64 
         | none => go best rest
   go none p.itimers
 
+def ProcessTable.rtSigsuspendSyscall (t : ProcessTable) (pid maskPtr sigsetsize : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if sigsetsize != 8 then (t, errnoValue einval)
+      else if maskPtr == 0 then (t, errnoValue efault)
+      else
+        let oldMask := p.signals.blocked
+        let newMask := (p.machine.cpu.mem.read64 maskPtr) &&&
+          ~~~(sigBit sigKill ||| sigBit sigStop)
+        let pSwitched := { p with signals := { p.signals with blocked := newMask } }
+        match pSwitched.deliverSignalToHandlerWithSavedMask oldMask with
+        | some (_, pDelivered) =>
+            let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, pDelivered) else e)
+            ({ t with entries := entries' }, errnoValue eintr)
+        | none => (t, errnoValue eintr)
+
 def ProcessTable.rtSigpendingSyscall (t : ProcessTable) (pid setPtr sigsetsize : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -3273,6 +3295,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
       | .nanosleep req rem => t.nanosleepSyscall pid req rem
       | .getitimer which curr => t.getitimerSyscall pid which curr
+      | .rtSigsuspend maskPtr sigsetsize => t.rtSigsuspendSyscall pid maskPtr sigsetsize
       | .rtSigpending setPtr sigsetsize => t.rtSigpendingSyscall pid setPtr sigsetsize
       | .rtSigtimedwait setPtr infoPtr timeoutPtr sigsetsize =>
           t.rtSigtimedwaitSyscall pid setPtr infoPtr timeoutPtr sigsetsize

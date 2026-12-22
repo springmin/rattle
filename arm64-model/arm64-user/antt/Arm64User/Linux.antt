@@ -754,3 +754,7 @@ abbrev pub sysRtSigpending : ℕ
 sysRtSigpending = 136
 abbrev pub sysRtSigtimedwait : ℕ
 sysRtSigtimedwait = 137
+
+-- rt_sigsuspend syscall number.
+abbrev pub sysRtSigsuspend : ℕ
+sysRtSigsuspend = 133

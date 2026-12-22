@@ -1570,6 +1570,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let mut timerfds : Array (UInt64 × TimerFdState) := #[]
   let mut nextTimerFdId : UInt64 := 1
   let mut virtualNs : UInt64 := 0
+  let mut sigsuspends : Array (UInt64 × UInt64 × Bool) := #[]
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
@@ -1585,7 +1586,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
       let pending := match findProcess? processes t.pid with | some p => p.groupPending | none => 0
       let groupReady := (pending &&& ~~~t.signals.blocked) != 0
       let blocked := t.waitingFutex.isSome || t.waitingWait4.isSome ||
-        t.waitingWaitid.isSome || t.waitingPipeRead.isSome
+        t.waitingWaitid.isSome || t.waitingPipeRead.isSome ||
+        sigsuspends.any (fun e => e.1 == t.tid && e.2.2)
       if !t.exited && (!blocked || t.signals.nextDeliverable?.isSome || groupReady) then
         picked := some j
       k := k + 1
@@ -1713,6 +1715,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         st := st'; threadSignals := sigs'
         proc := { proc with handlers := handlers' }
         threadSigQueue := q'
+        sigsuspends := sigsuspends.map (fun e =>
+          if e.1 == t0.tid then (e.1, e.2.1, false) else e)
     | none => pure ()
 
     -- Keep the model's readable address ranges synchronized with the process
@@ -3700,6 +3704,21 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 let size := mem.read64 (ss + 16)
                 threadAlt := if flags == ssDisable then {} else { sp := ssp, size := size, flags := flags }
                 st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysRtSigsuspend then
+              let maskPtr := s'.getReg (x 0)
+              let sigsetsize := s'.getReg (x 1)
+              if sigsetsize != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if maskPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let oldMask := threadSignals.blocked
+                let newMask := (s'.mem.read64 maskPtr) &&&
+                  ~~~(sigBit sigKill ||| sigBit sigStop)
+                threadSignals := { threadSignals with blocked := newMask }
+                sigsuspends := (sigsuspends.filter (fun e => e.1 != t0.tid)) ++
+                  [(t0.tid, oldMask, true)]
+                st := s'.setReg (x 0) (errnoValue eintr)
             else if nr == Linux.sysRtSigpending then
               let setPtr := s'.getReg (x 0)
               let sigsetsize := s'.getReg (x 1)
@@ -3799,7 +3818,15 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysRtSigreturn then
               let (stRestored, blockedRestored) := restoreSignalFrame s'.mem s'.sp s'
-              threadSignals := { threadSignals with blocked := blockedRestored }
+              let savedSusp := sigsuspends.find? (fun e => e.1 == t0.tid)
+              let finalBlocked :=
+                match savedSusp with
+                | some e => e.2.1
+                | none => blockedRestored
+              match savedSusp with
+              | some _ => sigsuspends := sigsuspends.filter (fun e => e.1 != t0.tid)
+              | none => pure ()
+              threadSignals := { threadSignals with blocked := finalBlocked }
               st := stRestored
             else if nr == Linux.sysClockGettime then
               let clockid := s'.getReg (x 0)

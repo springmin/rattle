@@ -341,6 +341,7 @@ abbrev clockResolutionNs : UInt64 := 1
 abbrev sysNanosleep : UInt64 := 101
 abbrev sysGetitimer : UInt64 := 102
 abbrev sysSetitimer : UInt64 := 103
+abbrev sysRtSigsuspend : UInt64 := 133
 abbrev sysRtSigpending : UInt64 := 136
 abbrev sysRtSigtimedwait : UInt64 := 137
 abbrev itimerReal : UInt64 := 0
