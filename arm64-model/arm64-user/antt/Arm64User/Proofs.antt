@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 from std.Path use ◌≡◌, refl
-use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, enoexecErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysGetpid, sysGetppid, sysClone, sysSetpgid, sysGetpgid, sysGetsid, sysSetsid, epermErrno, sysTgkill, sysTkill, sysKill, waitPidSelfGroup, waitPidAny, futexWaitOp, futexWakeOp, cloneThreadFlag, cloneVmFlag, processPrivateVmId, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024, sysReadv, sysWritev, sysSetTidAddress, sysGetgid, sysGetegid, sysGetrandom, iovMaxCount, iovSizeBytes, grndNonblockFlag, grndRandomFlag, grndInsecureFlag, grndValidFlagsMask, getrandomByteStep, getrandomByteSeed, getrandomLimit, sysWaitid, waitidPAll, waitidPPid, waitidPPgid, waitExitedFlag, waitNowaitFlag, waitidSupportedOptionsMask, cldExitedCode, siginfoSize, siginfoSignoOffset, siginfoErrnoOffset, siginfoCodeOffset, siginfoPidOffset, siginfoUidOffset, siginfoStatusOffset, siginfoUtimeOffset, siginfoStimeOffset, sysSetRobustList, sysGetRobustList, sysRseq, robustListHeadSize, rseqAreaSize, rseqFlagUnregister, rseqSig, ebusyErrno, sysPrlimit64, rlimInfinity, rlimitNofile, rlimitStack, rlimitNlimits, prlimitStructSize, rlimitNofileCurDefault, rlimitNofileMaxDefault, rlimitStackCurDefault, sysDup, sysDup3, sysClose, sysPipe2, oCloexec, oNonblock, pipe2SupportedFlagsMask, dup3SupportedFlagsMask, ebadfErrno, eagainErrno, emfileErrno, epipeErrno, sysOpenat, sysLseek, sysNewfstatat, oRdonly, oWronly, oRdwr, oAccmode, oCreat, oTrunc, openatSupportedFlagsMask, atFdcwd, seekSet, seekCur, seekEnd, mapShared, statStructSize, statModeOffset, statNlinkOffset, statSizeOffset, statBlksizeOffset, statBlocksOffset, statFileModeReg, statBlksizeValue, eaccesErrno, espipeErrno, sysMunmap, mapPrivate, mapAnonymous, sysMkdirat, sysUnlinkat, sysSymlinkat, sysGetdents64, sysReadlinkat, oDirectory, atRemoveDir, atSymlinkNofollow, dirent64NameOffset, dtDir, dtReg, dtLnk, statFileModeDir, statFileModeLnk, eexistErrno, enotdirErrno, eisdirErrno, enotemptyErrno, shebangMaxLine, shebangRecursionLimit, eloopErrno, sysFcntl, sysTruncate, sysFtruncate, sysFsync, sysFdatasync, fDupFd, fGetFd, fSetFd, fGetFl, fSetFl, fDupFdCloexec, fdCloexec, oAppend, fcntlSetFlMask, sysEventfd2, sysEpollCreate1, sysEpollCtl, sysEpollPwait, sysStatx, efdSemaphore, eventfdValidFlagsMask, epollCloexec, epollCtlAdd, epollCtlDel, epollCtlMod, epollIn, epollOut, epollErr, epollHup, epollRdHup, epollEventSize, epollEventDataOffset, statxStructSize, statxBasicStats, statxReservedMask, stxMaskOffset, stxBlksizeOffset, stxNlinkOffset, stxModeOffset, stxInoOffset, stxSizeOffset, stxBlocksOffset, sysSocket, sysSocketpair, sysBind, sysListen, sysAccept, sysAccept4, sysConnect, sysGetsockname, sysGetpeername, sysSetsockopt, sysGetsockopt, sysShutdown, afUnix, afInet, sockStream, sockTypeMask, sockCloexec, sockNonblock, sockFlagsMask, solSocket, soReuseAddr, shutRd, shutWr, shutRdwr, sockaddrInSize, loopbackAddr, eafnosupportErrno, esocktnosupportErrno, eprotonosupportErrno, eaddrinuseErrno, eisconnErrno, enotconnErrno, econnrefusedErrno, sysSignalfd4, sfdCloexec, sfdNonblock, signalfdFlagsMask, signalfdInfoSize, ssiSignoOffset, ssiErrnoOffset, ssiCodeOffset, ssiPidOffset, ssiUidOffset, sysTimerfdCreate, sysTimerfdSettime, sysTimerfdGettime, tfdCloexec, tfdNonblock, tfdFlagsMask, clockRealtime, clockMonotonic, clockBoottime, timerAbstime, itimerspecSize, itimerspecIntervalOffset, itimerspecValueOffset, nanosPerSec, sysClockGetres, sysClockNanosleep, clockRealtimeBaseNs, clockResolutionNs, sysPpoll, sysPselect6, pollIn, pollOut, pollErr, pollHup, pollNval, pollfdSize, pollfdEventsOffset, fdSetBytes, fdSetMaxFds, pselectSigsetSize, sigAlrm, sigVtalrm, sigProf, sysNanosleep, sysGetitimer, sysSetitimer, itimerReal, itimerVirtual, itimerProf, itimerNtimers, itimervalSize, itimervalIntervalOffset, itimervalValueOffset, microsPerSec, sysRtSigpending, sysRtSigtimedwait, sysRtSigsuspend, sysRenameat, sysRenameat2, renameNoreplace, renameExchange, renameWhiteout, renameSupportedFlagsMask}
+use Arm64User.Linux.{sysRead, sysWrite, sysExit, sysExitGroup, sysWait4, waitNohangFlag, waitUntracedFlag, echildErrno, enoexecErrno, eintrErrno, waitStatusExitShift, sysBrk, sysMmap, sysClockGettime, sysRtSigaction, sysRtSigprocmask, sysRtSigreturn, sysRtSigqueueinfo, sysRtTgsigqueueinfo, sysExecve, sigKill, sigIll, sigSegv, sigTerm, sysFutex, sysGettid, sysGetpid, sysGetppid, sysClone, sysSetpgid, sysGetpgid, sysGetsid, sysSetsid, epermErrno, sysTgkill, sysTkill, sysKill, waitPidSelfGroup, waitPidAny, futexWaitOp, futexWakeOp, cloneThreadFlag, cloneVmFlag, processPrivateVmId, sysSigaltstack, saOnStackFlag, saRestartFlag, saNodeferFlag, saResethandFlag, ssDisableFlag, runnerSignalFrameBaseSize, runnerSignalFrameSize, signalFrameSiginfoSize, signalFrameSiginfoCodeOffset, signalFrameSiginfoPidOffset, signalFrameSiginfoUidOffset, siUserCode, signalFrameSiginfoUnionOffset, siTkillCode, siQueueCode, siIllIllopc, siSegvMapErr, siSegvAccErr, esrUnknownInsn, esrDataAbortLowerEl, esrDataAbortTranslationL0, esrDataAbortPermissionL3, esrDataAbortReadMap, esrDataAbortWritePerm, signalFrameFaultAddressOffset, signalFrameUcontextFaultAddressOffset, signalFrameUcontextPcOffset, signalFrameUcontextEsrValueOffset, signalFrameEsrValueOffset, sigRtMin, sigRtMax, signalFrameSiginfoValueOffset, signalGroupBitWidth, signalGroupMaxSignal, signalFrameSveFlagsSm, signalFrameUcontextOffset, signalFrameUcontextSize, signalFrameMcontextOffset, signalFrameRegsOffset, signalFrameSpOffset, signalFramePcOffset, signalFramePstateOffset, signalFrameReservedOffset, signalFrameReservedSize, signalFrameGprCount, signalFrameFpsimdOffset, signalFrameFpsimdMagic, signalFrameFpsimdSize, signalFrameFpsrOffset, signalFrameFpcrOffset, signalFrameVRegBase, signalFrameVRegCount, signalFrameSveMagic, signalFrameExtraMagic, signalFrameEsrOffset, signalFrameEsrMagic, signalFrameEsrSize, signalFrameSveDirectOffset, signalFrameExtraDataOffset, signalFrameTerminatorSize, signalFrameSveHeaderSize, signalFrameSveZCount, signalFrameSvePCount, signalFrameSveContextSizeVl128, signalFrameSizeVl128, signalFrameExtraHeaderSize, signalFrameSizeVl1024, sysReadv, sysWritev, sysSetTidAddress, sysGetgid, sysGetegid, sysGetrandom, iovMaxCount, iovSizeBytes, grndNonblockFlag, grndRandomFlag, grndInsecureFlag, grndValidFlagsMask, getrandomByteStep, getrandomByteSeed, getrandomLimit, sysWaitid, waitidPAll, waitidPPid, waitidPPgid, waitExitedFlag, waitNowaitFlag, waitidSupportedOptionsMask, cldExitedCode, siginfoSize, siginfoSignoOffset, siginfoErrnoOffset, siginfoCodeOffset, siginfoPidOffset, siginfoUidOffset, siginfoStatusOffset, siginfoUtimeOffset, siginfoStimeOffset, sysSetRobustList, sysGetRobustList, sysRseq, robustListHeadSize, rseqAreaSize, rseqFlagUnregister, rseqSig, ebusyErrno, sysPrlimit64, rlimInfinity, rlimitNofile, rlimitStack, rlimitNlimits, prlimitStructSize, rlimitNofileCurDefault, rlimitNofileMaxDefault, rlimitStackCurDefault, sysDup, sysDup3, sysClose, sysPipe2, oCloexec, oNonblock, pipe2SupportedFlagsMask, dup3SupportedFlagsMask, ebadfErrno, eagainErrno, emfileErrno, epipeErrno, sysOpenat, sysLseek, sysNewfstatat, oRdonly, oWronly, oRdwr, oAccmode, oCreat, oTrunc, openatSupportedFlagsMask, atFdcwd, seekSet, seekCur, seekEnd, mapShared, statStructSize, statModeOffset, statNlinkOffset, statSizeOffset, statBlksizeOffset, statBlocksOffset, statFileModeReg, statBlksizeValue, eaccesErrno, espipeErrno, sysMunmap, mapPrivate, mapAnonymous, sysMkdirat, sysUnlinkat, sysSymlinkat, sysGetdents64, sysReadlinkat, oDirectory, atRemoveDir, atSymlinkNofollow, dirent64NameOffset, dtDir, dtReg, dtLnk, statFileModeDir, statFileModeLnk, eexistErrno, enotdirErrno, eisdirErrno, enotemptyErrno, shebangMaxLine, shebangRecursionLimit, eloopErrno, sysFcntl, sysTruncate, sysFtruncate, sysFsync, sysFdatasync, fDupFd, fGetFd, fSetFd, fGetFl, fSetFl, fDupFdCloexec, fdCloexec, oAppend, fcntlSetFlMask, sysEventfd2, sysEpollCreate1, sysEpollCtl, sysEpollPwait, sysStatx, efdSemaphore, eventfdValidFlagsMask, epollCloexec, epollCtlAdd, epollCtlDel, epollCtlMod, epollIn, epollOut, epollErr, epollHup, epollRdHup, epollEventSize, epollEventDataOffset, statxStructSize, statxBasicStats, statxReservedMask, stxMaskOffset, stxBlksizeOffset, stxNlinkOffset, stxModeOffset, stxInoOffset, stxSizeOffset, stxBlocksOffset, sysSocket, sysSocketpair, sysBind, sysListen, sysAccept, sysAccept4, sysConnect, sysGetsockname, sysGetpeername, sysSetsockopt, sysGetsockopt, sysShutdown, afUnix, afInet, sockStream, sockTypeMask, sockCloexec, sockNonblock, sockFlagsMask, solSocket, soReuseAddr, shutRd, shutWr, shutRdwr, sockaddrInSize, loopbackAddr, eafnosupportErrno, esocktnosupportErrno, eprotonosupportErrno, eaddrinuseErrno, eisconnErrno, enotconnErrno, econnrefusedErrno, sysSignalfd4, sfdCloexec, sfdNonblock, signalfdFlagsMask, signalfdInfoSize, ssiSignoOffset, ssiErrnoOffset, ssiCodeOffset, ssiPidOffset, ssiUidOffset, sysTimerfdCreate, sysTimerfdSettime, sysTimerfdGettime, tfdCloexec, tfdNonblock, tfdFlagsMask, clockRealtime, clockMonotonic, clockBoottime, timerAbstime, itimerspecSize, itimerspecIntervalOffset, itimerspecValueOffset, nanosPerSec, sysClockGetres, sysClockNanosleep, clockRealtimeBaseNs, clockResolutionNs, sysPpoll, sysPselect6, pollIn, pollOut, pollErr, pollHup, pollNval, pollfdSize, pollfdEventsOffset, fdSetBytes, fdSetMaxFds, pselectSigsetSize, sigAlrm, sigVtalrm, sigProf, sysNanosleep, sysGetitimer, sysSetitimer, itimerReal, itimerVirtual, itimerProf, itimerNtimers, itimervalSize, itimervalIntervalOffset, itimervalValueOffset, microsPerSec, sysRtSigpending, sysRtSigtimedwait, sysRtSigsuspend, sysRenameat, sysRenameat2, renameNoreplace, renameExchange, renameWhiteout, renameSupportedFlagsMask, sysUmask, sysGetrusage, sysSysinfo, sysTimes, umaskDefault, umaskMask, rusageSelf, rusageChildren, rusageThread, rusageStructSize, rusageUtimeOffset, rusageStimeOffset, rusageMaxrssOffset, rusageMinfltOffset, rusageMajfltOffset, rusageNsignalsOffset, rusageNvcswOffset, rusageNivcswOffset, sysinfoStructSize, sysinfoUptimeOffset, sysinfoLoadsOffset, sysinfoTotalramOffset, sysinfoFreeramOffset, sysinfoProcsOffset, sysinfoTotalhighOffset, sysinfoMemUnitOffset, sysinfoTotalRam, sysinfoFreeRam, sysinfoMemUnit, clockTck, tmsStructSize, tmsUtimeOffset, tmsStimeOffset, tmsCutimeOffset, tmsCstimeOffset}
 
 linux_read_nr : sysRead ≡ 63
 linux_read_nr = refl
@@ -1062,3 +1062,75 @@ rename_whiteout : renameWhiteout ≡ 4
 rename_whiteout = refl
 rename_supported_flags_mask : renameSupportedFlagsMask ≡ 3
 rename_supported_flags_mask = refl
+
+-- Resource accounting, sysinfo, times and umask constants.
+sys_umask : sysUmask ≡ 166
+sys_umask = refl
+sys_getrusage : sysGetrusage ≡ 165
+sys_getrusage = refl
+sys_sysinfo : sysSysinfo ≡ 179
+sys_sysinfo = refl
+sys_times : sysTimes ≡ 153
+sys_times = refl
+umask_default : umaskDefault ≡ 18
+umask_default = refl
+umask_mask : umaskMask ≡ 511
+umask_mask = refl
+rusage_self : rusageSelf ≡ 0
+rusage_self = refl
+rusage_children : rusageChildren ≡ 18446744073709551615
+rusage_children = refl
+rusage_thread : rusageThread ≡ 1
+rusage_thread = refl
+rusage_struct_size : rusageStructSize ≡ 144
+rusage_struct_size = refl
+rusage_utime_offset : rusageUtimeOffset ≡ 0
+rusage_utime_offset = refl
+rusage_stime_offset : rusageStimeOffset ≡ 16
+rusage_stime_offset = refl
+rusage_maxrss_offset : rusageMaxrssOffset ≡ 32
+rusage_maxrss_offset = refl
+rusage_minflt_offset : rusageMinfltOffset ≡ 64
+rusage_minflt_offset = refl
+rusage_majflt_offset : rusageMajfltOffset ≡ 72
+rusage_majflt_offset = refl
+rusage_nsignals_offset : rusageNsignalsOffset ≡ 120
+rusage_nsignals_offset = refl
+rusage_nvcsw_offset : rusageNvcswOffset ≡ 128
+rusage_nvcsw_offset = refl
+rusage_nivcsw_offset : rusageNivcswOffset ≡ 136
+rusage_nivcsw_offset = refl
+sysinfo_struct_size : sysinfoStructSize ≡ 112
+sysinfo_struct_size = refl
+sysinfo_uptime_offset : sysinfoUptimeOffset ≡ 0
+sysinfo_uptime_offset = refl
+sysinfo_loads_offset : sysinfoLoadsOffset ≡ 8
+sysinfo_loads_offset = refl
+sysinfo_totalram_offset : sysinfoTotalramOffset ≡ 32
+sysinfo_totalram_offset = refl
+sysinfo_freeram_offset : sysinfoFreeramOffset ≡ 40
+sysinfo_freeram_offset = refl
+sysinfo_procs_offset : sysinfoProcsOffset ≡ 80
+sysinfo_procs_offset = refl
+sysinfo_totalhigh_offset : sysinfoTotalhighOffset ≡ 88
+sysinfo_totalhigh_offset = refl
+sysinfo_mem_unit_offset : sysinfoMemUnitOffset ≡ 104
+sysinfo_mem_unit_offset = refl
+sysinfo_total_ram : sysinfoTotalRam ≡ 67108864
+sysinfo_total_ram = refl
+sysinfo_free_ram : sysinfoFreeRam ≡ 33554432
+sysinfo_free_ram = refl
+sysinfo_mem_unit : sysinfoMemUnit ≡ 1
+sysinfo_mem_unit = refl
+clock_tck : clockTck ≡ 100
+clock_tck = refl
+tms_struct_size : tmsStructSize ≡ 32
+tms_struct_size = refl
+tms_utime_offset : tmsUtimeOffset ≡ 0
+tms_utime_offset = refl
+tms_stime_offset : tmsStimeOffset ≡ 8
+tms_stime_offset = refl
+tms_cutime_offset : tmsCutimeOffset ≡ 16
+tms_cutime_offset = refl
+tms_cstime_offset : tmsCstimeOffset ≡ 24
+tms_cstime_offset = refl

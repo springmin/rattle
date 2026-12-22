@@ -358,6 +358,46 @@ abbrev itimervalSize : Nat := 32
 abbrev itimervalIntervalOffset : Nat := 0
 abbrev itimervalValueOffset : Nat := 16
 abbrev microsPerSec : UInt64 := 1000000
+
+/-- Resource accounting, sysinfo, times and umask ABI constants. -/
+abbrev sysUmask : UInt64 := 166
+abbrev sysGetrusage : UInt64 := 165
+abbrev sysSysinfo : UInt64 := 179
+abbrev sysTimes : UInt64 := 153
+abbrev umaskDefault : UInt64 := 0x12
+abbrev umaskMask : UInt64 := 0x1FF
+abbrev rusageSelf : UInt64 := 0
+abbrev rusageChildren : UInt64 := 0xFFFFFFFFFFFFFFFF
+abbrev rusageThread : UInt64 := 1
+abbrev rusageStructSize : Nat := 144
+abbrev rusageUtimeOffset : Nat := 0
+abbrev rusageStimeOffset : Nat := 16
+abbrev rusageMaxrssOffset : Nat := 32
+abbrev rusageMinfltOffset : Nat := 64
+abbrev rusageMajfltOffset : Nat := 72
+abbrev rusageNsignalsOffset : Nat := 120
+abbrev rusageNvcswOffset : Nat := 128
+abbrev rusageNivcswOffset : Nat := 136
+abbrev sysinfoStructSize : Nat := 112
+abbrev sysinfoUptimeOffset : Nat := 0
+abbrev sysinfoLoadsOffset : Nat := 8
+abbrev sysinfoTotalramOffset : Nat := 32
+abbrev sysinfoFreeramOffset : Nat := 40
+abbrev sysinfoProcsOffset : Nat := 80
+abbrev sysinfoTotalhighOffset : Nat := 88
+abbrev sysinfoMemUnitOffset : Nat := 104
+abbrev sysinfoTotalRam : UInt64 := 67108864
+abbrev sysinfoFreeRam : UInt64 := 33554432
+abbrev sysinfoMemUnit : UInt64 := 1
+abbrev clockTck : UInt64 := 100
+abbrev tmsStructSize : Nat := 32
+abbrev tmsUtimeOffset : Nat := 0
+abbrev tmsStimeOffset : Nat := 8
+abbrev tmsCutimeOffset : Nat := 16
+abbrev tmsCstimeOffset : Nat := 24
+def nsToTicks (ns : UInt64) : UInt64 :=
+  (ns / nanosPerSec) * clockTck +
+    ((ns % nanosPerSec) * clockTck) / nanosPerSec
 def itimerWhichSupported (which : UInt64) : Bool := which < itimerNtimers
 
 def clockIdSupported (clockId : UInt64) : Bool :=

@@ -656,6 +656,7 @@ private structure RunnerProcess where
   groupQueue : List (Nat × SigInfo) := []
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
+  umask : UInt64 := umaskDefault
   fds : FdTable := defaultFdTable
   exitCode : Option UInt32 := none
 deriving Inhabited
@@ -4008,6 +4009,56 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         (s'.mem.write64 rem 0).write64 (rem + 8) 0
                       else s'.mem
                     st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysUmask then
+              let mask := s'.getReg (x 0)
+              let old := proc.umask
+              proc := { proc with umask := mask &&& umaskMask }
+              st := s'.setReg (x 0) old
+            else if nr == Linux.sysTimes then
+              let buf := s'.getReg (x 0)
+              let ticks := nsToTicks virtualNs
+              let mem :=
+                if buf != 0 then
+                  let m := s'.mem.write64 buf ticks
+                  let m := m.write64 (buf + 8) 0
+                  let m := m.write64 (buf + 16) 0
+                  m.write64 (buf + 24) 0
+                else s'.mem
+              st := { (s'.setReg (x 0) ticks) with mem := mem }
+            else if nr == Linux.sysGetrusage then
+              let who := s'.getReg (x 0)
+              let usage := s'.getReg (x 1)
+              if who != rusageSelf && who != rusageChildren && who != rusageThread then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if usage == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem0 := zeroMemWords s'.mem usage (rusageStructSize / 8)
+                let active := who == rusageSelf || who == rusageThread
+                let mem :=
+                  if active then
+                    let m := mem0.write64 usage (virtualNs / nanosPerSec)
+                    m.write64 (usage + 8) ((virtualNs % nanosPerSec) / 1000)
+                  else mem0
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysSysinfo then
+              let info := s'.getReg (x 0)
+              if info == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem0 := zeroMemWords s'.mem info (sysinfoStructSize / 8)
+                let mem := mem0.write64 (info + UInt64.ofNat sysinfoUptimeOffset)
+                  (virtualNs / nanosPerSec)
+                let mem := mem.write64 (info + UInt64.ofNat sysinfoTotalramOffset)
+                  sysinfoTotalRam
+                let mem := mem.write64 (info + UInt64.ofNat sysinfoFreeramOffset)
+                  sysinfoFreeRam
+                let procs := UInt64.ofNat
+                  (processes.filter (fun p => p.exitCode.isNone)).size
+                let mem := mem.write64 (info + UInt64.ofNat sysinfoProcsOffset) procs
+                let mem := mem.write32 (info + UInt64.ofNat sysinfoMemUnitOffset)
+                  sysinfoMemUnit.toUInt32
+                st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysNanosleep then
               let req := s'.getReg (x 0)
               let rem := s'.getReg (x 1)

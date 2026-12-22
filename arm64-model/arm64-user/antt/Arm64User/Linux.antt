@@ -772,3 +772,75 @@ abbrev pub renameWhiteout : ℕ
 renameWhiteout = 4
 abbrev pub renameSupportedFlagsMask : ℕ
 renameSupportedFlagsMask = 3
+
+-- Resource accounting, sysinfo, times and umask constants.
+abbrev pub sysUmask : ℕ
+sysUmask = 166
+abbrev pub sysGetrusage : ℕ
+sysGetrusage = 165
+abbrev pub sysSysinfo : ℕ
+sysSysinfo = 179
+abbrev pub sysTimes : ℕ
+sysTimes = 153
+abbrev pub umaskDefault : ℕ
+umaskDefault = 18
+abbrev pub umaskMask : ℕ
+umaskMask = 511
+abbrev pub rusageSelf : ℕ
+rusageSelf = 0
+abbrev pub rusageChildren : ℕ
+rusageChildren = 18446744073709551615
+abbrev pub rusageThread : ℕ
+rusageThread = 1
+abbrev pub rusageStructSize : ℕ
+rusageStructSize = 144
+abbrev pub rusageUtimeOffset : ℕ
+rusageUtimeOffset = 0
+abbrev pub rusageStimeOffset : ℕ
+rusageStimeOffset = 16
+abbrev pub rusageMaxrssOffset : ℕ
+rusageMaxrssOffset = 32
+abbrev pub rusageMinfltOffset : ℕ
+rusageMinfltOffset = 64
+abbrev pub rusageMajfltOffset : ℕ
+rusageMajfltOffset = 72
+abbrev pub rusageNsignalsOffset : ℕ
+rusageNsignalsOffset = 120
+abbrev pub rusageNvcswOffset : ℕ
+rusageNvcswOffset = 128
+abbrev pub rusageNivcswOffset : ℕ
+rusageNivcswOffset = 136
+abbrev pub sysinfoStructSize : ℕ
+sysinfoStructSize = 112
+abbrev pub sysinfoUptimeOffset : ℕ
+sysinfoUptimeOffset = 0
+abbrev pub sysinfoLoadsOffset : ℕ
+sysinfoLoadsOffset = 8
+abbrev pub sysinfoTotalramOffset : ℕ
+sysinfoTotalramOffset = 32
+abbrev pub sysinfoFreeramOffset : ℕ
+sysinfoFreeramOffset = 40
+abbrev pub sysinfoProcsOffset : ℕ
+sysinfoProcsOffset = 80
+abbrev pub sysinfoTotalhighOffset : ℕ
+sysinfoTotalhighOffset = 88
+abbrev pub sysinfoMemUnitOffset : ℕ
+sysinfoMemUnitOffset = 104
+abbrev pub sysinfoTotalRam : ℕ
+sysinfoTotalRam = 67108864
+abbrev pub sysinfoFreeRam : ℕ
+sysinfoFreeRam = 33554432
+abbrev pub sysinfoMemUnit : ℕ
+sysinfoMemUnit = 1
+abbrev pub clockTck : ℕ
+clockTck = 100
+abbrev pub tmsStructSize : ℕ
+tmsStructSize = 32
+abbrev pub tmsUtimeOffset : ℕ
+tmsUtimeOffset = 0
+abbrev pub tmsStimeOffset : ℕ
+tmsStimeOffset = 8
+abbrev pub tmsCutimeOffset : ℕ
+tmsCutimeOffset = 16
+abbrev pub tmsCstimeOffset : ℕ
+tmsCstimeOffset = 24

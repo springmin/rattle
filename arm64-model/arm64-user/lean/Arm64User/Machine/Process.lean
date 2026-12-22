@@ -96,6 +96,7 @@ structure Process where
   rseqSig : UInt64 := 0
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
+  umask : UInt64 := umaskDefault
   fds : FdTable := defaultFdTable
   fileMappings : List FileMapping := []
   vmId : UInt64 := 0
@@ -2052,6 +2053,85 @@ private def earliestItimerDeadline (p : Process) (now : UInt64) : Option UInt64 
         | none => go best rest
   go none p.itimers
 
+private def zeroProcessWords (mem : Memory) (addr : UInt64) (words : Nat) : Memory :=
+  (List.range words).foldl (fun m i => m.write64 (addr + UInt64.ofNat (i * 8)) 0) mem
+
+private def writeProcessTimeval (mem : Memory) (addr : UInt64) (ns : UInt64) : Memory :=
+  let m := mem.write64 addr (ns / nanosPerSec)
+  m.write64 (addr + 8) ((ns % nanosPerSec) / 1000)
+
+def ProcessTable.umaskSyscall (t : ProcessTable) (pid mask : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let old := p.umask
+      let p' := { p with umask := mask &&& umaskMask }
+      let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+      ({ t with entries := entries' }, old)
+
+def ProcessTable.timesSyscall (t : ProcessTable) (pid buf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let ticks := nsToTicks t.virtualNs
+      let mem :=
+        if buf != 0 then
+          let m := p.machine.cpu.mem.write64 buf ticks
+          let m := m.write64 (buf + 8) 0
+          let m := m.write64 (buf + 16) 0
+          let m := m.write64 (buf + 24) 0
+          m
+        else p.machine.cpu.mem
+      let p' := { p with machine := { p.machine with
+        cpu := { p.machine.cpu with mem := mem } } }
+      let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+      ({ t with entries := entries' }, ticks)
+
+def ProcessTable.getrusageSyscall (t : ProcessTable) (pid who usagePtr : UInt64) :
+    ProcessTable × UInt64 :=
+  if who != rusageSelf && who != rusageChildren && who != rusageThread then
+    (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        if usagePtr == 0 then (t, errnoValue efault)
+        else
+          let mem0 := zeroProcessWords p.machine.cpu.mem usagePtr (rusageStructSize / 8)
+          let active := who == rusageSelf || who == rusageThread
+          let mem :=
+            if active then writeProcessTimeval mem0 usagePtr t.virtualNs
+            else mem0
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem } } }
+          let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+          ({ t with entries := entries' }, 0)
+
+def ProcessTable.sysinfoSyscall (t : ProcessTable) (pid infoPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if infoPtr == 0 then (t, errnoValue efault)
+      else
+        let mem0 := zeroProcessWords p.machine.cpu.mem infoPtr (sysinfoStructSize / 8)
+        let mem := mem0.write64 (infoPtr + UInt64.ofNat sysinfoUptimeOffset)
+          (t.virtualNs / nanosPerSec)
+        let mem := mem.write64 (infoPtr + UInt64.ofNat sysinfoTotalramOffset)
+          sysinfoTotalRam
+        let mem := mem.write64 (infoPtr + UInt64.ofNat sysinfoFreeramOffset)
+          sysinfoFreeRam
+        let procs := UInt64.ofNat (t.entries.filter (fun e => e.2.exitCode.isNone)).length
+        let mem := mem.write64 (infoPtr + UInt64.ofNat sysinfoProcsOffset) procs
+        let mem := mem.write32 (infoPtr + UInt64.ofNat sysinfoMemUnitOffset)
+          sysinfoMemUnit.toUInt32
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries' }, 0)
+
 def ProcessTable.rtSigsuspendSyscall (t : ProcessTable) (pid maskPtr sigsetsize : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -3411,6 +3491,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
       | .nanosleep req rem => t.nanosleepSyscall pid req rem
       | .getitimer which curr => t.getitimerSyscall pid which curr
+      | .umask mask => t.umaskSyscall pid mask
+      | .getrusage who usage => t.getrusageSyscall pid who usage
+      | .sysinfo info => t.sysinfoSyscall pid info
+      | .times buf => t.timesSyscall pid buf
       | .rtSigsuspend maskPtr sigsetsize => t.rtSigsuspendSyscall pid maskPtr sigsetsize
       | .rtSigpending setPtr sigsetsize => t.rtSigpendingSyscall pid setPtr sigsetsize
       | .rtSigtimedwait setPtr infoPtr timeoutPtr sigsetsize =>
