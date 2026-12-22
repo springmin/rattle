@@ -1419,3 +1419,9 @@ abbrev pub esrForMopsMismatchBase : ℕ
 esrForMopsMismatchBase = 0x9E000000
 abbrev pub mopsBlockBytes : ℕ
 mopsBlockBytes = 64
+
+-- FEAT_MTE_STORE_ONLY SCTLR_ELx.TCSO/TCSO0 bits.
+abbrev pub sctlrTcso0Bit : ℕ
+sctlrTcso0Bit = 0x400000000000000
+abbrev pub sctlrTcsoBit : ℕ
+sctlrTcsoBit = 0x800000000000000

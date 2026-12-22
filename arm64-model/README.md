@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4601 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4605 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -752,6 +752,11 @@ Implemented in `arm64/lean`:
   STLUR/STLURB/STLURH unscaled signed-imm9 ordered loads/stores with
   sign/zero extension and W/X destination rules; encode/decode and
   Arm64Example/AtomicExt.lean,
+  FEAT_MTE_STORE_ONLY store-only tag checking: SCTLR_EL1/EL2/EL3
+  TCSO/TCSO0 bits (59/58), StoreOnlyTagCheckingEnabled regime selection
+  including host-EL0 SCTLR_EL2.TCSO0, load tag-check suppression while
+  stores continue synchronous/async tag fault handling (including EL0
+  TGE routing to EL2), and Arm64Example/MteStoreOnly.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

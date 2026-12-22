@@ -571,6 +571,9 @@ def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
 def sctlrAta0Bit : UInt64 := (1 : UInt64) <<< 42
 def sctlrAtaBit : UInt64 := (1 : UInt64) <<< 43
+/-- FEAT_MTE_STORE_ONLY store-only tag check controls. -/
+def sctlrTcso0Bit : UInt64 := (1 : UInt64) <<< 58
+def sctlrTcsoBit : UInt64 := (1 : UInt64) <<< 59
 /-- FEAT_MOPS enable bit SCTLR_ELx.MSCEn[33] and mismatch ESR base. -/
 def sctlrMscenBit : UInt64 := (1 : UInt64) <<< 33
 def esrForMopsMismatchBase : UInt32 := 0x9E000000
@@ -1163,6 +1166,17 @@ def mteEnabledAt (m : MachineState) : Bool :=
     else if el == .el0 then (m.sys.sctlrEl1 &&& sctlrAta0Bit) != 0
     else (m.sys.sctlrEl1 &&& sctlrAtaBit) != 0
   scrOk && hcrOk && sctlrOk
+
+/-- StoreOnlyTagCheckingEnabled: when set for the current regime, only
+    stores perform allocation-tag checks; loads are tag unchecked. -/
+def mteStoreOnlyEnabledAt (m : MachineState) : Bool :=
+  let el := m.sys.currentEl
+  if el == .el0 then
+    if elIsInHost m .el0 then (m.sys.sctlrEl2 &&& sctlrTcso0Bit) != 0
+    else (m.sys.sctlrEl1 &&& sctlrTcso0Bit) != 0
+  else if el == .el1 then (m.sys.sctlrEl1 &&& sctlrTcsoBit) != 0
+  else if el == .el2 then (m.sys.sctlrEl2 &&& sctlrTcsoBit) != 0
+  else (m.sys.sctlrEl3 &&& sctlrTcsoBit) != 0
 
 /-- First allocation-tag granule address that fails the MTE tag check for a
     scalar/FP access, or `none` when checking is disabled, overridden by TCO,

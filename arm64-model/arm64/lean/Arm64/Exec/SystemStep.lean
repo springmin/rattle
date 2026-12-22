@@ -917,7 +917,8 @@ def mtePreExecution (m : MachineState) : MtePreOutcome :=
         match instrWatchAccess? m.cpu i with
         | none => .normal m
         | some (addr, size, isWrite) =>
-            match mteTagMismatchAddr? m addr size with
+            if !isWrite && mteStoreOnlyEnabledAt m then .normal m
+            else match mteTagMismatchAddr? m addr size with
             | none => .normal m
             | some _ =>
                 let tcf := mteEffectiveTcfField m
