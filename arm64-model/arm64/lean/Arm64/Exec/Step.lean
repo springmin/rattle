@@ -9589,8 +9589,13 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
   | .wait s isWfe => .wait { s with sve := { s.sve with vl := vl } } isWfe
   | .gcs s op => .gcs { s with sve := { s.sve with vl := vl } } op
 
+/-- BTypeNext for an indirect BR/BRAA-family instruction. -/
+def btiBrNextBType (s : State) (rn : Reg) : UInt32 :=
+  if rn.val == 16 || rn.val == 17 then 1
+  else if s.inGuardedPage then 3 else 1
+
 def execCore (s : State) (i : Instr) : Outcome :=
-  let next := { s with pc := s.pc + 4 }
+  let next := { s with pc := s.pc + 4, btype := 0 }
   match i with
   | .nop => .running next
   | .movz rd imm hw =>
@@ -11351,6 +11356,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let mem' := writeLeAux s.mem addr (s.getReg rt)
                     (bits / 8).toNat 0
                   .running { next with mem := mem' }
+              | .bti _ => .running next
               | .gcs op => .gcs next op
               | .ld64b rt rn =>
                   let addr := s.getReg rn true
@@ -11653,7 +11659,9 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   else
                     let st :=
                       if op.isLink then next.setReg (x 30) (s.pc + 4) else next
-                    .running { st with pc := res.value }
+                    let bt : UInt32 :=
+                      if op.isLink then 2 else btiBrNextBType s rn
+                    .running { st with pc := res.value, btype := bt }
               | .pauthRet isEret isKeyB =>
                   if isEret then .eretPac next isKeyB
                   else
@@ -12760,10 +12768,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
       let retAddr := s.pc + 4
       .running { (next.setReg (x 30) retAddr) with pc := branchTarget s.pc imm26 26 }
   | .br rn =>
-      .running { next with pc := s.getReg rn }
+      .running { next with pc := s.getReg rn, btype := btiBrNextBType s rn }
   | .blr rn =>
       let target := s.getReg rn
-      .running { (next.setReg (x 30) (s.pc + 4)) with pc := target }
+      .running { (next.setReg (x 30) (s.pc + 4)) with
+        pc := target, btype := 2 }
   | .bCond cond imm19 =>
       if cond.holds s.flags then
         .running { next with pc := branchTarget s.pc imm19 19 }

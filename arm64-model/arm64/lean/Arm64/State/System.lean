@@ -3,6 +3,7 @@ import Arm64.State.State
 import Arm64.State.Timer
 import Arm64.State.Gic
 import Arm64.State.Tlb
+import Arm64.State.Mmu
 
 set_option maxRecDepth 2000
 
@@ -44,6 +45,8 @@ structure PState where
   virtualEl2 : Bool := false
   /-- PSTATE.TCO: Tag Check Override (MTE tag check suppression). -/
   tco : Bool := false
+  /-- PSTATE.BTYPE: branch target type carried across indirect branches. -/
+  btype : UInt32 := 0
   /-- PSTATE.EXLOCK: GCS exception-state lock. -/
   exlock : Bool := false
 deriving DecidableEq, Repr, Inhabited
@@ -617,6 +620,11 @@ def gcscrWritableMask : UInt64 := 0x361
 def gcscre0WritableMask : UInt64 := 0x761
 def gcsprPtrMask : UInt64 := 0xFFFFFFFFFFFFFFF8
 def spsrExlockBit : UInt64 := (1 : UInt64) <<< 34
+def spsrBtypeShift : Nat := 10
+def spsrBtypeMask : UInt64 := 0xC00
+def sctlrBt0Bit : UInt64 := (1 : UInt64) <<< 35
+def sctlrBt1Bit : UInt64 := (1 : UInt64) <<< 36
+def esrForBranchTargetBase : UInt32 := 0x36000000
 
 def hfgrtrNgcsEl0Bit : Nat := 52
 def hfgrtrNgcsEl1Bit : Nat := 53
@@ -687,6 +695,7 @@ def packPState (p : PState) : UInt64 :=
   (if p.i then (1 : UInt64) <<< 7 else 0) |||
   (if p.f then (1 : UInt64) <<< 6 else 0) |||
   (if p.tco then spsrTcoBit else 0) |||
+  (((p.btype &&& (3 : UInt32)).toUInt64) <<< 10) |||
   (if p.exlock then spsrExlockBit else 0) |||
   ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
   (if p.spSel then 1 else 0)
@@ -1658,6 +1667,68 @@ def aarch64IsUnprivAccessPriv (m : MachineState) : Bool :=
 def nv1Stage1Enabled (m : MachineState) : Bool :=
   (effectiveHcrNvx m &&& (2 : UInt32)) != 0
 
+/-- SCTLR_ELx supplying FEAT_BTI BT/BT0 fields for the current EL. -/
+def btiSctlrForEl (m : MachineState) : UInt64 :=
+  let el := m.sys.currentEl
+  if el == .el3 then m.sys.sctlrEl3
+  else if el == .el2 then m.sys.sctlrEl2
+  else if el == .el0 && elIsInHost m .el0 then m.sys.sctlrEl2
+  else m.sys.sctlrEl1
+
+/-- BTypeCompatible_PACIXSP: at BTYPE=3, PACIASP/PACIBSP are compatible
+    only when the ELx BT/BT0 bit is clear. -/
+def btiPacCompatible (m : MachineState) : Bool :=
+  if (m.sys.pstate.btype &&& (3 : UInt32)) != 3 then true
+  else
+    let bit := if m.sys.currentEl == .el0 then sctlrBt0Bit else sctlrBt1Bit
+    (btiSctlrForEl m &&& bit) == 0
+
+/-- BTypeCompatible_BTI for the four BTI hint kinds. -/
+def btiHintCompatible (btype hintcode : UInt32) : Bool :=
+  if hintcode == 0 then btype == 0
+  else if hintcode == 1 then btype != 3
+  else if hintcode == 2 then btype != 2
+  else true
+
+/-- Whether the instruction word at a branch target is compatible with
+    PSTATE.BTYPE (BTI hints, implicit PACIASP/PACIBSP, BRK/HLT). -/
+def btiTargetCompatible (m : MachineState) (w : UInt32) : Bool :=
+  let btype := m.sys.pstate.btype &&& (3 : UInt32)
+  if (w &&& (0xFFFFF01F : UInt32)) == (0xD503201F : UInt32) then
+    let imm := (w >>> 5) &&& (0x7F : UInt32)
+    if imm == 32 || imm == 34 || imm == 36 || imm == 38 then
+      btiHintCompatible btype ((imm >>> 1) &&& (3 : UInt32))
+    else if imm == 25 || imm == 27 then
+      btiPacCompatible m
+    else false
+  else
+    ((w &&& (0xFFE0001F : UInt32)) == (0xD4200000 : UInt32)) ||
+    ((w &&& (0xFFE0001F : UInt32)) == (0xD4400000 : UInt32))
+
+/-- Whether the stage-1 fetch for `pc` is from a guarded page (GP bit 50),
+    using the model's 4 KiB TTBR0_EL1 translation when EL1 MMU is enabled. -/
+def guardedPageAt (m : MachineState) (pc : UInt64) : Bool :=
+  if !mmuEnabled m.sys.sctlrEl1 then false
+  else
+    let priv : AccessPrivilege :=
+      if m.sys.pstate.el == .el0 then .user else .kernel
+    match translateAccessWithNv1 .g4k m.sys.ttbr0El1 m.cpu.mem pc .execute priv
+        (nv1Stage1Enabled m) with
+    | .ok _ attrs => isGuardedAttrs attrs
+    | .fault _ => false
+
+/-- Copy PSTATE.BTYPE and source-page guarded state into the pure CPU state
+    so branch instructions can compute BTypeNext. -/
+def syncBtiToCpu (m : MachineState) : MachineState :=
+  { m with cpu := { m.cpu with
+      btype := m.sys.pstate.btype &&& (3 : UInt32)
+      inGuardedPage := guardedPageAt m m.cpu.pc } }
+
+/-- Commit BTypeNext from the pure CPU state back to PSTATE.BTYPE. -/
+def syncBtiFromCpu (m : MachineState) : MachineState :=
+  { m with sys := { m.sys with
+      pstate := { m.sys.pstate with btype := m.cpu.btype &&& (3 : UInt32) } } }
+
 /-- EL2 is executing in host mode with HCR_EL2.E2H=1. -/
 def vheActive (m : MachineState) : Bool :=
   m.sys.currentEl == .el2 && effectiveHcrE2H m
@@ -1719,7 +1790,7 @@ def takeExceptionToEl1 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el1, tco := true, exlock := gcsExceptionEntryExlock m .el1 }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el1, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el1 }
   let spsrPstate :=
     if m.sys.currentEl == .el1 && nvxReportsVirtualEl2 m then
       { savedPstate with virtualEl2 := true }
@@ -1741,7 +1812,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   if exceptionTargetsEl3 m kind then
     let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, exlock := gcsExceptionEntryExlock m .el3 }
+      { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el3 }
     let sys :=
       { m.sys with
           currentEl := .el3
@@ -1755,7 +1826,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
     { m with cpu := cpu, sys := sys }
   else if exceptionTargetsEl2 m kind then
     let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, exlock := gcsExceptionEntryExlock m .el2 }
+      { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el2 }
     let sys :=
       { m.sys with
           currentEl := .el2
@@ -1774,7 +1845,7 @@ def takeExceptionToEl3 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, exlock := gcsExceptionEntryExlock m .el3 }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el3 }
   let sys :=
     { m.sys with
         currentEl := .el3
@@ -1792,7 +1863,7 @@ def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, exlock := gcsExceptionEntryExlock m .el2 }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, btype := 0, exlock := gcsExceptionEntryExlock m .el2 }
   let sys :=
     { m.sys with
         currentEl := .el2
@@ -1853,6 +1924,23 @@ def takeGcsStrTrap (m : MachineState) (target : ExceptionLevel)
 /-- Take an EXLOCK exception (EC=0x2D, EXTYPE=1) at the current EL. -/
 def takeGcsExlockException (m : MachineState) : MachineState :=
   takeGcsFailTo m m.sys.currentEl esrForGcsExlock
+
+/-- ESR value for a Branch Target exception: EC=0x0D, IL=1, ISS=btype. -/
+def esrForBranchTarget (btype : UInt32) : UInt32 :=
+  esrForBranchTargetBase ||| (btype &&& (3 : UInt32))
+
+/-- Target EL for a Branch Target exception: EL2/EL3 to same EL, EL0 TGE
+    to EL2, otherwise EL1. -/
+def branchTargetExceptionTarget (m : MachineState) : ExceptionLevel :=
+  let el := m.sys.currentEl
+  if el == .el3 then .el3
+  else if el == .el2 then .el2
+  else if el == .el0 && effectiveTge m then .el2
+  else .el1
+
+def takeBranchTargetException (m : MachineState) : MachineState :=
+  takeExplicitSynchronous m (branchTargetExceptionTarget m)
+    (esrForBranchTarget m.sys.pstate.btype)
 
 /-- Take a PACFail exception (EC=0x1C) targeting the current EL, with EL0
     routing to EL2 when HCR_EL2.E2H&TGE is set, otherwise EL1. -/

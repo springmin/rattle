@@ -69,7 +69,13 @@ private def tableIndex (va : UInt64) (indexBits shift : Nat) : UInt64 :=
 private def readDescriptor (mem : Memory) (table : UInt64) (index : UInt64) : UInt64 :=
   mem.read64 (table + index * 8)
 
-private def leafAttrs (d : UInt64) : UInt64 := d &&& 0xFFF0000000000FFF
+private def leafAttrs (d : UInt64) : UInt64 := d &&& 0xFFF4000000000FFF
+
+/-- FEAT_BTI guarded-page GP bit in stage-1 leaf descriptors (bit [50]). -/
+def guardedPageBit : UInt64 := (1 : UInt64) <<< 50
+
+def isGuardedAttrs (attrs : UInt64) : Bool :=
+  (attrs &&& guardedPageBit) != 0
 
 /-- Decode the architecturally relevant leaf descriptor attribute bits. -/
 def decodeMemAttributes (d : UInt64) : MemAttributes :=

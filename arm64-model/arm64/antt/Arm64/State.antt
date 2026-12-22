@@ -1501,3 +1501,17 @@ abbrev pub gcsItPopcx : ℕ
 gcsItPopcx = 8
 abbrev pub gcsItPopx : ℕ
 gcsItPopx = 9
+
+-- FEAT_BTI PSTATE.BTYPE, SCTLR BT/BT0 and guarded page constants.
+abbrev pub spsrBtypeShift : ℕ
+spsrBtypeShift = 10
+abbrev pub spsrBtypeMask : ℕ
+spsrBtypeMask = 0xC00
+abbrev pub sctlrBt0Bit : ℕ
+sctlrBt0Bit = 0x800000000
+abbrev pub sctlrBt1Bit : ℕ
+sctlrBt1Bit = 0x1000000000
+abbrev pub esrForBranchTargetBase : ℕ
+esrForBranchTargetBase = 0x36000000
+abbrev pub guardedPageBit : ℕ
+guardedPageBit = 0x4000000000000

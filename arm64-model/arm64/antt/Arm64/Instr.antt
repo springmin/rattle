@@ -309,6 +309,12 @@ pub data PauthBranchOp : Type 0 where
   blraaz : PauthBranchOp
   blrabz : PauthBranchOp
 
+pub data BtiOp : Type 0 where
+  none : BtiOp
+  c : BtiOp
+  j : BtiOp
+  jc : BtiOp
+
 pub data GcsOp : Type 0 where
   barrier : GcsOp
   str : Bool → Reg → Reg → GcsOp
@@ -614,6 +620,7 @@ pub data Instr : Type 0 where
   ldapr : ℕ → Reg → Reg → Instr
   ldapur : ℕ → Bool → Bool → Reg → Reg → ℕ → Instr
   stlur : ℕ → Reg → Reg → ℕ → Instr
+  bti : BtiOp → Instr
   gcs : GcsOp → Instr
   ld64b : Reg → Reg → Instr
   st64b : Reg → Reg → Instr
@@ -4367,3 +4374,25 @@ abbrev pub gcsSs1X0Encoding : ℕ
 gcsSs1X0Encoding = 0xD50B7740
 abbrev pub gcsSs2X0Encoding : ℕ
 gcsSs2X0Encoding = 0xD52B7760
+
+-- FEAT_BTI encodings and target-compatibility masks.
+abbrev pub btiEncoding : ℕ
+btiEncoding = 0xD503241F
+abbrev pub btiCEncoding : ℕ
+btiCEncoding = 0xD503245F
+abbrev pub btiJEncoding : ℕ
+btiJEncoding = 0xD503249F
+abbrev pub btiJcEncoding : ℕ
+btiJcEncoding = 0xD50324DF
+abbrev pub btiMask : ℕ
+btiMask = 0xFFFFFF3F
+abbrev pub btiPaciaspEncoding : ℕ
+btiPaciaspEncoding = 0xD503233F
+abbrev pub btiPacibspEncoding : ℕ
+btiPacibspEncoding = 0xD503237F
+abbrev pub btiBrkMask : ℕ
+btiBrkMask = 0xFFE0001F
+abbrev pub btiBrkWord : ℕ
+btiBrkWord = 0xD4200000
+abbrev pub btiHltWord : ℕ
+btiHltWord = 0xD4400000

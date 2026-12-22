@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4732 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4765 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -775,6 +775,14 @@ Implemented in `arm64/lean`:
   stack caps, CheckGCSSTREnabled/PUSHMEn/HFGITR nGCSSTR/nGCSPUSHM/nGCSEPP
   traps, GCSFail EC=0x2D data-check/STR/EXLOCK syndromes, PSTATE.EXLOCK
   save/restore across exception entry and ERET, and Arm64Example/Gcs.lean,
+  FEAT_BTI / PSTATE.BTYPE branch target identification: BTI/BTI c/BTI j/BTI jc
+  hint encodings, PSTATE.BTYPE and SPSR_ELx.BTYPE bits [11:10] save/restore,
+  BTypeNext propagation for BR/BRAA (x16/x17 and source guarded-page rules),
+  BLR/BLRAA (call type 2), RET/ERET, BTI hint target compatibility including
+  implicit PACIASP/PACIBSP SCTLR_ELx.BT0/BT and BRK/HLT priority, stage-1
+  descriptor GP bit [50] guarded-page detection through the EL1 MMU with
+  TLB attrs, BranchTarget exceptions (EC=0x0D, ISS=btype) with EL0/EL1/EL2/EL3
+  and TGE routing, and Arm64Example/Bti.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

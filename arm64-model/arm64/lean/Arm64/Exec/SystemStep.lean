@@ -524,6 +524,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none
+      | .bti _ => none
       | .gcs _ => none
       | .ld64b _ _ => ls64AccessTrap? m 0
       | .st64b _ _ => ls64AccessTrap? m 0
@@ -1152,6 +1153,25 @@ def mopsMismatchBeforeExecution? (m : MachineState) : Option MachineState :=
     | some _ => none
     | none => none
 
+inductive BtiPreOutcome where
+  | normal (m : MachineState)
+  | trapped (m : MachineState)
+
+/-- FEAT_BTI pre-execution check: when PSTATE.BTYPE is non-zero and the
+    target is on a guarded page, require a compatible BTI/PAC/BRK/HLT
+    instruction; otherwise consume BTYPE and clear it for the next cycle. -/
+def btiPreExecution (m : MachineState) : BtiPreOutcome :=
+  if m.cpu.halted then .normal m
+  else
+    let btype := m.sys.pstate.btype &&& (3 : UInt32)
+    if btype == 0 then .normal m
+    else if guardedPageAt m m.cpu.pc &&
+        !btiTargetCompatible m (m.cpu.mem.read32 m.cpu.pc) then
+      .trapped (takeBranchTargetException m)
+    else
+      .normal { m with sys := { m.sys with
+        pstate := { m.sys.pstate with btype := 0 } } }
+
 /-- Finish a normally executed instruction, taking a software-step debug
     exception when MDSCR_EL1.SS is active. -/
 def finishNormalStep (mBefore mAfter : MachineState) : SystemOutcome :=
@@ -1171,7 +1191,10 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   match debugExceptionBeforeExecution? m with
   | some mDebug => .running (advance mDebug)
   | none =>
-  match mtePreExecution m with
+  match btiPreExecution m with
+  | .trapped mBti => .running (advance mBti)
+  | .normal mBti =>
+  match mtePreExecution mBti with
   | .trapped mTag => .running (advance mTag)
   | .normal mPre =>
   let m := mPre
@@ -1179,8 +1202,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   | some mMops => .running (advance mMops)
   | none =>
   match stepWithSystemVl
-      (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))) with
-  | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
+      (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))))) with
+  | .running s => finishNormalStep m (syncBtiFromCpu (syncMteFromCpu { m with cpu := s }))
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

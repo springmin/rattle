@@ -402,6 +402,14 @@ inductive Lse128Op where
   | swpp | ldclrp | ldsetp
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_BTI branch target identification hint kinds. -/
+inductive BtiOp where
+  | none
+  | c
+  | j
+  | jc
+deriving DecidableEq, Repr, Inhabited
+
 /-- FEAT_GCS instructions and SYS/SYSL aliases. -/
 inductive GcsOp where
   | barrier
@@ -503,6 +511,7 @@ inductive SmeZtOp where
   | ldapur (bits : UInt32) (signed is64 : Bool) (rt rn : Reg)
       (imm9 : UInt32)
   | stlur (bits : UInt32) (rt rn : Reg) (imm9 : UInt32)
+  | bti (op : BtiOp)
   | gcs (op : GcsOp)
   | ld64b (rt rn : Reg)
   | st64b (rt rn : Reg)

@@ -299,6 +299,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl1 := p' } }
@@ -448,6 +449,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl2 := p' } }
@@ -627,6 +629,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl3 := p' } }
@@ -679,7 +682,10 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   match debugExceptionBeforeExecution? m with
   | some mDebug => .running (tickAndService mDebug 1)
   | none =>
-  match mtePreExecution m with
+  match btiPreExecution m with
+  | .trapped mBti => .running (tickAndService mBti 1)
+  | .normal mBti =>
+  match mtePreExecution mBti with
   | .trapped mTag => .running (tickAndService mTag 1)
   | .normal mPre =>
   let m := mPre
@@ -687,8 +693,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
   | some mMops => .running (tickAndService mMops 1)
   | none =>
   match stepWithSystemVl
-      (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m)))) with
-  | .running s => finishNormalStep m (syncMteFromCpu { m with cpu := s })
+      (syncBtiToCpu (syncLs64ToCpu (syncCpaToCpu (syncPauthToCpu (syncMteToCpu m))))) with
+  | .running s => finishNormalStep m (syncBtiFromCpu (syncMteFromCpu { m with cpu := s }))
   | .halted c => .halted c
   | .fault r => .fault r
   | .eret s =>

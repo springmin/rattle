@@ -148,6 +148,10 @@ structure State where
   mteEnabled : Bool := false
   /-- PSTATE.TCO tag-check override (synced from SystemRegs.pstate.tco). -/
   tco : Bool := false
+  /-- PSTATE.BTYPE carried into the next instruction for FEAT_BTI. -/
+  btype : UInt32 := 0
+  /-- Whether the current instruction was fetched from a guarded page (GP). -/
+  inGuardedPage : Bool := false
   /-- Modeled GCR_EL1.Exclude[15:0]. -/
   gcrEl1Exclude : UInt64 := 0
   /-- Modeled RGSR_EL1.TAG deterministic selection state for IRG. -/

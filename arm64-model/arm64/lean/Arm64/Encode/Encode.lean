@@ -2822,6 +2822,12 @@ def encode (i : Instr) : UInt32 :=
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .msrTcoImm imm =>
                   (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
+              | .bti op =>
+                  match op with
+                  | .none => (0xD503241F : UInt32)
+                  | .c => (0xD503245F : UInt32)
+                  | .j => (0xD503249F : UInt32)
+                  | .jc => (0xD50324DF : UInt32)
               | .gcs op =>
                   match op with
                   | .barrier => (0xD503227F : UInt32)

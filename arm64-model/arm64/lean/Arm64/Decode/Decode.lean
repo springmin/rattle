@@ -2391,6 +2391,14 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.dcSetWay 12 (x 31))))
   else if (w &&& 0xFFFFFEFF) = 0xD503409F then
     some (.vFp (.misc (.smeZtOp (.msrTcoImm (field w 8 1)))))
+  else if (w &&& 0xFFFFFF3F) = 0xD503241F then
+    let opBits := (w >>> 6) &&& 3
+    let op : BtiOp :=
+      if opBits == 0 then .none
+      else if opBits == 1 then .c
+      else if opBits == 2 then .j
+      else .jc
+    some (.vFp (.misc (.smeZtOp (.bti op))))
   else if (w &&& 0xFFFFF01F) = 0xD503201F then
     some (.vFp (.misc (.hint (field w 5 7))))
   else if (w &&& 0xFFF00000) = 0xD5300000 then
