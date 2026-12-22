@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4501 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4601 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -743,6 +743,15 @@ Implemented in `arm64/lean`:
   instruction traps, constrained-unpredictable register checks, and
   EC=0x27 MismatchedMemCpy/MemSet exceptions with Option A/size/wrong-option
   syndrome fields and EL2 MCE2 routing; Arm64Example/Mops.lean,
+  Extended atomics and ordered memory accesses: CASP/CASPA/CASPAL/CASPL
+  32/64-bit compare-and-swap pairs, LDXP/LDAXP/STXP/STLXP 32/64-bit
+  exclusive pairs with pair-register fields, FEAT_LSE128
+  SWPP/LDCLRP/LDSETP 128-bit pair atomics with acquire/release encodings,
+  LDAPR byte/halfword/word/double load-acquire PC, and FEAT_LRCPC3
+  LDAPUR/LDAPURB/LDAPURH/LDAPURSB/LDAPURSH/LDAPURSW and
+  STLUR/STLURB/STLURH unscaled signed-imm9 ordered loads/stores with
+  sign/zero extension and W/X destination rules; encode/decode and
+  Arm64Example/AtomicExt.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

@@ -517,6 +517,13 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
               if el == .el3 then .el3 else if el == .el2 then .el2 else .el1
             some { kind := .undefinedInstruction, target := target }
           else none
+      | .casp _ _ _ _ _ _ => none
+      | .ldxp _ _ _ _ _ => none
+      | .stxp _ _ _ _ _ _ => none
+      | .lse128Op _ _ _ _ _ _ => none
+      | .ldapr _ _ _ => none
+      | .ldapur _ _ _ _ _ _ => none
+      | .stlur _ _ _ _ => none
       | .cpaAdd _ _ _ _ => none
       | .cpaMul _ _ _ _ _ => none
       | .sveQv _ _ _ _ _ => checkSveEnabledTarget m

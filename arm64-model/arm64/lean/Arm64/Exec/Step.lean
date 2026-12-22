@@ -9514,6 +9514,13 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.cpaMul _ _ _ _ _) => false
   | .smeZtOp (.msrTcoImm _) => false
   | .smeZtOp (.mops _ _ _ _ _ _) => false
+  | .smeZtOp (.casp _ _ _ _ _ _) => false
+  | .smeZtOp (.ldxp _ _ _ _ _) => false
+  | .smeZtOp (.stxp _ _ _ _ _ _) => false
+  | .smeZtOp (.lse128Op _ _ _ _ _ _) => false
+  | .smeZtOp (.ldapr _ _ _) => false
+  | .smeZtOp (.ldapur _ _ _ _ _ _) => false
+  | .smeZtOp (.stlur _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11246,6 +11253,79 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     | .cpy => .running (mopsExecCpyStage next true stage rd rs rn)
                     | .set => .running (mopsExecSetStage next false stage rd rs rn)
                     | .setg => .running (mopsExecSetStage next true stage rd rs rn)
+              | .casp is64 acquire release rs rt rn =>
+                  let addr := s.getReg rn true
+                  let wb := if is64 then 8 else 4
+                  let oldLo := readLeAux s.mem addr wb 0
+                  let oldHi := readLeAux s.mem (addr + UInt64.ofNat wb) wb 0
+                  let rs1 := x (rs.val + 1)
+                  let rt1 := x (rt.val + 1)
+                  let expLo := s.getReg rs
+                  let expHi := s.getReg rs1
+                  let newLo := s.getReg rt
+                  let newHi := s.getReg rt1
+                  let mem' :=
+                    if oldLo == expLo && oldHi == expHi then
+                      let m1 := writeLeAux s.mem addr newLo wb 0
+                      writeLeAux m1 (addr + UInt64.ofNat wb) newHi wb 0
+                    else s.mem
+                  let next1 := (next.setReg rs oldLo).setReg rs1 oldHi
+                  .running { next1 with mem := mem' }
+              | .ldxp bits acquire rt rt2 rn =>
+                  let addr := s.getReg rn true
+                  let wb := (bits / 8).toNat
+                  let lo := readLeAux s.mem addr wb 0
+                  let hi := readLeAux s.mem (addr + UInt64.ofNat wb) wb 0
+                  let next1 := (next.setReg rt lo).setReg rt2 hi
+                  .running { next1 with exclusive := some addr }
+              | .stxp bits release ws rt rt2 rn =>
+                  let addr := s.getReg rn true
+                  let wb := (bits / 8).toNat
+                  if s.exclusive == some addr then
+                    let m1 := writeLeAux s.mem addr (s.getReg rt) wb 0
+                    let m2 := writeLeAux m1 (addr + UInt64.ofNat wb)
+                      (s.getReg rt2) wb 0
+                    .running { (next.setReg ws 0) with
+                      mem := m2, exclusive := none }
+                  else .running (next.setReg ws 1)
+              | .lse128Op op acquire release rt rt2 rn =>
+                  let addr := s.getReg rn true
+                  let oldLo := readLeAux s.mem addr 8 0
+                  let oldHi := readLeAux s.mem (addr + 8) 8 0
+                  let srcLo := s.getReg rt
+                  let srcHi := s.getReg rt2
+                  let (newLo, newHi) :=
+                    match op with
+                    | .swpp => (srcLo, srcHi)
+                    | .ldclrp =>
+                        (oldLo &&& ~~~srcLo, oldHi &&& ~~~srcHi)
+                    | .ldsetp => (oldLo ||| srcLo, oldHi ||| srcHi)
+                  let m1 := writeLeAux s.mem addr newLo 8 0
+                  let m2 := writeLeAux m1 (addr + 8) newHi 8 0
+                  let next1 := (next.setReg rt oldLo).setReg rt2 oldHi
+                  .running { next1 with mem := m2 }
+              | .ldapr bits rt rn =>
+                  let addr := s.getReg rn true
+                  let raw := readLeAux s.mem addr (bits / 8).toNat 0
+                  .running (next.setReg rt raw)
+              | .ldapur bits signed is64 rt rn imm9 =>
+                  let addr := s.getReg rn true +
+                    UInt64.ofInt (sextBits imm9 9)
+                  let raw := readLeAux s.mem addr (bits / 8).toNat 0
+                  let v : UInt64 :=
+                    if signed then
+                      if bits == 8 then signExtend8 raw
+                      else if bits == 16 then signExtend16 raw
+                      else signExtend32 raw
+                    else raw
+                  let v' := if !is64 then v &&& 0xFFFFFFFF else v
+                  .running (next.setReg rt v')
+              | .stlur bits rt rn imm9 =>
+                  let addr := s.getReg rn true +
+                    UInt64.ofInt (sextBits imm9 9)
+                  let mem' := writeLeAux s.mem addr (s.getReg rt)
+                    (bits / 8).toNat 0
+                  .running { next with mem := mem' }
               | .sveQv kind bits pg vd zn =>
                   let pred := s.sve.getP pg.toNat
                   let r := sveQvZ kind bits.toNat s.sve.vl pred (s.sve.getZ zn)

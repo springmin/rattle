@@ -596,6 +596,13 @@ pub data Instr : Type 0 where
   pauthRet : Bool → Bool → Instr
   msrTcoImm : ℕ → Instr
   mops : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
+  casp : Bool → Bool → Bool → Reg → Reg → Reg → Instr
+  ldxp : ℕ → Bool → Reg → Reg → Reg → Instr
+  stxp : ℕ → Bool → Reg → Reg → Reg → Reg → Instr
+  lse128Op : ℕ → Bool → Bool → Reg → Reg → Reg → Instr
+  ldapr : ℕ → Reg → Reg → Instr
+  ldapur : ℕ → Bool → Bool → Reg → Reg → ℕ → Instr
+  stlur : ℕ → Reg → Reg → ℕ → Instr
   cpaAdd : Bool → Reg → Reg → Reg → Instr
   cpaMul : Bool → Reg → Reg → Reg → Reg → Instr
   sveCpaAdd : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
@@ -4176,3 +4183,105 @@ abbrev pub mopsSetgmEncoding : ℕ
 mopsSetgmEncoding = 0x1DC24420
 abbrev pub mopsSetgeEncoding : ℕ
 mopsSetgeEncoding = 0x1DC28420
+
+-- Extended atomic and ordered load/store encodings.
+abbrev pub caspBase : ℕ
+caspBase = 0x08207C00
+abbrev pub caspMask : ℕ
+caspMask = 0x3FA07C00
+abbrev pub caspAcquireBit : ℕ
+caspAcquireBit = 0x400000
+abbrev pub caspReleaseBit : ℕ
+caspReleaseBit = 0x8000
+abbrev pub caspSfBit : ℕ
+caspSfBit = 0x40000000
+abbrev pub ldxpBase : ℕ
+ldxpBase = 0x887F0000
+abbrev pub stxpBase : ℕ
+stxpBase = 0x88200000
+abbrev pub ldxpMask : ℕ
+ldxpMask = 0xBFE00000
+abbrev pub ldxpMatch : ℕ
+ldxpMatch = 0x88600000
+abbrev pub stxpMatch : ℕ
+stxpMatch = 0x88200000
+abbrev pub pairAcquireBit : ℕ
+pairAcquireBit = 0x8000
+abbrev pub pairRt2Shift : ℕ
+pairRt2Shift = 10
+abbrev pub lse128Base : ℕ
+lse128Base = 0x19200000
+abbrev pub lse128Mask : ℕ
+lse128Mask = 0xFF200C00
+abbrev pub lse128AcquireBit : ℕ
+lse128AcquireBit = 0x800000
+abbrev pub lse128ReleaseBit : ℕ
+lse128ReleaseBit = 0x400000
+abbrev pub lse128OpShift : ℕ
+lse128OpShift = 12
+abbrev pub lse128SwppOp : ℕ
+lse128SwppOp = 8
+abbrev pub lse128LdclrpOp : ℕ
+lse128LdclrpOp = 1
+abbrev pub lse128LdsetpOp : ℕ
+lse128LdsetpOp = 3
+abbrev pub ldaprMask : ℕ
+ldaprMask = 0x3FFFFC00
+abbrev pub ldaprBase : ℕ
+ldaprBase = 0x38BFC000
+abbrev pub ldaprSizeShift : ℕ
+ldaprSizeShift = 30
+abbrev pub ldapurMask : ℕ
+ldapurMask = 0xFFE00C00
+abbrev pub ldapurImmShift : ℕ
+ldapurImmShift = 12
+abbrev pub ldapurImmMask : ℕ
+ldapurImmMask = 0x1FF
+abbrev pub caspXEncoding : ℕ
+caspXEncoding = 0x48207C82
+abbrev pub caspWEncoding : ℕ
+caspWEncoding = 0x08207C82
+abbrev pub caspAlXEncoding : ℕ
+caspAlXEncoding = 0x4860FC82
+abbrev pub ldxpXEncoding : ℕ
+ldxpXEncoding = 0xC87F0440
+abbrev pub ldaxpXEncoding : ℕ
+ldaxpXEncoding = 0xC87F8440
+abbrev pub ldxpWEncoding : ℕ
+ldxpWEncoding = 0x887F0440
+abbrev pub stxpXEncoding : ℕ
+stxpXEncoding = 0xC8230440
+abbrev pub stlxpXEncoding : ℕ
+stlxpXEncoding = 0xC8238440
+abbrev pub swppEncoding : ℕ
+swppEncoding = 0x19218040
+abbrev pub swppaEncoding : ℕ
+swppaEncoding = 0x19A18040
+abbrev pub swpplEncoding : ℕ
+swpplEncoding = 0x19618040
+abbrev pub swppalEncoding : ℕ
+swppalEncoding = 0x19E18040
+abbrev pub ldclrpEncoding : ℕ
+ldclrpEncoding = 0x19211040
+abbrev pub ldsetpEncoding : ℕ
+ldsetpEncoding = 0x19213040
+abbrev pub ldaprXEncoding : ℕ
+ldaprXEncoding = 0xF8BFC041
+abbrev pub ldaprWEncoding : ℕ
+ldaprWEncoding = 0xB8BFC041
+abbrev pub ldaprBEncoding : ℕ
+ldaprBEncoding = 0x38BFC041
+abbrev pub ldaprHEncoding : ℕ
+ldaprHEncoding = 0x78BFC041
+abbrev pub ldapurXEncoding : ℕ
+ldapurXEncoding = 0xD9400041
+abbrev pub ldapurX8Encoding : ℕ
+ldapurX8Encoding = 0xD9408041
+abbrev pub ldapurWEncoding : ℕ
+ldapurWEncoding = 0x99404041
+abbrev pub ldapursbXEncoding : ℕ
+ldapursbXEncoding = 0x19801041
+abbrev pub stlurXEncoding : ℕ
+stlurXEncoding = 0xD9000041
+abbrev pub stlurWEncoding : ℕ
+stlurWEncoding = 0x99000041

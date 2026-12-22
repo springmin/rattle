@@ -2822,6 +2822,89 @@ def encode (i : Instr) : UInt32 :=
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .msrTcoImm imm =>
                   (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
+              | .casp is64 acquire release rs rt rn =>
+                  if rs.val >= 32 || rt.val >= 32 || rn.val >= 32 then 0
+                  else
+                    (0x08207C00 : UInt32) |||
+                      (if is64 then (1 : UInt32) <<< 30 else 0) |||
+                      (if acquire then (1 : UInt32) <<< 22 else 0) |||
+                      (if release then (1 : UInt32) <<< 15 else 0) |||
+                      (rs.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .ldxp bits acquire rt rt2 rn =>
+                  if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 ||
+                      (bits != 32 && bits != 64) then 0
+                  else
+                    (0x887F0000 : UInt32) |||
+                      (if bits == 64 then (1 : UInt32) <<< 30 else 0) |||
+                      (if acquire then (1 : UInt32) <<< 15 else 0) |||
+                      (rt2.val.toUInt32 <<< 10) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .stxp bits release ws rt rt2 rn =>
+                  if ws.val >= 32 || rt.val >= 32 || rt2.val >= 32 ||
+                      rn.val >= 32 || (bits != 32 && bits != 64) then 0
+                  else
+                    (0x88200000 : UInt32) |||
+                      (if bits == 64 then (1 : UInt32) <<< 30 else 0) |||
+                      (if release then (1 : UInt32) <<< 15 else 0) |||
+                      (ws.val.toUInt32 <<< 16) |||
+                      (rt2.val.toUInt32 <<< 10) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .lse128Op op acquire release rt rt2 rn =>
+                  if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let opc : UInt32 :=
+                      match op with
+                      | .swpp => 8
+                      | .ldclrp => 1
+                      | .ldsetp => 3
+                    (0x19200000 : UInt32) |||
+                      (if acquire then (1 : UInt32) <<< 23 else 0) |||
+                      (if release then (1 : UInt32) <<< 22 else 0) |||
+                      (rt2.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .ldapr bits rt rn =>
+                  if rt.val >= 32 || rn.val >= 32 ||
+                      (bits != 8 && bits != 16 && bits != 32 && bits != 64) then 0
+                  else
+                    let sz : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    (0x38BFC000 : UInt32) ||| (sz <<< 30) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .ldapur bits signed is64 rt rn imm9 =>
+                  if rt.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let rest? : Option UInt32 :=
+                      if bits == 64 && !signed && is64 then some 0xD9400000
+                      else if bits == 32 && !signed && !is64 then some 0x99400000
+                      else if bits == 8 && !signed && !is64 then some 0x19400000
+                      else if bits == 16 && !signed && !is64 then some 0x59400000
+                      else if bits == 8 && signed && is64 then some 0x19800000
+                      else if bits == 8 && signed && !is64 then some 0x19C00000
+                      else if bits == 16 && signed && is64 then some 0x59800000
+                      else if bits == 16 && signed && !is64 then some 0x59C00000
+                      else if bits == 32 && signed && is64 then some 0x99800000
+                      else none
+                    match rest? with
+                    | none => 0
+                    | some rest =>
+                        rest ||| ((imm9 &&& 0x1FF) <<< 12) |||
+                          (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .stlur bits rt rn imm9 =>
+                  if rt.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let rest? : Option UInt32 :=
+                      if bits == 64 then some 0xD9000000
+                      else if bits == 32 then some 0x99000000
+                      else if bits == 8 then some 0x19000000
+                      else if bits == 16 then some 0x59000000
+                      else none
+                    match rest? with
+                    | none => 0
+                    | some rest =>
+                        rest ||| ((imm9 &&& 0x1FF) <<< 12) |||
+                          (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .mops kind stage options rd rs rn =>
                   if rd.val >= 32 || rs.val >= 32 || rn.val >= 32 then 0
                   else

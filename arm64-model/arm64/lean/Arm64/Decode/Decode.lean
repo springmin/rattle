@@ -1627,6 +1627,81 @@ def decodeMops? (w : UInt32) : Option Instr :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if (w &&& 0x3FFFFC00) = 0x38BFC000 then
+    let sz := (w >>> 30) &&& 3
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16
+      else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.ldapr bits (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFE00C00) = 0xD9400000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 64 false true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x99400000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 32 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x19400000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 8 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x59400000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 16 false false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x19800000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 8 true true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x19C00000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 8 true false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x59800000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 16 true true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x59C00000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 16 true false
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x99800000 then
+    some (.vFp (.misc (.smeZtOp (.ldapur 32 true true
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0xD9000000 then
+    some (.vFp (.misc (.smeZtOp (.stlur 64
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x99000000 then
+    some (.vFp (.misc (.smeZtOp (.stlur 32
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x19000000 then
+    some (.vFp (.misc (.smeZtOp (.stlur 8
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0x59000000 then
+    some (.vFp (.misc (.smeZtOp (.stlur 16
+      (regField w 0) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0x3FA07C00) = 0x08207C00 then
+    let is64 := ((w >>> 30) &&& 1) != 0
+    let acquire := ((w >>> 22) &&& 1) != 0
+    let release := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.casp is64 acquire release
+      (regField w 16) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xBFE00000) = 0x88600000 then
+    let bits : UInt32 := if ((w >>> 30) &&& 1) != 0 then 64 else 32
+    let acquire := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.ldxp bits acquire
+      (regField w 0) (regField w 10) (regField w 5)))))
+  else if (w &&& 0xBFE00000) = 0x88200000 then
+    let bits : UInt32 := if ((w >>> 30) &&& 1) != 0 then 64 else 32
+    let release := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.stxp bits release
+      (regField w 16) (regField w 0) (regField w 10) (regField w 5)))))
+  else if (w &&& 0xFF200C00) = 0x19200000 then
+    let opc := field w 12 4
+    let op? : Option Lse128Op :=
+      if opc = 8 then some .swpp
+      else if opc = 1 then some .ldclrp
+      else if opc = 3 then some .ldsetp
+      else none
+    match op? with
+    | none => none
+    | some op =>
+        let acquire := ((w >>> 23) &&& 1) != 0
+        let release := ((w >>> 22) &&& 1) != 0
+        some (.vFp (.misc (.smeZtOp (.lse128Op op acquire release
+          (regField w 0) (regField w 16) (regField w 5)))))
   else if w = 0xD503201F then some .nop
   else if (w &&& 0xFFE0001F) = 0xD4200000 then
     some (.vFp (.misc (.smeZtOp (.brk ((w >>> 5) &&& 0xFFFF)))))

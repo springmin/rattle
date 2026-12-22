@@ -397,6 +397,11 @@ inductive MopsStage where
   | prologue | main | epilogue
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_LSE128 128-bit pair atomic operation. -/
+inductive Lse128Op where
+  | swpp | ldclrp | ldsetp
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -476,6 +481,15 @@ inductive SmeZtOp where
   | msrTcoImm (imm : UInt32)
   | mops (kind : MopsKind) (stage : MopsStage) (options : UInt32)
       (rd rs rn : Reg)
+  | casp (is64 acquire release : Bool) (rs rt rn : Reg)
+  | ldxp (bits : UInt32) (acquire : Bool) (rt rt2 rn : Reg)
+  | stxp (bits : UInt32) (release : Bool) (ws rt rt2 rn : Reg)
+  | lse128Op (op : Lse128Op) (acquire release : Bool)
+      (rt rt2 rn : Reg)
+  | ldapr (bits : UInt32) (rt rn : Reg)
+  | ldapur (bits : UInt32) (signed is64 : Bool) (rt rn : Reg)
+      (imm9 : UInt32)
+  | stlur (bits : UInt32) (rt rn : Reg) (imm9 : UInt32)
   | fpCvtWiden (kind : SmeFpCvtWidenKind) (zd zn : Reg)
   | fpCvtNarrow (kind : SmeFpCvtNarrowKind) (zd zn : Reg)
   | satNarrow (kind : SmeSatNarrowKind) (nreg esize : UInt32) (zd zn : Reg)
