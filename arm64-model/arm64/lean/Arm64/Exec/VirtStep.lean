@@ -258,19 +258,21 @@ inductive VirtTransOutcome where
   | fault1 (v : VirtMachineState) (f : TranslationFault)
   | fault2 (v : VirtMachineState) (f : TranslationFault)
 
-/-- Translate a guest VA through stage-1 and stage-2 page tables with a guest TLB. -/
-def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
-    (access : AccessType) : VirtTransOutcome :=
-  let priv := dataAccessPrivilege v.host
+/-- Translate a guest VA through stage-1 and stage-2 page tables with a guest TLB
+    and an explicit access privilege. `wnr` adds WnR=1 to Data Abort ESRs for
+    stores (MOPS write accesses). -/
+def VirtMachineState.guestTranslatePriv (v : VirtMachineState) (va : UInt64)
+    (access : AccessType) (priv : AccessPrivilege) (wnr : Bool := false) :
+    VirtTransOutcome :=
   let s2cfg := v.s2PermConfig
   match v.vstlb.lookup va with
   | some e =>
       if checkStage2Permission e.attrs access priv s2cfg then
         .ok (e.paPage ||| (va &&& 0xFFF)) v
       else
+        let esr := dataAbortEsrForAccess .permission wnr
         let (host', el2') :=
-          trapToEl2With v.host v.el2 .synchronous .lowerA64
-            (dataAbortEsr .permission) va
+          trapToEl2With v.host v.el2 .synchronous .lowerA64 esr va
         .fault2 { v with host := host', el2 := el2' } .permission
   | none =>
       let mem := v.host.cpu.mem
@@ -279,7 +281,7 @@ def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
         else translateStage1For v.host va access priv
       match s1 with
       | .fault f =>
-          let host' := translationFaultState v.host f va
+          let host' := translationFaultStateForAccess v.host f va wnr
           .fault1 { v with host := host' } f
       | .ok gpa _ =>
           match translateStage2Access .g4k v.el2.vttbrEl2 mem gpa access priv s2cfg with
@@ -287,9 +289,15 @@ def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
               let tlb' := v.vstlb.insert va pa attrs2
               .ok pa { v with vstlb := tlb' }
           | .fault f =>
+              let esr := dataAbortEsrForAccess f wnr
               let (host', el2') :=
-                trapToEl2With v.host v.el2 .synchronous .lowerA64 (dataAbortEsr f) va
+                trapToEl2With v.host v.el2 .synchronous .lowerA64 esr va
               .fault2 { v with host := host', el2 := el2' } f
+
+/-- Translate a guest VA through stage-1 and stage-2 page tables with a guest TLB. -/
+def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
+    (access : AccessType) : VirtTransOutcome :=
+  v.guestTranslatePriv va access (dataAccessPrivilege v.host) false
 
 def VirtMachineState.virtMemNextOk (v : VirtMachineState) (cpu : State) : VirtOutcome :=
   let host := tickAndService { v.host with cpu := cpu } 1
@@ -598,6 +606,143 @@ private def vstepImplicitGcsStage2 (v : VirtMachineState)
                   .running { v' with host := setCurrentGcsPointer m (ptr + 8) }
             | .ok _ v' => .running v'
 
+private inductive VMopsOutcome where
+  | ok (v : VirtMachineState)
+  | fault (v : VirtMachineState)
+
+private def vMopsCpyFault (v : VirtMachineState) (plan : MopsPlan)
+    (rdv rsv rnv : UInt64) (copied : Nat) : VirtMachineState :=
+  let cpu' := mopsCommitCpyFault v.host.cpu plan rdv rsv rnv copied
+  { v with host := { v.host with cpu := cpu' } }
+
+private def vMopsSetFault (v : VirtMachineState) (plan : MopsPlan)
+    (rdv rnv : UInt64) (copied : Nat) : VirtMachineState :=
+  let cpu' := mopsCommitSetFault v.host.cpu plan rdv rnv copied
+  { v with host := { v.host with cpu := cpu' } }
+
+private def vMopsReadByte (v : VirtMachineState) (va : UInt64)
+    (priv : AccessPrivilege) : VirtTransOutcome :=
+  match v.guestTranslatePriv va .read priv false with
+  | .ok pa v' => .ok (v'.host.cpu.mem.read8 pa).toUInt64 v'
+  | .fault1 v' f => .fault1 v' f
+  | .fault2 v' f => .fault2 v' f
+
+private def vMopsWriteByte (v : VirtMachineState) (va : UInt64)
+    (value : UInt8) (priv : AccessPrivilege) : VirtTransOutcome :=
+  match v.guestTranslatePriv va .write priv true with
+  | .ok pa v' =>
+      let mem' := v'.host.cpu.mem.write8 pa value
+      .ok 0 { v' with host := { v'.host with
+        cpu := { v'.host.cpu with mem := mem' } } }
+  | .fault1 v' f => .fault1 v' f
+  | .fault2 v' f => .fault2 v' f
+
+private def vMopsExecCopy (plan : MopsPlan) (rpriv wpriv : AccessPrivilege)
+    (rdv rsv rnv : UInt64) (v0 : VirtMachineState) : VMopsOutcome :=
+  let total := plan.stageBytes
+  let rec go : Nat → Nat → VirtMachineState → VMopsOutcome
+    | 0, copied, v =>
+        let cpu' := mopsCommitCpySuccess v.host.cpu plan rdv rsv rnv
+        .ok { v with host := { v.host with cpu := cpu' } }
+    | fuel + 1, copied, v =>
+        let offNat := if plan.forward then copied else total - 1 - copied
+        let vaDst := plan.memDst + UInt64.ofNat offNat
+        let vaSrc := plan.memSrc + UInt64.ofNat offNat
+        match vMopsReadByte v vaSrc rpriv with
+        | .ok value v1 =>
+            let byte := UInt8.ofNat (value &&& 0xFF).toNat
+            match vMopsWriteByte v1 vaDst byte wpriv with
+            | .ok _ v2 => go fuel (copied + 1) v2
+            | .fault1 v2 _ => .fault (vMopsCpyFault v2 plan rdv rsv rnv copied)
+            | .fault2 v2 _ => .fault (vMopsCpyFault v2 plan rdv rsv rnv copied)
+        | .fault1 v1 _ => .fault (vMopsCpyFault v1 plan rdv rsv rnv copied)
+        | .fault2 v1 _ => .fault (vMopsCpyFault v1 plan rdv rsv rnv copied)
+  go total 0 v0
+
+private def vMopsExecSet (plan : MopsPlan) (priv : AccessPrivilege)
+    (rdv rnv : UInt64) (v0 : VirtMachineState) : VMopsOutcome :=
+  let dataByte := UInt8.ofNat ((v0.host.cpu.getReg plan.rs &&& 0xFF).toNat)
+  let total := plan.stageBytes
+  let rec go : Nat → Nat → VirtMachineState → VMopsOutcome
+    | 0, copied, v =>
+        let cpu' := mopsCommitSetSuccess v.host.cpu plan rdv rnv
+        .ok { v with host := { v.host with cpu := cpu' } }
+    | fuel + 1, copied, v =>
+        let va := plan.memDst + UInt64.ofNat copied
+        match vMopsWriteByte v va dataByte priv with
+        | .ok _ v1 =>
+            let v2 :=
+              if plan.kind == .setg then
+                { v1 with host := { v1.host with
+                  cpu := v1.host.cpu.setMteTag va (mteTagOfAddress va) } }
+              else v1
+            go fuel (copied + 1) v2
+        | .fault1 v1 _ => .fault (vMopsSetFault v1 plan rdv rnv copied)
+        | .fault2 v1 _ => .fault (vMopsSetFault v1 plan rdv rnv copied)
+  go total 0 v0
+
+/-- Execute a FEAT_MOPS stage in a stage-2-active guest: run the same
+    pre-execution enable/debug/BTI/MTE/parameter checks as the non-guest path,
+    then translate each byte through guest stage-1 + stage-2 with option
+    privilege bits. Stage-1 faults trap to EL1, stage-2 faults to EL2, and
+    UpdateCpyRegisters/UpdateSetRegisters partial progress is committed on
+    the faulting exception state. -/
+private def vstepMopsStage2 (v : VirtMachineState) (kind : MopsKind)
+    (stage : MopsStage) (options : UInt32) (rd rs rn : Reg) : VirtOutcome :=
+  match trappedInstructionState? v.host with
+  | some trapped => .running { v with host := tickAndService trapped 1 }
+  | none =>
+  match debugExceptionBeforeExecution? v.host with
+  | some mDebug => .running { v with host := tickAndService mDebug 1 }
+  | none =>
+  match btiPreExecution v.host with
+  | .trapped mBti => .running { v with host := tickAndService mBti 1 }
+  | .normal mBti =>
+  match mtePreExecution mBti with
+  | .trapped mTag => .running { v with host := tickAndService mTag 1 }
+  | .normal mPre =>
+  let vPre := { v with host := mPre }
+  match mopsPreExecution mPre with
+  | .trapped mMops => .running { vPre with host := tickAndService mMops 1 }
+  | .normal mNext =>
+  let vNext := { vPre with host := mNext }
+  let pc0 := vNext.host.cpu.pc
+  let rdv := vNext.host.cpu.getReg rd
+  let rsv := vNext.host.cpu.getReg rs
+  let rnv := vNext.host.cpu.getReg rn
+  match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv
+      vNext.host.cpu.flags with
+  | .ok plan =>
+      if plan.stageBytes == 0 then
+        let cpu0 := { vNext.host.cpu with pc := pc0 + 4 }
+        let cpu1 :=
+          match kind with
+          | .cpy | .cpyf => mopsCommitCpySuccess cpu0 plan rdv rsv rnv
+          | .set | .setg => mopsCommitSetSuccess cpu0 plan rdv rnv
+        vNext.virtMemNextOk cpu1
+      else
+        let res : VMopsOutcome :=
+          match kind with
+          | .cpy | .cpyf =>
+              let rpriv :=
+                if (options &&& 2) != 0 then unprivAccessPrivilege vNext.host
+                else dataAccessPrivilege vNext.host
+              let wpriv :=
+                if (options &&& 1) != 0 then unprivAccessPrivilege vNext.host
+                else dataAccessPrivilege vNext.host
+              vMopsExecCopy plan rpriv wpriv rdv rsv rnv vNext
+          | .set | .setg =>
+              let priv :=
+                if (options &&& 1) != 0 then unprivAccessPrivilege vNext.host
+                else dataAccessPrivilege vNext.host
+              vMopsExecSet plan priv rdv rnv vNext
+        match res with
+        | .ok vDone =>
+            let cpu := { vDone.host.cpu with pc := pc0 + 4 }
+            vDone.virtMemNextOk cpu
+        | .fault vFault => .running vFault
+  | _ => .fault "unreachable MOPS plan failure"
+
 /-- Execute LDR/STR 64/32 or FEAT_GCS accesses through stage-1 + stage-2
     translation; stage-2 faults trap to EL2. -/
 def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
@@ -651,6 +796,8 @@ def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
       | .barrier => vstepGcsStage2 v op
       | .chkfeat => vstepGcsStage2 v op
       | _ => vstepGcsStage2 v op
+  | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
+      vstepMopsStage2 v kind stage options rd rs rn
   | some i =>
       match gcsBranchActionOf i with
       | some action =>

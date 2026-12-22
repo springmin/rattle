@@ -748,13 +748,14 @@ Implemented in `arm64/lean`:
   routing, SCTLR/HCRX MSCEn enable traps, read/write unprivileged and
   non-temporal option bits (UAO-aware), hardware breakpoints/watchpoints,
   software single-step, BTI priority, MTE sync/async tag checks (SETG
-  exempt), and stage-1 MMU byte-level execution with TLB caching, WnR
-  Data Aborts and partial-progress fault updates;
-  Arm64Example/Mops.lean. Model implementation choices are Option A with
-  64-byte prologue/epilogue and full-block main, MemStageZeroSizeCheck=true
-  and MemZeroSizeCheck=false; non-temporal hints are decoded without a
-  cache timing model, and guest stage-2 MOPS currently uses the guest
-  stage-1 path,
+  exempt), stage-1 MMU byte-level execution with TLB caching, WnR
+  Data Aborts and partial-progress fault updates, and guest stage-1 +
+  stage-2 byte-level MOPS execution with option privilege bits, stage-1
+  EL1 and stage-2 EL2 Data Abort routing (WnR for stores), and fault
+  register progress; Arm64Example/Mops.lean. Model implementation choices
+  are Option A with 64-byte prologue/epilogue and full-block main,
+  MemStageZeroSizeCheck=true and MemZeroSizeCheck=false; non-temporal
+  hints are decoded without a cache timing model,
   Extended atomics and ordered memory accesses: CASP/CASPA/CASPAL/CASPL
   32/64-bit compare-and-swap pairs, LDXP/LDAXP/STXP/STLXP 32/64-bit
   exclusive pairs with pair-register fields, FEAT_LSE128

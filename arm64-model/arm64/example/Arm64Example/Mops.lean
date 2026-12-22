@@ -881,3 +881,136 @@ theorem mops_el0_tge_undefined_and_mismatch_routing :
     rMis.sys.esrEl2 = 0x9F030022 ∧ rMis.sys.elrEl2 = 0x2000 ∧
     rMis.cpu.mem.read8 0x5000 = 0 := by
   native_decide
+
+/-! Guest stage-1 + stage-2 FEAT_MOPS tests. -/
+
+/-- Guest stage-1 tables (VA 0x3000..0x6000 -> IPA leaves) and stage-2
+    tables at 0x30000 (IPA 0x5000..0x8000 -> PA leaves). -/
+def mopsGuestTables (s1l3 s1l4 s1l5 s1l6 s2l5 s2l6 s2l7 s2l8 : UInt64) :
+    Memory :=
+  let m := Memory.zero.write64 0x1000 0x2003
+  let m := m.write64 0x2000 0x3003
+  let m := m.write64 0x3000 0x34003
+  let m := m.write64 0x34018 s1l3
+  let m := m.write64 0x34020 s1l4
+  let m := m.write64 0x34028 s1l5
+  let m := m.write64 0x34030 s1l6
+  let m := m.write64 0x30000 0x31003
+  let m := m.write64 0x31000 0x32003
+  let m := m.write64 0x32000 0x33003
+  let m := m.write64 0x33028 s2l5
+  let m := m.write64 0x33030 s2l6
+  let m := m.write64 0x33038 s2l7
+  m.write64 0x33040 s2l8
+
+abbrev mopsGuestState (mem : Memory) (kind : MopsKind) (stage : MopsStage)
+    (options : UInt32) (x0v x1v x2v : UInt64) (flags : Flags := {}) :
+    VirtMachineState :=
+  let mem := mem.write32 0x400000
+    (encode (mopsInstr kind stage options (x 0) (x 1) (x 2)))
+  { host := { cpu := { pc := 0x400000, sp := 0x7FFF_F000, mem := mem,
+                       regs := ((RegFile.zero.set (x 0) x0v).set (x 1) x1v).set
+                         (x 2) x2v,
+                       flags := flags }
+              sys := { currentEl := .el1,
+                       pstate := { el := .el1, spSel := true, i := true },
+                       vbarEl1 := 0x500000, vbarEl2 := 0x800000,
+                       sctlrEl1 := 1 ||| sctlrMscenBit, ttbr0El1 := 0x1000,
+                       scrEl3 := scrHxenBit, hcrEl2 := 1,
+                       hcrxEl2 := hcrxMscenBit } }
+    el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, vttbrEl2 := 0x30000,
+             vtcrEl2 := 0, inGuest := true }
+    vgic := {}
+    vtimer := {} }
+
+abbrev mopsGuestStep (v : VirtMachineState) : VirtMachineState :=
+  match vstep v with
+  | .running v' => v'
+  | _ => {}
+
+theorem mops_guest_stage2_translation_and_partial_fault :
+    let tables := mopsGuestTables
+      (0x5000 ||| 0x443) (0x8000 ||| 0x443)
+      (0x6000 ||| 0x443) (0x7000 ||| 0x443)
+      (0x9000 ||| 0x403) (0xA000 ||| 0x403) 0 (0xB000 ||| 0x403)
+    let mem := mopsFillMem 0x9000 16 tables
+    let v0 := mopsGuestState mem .cpyf .prologue 0 0x5000 0x3000 16
+    let v1 := mopsGuestStep v0
+    -- Partial stage-2 write fault: source VA 0x3FF8 crosses into VA 0x4000
+    -- (mapped to PA 0xB000); destination VA 0x5FF8 crosses into VA 0x6000
+    -- (mapped to IPA 0x7000, which is unmapped in stage 2).
+    let tablesF := mopsGuestTables
+      (0x5000 ||| 0x443) (0x8000 ||| 0x443)
+      (0x6000 ||| 0x443) (0x7000 ||| 0x443)
+      (0x9000 ||| 0x403) (0xA000 ||| 0x403) 0 (0xB000 ||| 0x403)
+    let memF := (tablesF.write8 0x9FF8 3).write8 0xB000 0xAA
+    let keepFlags : Flags := { n := true, z := true, v := true }
+    let vF0 := mopsGuestState memF .cpyf .prologue 0 0x5FF8 0x3FF8 16
+      keepFlags
+    let vF1 := mopsGuestStep vF0
+    v1.host.cpu.pc = 0x400004 ∧
+    v1.host.sys.currentEl = .el1 ∧ v1.el2.inGuest = true ∧
+    v1.host.cpu.getReg (x 0) = 0x5010 ∧
+    v1.host.cpu.getReg (x 1) = 0x3010 ∧
+    v1.host.cpu.getReg (x 2) = 0 ∧
+    v1.host.cpu.flags = {} ∧
+    v1.host.cpu.mem.read8 0xA000 = 3 ∧
+    v1.host.cpu.mem.read8 0x5000 = 0 ∧
+    v1.vstlb.entries.length = 2 ∧
+    vF1.host.sys.currentEl = .el2 ∧
+    vF1.host.cpu.pc = 0x800400 ∧ vF1.el2.inGuest = false ∧
+    vF1.el2.elrEl2 = 0x400000 ∧ vF1.el2.farEl2 = 0x6000 ∧
+    vF1.el2.esrEl2 = 0x90000044 ∧
+    vF1.host.cpu.getReg (x 0) = 0x6000 ∧
+    vF1.host.cpu.getReg (x 1) = 0x4000 ∧
+    vF1.host.cpu.getReg (x 2) = 8 ∧
+    vF1.host.cpu.flags = keepFlags ∧
+    vF1.host.cpu.mem.read8 0xAFF8 = 3 ∧
+    vF1.host.cpu.mem.read8 0xB000 = 0xAA ∧
+    vF1.vstlb.entries.length = 3 := by
+  native_decide
+
+theorem mops_guest_stage1_privilege_fault_and_option_bits :
+    let keepFlags : Flags := { n := true, z := true, v := true }
+    -- Stage-1 read-only destination leaf for SETP.
+    let tabRo := mopsGuestTables 0 0 (0x6000 ||| 0x483) 0
+      0 (0xA000 ||| 0x403) 0 0
+    let vRo0 := mopsGuestState tabRo .set .prologue 0 0x5000 0x5A 16
+      keepFlags
+    let vRo1 := mopsGuestStep vRo0
+    -- Privileged-only stage-1 leaves; unprivileged read option faults.
+    let tabPriv := mopsGuestTables
+      (0x5000 ||| 0x403) 0 (0x6000 ||| 0x403) 0
+      (0x9000 ||| 0x403) (0xA000 ||| 0x403) 0 0
+    let data := mopsFillMem 0x9000 16 tabPriv
+    let vPriv0 := mopsGuestState data .cpyf .prologue 0 0x5000 0x3000 16
+      keepFlags
+    let vPriv1 := mopsGuestStep vPriv0
+    let vUnpriv0 := mopsGuestState data .cpyf .prologue 2 0x5000 0x3000 16
+      keepFlags
+    let vUnpriv1 := mopsGuestStep vUnpriv0
+    vRo1.host.sys.currentEl = .el1 ∧
+    vRo1.host.cpu.pc = 0x500200 ∧
+    vRo1.host.sys.elrEl1 = 0x400000 ∧
+    vRo1.host.sys.farEl1 = 0x5000 ∧
+    vRo1.host.sys.esrEl1 = 0x9000004F ∧
+    vRo1.el2.inGuest = true ∧
+    vRo1.host.cpu.mem.read8 0xA000 = 0 ∧
+    vRo1.host.cpu.getReg (x 0) = 0x5000 ∧
+    vRo1.host.cpu.getReg (x 2) = 16 ∧
+    vRo1.host.cpu.flags = keepFlags ∧
+    vPriv1.host.cpu.pc = 0x400004 ∧
+    vPriv1.host.sys.currentEl = .el1 ∧ vPriv1.el2.inGuest = true ∧
+    vPriv1.host.cpu.mem.read8 0xA000 = 3 ∧
+    vPriv1.host.cpu.getReg (x 0) = 0x5010 ∧
+    vPriv1.host.cpu.getReg (x 2) = 0 ∧
+    vUnpriv1.host.sys.currentEl = .el1 ∧
+    vUnpriv1.host.cpu.pc = 0x500200 ∧
+    vUnpriv1.host.sys.elrEl1 = 0x400000 ∧
+    vUnpriv1.host.sys.farEl1 = 0x3000 ∧
+    vUnpriv1.host.sys.esrEl1 = 0x9000000F ∧
+    vUnpriv1.host.cpu.mem.read8 0xA000 = 0 ∧
+    vUnpriv1.host.cpu.getReg (x 2) = 16 ∧
+    vUnpriv1.host.cpu.flags = keepFlags ∧
+    vUnpriv1.el2.inGuest = true := by
+  native_decide

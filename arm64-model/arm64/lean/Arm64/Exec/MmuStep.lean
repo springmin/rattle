@@ -186,6 +186,9 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
   if !mmuEnabled m.sys.sctlrEl1 then
     stepSystemWithSysRegs m takeSvc
   else
+    match trappedInstructionState? m with
+    | some trapped => .running (tickAndService trapped 1)
+    | none =>
     match debugExceptionBeforeExecution? m with
     | some mDebug => .running (tickAndService mDebug 1)
     | none =>
