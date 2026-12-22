@@ -1006,6 +1006,75 @@ private def symlinkLookup? (symlinks : Array (String × String)) (path : String)
 private def resolveSymlinkR (symlinks : Array (String × String)) (path : String) : String :=
   resolveSymlinkPath symlinks.toList path
 
+private def eventFdLookup? (efds : Array (UInt64 × EventFdState)) (eventId : UInt64) :
+    Option EventFdState :=
+  Id.run do
+    for e in efds do
+      if e.1 == eventId then return some e.2
+    return none
+
+private def eventFdSet (efds : Array (UInt64 × EventFdState)) (eventId : UInt64)
+    (state : EventFdState) : Array (UInt64 × EventFdState) :=
+  Id.run do
+    let mut out := efds
+    for i in [:out.size] do
+      if out[i]!.1 == eventId then out := out.set! i (eventId, state)
+    return out
+
+private def epollLookup? (eps : Array (UInt64 × EpollState)) (epollId : UInt64) :
+    Option EpollState :=
+  Id.run do
+    for e in eps do
+      if e.1 == epollId then return some e.2
+    return none
+
+private def epollSet (eps : Array (UInt64 × EpollState)) (epollId : UInt64)
+    (state : EpollState) : Array (UInt64 × EpollState) :=
+  Id.run do
+    let mut out := eps
+    for i in [:out.size] do
+      if out[i]!.1 == epollId then out := out.set! i (epollId, state)
+    return out
+
+private def runnerEpollReadyMask (ps : Array RunnerProcess)
+    (efds : Array (UInt64 × EventFdState))
+    (pipes : Array (UInt64 × Array UInt8))
+    (openFiles : Array (UInt64 × FileDesc)) (entry : FdEntry) : UInt32 :=
+  match entry.kind with
+  | .eventfd eventId =>
+      match eventFdLookup? efds eventId with
+      | none => 0
+      | some st =>
+          let inBit := if st.counter > 0 then epollIn else 0
+          let outBit := if st.counter < 0xFFFFFFFFFFFFFFFE then epollOut else 0
+          inBit ||| outBit
+  | .pipeRead pipeId =>
+      let ring := match pipeLookup? pipes pipeId with
+        | some buf => if buf.size == 0 then 0 else epollIn
+        | none => 0
+      let hup := if pipeHasWriter ps pipeId then 0 else epollHup
+      ring ||| hup
+  | .pipeWrite pipeId =>
+      if pipeHasReader ps pipeId then epollOut else epollErr
+  | .stdin => epollIn
+  | .stdout | .stderr => epollOut
+  | .file fileId =>
+      match openFileLookup? openFiles fileId with
+      | none => 0
+      | some d =>
+          (if d.readable then epollIn else 0) ||| (if d.writable then epollOut else 0)
+  | .epoll _ => 0
+
+private def writeEpollEventsR (mem : Memory) (ptr : UInt64) (idx : Nat) :
+    Nat → List (EpollInterest × UInt32) → Memory × Nat
+  | 0, _ => (mem, idx)
+  | _, [] => (mem, idx)
+  | fuel + 1, (i, mask) :: rest =>
+      let base := ptr + UInt64.ofNat (idx * epollEventSize)
+      let mem := mem.write32 base mask
+      let mem := mem.write64 (base + UInt64.ofNat epollEventDataOffset) i.data
+      writeEpollEventsR mem ptr (idx + 1) fuel rest
+
 private def dirEntriesR (fsFiles : Array (String × Array UInt8))
     (dirs : Array String) (symlinks : Array (String × String)) (dirPath : String) :
     List (String × UInt8) :=
@@ -1152,6 +1221,10 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let mut nextFileId : UInt64 := 1
   let mut dirs : Array String := #[]
   let mut symlinks : Array (String × String) := #[]
+  let mut eventfds : Array (UInt64 × EventFdState) := #[]
+  let mut nextEventFdId : UInt64 := 1
+  let mut epolls : Array (UInt64 × EpollState) := #[]
+  let mut nextEpollId : UInt64 := 1
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
   let mut lastExitCode : UInt32 := 0
@@ -1526,6 +1599,24 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                 openFiles := openFileSet openFiles fileId
                                   { desc with offset := writeOffset + data.size }
                                 st := s'.setReg (x 0) (UInt64.ofNat count)
+                  | .eventfd eventId =>
+                      match eventFdLookup? eventfds eventId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some ef =>
+                          if count < 8 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            let value := s'.mem.read64 buf
+                            let newCounter := ef.counter + value
+                            if value == 0xFFFFFFFFFFFFFFFF then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if newCounter < ef.counter || newCounter > 0xFFFFFFFFFFFFFFFE then
+                              st := s'.setReg (x 0) (errnoValue eagain)
+                            else
+                              eventfds := eventFdSet eventfds eventId { ef with counter := newCounter }
+                              st := s'.setReg (x 0) 8
+                  | .epoll _ =>
+                      st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdin | .pipeRead _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
                   | .pipeWrite pipeId =>
@@ -1576,6 +1667,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                                     st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
                       | .stdin | .pipeRead _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .eventfd _ | .epoll _ =>
+                          st := s'.setReg (x 0) (errnoValue ebadf)
                       | .pipeWrite pipeId =>
                           if !pipeHasReader processes pipeId then
                             st := s'.setReg (x 0) (errnoValue epipe)
@@ -1607,6 +1700,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                             let (mem', got) := scatterPipeBytes s'.mem entries arr
                             st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
                       | .stdout | .stderr | .pipeWrite _ =>
+                          st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .eventfd _ | .epoll _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .file fileId =>
                           match openFileLookup? openFiles fileId with
@@ -2100,6 +2195,12 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                       | .file fileId => (openFileLookup? openFiles fileId).map (fun d => d.statusFlags) |>.getD 0
                       | .stdin | .pipeRead _ => oRdonly
                       | .stdout | .stderr | .pipeWrite _ => oWronly
+                      | .eventfd eventId =>
+                          let nb := match eventFdLookup? eventfds eventId with
+                            | some st => if st.nonblock then oNonblock else 0
+                            | none => 0
+                          oRdwr ||| nb
+                      | .epoll _ => oRdonly
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
                     match entry.kind with
@@ -2109,6 +2210,13 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         | some desc =>
                             let newFlags := (desc.statusFlags &&& ~~~fcntlSetFlMask) ||| (arg &&& fcntlSetFlMask)
                             openFiles := openFileSet openFiles fileId { desc with statusFlags := newFlags }
+                            st := s'.setReg (x 0) 0
+                    | .eventfd eventId =>
+                        match eventFdLookup? eventfds eventId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some ef =>
+                            eventfds := eventFdSet eventfds eventId
+                              { ef with nonblock := (arg &&& oNonblock) != 0 }
                             st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
                   else
@@ -2172,6 +2280,166 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                       | some _ => st := s'.setReg (x 0) 0
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)
                   | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysEventfd2 then
+              let initval := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if (flags &&& ~~~eventfdValidFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                let cloexec := (flags &&& efdCloexec) != 0
+                match proc.fds.alloc limit (.eventfd nextEventFdId) cloexec with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (fd, fds1) =>
+                    let state : EventFdState :=
+                      { counter := initval &&& 0xFFFFFFFF,
+                        semaphore := (flags &&& efdSemaphore) != 0,
+                        nonblock := (flags &&& efdNonblock) != 0 }
+                    proc := { proc with fds := fds1 }
+                    eventfds := eventfds.push (nextEventFdId, state)
+                    nextEventFdId := nextEventFdId + 1
+                    st := s'.setReg (x 0) fd
+            else if nr == Linux.sysEpollCreate1 then
+              let flags := s'.getReg (x 0)
+              if (flags &&& ~~~epollCloexec) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                let cloexec := (flags &&& epollCloexec) != 0
+                match proc.fds.alloc limit (.epoll nextEpollId) cloexec with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (fd, fds1) =>
+                    proc := { proc with fds := fds1 }
+                    epolls := epolls.push (nextEpollId, {})
+                    nextEpollId := nextEpollId + 1
+                    st := s'.setReg (x 0) fd
+            else if nr == Linux.sysEpollCtl then
+              let epfd := s'.getReg (x 0)
+              let op := s'.getReg (x 1)
+              let fd := s'.getReg (x 2)
+              let eventPtr := s'.getReg (x 3)
+              match proc.fds.lookup epfd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some epEntry =>
+                  match epEntry.kind with
+                  | .epoll epollId =>
+                      match epollLookup? epolls epollId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some epState =>
+                          if op != epollCtlAdd && op != epollCtlDel && op != epollCtlMod then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else if fd == epfd then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            match proc.fds.lookup fd with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some _ =>
+                                let existing? := epState.interests.find? (fun i => i.targetFd == fd)
+                                if op == epollCtlAdd then
+                                  match existing? with
+                                  | some _ => st := s'.setReg (x 0) (errnoValue eexist)
+                                  | none =>
+                                      if eventPtr == 0 then
+                                        st := s'.setReg (x 0) (errnoValue efault)
+                                      else
+                                        let ev := s'.mem.read32 eventPtr
+                                        let data := s'.mem.read64 (eventPtr + 8)
+                                        let interest : EpollInterest :=
+                                          { targetFd := fd, events := ev, data := data }
+                                        epolls := epollSet epolls epollId
+                                          { epState with interests := epState.interests ++ [interest] }
+                                        st := s'.setReg (x 0) 0
+                                else if op == epollCtlDel then
+                                  match existing? with
+                                  | none => st := s'.setReg (x 0) (errnoValue enoent)
+                                  | some _ =>
+                                      epolls := epollSet epolls epollId
+                                        { epState with interests :=
+                                            epState.interests.filter (fun i => i.targetFd != fd) }
+                                      st := s'.setReg (x 0) 0
+                                else
+                                  match existing? with
+                                  | none => st := s'.setReg (x 0) (errnoValue enoent)
+                                  | some _ =>
+                                      if eventPtr == 0 then
+                                        st := s'.setReg (x 0) (errnoValue efault)
+                                      else
+                                        let ev := s'.mem.read32 eventPtr
+                                        let data := s'.mem.read64 (eventPtr + 8)
+                                        epolls := epollSet epolls epollId
+                                          { epState with interests := epState.interests.map (fun i =>
+                                              if i.targetFd == fd then { i with events := ev, data := data } else i) }
+                                        st := s'.setReg (x 0) 0
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysEpollPwait then
+              let epfd := s'.getReg (x 0)
+              let eventsPtr := s'.getReg (x 1)
+              let maxevents := s'.getReg (x 2)
+              let sigmask := s'.getReg (x 4)
+              let sigsetsize := s'.getReg (x 5)
+              if maxevents == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if eventsPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if sigmask != 0 && sigsetsize != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup epfd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some epEntry =>
+                    match epEntry.kind with
+                    | .epoll epollId =>
+                        match epollLookup? epolls epollId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some epState =>
+                            let ready := epState.interests.filterMap (fun (i : EpollInterest) =>
+                              match proc.fds.lookup i.targetFd with
+                              | none => none
+                              | some targetEntry =>
+                                  let readyMask := runnerEpollReadyMask processes eventfds pipes openFiles targetEntry
+                                  let reported := (i.events &&& readyMask) ||| (readyMask &&& (epollErr ||| epollHup))
+                                  if reported == 0 then none else some (i, reported))
+                            let maxN := min maxevents.toNat 4096
+                            let selected := ready.take maxN
+                            let (mem, count) := writeEpollEventsR s'.mem eventsPtr 0 maxN selected
+                            st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
+                    | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysStatx then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              let mask := s'.getReg (x 3)
+              let statxbuf := s'.getReg (x 4)
+              let _ := dirfd
+              match readCStringMem s'.mem pathPtr with
+              | none => st := s'.setReg (x 0) (errnoValue efault)
+              | some raw =>
+                  let path := stripTrailingSlash raw
+                  let follow := (flags &&& atSymlinkNofollow) == 0
+                  if statxbuf == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else if (mask &&& 0x80000000) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if !follow && symlinks.any (fun e => e.1 == path) then
+                    match symlinkLookup? symlinks path with
+                    | none => st := s'.setReg (x 0) (errnoValue enoent)
+                    | some target =>
+                        let mem := writeStatxStruct s'.mem statxbuf target.toUTF8.toList.length statFileModeLnk.toUInt16 1
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
+                  else
+                    let resolved := resolveSymlinkR symlinks path
+                    if dirExistsR dirs resolved then
+                      let mem := writeStatxStruct s'.mem statxbuf 4096 statFileModeDir.toUInt16 2
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                    else
+                      do
+                        let (fs1, contentOpt) ← ensureFsFile fsFiles resolved
+                        match contentOpt with
+                        | none => st := s'.setReg (x 0) (errnoValue enoent)
+                        | some content =>
+                            fsFiles := fs1
+                            let mem := writeStatxStruct s'.mem statxbuf content.size statFileModeReg.toUInt16 1
+                            st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then
@@ -2598,6 +2866,22 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           mem := mem.write8 (buf + UInt64.ofNat i) (bytes.get! i)
                         st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
                   | .stdout | .stderr | .pipeWrite _ =>
+                      st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .eventfd eventId =>
+                      match eventFdLookup? eventfds eventId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some ef =>
+                          if count < 8 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else if ef.counter == 0 then
+                            st := s'.setReg (x 0) (errnoValue eagain)
+                          else
+                            let value := if ef.semaphore then 1 else ef.counter
+                            let counter' := if ef.semaphore then ef.counter - 1 else 0
+                            let mem := s'.mem.write64 buf value
+                            eventfds := eventFdSet eventfds eventId { ef with counter := counter' }
+                            st := { (s'.setReg (x 0) 8) with mem := mem }
+                  | .epoll _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
                   | .file fileId =>
                       match openFileLookup? openFiles fileId with

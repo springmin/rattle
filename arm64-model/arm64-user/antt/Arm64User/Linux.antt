@@ -504,3 +504,61 @@ abbrev pub oAppend : ℕ
 oAppend = 1024
 abbrev pub fcntlSetFlMask : ℕ
 fcntlSetFlMask = 3072
+
+-- eventfd2, epoll and statx ABI constants.
+abbrev pub sysEventfd2 : ℕ
+sysEventfd2 = 19
+abbrev pub sysEpollCreate1 : ℕ
+sysEpollCreate1 = 20
+abbrev pub sysEpollCtl : ℕ
+sysEpollCtl = 21
+abbrev pub sysEpollPwait : ℕ
+sysEpollPwait = 22
+abbrev pub sysStatx : ℕ
+sysStatx = 291
+abbrev pub efdSemaphore : ℕ
+efdSemaphore = 1
+abbrev pub eventfdValidFlagsMask : ℕ
+eventfdValidFlagsMask = 526337
+abbrev pub epollCloexec : ℕ
+epollCloexec = 524288
+abbrev pub epollCtlAdd : ℕ
+epollCtlAdd = 1
+abbrev pub epollCtlDel : ℕ
+epollCtlDel = 2
+abbrev pub epollCtlMod : ℕ
+epollCtlMod = 3
+abbrev pub epollIn : ℕ
+epollIn = 1
+abbrev pub epollOut : ℕ
+epollOut = 4
+abbrev pub epollErr : ℕ
+epollErr = 8
+abbrev pub epollHup : ℕ
+epollHup = 16
+abbrev pub epollRdHup : ℕ
+epollRdHup = 8192
+abbrev pub epollEventSize : ℕ
+epollEventSize = 16
+abbrev pub epollEventDataOffset : ℕ
+epollEventDataOffset = 8
+abbrev pub statxStructSize : ℕ
+statxStructSize = 256
+abbrev pub statxBasicStats : ℕ
+statxBasicStats = 2047
+abbrev pub statxReservedMask : ℕ
+statxReservedMask = 2147483648
+abbrev pub stxMaskOffset : ℕ
+stxMaskOffset = 0
+abbrev pub stxBlksizeOffset : ℕ
+stxBlksizeOffset = 4
+abbrev pub stxNlinkOffset : ℕ
+stxNlinkOffset = 16
+abbrev pub stxModeOffset : ℕ
+stxModeOffset = 28
+abbrev pub stxInoOffset : ℕ
+stxInoOffset = 32
+abbrev pub stxSizeOffset : ℕ
+stxSizeOffset = 40
+abbrev pub stxBlocksOffset : ℕ
+stxBlocksOffset = 48

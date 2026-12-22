@@ -6,6 +6,11 @@ namespace Arm64User.Linux
 
 /-- Decoded AArch64 Linux syscall (x8 = number, x0..x5 = arguments). -/
 inductive Syscall where
+  | eventfd2 (initval flags : UInt64)
+  | epollCreate1 (flags : UInt64)
+  | epollCtl (epfd op fd event : UInt64)
+  | epollPwait (epfd events maxevents timeout sigmask sigsetsize : UInt64)
+  | statx (dirfd path flags mask statxbuf : UInt64)
   | fcntl (fd cmd arg : UInt64)
   | truncate (path length : UInt64)
   | ftruncate (fd length : UInt64)
@@ -74,6 +79,11 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   let a4 := s.getReg (Arm64.x 4)
   let a5 := s.getReg (Arm64.x 5)
   match nr with
+  | 19 => .eventfd2 a0 a1
+  | 20 => .epollCreate1 a0
+  | 21 => .epollCtl a0 a1 a2 a3
+  | 22 => .epollPwait a0 a1 a2 a3 a4 a5
+  | 291 => .statx a0 a1 a2 a3 a4
   | 25 => .fcntl a0 a1 a2
   | 45 => .truncate a0 a1
   | 46 => .ftruncate a0 a1

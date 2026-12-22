@@ -203,6 +203,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c file-shared failed: exit=$rc" >&2; exit 1; }
   echo "ok c-file-shared: exit=$rc"
 
+  # Realistic freestanding C static program: statx + eventfd + epoll event loop.
+  clang --target=aarch64-linux-gnu -O2 -ffreestanding -fno-stack-protector -c "$here/c/epoll_statx.c" -o "$tmp/epoll_statx.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/epoll_statx_start.S" -o "$tmp/epoll_statx_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/epoll_statx_start.o" "$tmp/epoll_statx.o" -o "$tmp/epoll_statx.elf"
+  set +e; ( cd "$tmp" && "$runner" ./epoll_statx.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c epoll-statx failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-epoll-statx: exit=$rc"
+
   # SVE2 auto-vectorized C kernels (scalar+scalar SVE memory, FMAD, FP compare/select).
   for ropt in O2 O3; do
     clang --target=aarch64-linux-gnu -march=armv8.5-a+sve2 -$ropt -ffreestanding -fno-stack-protector -c "$here/c/realprog_sve.c" -o "$tmp/realprog_sve_$ropt.o"

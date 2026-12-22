@@ -427,6 +427,21 @@ def writeDirStatStruct (mem : Memory) (addr : UInt64) : Memory :=
 def writeLnkStatStruct (mem : Memory) (addr : UInt64) (targetLen : Nat) : Memory :=
   writeStatStruct mem addr targetLen statFileModeLnk 1
 
+def writeStatxStruct (mem : Memory) (addr : UInt64) (size : Nat)
+    (mode : UInt16) (nlink : UInt32) : Memory :=
+  let m := (List.range (statxStructSize / 8)).foldl
+    (fun m i => m.write64 (addr + UInt64.ofNat (i * 8)) 0) mem
+  let m := m.write32 (addr + UInt64.ofNat stxMaskOffset) statxBasicStats
+  let m := m.write32 (addr + UInt64.ofNat stxBlksizeOffset) statBlksizeValue
+  let m := m.write32 (addr + UInt64.ofNat stxNlinkOffset) nlink
+  let m := m.write32 (addr + UInt64.ofNat stxUidOffset) 0
+  let m := m.write32 (addr + UInt64.ofNat stxGidOffset) 0
+  let m := m.write8 (addr + UInt64.ofNat stxModeOffset) (UInt8.ofNat (mode &&& 0xFF).toNat)
+  let m := m.write8 (addr + UInt64.ofNat (stxModeOffset + 1)) (UInt8.ofNat ((mode >>> 8) &&& 0xFF).toNat)
+  let m := m.write64 (addr + UInt64.ofNat stxInoOffset) 1
+  let m := m.write64 (addr + UInt64.ofNat stxSizeOffset) (UInt64.ofNat size)
+  m.write64 (addr + UInt64.ofNat stxBlocksOffset) (UInt64.ofNat ((size + 511) / 512))
+
 def writeListAt (content : List UInt8) (off : Nat) (data : List UInt8) : List UInt8 :=
   let headPart := content.take off
   let padded := headPart ++ List.replicate (off - headPart.length) 0
@@ -635,6 +650,10 @@ structure ProcessTable where
   waitidWaiters : List WaitidWaiter := []
   pipes : List (UInt64 × PipeState) := []
   nextPipeId : UInt64 := 1
+  eventfds : List (UInt64 × EventFdState) := []
+  nextEventFdId : UInt64 := 1
+  epolls : List (UInt64 × EpollState) := []
+  nextEpollId : UInt64 := 1
   filesystem : List (String × List UInt8) := []
   openFiles : FileDescTable := []
   nextFileId : UInt64 := 1
@@ -1564,6 +1583,235 @@ def ProcessTable.mmapSyscall (t : ProcessTable) (pid addr len prot flags fd offs
                           ({ tSynced with entries := entries' }, base)
             | _ => (t, errnoValue ebadf)
 
+def ProcessTable.pipeFind? (t : ProcessTable) (pipeId : UInt64) : Option PipeState :=
+  (t.pipes.find? (fun e => e.1 == pipeId)).map (·.2)
+
+def ProcessTable.pipeSet (t : ProcessTable) (pipeId : UInt64) (state : PipeState) : ProcessTable :=
+  { t with pipes := t.pipes.map (fun e => if e.1 == pipeId then (e.1, state) else e) }
+
+def ProcessTable.pipeHasReadRef (t : ProcessTable) (pipeId : UInt64) : Bool :=
+  t.entries.any (fun e => e.2.fds.any (fun fd =>
+    match fd.2.kind with
+    | .pipeRead id => id == pipeId
+    | _ => false))
+
+def ProcessTable.pipeHasWriteRef (t : ProcessTable) (pipeId : UInt64) : Bool :=
+  t.entries.any (fun e => e.2.fds.any (fun fd =>
+    match fd.2.kind with
+    | .pipeWrite id => id == pipeId
+    | _ => false))
+
+def ProcessTable.eventfdFind? (t : ProcessTable) (eventId : UInt64) : Option EventFdState :=
+  (t.eventfds.find? (fun e => e.1 == eventId)).map (·.2)
+
+def ProcessTable.eventfdSet (t : ProcessTable) (eventId : UInt64) (state : EventFdState) : ProcessTable :=
+  { t with eventfds := t.eventfds.map (fun e => if e.1 == eventId then (e.1, state) else e) }
+
+def ProcessTable.eventfd2Syscall (t : ProcessTable) (pid initval flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (flags &&& ~~~eventfdValidFlagsMask) != 0 then (t, errnoValue einval)
+      else
+        let cloexec := (flags &&& efdCloexec) != 0
+        match p.fds.alloc p.fdLimit (.eventfd t.nextEventFdId) cloexec with
+        | none => (t, errnoValue emfile)
+        | some (fd, fds') =>
+            let state : EventFdState :=
+              { counter := initval &&& 0xFFFFFFFF,
+                semaphore := (flags &&& efdSemaphore) != 0,
+                nonblock := (flags &&& efdNonblock) != 0 }
+            let p' := { p with fds := fds' }
+            let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+            ({ t with entries := entries', eventfds := t.eventfds ++ [(t.nextEventFdId, state)], nextEventFdId := t.nextEventFdId + 1 }, fd)
+
+def ProcessTable.epollCreate1Syscall (t : ProcessTable) (pid flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (flags &&& ~~~epollCloexec) != 0 then (t, errnoValue einval)
+      else
+        let cloexec := (flags &&& epollCloexec) != 0
+        match p.fds.alloc p.fdLimit (.epoll t.nextEpollId) cloexec with
+        | none => (t, errnoValue emfile)
+        | some (fd, fds') =>
+            let p' := { p with fds := fds' }
+            let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+            ({ t with entries := entries', epolls := t.epolls ++ [(t.nextEpollId, {})], nextEpollId := t.nextEpollId + 1 }, fd)
+
+def ProcessTable.epollCtlSyscall (t : ProcessTable) (pid epfd op fd eventPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup epfd with
+      | none => (t, errnoValue ebadf)
+      | some epEntry =>
+          match epEntry.kind with
+          | .epoll epollId =>
+              match t.epolls.find? (fun e => e.1 == epollId) with
+              | none => (t, errnoValue ebadf)
+              | some (_, epState) =>
+                  if op != epollCtlAdd && op != epollCtlDel && op != epollCtlMod then
+                    (t, errnoValue einval)
+                  else if fd == epfd then (t, errnoValue einval)
+                  else
+                    match p.fds.lookup fd with
+                    | none => (t, errnoValue ebadf)
+                    | some _ =>
+                        let existing? := epState.interests.find? (fun i => i.targetFd == fd)
+                        if op == epollCtlAdd then
+                          match existing? with
+                          | some _ => (t, errnoValue eexist)
+                          | none =>
+                              if eventPtr == 0 then (t, errnoValue efault)
+                              else
+                                let ev := p.machine.cpu.mem.read32 eventPtr
+                                let data := p.machine.cpu.mem.read64 (eventPtr + 8)
+                                let interest : EpollInterest :=
+                                  { targetFd := fd, events := ev, data := data }
+                                let state' := { epState with
+                                  interests := epState.interests ++ [interest] }
+                                ({ t with epolls := t.epolls.map (fun e =>
+                                    if e.1 == epollId then (e.1, state') else e) }, 0)
+                        else if op == epollCtlDel then
+                          match existing? with
+                          | none => (t, errnoValue enoent)
+                          | some _ =>
+                              let state' := { epState with
+                                interests := epState.interests.filter (fun i => i.targetFd != fd) }
+                              ({ t with epolls := t.epolls.map (fun e =>
+                                  if e.1 == epollId then (e.1, state') else e) }, 0)
+                        else
+                          match existing? with
+                          | none => (t, errnoValue enoent)
+                          | some _ =>
+                              if eventPtr == 0 then (t, errnoValue efault)
+                              else
+                                let ev := p.machine.cpu.mem.read32 eventPtr
+                                let data := p.machine.cpu.mem.read64 (eventPtr + 8)
+                                let state' := { epState with
+                                  interests := epState.interests.map (fun i =>
+                                    if i.targetFd == fd then
+                                      { i with events := ev, data := data }
+                                    else i) }
+                                ({ t with epolls := t.epolls.map (fun e =>
+                                    if e.1 == epollId then (e.1, state') else e) }, 0)
+          | _ => (t, errnoValue einval)
+
+private def epollReadyMask (t : ProcessTable) (entry : FdEntry) : UInt32 :=
+  match entry.kind with
+  | .eventfd eventId =>
+      match t.eventfdFind? eventId with
+      | none => 0
+      | some st =>
+          let inBit := if st.counter > 0 then epollIn else 0
+          let outBit := if st.counter < 0xFFFFFFFFFFFFFFFE then epollOut else 0
+          inBit ||| outBit
+  | .pipeRead pipeId =>
+      let ring := match t.pipeFind? pipeId with
+        | some pipe => if pipe.buffer.isEmpty then 0 else epollIn
+        | none => 0
+      let hup := if t.pipeHasWriteRef pipeId then 0 else epollHup
+      ring ||| hup
+  | .pipeWrite pipeId =>
+      if t.pipeHasReadRef pipeId then epollOut else epollErr
+  | .stdin => epollIn
+  | .stdout | .stderr => epollOut
+  | .file fileId =>
+      match t.openFiles.lookup fileId with
+      | none => 0
+      | some d =>
+          (if d.readable then epollIn else 0) ||| (if d.writable then epollOut else 0)
+  | .epoll _ => 0
+
+private def writeEpollEvents (mem : Memory) (ptr : UInt64) (idx : Nat) :
+    Nat → List (EpollInterest × UInt32) → Memory × Nat
+  | 0, _ => (mem, idx)
+  | _, [] => (mem, idx)
+  | fuel + 1, (i, mask) :: rest =>
+      let base := ptr + UInt64.ofNat (idx * epollEventSize)
+      let mem := mem.write32 base mask
+      let mem := mem.write64 (base + UInt64.ofNat epollEventDataOffset) i.data
+      writeEpollEvents mem ptr (idx + 1) fuel rest
+
+def ProcessTable.epollPwaitSyscall (t : ProcessTable) (pid epfd eventsPtr maxevents
+    timeout sigmask sigsetsize : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := timeout
+  let _ := sigmask
+  let _ := sigsetsize
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup epfd with
+      | none => (t, errnoValue ebadf)
+      | some epEntry =>
+          match epEntry.kind with
+          | .epoll epollId =>
+              match t.epolls.find? (fun e => e.1 == epollId) with
+              | none => (t, errnoValue ebadf)
+              | some (_, epState) =>
+                  if maxevents == 0 then (t, errnoValue einval)
+                  else if eventsPtr == 0 then (t, errnoValue efault)
+                  else
+                    let ready := epState.interests.filterMap (fun i =>
+                      match p.fds.lookup i.targetFd with
+                      | none => none
+                      | some targetEntry =>
+                          let readyMask := epollReadyMask t targetEntry
+                          let reported := (i.events &&& readyMask) |||
+                            (readyMask &&& (epollErr ||| epollHup))
+                          if reported == 0 then none else some (i, reported))
+                    let maxN := min maxevents.toNat 4096
+                    let selected := ready.take maxN
+                    let (mem, count) := writeEpollEvents p.machine.cpu.mem eventsPtr 0 maxN selected
+                    let p' := { p with machine := { p.machine with
+                      cpu := { p.machine.cpu with mem := mem } } }
+                    let entries' := t.entries.map (fun e =>
+                      if e.1 == pid then (e.1, p') else e)
+                    ({ t with entries := entries' }, UInt64.ofNat count)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.statxSyscall (t : ProcessTable) (pid dirfd pathPtr flags mask statxbuf : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match readCStringAt p.machine.cpu.mem pathPtr with
+      | none => (t, errnoValue efault)
+      | some raw =>
+          let path := stripTrailingSlash raw
+          let follow := (flags &&& atSymlinkNofollow) == 0
+          if statxbuf == 0 then (t, errnoValue efault)
+          else if (mask &&& 0x80000000) != 0 then (t, errnoValue einval)
+          else if !follow && t.isSymlinkPath path then
+            match t.symlinks.find? (fun e => e.1 == path) with
+            | none => (t, errnoValue enoent)
+            | some (_, target) =>
+                let mem := writeStatxStruct p.machine.cpu.mem statxbuf target.toUTF8.toList.length statFileModeLnk.toUInt16 1
+                let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+                let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+                ({ t with entries := entries' }, 0)
+          else
+            let resolved := resolveSymlinkPath t.symlinks path
+            if t.isDirPath resolved then
+              let mem := writeStatxStruct p.machine.cpu.mem statxbuf 4096 statFileModeDir.toUInt16 2
+              let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+              let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+              ({ t with entries := entries' }, 0)
+            else
+              match t.fsFind? resolved with
+              | none => (t, errnoValue enoent)
+              | some content =>
+                  let mem := writeStatxStruct p.machine.cpu.mem statxbuf content.length statFileModeReg.toUInt16 1
+                  let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+                  let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+                  ({ t with entries := entries' }, 0)
+
 def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -1605,6 +1853,12 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                 | .file fileId => (t.openFiles.lookup fileId).map (fun d => d.statusFlags) |>.getD 0
                 | .stdin | .pipeRead _ => oRdonly
                 | .stdout | .stderr | .pipeWrite _ => oWronly
+                | .eventfd eventId =>
+                    let nb := match t.eventfdFind? eventId with
+                      | some st => if st.nonblock then oNonblock else 0
+                      | none => 0
+                    oRdwr ||| nb
+                | .epoll _ => oRdonly
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -1614,6 +1868,13 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                   | some desc =>
                       let newFlags := (desc.statusFlags &&& ~~~fcntlSetFlMask) ||| (arg &&& fcntlSetFlMask)
                       ({ t with openFiles := t.openFiles.setEntry fileId { desc with statusFlags := newFlags } }, 0)
+              | .eventfd eventId =>
+                  match t.eventfdFind? eventId with
+                  | none => (t, errnoValue ebadf)
+                  | some st =>
+                      let st' := { st with nonblock := (arg &&& oNonblock) != 0 }
+                      ({ t with eventfds := t.eventfds.map (fun e =>
+                          if e.1 == eventId then (e.1, st') else e) }, 0)
               | _ => (t, errnoValue einval)
           | _ => (t, errnoValue einval)
 
@@ -1679,24 +1940,6 @@ def ProcessTable.fsyncSyscall (t : ProcessTable) (pid fd : UInt64) :
               else (t, errnoValue ebadf)
           | _ => (t, errnoValue einval)
 
-def ProcessTable.pipeFind? (t : ProcessTable) (pipeId : UInt64) : Option PipeState :=
-  (t.pipes.find? (fun e => e.1 == pipeId)).map (·.2)
-
-def ProcessTable.pipeSet (t : ProcessTable) (pipeId : UInt64) (state : PipeState) : ProcessTable :=
-  { t with pipes := t.pipes.map (fun e => if e.1 == pipeId then (e.1, state) else e) }
-
-def ProcessTable.pipeHasReadRef (t : ProcessTable) (pipeId : UInt64) : Bool :=
-  t.entries.any (fun e => e.2.fds.any (fun fd =>
-    match fd.2.kind with
-    | .pipeRead id => id == pipeId
-    | _ => false))
-
-def ProcessTable.pipeHasWriteRef (t : ProcessTable) (pipeId : UInt64) : Bool :=
-  t.entries.any (fun e => e.2.fds.any (fun fd =>
-    match fd.2.kind with
-    | .pipeWrite id => id == pipeId
-    | _ => false))
-
 def ProcessTable.pipe2Syscall (t : ProcessTable) (pid fdsPtr flags : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -1756,6 +1999,21 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                             if e.1 == pid then (e.1, p') else e)
                           let desc' := { desc with offset := desc.offset + n }
                           ({ tSynced with entries := entries', openFiles := tSynced.openFiles.setEntry fileId desc' }, UInt64.ofNat n)
+          | .eventfd eventId =>
+              match t.eventfdFind? eventId with
+              | none => (t, errnoValue ebadf)
+              | some st =>
+                  if countNat < 8 then (t, errnoValue einval)
+                  else if st.counter == 0 then (t, errnoValue eagain)
+                  else
+                    let value := if st.semaphore then 1 else st.counter
+                    let counter' := if st.semaphore then st.counter - 1 else 0
+                    let mem := p.machine.cpu.mem.write64 buf value
+                    let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
+                    let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+                    let t1 := { t with entries := entries' }
+                    (t1.eventfdSet eventId { st with counter := counter' }, 8)
+          | .epoll _ => (t, errnoValue ebadf)
           | .pipeRead pipeId =>
               if countNat == 0 then (t, 0)
               else
@@ -1808,6 +2066,18 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                         let t1 := t.fsSet desc.path content'
                         ({ t1 with openFiles := t1.openFiles.setEntry fileId desc' },
                           UInt64.ofNat countNat)
+          | .eventfd eventId =>
+              match t.eventfdFind? eventId with
+              | none => (t, errnoValue ebadf)
+              | some st =>
+                  if countNat < 8 then (t, errnoValue einval)
+                  else
+                    let value := p.machine.cpu.mem.read64 buf
+                    let newCounter := st.counter + value
+                    if value == 0xFFFFFFFFFFFFFFFF then (t, errnoValue einval)
+                    else if newCounter < st.counter || newCounter > 0xFFFFFFFFFFFFFFFE then (t, errnoValue eagain)
+                    else (t.eventfdSet eventId { st with counter := newCounter }, 8)
+          | .epoll _ => (t, errnoValue ebadf)
           | .pipeWrite pipeId =>
               if !t.pipeHasReadRef pipeId then (t, errnoValue epipe)
               else
@@ -1849,6 +2119,13 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .readlinkat dirfd pathPtr buf bufsiz => t.readlinkatSyscall pid dirfd pathPtr buf bufsiz
       | .fstatat dirfd pathPtr statbuf flags => t.fstatatSyscall pid dirfd pathPtr statbuf flags
       | .lseek fd offset whence => t.lseekSyscall pid fd offset whence
+      | .eventfd2 initval flags => t.eventfd2Syscall pid initval flags
+      | .epollCreate1 flags => t.epollCreate1Syscall pid flags
+      | .epollCtl epfd op fd event => t.epollCtlSyscall pid epfd op fd event
+      | .epollPwait epfd events maxevents timeout sigmask sigsetsize =>
+          t.epollPwaitSyscall pid epfd events maxevents timeout sigmask sigsetsize
+      | .statx dirfd pathPtr flags mask statxbuf =>
+          t.statxSyscall pid dirfd pathPtr flags mask statxbuf
       | .fcntl fd cmd arg => t.fcntlSyscall pid fd cmd arg
       | .truncate pathPtr length => t.truncateSyscall pid pathPtr length
       | .ftruncate fd length => t.ftruncateSyscall pid fd length

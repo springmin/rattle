@@ -3,6 +3,11 @@ namespace Arm64User.Linux
 
 /-- AArch64 Linux (asm-generic) syscall numbers. -/
 abbrev sysGetcwd : UInt64 := 17
+abbrev sysEventfd2 : UInt64 := 19
+abbrev sysEpollCreate1 : UInt64 := 20
+abbrev sysEpollCtl : UInt64 := 21
+abbrev sysEpollPwait : UInt64 := 22
+abbrev sysStatx : UInt64 := 291
 abbrev sysDup : UInt64 := 23
 abbrev sysDup3 : UInt64 := 24
 abbrev sysFcntl : UInt64 := 25
@@ -279,6 +284,37 @@ abbrev espipe : UInt64 := 29
 abbrev epipe : UInt64 := 32
 abbrev enotempty : UInt64 := 39
 abbrev eloop : UInt64 := 40
+
+/-- eventfd/epoll/statx ABI constants. -/
+abbrev efdSemaphore : UInt64 := 1
+abbrev efdNonblock : UInt64 := oNonblock
+abbrev efdCloexec : UInt64 := oCloexec
+abbrev eventfdValidFlagsMask : UInt64 := efdSemaphore ||| efdNonblock ||| efdCloexec
+abbrev epollCloexec : UInt64 := oCloexec
+abbrev epollCtlAdd : UInt64 := 1
+abbrev epollCtlDel : UInt64 := 2
+abbrev epollCtlMod : UInt64 := 3
+abbrev epollIn : UInt32 := 0x1
+abbrev epollOut : UInt32 := 0x4
+abbrev epollErr : UInt32 := 0x8
+abbrev epollHup : UInt32 := 0x10
+abbrev epollRdHup : UInt32 := 0x2000
+abbrev epollEventSize : Nat := 16
+abbrev epollEventDataOffset : Nat := 8
+abbrev statxStructSize : Nat := 256
+abbrev statxBasicStats : UInt32 := 0x7ff
+abbrev statxReservedMask : UInt32 := 0x80000000
+abbrev stxMaskOffset : Nat := 0
+abbrev stxBlksizeOffset : Nat := 4
+abbrev stxAttributesOffset : Nat := 8
+abbrev stxNlinkOffset : Nat := 16
+abbrev stxUidOffset : Nat := 20
+abbrev stxGidOffset : Nat := 24
+abbrev stxModeOffset : Nat := 28
+abbrev stxInoOffset : Nat := 32
+abbrev stxSizeOffset : Nat := 40
+abbrev stxBlocksOffset : Nat := 48
+abbrev stxAttributesMaskOffset : Nat := 56
 abbrev efault : UInt64 := 14
 abbrev einval : UInt64 := 22
 abbrev enosys : UInt64 := 38

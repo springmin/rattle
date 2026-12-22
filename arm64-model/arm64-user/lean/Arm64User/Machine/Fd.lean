@@ -15,6 +15,8 @@ inductive FdKind where
   | pipeRead (pipeId : UInt64)
   | pipeWrite (pipeId : UInt64)
   | file (fileId : UInt64)
+  | eventfd (eventId : UInt64)
+  | epoll (epollId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
@@ -61,6 +63,24 @@ def anyKind (t : FdTable) (pred : FdKind → Bool) : Bool :=
   t.any (fun e => pred e.2.kind)
 
 end FdTable
+
+/-- A modeled Linux eventfd counter description. -/
+structure EventFdState where
+  counter : UInt64 := 0
+  semaphore : Bool := false
+  nonblock : Bool := false
+deriving DecidableEq, Repr, Inhabited
+
+/-- One epoll interest entry (target fd + requested event mask/data). -/
+structure EpollInterest where
+  targetFd : UInt64 := 0
+  events : UInt32 := 0
+  data : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
+structure EpollState where
+  interests : List EpollInterest := []
+deriving DecidableEq, Repr, Inhabited
 
 /-- Data buffered in a modeled Linux pipe. -/
 structure PipeState where
