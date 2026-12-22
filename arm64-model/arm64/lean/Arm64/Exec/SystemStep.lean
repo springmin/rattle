@@ -1202,13 +1202,13 @@ def mteTagFaultBeforeExecution? (m : MachineState) : Option MachineState :=
     The wrong-option check uses formatoption=11 (bit17 wrong option,
     bit16 option A). -/
 def mopsMismatchIss (kind : MopsKind) (stage : MopsStage) (options : UInt32)
-    (wrongOption : Bool) (rd rs rn : Reg) : UInt32 :=
+    (wrongOption : Bool) (rd rs rn : Reg) (optionA : Bool := true) : UInt32 :=
   let isSet := match kind with | .set | .setg => true | _ => false
   let isSetG := match kind with | .setg => true | _ => false
   let common : UInt32 :=
     ((if stage == .epilogue then (1 : UInt32) <<< 18 else 0) |||
       (if wrongOption then (1 : UInt32) <<< 17 else 0) |||
-      (1 : UInt32) <<< 16 |||
+      (if optionA then (1 : UInt32) <<< 16 else 0) |||
       (rd.val.toUInt32 <<< 10) ||| (rs.val.toUInt32 <<< 5) |||
       rn.val.toUInt32)
   if isSet then
@@ -1273,10 +1273,12 @@ def mopsPreExecution (m : MachineState) : MopsPreOutcome :=
         let rdv := m.cpu.getReg rd
         let rsv := m.cpu.getReg rs
         let rnv := m.cpu.getReg rn
-        match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv m.cpu.flags with
+        match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv
+            m.cpu.flags m.cpu.mopsOptionA with
         | .mismatch wrongOption =>
             .trapped (mopsMismatchException m
-              (mopsMismatchIss kind stage options wrongOption rd rs rn))
+              (mopsMismatchIss kind stage options wrongOption rd rs rn
+                m.cpu.mopsOptionA))
         | .alignment far =>
             .trapped (takeException m .synchronous (svcSource m.sys.pstate)
               dataAbortEsrAlignmentWrite far)

@@ -3485,8 +3485,8 @@ def mopsSetTags (st : State) (dst : UInt64) (count : Nat) : State :=
         go fuel (off + 16) (acc.setMteTag addr (mteTagOfAddress addr))
   go granules 0 st
 
-/-- Decoded FEAT_MOPS execution plan for this deterministic Option A
-    implementation (64-byte prologue/epilogue granularity). -/
+/-- Decoded FEAT_MOPS execution plan for the selected Option A or Option B
+    implementation (64-byte prologue/epilogue block granularity). -/
 structure MopsPlan where
   kind : MopsKind
   stage : MopsStage
@@ -3503,6 +3503,9 @@ structure MopsPlan where
   /-- Lowest logical address of the destination/source stage range. -/
   memDst : UInt64
   memSrc : UInt64
+  /-- True selects FEAT_MOPS Option A register/stage semantics; false selects
+      Option B. -/
+  optionA : Bool := true
 deriving DecidableEq, Repr, Inhabited
 
 inductive MopsParamResult where
@@ -3511,13 +3514,17 @@ inductive MopsParamResult where
   | alignment (far : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
-/-- Validate FEAT_MOPS parameters and build the Option A execution plan.
-    Implementation choices: CPYOptionA/SETOptionA = true, a 64-byte block,
+/-- Validate FEAT_MOPS parameters and build the execution plan for the chosen
+    implementation option. Implementation choices: a 64-byte block,
     prologue stage = min(size, 64), main stage = all full 64-byte blocks,
     epilogue stage = remaining < 64, MemStage*ZeroSizeCheck = true and
-    Mem*ZeroSizeCheck = false. -/
+    Mem*ZeroSizeCheck = false. Option A stores remaining sizes as negative
+    values (except backwards copy) and leaves Xd/Xs formatted at the end
+    after the prologue; Option B keeps positive remaining counts, advances
+    Xd/Xs each stage, and encodes backward copy direction in PSTATE.N. -/
 def mopsBuildPlan (kind : MopsKind) (stage : MopsStage) (options : UInt32)
-    (rd rs rn : Reg) (rdv rsv rnv : UInt64) (flags : Flags) :
+    (rd rs rn : Reg) (rdv rsv rnv : UInt64) (flags : Flags)
+    (optionA : Bool := true) :
     MopsParamResult :=
   if stage == .prologue then
     let size :=
@@ -3549,12 +3556,13 @@ def mopsBuildPlan (kind : MopsKind) (stage : MopsStage) (options : UInt32)
       .ok { kind := kind, stage := stage, options := options,
             rd := rd, rs := rs, rn := rn, forward := forward,
             size := size, stageBytes := stageBytes,
-            memDst := memDst, memSrc := memSrc }
+            memDst := memDst, memSrc := memSrc, optionA := optionA }
   else if rnv == 0 then
     .ok { kind := kind, stage := stage, options := options,
           rd := rd, rs := rs, rn := rn, forward := true,
-          size := 0, stageBytes := 0, memDst := 0, memSrc := 0 }
-  else if flags.c then
+          size := 0, stageBytes := 0, memDst := rdv, memSrc := rsv,
+          optionA := optionA }
+  else if (if optionA then flags.c else !flags.c) then
     .mismatch true
   else
     let neg := (rnv >>> 63) != 0
@@ -3566,98 +3574,176 @@ def mopsBuildPlan (kind : MopsKind) (stage : MopsStage) (options : UInt32)
       | .set => mopsMaxBlockSize
       | .setg => mopsMaxSetGSize
     let malformed :=
-      (match kind with
-       | .cpy => false
-       | .cpyf => true
-       | .set => true
-       | .setg => true) && !neg ||
+      (if optionA then
+         (match kind with
+          | .cpy => false
+          | .cpyf => true
+          | .set => true
+          | .setg => true) && !neg
+       else neg) ||
       mag > maxSize ||
       (stage == .epilogue && mag >= UInt64.ofNat mopsBlockBytes)
     if malformed then
       .mismatch false
     else if kind == .setg && ((rdv &&& 0xF) != 0 || (rnv &&& 0xF) != 0) then
-      .alignment (rdv + rnv)
+      .alignment (if optionA then rdv + rnv else rdv)
     else
       let block := UInt64.ofNat mopsBlockBytes
-      let forward := if kind == .cpy then neg else true
+      let forward :=
+        match kind with
+        | .cpy => if optionA then neg else !flags.n
+        | .cpyf => true
+        | _ => true
       let stageBytes :=
         if stage == .epilogue then mag.toNat
         else mag.toNat - (mag % block).toNat
       let memDst :=
-        match kind with
-        | .cpy | .cpyf =>
-            if forward then rdv + rnv
-            else if stage == .main then rdv + UInt64.ofNat ((mag % block).toNat)
-            else rdv
-        | .set | .setg => rdv + rnv
+        if optionA then
+          match kind with
+          | .cpy | .cpyf =>
+              if forward then rdv + rnv
+              else if stage == .main then rdv + UInt64.ofNat ((mag % block).toNat)
+              else rdv
+          | .set | .setg => rdv + rnv
+        else
+          match kind with
+          | .cpy | .cpyf =>
+              if forward then rdv
+              else rdv - UInt64.ofNat stageBytes
+          | .set | .setg => rdv
       let memSrc :=
-        match kind with
-        | .cpy | .cpyf =>
-            if forward then rsv + rnv
-            else if stage == .main then rsv + UInt64.ofNat ((mag % block).toNat)
-            else rsv
-        | .set | .setg => 0
+        if optionA then
+          match kind with
+          | .cpy | .cpyf =>
+              if forward then rsv + rnv
+              else if stage == .main then rsv + UInt64.ofNat ((mag % block).toNat)
+              else rsv
+          | .set | .setg => 0
+        else
+          match kind with
+          | .cpy | .cpyf =>
+              if forward then rsv
+              else rsv - UInt64.ofNat stageBytes
+          | .set | .setg => 0
       .ok { kind := kind, stage := stage, options := options,
             rd := rd, rs := rs, rn := rn, forward := forward,
             size := mag, stageBytes := stageBytes,
-            memDst := memDst, memSrc := memSrc }
+            memDst := memDst, memSrc := memSrc, optionA := optionA }
 
 def mopsCommitCpySuccess (s : State) (plan : MopsPlan)
     (rdv rsv rnv : UInt64) : State :=
-  match plan.stage with
-  | .prologue =>
-      let remaining := plan.size - UInt64.ofNat plan.stageBytes
-      if plan.forward then
+  if !plan.optionA then
+    let k := UInt64.ofNat plan.stageBytes
+    match plan.stage with
+    | .prologue =>
+        let remaining := plan.size - k
+        if plan.forward then
+          let st1 :=
+            (s.setReg plan.rd (rdv + k)).setReg plan.rs (rsv + k)
+          { (st1.setReg plan.rn remaining) with flags := { c := true } }
+        else
+          let st1 :=
+            (s.setReg plan.rd (rdv + plan.size - k)).setReg
+              plan.rs (rsv + plan.size - k)
+          { (st1.setReg plan.rn remaining) with flags := { n := true, c := true } }
+    | .main | .epilogue =>
         let st1 :=
-          (s.setReg plan.rd (rdv + plan.size)).setReg plan.rs (rsv + plan.size)
-        { (st1.setReg plan.rn ((0 : UInt64) - remaining)) with flags := {} }
-      else
-        { (s.setReg plan.rn remaining) with flags := {} }
-  | .main | .epilogue =>
-      let rnNew :=
-        if plan.forward then rnv + UInt64.ofNat plan.stageBytes
-        else rnv - UInt64.ofNat plan.stageBytes
-      s.setReg plan.rn rnNew
+          if plan.forward then
+            (s.setReg plan.rd (rdv + k)).setReg plan.rs (rsv + k)
+          else
+            (s.setReg plan.rd (rdv - k)).setReg plan.rs (rsv - k)
+        st1.setReg plan.rn (rnv - k)
+  else
+    match plan.stage with
+    | .prologue =>
+        let remaining := plan.size - UInt64.ofNat plan.stageBytes
+        if plan.forward then
+          let st1 :=
+            (s.setReg plan.rd (rdv + plan.size)).setReg plan.rs (rsv + plan.size)
+          { (st1.setReg plan.rn ((0 : UInt64) - remaining)) with flags := {} }
+        else
+          { (s.setReg plan.rn remaining) with flags := {} }
+    | .main | .epilogue =>
+        let rnNew :=
+          if plan.forward then rnv + UInt64.ofNat plan.stageBytes
+          else rnv - UInt64.ofNat plan.stageBytes
+        s.setReg plan.rn rnNew
 
-/-- UpdateCpyRegisters(fault=TRUE) for Option A. Prologue faults undo the
-    prologue formatting so re-execution resumes at the first byte not copied. -/
+/-- UpdateCpyRegisters(fault=TRUE) for Option A/B. Prologue faults undo the
+    formatting so re-execution resumes at the first byte not copied. -/
 def mopsCommitCpyFault (s : State) (plan : MopsPlan)
     (rdv rsv rnv : UInt64) (copied : Nat) : State :=
   let k := UInt64.ofNat copied
-  match plan.stage with
-  | .prologue =>
-      if plan.forward then
+  if !plan.optionA then
+    match plan.stage with
+    | .prologue =>
+        if plan.forward then
+          let st1 :=
+            (s.setReg plan.rd (rdv + k)).setReg plan.rs (rsv + k)
+          st1.setReg plan.rn (plan.size - k)
+        else
+          s.setReg plan.rn (plan.size - k)
+    | .main | .epilogue =>
         let st1 :=
-          (s.setReg plan.rd (rdv + k)).setReg plan.rs (rsv + k)
-        st1.setReg plan.rn (plan.size - k)
-      else
-        s.setReg plan.rn (plan.size - k)
-  | .main | .epilogue =>
-      let rnNew :=
-        if plan.forward then rnv + k
-        else rnv - k
-      s.setReg plan.rn rnNew
+          if plan.forward then
+            (s.setReg plan.rd (rdv + k)).setReg plan.rs (rsv + k)
+          else
+            (s.setReg plan.rd (rdv - k)).setReg plan.rs (rsv - k)
+        st1.setReg plan.rn (rnv - k)
+  else
+    match plan.stage with
+    | .prologue =>
+        if plan.forward then
+          let st1 :=
+            (s.setReg plan.rd (rdv + k)).setReg plan.rs (rsv + k)
+          st1.setReg plan.rn (plan.size - k)
+        else
+          s.setReg plan.rn (plan.size - k)
+    | .main | .epilogue =>
+        let rnNew :=
+          if plan.forward then rnv + k
+          else rnv - k
+        s.setReg plan.rn rnNew
 
 def mopsCommitSetSuccess (s : State) (plan : MopsPlan)
     (rdv rnv : UInt64) : State :=
-  match plan.stage with
-  | .prologue =>
-      let remaining := plan.size - UInt64.ofNat plan.stageBytes
-      let st1 := s.setReg plan.rd (rdv + plan.size)
-      { (st1.setReg plan.rn ((0 : UInt64) - remaining)) with flags := {} }
-  | .main | .epilogue =>
-      s.setReg plan.rn (rnv + UInt64.ofNat plan.stageBytes)
+  if !plan.optionA then
+    let k := UInt64.ofNat plan.stageBytes
+    match plan.stage with
+    | .prologue =>
+        let remaining := plan.size - k
+        let st1 := s.setReg plan.rd (rdv + k)
+        { (st1.setReg plan.rn remaining) with flags := { c := true } }
+    | .main | .epilogue =>
+        let st1 := s.setReg plan.rd (rdv + k)
+        st1.setReg plan.rn (rnv - k)
+  else
+    match plan.stage with
+    | .prologue =>
+        let remaining := plan.size - UInt64.ofNat plan.stageBytes
+        let st1 := s.setReg plan.rd (rdv + plan.size)
+        { (st1.setReg plan.rn ((0 : UInt64) - remaining)) with flags := {} }
+    | .main | .epilogue =>
+        s.setReg plan.rn (rnv + UInt64.ofNat plan.stageBytes)
 
-/-- UpdateSetRegisters(fault=TRUE) for Option A. -/
+/-- UpdateSetRegisters(fault=TRUE) for Option A/B. -/
 def mopsCommitSetFault (s : State) (plan : MopsPlan)
     (rdv rnv : UInt64) (copied : Nat) : State :=
   let k := UInt64.ofNat copied
-  match plan.stage with
-  | .prologue =>
-      let st1 := s.setReg plan.rd (rdv + k)
-      st1.setReg plan.rn (plan.size - k)
-  | .main | .epilogue =>
-      s.setReg plan.rn (rnv + k)
+  if !plan.optionA then
+    let st1 := s.setReg plan.rd (rdv + k)
+    match plan.stage with
+    | .prologue =>
+        st1.setReg plan.rn (plan.size - k)
+    | .main | .epilogue =>
+        st1.setReg plan.rn (rnv - k)
+  else
+    match plan.stage with
+    | .prologue =>
+        let st1 := s.setReg plan.rd (rdv + k)
+        st1.setReg plan.rn (plan.size - k)
+    | .main | .epilogue =>
+        s.setReg plan.rn (rnv + k)
 
 def mopsExecPlan (s : State) (plan : MopsPlan) : State :=
   let rdv := s.getReg plan.rd
@@ -3685,7 +3771,7 @@ def mopsExecCpyStage (s : State) (isMove : Bool) (stage : MopsStage)
     (rd rs rn : Reg) : State :=
   let kind := if isMove then MopsKind.cpy else MopsKind.cpyf
   match mopsBuildPlan kind stage 0 rd rs rn
-      (s.getReg rd) (s.getReg rs) (s.getReg rn) s.flags with
+      (s.getReg rd) (s.getReg rs) (s.getReg rn) s.flags s.mopsOptionA with
   | .ok plan => mopsExecPlan s plan
   | _ => s
 
@@ -3693,7 +3779,7 @@ def mopsExecSetStage (s : State) (isSetG : Bool) (stage : MopsStage)
     (rd rs rn : Reg) : State :=
   let kind := if isSetG then MopsKind.setg else MopsKind.set
   match mopsBuildPlan kind stage 0 rd rs rn
-      (s.getReg rd) (s.getReg rs) (s.getReg rn) s.flags with
+      (s.getReg rd) (s.getReg rs) (s.getReg rn) s.flags s.mopsOptionA with
   | .ok plan => mopsExecPlan s plan
   | _ => s
 
@@ -11406,7 +11492,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .mops kind stage options rd rs rn =>
                   match mopsBuildPlan kind stage options rd rs rn
                       (next.getReg rd) (next.getReg rs) (next.getReg rn)
-                      next.flags with
+                      next.flags next.mopsOptionA with
                   | .ok plan => .running (mopsExecPlan next plan)
                   | .mismatch _ => .fault "MOPS option mismatch"
                   | .alignment _ => .fault "MOPS alignment fault"

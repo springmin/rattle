@@ -162,9 +162,15 @@ def mopsExecStageMmu (m : MachineState) (kind : MopsKind) (stage : MopsStage)
   let rdv := m.cpu.getReg rd
   let rsv := m.cpu.getReg rs
   let rnv := m.cpu.getReg rn
-  match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv m.cpu.flags with
+  match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv
+      m.cpu.flags m.cpu.mopsOptionA with
   | .ok plan =>
-      if plan.stageBytes == 0 then .ok m
+      if plan.stageBytes == 0 then
+        let cpu' :=
+          match kind with
+          | .cpy | .cpyf => mopsCommitCpySuccess m.cpu plan rdv rsv rnv
+          | .set | .setg => mopsCommitSetSuccess m.cpu plan rdv rnv
+        .ok { m with cpu := cpu' }
       else match kind with
       | .cpy | .cpyf =>
           let rpriv :=

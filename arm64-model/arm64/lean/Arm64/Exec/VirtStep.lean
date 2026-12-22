@@ -738,7 +738,7 @@ private def vstepMopsStage2 (v : VirtMachineState) (kind : MopsKind)
   let rsv := vNext.host.cpu.getReg rs
   let rnv := vNext.host.cpu.getReg rn
   match mopsBuildPlan kind stage options rd rs rn rdv rsv rnv
-      vNext.host.cpu.flags with
+      vNext.host.cpu.flags vNext.host.cpu.mopsOptionA with
   | .ok plan =>
       if plan.stageBytes == 0 then
         let cpu0 := { vNext.host.cpu with pc := pc0 + 4 }

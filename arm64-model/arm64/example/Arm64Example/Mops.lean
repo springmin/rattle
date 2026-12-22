@@ -1014,3 +1014,190 @@ theorem mops_guest_stage1_privilege_fault_and_option_bits :
     vUnpriv1.host.cpu.flags = keepFlags ∧
     vUnpriv1.el2.inGuest = true := by
   native_decide
+
+/-! FEAT_MOPS Option B implementation: positive remaining counts, staged
+    Xd/Xs advancement, N-flag backward-direction encoding, per-stage flags,
+    fault register updates, wrong-option/malformed ISS formatoption bits, and
+    MMU/system/guest integration. -/
+
+abbrev mopsOptionBState (s : State) : State :=
+  { s with mopsOptionA := false }
+
+abbrev mopsSysStateB (kind : MopsKind) (stage : MopsStage) (options : UInt32)
+    (rd rs rn : Reg) (rdv rsv rnv : UInt64) (flags : Flags := {})
+    (el : ExceptionLevel := .el1) (hcr : UInt64 := 0)
+    (scr : UInt64 := scrHxenBit) (hcrx : UInt64 := hcrxMscenBit)
+    (sctlr1 : UInt64 := sctlrMscenBit) : MachineState :=
+  let m := mopsSysState kind stage options rd rs rn rdv rsv rnv flags el hcr
+    scr hcrx sctlr1
+  { m with cpu := mopsOptionBState m.cpu }
+
+abbrev mopsMmuStateB (kind : MopsKind) (stage : MopsStage) (options : UInt32)
+    (x0v x1v x2v : UInt64) (flags : Flags) (tables : Memory) :
+    MachineState :=
+  let m := mopsMmuState kind stage options x0v x1v x2v flags tables
+  { m with cpu := mopsOptionBState m.cpu }
+
+theorem mops_option_b_cpyf_and_set_stages :
+    let src := mopsFillMem 0x3000 220 Memory.zero
+    let cpyMem := mopsWriteInstrs src 0x2000
+      [ encode (mopsInstr .cpyf .prologue 0 (x 0) (x 1) (x 2))
+      , encode (mopsInstr .cpyf .main 0 (x 0) (x 1) (x 2))
+      , encode (mopsInstr .cpyf .epilogue 0 (x 0) (x 1) (x 2)) ]
+    let c0 : State :=
+      { pc := 0x2000, mopsOptionA := false, mem := cpyMem
+        regs := ((RegFile.zero.set (x 0) 0x5000).set (x 1) 0x3000).set
+          (x 2) 200
+        flags := mopsAllFlags }
+    let c1 := mopsRunN 1 c0
+    let c2 := mopsRunN 2 c0
+    let c3 := mopsRunN 3 c0
+    let setMem := mopsWriteInstrs Memory.zero 0x2000
+      [ encode (mopsInstr .set .prologue 0 (x 0) (x 1) (x 2))
+      , encode (mopsInstr .set .main 0 (x 0) (x 1) (x 2))
+      , encode (mopsInstr .set .epilogue 0 (x 0) (x 1) (x 2)) ]
+    let s0 : State :=
+      { pc := 0x2000, mopsOptionA := false, mem := setMem
+        regs := ((RegFile.zero.set (x 0) 0x6000).set (x 1) 0x5A).set
+          (x 2) 200
+        flags := mopsAllFlags }
+    let s1 := mopsRunN 1 s0
+    let s2 := mopsRunN 2 s0
+    let s3 := mopsRunN 3 s0
+    let small0 : State :=
+      { s0 with
+        regs := ((RegFile.zero.set (x 0) 0x6000).set (x 1) 0x5A).set
+          (x 2) 36 }
+    let small1 := mopsRunN 1 small0
+    let small2 := mopsRunN 2 small0
+    let small3 := mopsRunN 3 small0
+    mopsImplementationCount = 2 ∧
+    c1.getReg (x 0) = 0x5040 ∧ c1.getReg (x 1) = 0x3040 ∧
+    c1.getReg (x 2) = 136 ∧ c1.flags = { c := true } ∧
+    c1.mem.read8 0x5000 = 3 ∧ c1.mem.read8 0x503F = 66 ∧
+    c1.mem.read8 0x5040 = 0 ∧
+    c2.getReg (x 0) = 0x50C0 ∧ c2.getReg (x 1) = 0x30C0 ∧
+    c2.getReg (x 2) = 8 ∧ c2.flags = { c := true } ∧
+    c2.mem.read8 0x5040 = 67 ∧ c2.mem.read8 0x50BF = 194 ∧
+    c2.mem.read8 0x50C0 = 0 ∧
+    c3.getReg (x 0) = 0x50C8 ∧ c3.getReg (x 1) = 0x30C8 ∧
+    c3.getReg (x 2) = 0 ∧ c3.flags = { c := true } ∧
+    c3.mem.read8 0x50C0 = 195 ∧ c3.mem.read8 0x50C7 = 202 ∧
+    s1.getReg (x 0) = 0x6040 ∧ s1.getReg (x 2) = 136 ∧
+    s1.flags = { c := true } ∧ s1.mem.read8 0x6000 = 0x5A ∧
+    s1.mem.read8 0x6040 = 0 ∧
+    s2.getReg (x 0) = 0x60C0 ∧ s2.getReg (x 2) = 8 ∧
+    s2.flags = { c := true } ∧ s2.mem.read8 0x6040 = 0x5A ∧
+    s2.mem.read8 0x60C0 = 0 ∧
+    s3.getReg (x 0) = 0x60C8 ∧ s3.getReg (x 2) = 0 ∧
+    s3.flags = { c := true } ∧ s3.mem.read8 0x60C7 = 0x5A ∧
+    s3.mem.read8 0x60C8 = 0 ∧
+    small1.getReg (x 0) = 0x6024 ∧ small1.getReg (x 2) = 0 ∧
+    small1.flags = { c := true } ∧ small1.mem.read8 0x6023 = 0x5A ∧
+    small2.getReg (x 0) = 0x6024 ∧ small2.getReg (x 2) = 0 ∧
+    small2.flags = { c := true } ∧
+    small3.getReg (x 0) = 0x6024 ∧ small3.getReg (x 2) = 0 ∧
+    small3.flags = { c := true } ∧ small3.mem.read8 0x6024 = 0 := by
+  native_decide
+
+theorem mops_option_b_backward_cpy_stages :
+    let srcB := mopsFillMem 0x4000 220 Memory.zero
+    let bcode := mopsWriteInstrs srcB 0x2000
+      [ encode (mopsInstr .cpy .prologue 0 (x 0) (x 1) (x 2))
+      , encode (mopsInstr .cpy .main 0 (x 0) (x 1) (x 2))
+      , encode (mopsInstr .cpy .epilogue 0 (x 0) (x 1) (x 2)) ]
+    let b0 : State :=
+      { pc := 0x2000, mopsOptionA := false, mem := bcode
+        regs := ((RegFile.zero.set (x 0) 0x4004).set (x 1) 0x4000).set
+          (x 2) 200 }
+    let b1 := mopsRunN 1 b0
+    let b2 := mopsRunN 2 b0
+    let b3 := mopsRunN 3 b0
+    b1.getReg (x 0) = 0x408C ∧ b1.getReg (x 1) = 0x4088 ∧
+    b1.getReg (x 2) = 136 ∧ b1.flags = { n := true, c := true } ∧
+    b1.mem.read8 0x4004 = 7 ∧
+    b1.mem.read8 0x40CB = (srcB.read8 0x40C7) ∧
+    b2.getReg (x 0) = 0x400C ∧ b2.getReg (x 1) = 0x4008 ∧
+    b2.getReg (x 2) = 8 ∧ b2.flags = { n := true, c := true } ∧
+    b2.mem.read8 0x400C = (srcB.read8 0x4008) ∧
+    b3.getReg (x 0) = 0x4004 ∧ b3.getReg (x 1) = 0x4000 ∧
+    b3.getReg (x 2) = 0 ∧ b3.flags = { n := true, c := true } ∧
+    b3.mem.read8 0x4004 = 3 ∧ b3.mem.read8 0x4040 = 63 ∧
+    b3.mem.read8 0x408C = 139 ∧ b3.mem.read8 0x40C8 = 199 ∧
+    b3.mem.read8 0x40CB = 202 := by
+  native_decide
+
+theorem mops_option_b_faults_and_mismatch_iss :
+    let tabMain := mopsMmuTables4 (mopsMmuLeafUser 0x8000)
+      (mopsMmuLeafUser 0x9000) (mopsMmuLeafUser 0xA000) 0
+    let dataMain := mopsFillMem 0x8FF0 64 (mopsFillMem 0x9000 64 tabMain)
+    let rMainB := mopsMmuRun
+      (mopsMmuStateB .cpyf .main 0 0x5FF0 0x3FF0 128 { c := true } dataMain)
+    let tabSet := mopsMmuTables4 0 0 (mopsMmuLeafUser 0xA000) 0
+    let rSetB := mopsMmuRun
+      (mopsMmuStateB .set .main 0 0x5FF0 0x5A 128 { c := true } tabSet)
+    let rAlignB := mopsSysRun
+      (mopsSysStateB .setg .main 0 (x 0) (x 1) (x 2) 0x5004 0x5A 16
+        { c := true })
+    let rWrongB := mopsSysRun
+      (mopsSysStateB .cpyf .main 0 (x 0) (x 1) (x 2) 0x5000 0x3000 16 {})
+    let rMalformedB := mopsSysRun
+      (mopsSysStateB .cpyf .main 0 (x 0) (x 1) (x 2) 0x5000 0x3000
+        ((0 : UInt64) - 16) { c := true })
+    let rMalformedSetB := mopsSysRun
+      (mopsSysStateB .set .main 0 (x 0) (x 1) (x 2) 0x5000 0x5A
+        ((0 : UInt64) - 16) { c := true })
+    let rZeroB := mopsSysRun
+      (mopsSysStateB .cpyf .main 0 (x 0) (x 1) (x 2) 0x5000 0x3000 0 {})
+    let rValidMainB := mopsSysRun
+      (mopsSysStateB .cpyf .main 0 (x 0) (x 1) (x 2) 0x5000 0x3000 128
+        { c := true })
+    rMainB.sys.esrEl1 = 0x90000044 ∧ rMainB.sys.farEl1 = 0x6000 ∧
+    rMainB.cpu.pc = 0x500200 ∧
+    rMainB.cpu.getReg (x 0) = 0x6000 ∧
+    rMainB.cpu.getReg (x 1) = 0x4000 ∧
+    rMainB.cpu.getReg (x 2) = 112 ∧
+    rMainB.cpu.flags = { c := true } ∧
+    rMainB.cpu.mem.read8 0xAFF0 = 3 ∧ rMainB.cpu.mem.read8 0xB000 = 0 ∧
+    rSetB.sys.esrEl1 = 0x90000044 ∧ rSetB.sys.farEl1 = 0x6000 ∧
+    rSetB.cpu.pc = 0x500200 ∧
+    rSetB.cpu.getReg (x 0) = 0x6000 ∧
+    rSetB.cpu.getReg (x 2) = 112 ∧
+    rSetB.cpu.flags = { c := true } ∧
+    rSetB.cpu.mem.read8 0xAFF0 = 0x5A ∧ rSetB.cpu.mem.read8 0xB000 = 0 ∧
+    rAlignB.sys.esrEl1 = 0x90000061 ∧ rAlignB.sys.farEl1 = 0x5004 ∧
+    rAlignB.cpu.pc = 0x400200 ∧
+    rWrongB.sys.esrEl1 = 0x9E020022 ∧ rWrongB.cpu.pc = 0x400200 ∧
+    rWrongB.cpu.getReg (x 2) = 16 ∧
+    rMalformedB.sys.esrEl1 = 0x9E000022 ∧
+    rMalformedSetB.sys.esrEl1 = 0x9F000022 ∧
+    rZeroB.sys.esrEl1 = 0 ∧ rZeroB.cpu.pc = 0x2004 ∧
+    rZeroB.cpu.getReg (x 0) = 0x5000 ∧
+    rZeroB.cpu.getReg (x 1) = 0x3000 ∧
+    rZeroB.cpu.getReg (x 2) = 0 ∧ rZeroB.cpu.flags = {} ∧
+    rValidMainB.sys.esrEl1 = 0 ∧ rValidMainB.cpu.pc = 0x2004 ∧
+    rValidMainB.cpu.getReg (x 0) = 0x5080 ∧
+    rValidMainB.cpu.getReg (x 1) = 0x3080 ∧
+    rValidMainB.cpu.getReg (x 2) = 0 ∧
+    rValidMainB.cpu.flags = { c := true } := by
+  native_decide
+
+theorem mops_option_b_guest_stage2_translation :
+    let tables := mopsGuestTables
+      (0x5000 ||| 0x443) (0x8000 ||| 0x443)
+      (0x6000 ||| 0x443) (0x7000 ||| 0x443)
+      (0x9000 ||| 0x403) (0xA000 ||| 0x403) 0 (0xB000 ||| 0x403)
+    let mem := mopsFillMem 0x9000 16 tables
+    let v0 := mopsGuestState mem .cpyf .prologue 0 0x5000 0x3000 16
+    let v0B := { v0 with host := { v0.host with cpu := mopsOptionBState v0.host.cpu } }
+    let v1 := mopsGuestStep v0B
+    v1.host.cpu.pc = 0x400004 ∧
+    v1.host.sys.currentEl = .el1 ∧ v1.el2.inGuest = true ∧
+    v1.host.cpu.getReg (x 0) = 0x5010 ∧
+    v1.host.cpu.getReg (x 1) = 0x3010 ∧
+    v1.host.cpu.getReg (x 2) = 0 ∧
+    v1.host.cpu.flags = { c := true } ∧
+    v1.host.cpu.mem.read8 0xA000 = 3 ∧
+    v1.host.cpu.mem.read8 0x5000 = 0 ∧
+    v1.vstlb.entries.length = 2 := by
+  native_decide

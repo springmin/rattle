@@ -130,6 +130,8 @@ structure State where
   sp : UInt64 := 0
   pc : UInt64 := 0
   flags : Flags := {}
+  /-- FEAT_MOPS implementation choice: true = Option A, false = Option B. -/
+  mopsOptionA : Bool := true
   mem : Memory := Memory.zero
   fp : FpState := {}
   /-- Floating-point mode register FPMR (FP8 scaling/format controls). -/
@@ -202,7 +204,10 @@ def State.setMteTag (s : State) (addr tag : UInt64) : State :=
 
 /-! FEAT_MOPS deterministic Option A implementation choices. -/
 
-/-- Deterministic Option A stage block size for FEAT_MOPS. -/
+/-- Number of FEAT_MOPS implementation choices modeled (A and B). -/
+def mopsImplementationCount : Nat := 2
+
+/-- Deterministic Option A/option B stage block size for FEAT_MOPS. -/
 def mopsBlockBytes : Nat := 64
 
 /-- ArchMaxMOPSBlockSize, also used to saturate SETP/SETGP and CPYFP. -/

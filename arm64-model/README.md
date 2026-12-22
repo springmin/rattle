@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5015 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5017 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -733,7 +733,7 @@ Implemented in `arm64/lean`:
   MSR TCO/#imm (0xD503409F/0xD503419F), SPSR bit-25 save/restore,
   exception-entry TCO setting and ERET restoration, and
   Arm64Example/MteAsyncTco.lean,
-  FEAT_MOPS complete Option A memory copy and set semantics:
+  FEAT_MOPS complete Option A and Option B memory copy and set semantics:
   CPYFP/CPYFM/CPYFE forward-only and CPYP/CPYM/CPYE move
   prologue/main/epilogue with deterministic 64-byte stages, exact
   ArchMax* size saturation and 56-bit overlap direction comparison,
@@ -752,8 +752,14 @@ Implemented in `arm64/lean`:
   Data Aborts and partial-progress fault updates, and guest stage-1 +
   stage-2 byte-level MOPS execution with option privilege bits, stage-1
   EL1 and stage-2 EL2 Data Abort routing (WnR for stores), and fault
-  register progress; Arm64Example/Mops.lean. Model implementation choices
-  are Option A with 64-byte prologue/epilogue and full-block main,
+  register progress; Option B implementation choice selected by
+  `State.mopsOptionA = false` keeps positive remaining counts, advances
+  Xd/Xs each stage, encodes backwards CPY direction in PSTATE.N after the
+  prologue (flags 0010 forward / 1010 backward), updates partial-progress
+  Xd/Xs/Xn on faults, uses Option-B formatoption bits in EC=0x27 mismatch
+  syndromes, and is covered through pure, MMU and guest stage-2 paths in
+  Arm64Example/Mops.lean. Model implementation choices are 64-byte
+  prologue/epilogue and full-block main for both options,
   MemStageZeroSizeCheck=true and MemZeroSizeCheck=false; non-temporal
   hints are decoded without a cache timing model,
   Extended atomics and ordered memory accesses: CASP/CASPA/CASPAL/CASPL
