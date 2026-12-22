@@ -71,15 +71,30 @@ theorem gic_iar_none_returns_1023 :
   native_decide
 
 def pmrStart : MachineState :=
-  { gicSysBase with cpu := { gicSysBase.cpu with pc := 0x400010 } }
+  let m := { gicSysBase with cpu := { gicSysBase.cpu with pc := 0x400010 } }
+  { m with sys := { m.sys with security := .nonSecure } }
 
 def pmrAfter := runSystemSteps pmrStart 3
+
+def pmrSecureStart : MachineState :=
+  { gicSysBase with cpu := { gicSysBase.cpu with pc := 0x400010 } }
+
+def pmrSecureAfter := runSystemSteps pmrSecureStart 3
 
 theorem gic_icc_pmr_msr_mrs :
     pmrAfter.cpu.getReg (x 1) = 0x80 ∧
     pmrAfter.cpu.getReg (x 2) = 0x80 ∧
     pmrAfter.gic.priorityMask = 0x80 ∧
+    pmrAfter.gic.priorityMaskSecure = 0xFF ∧
     pmrAfter.cpu.pc = 0x40001C := by
+  native_decide
+
+theorem gic_icc_pmr_secure_bank :
+    pmrSecureAfter.cpu.getReg (x 1) = 0x80 ∧
+    pmrSecureAfter.cpu.getReg (x 2) = 0x80 ∧
+    pmrSecureAfter.gic.priorityMask = 0xFF ∧
+    pmrSecureAfter.gic.priorityMaskSecure = 0x80 ∧
+    pmrSecureAfter.cpu.pc = 0x40001C := by
   native_decide
 
 def iccCtrlStart : MachineState :=

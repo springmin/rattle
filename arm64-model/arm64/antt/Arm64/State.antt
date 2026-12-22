@@ -846,8 +846,12 @@ abbrev pub gicdCtlrEnableGrp0Bit : ℕ
 gicdCtlrEnableGrp0Bit = 1
 abbrev pub gicdCtlrEnableGrp1Bit : ℕ
 gicdCtlrEnableGrp1Bit = 2
+abbrev pub gicdCtlrEnableGrp1SBit : ℕ
+gicdCtlrEnableGrp1SBit = 4
 abbrev pub gicdCtlrDsBit : ℕ
 gicdCtlrDsBit = 0x40
+abbrev pub gicdIgrpmodrOffset : ℕ
+gicdIgrpmodrOffset = 0xD00
 abbrev pub gicdIgrouprOffset : ℕ
 gicdIgrouprOffset = 128
 abbrev pub gicdIsenablerOffset : ℕ

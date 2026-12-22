@@ -215,7 +215,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1
   | .iccIar1El1 => 1023
   | .iccEoir1El1 => 0
-  | .iccPmrEl1 => m.gic.priorityMask.toUInt64
+  | .iccPmrEl1 =>
+      (m.gic.priorityMaskFor (m.sys.security == .secure)).toUInt64
   | .iccSreEl1 => m.gic.iccSreEl1
   | .iccIgrpen1El1 => m.gic.iccIgrpen1El1
   | .iccBpr1El1 => m.gic.iccBpr1El1
@@ -652,7 +653,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .iccEoir1El1 =>
       let irq := v.toNat
       { m with gic := m.gic.eoi irq }
-  | .iccPmrEl1 => { m with gic := { m.gic with priorityMask := v.toUInt8 } }
+  | .iccPmrEl1 =>
+      { m with gic := m.gic.setPriorityMaskFor (m.sys.security == .secure) v.toUInt8 }
   | .iccSreEl1 => { m with gic := { m.gic with iccSreEl1 := v } }
   | .iccIgrpen1El1 => { m with gic := { m.gic with iccIgrpen1El1 := v } }
   | .iccBpr1El1 => { m with gic := { m.gic with iccBpr1El1 := v } }

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4987 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4991 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -888,8 +888,17 @@ Implemented in `arm64/lean`:
   as Group1, priority-masked Group0 FIQ selection/acknowledge/EOI,
   ISR_EL1 F-status reporting, Group0 FIQ delivery with PSTATE.F masking,
   EL3 routing and NMI > FIQ > IRQ physical delivery precedence, and
-  Arm64Example/NmiGic.lean. The GIC keeps a single priority/security view
-  rather than separate Secure and Non-secure register banks,
+  Arm64Example/NmiGic.lean; Secure/Non-secure GIC register banks and
+  priority views: GICD_CTLR.EnableGrp1S bit[2], GICD_IGRPMODR at 0xD00
+  (Group1S vs Group1NS assignment), GICD/GICR secure and non-secure
+  read/write views (NS view exposes only Group1NS enable/pending/group/
+  priority/INMIR/IROUTER state and hides secure enables and IGRPMODR,
+  while NS writes preserve secure fields and INTIDs), independent
+  secure/priorityMaskSecure and Non-secure priorityMask banks with
+  ICC_PMR_EL1 system-register bank selection by security state,
+  Group0/Group1S/Group1NS pending selection and secure acknowledge paths,
+  and Arm64Example/GicSysReg.lean. Per-interrupt priority storage remains
+  shared with security-filtered views rather than duplicated arrays,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,

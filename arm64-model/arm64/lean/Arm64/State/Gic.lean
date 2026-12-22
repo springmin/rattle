@@ -163,7 +163,10 @@ structure GicState where
   active : UInt64 := 0
   /-- GICR_INMIR0/GICD_INMIR Non-maskable property bits for INTIDs 0..63. -/
   nmiMask : UInt64 := 0
+  /-- Non-secure CPU interface priority mask (ICC_PMR_EL1 NS view). -/
   priorityMask : UInt8 := 0xFF
+  /-- Secure CPU interface priority mask (Secure/EL3 bank). -/
+  priorityMaskSecure : UInt8 := 0xFF
   lastAck : Nat := 0
   listRegs : List VgicListReg := defaultListRegs
   iccSreEl1 : UInt64 := 7
@@ -171,7 +174,12 @@ structure GicState where
   iccBpr1El1 : UInt64 := 0
   iccCtlrEl1 : UInt64 := 0
   group1 : UInt64 := 0xFFFFFFFFFFFFFFFF
+  /-- GICD_IGRPMODR: when DS=0, Group1 interrupts with this bit set are
+      Secure Group1; the remaining Group1 interrupts are Non-secure Group1. -/
+  group1Secure : UInt64 := 0
   group0Enabled : Bool := false
+  /-- GICD_CTLR.EnableGrp1S: Secure Group1 distributor enable. -/
+  secureGroup1Enabled : Bool := false
   /-- GICD_CTLR.DS: disable Security states (single security state, all
       interrupts treated as Group1 Non-secure). -/
   ds : Bool := false
@@ -255,19 +263,31 @@ def GicState.setPriority (g : GicState) (irq : Nat) (p : UInt8) : GicState :=
   if irq >= 64 then g else
     { g with priorities := setListAtAux g.priorities irq p }
 
-private def priorityAllowedMaskAux (g : GicState) : Nat → Nat → UInt64 → UInt64
+private def priorityAllowedMaskAuxFor (g : GicState) (pmr : UInt8) :
+    Nat → Nat → UInt64 → UInt64
   | 0, _, acc => acc
   | n + 1, i, acc =>
-      let allowed := g.irqPriority i < g.priorityMask
-      priorityAllowedMaskAux g n (i + 1) (if allowed then acc ||| gicBit i else acc)
+      let allowed := g.irqPriority i < pmr
+      priorityAllowedMaskAuxFor g pmr n (i + 1)
+        (if allowed then acc ||| gicBit i else acc)
+
+def GicState.priorityAllowedMaskFor (g : GicState) (pmr : UInt8) : UInt64 :=
+  priorityAllowedMaskAuxFor g pmr 64 0 0
 
 def GicState.priorityAllowedMask (g : GicState) : UInt64 :=
-  priorityAllowedMaskAux g 64 0 0
+  g.priorityAllowedMaskFor g.priorityMask
 
 def GicState.setGroup (g : GicState) (irq : Nat) (isGroup1 : Bool) : GicState :=
   if irq >= 64 then g else
     let bit := gicBit irq
     { g with group1 := if isGroup1 then g.group1 ||| bit else g.group1 &&& ~~~bit }
+
+def GicState.setGroupSecure (g : GicState) (irq : Nat) (isSecure : Bool) : GicState :=
+  if irq >= 64 then g else
+    let bit := gicBit irq
+    { g with group1Secure :=
+        if isSecure then g.group1Secure ||| bit
+        else g.group1Secure &&& ~~~bit }
 
 def GicState.setIgrpen1 (g : GicState) (enabled : Bool) : GicState :=
   { g with iccIgrpen1El1 := if enabled then (1 : UInt64) else 0 }
@@ -275,8 +295,19 @@ def GicState.setIgrpen1 (g : GicState) (enabled : Bool) : GicState :=
 def GicState.setGroup0Enabled (g : GicState) (enabled : Bool) : GicState :=
   { g with group0Enabled := enabled }
 
+def GicState.setSecureGroup1Enabled (g : GicState) (enabled : Bool) : GicState :=
+  { g with secureGroup1Enabled := enabled }
+
 def GicState.setDs (g : GicState) (enabled : Bool) : GicState :=
   { g with ds := enabled }
+
+def GicState.priorityMaskFor (g : GicState) (secure : Bool) : UInt8 :=
+  if secure then g.priorityMaskSecure else g.priorityMask
+
+def GicState.setPriorityMaskFor (g : GicState) (secure : Bool) (pmr : UInt8) :
+    GicState :=
+  if secure then { g with priorityMaskSecure := pmr }
+  else { g with priorityMask := pmr }
 
 def GicState.setSpiTarget (g : GicState) (irq cpu : Nat) : GicState :=
   if irq >= 32 && irq < 64 then
@@ -310,17 +341,31 @@ def GicState.routingDefault (g : GicState) : Bool :=
   g.distributorEnabled && g.redistributorEnabled && g.currentCpu == 0 &&
     g.spiTargets == defaultSpiTargets
 
-/-- Group classification with GICD_CTLR.DS: when security states are
-    disabled, every interrupt is Group1; otherwise IGROUPR bit 1 selects
-    Group1 and bit 0 selects Group0 (signaled as FIQ). -/
+/-- Group classification with GICD_CTLR.DS and IGRPMODR: when security
+    states are disabled, every interrupt is Group1 Non-secure; otherwise
+    IGROUPR bit 1 selects Group1, IGRPMODR bit 1 selects Secure Group1, and
+    IGROUPR bit 0 selects Group0 (signaled as FIQ). -/
 def GicState.group1Mask (g : GicState) : UInt64 :=
   if g.ds then 0xFFFFFFFFFFFFFFFF else g.group1
+
+def GicState.group1NSMask (g : GicState) : UInt64 :=
+  if g.ds then 0xFFFFFFFFFFFFFFFF else g.group1 &&& ~~~g.group1Secure
+
+def GicState.group1SMask (g : GicState) : UInt64 :=
+  if g.ds then 0 else g.group1 &&& g.group1Secure
 
 def GicState.group0Mask (g : GicState) : UInt64 :=
   if g.ds then 0 else ~~~g.group1
 
+def GicState.group1NSAllowedMask (g : GicState) : UInt64 :=
+  if (g.iccIgrpen1El1 &&& 1) != 0 then g.group1NSMask else 0
+
+def GicState.group1SAllowedMask (g : GicState) : UInt64 :=
+  if g.secureGroup1Enabled then g.group1SMask else 0
+
 def GicState.group1AllowedMask (g : GicState) : UInt64 :=
-  if (g.iccIgrpen1El1 &&& 1) != 0 then g.group1Mask else 0
+  if g.ds then (if (g.iccIgrpen1El1 &&& 1) != 0 then g.group1NSMask else 0)
+  else g.group1NSAllowedMask ||| g.group1SAllowedMask
 
 def GicState.group0AllowedMask (g : GicState) : UInt64 :=
   if g.group0Enabled then g.group0Mask else 0
@@ -417,16 +462,17 @@ def GicState.pendingNmi? (g : GicState) : Option Nat :=
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base != 0 then lowestSet 64 base else g.pendingNmiLpi?
 
-/-- Pick the highest-priority pending Group1 IRQ (respecting PMR and the
-    current routing target). Group0 interrupts are signaled as FIQ. -/
-def GicState.pendingIrq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1AllowedMask &&& ~~~g.nmiMask
+/-- Select the highest-priority pending interrupt from an allowed mask,
+    applying the supplied priority mask view. -/
+private def pickPendingAllowed (g : GicState) (allowed : UInt64) (pmr : UInt8) :
+    Option Nat :=
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& allowed &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
-  else if g.priorityMask == 0xFF && g.priorities == defaultGicPriorities then
+  else if pmr == 0xFF && g.priorities == defaultGicPriorities then
     lowestSet 64 base
   else
-    let due := base &&& g.priorityAllowedMask
+    let due := base &&& g.priorityAllowedMaskFor pmr
     let rec pick (fuel : Nat) (i : Nat) (best : Option (UInt8 × Nat)) :
         Option (UInt8 × Nat) :=
       match fuel with
@@ -443,34 +489,36 @@ def GicState.pendingIrq? (g : GicState) : Option Nat :=
     | some (_, i) => some i
     | none => none
 
-/-- Pick the highest-priority pending Group0 FIQ (respecting PMR and routing).
-    When DS=1 Group0 is disabled so this returns none. -/
+/-- Pick the highest-priority pending Non-secure Group1 IRQ (respecting the
+    Non-secure PMR and the current routing target). -/
+def GicState.pendingIrq? (g : GicState) : Option Nat :=
+  pickPendingAllowed g g.group1NSAllowedMask g.priorityMask
+
+/-- Pick the highest-priority pending Group0 FIQ (respecting the legacy/NS
+    PMR and routing). When DS=1 Group0 is disabled so this returns none. -/
 def GicState.pendingFiq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group0AllowedMask &&& ~~~g.nmiMask
-  let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
-  if base == 0 then none
-  else if g.priorityMask == 0xFF && g.priorities == defaultGicPriorities then
-    lowestSet 64 base
-  else
-    let due := base &&& g.priorityAllowedMask
-    let rec pick (fuel : Nat) (i : Nat) (best : Option (UInt8 × Nat)) :
-        Option (UInt8 × Nat) :=
-      match fuel with
-      | 0 => best
-      | f + 1 =>
-          if (due &&& gicBit i) != 0 then
-            let p := g.irqPriority i
-            match best with
-            | none => pick f (i + 1) (some (p, i))
-            | some (bp, _) =>
-                if p < bp then pick f (i + 1) (some (p, i)) else pick f (i + 1) best
-          else pick f (i + 1) best
-    match pick 64 0 none with
-    | some (_, i) => some i
-    | none => none
+  pickPendingAllowed g g.group0AllowedMask g.priorityMask
+
+/-- Secure view: highest-priority pending Secure Group1 IRQ using the
+    Secure priority mask bank. -/
+def GicState.pendingSecureIrq? (g : GicState) : Option Nat :=
+  pickPendingAllowed g g.group1SAllowedMask g.priorityMaskSecure
+
+/-- Secure view: highest-priority pending Group0 FIQ using the Secure
+    priority mask bank. -/
+def GicState.pendingSecureFiq? (g : GicState) : Option Nat :=
+  pickPendingAllowed g g.group0AllowedMask g.priorityMaskSecure
+
+def GicState.pendingIrqForSecurity? (g : GicState) (secure : Bool) :
+    Option Nat :=
+  if secure then g.pendingSecureIrq? else g.pendingIrq?
+
+def GicState.pendingFiqForSecurity? (g : GicState) (secure : Bool) :
+    Option Nat :=
+  if secure then g.pendingSecureFiq? else g.pendingFiq?
 
 def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1AllowedMask &&& ~~~g.nmiMask
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1NSAllowedMask &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
   else if g.priorities == defaultGicPriorities then
@@ -532,6 +580,38 @@ def GicState.preemptibleFiq? (g : GicState) : Option Nat :=
 /-- Acknowledge the highest-priority pending Group0 FIQ, activating it. -/
 def GicState.acknowledgeFiq (g : GicState) : Option Nat × GicState :=
   match g.preemptibleFiq? with
+  | none => (none, g)
+  | some irq =>
+      let bit := gicBit irq
+      let g1 := { g with pending := g.pending &&& ~~~bit,
+                          active := g.active ||| bit,
+                          priorityDropped := g.priorityDropped &&& ~~~bit,
+                          lastAck := irq }
+      (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+
+def GicState.preemptibleSecureIrq? (g : GicState) : Option Nat :=
+  match g.pendingSecureIrq? with
+  | none => none
+  | some irq => if g.irqPriority irq < g.runningPriority then some irq else none
+
+def GicState.acknowledgeSecureIrq (g : GicState) : Option Nat × GicState :=
+  match g.preemptibleSecureIrq? with
+  | none => (none, g)
+  | some irq =>
+      let bit := gicBit irq
+      let g1 := { g with pending := g.pending &&& ~~~bit,
+                          active := g.active ||| bit,
+                          priorityDropped := g.priorityDropped &&& ~~~bit,
+                          lastAck := irq }
+      (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+
+def GicState.preemptibleSecureFiq? (g : GicState) : Option Nat :=
+  match g.pendingSecureFiq? with
+  | none => none
+  | some irq => if g.irqPriority irq < g.runningPriority then some irq else none
+
+def GicState.acknowledgeSecureFiq (g : GicState) : Option Nat × GicState :=
+  match g.preemptibleSecureFiq? with
   | none => (none, g)
   | some irq =>
       let bit := gicBit irq
@@ -2299,11 +2379,36 @@ private def setPriorityWord (g : GicState) (base : Nat) (v : UInt32) : GicState 
   g.setPriority base (b 0) |>.setPriority (base + 1) (b 1)
     |>.setPriority (base + 2) (b 2) |>.setPriority (base + 3) (b 3)
 
+private def nsMaskWord (g : GicState) (w : Nat) : UInt32 :=
+  if w >= 2 then 0
+  else ((g.group1NSMask >>> UInt64.ofNat (32 * w)) &&& 0xFFFFFFFF).toUInt32
+
+private def getPriorityWordMasked (g : GicState) (base : Nat)
+    (mask : UInt64) : UInt32 :=
+  let b (j : Nat) : UInt32 :=
+    let idx := base + j
+    if (mask &&& gicBit idx) != 0 then (g.irqPriority idx).toUInt32 else 0
+  b 0 ||| (b 1 <<< 8) ||| (b 2 <<< 16) ||| (b 3 <<< 24)
+
+private def setPriorityWordMasked (g : GicState) (base : Nat) (v : UInt32)
+    (mask : UInt64) : GicState :=
+  let b (j : Nat) : UInt8 := ((v >>> UInt32.ofNat (8 * j)) &&& 0xFF).toUInt8
+  let g1 := if (mask &&& gicBit base) != 0 then g.setPriority base (b 0) else g
+  let g2 :=
+    if (mask &&& gicBit (base + 1)) != 0 then g1.setPriority (base + 1) (b 1)
+    else g1
+  let g3 :=
+    if (mask &&& gicBit (base + 2)) != 0 then g2.setPriority (base + 2) (b 2)
+    else g2
+  if (mask &&& gicBit (base + 3)) != 0 then g3.setPriority (base + 3) (b 3)
+  else g3
+
 /-- Minimal GICD memory-mapped register read used by the GICv3 model. -/
 def GicState.gicdRead (g : GicState) (offset : Nat) : UInt64 :=
   if offset == 0x0 then
     (if g.group0Enabled then (1 : UInt64) else 0) |||
     (if g.distributorEnabled then (2 : UInt64) else 0) |||
+    (if g.secureGroup1Enabled then (4 : UInt64) else 0) |||
     (if g.ds then (0x40 : UInt64) else 0)
   else if offset == 0x4 then
     gicdTyperNmiBit
@@ -2312,6 +2417,8 @@ def GicState.gicdRead (g : GicState) (offset : Nat) : UInt64 :=
     (getWord32 g.nmiMask ((offset - gicdInmirOffset) / 4)).toUInt64
   else if offset >= 0x80 && offset < 0x100 && (offset - 0x80) % 4 == 0 then
     (getWord32 g.group1 ((offset - 0x80) / 4)).toUInt64
+  else if offset >= 0xD00 && offset < 0xD80 && (offset - 0xD00) % 4 == 0 then
+    (getWord32 g.group1Secure ((offset - 0xD00) / 4)).toUInt64
   else if offset >= 0x100 && offset < 0x180 && (offset - 0x100) % 4 == 0 then
     (getWord32 g.enabled ((offset - 0x100) / 4)).toUInt64
   else if offset >= 0x180 && offset < 0x200 && (offset - 0x180) % 4 == 0 then
@@ -2333,9 +2440,13 @@ def GicState.gicdWrite (g : GicState) (offset : Nat) (v : UInt64) : GicState :=
     { g with
         group0Enabled := (v &&& 1) != 0
         distributorEnabled := (v &&& 2) != 0
+        secureGroup1Enabled := (v &&& 4) != 0
         ds := (v &&& 0x40) != 0 }
   else if offset >= 0x80 && offset < 0x100 && (offset - 0x80) % 4 == 0 then
     { g with group1 := setWord32 g.group1 ((offset - 0x80) / 4) v.toUInt32 }
+  else if offset >= 0xD00 && offset < 0xD80 && (offset - 0xD00) % 4 == 0 then
+    { g with group1Secure :=
+        setWord32 g.group1Secure ((offset - 0xD00) / 4) v.toUInt32 }
   else if offset >= gicdInmirOffset && offset < gicdInmirOffset + 0x40 &&
       (offset - gicdInmirOffset) % 4 == 0 then
     { g with nmiMask := setWord32 g.nmiMask ((offset - gicdInmirOffset) / 4) v.toUInt32 }
@@ -2411,6 +2522,178 @@ def GicState.gicrWrite (g : GicState) (offset : Nat) (v : UInt64) : GicState :=
   else if offset == 0x20078 then
     { g with gicrVpendbaser := v,
              vpeActive := (v &&& vpendValidBit) != 0 }
+  else g
+
+/-- Secure register-view reads/writes of GICD. -/
+def GicState.gicdReadSecure (g : GicState) (offset : Nat) : UInt64 :=
+  g.gicdRead offset
+
+def GicState.gicdWriteSecure (g : GicState) (offset : Nat) (v : UInt64) :
+    GicState :=
+  g.gicdWrite offset v
+
+/-- Non-secure GICD view: only Group1 Non-secure interrupts are visible; the
+    CTLR NS view exposes EnableGrp1NS and DS but not EnableGrp0/EnableGrp1S,
+    IGRPMODR is hidden, and per-interrupt registers are masked to NS INTIDs. -/
+def GicState.gicdReadNonSecure (g : GicState) (offset : Nat) : UInt64 :=
+  if offset == 0x0 then
+    (if g.distributorEnabled then (2 : UInt64) else 0) |||
+    (if g.ds then (0x40 : UInt64) else 0)
+  else if offset == 0x4 then
+    g.gicdRead 0x4
+  else if offset >= 0x80 && offset < 0x100 && (offset - 0x80) % 4 == 0 then
+    let w := (offset - 0x80) / 4
+    if w < 2 then (getWord32 g.group1NSMask w).toUInt64 else 0
+  else if offset >= 0xD00 && offset < 0xD80 && (offset - 0xD00) % 4 == 0 then
+    0
+  else if offset >= 0x100 && offset < 0x180 && (offset % 4) == 0 then
+    let w := (offset - 0x100) / 4
+    if w < 2 then (getWord32 g.enabled w &&& nsMaskWord g w).toUInt64 else 0
+  else if offset >= 0x180 && offset < 0x200 && (offset % 4) == 0 then
+    let w := (offset - 0x180) / 4
+    if w < 2 then (getWord32 g.enabled w &&& nsMaskWord g w).toUInt64 else 0
+  else if offset >= 0x200 && offset < 0x280 && (offset % 4) == 0 then
+    let w := (offset - 0x200) / 4
+    if w < 2 then (getWord32 g.pending w &&& nsMaskWord g w).toUInt64 else 0
+  else if offset >= 0x280 && offset < 0x300 && (offset % 4) == 0 then
+    let w := (offset - 0x280) / 4
+    if w < 2 then (getWord32 g.pending w &&& nsMaskWord g w).toUInt64 else 0
+  else if offset >= gicdInmirOffset && offset < gicdInmirOffset + 0x40 &&
+      (offset - gicdInmirOffset) % 4 == 0 then
+    let w := (offset - gicdInmirOffset) / 4
+    if w < 2 then (getWord32 g.nmiMask w &&& nsMaskWord g w).toUInt64 else 0
+  else if offset >= 0x400 && offset < 0x500 && (offset - 0x400) % 4 == 0 then
+    let base := ((offset - 0x400) / 4) * 4
+    (getPriorityWordMasked g base g.group1NSMask).toUInt64
+  else if offset >= 0x6000 && (offset - 0x6000) % 8 == 0 then
+    let intid := (offset - 0x6000) / 8
+    if intid >= 32 && intid < 64 &&
+        (g.group1NSMask &&& gicBit intid) != 0 then
+      (g.spiTargetCpu intid).toUInt64
+    else 0
+  else 0
+
+/-- Non-secure GICD writes only update NS-visible fields/INTIDs; Secure
+    Group0/Group1S enables and secure interrupt state are preserved. -/
+def GicState.gicdWriteNonSecure (g : GicState) (offset : Nat) (v : UInt64) :
+    GicState :=
+  if offset == 0x0 then
+    { g with distributorEnabled := (v &&& 2) != 0 }
+  else if offset >= 0x80 && offset < 0x100 && (offset - 0x80) % 4 == 0 then
+    let w := (offset - 0x80) / 4
+    if w < 2 then
+      let m := nsMaskWord g w
+      let old := getWord32 g.group1 w
+      { g with group1 := setWord32 g.group1 w ((old &&& ~~~m) ||| (v.toUInt32 &&& m)) }
+    else g
+  else if offset >= 0xD00 && offset < 0xD80 && (offset - 0xD00) % 4 == 0 then
+    g
+  else if offset >= 0x100 && offset < 0x180 && (offset % 4) == 0 then
+    let w := (offset - 0x100) / 4
+    if w >= 2 then g else
+      let m := nsMaskWord g w
+      let old := getWord32 g.enabled w
+      { g with enabled := setWord32 g.enabled w (old ||| (v.toUInt32 &&& m)) }
+  else if offset >= 0x180 && offset < 0x200 && (offset % 4) == 0 then
+    let w := (offset - 0x180) / 4
+    if w >= 2 then g else
+      let m := nsMaskWord g w
+      let old := getWord32 g.enabled w
+      { g with enabled := setWord32 g.enabled w (old &&& ~~~(v.toUInt32 &&& m)) }
+  else if offset >= 0x200 && offset < 0x280 && (offset % 4) == 0 then
+    let w := (offset - 0x200) / 4
+    if w >= 2 then g else
+      let m := nsMaskWord g w
+      let old := getWord32 g.pending w
+      { g with pending := setWord32 g.pending w (old ||| (v.toUInt32 &&& m)) }
+  else if offset >= 0x280 && offset < 0x300 && (offset % 4) == 0 then
+    let w := (offset - 0x280) / 4
+    if w >= 2 then g else
+      let m := nsMaskWord g w
+      let old := getWord32 g.pending w
+      { g with pending := setWord32 g.pending w (old &&& ~~~(v.toUInt32 &&& m)) }
+  else if offset >= gicdInmirOffset && offset < gicdInmirOffset + 0x40 &&
+      (offset - gicdInmirOffset) % 4 == 0 then
+    let w := (offset - gicdInmirOffset) / 4
+    if w >= 2 then g else
+      let m := nsMaskWord g w
+      let old := getWord32 g.nmiMask w
+      { g with nmiMask :=
+          setWord32 g.nmiMask w ((old &&& ~~~m) ||| (v.toUInt32 &&& m)) }
+  else if offset >= 0x400 && offset < 0x500 && (offset - 0x400) % 4 == 0 then
+    let base := ((offset - 0x400) / 4) * 4
+    setPriorityWordMasked g base v.toUInt32 g.group1NSMask
+  else if offset >= 0x6000 && (offset - 0x6000) % 8 == 0 then
+    let intid := (offset - 0x6000) / 8
+    if intid >= 32 && intid < 64 &&
+        (g.group1NSMask &&& gicBit intid) != 0 then
+      g.setSpiTarget intid (v &&& 0xFF).toNat
+    else g
+  else g
+
+/-- Secure GICR view. -/
+def GicState.gicrReadSecure (g : GicState) (offset : Nat) : UInt64 :=
+  g.gicrRead offset
+
+def GicState.gicrWriteSecure (g : GicState) (offset : Nat) (v : UInt64) :
+    GicState :=
+  g.gicrWrite offset v
+
+/-- Non-secure GICR view: masks SGI/PPI enable, pending, priority and INMIR0
+    state to Group1 Non-secure INTIDs and hides secure group configuration. -/
+def GicState.gicrReadNonSecure (g : GicState) (offset : Nat) : UInt64 :=
+  if offset == 0x14 then g.gicrRead 0x14
+  else if offset == 0x10080 then
+    (getWord32 g.group1NSMask 0).toUInt64
+  else if offset == 0x10D00 then
+    0
+  else if offset == 0x10100 || offset == 0x10180 then
+    (getWord32 g.enabled 0 &&& nsMaskWord g 0).toUInt64
+  else if offset == 0x10200 || offset == 0x10280 then
+    (getWord32 g.pending 0 &&& nsMaskWord g 0).toUInt64
+  else if offset >= 0x10400 && offset < 0x10420 && (offset - 0x10400) % 4 == 0 then
+    let base := ((offset - 0x10400) / 4) * 4
+    (getPriorityWordMasked g base g.group1NSMask).toUInt64
+  else if offset == gicrInmir0Offset then
+    (getWord32 g.nmiMask 0 &&& nsMaskWord g 0).toUInt64
+  else if offset == 0x70 then g.gicrPropbaser
+  else if offset == 0x78 then g.gicrPendbaser
+  else if offset == 0x20070 then g.gicrVpropbaser
+  else if offset == 0x20078 then g.gicrVpendbaser
+  else 0
+
+def GicState.gicrWriteNonSecure (g : GicState) (offset : Nat) (v : UInt64) :
+    GicState :=
+  if offset == 0x14 then
+    g.setRedistributorEnabled ((v &&& 2) == 0)
+  else if offset == 0x10080 then
+    let m := nsMaskWord g 0
+    let old := getWord32 g.group1 0
+    { g with group1 := setWord32 g.group1 0 ((old &&& ~~~m) ||| (v.toUInt32 &&& m)) }
+  else if offset == 0x10D00 then g
+  else if offset == 0x10100 then
+    let m := nsMaskWord g 0
+    let old := getWord32 g.enabled 0
+    { g with enabled := setWord32 g.enabled 0 (old ||| (v.toUInt32 &&& m)) }
+  else if offset == 0x10180 then
+    let m := nsMaskWord g 0
+    let old := getWord32 g.enabled 0
+    { g with enabled := setWord32 g.enabled 0 (old &&& ~~~(v.toUInt32 &&& m)) }
+  else if offset == 0x10200 then
+    let m := nsMaskWord g 0
+    let old := getWord32 g.pending 0
+    { g with pending := setWord32 g.pending 0 (old ||| (v.toUInt32 &&& m)) }
+  else if offset == 0x10280 then
+    let m := nsMaskWord g 0
+    let old := getWord32 g.pending 0
+    { g with pending := setWord32 g.pending 0 (old &&& ~~~(v.toUInt32 &&& m)) }
+  else if offset >= 0x10400 && offset < 0x10420 && (offset - 0x10400) % 4 == 0 then
+    let base := ((offset - 0x10400) / 4) * 4
+    setPriorityWordMasked g base v.toUInt32 g.group1NSMask
+  else if offset == gicrInmir0Offset then
+    let m := nsMaskWord g 0
+    let old := getWord32 g.nmiMask 0
+    { g with nmiMask := setWord32 g.nmiMask 0 ((old &&& ~~~m) ||| (v.toUInt32 &&& m)) }
   else g
 
 def vgicListRegToRaw (lr : VgicListReg) : UInt64 :=
@@ -2891,6 +3174,89 @@ theorem vgic_guest_lpi_ack_eoi :
 theorem vgic_guest_hppir_lpi :
     let g := (({} : GicState).setLpiConfig 8192 true 0x80).raiseLpi 8192
     g.guestHppir1? = some 8192 := by
+  native_decide
+
+theorem gic_secure_nonsecure_register_views :
+    let g0 : GicState :=
+      ({} : GicState).setGroup 42 true |>.setGroupSecure 42 true
+        |>.setSecureGroup1Enabled true
+        |>.setPriority 42 0x20 |>.setPriority 7 0x40
+        |>.raiseIrq 42 |>.raiseIrq 7
+    let gCtlr := g0.gicdWriteSecure 0x0 0x6
+    let gWrite := g0.gicdWriteNonSecure 0x0 0x0
+    let gNsPrio := g0.gicdWriteNonSecure 0x428 0x11223344
+    let gNsGroup := g0.gicdWriteNonSecure 0x84 0
+    let gNsEnable := g0.gicdWriteNonSecure 0x184 0xFFFFFFFF
+    let gNsPending := g0.gicdWriteNonSecure 0x284 0xFFFFFFFF
+    gCtlr.gicdReadSecure 0x0 = 0x6 ∧
+    gCtlr.gicdReadNonSecure 0x0 = 0x2 ∧
+    g0.gicdReadSecure 0x84 = 0xFFFFFFFF ∧
+    g0.gicdReadNonSecure 0x84 = 0xFFFFFBFF ∧
+    g0.gicdReadSecure 0xD04 = 0x400 ∧
+    g0.gicdReadNonSecure 0xD04 = 0 ∧
+    g0.gicdReadSecure 0x104 = 0xFFFFFFFF ∧
+    g0.gicdReadNonSecure 0x104 = 0xFFFFFBFF ∧
+    g0.gicdReadSecure 0x204 = 0x400 ∧
+    g0.gicdReadNonSecure 0x204 = 0 ∧
+    g0.gicdReadNonSecure 0x200 = 0x80 ∧
+    gWrite.distributorEnabled = false ∧
+    gWrite.secureGroup1Enabled = true ∧
+    gWrite.group0Enabled = false ∧ gWrite.ds = false ∧
+    gWrite.gicdReadSecure 0x0 = 0x4 ∧
+    gNsPrio.irqPriority 40 = 0x44 ∧ gNsPrio.irqPriority 41 = 0x33 ∧
+    gNsPrio.irqPriority 42 = 0x20 ∧ gNsPrio.irqPriority 43 = 0x11 ∧
+    getWord32 gNsGroup.group1 1 = 0x400 ∧
+    gNsGroup.gicdReadNonSecure 0x84 = 0 ∧
+    gNsGroup.gicdReadSecure 0x84 = 0x400 ∧
+    getWord32 gNsEnable.enabled 1 = 0x400 ∧
+    getWord32 gNsPending.pending 1 = 0x400 := by
+  native_decide
+
+theorem gic_secure_nonsecure_priority_views :
+    let gF : GicState :=
+      ({} : GicState).setGroup0Enabled true |>.setGroup 7 false
+        |>.setPriority 7 0x40 |>.raiseIrq 7
+        |>.setPriorityMaskFor false 0x50 |>.setPriorityMaskFor true 0x30
+    let gF2 := gF.setPriorityMaskFor false 0x30
+      |>.setPriorityMaskFor true 0x50
+    let gS : GicState :=
+      ({} : GicState).setGroup 8 true |>.setGroupSecure 8 true
+        |>.setSecureGroup1Enabled true |>.setPriority 8 0x40
+        |>.raiseIrq 8 |>.setPriorityMaskFor false 0xFF
+        |>.setPriorityMaskFor true 0x30
+    let gS2 := gS.setPriorityMaskFor true 0x50
+    let ackS := gS2.acknowledgeSecureIrq
+    let gR : GicState :=
+      ({} : GicState).setGroupSecure 7 true |>.setSecureGroup1Enabled true
+        |>.raiseIrq 7 |>.setPriority 7 0x40
+    let gR2 := gR.gicrWriteNonSecure 0x10404 0x11223344
+    let gR3 := gR.gicrWriteNonSecure 0x10180 0xFFFFFFFF
+    let gR4 := gR.gicrWriteNonSecure 0x10280 0xFFFFFFFF
+    let gR5 := gR.gicrWriteNonSecure 0x10080 0
+    gF.priorityMask = 0x50 ∧ gF.priorityMaskSecure = 0x30 ∧
+    gF.priorityMaskFor false = 0x50 ∧ gF.priorityMaskFor true = 0x30 ∧
+    gF.pendingFiq? = some 7 ∧ gF.pendingSecureFiq? = none ∧
+    gF2.pendingFiq? = none ∧ gF2.pendingSecureFiq? = some 7 ∧
+    gF2.pendingFiqForSecurity? false = none ∧
+    gF2.pendingFiqForSecurity? true = some 7 ∧
+    gS.pendingIrq? = none ∧ gS.pendingSecureIrq? = none ∧
+    gS2.pendingIrq? = none ∧ gS2.pendingSecureIrq? = some 8 ∧
+    gS2.pendingIrqForSecurity? false = none ∧
+    gS2.pendingIrqForSecurity? true = some 8 ∧
+    ackS.1 = some 8 ∧ (ackS.2.active &&& gicBit 8) ≠ 0 ∧
+    gR.gicrReadSecure 0x10080 = 0xFFFFFFFF ∧
+    gR.gicrReadNonSecure 0x10080 = 0xFFFFFF7F ∧
+    gR.gicrReadSecure 0x10100 = 0xFFFFFFFF ∧
+    gR.gicrReadNonSecure 0x10100 = 0xFFFFFF7F ∧
+    gR.gicrReadSecure 0x10200 = 0x80 ∧
+    gR.gicrReadNonSecure 0x10200 = 0 ∧
+    gR.gicrReadSecure 0x10404 = 0x40808080 ∧
+    gR.gicrReadNonSecure 0x10404 = 0x00808080 ∧
+    gR2.irqPriority 4 = 0x44 ∧ gR2.irqPriority 5 = 0x33 ∧
+    gR2.irqPriority 6 = 0x22 ∧ gR2.irqPriority 7 = 0x40 ∧
+    getWord32 gR3.enabled 0 = 0x80 ∧
+    getWord32 gR4.pending 0 = 0x80 ∧
+    getWord32 gR5.group1 0 = 0x80 := by
   native_decide
 
 end Arm64
