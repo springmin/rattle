@@ -42,6 +42,8 @@ inductive Syscall where
   | openat (dirfd path flags mode : UInt64)
   | mkdirat (dirfd path mode : UInt64)
   | unlinkat (dirfd path flags : UInt64)
+  | renameat (olddirfd oldpath newdirfd newpath : UInt64)
+  | renameat2 (olddirfd oldpath newdirfd newpath flags : UInt64)
   | symlinkat (target newdirfd linkpath : UInt64)
   | getdents64 (fd dirp count : UInt64)
   | readlinkat (dirfd path buf bufsiz : UInt64)
@@ -141,6 +143,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 56 => .openat a0 a1 a2 a3
   | 34 => .mkdirat a0 a1 a2
   | 35 => .unlinkat a0 a1 a2
+  | 38 => .renameat a0 a1 a2 a3
+  | 276 => .renameat2 a0 a1 a2 a3 a4
   | 36 => .symlinkat a0 a1 a2
   | 61 => .getdents64 a0 a1 a2
   | 78 => .readlinkat a0 a1 a2 a3

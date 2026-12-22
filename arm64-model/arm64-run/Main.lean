@@ -1089,6 +1089,43 @@ private def pathExistsForDir (fsFiles : Array (String × Array UInt8))
   (fsFind? fsFiles path).isSome || dirExistsR dirs path ||
     symlinks.any (fun e => e.1 == path)
 
+private inductive FsKindR where
+  | file | dir | symlink
+deriving DecidableEq, Repr
+
+private def pathKindR (fs : Array (String × Array UInt8)) (dirs : Array String)
+    (symlinks : Array (String × String)) (path : String) : Option FsKindR :=
+  if dirExistsR dirs path then some .dir
+  else if symlinks.any (fun e => e.1 == path) then some .symlink
+  else if (fsFind? fs path).isSome then some .file
+  else none
+
+private def dropPathPrefixR (path pfx : String) : String :=
+  let bytes := path.toUTF8.toList.drop (pfx.toUTF8.toList.length)
+  String.fromUTF8! (ByteArray.mk bytes.toArray)
+
+private def renameRemapPathR (oldPath newPath path : String) : String :=
+  if path == oldPath then newPath
+  else if path.startsWith (oldPath ++ "/") then
+    newPath ++ "/" ++ dropPathPrefixR path (oldPath ++ "/")
+  else path
+
+private def renameExchangeRemapPathR (a b path : String) : String :=
+  if path == a then b
+  else if path.startsWith (a ++ "/") then
+    b ++ "/" ++ dropPathPrefixR path (a ++ "/")
+  else if path == b then a
+  else if path.startsWith (b ++ "/") then
+    a ++ "/" ++ dropPathPrefixR path (b ++ "/")
+  else path
+
+private def dirPathNonEmptyR (fs : Array (String × Array UInt8)) (dirs : Array String)
+    (symlinks : Array (String × String)) (path : String) : Bool :=
+  let pfx := path ++ "/"
+  fs.any (fun e => e.1.startsWith pfx) ||
+    dirs.any (fun d => d != path && d.startsWith pfx) ||
+    symlinks.any (fun e => e.1.startsWith pfx)
+
 private def symlinkLookup? (symlinks : Array (String × String)) (path : String) :
     Option String :=
   Id.run do
@@ -2361,6 +2398,92 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                     else
                       dirs := dirs.push path
                       st := s'.setReg (x 0) 0
+            else if nr == Linux.sysRenameat || nr == Linux.sysRenameat2 then
+              let olddirfd := s'.getReg (x 0)
+              let oldPathPtr := s'.getReg (x 1)
+              let newdirfd := s'.getReg (x 2)
+              let newPathPtr := s'.getReg (x 3)
+              let flags := if nr == Linux.sysRenameat2 then s'.getReg (x 4) else 0
+              let _ := olddirfd
+              let _ := newdirfd
+              if (flags &&& ~~~renameSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& renameNoreplace) != 0 && (flags &&& renameExchange) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if oldPathPtr == 0 || newPathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem oldPathPtr, readCStringMem s'.mem newPathPtr with
+                | some oldRaw, some newRaw =>
+                    let oldPath := stripTrailingSlash oldRaw
+                    let newPath := stripTrailingSlash newRaw
+                    if oldPath == "" || newPath == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if oldPath == "/" || newPath == "/" ||
+                        oldPath == "." || newPath == "." then
+                      st := s'.setReg (x 0) (errnoValue ebusy)
+                    else
+                      match pathKindR fsFiles dirs symlinks oldPath with
+                      | none => st := s'.setReg (x 0) (errnoValue enoent)
+                      | some oldKind =>
+                          if oldPath == newPath then
+                            if (flags &&& renameNoreplace) != 0 then
+                              st := s'.setReg (x 0) (errnoValue eexist)
+                            else
+                              st := s'.setReg (x 0) 0
+                          else if oldKind == .dir && newPath.startsWith (oldPath ++ "/") then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            let parent := pathParent newPath
+                            if !(parent == "" || dirExistsR dirs parent) then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else
+                              match pathKindR fsFiles dirs symlinks newPath with
+                              | some newKind =>
+                                  if (flags &&& renameNoreplace) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue eexist)
+                                  else if (flags &&& renameExchange) != 0 then
+                                    if newPath.startsWith (oldPath ++ "/") ||
+                                        oldPath.startsWith (newPath ++ "/") then
+                                      st := s'.setReg (x 0) (errnoValue einval)
+                                    else
+                                      let remap := renameExchangeRemapPathR oldPath newPath
+                                      fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
+                                      dirs := dirs.map remap
+                                      symlinks := symlinks.map (fun e => (remap e.1, e.2))
+                                      openFiles := openFiles.map (fun e =>
+                                        (e.1, { e.2 with path := remap e.2.path }))
+                                      st := s'.setReg (x 0) 0
+                                  else if oldKind == .dir && newKind != .dir then
+                                    st := s'.setReg (x 0) (errnoValue enotdir)
+                                  else if oldKind != .dir && newKind == .dir then
+                                    st := s'.setReg (x 0) (errnoValue eisdir)
+                                  else if newKind == .dir &&
+                                      dirPathNonEmptyR fsFiles dirs symlinks newPath then
+                                    st := s'.setReg (x 0) (errnoValue enotempty)
+                                  else
+                                    fsFiles := fsFiles.filter (fun e => e.1 != newPath)
+                                    dirs := dirs.filter (fun d => d != newPath)
+                                    symlinks := symlinks.filter (fun e => e.1 != newPath)
+                                    let remap := renameRemapPathR oldPath newPath
+                                    fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
+                                    dirs := dirs.map remap
+                                    symlinks := symlinks.map (fun e => (remap e.1, e.2))
+                                    openFiles := openFiles.map (fun e =>
+                                      (e.1, { e.2 with path := remap e.2.path }))
+                                    st := s'.setReg (x 0) 0
+                              | none =>
+                                  if (flags &&& renameExchange) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue enoent)
+                                  else
+                                    let remap := renameRemapPathR oldPath newPath
+                                    fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
+                                    dirs := dirs.map remap
+                                    symlinks := symlinks.map (fun e => (remap e.1, e.2))
+                                    openFiles := openFiles.map (fun e =>
+                                      (e.1, { e.2 with path := remap e.2.path }))
+                                    st := s'.setReg (x 0) 0
+                | _, _ => st := s'.setReg (x 0) (errnoValue efault)
             else if nr == Linux.sysUnlinkat then
               let dirfd := s'.getReg (x 0)
               let pathPtr := s'.getReg (x 1)

@@ -758,3 +758,17 @@ sysRtSigtimedwait = 137
 -- rt_sigsuspend syscall number.
 abbrev pub sysRtSigsuspend : ℕ
 sysRtSigsuspend = 133
+
+-- renameat/renameat2 ABI constants.
+abbrev pub sysRenameat : ℕ
+sysRenameat = 38
+abbrev pub sysRenameat2 : ℕ
+sysRenameat2 = 276
+abbrev pub renameNoreplace : ℕ
+renameNoreplace = 1
+abbrev pub renameExchange : ℕ
+renameExchange = 2
+abbrev pub renameWhiteout : ℕ
+renameWhiteout = 4
+abbrev pub renameSupportedFlagsMask : ℕ
+renameSupportedFlagsMask = 3

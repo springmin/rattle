@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5067 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (711 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (723 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1226,7 +1226,11 @@ Implemented in `arm64/lean`:
   `unlinkat`, `symlinkat`, `readlinkat`, `getdents64` (linux_dirent64
   `d_type`/`d_reclen` encoding, directory offsets), directory/symlink
   `fstatat` metadata, `openat(O_DIRECTORY)` and symlink-follow semantics,
-  tested in `Arm64Example/UserDir.lean`; Linux shebang parsing (256-byte line,
+  tested in `Arm64Example/UserDir.lean`; `renameat`/`renameat2` file
+  overwrite, directory subtree moves with open-file path updates, symlink
+  moves, `RENAME_NOREPLACE`/`RENAME_EXCHANGE`, type/emptiness checks and flag
+  validation, tested in `Arm64Example/UserRename.lean`; Linux shebang parsing
+  (256-byte line,
   optional argument trimming, interpreter token), argv rewriting, recursive
   path-based `execvePath` with `ELOOP`/`ENOENT`/`ENOEXEC` and argv/envp stack
   setup, tested in `Arm64Example/UserShebang.lean`; `fcntl` (`F_DUPFD`,
@@ -1279,10 +1283,10 @@ Implemented in `arm64/lean`:
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`), and FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), plus the compiled freestanding C file/mmap and
   epoll/statx, socket, signalfd, timerfd, coherent clock, poll/select,
-  interval-timer, sigtimedwait and sigsuspend programs (`c-file-shared`,
-  `c-epoll-statx`, `c-socket-echo`, `c-signalfd-signal`, `c-timerfd-timer`,
-  `c-clock-time`, `c-poll-select`, `c-itimer-signal`,
-  `c-sigtimedwait-signal`, `c-sigsuspend-signal`)
+  interval-timer, sigtimedwait, sigsuspend and rename programs
+  (`c-file-shared`, `c-epoll-statx`, `c-socket-echo`, `c-signalfd-signal`,
+  `c-timerfd-timer`, `c-clock-time`, `c-poll-select`, `c-itimer-signal`,
+  `c-sigtimedwait-signal`, `c-sigsuspend-signal`, `c-rename-path`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
   handler dispatch/return and `rt_sigreturn`, vDSO page code emission/execution and
   `clock_gettime` fallback syscall, process fork, round-robin scheduler with quantum ticks
@@ -1427,6 +1431,12 @@ Implemented in `arm64/lean`:
   `rt_sigreturn` restoring the saved old mask, and suspended-syscall `EINTR`
   return value; validated by the compiled freestanding static AArch64 program
   `arm64-examples/c/sigsuspend_signal.c` (`c-sigsuspend-signal`)
+- `arm64-run` `renameat`/`renameat2`: file overwrite, directory subtree moves
+  with open-file descriptor path persistence, symlink move/readlink, directory
+  emptiness and file/dir type checks, descendant rejection,
+  `RENAME_NOREPLACE`/`RENAME_EXCHANGE`, missing/NULL path errors and flag
+  validation; validated by the compiled freestanding static AArch64 program
+  `arm64-examples/c/rename_path.c` (`c-rename-path`)
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and

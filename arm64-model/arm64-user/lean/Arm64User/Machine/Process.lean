@@ -1284,6 +1284,122 @@ def ProcessTable.parentDirExists (t : ProcessTable) (path : String) : Bool :=
 def ProcessTable.isSymlinkPath (t : ProcessTable) (path : String) : Bool :=
   (t.symlinks.find? (fun e => e.1 == path)).isSome
 
+inductive PathKind where
+  | file
+  | dir
+  | symlink
+deriving DecidableEq, Repr, Inhabited
+
+def ProcessTable.pathKind? (t : ProcessTable) (path : String) : Option PathKind :=
+  if t.isDirPath path then some .dir
+  else if t.isSymlinkPath path then some .symlink
+  else if (t.fsFind? path).isSome then some .file
+  else none
+
+private def dropPathPrefix (path pfx : String) : String :=
+  let bytes := path.toUTF8.toList.drop (pfx.toUTF8.toList.length)
+  String.fromUTF8! (ByteArray.mk bytes.toArray)
+
+private def renameRemapPath (oldPath newPath path : String) : String :=
+  if path == oldPath then newPath
+  else if path.startsWith (oldPath ++ "/") then
+    newPath ++ "/" ++ dropPathPrefix path (oldPath ++ "/")
+  else path
+
+private def renameExchangeRemapPath (a b path : String) : String :=
+  if path == a then b
+  else if path.startsWith (a ++ "/") then
+    b ++ "/" ++ dropPathPrefix path (a ++ "/")
+  else if path == b then a
+  else if path.startsWith (b ++ "/") then
+    a ++ "/" ++ dropPathPrefix path (b ++ "/")
+  else path
+
+private def ProcessTable.dirPathNonEmpty (t : ProcessTable) (path : String) : Bool :=
+  let pfx := path ++ "/"
+  t.filesystem.any (fun e => e.1.startsWith pfx) ||
+  t.directories.any (fun d => d != path && d.startsWith pfx) ||
+  t.symlinks.any (fun e => e.1.startsWith pfx)
+
+private def ProcessTable.applyPathRemap (t : ProcessTable) (f : String → String) :
+    ProcessTable :=
+  let entries' := t.entries.map (fun e =>
+    let p := e.2
+    let mappings := p.fileMappings.map (fun m => { m with filePath := f m.filePath })
+    (e.1, { p with fileMappings := mappings }))
+  let openFiles' := t.openFiles.map (fun e =>
+    (e.1, { e.2 with path := f e.2.path }))
+  { t with
+      filesystem := t.filesystem.map (fun e => (f e.1, e.2)),
+      directories := t.directories.map f,
+      symlinks := t.symlinks.map (fun e => (f e.1, e.2)),
+      openFiles := openFiles',
+      entries := entries' }
+
+private def ProcessTable.removePathExact (t : ProcessTable) (path : String) : ProcessTable :=
+  { t with
+      filesystem := t.filesystem.filter (fun e => e.1 != path),
+      directories := t.directories.filter (fun d => d != path),
+      symlinks := t.symlinks.filter (fun e => e.1 != path) }
+
+def ProcessTable.renameatSyscall (t : ProcessTable) (pid olddirfd oldPathPtr
+    newdirfd newPathPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := olddirfd
+  let _ := newdirfd
+  if (flags &&& ~~~renameSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if (flags &&& renameNoreplace) != 0 && (flags &&& renameExchange) != 0 then
+    (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        if oldPathPtr == 0 || newPathPtr == 0 then (t, errnoValue efault)
+        else
+        match readCStringAt p.machine.cpu.mem oldPathPtr,
+              readCStringAt p.machine.cpu.mem newPathPtr with
+        | none, _ => (t, errnoValue efault)
+        | _, none => (t, errnoValue efault)
+        | some oldRaw, some newRaw =>
+            let oldPath := stripTrailingSlash oldRaw
+            let newPath := stripTrailingSlash newRaw
+            if oldPath == "" || newPath == "" then (t, errnoValue enoent)
+            else if oldPath == "/" || newPath == "/" ||
+                oldPath == "." || newPath == "." then (t, errnoValue ebusy)
+            else
+              match t.pathKind? oldPath with
+              | none => (t, errnoValue enoent)
+              | some oldKind =>
+                  if oldPath == newPath then
+                    if (flags &&& renameNoreplace) != 0 then (t, errnoValue eexist)
+                    else (t, 0)
+                  else if oldKind == .dir && newPath.startsWith (oldPath ++ "/") then
+                    (t, errnoValue einval)
+                  else if !t.parentDirExists newPath then (t, errnoValue enoent)
+                  else
+                    match t.pathKind? newPath with
+                    | some newKind =>
+                        if (flags &&& renameNoreplace) != 0 then (t, errnoValue eexist)
+                        else if (flags &&& renameExchange) != 0 then
+                          if newPath.startsWith (oldPath ++ "/") ||
+                              oldPath.startsWith (newPath ++ "/") then
+                            (t, errnoValue einval)
+                          else
+                            let remap := renameExchangeRemapPath oldPath newPath
+                            (t.applyPathRemap remap, 0)
+                        else if oldKind == .dir && newKind != .dir then
+                          (t, errnoValue enotdir)
+                        else if oldKind != .dir && newKind == .dir then
+                          (t, errnoValue eisdir)
+                        else if newKind == .dir && t.dirPathNonEmpty newPath then
+                          (t, errnoValue enotempty)
+                        else
+                          let t1 := t.removePathExact newPath
+                          (t1.applyPathRemap (renameRemapPath oldPath newPath), 0)
+                    | none =>
+                        if (flags &&& renameExchange) != 0 then (t, errnoValue enoent)
+                        else (t.applyPathRemap (renameRemapPath oldPath newPath), 0)
+
 def ProcessTable.dirEntries (t : ProcessTable) (dirPath : String) : List (String × UInt8) :=
   let p := stripTrailingSlash dirPath
   let norm := if p == "." || p == "/" then "" else p
@@ -3308,6 +3424,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .openat dirfd pathPtr flags mode => t.openatSyscall pid dirfd pathPtr flags mode
       | .mkdirat dirfd pathPtr mode => t.mkdiratSyscall pid dirfd pathPtr mode
       | .unlinkat dirfd pathPtr flags => t.unlinkatSyscall pid dirfd pathPtr flags
+      | .renameat olddirfd oldPtr newdirfd newPtr =>
+          t.renameatSyscall pid olddirfd oldPtr newdirfd newPtr 0
+      | .renameat2 olddirfd oldPtr newdirfd newPtr flags =>
+          t.renameatSyscall pid olddirfd oldPtr newdirfd newPtr flags
       | .symlinkat targetPtr newdirfd linkPtr => t.symlinkatSyscall pid targetPtr newdirfd linkPtr
       | .getdents64 fd dirp count => t.getdents64Syscall pid fd dirp count
       | .readlinkat dirfd pathPtr buf bufsiz => t.readlinkatSyscall pid dirfd pathPtr buf bufsiz
