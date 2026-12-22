@@ -516,3 +516,42 @@ theorem vlpi_nmi_attributes_ack_and_delivery :
     rSys.cpu.getReg (x 1) = 8192 ∧
     (rSys.gic.vlpiEntry? 3 8192).map (fun e => e.active) = some true := by
   native_decide
+
+/-! GIC Group0 physical FIQ signaling and GICD_CTLR.DS. -/
+
+theorem gic_group0_physical_fiq_delivery :
+    let g0 := ({} : GicState).raiseIrq 7 |>.setGroup 7 false
+      |>.setGroup0Enabled true
+    let iOff := nmiGicState .el1 0 0 0 0 false false false false false g0
+    let fMasked := nmiGicState .el1 0 0 0 0 false false false true false g0
+    let fDeliv := deliverPendingFiq iOff
+    let iDeliv := deliverPendingIrq iOff
+    let ticked := tickAndService iOff 1
+    let gDS := g0.setDs true
+    let mDS := nmiGicState .el1 0 0 0 0 false false false false false gDS
+    let fDs := deliverPendingFiq mDS
+    let iDs := deliverPendingIrq mDS
+    let mEl3 := nmiGicState .el1 0 0 0 scrFiqBit false false false false false g0
+    let fEl3 := deliverPendingFiq mEl3
+    readSysReg iOff .isrEl1 = isrFBit ∧
+    readSysReg iOff .iccHppir1El1 = UInt64.ofNat intidSpurious ∧
+    fMasked.cpu.pc = 0x1000 ∧ fMasked.gic.pendingFiq? = some 7 ∧
+    fMasked.gic.active = 0 ∧
+    fDeliv.sys.currentEl = .el1 ∧ fDeliv.cpu.pc = 0x400100 ∧
+    fDeliv.sys.elrEl1 = 0x1000 ∧ fDeliv.sys.pstate.f = true ∧
+    fDeliv.gic.pendingFiq? = none ∧
+    (fDeliv.gic.active &&& gicBit 7) ≠ 0 ∧
+    iDeliv.cpu.pc = 0x1000 ∧ iDeliv.gic.pendingFiq? = some 7 ∧
+    iDeliv.gic.active = 0 ∧
+    ticked.sys.currentEl = .el1 ∧ ticked.cpu.pc = 0x400100 ∧
+    ticked.sys.elrEl1 = 0x1000 ∧ ticked.sys.pstate.f = true ∧
+    (ticked.gic.active &&& gicBit 7) ≠ 0 ∧
+    gDS.pendingFiq? = none ∧ gDS.pendingIrq? = some 7 ∧
+    fDs.cpu.pc = 0x1000 ∧ fDs.gic.active = 0 ∧
+    iDs.sys.currentEl = .el1 ∧ iDs.cpu.pc = 0x400080 ∧
+    iDs.sys.elrEl1 = 0x1000 ∧ iDs.sys.pstate.i = true ∧
+    (iDs.gic.active &&& gicBit 7) ≠ 0 ∧
+    fEl3.sys.currentEl = .el3 ∧ fEl3.cpu.pc = 0x600100 ∧
+    fEl3.sys.elrEl3 = 0x1000 ∧
+    (fEl3.gic.active &&& gicBit 7) ≠ 0 := by
+  native_decide

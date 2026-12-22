@@ -172,6 +172,9 @@ structure GicState where
   iccCtlrEl1 : UInt64 := 0
   group1 : UInt64 := 0xFFFFFFFFFFFFFFFF
   group0Enabled : Bool := false
+  /-- GICD_CTLR.DS: disable Security states (single security state, all
+      interrupts treated as Group1 Non-secure). -/
+  ds : Bool := false
   distributorEnabled : Bool := true
   redistributorEnabled : Bool := true
   currentCpu : Nat := 0
@@ -272,6 +275,9 @@ def GicState.setIgrpen1 (g : GicState) (enabled : Bool) : GicState :=
 def GicState.setGroup0Enabled (g : GicState) (enabled : Bool) : GicState :=
   { g with group0Enabled := enabled }
 
+def GicState.setDs (g : GicState) (enabled : Bool) : GicState :=
+  { g with ds := enabled }
+
 def GicState.setSpiTarget (g : GicState) (irq cpu : Nat) : GicState :=
   if irq >= 32 && irq < 64 then
     { g with spiTargets := setNatListAtAux g.spiTargets (irq - 32) cpu }
@@ -304,9 +310,23 @@ def GicState.routingDefault (g : GicState) : Bool :=
   g.distributorEnabled && g.redistributorEnabled && g.currentCpu == 0 &&
     g.spiTargets == defaultSpiTargets
 
+/-- Group classification with GICD_CTLR.DS: when security states are
+    disabled, every interrupt is Group1; otherwise IGROUPR bit 1 selects
+    Group1 and bit 0 selects Group0 (signaled as FIQ). -/
+def GicState.group1Mask (g : GicState) : UInt64 :=
+  if g.ds then 0xFFFFFFFFFFFFFFFF else g.group1
+
+def GicState.group0Mask (g : GicState) : UInt64 :=
+  if g.ds then 0 else ~~~g.group1
+
+def GicState.group1AllowedMask (g : GicState) : UInt64 :=
+  if (g.iccIgrpen1El1 &&& 1) != 0 then g.group1Mask else 0
+
+def GicState.group0AllowedMask (g : GicState) : UInt64 :=
+  if g.group0Enabled then g.group0Mask else 0
+
 def GicState.groupAllowedMask (g : GicState) : UInt64 :=
-  (if (g.iccIgrpen1El1 &&& 1) != 0 then g.group1 else 0) |||
-  (if g.group0Enabled then ~~~g.group1 else 0)
+  g.group1AllowedMask ||| g.group0AllowedMask
 
 private def runningPriorityAux (g : GicState) : Nat → Nat → UInt8 → UInt8
   | 0, i, best =>
@@ -397,8 +417,36 @@ def GicState.pendingNmi? (g : GicState) : Option Nat :=
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base != 0 then lowestSet 64 base else g.pendingNmiLpi?
 
+/-- Pick the highest-priority pending Group1 IRQ (respecting PMR and the
+    current routing target). Group0 interrupts are signaled as FIQ. -/
 def GicState.pendingIrq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.groupAllowedMask &&& ~~~g.nmiMask
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1AllowedMask &&& ~~~g.nmiMask
+  let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
+  if base == 0 then none
+  else if g.priorityMask == 0xFF && g.priorities == defaultGicPriorities then
+    lowestSet 64 base
+  else
+    let due := base &&& g.priorityAllowedMask
+    let rec pick (fuel : Nat) (i : Nat) (best : Option (UInt8 × Nat)) :
+        Option (UInt8 × Nat) :=
+      match fuel with
+      | 0 => best
+      | f + 1 =>
+          if (due &&& gicBit i) != 0 then
+            let p := g.irqPriority i
+            match best with
+            | none => pick f (i + 1) (some (p, i))
+            | some (bp, _) =>
+                if p < bp then pick f (i + 1) (some (p, i)) else pick f (i + 1) best
+          else pick f (i + 1) best
+    match pick 64 0 none with
+    | some (_, i) => some i
+    | none => none
+
+/-- Pick the highest-priority pending Group0 FIQ (respecting PMR and routing).
+    When DS=1 Group0 is disabled so this returns none. -/
+def GicState.pendingFiq? (g : GicState) : Option Nat :=
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group0AllowedMask &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
   else if g.priorityMask == 0xFF && g.priorities == defaultGicPriorities then
@@ -422,7 +470,7 @@ def GicState.pendingIrq? (g : GicState) : Option Nat :=
     | none => none
 
 def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1 &&& ~~~g.nmiMask
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1AllowedMask &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
   else if g.priorities == defaultGicPriorities then
@@ -467,6 +515,23 @@ def GicState.preemptibleIrq? (g : GicState) : Option Nat :=
 
 def GicState.acknowledge (g : GicState) : Option Nat × GicState :=
   match g.preemptibleIrq? with
+  | none => (none, g)
+  | some irq =>
+      let bit := gicBit irq
+      let g1 := { g with pending := g.pending &&& ~~~bit,
+                          active := g.active ||| bit,
+                          priorityDropped := g.priorityDropped &&& ~~~bit,
+                          lastAck := irq }
+      (some irq, { g1 with runningPriority := g1.recomputeRunningPriority })
+
+def GicState.preemptibleFiq? (g : GicState) : Option Nat :=
+  match g.pendingFiq? with
+  | none => none
+  | some irq => if g.irqPriority irq < g.runningPriority then some irq else none
+
+/-- Acknowledge the highest-priority pending Group0 FIQ, activating it. -/
+def GicState.acknowledgeFiq (g : GicState) : Option Nat × GicState :=
+  match g.preemptibleFiq? with
   | none => (none, g)
   | some irq =>
       let bit := gicBit irq
@@ -2238,7 +2303,8 @@ private def setPriorityWord (g : GicState) (base : Nat) (v : UInt32) : GicState 
 def GicState.gicdRead (g : GicState) (offset : Nat) : UInt64 :=
   if offset == 0x0 then
     (if g.group0Enabled then (1 : UInt64) else 0) |||
-    (if g.distributorEnabled then (2 : UInt64) else 0)
+    (if g.distributorEnabled then (2 : UInt64) else 0) |||
+    (if g.ds then (0x40 : UInt64) else 0)
   else if offset == 0x4 then
     gicdTyperNmiBit
   else if offset >= gicdInmirOffset && offset < gicdInmirOffset + 0x40 &&
@@ -2266,7 +2332,8 @@ def GicState.gicdWrite (g : GicState) (offset : Nat) (v : UInt64) : GicState :=
   if offset == 0x0 then
     { g with
         group0Enabled := (v &&& 1) != 0
-        distributorEnabled := (v &&& 2) != 0 }
+        distributorEnabled := (v &&& 2) != 0
+        ds := (v &&& 0x40) != 0 }
   else if offset >= 0x80 && offset < 0x100 && (offset - 0x80) % 4 == 0 then
     { g with group1 := setWord32 g.group1 ((offset - 0x80) / 4) v.toUInt32 }
   else if offset >= gicdInmirOffset && offset < gicdInmirOffset + 0x40 &&
@@ -2484,18 +2551,45 @@ theorem gic_group1_disable_blocks :
 theorem gic_group0_assignment :
     let g0 := ({} : GicState).raiseIrq 7 |>.setGroup 7 false
     let g1 := g0.setGroup0Enabled true
-    g0.pendingIrq? = none ∧ g1.pendingIrq? = some 7 := by
+    g0.pendingIrq? = none ∧ g0.pendingFiq? = none ∧
+    g1.pendingIrq? = none ∧ g1.pendingFiq? = some 7 := by
   decide
 
 theorem gic_group_priority_interaction :
     let g := (({} : GicState).setPriority 42 0x40).raiseIrq 42
       |>.raiseIrq 7 |>.setGroup 7 false |>.setGroup0Enabled true
-    g.pendingIrq? = some 42 := by
+    g.pendingIrq? = some 42 ∧ g.pendingFiq? = some 7 := by
   decide
+
+theorem gic_ds_and_group_fiq_priority :
+    let g0 := ({} : GicState).setGroup0Enabled true
+      |>.setPriority 7 0x80 |>.setPriority 42 0x40
+      |>.setGroup 7 false |>.setGroup 42 false
+      |>.raiseIrq 7 |>.raiseIrq 42
+    let gMasked := { g0 with priorityMask := 0x50 }
+    let gBlocked := { g0 with priorityMask := 0x30 }
+    let gDS := g0.setDs true
+    let gCtlr := ({} : GicState).gicdWrite 0x0 0x43
+    let gCtlrOff := gCtlr.gicdWrite 0x0 0x02
+    let ack := g0.acknowledgeFiq
+    let gAck := ack.2
+    g0.pendingFiq? = some 42 ∧ g0.pendingIrq? = none ∧
+    g0.group0AllowedMask &&& gicBit 42 ≠ 0 ∧
+    gMasked.pendingFiq? = some 42 ∧
+    gBlocked.pendingFiq? = none ∧
+    gDS.pendingFiq? = none ∧ gDS.pendingIrq? = some 42 ∧
+    gDS.group0Mask = 0 ∧ gDS.group1Mask = 0xFFFFFFFFFFFFFFFF ∧
+    gCtlr.ds = true ∧ gCtlr.group0Enabled = true ∧
+    gCtlr.distributorEnabled = true ∧ gCtlr.gicdRead 0x0 = 0x43 ∧
+    gCtlrOff.ds = false ∧ gCtlrOff.gicdRead 0x0 = 0x2 ∧
+    ack.1 = some 42 ∧ (gAck.active &&& gicBit 42) ≠ 0 ∧
+    gAck.runningPriority = 0x40 ∧ (gAck.eoi 42).active = 0 := by
+  native_decide
 
 theorem gic_group_all_default :
     ({} : GicState).group1 = 0xFFFFFFFFFFFFFFFF ∧
     ({} : GicState).group0Enabled = false ∧
+    ({} : GicState).ds = false ∧
     ({} : GicState).iccIgrpen1El1 = 1 := by
   decide
 

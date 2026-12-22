@@ -26,6 +26,34 @@ def deliverPendingIrq (m : MachineState) : MachineState :=
         let m' := { m with gic := gic' }
         takeException m' .irq src
 
+/-- Deliver a pending Group0 GIC interrupt as a physical FIQ through the
+    FIQ vector (routed to EL3 when SCR_EL3.FIQ=1 etc.) when unmasked. -/
+def deliverPendingFiq (m : MachineState) : MachineState :=
+  let target := physicalInterruptTarget m .fiq
+  if interruptBlockedAt m .fiq target false then m
+  else
+    match m.gic.pendingFiq? with
+    | none => m
+    | some _ =>
+        let (_, gic') := m.gic.acknowledgeFiq
+        let src := svcSource m.sys.pstate
+        let m' := { m with gic := gic' }
+        takeException m' .fiq src
+
+/-- Deliver the highest-priority pending physical interrupt: NMI
+    Superpriority first, then Group0 FIQ, otherwise Group1 IRQ. -/
+def deliverPendingPhysical (m : MachineState) : MachineState :=
+  let targetI := physicalInterruptTarget m .irq
+  if m.gic.pendingNmi?.isSome &&
+      !interruptBlockedAt m .irq targetI true then
+    deliverPendingIrq m
+  else
+    let targetF := physicalInterruptTarget m .fiq
+    if m.gic.pendingFiq?.isSome &&
+        !interruptBlockedAt m .fiq targetF false then
+      deliverPendingFiq m
+    else deliverPendingIrq m
+
 def injectIrq (m : MachineState) (irq : Nat) : MachineState :=
   deliverPendingIrq { m with gic := m.gic.raiseIrq irq }
 
@@ -60,14 +88,14 @@ def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let gic1 := if physicalTimerPending m0 then m0.gic.raiseIrq 30 else m0.gic
   let m1 := { m0 with gic := gic1 }
   if mPmu.virtGuestMode then
-    deliverPendingIrq m1
+    deliverPendingPhysical m1
   else
     let gic2 :=
       if virtualTimerPending m1 && !virtualIrqRoutingEnabled m1 then
         m1.gic.raiseIrq 27
       else m1.gic
     let m2 := { m1 with gic := gic2 }
-    deliverPendingVirtualInterrupt (deliverPendingIrq m2)
+    deliverPendingVirtualInterrupt (deliverPendingPhysical m2)
 
 /-- ESR_EL2 value for a TLBI instruction trapped by HCR_EL2.TTLB (EC=0x18). -/
 def esrForTlbiTrap (isVa isInner : Bool) (rt : Reg) : UInt32 :=

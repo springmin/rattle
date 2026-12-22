@@ -2061,7 +2061,8 @@ def isrEl1Value (m : MachineState) : UInt64 :=
       gicNmiPending || gicVlpiNmiPending
   let irqPend := if irqVirtualView then virtIrqPending else gicIrqPending
   let irqSuper := if irqVirtualView then virtIrqSuper else gicNmiPending
-  let fiqPend := if fiqVirtualView then virtualFiqPending m else false
+  let gicFiqPending := m.gic.pendingFiq?.isSome
+  let fiqPend := if fiqVirtualView then virtualFiqPending m else gicFiqPending
   let fiqSuper := if fiqVirtualView then virtualFiqSuperpriority m else false
   let serrPend := if serrVirtualView then virtualSerrorPending m else false
   (if irqSuper then isrIsBit else 0) |||
