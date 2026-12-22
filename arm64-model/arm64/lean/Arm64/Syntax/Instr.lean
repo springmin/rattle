@@ -908,6 +908,12 @@ inductive SysRegId where
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
   | accdataEl1
+  | tcr2El1 | tcr2El2 | tcr2El12
+  | pirEl1 | pire0El1 | porEl0 | porEl1
+  | pirEl12 | pire0El12 | porEl12
+  | pirEl2 | pire0El2 | porEl2
+  | pirEl3 | porEl3
+  | idAa64Mmfr3El1
   | gcscre0El1 | gcscrEl1 | gcscrEl2 | gcscrEl3 | gcscrEl12
   | gcsprEl0 | gcsprEl1 | gcsprEl2 | gcsprEl3 | gcsprEl12
   | tfsre0El1
@@ -986,6 +992,22 @@ def SysRegId.code : SysRegId → UInt32
   | .amairEl1 => 0xD538A300
   | .zcrEl1 => 0xD5381200
   | .accdataEl1 => 0xD538D0A0
+  | .tcr2El1 => 0xD5382060
+  | .tcr2El2 => 0xD53C2060
+  | .tcr2El12 => 0xD53D2060
+  | .pirEl1 => 0xD538A260
+  | .pire0El1 => 0xD538A240
+  | .porEl0 => 0xD53BA280
+  | .porEl1 => 0xD538A280
+  | .pirEl12 => 0xD53DA260
+  | .pire0El12 => 0xD53DA240
+  | .porEl12 => 0xD53DA280
+  | .pirEl2 => 0xD53CA260
+  | .pire0El2 => 0xD53CA240
+  | .porEl2 => 0xD53CA280
+  | .pirEl3 => 0xD53EA260
+  | .porEl3 => 0xD53EA280
+  | .idAa64Mmfr3El1 => 0xD5380760
   | .gcscre0El1 => 0xD5382540
   | .gcscrEl1 => 0xD5382500
   | .gcscrEl2 => 0xD53C2500

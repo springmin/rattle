@@ -39,6 +39,22 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .amairEl1 => m.sys.amairEl1
   | .zcrEl1 => m.sys.zcrEl1
   | .accdataEl1 => m.sys.fgt2.accdataEl1 &&& 0xFFFFFFFF
+  | .tcr2El1 => effectiveTcr2El1 m
+  | .tcr2El2 => effectiveTcr2El2 m
+  | .tcr2El12 => effectiveTcr2El1 m
+  | .pirEl1 => m.sys.fgt2.s1pie.pirEl1
+  | .pire0El1 => m.sys.fgt2.s1pie.pire0El1
+  | .porEl0 => m.sys.fgt2.s1pie.porEl0 &&& porWritableMask
+  | .porEl1 => m.sys.fgt2.s1pie.porEl1 &&& porWritableMask
+  | .pirEl12 => m.sys.fgt2.s1pie.pirEl1
+  | .pire0El12 => m.sys.fgt2.s1pie.pire0El1
+  | .porEl12 => m.sys.fgt2.s1pie.porEl1 &&& porWritableMask
+  | .pirEl2 => m.sys.fgt2.s1pie.pirEl2
+  | .pire0El2 => m.sys.fgt2.s1pie.pire0El2
+  | .porEl2 => m.sys.fgt2.s1pie.porEl2 &&& porWritableMask
+  | .pirEl3 => m.sys.fgt2.s1pie.pirEl3
+  | .porEl3 => m.sys.fgt2.s1pie.porEl3 &&& porWritableMask
+  | .idAa64Mmfr3El1 => m.sys.fgt2.s1pie.idAa64Mmfr3El1
   | .gcscre0El1 => m.sys.fgt2.gcs.gcscre0El1 &&& gcscre0WritableMask
   | .gcscrEl1 =>
       (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
@@ -275,7 +291,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
 
 def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
-  | .sctlrEl1 | .sctlr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
+  | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
+  | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 =>
       readSysRegRaw m (vheSysRegRedirect m id)
   | _ => readSysRegRaw m id
@@ -326,6 +343,30 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .accdataEl1 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with accdataEl1 := v &&& 0xFFFFFFFF } } }
+  | .tcr2El1 | .tcr2El12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with
+        tcr2El1 := v &&& tcr2WritableMask } } } }
+  | .tcr2El2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with
+        tcr2El2 := v &&& tcr2WritableMask } } } }
+  | .pirEl1 | .pirEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with pirEl1 := v } } } }
+  | .pire0El1 | .pire0El12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with pire0El1 := v } } } }
+  | .porEl0 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with porEl0 := v &&& porWritableMask } } } }
+  | .porEl1 | .porEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with porEl1 := v &&& porWritableMask } } } }
+  | .pirEl2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with pirEl2 := v } } } }
+  | .pire0El2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with pire0El2 := v } } } }
+  | .porEl2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with porEl2 := v &&& porWritableMask } } } }
+  | .pirEl3 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with pirEl3 := v } } } }
+  | .porEl3 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with porEl3 := v &&& porWritableMask } } } }
   | .gcscre0El1 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
         gcscre0El1 := v &&& gcscre0WritableMask } } } }
@@ -449,6 +490,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
   | .dczidEl0 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
+  | .idAa64Mmfr3El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1 | .idPfr0El1
   | .ctrEl0 | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 => m
   | .impDefCrn11El1 => { m with sys := { m.sys with impDefCrn11El1 := v } }
@@ -705,7 +747,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
 
 def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
   match id with
-  | .sctlrEl1 | .sctlr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
+  | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .vbarEl1 | .elrEl1
+  | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 =>
       writeSysRegRaw m (vheSysRegRedirect m id) v
   | _ => writeSysRegRaw m id v

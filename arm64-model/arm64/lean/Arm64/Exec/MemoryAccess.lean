@@ -9,13 +9,13 @@ namespace Arm64
     effective FEAT_NV1, FEAT_PAN and FEAT_PAN3 permission controls. -/
 def translateStage1For (m : MachineState) (va : UInt64) (access : AccessType)
     (priv : AccessPrivilege) : TranslationResult :=
-  translateAccessWithControls .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
-    (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m)
+  translateAccessWithConfig .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
+    (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m)
 
 private def tlbEntryPermitted (m : MachineState) (e : TlbEntry)
     (access : AccessType) (priv : AccessPrivilege) : Bool :=
-  checkPermissionWithPanNv1 e.attrs access priv (nv1Stage1Enabled m)
-    (dataPanEnabled m) (dataEpanEnabled m)
+  checkPermissionFull e.attrs access priv (nv1Stage1Enabled m)
+    (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m)
 
 private def translateStage1 (m : MachineState) (va : UInt64)
     (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
@@ -261,8 +261,8 @@ def mmuTranslateGcsPriv (m : MachineState) (va : UInt64) (isWrite : Bool)
     let access : AccessType := if isWrite then .gcsWrite else .gcsRead
     match m.tlb.lookup va with
     | some e =>
-        if checkPermissionWithPanNv1 e.attrs access priv (nv1Stage1Enabled m)
-            (dataPanEnabled m) (dataEpanEnabled m) then
+        if checkPermissionFull e.attrs access priv (nv1Stage1Enabled m)
+            (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m) then
           .ok (e.paPage ||| (va &&& 0xFFF)) m
         else
           .fault (translationFaultStateForAccess m .permission va isWrite) .permission

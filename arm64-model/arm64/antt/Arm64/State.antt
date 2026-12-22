@@ -150,6 +150,22 @@ pub data SysRegId : Type 0 where
   zcrEl1 : SysRegId
   tfsrEl1 : SysRegId
   accdataEl1 : SysRegId
+  tcr2El1 : SysRegId
+  tcr2El2 : SysRegId
+  tcr2El12 : SysRegId
+  pirEl1 : SysRegId
+  pire0El1 : SysRegId
+  porEl0 : SysRegId
+  porEl1 : SysRegId
+  pirEl12 : SysRegId
+  pire0El12 : SysRegId
+  porEl12 : SysRegId
+  pirEl2 : SysRegId
+  pire0El2 : SysRegId
+  porEl2 : SysRegId
+  pirEl3 : SysRegId
+  porEl3 : SysRegId
+  idAa64Mmfr3El1 : SysRegId
   gcscre0El1 : SysRegId
   gcscrEl1 : SysRegId
   gcscrEl2 : SysRegId
@@ -375,6 +391,22 @@ sysRegCode afsr1El1 = 0xD5385120
 sysRegCode amairEl1 = 0xD538A300
 sysRegCode zcrEl1 = 0xD5381200
 sysRegCode accdataEl1 = 0xD538D0A0
+sysRegCode tcr2El1 = 0xD5382060
+sysRegCode tcr2El2 = 0xD53C2060
+sysRegCode tcr2El12 = 0xD53D2060
+sysRegCode pirEl1 = 0xD538A260
+sysRegCode pire0El1 = 0xD538A240
+sysRegCode porEl0 = 0xD53BA280
+sysRegCode porEl1 = 0xD538A280
+sysRegCode pirEl12 = 0xD53DA260
+sysRegCode pire0El12 = 0xD53DA240
+sysRegCode porEl12 = 0xD53DA280
+sysRegCode pirEl2 = 0xD53CA260
+sysRegCode pire0El2 = 0xD53CA240
+sysRegCode porEl2 = 0xD53CA280
+sysRegCode pirEl3 = 0xD53EA260
+sysRegCode porEl3 = 0xD53EA280
+sysRegCode idAa64Mmfr3El1 = 0xD5380760
 sysRegCode gcscre0El1 = 0xD5382540
 sysRegCode gcscrEl1 = 0xD5382500
 sysRegCode gcscrEl2 = 0xD53C2500
@@ -1613,3 +1645,24 @@ abbrev pub nv2GcsprEl1Offset : ℕ
 nv2GcsprEl1Offset = 0x8C0
 abbrev pub nv2GcscrEl1Offset : ℕ
 nv2GcscrEl1Offset = 0x8D0
+-- FEAT_S1PIE / FEAT_S1POE constants and register encodings.
+abbrev pub tcr2PieBit : ℕ
+tcr2PieBit = 2
+abbrev pub tcr2E0poeBit : ℕ
+tcr2E0poeBit = 4
+abbrev pub tcr2PoeBit : ℕ
+tcr2PoeBit = 8
+abbrev pub tcr2WritableMask : ℕ
+tcr2WritableMask = 0xE
+abbrev pub tcr3PieBit : ℕ
+tcr3PieBit = 0x800000000
+abbrev pub tcr3PoeBit : ℕ
+tcr3PoeBit = 0x1000000000
+abbrev pub scrTcr2enBit : ℕ
+scrTcr2enBit = 0x80000000000
+abbrev pub scrPienBit : ℕ
+scrPienBit = 0x200000000000
+abbrev pub cpacrE0poeBit : ℕ
+cpacrE0poeBit = 0x20000000
+abbrev pub porWritableMask : ℕ
+porWritableMask = 0xFFFFFFFF

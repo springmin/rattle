@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4905 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4941 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -790,13 +790,27 @@ Implemented in `arm64/lean`:
   implicit BL/BLR/RET/PAuth linkage go through stage-1 translation with TLB
   caching and AccessType_GCS; GCS accesses always require 8-byte alignment and
   raise an Alignment fault (DFSC 0x21, WnR for stores), with the model extension
-  descriptor bit [55] providing the single stage-1 GCS read/write permission;
+  descriptor bit [55] providing the direct-mode model GCS permission (with
+  FEAT_S1PIE PIR/PIRE0 encoding 0x9 providing the architectural indirect
+  read+GCS permission);
   multi-word records pre-translate all words so faults leave pointer/memory
   unchanged; guest stage-1 -> stage-2 GCS translation traps stage-2 Data Aborts
   to EL2 (VTTBR_EL2/VTCR_EL2, guest TLB) and models FEAT_THE AssuredOnly
   (VTCR_EL2 bit 34, stage-2 leaf bit 58, stage-1 assured marker bit 52) and
   VTCR_EL2.GCSH bit 40 privileged GCS enforcement, with
   Arm64Example/GcsMmu.lean,
+  FEAT_S1PIE / FEAT_S1POE permission indirection and overlays: PIR_EL1/PIRE0_EL1/
+  POR_EL1/POR_EL0, PIR_EL2/PIRE0_EL2/POR_EL2, PIR_EL3/POR_EL3 and EL12
+  aliases, TCR2_EL1/TCR2_EL2 (PIE/E0POE/POE) and TCR_EL3 (PIE/POE) controls,
+  SCR_EL3.PIEn/TCR2En, HCRX_EL2.TCR2En, CPACR_EL1.E0POE, HCR_EL2.TVM/TRVM,
+  HFGRTR/HFGWTR bits 57-60 (nPIR_EL1/nPIRE0_EL1/nPOR_EL1/nPOR_EL0), FGWTE3_EL3
+  PIR_EL3 bit 14, NV2 redirect offsets for PIR/PIRE0/TCR2_EL1, ID_AA64MMFR3_EL1
+  S1PIE/S1POE feature fields and Arm64Example/S1Pie.lean; stage-1 MMU applies
+  descriptor indirect-permission indices ([54:53]::[51]::[6]) to PIR/PIRE0
+  (including the 0x9 read+GCS encoding), permission overlays from
+  POR_EL0/1/2/3 via descriptor[62:60], WXN/PAN interactions, overlay and
+  reserved-encoding denial, and rechecks TLB hits against current PIR/PIRE0/POR
+  state,
   FEAT_BTI / PSTATE.BTYPE branch target identification: BTI/BTI c/BTI j/BTI jc
   hint encodings, PSTATE.BTYPE and SPSR_ELx.BTYPE bits [11:10] save/restore,
   BTypeNext propagation for BR/BRAA (x16/x17 and source guarded-page rules),

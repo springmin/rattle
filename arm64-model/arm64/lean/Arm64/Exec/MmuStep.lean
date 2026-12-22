@@ -45,8 +45,8 @@ private def translateFaultLoadRead (m : MachineState) (va : UInt64) :
   let priv := dataAccessPrivilege m
   match m.tlb.lookup va with
   | some e =>
-      if checkPermissionWithPanNv1 e.attrs .read priv (nv1Stage1Enabled m)
-          (dataPanEnabled m) (dataEpanEnabled m) then
+      if checkPermissionFull e.attrs .read priv (nv1Stage1Enabled m)
+          (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m) then
         (.ok (e.paPage ||| (va &&& 0xFFF)) e.attrs, m)
       else (.fault .permission, m)
   | none =>

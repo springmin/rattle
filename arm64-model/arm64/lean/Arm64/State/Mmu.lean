@@ -76,7 +76,7 @@ private def tableIndex (va : UInt64) (indexBits shift : Nat) : UInt64 :=
 private def readDescriptor (mem : Memory) (table : UInt64) (index : UInt64) : UInt64 :=
   mem.read64 (table + index * 8)
 
-private def leafAttrs (d : UInt64) : UInt64 := d &&& 0xFFF4000000000FFF
+private def leafAttrs (d : UInt64) : UInt64 := d &&& 0xFFFC000000000FFF
 
 /-- FEAT_BTI guarded-page GP bit in stage-1 leaf descriptors (bit [50]). -/
 def guardedPageBit : UInt64 := (1 : UInt64) <<< 50
@@ -171,8 +171,121 @@ def checkPermissionWithPanNv1 (d : UInt64) (access : AccessType)
 def checkPermission (d : UInt64) (access : AccessType) (priv : AccessPrivilege) : Bool :=
   checkPermissionWithNv1 d access priv false
 
+/-- Stage-1 permission indirection/overlay configuration for a translation
+    regime (FEAT_S1PIE / FEAT_S1POE). -/
+structure S1PermConfig where
+  pie : Bool := false
+  poePriv : Bool := false
+  poeUser : Bool := false
+  pir : UInt64 := 0
+  pire0 : UInt64 := 0
+  porPriv : UInt64 := 0
+  porUser : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
+/-- Decoded indirect permission nibble (PIR/PIRE0 entry). -/
+structure PiePerm where
+  r : Bool := false
+  w : Bool := false
+  x : Bool := false
+  gcs : Bool := false
+  wxn : Bool := false
+  overlay : Bool := true
+deriving DecidableEq, Repr, Inhabited
+
+/-- Stage-1 indirect permission index: descriptor[54:53]::[51]::[6]. -/
+def s1PiIndex (d : UInt64) : Nat :=
+  (((d >>> 54) &&& 1).toNat) * 8 +
+  (((d >>> 53) &&& 1).toNat) * 4 +
+  (((d >>> 51) &&& 1).toNat) * 2 +
+  (((d >>> 6) &&& 1).toNat)
+
+/-- Decode a 4-bit PIR/PIRE0 permission nibble. -/
+def decodePiePerm (nibble : Nat) : PiePerm :=
+  match nibble % 16 with
+  | 0 => {}
+  | 1 => { r := true }
+  | 2 => { x := true }
+  | 3 => { r := true, x := true }
+  | 4 => {}
+  | 5 => { r := true, w := true }
+  | 6 => { r := true, w := true, x := true, wxn := true }
+  | 7 => { r := true, w := true, x := true }
+  | 8 => { r := true, overlay := false }
+  | 9 => { r := true, gcs := true, overlay := false }
+  | 10 => { r := true, x := true, overlay := false }
+  | 11 => { overlay := false }
+  | 12 => { r := true, w := true, overlay := false }
+  | 13 => { overlay := false }
+  | 14 => { r := true, w := true, x := true, overlay := false }
+  | _ => { overlay := false }
+
+def pieNibble (reg : UInt64) (idx : Nat) : Nat :=
+  (((reg >>> UInt64.ofNat (4 * (idx % 16))) &&& 0xF).toNat)
+
+/-- POE permission nibble bits: bit2=write, bit1=execute, bit0=read; 1xxx reserved. -/
+def poeRead (n : Nat) : Bool := n % 16 < 8 && n % 16 % 2 == 1
+def poeExecute (n : Nat) : Bool := n % 16 < 8 && (n % 16 / 2) % 2 == 1
+def poeWrite (n : Nat) : Bool := n % 16 < 8 && (n % 16 / 4) % 2 == 1
+
+/-- Stage-1 permission check including FEAT_S1PIE indirect base permissions,
+    FEAT_S1POE permission overlays, WXN, PAN/EPAN and the modeled GCS access
+    type. -/
+def checkPermissionFull (d : UInt64) (access : AccessType)
+    (priv : AccessPrivilege) (nv1 pan epan : Bool)
+    (cfg : S1PermConfig) : Bool :=
+  if !cfg.pie then
+    let base := checkPermissionWithPanNv1 d access priv nv1 pan epan
+    if !base then false
+    else match access with
+    | .gcsRead | .gcsWrite => true
+    | _ =>
+      let poeOn := match priv with
+        | .user => cfg.poeUser
+        | .kernel => cfg.poePriv
+      if !poeOn then true
+      else
+        let idx := ((d >>> 60) &&& 7).toNat
+        let reg := match priv with
+          | .user => cfg.porUser
+          | .kernel => cfg.porPriv
+        let n := pieNibble reg idx
+        match access with
+        | .read => poeRead n
+        | .write => poeWrite n
+        | .execute => poeExecute n
+        | .gcsRead | .gcsWrite => true
+  else
+    let idx := s1PiIndex d
+    let ppi := decodePiePerm (pieNibble cfg.pir idx)
+    let upi := decodePiePerm (pieNibble cfg.pire0 idx)
+    let conflict := (ppi.x || ppi.gcs) && (upi.w || upi.gcs)
+    let ppi := if conflict then
+      { ppi with r := false, w := false, x := false, gcs := false } else ppi
+    let upi := if conflict then
+      { upi with r := false, w := false, x := false, gcs := false } else upi
+    let user := priv == .user
+    let base := if user then upi else ppi
+    let base := if !user && pan && (upi.r || upi.w || upi.x || upi.gcs) then
+      { base with r := false, w := false } else base
+    let poeOn := if user then cfg.poeUser else cfg.poePriv
+    let overlayActive := base.overlay && poeOn
+    let poIdx := ((d >>> 60) &&& 7).toNat
+    let poReg := if user then cfg.porUser else cfg.porPriv
+    let poN := pieNibble poReg poIdx
+    let poR := poeRead poN
+    let poX := poeExecute poN
+    let poW := poeWrite poN && !(base.wxn && poX)
+    let baseX := if overlayActive then base.x else base.x && !base.wxn
+    match access with
+    | .gcsRead | .gcsWrite => base.gcs
+    | .read => base.r && (!overlayActive || poR)
+    | .write => base.w && (!overlayActive || poW)
+    | .execute => baseX && (!overlayActive || poX)
+
 private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
-    (access : AccessType) (priv : AccessPrivilege) (nv1 pan epan isRoot : Bool) :
+    (access : AccessType) (priv : AccessPrivilege) (nv1 pan epan isRoot : Bool)
+    (cfg : S1PermConfig) :
     List Nat → UInt64 → TranslationResult
   | [], _ => .fault .invalidDescriptor
   | [last], table =>
@@ -180,7 +293,7 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       if !descValid d then .fault .invalidDescriptor
       else if !descIsTable d then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
-      else if !checkPermissionWithPanNv1 d access priv nv1 pan epan then .fault .permission
+      else if !checkPermissionFull d access priv nv1 pan epan cfg then .fault .permission
       else
         let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
         .ok pa (leafAttrs d)
@@ -188,22 +301,27 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       let d := readDescriptor mem table (tableIndex va indexBits shift)
       if !descValid d then .fault .invalidDescriptor
       else if descIsTable d then
-        traverse mem va offsetBits indexBits access priv nv1 pan epan false rest (descTableAddr d offsetBits)
+        traverse mem va offsetBits indexBits access priv nv1 pan epan false cfg rest (descTableAddr d offsetBits)
       else if isRoot then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
-      else if !checkPermissionWithPanNv1 d access priv nv1 pan epan then .fault .permission
+      else if !checkPermissionFull d access priv nv1 pan epan cfg then .fault .permission
       else
         let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
         .ok pa (leafAttrs d)
 
 /-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules, with
     FEAT_NV1 stage-1 permission interpretation and FEAT_PAN/PAN3 gates. -/
+def translateAccessWithConfig (g : TranslationGranule) (ttbr0El1 : UInt64)
+    (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (nv1 pan epan : Bool) (cfg : S1PermConfig) : TranslationResult :=
+  let (offsetBits, indexBits, shifts) := granuleGeometry g
+  let root := ttbr0El1 &&& outputAddrMask offsetBits
+  traverse mem va offsetBits indexBits access priv nv1 pan epan true cfg shifts root
+
 def translateAccessWithControls (g : TranslationGranule) (ttbr0El1 : UInt64)
     (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
     (nv1 pan epan : Bool) : TranslationResult :=
-  let (offsetBits, indexBits, shifts) := granuleGeometry g
-  let root := ttbr0El1 &&& outputAddrMask offsetBits
-  traverse mem va offsetBits indexBits access priv nv1 pan epan true shifts root
+  translateAccessWithConfig g ttbr0El1 mem va access priv nv1 pan epan {}
 
 /-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules, with
     an option for FEAT_NV1 stage-1 permission interpretation. -/
