@@ -30,6 +30,8 @@ def dataAbortEsrBase : UInt32 := 0x90000000
 def dataAbortEsrInvalidDescriptor : UInt32 := 0x90000004
 def dataAbortEsrPermission : UInt32 := 0x9000000F
 def dataAbortEsrTagCheck : UInt32 := 0x90000011
+def dataAbortEsrAlignment : UInt32 := 0x90000021
+def dataAbortEsrWriteBit : UInt32 := 0x40
 
 /-- Data Abort ESR for an MTE TagCheck fault, including the WnR bit for stores. -/
 def dataAbortEsrTagCheckWrite (isWrite : Bool) : UInt32 :=
@@ -45,7 +47,12 @@ def dataAbortEsr (f : TranslationFault) : UInt32 :=
     | .addressSize => 0x00
     | .externalAbort => 0x10
     | .tagCheck => 0x11
+    | .alignment => 0x21
   dataAbortEsrBase ||| dfsc
+
+/-- Data Abort ESR including the WnR bit for store-side accesses. -/
+def dataAbortEsrForAccess (f : TranslationFault) (isWrite : Bool) : UInt32 :=
+  dataAbortEsr f ||| (if isWrite then dataAbortEsrWriteBit else 0)
 
 /-- Route a translation/data fault, using SyncExternalAbortTarget (including
     HCR_EL2.TEA and SCR_EL3.EA) for external aborts. -/
@@ -54,6 +61,15 @@ def translationFaultState (m : MachineState) (f : TranslationFault) (va : UInt64
     takeSynchronousExternalAbort m (dataAbortEsr f) va
   else
     takeException m .synchronous (svcSource m.sys.pstate) (dataAbortEsr f) va
+
+/-- Route a translation/data fault with an explicit WnR fault-side flag. -/
+def translationFaultStateForAccess (m : MachineState) (f : TranslationFault)
+    (va : UInt64) (isWrite : Bool) : MachineState :=
+  let esr := dataAbortEsrForAccess f isWrite
+  if f == .externalAbort then
+    takeSynchronousExternalAbort m esr va
+  else
+    takeException m .synchronous (svcSource m.sys.pstate) esr va
 
 /-- Load 64 bits through stage-1 MMU when enabled; faults enter the synchronous vector. -/
 def mmuLoad64 (m : MachineState) (va : UInt64) : AccessOutcome :=
@@ -230,6 +246,68 @@ def mmuLoadSized (m : MachineState) (va : UInt64) (size : Nat) : AccessOutcome :
 /-- Generic 1/2/4/8-byte MMU store with TLB caching. -/
 def mmuStoreSized (m : MachineState) (va value : UInt64) (size : Nat) : AccessOutcome :=
   mmuStoreSizedPriv m va value size (dataAccessPrivilege m)
+
+/-- Translate a FEAT_GCS 64-bit data access through the stage-1 MMU.
+    GCS accesses are always 8-byte aligned (Alignment fault otherwise) and use
+    AccessType_GCS, whose single model permission bit is descriptor[55].
+    Returns the translated physical address in the `.ok` value field. -/
+def mmuTranslateGcsPriv (m : MachineState) (va : UInt64) (isWrite : Bool)
+    (priv : AccessPrivilege) : AccessOutcome :=
+  if (va &&& 7) != 0 then
+    .fault (translationFaultStateForAccess m .alignment va isWrite) .alignment
+  else if !mmuEnabled m.sys.sctlrEl1 then
+    .ok va m
+  else
+    let access : AccessType := if isWrite then .gcsWrite else .gcsRead
+    match m.tlb.lookup va with
+    | some e =>
+        if checkPermissionWithPanNv1 e.attrs access priv (nv1Stage1Enabled m)
+            (dataPanEnabled m) (dataEpanEnabled m) then
+          .ok (e.paPage ||| (va &&& 0xFFF)) m
+        else
+          .fault (translationFaultStateForAccess m .permission va isWrite) .permission
+    | none =>
+        match translateStage1For m va access priv with
+        | .ok pa attrs =>
+            let tlb' := m.tlb.insert va pa attrs
+            .ok pa { m with tlb := tlb' }
+        | .fault f =>
+            .fault (translationFaultStateForAccess m f va isWrite) f
+
+/-- Plan a sequence of GCS accesses: translate every address first, returning
+    all PAs and the resulting state (including any TLB fills), or the state
+    after the first Data Abort. This lets multi-word GCS records avoid partial
+    architectural memory or pointer updates on a fault. -/
+inductive GcsPlanOutcome where
+  | ok (pas : List UInt64) (m : MachineState)
+  | fault (m : MachineState) (f : TranslationFault)
+
+def mmuPlanGcsAccesses (m : MachineState) (vas : List UInt64) (isWrite : Bool)
+    (priv : AccessPrivilege) : GcsPlanOutcome :=
+  let rec go (mAcc : MachineState) (pas : List UInt64) : List UInt64 → GcsPlanOutcome
+    | [] => .ok pas.reverse mAcc
+    | va :: rest =>
+        match mmuTranslateGcsPriv mAcc va isWrite priv with
+        | .ok pa m' => go m' (pa :: pas) rest
+        | .fault m' f => .fault m' f
+  go m [] vas
+
+/-- Single 64-bit GCS load through the stage-1 MMU with explicit privilege. -/
+def mmuLoad64GcsPriv (m : MachineState) (va : UInt64)
+    (priv : AccessPrivilege) : AccessOutcome :=
+  match mmuPlanGcsAccesses m [va] false priv with
+  | .fault m' f => .fault m' f
+  | .ok [pa] m' => .ok (m'.cpu.mem.read64 pa) m'
+  | _ => .fault m .invalidDescriptor
+
+/-- Single 64-bit GCS store through the stage-1 MMU with explicit privilege. -/
+def mmuStore64GcsPriv (m : MachineState) (va value : UInt64)
+    (priv : AccessPrivilege) : AccessOutcome :=
+  match mmuPlanGcsAccesses m [va] true priv with
+  | .fault m' f => .fault m' f
+  | .ok [pa] m' =>
+      .ok 0 { m' with cpu := { m'.cpu with mem := m'.cpu.mem.write64 pa value } }
+  | _ => .fault m .invalidDescriptor
 
 
 inductive WideAccessOutcome where

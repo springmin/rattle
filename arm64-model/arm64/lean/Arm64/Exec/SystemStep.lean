@@ -746,9 +746,22 @@ def gcsStrTrapTarget? (m : MachineState) : Option ExceptionLevel :=
       if (m.sys.fgt2.gcs.gcscrEl3 &&& gcscrStrenBit) == 0 then some .el3
       else none
 
-/-- Execute one FEAT_GCS instruction using the system state and flat memory. -/
+/-- Write a planned list of 64-bit values to translated physical addresses. -/
+private def applyPlannedGcsWrites (m : MachineState) (pas vals : List UInt64) : MachineState :=
+  let writes := pas.zip vals
+  { m with cpu := { m.cpu with
+      mem := writes.foldl (fun mem (pa, v) => mem.write64 pa v) m.cpu.mem } }
+
+/-- Execute one FEAT_GCS instruction. GCS record/stack memory accesses are
+    translated through the stage-1 MMU when enabled (and always enforce the
+    GCS 8-byte alignment requirement); when the MMU is disabled they use flat
+    memory as before. -/
 def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
   let base : MachineState := { m with cpu := s }
+  let accessBase : MachineState :=
+    { base with cpu := { base.cpu with pc := m.cpu.pc } }
+  let finishOk (m' : MachineState) : MachineState :=
+    { m' with cpu := { m'.cpu with pc := s.pc } }
   match op with
   | .barrier => base
   | .chkfeat =>
@@ -756,14 +769,20 @@ def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
       let v := base.cpu.getReg (x 16) &&& ~~~featEn
       { base with cpu := base.cpu.setReg (x 16) v }
   | .str isUnpriv rt rn =>
-      let checkEnabled := !isUnpriv || m.sys.currentEl == .el0
+      let checkEnabled := !isUnpriv || aarch64IsUnprivAccessPriv base ||
+        m.sys.currentEl == .el0
       match (if checkEnabled then gcsStrTrapTarget? base else none) with
       | some target => takeGcsStrTrap base target rn rt
       | none =>
           let addr := s.getReg rn true
           let val := s.getReg rt
-          { base with cpu := { base.cpu with
-              mem := base.cpu.mem.write64 addr val } }
+          let priv := if isUnpriv then unprivAccessPrivilege base
+            else dataAccessPrivilege base
+          match mmuPlanGcsAccesses accessBase [addr] true priv with
+          | .fault m' _ => m'
+          | .ok [pa] m' =>
+              finishOk { m' with cpu := { m'.cpu with mem := m'.cpu.mem.write64 pa val } }
+          | .ok _ m' => m'
   | .pushm rt =>
       if m.sys.currentEl == .el1 && fgtActive base &&
           !hfgitrBit base hfgitrNgcspushmBit then
@@ -779,9 +798,13 @@ def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
       else
         let ptr := getCurrentGcsPointer base
         let addr := ptr - 8
-        let m1 := { base with cpu := { base.cpu with
-            mem := base.cpu.mem.write64 addr (s.getReg rt) } }
-        setCurrentGcsPointer m1 addr
+        match mmuPlanGcsAccesses accessBase [addr] true (dataAccessPrivilege base) with
+        | .fault m' _ => m'
+        | .ok [pa] m' =>
+            let m1 := { m' with cpu := { m'.cpu with
+                mem := m'.cpu.mem.write64 pa (s.getReg rt) } }
+            finishOk (setCurrentGcsPointer m1 addr)
+        | .ok _ m' => m'
   | .pushx =>
       if m.sys.currentEl == .el1 && fgtActive base &&
           !hfgitrBit base hfgitrNgcseppBit then
@@ -792,34 +815,44 @@ def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
         let elr := currentElElr base
         let spsr := gcsSpsrForCurrentEl base
         let lr := s.getReg (x 30)
-        let mem1 := s.mem.write64 (ptr - 32) 9
-        let mem2 := mem1.write64 (ptr - 24) elr
-        let mem3 := mem2.write64 (ptr - 16) spsr
-        let mem4 := mem3.write64 (ptr - 8) lr
-        let m1 := { base with
-            cpu := { base.cpu with mem := mem4 },
-            sys := { base.sys with
-              pstate := { base.sys.pstate with exlock := false } } }
-        setCurrentGcsPointer m1 (ptr - 32)
+        let addrs := [ptr - 32, ptr - 24, ptr - 16, ptr - 8]
+        let vals := [9, elr, spsr, lr]
+        match mmuPlanGcsAccesses accessBase addrs true (dataAccessPrivilege base) with
+        | .fault m' _ => m'
+        | .ok pas m' =>
+            let mMem := applyPlannedGcsWrites m' pas vals
+            let m1 := { mMem with
+                sys := { mMem.sys with
+                  pstate := { mMem.sys.pstate with exlock := false } } }
+            finishOk (setCurrentGcsPointer m1 (ptr - 32))
   | .popm rt =>
       if !gcsCurrentEnabled base then base
       else
         let ptr := getCurrentGcsPointer base
-        let entry := s.mem.read64 ptr
-        if (entry &&& 3) != 0 then
-          takeGcsDataCheck base gcsItPopm rt
-        else
-          let m1 := setCurrentGcsPointer base (ptr + 8)
-          { m1 with cpu := m1.cpu.setReg rt entry }
+        match mmuPlanGcsAccesses accessBase [ptr] false (dataAccessPrivilege base) with
+        | .fault m' _ => m'
+        | .ok [pa] m' =>
+            let entry := m'.cpu.mem.read64 pa
+            if (entry &&& 3) != 0 then
+              takeGcsDataCheck base gcsItPopm rt
+            else
+              let m1 := setCurrentGcsPointer m' (ptr + 8)
+              finishOk { m1 with cpu := m1.cpu.setReg rt entry }
+        | .ok _ m' => m'
   | .popx =>
       if !gcsCurrentEnabled base then base
       else
         let ptr := getCurrentGcsPointer base
-        let token := s.mem.read64 ptr
-        if token != 9 then
-          takeGcsDataCheck base gcsItPopx (x 31)
-        else
-          setCurrentGcsPointer base (ptr + 32)
+        let addrs := [ptr, ptr + 8, ptr + 16, ptr + 24]
+        match mmuPlanGcsAccesses accessBase addrs false (dataAccessPrivilege base) with
+        | .fault m' _ => m'
+        | .ok [p0, _, _, _] m' =>
+            let token := m'.cpu.mem.read64 p0
+            if token != 9 then
+              takeGcsDataCheck base gcsItPopx (x 31)
+            else
+              finishOk (setCurrentGcsPointer m' (ptr + 32))
+        | .ok _ m' => m'
   | .popcx =>
       if m.sys.currentEl == .el1 && fgtActive base &&
           !hfgitrBit base hfgitrNgcseppBit then
@@ -827,19 +860,24 @@ def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
       else if !gcsCurrentEnabled base then base
       else
         let ptr := getCurrentGcsPointer base
-        let token := s.mem.read64 ptr
         let elr := currentElElr base
         let spsr := gcsSpsrForCurrentEl base
         let lr := s.getReg (x 30)
-        if token != 9 || s.mem.read64 (ptr + 8) != elr ||
-            s.mem.read64 (ptr + 16) != spsr ||
-            s.mem.read64 (ptr + 24) != lr then
-          takeGcsDataCheck base gcsItPopcx (x 31)
-        else
-          let m1 := setCurrentGcsPointer base (ptr + 32)
-          { m1 with sys := { m1.sys with
-              pstate := { m1.sys.pstate with
-                exlock := gcsExlockEnabled base } } }
+        let addrs := [ptr, ptr + 8, ptr + 16, ptr + 24]
+        match mmuPlanGcsAccesses accessBase addrs false (dataAccessPrivilege base) with
+        | .fault m' _ => m'
+        | .ok [p0, p1, p2, p3] m' =>
+            let token := m'.cpu.mem.read64 p0
+            if token != 9 || m'.cpu.mem.read64 p1 != elr ||
+                m'.cpu.mem.read64 p2 != spsr ||
+                m'.cpu.mem.read64 p3 != lr then
+              takeGcsDataCheck base gcsItPopcx (x 31)
+            else
+              let m1 := setCurrentGcsPointer m' (ptr + 32)
+              finishOk { m1 with sys := { m1.sys with
+                  pstate := { m1.sys.pstate with
+                    exlock := gcsExlockEnabled base } } }
+        | .ok _ m' => m'
   | .ss1 rt =>
       if !gcsCurrentEnabled base then base
       else
@@ -847,27 +885,38 @@ def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
         let outgoing := getCurrentGcsPointer base
         let cmp := (incoming &&& 0xFFFFFFFFFFFFF000) ||| 1
         let operand := (outgoing &&& gcsprPtrMask) ||| 5
-        if s.mem.read64 incoming == cmp then
-          let m1 := { base with cpu := { base.cpu with
-              mem := s.mem.write64 incoming operand } }
-          setCurrentGcsPointer m1 (incoming &&& gcsprPtrMask)
-        else
-          takeGcsDataCheck base gcsItSs1 rt
+        match mmuPlanGcsAccesses accessBase [incoming] true (dataAccessPrivilege base) with
+        | .fault m' _ => m'
+        | .ok [pa] m' =>
+            if m'.cpu.mem.read64 pa == cmp then
+              let m1 := { m' with cpu := { m'.cpu with
+                  mem := m'.cpu.mem.write64 pa operand } }
+              finishOk (setCurrentGcsPointer m1 (incoming &&& gcsprPtrMask))
+            else
+              takeGcsDataCheck base gcsItSs1 rt
+        | .ok _ m' => m'
   | .ss2 rt =>
       if !gcsCurrentEnabled base then base
       else
         let incomingPtr := getCurrentGcsPointer base
-        let outgoingValue := s.mem.read64 incomingPtr
-        if (outgoingValue &&& 7) != 5 then
-          takeGcsDataCheck base gcsItSs2 rt
-        else
-          let outPtr := (outgoingValue &&& gcsprPtrMask) - 8
-          let cap := (outPtr &&& 0xFFFFFFFFFFFFF000) ||| 1
-          let cpu1 := base.cpu.setReg rt outPtr
-          let cpu2 := { cpu1 with
-              mem := s.mem.write64 outPtr cap }
-          let m1 := { base with cpu := cpu2 }
-          setCurrentGcsPointer m1 (incomingPtr + 8)
+        match mmuPlanGcsAccesses accessBase [incomingPtr] false (dataAccessPrivilege base) with
+        | .fault m' _ => m'
+        | .ok [pa] m' =>
+            let outgoingValue := m'.cpu.mem.read64 pa
+            if (outgoingValue &&& 7) != 5 then
+              takeGcsDataCheck base gcsItSs2 rt
+            else
+              let outPtr := (outgoingValue &&& gcsprPtrMask) - 8
+              let cap := (outPtr &&& 0xFFFFFFFFFFFFF000) ||| 1
+              match mmuPlanGcsAccesses m' [outPtr] true (dataAccessPrivilege base) with
+              | .fault m'' _ => m''
+              | .ok [pa2] m'' =>
+                  let cpu1 := m''.cpu.setReg rt outPtr
+                  let cpu2 := { cpu1 with mem := m''.cpu.mem.write64 pa2 cap }
+                  let m1 := { m'' with cpu := cpu2 }
+                  finishOk (setCurrentGcsPointer m1 (incomingPtr + 8))
+              | .ok _ m'' => m
+        | .ok _ m' => m'
 
 /-- Execute a CPU step using effective Streaming VL for SVE/SME instructions,
     then restore the configured base VL. -/
@@ -1236,7 +1285,9 @@ inductive GcsBranchResult where
 /-- Apply implicit GCS linkage after a branch instruction executed normally.
     BL/BLR/PAuth-link push PC+4; RET/RETAA/RETAB load the top record, enforce
     return-value checking when GCSCR_ELx.RVCHKEN=1, branch to the recorded
-    address and increment the pointer by 8. -/
+    address and increment the pointer by 8. The GCS memory access goes through
+    the stage-1 MMU when enabled; faults take Data Abort or GCS Data Check
+    exceptions instead of completing the branch's GCS side effects. -/
 def applyGcsBranchAction (mBefore mAfter : MachineState) : GcsBranchResult :=
   match gcsImplicitBranchAction? mBefore with
   | none => .normal mAfter
@@ -1245,19 +1296,29 @@ def applyGcsBranchAction (mBefore mAfter : MachineState) : GcsBranchResult :=
       else
         let ptr := getCurrentGcsPointer mBefore
         let addr := ptr - 8
-        let m1 := { mAfter with cpu := { mAfter.cpu with
-            mem := mAfter.cpu.mem.write64 addr (mBefore.cpu.pc + 4) } }
-        .normal (setCurrentGcsPointer m1 addr)
+        match mmuPlanGcsAccesses mBefore [addr] true
+            (dataAccessPrivilege mBefore) with
+        | .fault mFault _ => .fault mFault
+        | .ok [pa] mPlan =>
+            let mem' := mPlan.cpu.mem.write64 pa (mBefore.cpu.pc + 4)
+            let m1 := { mAfter with tlb := mPlan.tlb, cpu := { mAfter.cpu with mem := mem' } }
+            .normal (setCurrentGcsPointer m1 addr)
+        | .ok _ _ => .fault mBefore
   | some (.retCheck it rn) =>
       if !gcsCurrentEnabled mBefore then .normal mAfter
       else
         let ptr := getCurrentGcsPointer mBefore
-        let recorded := mAfter.cpu.mem.read64 ptr
-        if gcsReturnValueCheckEnabled mBefore && recorded != mAfter.cpu.pc then
-          .fault (takeGcsDataCheck mBefore it rn)
-        else
-          let m1 := { mAfter with cpu := { mAfter.cpu with pc := recorded } }
-          .normal (setCurrentGcsPointer m1 (ptr + 8))
+        match mmuPlanGcsAccesses mBefore [ptr] false
+            (dataAccessPrivilege mBefore) with
+        | .fault mFault _ => .fault mFault
+        | .ok [pa] mPlan =>
+            let recorded := mPlan.cpu.mem.read64 pa
+            if gcsReturnValueCheckEnabled mBefore && recorded != mAfter.cpu.pc then
+              .fault (takeGcsDataCheck mBefore it rn)
+            else
+              let m1 := { mAfter with tlb := mPlan.tlb, cpu := { mAfter.cpu with pc := recorded } }
+              .normal (setCurrentGcsPointer m1 (ptr + 8))
+        | .ok _ _ => .fault mBefore
 
 /-- Finish a normally executed instruction including implicit GCS linkage.
     GCS data-check faults are taken instead of normal completion. -/

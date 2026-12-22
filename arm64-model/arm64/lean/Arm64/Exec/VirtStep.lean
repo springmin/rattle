@@ -285,10 +285,308 @@ def VirtMachineState.virtMemNextOk (v : VirtMachineState) (cpu : State) : VirtOu
 def VirtMachineState.virtFaultFinish (v : VirtMachineState) : VirtOutcome :=
   .running v
 
-/-- Execute LDR/STR 64/32 through stage-1 + stage-2 translation; stage-2 faults trap to EL2. -/
+/-- Translate a FEAT_GCS guest access through stage-1 and stage-2 with GCS
+    alignment enforcement, the model GCS stage-1 permission, and the modeled
+    FEAT_THE AssuredOnly/VTCR_EL2.GCSH stage-2 permission checks. -/
+def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
+    (isWrite : Bool) (priv : AccessPrivilege) : VirtTransOutcome :=
+  if (va &&& 7) != 0 then
+    let host' := translationFaultStateForAccess v.host .alignment va isWrite
+    .fault1 { v with host := host' } .alignment
+  else
+    let mem := v.host.cpu.mem
+    let needsAssuredCheck :=
+      (v.el2.vtcrEl2 &&& (vtcrEl2AssuredOnlyBit ||| vtcrEl2GcshBit)) != 0
+    let fresh : VirtTransOutcome :=
+      let s1 : TranslationResult :=
+        if !mmuEnabled v.host.sys.sctlrEl1 then .ok va 0
+        else translateStage1For v.host va
+          (if isWrite then .gcsWrite else .gcsRead) priv
+      match s1 with
+      | .fault f =>
+          let host' := translationFaultStateForAccess v.host f va isWrite
+          .fault1 { v with host := host' } f
+      | .ok gpa attrs1 =>
+          match translateAccess .g4k v.el2.vttbrEl2 mem gpa
+              (if isWrite then .write else .read) .kernel with
+          | .fault f =>
+              let (host', el2') :=
+                trapToEl2With v.host v.el2 .synchronous .lowerA64
+                  (dataAbortEsrForAccess f isWrite) va
+              .fault2 { v with host := host', el2 := el2' } f
+          | .ok pa attrs2 =>
+              if stage2GcsAssuredCheck v.el2.vtcrEl2 attrs1 attrs2
+                  (priv == .kernel) then
+                let tlb' := v.vstlb.insert va pa attrs2
+                .ok pa { v with vstlb := tlb' }
+              else
+                let (host', el2') :=
+                  trapToEl2With v.host v.el2 .synchronous .lowerA64
+                    (dataAbortEsrForAccess .permission isWrite) va
+                .fault2 { v with host := host', el2 := el2' } .permission
+    if needsAssuredCheck then fresh
+    else
+      match v.vstlb.lookup va with
+      | some e => .ok (e.paPage ||| (va &&& 0xFFF)) v
+      | none => fresh
+
+inductive VirtGcsPlanOutcome where
+  | ok (pas : List UInt64) (v : VirtMachineState)
+  | fault (v : VirtMachineState)
+
+/-- Pre-translate a list of guest GCS accesses, returning physical addresses
+    and updated TLB state, or the first fault state. -/
+def VirtMachineState.planGcsAccesses (v : VirtMachineState) (vas : List UInt64)
+    (isWrite : Bool) (priv : AccessPrivilege) : VirtGcsPlanOutcome :=
+  let rec go (vAcc : VirtMachineState) (pas : List UInt64) :
+      List UInt64 → VirtGcsPlanOutcome
+    | [] => .ok pas.reverse vAcc
+    | va :: rest =>
+        match vAcc.guestTranslateGcs va isWrite priv with
+        | .ok pa v' => go v' (pa :: pas) rest
+        | .fault1 v' _ => .fault v'
+        | .fault2 v' _ => .fault v'
+  go v [] vas
+
+private def applyGcsPlannedWrites (mem : Memory) (pas vals : List UInt64) : Memory :=
+  (pas.zip vals).foldl (fun m (pa, val) => m.write64 pa val) mem
+
+private def gcsStage2Finish (v : VirtMachineState) (m : MachineState) : VirtOutcome :=
+  let v0 := { v with host := m }
+  v0.virtMemNextOk m.cpu
+
+/-- Execute a memory-accessing FEAT_GCS instruction in a stage-2-active guest. -/
+private def vstepGcsStage2 (v : VirtMachineState) (op : GcsOp) : VirtOutcome :=
+  let pc := v.host.cpu.pc
+  let base : MachineState := { v.host with cpu := { v.host.cpu with pc := pc + 4 } }
+  let accessHost : MachineState := { v.host with cpu := { v.host.cpu with pc := pc } }
+  let vBase : VirtMachineState := { v with host := accessHost }
+  let finishOk (v' : VirtMachineState) (m : MachineState) : VirtOutcome :=
+    gcsStage2Finish v' { m with cpu := { m.cpu with pc := pc + 4 } }
+  match op with
+  | .barrier => gcsStage2Finish v base
+  | .chkfeat =>
+      let featEn : UInt64 := if gcsCurrentEnabled base then 1 else 0
+      let val := base.cpu.getReg (x 16) &&& ~~~featEn
+      gcsStage2Finish v { base with cpu := base.cpu.setReg (x 16) val }
+  | .str isUnpriv rt rn =>
+      let checkEnabled := !isUnpriv || aarch64IsUnprivAccessPriv base ||
+        v.host.sys.currentEl == .el0
+      match (if checkEnabled then gcsStrTrapTarget? base else none) with
+      | some target =>
+          gcsStage2Finish v (takeGcsStrTrap base target rn rt)
+      | none =>
+          let addr := base.cpu.getReg rn true
+          let val := base.cpu.getReg rt
+          let priv := if isUnpriv then unprivAccessPrivilege base
+            else dataAccessPrivilege base
+          match vBase.planGcsAccesses [addr] true priv with
+          | .fault v' => .running v'
+          | .ok pas v' =>
+              match pas with
+              | [pa] =>
+                  let mem' := v'.host.cpu.mem.write64 pa val
+                  let m := { v'.host with cpu := { v'.host.cpu with mem := mem' } }
+                  finishOk v' m
+              | _ => .running v'
+  | .pushm rt =>
+      if v.host.sys.currentEl == .el1 && fgtActive base &&
+          !hfgitrBit base hfgitrNgcspushmBit then
+        gcsStage2Finish v (takeExceptionToEl2 base .synchronous .lowerA64
+          (esrForGcsPushmTrap rt))
+      else if !gcsCurrentEnabled base then gcsStage2Finish v base
+      else if (currentGcscr base &&& gcscrPushmenBit) == 0 then
+        let target : ExceptionLevel :=
+          if v.host.sys.currentEl == .el0 then
+            (if effectiveTge base then .el2 else .el1)
+          else v.host.sys.currentEl
+        gcsStage2Finish v (takeExplicitSynchronous base target (esrForGcsPushmTrap rt))
+      else
+        let ptr := getCurrentGcsPointer base
+        let addr := ptr - 8
+        match vBase.planGcsAccesses [addr] true (dataAccessPrivilege base) with
+        | .fault v' => .running v'
+        | .ok [pa] v' =>
+            let mem' := v'.host.cpu.mem.write64 pa (base.cpu.getReg rt)
+            let m := setCurrentGcsPointer
+              { v'.host with cpu := { v'.host.cpu with mem := mem' } } addr
+            finishOk v' m
+        | .ok _ v' => .running v'
+  | .pushx =>
+      if v.host.sys.currentEl == .el1 && fgtActive base &&
+          !hfgitrBit base hfgitrNgcseppBit then
+        gcsStage2Finish v (takeExceptionToEl2 base .synchronous .lowerA64
+          esrForGcsPushxTrap)
+      else if !gcsCurrentEnabled base then gcsStage2Finish v base
+      else
+        let ptr := getCurrentGcsPointer base
+        let elr := currentElElr base
+        let spsr := gcsSpsrForCurrentEl base
+        let lr := base.cpu.getReg (x 30)
+        let addrs := [ptr - 32, ptr - 24, ptr - 16, ptr - 8]
+        let vals := [9, elr, spsr, lr]
+        match vBase.planGcsAccesses addrs true (dataAccessPrivilege base) with
+        | .fault v' => .running v'
+        | .ok pas v' =>
+            let mem' := applyGcsPlannedWrites v'.host.cpu.mem pas vals
+            let m := { v'.host with cpu := { v'.host.cpu with mem := mem' }, sys := { v'.host.sys with pstate := { v'.host.sys.pstate with exlock := false } } }
+            finishOk v' (setCurrentGcsPointer m (ptr - 32))
+  | .popm rt =>
+      if !gcsCurrentEnabled base then gcsStage2Finish v base
+      else
+        let ptr := getCurrentGcsPointer base
+        match vBase.planGcsAccesses [ptr] false (dataAccessPrivilege base) with
+        | .fault v' => .running v'
+        | .ok [pa] v' =>
+            let entry := v'.host.cpu.mem.read64 pa
+            if (entry &&& 3) != 0 then
+              gcsStage2Finish v' (takeGcsDataCheck base gcsItPopm rt)
+            else
+              let m := { v'.host with cpu := { v'.host.cpu with mem := v'.host.cpu.mem } }
+              let m1 := setCurrentGcsPointer m (ptr + 8)
+              finishOk v' { m1 with cpu := m1.cpu.setReg rt entry }
+        | .ok _ v' => .running v'
+  | .popx =>
+      if !gcsCurrentEnabled base then gcsStage2Finish v base
+      else
+        let ptr := getCurrentGcsPointer base
+        let addrs := [ptr, ptr + 8, ptr + 16, ptr + 24]
+        match vBase.planGcsAccesses addrs false (dataAccessPrivilege base) with
+        | .fault v' => .running v'
+        | .ok [p0, _, _, _] v' =>
+            let token := v'.host.cpu.mem.read64 p0
+            if token != 9 then
+              gcsStage2Finish v' (takeGcsDataCheck base gcsItPopx (x 31))
+            else
+              finishOk v' (setCurrentGcsPointer v'.host (ptr + 32))
+        | .ok _ v' => .running v'
+  | .popcx =>
+      if v.host.sys.currentEl == .el1 && fgtActive base &&
+          !hfgitrBit base hfgitrNgcseppBit then
+        gcsStage2Finish v (takeExceptionToEl2 base .synchronous .lowerA64
+          esrForGcsPopcxTrap)
+      else if !gcsCurrentEnabled base then gcsStage2Finish v base
+      else
+        let ptr := getCurrentGcsPointer base
+        let elr := currentElElr base
+        let spsr := gcsSpsrForCurrentEl base
+        let lr := base.cpu.getReg (x 30)
+        let addrs := [ptr, ptr + 8, ptr + 16, ptr + 24]
+        match vBase.planGcsAccesses addrs false (dataAccessPrivilege base) with
+        | .fault v' => .running v'
+        | .ok [p0, p1, p2, p3] v' =>
+            let mem := v'.host.cpu.mem
+            if mem.read64 p0 != 9 || mem.read64 p1 != elr ||
+                mem.read64 p2 != spsr || mem.read64 p3 != lr then
+              gcsStage2Finish v' (takeGcsDataCheck base gcsItPopcx (x 31))
+            else
+              let m1 := setCurrentGcsPointer v'.host (ptr + 32)
+              let m2 := { m1 with sys := { m1.sys with
+                  pstate := { m1.sys.pstate with exlock := gcsExlockEnabled base } } }
+              finishOk v' m2
+        | .ok _ v' => .running v'
+  | .ss1 rt =>
+      if !gcsCurrentEnabled base then gcsStage2Finish v base
+      else
+        let incoming := base.cpu.getReg rt
+        let outgoing := getCurrentGcsPointer base
+        let cmp := (incoming &&& 0xFFFFFFFFFFFFF000) ||| 1
+        let operand := (outgoing &&& gcsprPtrMask) ||| 5
+        match vBase.planGcsAccesses [incoming] true (dataAccessPrivilege base) with
+        | .fault v' => .running v'
+        | .ok [pa] v' =>
+            if v'.host.cpu.mem.read64 pa == cmp then
+              let mem' := v'.host.cpu.mem.write64 pa operand
+              let m := setCurrentGcsPointer
+                { v'.host with cpu := { v'.host.cpu with mem := mem' } }
+                (incoming &&& gcsprPtrMask)
+              finishOk v' m
+            else
+              gcsStage2Finish v' (takeGcsDataCheck base gcsItSs1 rt)
+        | .ok _ v' => .running v'
+  | .ss2 rt =>
+      if !gcsCurrentEnabled base then gcsStage2Finish v base
+      else
+        let incomingPtr := getCurrentGcsPointer base
+        match vBase.planGcsAccesses [incomingPtr] false (dataAccessPrivilege base) with
+        | .fault v' => .running v'
+        | .ok [pa] v' =>
+            let outgoingValue := v'.host.cpu.mem.read64 pa
+            if (outgoingValue &&& 7) != 5 then
+              gcsStage2Finish v' (takeGcsDataCheck base gcsItSs2 rt)
+            else
+              let outPtr := (outgoingValue &&& gcsprPtrMask) - 8
+              let cap := (outPtr &&& 0xFFFFFFFFFFFFF000) ||| 1
+              match v'.planGcsAccesses [outPtr] true (dataAccessPrivilege base) with
+              | .fault v'' => .running v''
+              | .ok [pa2] v'' =>
+                  let cpu1 := v''.host.cpu.setReg rt outPtr
+                  let cpu2 := { cpu1 with mem := v''.host.cpu.mem.write64 pa2 cap }
+                  let m := setCurrentGcsPointer { v''.host with cpu := cpu2 } (incomingPtr + 8)
+                  finishOk v'' m
+              | .ok _ v'' => .running v''
+        | .ok _ v' => .running v'
+
+/-- Execute an implicit GCS linkage action (BL/BLR/link push or RET check/pop)
+    in a stage-2-active guest. The branch instruction itself is executed with
+    GCS side effects disabled, then the GCS memory access goes through the
+    guest stage-1+stage-2 translation path. -/
+private def vstepImplicitGcsStage2 (v : VirtMachineState)
+    (action : GcsBranchAction) : VirtOutcome :=
+  let mBefore := v.host
+  let mNoGcs : MachineState :=
+    { mBefore with sys := { mBefore.sys with
+        fgt2 := { mBefore.sys.fgt2 with gcs := {} } } }
+  match stepSystemMmu mNoGcs with
+  | .halted c => .halted c
+  | .fault r => .fault r
+  | .svc m' imm => .svc { v with host := m' } imm
+  | .running mAfterRaw =>
+      let mAfter : MachineState :=
+        { mAfterRaw with sys := { mAfterRaw.sys with
+            fgt2 := { mAfterRaw.sys.fgt2 with
+              gcs := mBefore.sys.fgt2.gcs } } }
+      match action with
+      | .pushReturn =>
+          if !gcsCurrentEnabled mBefore then
+            .running { v with host := mAfter }
+          else
+            let ptr := getCurrentGcsPointer mBefore
+            let addr := ptr - 8
+            match v.planGcsAccesses [addr] true (dataAccessPrivilege mBefore) with
+            | .fault v' => .running v'
+            | .ok [pa] v' =>
+                let mem' := v'.host.cpu.mem.write64 pa (mBefore.cpu.pc + 4)
+                let m := { mAfter with tlb := v'.host.tlb, cpu := { mAfter.cpu with mem := mem' } }
+                .running { v' with host := setCurrentGcsPointer m addr }
+            | .ok _ v' => .running v'
+      | .retCheck it rn =>
+          if !gcsCurrentEnabled mBefore then
+            .running { v with host := mAfter }
+          else
+            let ptr := getCurrentGcsPointer mBefore
+            match v.planGcsAccesses [ptr] false (dataAccessPrivilege mBefore) with
+            | .fault v' => .running v'
+            | .ok [pa] v' =>
+                let recorded := v'.host.cpu.mem.read64 pa
+                if gcsReturnValueCheckEnabled mBefore && recorded != mAfter.cpu.pc then
+                  .running { v' with host := takeGcsDataCheck mBefore it rn }
+                else
+                  let m := { mAfter with tlb := v'.host.tlb, cpu := { mAfter.cpu with pc := recorded } }
+                  .running { v' with host := setCurrentGcsPointer m (ptr + 8) }
+            | .ok _ v' => .running v'
+
+/-- Execute LDR/STR 64/32 or FEAT_GCS accesses through stage-1 + stage-2
+    translation; stage-2 faults trap to EL2. -/
 def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
   let pc := v.host.cpu.pc
   let w := v.host.cpu.mem.read32 pc
+  let fallback : VirtOutcome :=
+    match stepSystemMmu v.host with
+    | .running m' => .running { v with host := m' }
+    | .halted c => .halted c
+    | .fault r => .fault r
+    | .svc m' imm => .svc { v with host := m' } imm
   match decode? w with
   | some (.ldr64 rt rn imm12) =>
       let va := v.host.cpu.getReg rn true + lsl64 ((imm12 &&& 0xFFF).toUInt64) 3
@@ -326,12 +624,18 @@ def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
           v'.virtMemNextOk cpu
       | .fault1 v' _ => v'.virtFaultFinish
       | .fault2 v' _ => v'.virtFaultFinish
-  | _ =>
-      match stepSystemMmu v.host with
-      | .running m' => .running { v with host := m' }
-      | .halted c => .halted c
-      | .fault r => .fault r
-      | .svc m' imm => .svc { v with host := m' } imm
+  | some (.vFp (.misc (.smeZtOp (.gcs op)))) =>
+      match op with
+      | .barrier => vstepGcsStage2 v op
+      | .chkfeat => vstepGcsStage2 v op
+      | _ => vstepGcsStage2 v op
+  | some i =>
+      match gcsBranchActionOf i with
+      | some action =>
+          if gcsCurrentEnabled v.host then vstepImplicitGcsStage2 v action
+          else fallback
+      | none => fallback
+  | none => fallback
 
 def VirtMachineState.prepareVirt (v : VirtMachineState) : VirtMachineState :=
   { v with host := { v.host with

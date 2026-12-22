@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4891 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4905 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -785,6 +785,18 @@ Implemented in `arm64/lean`:
   offsets 0x8D0/0x8C0, EL1 NVx xx1 trap-to-EL2 and no-NV undefined rules,
   EL2/E2H host and EL3 E2H=1 access to GCSCR_EL1/GCSPR_EL1, GCSCR_EL1/
   GCSPR_EL1 NV2 redirect at NVx=111, and Arm64Example/GcsImplicit.lean,
+  FEAT_GCS MMU translation and Data Abort semantics: explicit GCS record/stack
+  accesses (GCSPUSHM/POPM/PUSHX/POPX/POPCX/GCSSS1/GCSSS2, GCSSTR/GCSSTTR) and
+  implicit BL/BLR/RET/PAuth linkage go through stage-1 translation with TLB
+  caching and AccessType_GCS; GCS accesses always require 8-byte alignment and
+  raise an Alignment fault (DFSC 0x21, WnR for stores), with the model extension
+  descriptor bit [55] providing the single stage-1 GCS read/write permission;
+  multi-word records pre-translate all words so faults leave pointer/memory
+  unchanged; guest stage-1 -> stage-2 GCS translation traps stage-2 Data Aborts
+  to EL2 (VTTBR_EL2/VTCR_EL2, guest TLB) and models FEAT_THE AssuredOnly
+  (VTCR_EL2 bit 34, stage-2 leaf bit 58, stage-1 assured marker bit 52) and
+  VTCR_EL2.GCSH bit 40 privileged GCS enforcement, with
+  Arm64Example/GcsMmu.lean,
   FEAT_BTI / PSTATE.BTYPE branch target identification: BTI/BTI c/BTI j/BTI jc
   hint encodings, PSTATE.BTYPE and SPSR_ELx.BTYPE bits [11:10] save/restore,
   BTypeNext propagation for BR/BRAA (x16/x17 and source guarded-page rules),

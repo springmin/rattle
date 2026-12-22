@@ -627,6 +627,20 @@ abbrev pub dataAbortEsrTagCheckWriteBit : ℕ
 dataAbortEsrTagCheckWriteBit = 0x40
 abbrev pub dataAbortEsrTagCheckWrite : ℕ
 dataAbortEsrTagCheckWrite = 0x90000051
+abbrev pub dataAbortEsrAlignment : ℕ
+dataAbortEsrAlignment = 0x90000021
+abbrev pub dataAbortEsrWriteBit : ℕ
+dataAbortEsrWriteBit = 0x40
+abbrev pub gcsAccessBit : ℕ
+gcsAccessBit = 0x80000000000000
+abbrev pub vtcrEl2AssuredOnlyBit : ℕ
+vtcrEl2AssuredOnlyBit = 0x400000000
+abbrev pub vtcrEl2GcshBit : ℕ
+vtcrEl2GcshBit = 0x10000000000
+abbrev pub stage2AssuredOnlyBit : ℕ
+stage2AssuredOnlyBit = 0x400000000000000
+abbrev pub stage1AssuredBit : ℕ
+stage1AssuredBit = 0x10000000000000
 abbrev pub esrForPacTrap : ℕ
 esrForPacTrap = 0x26000000
 abbrev pub esrForPacFailBase : ℕ

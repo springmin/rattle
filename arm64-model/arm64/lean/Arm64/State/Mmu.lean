@@ -15,10 +15,12 @@ inductive TranslationFault where
   | addressSize
   | externalAbort
   | tagCheck
+  | alignment
 deriving DecidableEq, Repr, Inhabited
 
 inductive AccessType where
   | read | write | execute
+  | gcsRead | gcsWrite
 deriving DecidableEq, Repr, Inhabited
 
 inductive AccessPrivilege where
@@ -39,6 +41,11 @@ structure MemAttributes where
   writable : Bool
   pxn : Bool
   uxn : Bool
+  /-- Model extension for FEAT_GCS stage-1 GCS permission. The reference
+      architecture derives this from FEAT_S1PIE indirect permissions; this
+      model uses leaf descriptor bit [55] as the single GCS read/write
+      permission bit (0 denies, 1 permits). -/
+  gcsAccessible : Bool
 deriving DecidableEq, Repr, Inhabited
 
 def u64Bits (v : UInt64) (lo len : Nat) : UInt64 :=
@@ -74,6 +81,29 @@ private def leafAttrs (d : UInt64) : UInt64 := d &&& 0xFFF4000000000FFF
 /-- FEAT_BTI guarded-page GP bit in stage-1 leaf descriptors (bit [50]). -/
 def guardedPageBit : UInt64 := (1 : UInt64) <<< 50
 
+/-- Model stage-1 GCS permission bit (leaf descriptor bit [55]). -/
+def gcsAccessBit : UInt64 := (1 : UInt64) <<< 55
+
+/-- FEAT_THE/AssuredOnly model bits. -/
+def vtcrEl2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 34
+def vtcrEl2GcshBit : UInt64 := (1 : UInt64) <<< 40
+def stage2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 58
+def stage1AssuredBit : UInt64 := (1 : UInt64) <<< 52
+
+def stage2AssuredOnlyPresent (vtcr descAttrs : UInt64) : Bool :=
+  (vtcr &&& vtcrEl2AssuredOnlyBit) != 0 &&
+    (descAttrs &&& stage2AssuredOnlyBit) != 0
+
+/-- Stage-2 permission check for a GCS access, including FEAT_THE AssuredOnly
+    and VTCR_EL2.GCSH. `privKernel` means the GCS access is privileged. -/
+def stage2GcsAssuredCheck (vtcr : UInt64) (stage1Attrs stage2Attrs : UInt64)
+    (privKernel : Bool) : Bool :=
+  let s2Assured := stage2AssuredOnlyPresent vtcr stage2Attrs
+  let s1Assured := (stage1Attrs &&& stage1AssuredBit) != 0
+  if s2Assured then s1Assured
+  else if privKernel && (vtcr &&& vtcrEl2GcshBit) != 0 then false
+  else true
+
 def isGuardedAttrs (attrs : UInt64) : Bool :=
   (attrs &&& guardedPageBit) != 0
 
@@ -88,7 +118,8 @@ def decodeMemAttributes (d : UInt64) : MemAttributes :=
     userAccessible := ap1
     writable := !ap2
     pxn := (d &&& ((1 : UInt64) <<< 53)) != 0
-    uxn := (d &&& ((1 : UInt64) <<< 54)) != 0 }
+    uxn := (d &&& ((1 : UInt64) <<< 54)) != 0
+    gcsAccessible := (d &&& gcsAccessBit) != 0 }
 
 /-- NV1 stage-1 leaf permission decode: AP[2:1] = descriptor[7]::'0' and
     PXN uses descriptor[54] in the EL1&0 regime. -/
@@ -102,7 +133,8 @@ def decodeMemAttributesNv1 (d : UInt64) : MemAttributes :=
     userAccessible := false
     writable := !ap2
     pxn := pxn54
-    uxn := pxn54 }
+    uxn := pxn54
+    gcsAccessible := (d &&& gcsAccessBit) != 0 }
 
 def checkPermissionWithNv1 (d : UInt64) (access : AccessType)
     (priv : AccessPrivilege) (nv1 : Bool) : Bool :=
@@ -120,6 +152,7 @@ def checkPermissionWithNv1 (d : UInt64) (access : AccessType)
       match priv with
       | .user => a.userAccessible
       | .kernel => true
+  | .gcsRead | .gcsWrite => a.gcsAccessible
 
 /-- Leaf permission check including FEAT_PAN/FEAT_PAN3. PAN blocks
     privileged data accesses to a leaf with EL0 data permission (AP[1]=1)
@@ -129,7 +162,9 @@ def checkPermissionWithPanNv1 (d : UInt64) (access : AccessType)
   let ok := checkPermissionWithNv1 d access priv nv1
   if !ok then false
   else if !pan || priv != .kernel || access == .execute then true
-  else
+  else match access with
+  | .gcsRead | .gcsWrite => true
+  | _ =>
     let a := if nv1 then decodeMemAttributesNv1 d else decodeMemAttributes d
     !(a.userAccessible || (epan && !a.uxn))
 
