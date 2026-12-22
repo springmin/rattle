@@ -78,6 +78,12 @@ set +e; "$runner" "$tmp/robust_rseq"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "robust_rseq failed: exit=$rc" >&2; exit 1; }
 echo "ok robust_rseq: exit=$rc"
 
+# prlimit64: default/set/get rlimit64, validation and cross-process limits
+build "$here/syscalls/prlimit64.S" "$tmp/prlimit64"
+set +e; "$runner" "$tmp/prlimit64"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "prlimit64 failed: exit=$rc" >&2; exit 1; }
+echo "ok prlimit64: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

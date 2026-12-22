@@ -621,6 +621,7 @@ private structure RunnerProcess where
   groupPending : UInt64 := 0
   groupMeta : List (Nat × SigInfo) := []
   groupQueue : List (Nat × SigInfo) := []
+  rlimits : List (UInt64 × Rlimit) := defaultRlimits
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -1730,6 +1731,40 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         waitidOn := some { idtype := idtype, selectId := selectId, infop := infop, options := options, rusage := rusage }
                         threadRestartPc := some (s'.pc - 4)
                         st := s'
+            else if nr == Linux.sysPrlimit64 then
+              let targetPidArg := s'.getReg (x 0)
+              let resource := s'.getReg (x 1)
+              let newLimit := s'.getReg (x 2)
+              let oldLimit := s'.getReg (x 3)
+              let targetPid := if targetPidArg == 0 then t0.pid else targetPidArg
+              if resource >= rlimitNlimits then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match findProcessIndex? processes targetPid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some ti =>
+                    let target := processes[ti]!
+                    let old := rlimitGet target.rlimits resource
+                    if newLimit != 0 then
+                      let newCur := s'.mem.read64 newLimit
+                      let newMax := s'.mem.read64 (newLimit + 8)
+                      if newCur > newMax then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else
+                        let mem :=
+                          if oldLimit != 0 then rlimitWrite s'.mem oldLimit old else s'.mem
+                        let newLim : Rlimit := { cur := newCur, max := newMax }
+                        if targetPid == t0.pid then
+                          proc := { proc with
+                            rlimits := rlimitSet proc.rlimits resource newLim }
+                        else
+                          processes := updateProcess processes
+                            { target with rlimits := rlimitSet target.rlimits resource newLim }
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
+                    else
+                      let mem :=
+                        if oldLimit != 0 then rlimitWrite s'.mem oldLimit old else s'.mem
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysExecve then
               let pathPtr := s'.getReg (x 0)
               let argvPtr := s'.getReg (x 1)

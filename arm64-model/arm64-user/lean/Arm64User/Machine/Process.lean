@@ -81,6 +81,7 @@ structure Process where
   rseqArea : UInt64 := 0
   rseqLen : UInt64 := 0
   rseqSig : UInt64 := 0
+  rlimits : List (UInt64 × Rlimit) := defaultRlimits
   vmId : UInt64 := 0
   threads : List Thread := []
   parentPid : UInt64 := 0
@@ -93,6 +94,10 @@ deriving Inhabited
 /-- Linux wait status for a normally-exited process. -/
 def waitStatusOfExit (code : UInt64) : UInt64 :=
   (code &&& 0xFF) <<< 8
+
+/-- Write a 16-byte Linux rlimit64 structure at `addr`. -/
+def rlimitWrite (mem : Memory) (addr : UInt64) (lim : Rlimit) : Memory :=
+  (mem.write64 addr lim.cur).write64 (addr + 8) lim.max
 
 /-- Clear a 128-byte Linux siginfo_t in memory. -/
 def clearSiginfo (mem : Memory) (addr : UInt64) : Memory :=
@@ -509,6 +514,28 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .exitGroup code => (p.exitGroup code, 0)
   | .wait4 _ _ _ _ => (p, errnoValue enosys)
   | .waitid _ _ _ _ _ => (p, errnoValue enosys)
+  | .prlimit64 targetPidArg resource newLimit oldLimit =>
+      let target := if targetPidArg == 0 then p.pid else targetPidArg
+      if target != p.pid then (p, errnoValue esrch)
+      else if resource >= rlimitNlimits then (p, errnoValue einval)
+      else
+        let old := rlimitGet p.rlimits resource
+        let mem := p.machine.cpu.mem
+        if newLimit != 0 then
+          let newCur := mem.read64 newLimit
+          let newMax := mem.read64 (newLimit + 8)
+          if newCur > newMax then (p, errnoValue einval)
+          else
+            let mem' := if oldLimit != 0 then rlimitWrite mem oldLimit old else mem
+            let p' := { p with
+              rlimits := rlimitSet p.rlimits resource { cur := newCur, max := newMax },
+              machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem' } } }
+            (p', 0)
+        else
+          let mem' := if oldLimit != 0 then rlimitWrite mem oldLimit old else mem
+          ({ p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem' } } }, 0)
   | .clockGettime _ ts =>
       let mem := p.machine.cpu.mem.write64 ts (1700000000 : UInt64)
       let mem := mem.write64 (ts + 8) (123 : UInt64)
@@ -1029,6 +1056,46 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.wait4 pid filterPid status options rusage
       | .waitid idtype selectId infop options rusage =>
           t.waitid pid idtype selectId infop options rusage
+      | .prlimit64 targetPidArg resource newLimit oldLimit =>
+          let targetPid := if targetPidArg == 0 then pid else targetPidArg
+          if resource >= rlimitNlimits then (t, errnoValue einval)
+          else
+            match t.find? targetPid with
+            | none => (t, errnoValue esrch)
+            | some target =>
+                let old := rlimitGet target.rlimits resource
+                let mem0 := p.machine.cpu.mem
+                if newLimit != 0 then
+                  let newCur := mem0.read64 newLimit
+                  let newMax := mem0.read64 (newLimit + 8)
+                  if newCur > newMax then (t, errnoValue einval)
+                  else
+                    let mem1 :=
+                      if oldLimit != 0 then rlimitWrite mem0 oldLimit old else mem0
+                    let newLim : Rlimit := { cur := newCur, max := newMax }
+                    let entries' := t.entries.map (fun e =>
+                      if e.1 == targetPid && e.1 == pid then
+                        (e.1, { target with
+                          rlimits := rlimitSet target.rlimits resource newLim,
+                          machine := { target.machine with
+                            cpu := { target.machine.cpu with mem := mem1 } } })
+                      else if e.1 == targetPid then
+                        (e.1, { target with
+                          rlimits := rlimitSet target.rlimits resource newLim })
+                      else if e.1 == pid then
+                        (e.1, { p with machine := { p.machine with
+                          cpu := { p.machine.cpu with mem := mem1 } } })
+                      else e)
+                    ({ t with entries := entries' }, 0)
+                else
+                  let mem1 :=
+                    if oldLimit != 0 then rlimitWrite mem0 oldLimit old else mem0
+                  let entries' := t.entries.map (fun e =>
+                    if e.1 == pid then
+                      (e.1, { p with machine := { p.machine with
+                        cpu := { p.machine.cpu with mem := mem1 } } })
+                    else e)
+                  ({ t with entries := entries' }, 0)
       | .getRobustList targetPidArg headPtr lenPtr =>
           let targetPid := if targetPidArg == 0 then pid else targetPidArg
           match t.find? targetPid with

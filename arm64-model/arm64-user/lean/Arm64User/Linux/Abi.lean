@@ -145,6 +145,51 @@ def getrandomByteSeed : Nat := 90
 def getrandomByte (i : Nat) : UInt8 :=
   UInt8.ofNat ((i * getrandomByteStep + getrandomByteSeed) % 256)
 
+/-- Linux resource-limit identifiers, defaults and rlimit64 accessors. -/
+abbrev rlimInfinity : UInt64 := 0xFFFFFFFFFFFFFFFF
+abbrev rlimitCpu : UInt64 := 0
+abbrev rlimitFsize : UInt64 := 1
+abbrev rlimitData : UInt64 := 2
+abbrev rlimitStack : UInt64 := 3
+abbrev rlimitCore : UInt64 := 4
+abbrev rlimitRss : UInt64 := 5
+abbrev rlimitNproc : UInt64 := 6
+abbrev rlimitNofile : UInt64 := 7
+abbrev rlimitMemlock : UInt64 := 8
+abbrev rlimitAs : UInt64 := 9
+abbrev rlimitLocks : UInt64 := 10
+abbrev rlimitSigpending : UInt64 := 11
+abbrev rlimitMsgqueue : UInt64 := 12
+abbrev rlimitNice : UInt64 := 13
+abbrev rlimitRtprio : UInt64 := 14
+abbrev rlimitRttime : UInt64 := 15
+abbrev rlimitNlimits : UInt64 := 16
+abbrev prlimitStructSize : Nat := 16
+
+structure Rlimit where
+  cur : UInt64 := rlimInfinity
+  max : UInt64 := rlimInfinity
+deriving DecidableEq, Repr, Inhabited
+
+def defaultRlimit (resource : UInt64) : Rlimit :=
+  if resource == rlimitNofile then { cur := 1024, max := 4096 }
+  else if resource == rlimitStack then { cur := 0x800000, max := rlimInfinity }
+  else { cur := rlimInfinity, max := rlimInfinity }
+
+def defaultRlimits : List (UInt64 × Rlimit) :=
+  (List.range rlimitNlimits.toNat).map (fun i =>
+    let resource := UInt64.ofNat i
+    (resource, defaultRlimit resource))
+
+def rlimitGet (limits : List (UInt64 × Rlimit)) (resource : UInt64) : Rlimit :=
+  match limits.find? (fun e => e.1 == resource) with
+  | some e => e.2
+  | none => defaultRlimit resource
+
+def rlimitSet (limits : List (UInt64 × Rlimit)) (resource : UInt64) (lim : Rlimit) :
+    List (UInt64 × Rlimit) :=
+  (limits.filter (fun e => e.1 != resource)) ++ [(resource, lim)]
+
 /-- Linux errno values. -/
 abbrev enoent : UInt64 := 2
 abbrev enoexec : UInt64 := 8

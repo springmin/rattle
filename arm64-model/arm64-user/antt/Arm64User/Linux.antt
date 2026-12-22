@@ -322,3 +322,23 @@ abbrev pub rseqSig : ℕ
 rseqSig = 0x53053053
 abbrev pub ebusyErrno : ℕ
 ebusyErrno = 16
+
+-- Linux prlimit64(2) resource-limit constants and model defaults.
+abbrev pub sysPrlimit64 : ℕ
+sysPrlimit64 = 261
+abbrev pub rlimInfinity : ℕ
+rlimInfinity = 18446744073709551615
+abbrev pub rlimitNofile : ℕ
+rlimitNofile = 7
+abbrev pub rlimitStack : ℕ
+rlimitStack = 3
+abbrev pub rlimitNlimits : ℕ
+rlimitNlimits = 16
+abbrev pub prlimitStructSize : ℕ
+prlimitStructSize = 16
+abbrev pub rlimitNofileCurDefault : ℕ
+rlimitNofileCurDefault = 1024
+abbrev pub rlimitNofileMaxDefault : ℕ
+rlimitNofileMaxDefault = 4096
+abbrev pub rlimitStackCurDefault : ℕ
+rlimitStackCurDefault = 8388608
