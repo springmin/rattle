@@ -13310,7 +13310,7 @@ def exec (s : State) (i : Instr) : Outcome :=
 def step (s : State) : Outcome :=
   if s.halted then .halted s.exitCode
   else
-    let w := s.mem.read32 s.pc
+    let w := s.instructionWord
     match decode? w with
     | some i => exec s i
     | none => .fault s!"unimplemented A64 instruction 0x{w.toNat}: {w}"

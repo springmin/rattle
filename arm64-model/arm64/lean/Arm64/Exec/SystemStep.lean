@@ -956,7 +956,7 @@ def stepWithSystemVl (m : MachineState) : Outcome :=
   if m.cpu.halted then step m.cpu
   else
     let baseVl := m.cpu.sve.vl
-    let w := m.cpu.mem.read32 m.cpu.pc
+    let w := m.instructionWord
     match decode? w with
     | some i =>
         if m.cpu.sme.sm then
@@ -1006,7 +1006,7 @@ def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
 def trappedInstructionState? (m : MachineState) : Option MachineState :=
   if m.cpu.halted then none
   else
-    let w := m.cpu.mem.read32 m.cpu.pc
+    let w := m.instructionWord
     match decode? w with
     | none => none
     | some i =>
@@ -1134,7 +1134,7 @@ def instrWatchAccess? (s : State) (i : Instr) : Option (UInt64 × Nat × Bool) :
 def debugExceptionBeforeExecution? (m : MachineState) : Option MachineState :=
   if m.cpu.halted then none
   else
-    let w := m.cpu.mem.read32 m.cpu.pc
+    let w := m.instructionWord
     match decode? w with
     | none => none
     | some i =>
@@ -1165,7 +1165,7 @@ inductive MtePreOutcome where
 def mtePreExecution (m : MachineState) : MtePreOutcome :=
   if m.cpu.halted then .normal m
   else
-    let w := m.cpu.mem.read32 m.cpu.pc
+    let w := m.instructionWord
     match decode? w with
     | none => .normal m
     | some i =>
@@ -1268,7 +1268,7 @@ private def mopsMteAccessStep (acc : MopsPreOutcome) (m : MachineState)
 def mopsPreExecution (m : MachineState) : MopsPreOutcome :=
   if m.cpu.halted then .normal m
   else
-    let w := m.cpu.mem.read32 m.cpu.pc
+    let w := m.instructionWord
     match decode? w with
     | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
         let rdv := m.cpu.getReg rd
@@ -1324,7 +1324,7 @@ def btiPreExecution (m : MachineState) : BtiPreOutcome :=
     let btype := m.sys.pstate.btype &&& (3 : UInt32)
     if btype == 0 then .normal m
     else if guardedPageAt m m.cpu.pc &&
-        !btiTargetCompatible m (m.cpu.mem.read32 m.cpu.pc) then
+        !btiTargetCompatible m (m.instructionWord) then
       .trapped (takeBranchTargetException m)
     else
       .normal { m with sys := { m.sys with
@@ -1359,7 +1359,7 @@ def gcsBranchActionOf : Instr → Option GcsBranchAction
 def gcsImplicitBranchAction? (m : MachineState) : Option GcsBranchAction :=
   if m.cpu.halted then none
   else
-    match decode? (m.cpu.mem.read32 m.cpu.pc) with
+    match decode? (m.instructionWord) with
     | some i => gcsBranchActionOf i
     | none => none
 

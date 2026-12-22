@@ -651,6 +651,14 @@ abbrev pub hcrApiBit : ℕ
 hcrApiBit = 0x20000000000
 abbrev pub syncExternalAbortFaultStatus : ℕ
 syncExternalAbortFaultStatus = 0x10
+abbrev pub instructionAbortEsrBase : ℕ
+instructionAbortEsrBase = 0x80000000
+abbrev pub instructionAbortEsrSameElBase : ℕ
+instructionAbortEsrSameElBase = 0x84000000
+abbrev pub instructionAbortEsrInvalidDescriptor : ℕ
+instructionAbortEsrInvalidDescriptor = 0x80000004
+abbrev pub instructionAbortEsrPermission : ℕ
+instructionAbortEsrPermission = 0x8000000F
 abbrev pub dataAbortEsrBase : ℕ
 dataAbortEsrBase = 0x90000000
 abbrev pub dataAbortEsrInvalidDescriptor : ℕ

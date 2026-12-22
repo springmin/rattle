@@ -311,6 +311,11 @@ structure MachineState where
   virtGuestMode : Bool := false
 deriving Inhabited
 
+/-- Instruction word for the current machine step (translated-fetch override
+    when present, else the word at PC). -/
+def MachineState.instructionWord (m : MachineState) : UInt32 :=
+  m.cpu.instructionWord
+
 /-- PMUv3 constants for PMCR_EL0, event counters, cycle counter and PPI IRQ. -/
 def pmuNumEventCounters : Nat := 31
 def pmuCycleCounterIdx : Nat := 31
@@ -964,6 +969,13 @@ def exceptionTargetsEl2 (m : MachineState) (kind : ExceptionKind) : Bool :=
     | .fiq => (m.sys.hcrEl2 &&& hcrFmoBit) != 0
     | .serror => (m.sys.hcrEl2 &&& hcrAmoBit) != 0
     | .synchronous => false
+
+/-- Target EL for a synchronous exception under the ordinary EL3/EL2 routing
+    rules (before SyncExternalAbortTarget precedence). -/
+def synchronousExceptionTarget (m : MachineState) : ExceptionLevel :=
+  if exceptionTargetsEl3 m .synchronous then .el3
+  else if exceptionTargetsEl2 m .synchronous then .el2
+  else .el1
 
 /-- Number of physical asynchronous SError target exception levels modeled
     (EL1, EL2 and EL3). -/

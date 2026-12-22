@@ -13,6 +13,10 @@ structure VirtMachineState where
   vtimer : GenericTimer := {}
   vtimerLpi : Option Nat := none
   vstlb : TlbState := {}
+  /-- Model switch enabling guest instruction fetch through stage-1 and
+      stage-2 translation. Defaults to false so existing guest tests that place
+      code at physical addresses without code mappings keep legacy behavior. -/
+  guestFetchTranslate : Bool := false
 deriving Inhabited
 
 inductive VirtOutcome where
@@ -296,6 +300,54 @@ def VirtMachineState.translateStage2Update (v : VirtMachineState) (gpa : UInt64)
 def VirtMachineState.translateStage2For (v : VirtMachineState) (gpa : UInt64)
     (access : AccessType) (priv : AccessPrivilege) : TranslationResult :=
   (v.translateStage2Update gpa access priv).1
+
+inductive VirtFetchOutcome where
+  | ok (v : VirtMachineState) (word : UInt32)
+  | fault (v : VirtMachineState)
+
+/-- Fetch the guest instruction at PC. When `guestFetchTranslate` is enabled
+    the fetch walks stage-1 (execute permission) and then the active stage-2
+    table (execute permission), writing back stage-2 AF/dirty descriptor
+    updates. Stage-1 faults (or non-active stage-2 faults) route as Instruction
+    Aborts to the normal synchronous target EL; active stage-2 faults trap to
+    EL2 with an Instruction Abort ESR and ELR_EL2/FAR_EL2 set to the guest PC.
+    A successful fetch stores the translated instruction word in
+    `cpu.fetchedInstr` for this step. -/
+def VirtMachineState.fetchGuestInstruction (v : VirtMachineState) :
+    VirtFetchOutcome :=
+  let pc := v.host.cpu.pc
+  let priv : AccessPrivilege :=
+    if v.host.sys.pstate.el == .el0 then .user else .kernel
+  let s1 : TranslationResult :=
+    if !mmuEnabled v.host.sys.sctlrEl1 then .ok pc 0
+    else translateStage1For v.host pc .execute priv
+  match s1 with
+  | .fault f =>
+      let host' := instructionAbortFaultState v.host f pc
+      .fault { v with host := host' }
+  | .ok gpa _ =>
+      if !v.stage2Active then
+        let w := v.host.cpu.mem.read32 gpa
+        .ok { v with host := { v.host with
+          cpu := { v.host.cpu with fetchedInstr := some w } } } w
+      else
+        let (s2res, mem2) := v.translateStage2Update gpa .execute priv
+        let vMem := { v with host := { v.host with
+          cpu := { v.host.cpu with mem := mem2 } } }
+        match s2res with
+        | .fault f =>
+            let esr := instructionAbortEsr f
+            let (host', el2') :=
+              trapToEl2With vMem.host vMem.el2 .synchronous .lowerA64 esr pc
+            .fault { vMem with host := host', el2 := el2' }
+        | .ok pa _ =>
+            let w := vMem.host.cpu.mem.read32 pa
+            .ok { vMem with host := { vMem.host with
+              cpu := { vMem.host.cpu with fetchedInstr := some w } } } w
+
+def VirtMachineState.clearFetchedInstr (v : VirtMachineState) : VirtMachineState :=
+  { v with host := { v.host with
+      cpu := { v.host.cpu with fetchedInstr := none } } }
 
 inductive VirtTransOutcome where
   | ok (pa : UInt64) (v : VirtMachineState)
@@ -800,7 +852,7 @@ private def vstepMopsStage2 (v : VirtMachineState) (kind : MopsKind)
     translation; stage-2 faults trap to EL2. -/
 def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
   let pc := v.host.cpu.pc
-  let w := v.host.cpu.mem.read32 pc
+  let w := v.host.instructionWord
   let fallback : VirtOutcome :=
     match stepSystemMmu v.host with
     | .running m' => .running { v with host := m' }
@@ -861,6 +913,7 @@ def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
 
 def VirtMachineState.prepareVirt (v : VirtMachineState) : VirtMachineState :=
   { v with host := { v.host with
+      cpu := { v.host.cpu with fetchedInstr := none },
       sys := el2ToSysRegs v.el2 v.host.sys,
       vtimer := v.vtimer,
       virtGuestMode := true } }
@@ -881,7 +934,7 @@ def VirtMachineState.timerAccessTrap? (v : VirtMachineState) :
     Option (SysRegId × Bool × Reg) :=
   if !v.el2.inGuest then none
   else
-    let w := v.host.cpu.mem.read32 v.host.cpu.pc
+    let w := v.host.instructionWord
     let hctl := v.host.sys.cnthctlEl2
     let pctEnBit : UInt64 := 1
     let pcEnBit : UInt64 := 2
@@ -914,7 +967,7 @@ def VirtMachineState.timerAccessTrap? (v : VirtMachineState) :
 def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachineState :=
   if !v.el2.inGuest then none
   else
-    let w := v.host.cpu.mem.read32 v.host.cpu.pc
+    let w := v.host.instructionWord
     match decode? w with
     | some (.mrs rt .iccIar1El1) =>
         if v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome ||
@@ -967,7 +1020,7 @@ def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachine
         some { v with host := { v.host with cpu := cpu }, vgic := gic' }
     | _ => none
 
-def vstepInner (v : VirtMachineState) : VirtOutcome :=
+private def vstepInnerExec (v : VirtMachineState) : VirtOutcome :=
   match v.guestGicSysReg? with
   | some v' => .running v'
   | none =>
@@ -986,6 +1039,13 @@ def vstepInner (v : VirtMachineState) : VirtOutcome :=
         | .fault r => .fault r
         | .svc m' imm => .svc { v with host := m' } imm
 
+def vstepInner (v : VirtMachineState) : VirtOutcome :=
+  if v.guestFetchTranslate && v.el2.inGuest then
+    match v.fetchGuestInstruction with
+    | .fault v' => .running v'
+    | .ok v' _ => vstepInnerExec v'
+  else vstepInnerExec v
+
 def VirtMachineState.deliverMaintenance (v : VirtMachineState) : VirtMachineState :=
   if v.vgic.maintenancePending && v.el2.inGuest then
     let (host', el2') := trapIrqToEl2 v.host v.el2
@@ -999,13 +1059,14 @@ def vstep (v : VirtMachineState) : VirtOutcome :=
   let v0 := v.prepareVirt
   match vstepInner v0 with
   | .running v' =>
-      let vf := (v'.finishVirt v0).deliverMaintenance
+      let vClean := v'.clearFetchedInstr
+      let vf := (vClean.finishVirt v0).deliverMaintenance
       let vtAdvanced := vf.vtimer != v0.vtimer
       .running (if vtAdvanced then vf.serviceVirtTimer false
                 else vf.serviceVirtTimer true)
   | .halted c => .halted c
   | .fault r => .fault r
-  | .svc v' imm => .svc (v'.finishVirt v0) imm
+  | .svc v' imm => .svc (v'.clearFetchedInstr.finishVirt v0) imm
 
 /-- Translate a guest physical address through stage-2 when stage-2 is active. -/
 def VirtMachineState.gpaTranslate (v : VirtMachineState) (gpa : UInt64)

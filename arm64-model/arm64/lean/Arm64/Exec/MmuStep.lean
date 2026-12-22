@@ -212,7 +212,7 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
     | .trapped mMops => .running (tickAndService mMops 1)
     | .normal m =>
     let pc := m.cpu.pc
-    let w := m.cpu.mem.read32 pc
+    let w := m.instructionWord
     match decode? w with
     | some (.ldpQ rt rt2 rn imm7) =>
         let va := pairAddressQ (m.cpu.getReg rn true) imm7

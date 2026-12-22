@@ -75,6 +75,42 @@ def dataAbortEsr (f : TranslationFault) : UInt32 :=
 def dataAbortEsrForAccess (f : TranslationFault) (isWrite : Bool) : UInt32 :=
   dataAbortEsr f ||| (if isWrite then dataAbortEsrWriteBit else 0)
 
+/-- Instruction Abort ESR base for an abort taken from a lower Exception level
+    (EC=0x20) and for one taken without a change of Exception level (EC=0x21). -/
+def instructionAbortEsrBase : UInt32 := 0x80000000
+def instructionAbortEsrSameElBase : UInt32 := 0x84000000
+def instructionAbortEsrInvalidDescriptor : UInt32 := 0x80000004
+def instructionAbortEsrPermission : UInt32 := 0x8000000F
+
+/-- Instruction Abort ESR with the given fault status code. The IFSC uses the
+    same lower-six-bit encoding as DFSC. -/
+def instructionAbortEsr (f : TranslationFault) : UInt32 :=
+  instructionAbortEsrBase ||| (dataAbortEsr f &&& 0x3F)
+
+def instructionAbortEsrSameEl (f : TranslationFault) : UInt32 :=
+  instructionAbortEsrSameElBase ||| (dataAbortEsr f &&& 0x3F)
+
+/-- Instruction Abort ESR choosing EC=0x20 for a lower-EL target or EC=0x21
+    when the abort is taken to the current Exception level. -/
+def instructionAbortEsrForTarget (m : MachineState)
+    (target : ExceptionLevel) (f : TranslationFault) : UInt32 :=
+  if m.sys.currentEl == target then instructionAbortEsrSameEl f
+  else instructionAbortEsr f
+
+/-- Route an instruction-fetch translation fault as an Instruction Abort.
+    External aborts use SyncExternalAbortTarget; other faults use ordinary
+    synchronous routing to EL1/EL2/EL3. -/
+def instructionAbortFaultState (m : MachineState) (f : TranslationFault)
+    (va : UInt64) : MachineState :=
+  let target :=
+    if f == .externalAbort then syncExternalAbortTarget m
+    else synchronousExceptionTarget m
+  let esr := instructionAbortEsrForTarget m target f
+  if f == .externalAbort then
+    takeSynchronousExternalAbort m esr va
+  else
+    takeException m .synchronous (svcSource m.sys.pstate) esr va
+
 /-- Route a translation/data fault, using SyncExternalAbortTarget (including
     HCR_EL2.TEA and SCR_EL3.EA) for external aborts. -/
 def translationFaultState (m : MachineState) (f : TranslationFault) (va : UInt64) : MachineState :=

@@ -253,7 +253,18 @@ structure State where
   /-- If non-empty, only these ranges are readable; empty preserves unrestricted
       flat-memory behavior for the pure model. -/
   readRanges : List AddrRange := []
+  /-- Optional translated instruction word for the current step. Set by guest
+      instruction-fetch translation so decode/execution uses the fetched word
+      without re-reading physical memory at the virtual PC. -/
+  fetchedInstr : Option UInt32 := none
 deriving Inhabited
+
+/-- Instruction word for the current step: the fetched override when present,
+    otherwise the little-endian word at the current PC. -/
+def State.instructionWord (s : State) : UInt32 :=
+  match s.fetchedInstr with
+  | some w => w
+  | none => s.mem.read32 s.pc
 
 /-- Allocation-tag bits [59:56] of a tagged address. -/
 def mteTagOfAddress (addr : UInt64) : UInt64 :=

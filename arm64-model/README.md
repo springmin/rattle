@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5029 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5037 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -950,6 +950,17 @@ Implemented in `arm64/lean`:
   bypass while HA is enabled; tests in Arm64Example/Stage2Hafdbs.lean cover
   direct and S2PIE updates, guest STR descriptor writeback and stage-2
   permission faults,
+  guest instruction fetch translation and Instruction Abort routing:
+  configurable `VirtMachineState.guestFetchTranslate` (default false for
+  legacy guest mappings), `State.fetchedInstr` / `State.instructionWord`
+  translated-instruction override cleared after each `vstep`, stage-1
+  execute-permission translation and active stage-2 fetch translation with
+  stage-2 descriptor AF writeback, Instruction Abort ESR bases
+  0x80000000 (lower EL, EC=0x20) and 0x84000000 (same EL, EC=0x21) with shared
+  IFSC encodings, stage-1 aborts routed to EL1 with ELR_EL1/FAR_EL1 set to the
+  virtual PC, stage-2 fetch faults trapping to EL2 with an Instruction Abort
+  ESR and ELR_EL2/FAR_EL2 set to the virtual PC, and tests in
+  Arm64Example/GuestFetch.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,
