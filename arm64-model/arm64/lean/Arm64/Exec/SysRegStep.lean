@@ -54,6 +54,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .porEl2 => m.sys.fgt2.s1pie.porEl2 &&& porWritableMask
   | .pirEl3 => m.sys.fgt2.s1pie.pirEl3
   | .porEl3 => m.sys.fgt2.s1pie.porEl3 &&& porWritableMask
+  | .s2pirEl2 => m.sys.fgt2.s1pie.s2pirEl2
+  | .s2porEl1 => m.sys.fgt2.s1pie.s2porEl1
   | .idAa64Mmfr3El1 => m.sys.fgt2.s1pie.idAa64Mmfr3El1
   | .gcscre0El1 => m.sys.fgt2.gcs.gcscre0El1 &&& gcscre0WritableMask
   | .gcscrEl1 =>
@@ -367,6 +369,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with pirEl3 := v } } } }
   | .porEl3 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with porEl3 := v &&& porWritableMask } } } }
+  | .s2pirEl2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with s2pirEl2 := v } } } }
+  | .s2porEl1 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with s2porEl1 := v } } } }
   | .gcscre0El1 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
         gcscre0El1 := v &&& gcscre0WritableMask } } } }

@@ -94,7 +94,9 @@ structure S1PieRegs where
   porEl2 : UInt64 := 0
   pirEl3 : UInt64 := 0
   porEl3 : UInt64 := 0
-  idAa64Mmfr3El1 : UInt64 := 0x0000000000010100
+  s2pirEl2 : UInt64 := 0
+  s2porEl1 : UInt64 := 0
+  idAa64Mmfr3El1 : UInt64 := 0x0000000000111100
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
@@ -1218,6 +1220,7 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .tcr2El1 => if nv1 then some 0x270 else none
     | .pire0El1 => if nv1 then some 0x290 else none
     | .pirEl1 => if nv1 then some 0x2A0 else none
+    | .s2pirEl2 => some 0x2B0
     | .gcscrEl12 =>
         if effectiveHcrNvx m == (5 : UInt32) then some nv2GcscrEl1Offset else none
     | .gcsprEl12 =>
@@ -1649,6 +1652,10 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
       pire0 := if scrPien && !nv1 then s.pire0El1 else 0
       porPriv := if scrPien then s.porEl1 else 0
       porUser := if scrPien then s.porEl0 else 0 }
+/-- Stage-2 permission configuration from VTCR_EL2, S2PIR_EL2 and S2POR_EL1. -/
+def s2PermConfig (m : MachineState) : S2PermConfig :=
+  S2PermConfig.make ((m.sys.scrEl3 &&& scrPienBit) != 0)
+    m.sys.vtcrEl2 m.sys.fgt2.s1pie.s2pirEl2 m.sys.fgt2.s1pie.s2porEl1
 
 /-- FEAT_SCTLR2 enable controls for SCTLR2_EL1/EL2 access and EffectiveCPTA/CPTM. -/
 def isSctlr2El2Enabled (m : MachineState) : Bool :=
@@ -2692,7 +2699,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1
-  | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1
+  | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
   | .pan | .uao | .allint
@@ -2710,7 +2717,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
-  | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2
+  | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .sctlr2El2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
@@ -2987,6 +2994,7 @@ def fgtReadBit? : SysRegId → Option Nat
   | .pirEl1 => some 58
   | .porEl0 => some 59
   | .porEl1 => some 60
+  | .s2porEl1 => some 61
   | .afsr0El1 => some 0
   | .afsr1El1 => some 1
   | .aidrEl1 => some 2
@@ -3037,6 +3045,7 @@ def fgtWriteBit? : SysRegId → Option Nat
   | .pirEl1 => some 58
   | .porEl0 => some 59
   | .porEl1 => some 60
+  | .s2porEl1 => some 61
   | .afsr0El1 => some 0
   | .afsr1El1 => some 1
   | .amairEl1 => some 3
@@ -3157,7 +3166,7 @@ def isPieSysReg : SysRegId → Bool
   | .pirEl1 | .pire0El1 | .porEl0 | .porEl1
   | .pirEl12 | .pire0El12 | .porEl12
   | .pirEl2 | .pire0El2 | .porEl2
-  | .pirEl3 | .porEl3 => true
+  | .pirEl3 | .porEl3 | .s2pirEl2 | .s2porEl1 => true
   | _ => false
 
 /-- Access trap target for FEAT_S1PIE/FEAT_S1POE registers, covering
@@ -3219,6 +3228,14 @@ def pieSysRegTrapTarget (m : MachineState) (id : SysRegId)
       else if isWrite && fgtTrapBitSet m.sys.fgwte3El3 14 then .toEl3
       else .none
   | .porEl3 => if el != .el3 then .toEl3 else .none
+  | .s2pirEl2 =>
+      if el != .el3 && !pien then .toEl3
+      else if el == .el0 || el == .el1 then .toEl2
+      else .none
+  | .s2porEl1 =>
+      if el == .el0 then .toEl1
+      else if el == .el1 && !pien then .toEl3
+      else .none
   | _ => .none
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)

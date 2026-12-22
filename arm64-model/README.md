@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4941 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4947 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -805,12 +805,21 @@ Implemented in `arm64/lean`:
   SCR_EL3.PIEn/TCR2En, HCRX_EL2.TCR2En, CPACR_EL1.E0POE, HCR_EL2.TVM/TRVM,
   HFGRTR/HFGWTR bits 57-60 (nPIR_EL1/nPIRE0_EL1/nPOR_EL1/nPOR_EL0), FGWTE3_EL3
   PIR_EL3 bit 14, NV2 redirect offsets for PIR/PIRE0/TCR2_EL1, ID_AA64MMFR3_EL1
-  S1PIE/S1POE feature fields and Arm64Example/S1Pie.lean; stage-1 MMU applies
+  S1PIE/S1POE/S2PIE/S2POE feature fields and Arm64Example/S1Pie.lean; stage-1 MMU applies
   descriptor indirect-permission indices ([54:53]::[51]::[6]) to PIR/PIRE0
   (including the 0x9 read+GCS encoding), permission overlays from
   POR_EL0/1/2/3 via descriptor[62:60], WXN/PAN interactions, overlay and
   reserved-encoding denial, and rechecks TLB hits against current PIR/PIRE0/POR
   state,
+  FEAT_S2PIE / FEAT_S2POE stage-2 permission indirection and overlays:
+  S2PIR_EL2 and S2POR_EL1 encodings/storage, VTCR_EL2.S2PIE bit 36 and S2POE
+  bit 37, SCR_EL3.PIEn gating, HFGRTR/HFGWTR nS2POR_EL1 bit 61, S2PIR_EL2 NV2
+  redirect offset 0x2B0, and Arm64Example/S2Pie.lean; stage-2 translation
+  applies descriptor indirect-permission index descriptor[54:53]::[51]::[6]
+  with S2PIR_EL2 (MRO, write-only, read-only, unprivileged/privileged execute,
+  RW/RWX encodings), overlay from S2POR_EL1 via descriptor[62:59] with
+  VTCR_EL2.S2POE, PIEn zero forcing, guest TLB rechecks, and GCS stage-2
+  permission integration,
   FEAT_BTI / PSTATE.BTYPE branch target identification: BTI/BTI c/BTI j/BTI jc
   hint encodings, PSTATE.BTYPE and SPSR_ELx.BTYPE bits [11:10] save/restore,
   BTypeNext propagation for BR/BRAA (x16/x17 and source guarded-page rules),

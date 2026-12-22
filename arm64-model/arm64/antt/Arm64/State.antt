@@ -165,6 +165,8 @@ pub data SysRegId : Type 0 where
   porEl2 : SysRegId
   pirEl3 : SysRegId
   porEl3 : SysRegId
+  s2pirEl2 : SysRegId
+  s2porEl1 : SysRegId
   idAa64Mmfr3El1 : SysRegId
   gcscre0El1 : SysRegId
   gcscrEl1 : SysRegId
@@ -406,6 +408,8 @@ sysRegCode pire0El2 = 0xD53CA240
 sysRegCode porEl2 = 0xD53CA280
 sysRegCode pirEl3 = 0xD53EA260
 sysRegCode porEl3 = 0xD53EA280
+sysRegCode s2pirEl2 = 0xD53CA2A0
+sysRegCode s2porEl1 = 0xD538A2A0
 sysRegCode idAa64Mmfr3El1 = 0xD5380760
 sysRegCode gcscre0El1 = 0xD5382540
 sysRegCode gcscrEl1 = 0xD5382500
@@ -1666,3 +1670,8 @@ abbrev pub cpacrE0poeBit : ℕ
 cpacrE0poeBit = 0x20000000
 abbrev pub porWritableMask : ℕ
 porWritableMask = 0xFFFFFFFF
+-- FEAT_S2PIE / FEAT_S2POE constants.
+abbrev pub vtcrEl2S2pieBit : ℕ
+vtcrEl2S2pieBit = 0x1000000000
+abbrev pub vtcrEl2S2poeBit : ℕ
+vtcrEl2S2poeBit = 0x2000000000

@@ -248,6 +248,11 @@ def VirtMachineState.forceVirtualSerror (v : VirtMachineState) : VirtMachineStat
 def VirtMachineState.stage2Active (v : VirtMachineState) : Bool :=
   v.el2.inGuest && el2VmEnabled v.el2.hcrEl2 && v.el2.vttbrEl2 != 0
 
+/-- Stage-2 permission configuration for a guest's VTCR_EL2/S2PIR/S2POR. -/
+def VirtMachineState.s2PermConfig (v : VirtMachineState) : S2PermConfig :=
+  S2PermConfig.make ((v.host.sys.scrEl3 &&& scrPienBit) != 0)
+    v.el2.vtcrEl2 v.host.sys.fgt2.s1pie.s2pirEl2 v.host.sys.fgt2.s1pie.s2porEl1
+
 inductive VirtTransOutcome where
   | ok (pa : UInt64) (v : VirtMachineState)
   | fault1 (v : VirtMachineState) (f : TranslationFault)
@@ -256,11 +261,19 @@ inductive VirtTransOutcome where
 /-- Translate a guest VA through stage-1 and stage-2 page tables with a guest TLB. -/
 def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
     (access : AccessType) : VirtTransOutcome :=
+  let priv := dataAccessPrivilege v.host
+  let s2cfg := v.s2PermConfig
   match v.vstlb.lookup va with
-  | some e => .ok (e.paPage ||| (va &&& 0xFFF)) v
+  | some e =>
+      if checkStage2Permission e.attrs access priv s2cfg then
+        .ok (e.paPage ||| (va &&& 0xFFF)) v
+      else
+        let (host', el2') :=
+          trapToEl2With v.host v.el2 .synchronous .lowerA64
+            (dataAbortEsr .permission) va
+        .fault2 { v with host := host', el2 := el2' } .permission
   | none =>
       let mem := v.host.cpu.mem
-      let priv := dataAccessPrivilege v.host
       let s1 : TranslationResult :=
         if !mmuEnabled v.host.sys.sctlrEl1 then .ok va 0
         else translateStage1For v.host va access priv
@@ -269,7 +282,7 @@ def VirtMachineState.guestTranslate (v : VirtMachineState) (va : UInt64)
           let host' := translationFaultState v.host f va
           .fault1 { v with host := host' } f
       | .ok gpa _ =>
-          match translateAccess .g4k v.el2.vttbrEl2 mem gpa access .kernel with
+          match translateStage2Access .g4k v.el2.vttbrEl2 mem gpa access priv s2cfg with
           | .ok pa attrs2 =>
               let tlb' := v.vstlb.insert va pa attrs2
               .ok pa { v with vstlb := tlb' }
@@ -295,6 +308,8 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
     .fault1 { v with host := host' } .alignment
   else
     let mem := v.host.cpu.mem
+    let s2cfg := v.s2PermConfig
+    let s2Access : AccessType := if isWrite then .write else .read
     let needsAssuredCheck :=
       (v.el2.vtcrEl2 &&& (vtcrEl2AssuredOnlyBit ||| vtcrEl2GcshBit)) != 0
     let fresh : VirtTransOutcome :=
@@ -307,8 +322,8 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
           let host' := translationFaultStateForAccess v.host f va isWrite
           .fault1 { v with host := host' } f
       | .ok gpa attrs1 =>
-          match translateAccess .g4k v.el2.vttbrEl2 mem gpa
-              (if isWrite then .write else .read) .kernel with
+          match translateStage2Access .g4k v.el2.vttbrEl2 mem gpa
+              s2Access priv s2cfg with
           | .fault f =>
               let (host', el2') :=
                 trapToEl2With v.host v.el2 .synchronous .lowerA64
@@ -327,7 +342,14 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
     if needsAssuredCheck then fresh
     else
       match v.vstlb.lookup va with
-      | some e => .ok (e.paPage ||| (va &&& 0xFFF)) v
+      | some e =>
+          if checkStage2Permission e.attrs s2Access priv s2cfg then
+            .ok (e.paPage ||| (va &&& 0xFFF)) v
+          else
+            let (host', el2') :=
+              trapToEl2With v.host v.el2 .synchronous .lowerA64
+                (dataAbortEsrForAccess .permission isWrite) va
+            .fault2 { v with host := host', el2 := el2' } .permission
       | none => fresh
 
 inductive VirtGcsPlanOutcome where
@@ -788,7 +810,8 @@ def VirtMachineState.gpaTranslate (v : VirtMachineState) (gpa : UInt64)
     (access : AccessType) : Option UInt64 :=
   if v.el2.vttbrEl2 == 0 then some gpa
   else
-    match translateAccess .g4k v.el2.vttbrEl2 v.host.cpu.mem gpa access .kernel with
+    match translateStage2Access .g4k v.el2.vttbrEl2 v.host.cpu.mem gpa access
+        (dataAccessPrivilege v.host) (v.s2PermConfig) with
     | .ok pa _ => some pa
     | .fault _ => none
 

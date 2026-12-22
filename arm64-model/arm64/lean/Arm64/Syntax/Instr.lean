@@ -913,6 +913,7 @@ inductive SysRegId where
   | pirEl12 | pire0El12 | porEl12
   | pirEl2 | pire0El2 | porEl2
   | pirEl3 | porEl3
+  | s2pirEl2 | s2porEl1
   | idAa64Mmfr3El1
   | gcscre0El1 | gcscrEl1 | gcscrEl2 | gcscrEl3 | gcscrEl12
   | gcsprEl0 | gcsprEl1 | gcsprEl2 | gcsprEl3 | gcsprEl12
@@ -1007,6 +1008,8 @@ def SysRegId.code : SysRegId → UInt32
   | .porEl2 => 0xD53CA280
   | .pirEl3 => 0xD53EA260
   | .porEl3 => 0xD53EA280
+  | .s2pirEl2 => 0xD53CA2A0
+  | .s2porEl1 => 0xD538A2A0
   | .idAa64Mmfr3El1 => 0xD5380760
   | .gcscre0El1 => 0xD5382540
   | .gcscrEl1 => 0xD5382500

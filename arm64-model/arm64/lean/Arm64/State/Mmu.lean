@@ -86,6 +86,8 @@ def gcsAccessBit : UInt64 := (1 : UInt64) <<< 55
 
 /-- FEAT_THE/AssuredOnly model bits. -/
 def vtcrEl2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 34
+def vtcrEl2S2pieBit : UInt64 := (1 : UInt64) <<< 36
+def vtcrEl2S2poeBit : UInt64 := (1 : UInt64) <<< 37
 def vtcrEl2GcshBit : UInt64 := (1 : UInt64) <<< 40
 def stage2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 58
 def stage1AssuredBit : UInt64 := (1 : UInt64) <<< 52
@@ -282,6 +284,104 @@ def checkPermissionFull (d : UInt64) (access : AccessType)
     | .read => base.r && (!overlayActive || poR)
     | .write => base.w && (!overlayActive || poW)
     | .execute => baseX && (!overlayActive || poX)
+
+/-- Stage-2 indirect/overlay permission configuration (FEAT_S2PIE/S2POE). -/
+structure S2PermConfig where
+  s2pie : Bool := false
+  s2poe : Bool := false
+  s2pir : UInt64 := 0
+  s2por : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
+def S2PermConfig.make (pien : Bool) (vtcr s2pir s2por : UInt64) : S2PermConfig :=
+  let pie := (vtcr &&& vtcrEl2S2pieBit) != 0
+  { s2pie := pie
+    s2poe := pie && (vtcr &&& vtcrEl2S2poeBit) != 0
+    s2pir := if pien then s2pir else 0
+    s2por := if pien then s2por else 0 }
+
+/-- Decoded stage-2 indirect/overlay permission nibble. -/
+structure S2Perm where
+  r : Bool := false
+  w : Bool := false
+  px : Bool := false
+  ux : Bool := false
+deriving DecidableEq, Repr, Inhabited
+
+def decodeS2Perm (nibble : Nat) : S2Perm :=
+  match nibble % 16 with
+  | 0 => {}
+  | 1 => {}
+  | 2 => { r := true }
+  | 3 => { r := true }
+  | 4 => { w := true }
+  | 5 => {}
+  | 6 => { r := true }
+  | 7 => { r := true }
+  | 8 => { r := true }
+  | 9 => { r := true, ux := true }
+  | 10 => { r := true, px := true }
+  | 11 => { r := true, px := true, ux := true }
+  | 12 => { r := true, w := true }
+  | 13 => { r := true, w := true, ux := true }
+  | 14 => { r := true, w := true, px := true }
+  | _ => { r := true, w := true, px := true, ux := true }
+
+/-- Stage-2 permission check with FEAT_S2PIE indirect base permissions and
+    FEAT_S2POE overlay permissions (descriptor[62:59] into S2POR_EL1). -/
+def checkStage2Permission (d : UInt64) (access : AccessType)
+    (priv : AccessPrivilege) (cfg : S2PermConfig) : Bool :=
+  if !cfg.s2pie then
+    let directAccess := match access with
+      | .gcsRead => .read
+      | .gcsWrite => .write
+      | a => a
+    -- Preserve the direct stage-2 model (stage-2 read/write permissions do
+    -- not distinguish EL0 from privileged accesses).
+    checkPermissionWithPanNv1 d directAccess .kernel false false false
+  else
+    let base := decodeS2Perm (pieNibble cfg.s2pir (s1PiIndex d))
+    let ov := decodeS2Perm (pieNibble cfg.s2por (((d >>> 59) &&& 0xF).toNat))
+    let allow (p : S2Perm) : Bool :=
+      match access with
+      | .read | .gcsRead => p.r
+      | .write | .gcsWrite => p.w
+      | .execute => if priv == .user then p.ux else p.px
+    allow base && (!cfg.s2poe || allow ov)
+
+private def traverseStage2 (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
+    (access : AccessType) (priv : AccessPrivilege) (cfg : S2PermConfig) (isRoot : Bool) :
+    List Nat → UInt64 → TranslationResult
+  | [], _ => .fault .invalidDescriptor
+  | [last], table =>
+      let d := readDescriptor mem table (tableIndex va indexBits last)
+      if !descValid d then .fault .invalidDescriptor
+      else if !descIsTable d then .fault .invalidDescriptor
+      else if !descAccessFlag d then .fault .accessFlag
+      else if !checkStage2Permission d access priv cfg then .fault .permission
+      else
+        let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
+        .ok pa (leafAttrs d)
+  | shift :: rest, table =>
+      let d := readDescriptor mem table (tableIndex va indexBits shift)
+      if !descValid d then .fault .invalidDescriptor
+      else if descIsTable d then
+        traverseStage2 mem va offsetBits indexBits access priv cfg false rest (descTableAddr d offsetBits)
+      else if isRoot then .fault .invalidDescriptor
+      else if !descAccessFlag d then .fault .accessFlag
+      else if !checkStage2Permission d access priv cfg then .fault .permission
+      else
+        let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
+        .ok pa (leafAttrs d)
+
+/-- Generic stage-2 translation for 4 KiB, 16 KiB and 64 KiB granules with
+    FEAT_S2PIE/S2POE controls. -/
+def translateStage2Access (g : TranslationGranule) (vttbrEl2 : UInt64)
+    (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (cfg : S2PermConfig) : TranslationResult :=
+  let (offsetBits, indexBits, shifts) := granuleGeometry g
+  let root := vttbrEl2 &&& outputAddrMask offsetBits
+  traverseStage2 mem va offsetBits indexBits access priv cfg true shifts root
 
 private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
     (access : AccessType) (priv : AccessPrivilege) (nv1 pan epan isRoot : Bool)
