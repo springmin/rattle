@@ -25,6 +25,7 @@ abbrev sysWait4 : UInt64 := 260
 abbrev sysSetTidAddress : UInt64 := 96
 abbrev sysFutex : UInt64 := 98
 abbrev sysSetRobustList : UInt64 := 99
+abbrev sysGetRobustList : UInt64 := 100
 abbrev sysClockGettime : UInt64 := 113
 abbrev sysRtSigaction : UInt64 := 134
 abbrev sysRtSigreturn : UInt64 := 139
@@ -122,6 +123,12 @@ abbrev saResethand : UInt64 := 0x80000000
 abbrev ssOnStack : UInt64 := 1
 abbrev ssDisable : UInt64 := 2
 
+/-- set_robust_list/get_robust_list ABI and rseq registration constants. -/
+abbrev robustListHeadSize : UInt64 := 24
+abbrev rseqAreaSize : UInt64 := 32
+abbrev rseqFlagUnregister : UInt64 := 1
+abbrev rseqSig : UInt64 := 0x53053053
+
 /-- iovec ABI layout and maximum vector count. -/
 abbrev iovMaxCount : UInt64 := 1024
 abbrev iovSizeBytes : Nat := 16
@@ -148,6 +155,7 @@ abbrev eagain : UInt64 := 11
 abbrev ebadf : UInt64 := 9
 abbrev echild : UInt64 := 10
 abbrev enomem : UInt64 := 12
+abbrev ebusy : UInt64 := 16
 abbrev efault : UInt64 := 14
 abbrev einval : UInt64 := 22
 abbrev enosys : UInt64 := 38

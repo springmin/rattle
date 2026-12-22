@@ -304,3 +304,21 @@ abbrev pub siginfoUtimeOffset : ℕ
 siginfoUtimeOffset = 32
 abbrev pub siginfoStimeOffset : ℕ
 siginfoStimeOffset = 40
+
+-- Linux robust-list and rseq registration ABI constants.
+abbrev pub sysSetRobustList : ℕ
+sysSetRobustList = 99
+abbrev pub sysGetRobustList : ℕ
+sysGetRobustList = 100
+abbrev pub sysRseq : ℕ
+sysRseq = 293
+abbrev pub robustListHeadSize : ℕ
+robustListHeadSize = 24
+abbrev pub rseqAreaSize : ℕ
+rseqAreaSize = 32
+abbrev pub rseqFlagUnregister : ℕ
+rseqFlagUnregister = 1
+abbrev pub rseqSig : ℕ
+rseqSig = 0x53053053
+abbrev pub ebusyErrno : ℕ
+ebusyErrno = 16

@@ -72,6 +72,12 @@ set -e
   echo "linux_abi output mismatch: [$(cat "$tmp/linux_abi.out")]" >&2; exit 1; }
 echo "ok linux_abi: exit=$rc"
 
+# robust_rseq: set/get_robust_list, rseq registration and per-thread state
+build "$here/syscalls/robust_rseq.S" "$tmp/robust_rseq"
+set +e; "$runner" "$tmp/robust_rseq"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "robust_rseq failed: exit=$rc" >&2; exit 1; }
+echo "ok robust_rseq: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

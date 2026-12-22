@@ -591,6 +591,11 @@ private structure RunnerThread where
   tid : UInt64 := 1
   pid : UInt64 := 1
   clearTid : Option UInt64 := none
+  robustListHead : UInt64 := 0
+  robustListLen : UInt64 := 0
+  rseqArea : UInt64 := 0
+  rseqLen : UInt64 := 0
+  rseqSig : UInt64 := 0
   waitingFutex : Option (UInt64 × UInt64) := none
   waitingWait4 : Option Wait4Request := none
   waitingWaitid : Option WaitidRequest := none
@@ -863,6 +868,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
     let mut st : State := { t0.cpu with mem := proc.mem }
     let mut threadSignals := t0.signals
     let mut threadClearTid := t0.clearTid
+    let mut threadRobustHead := t0.robustListHead
+    let mut threadRobustLen := t0.robustListLen
+    let mut threadRseqArea := t0.rseqArea
+    let mut threadRseqLen := t0.rseqLen
+    let mut threadRseqSig := t0.rseqSig
     let mut threadAlt := t0.altStack
     let mut threadWaiting := t0.waitingFutex
     let mut threadWait4 := t0.waitingWait4
@@ -976,6 +986,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         threads := threads.set! idx { threads[idx]! with
           cpu := st
           clearTid := threadClearTid
+          robustListHead := threadRobustHead
+          robustListLen := threadRobustLen
+          rseqArea := threadRseqArea
+          rseqLen := threadRseqLen
+          rseqSig := threadRseqSig
           signals := threadSignals
           sigMeta := threadSigMeta
           sigQueue := threadSigQueue
@@ -993,6 +1008,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
               clearTid := threadClearTid
+              robustListHead := threadRobustHead
+              robustListLen := threadRobustLen
+              rseqArea := threadRseqArea
+              rseqLen := threadRseqLen
+              rseqSig := threadRseqSig
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -1019,6 +1039,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             threads := threads.set! idx { threads[idx]! with
               cpu := st
               clearTid := threadClearTid
+              robustListHead := threadRobustHead
+              robustListLen := threadRobustLen
+              rseqArea := threadRseqArea
+              rseqLen := threadRseqLen
+              rseqSig := threadRseqSig
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -1062,6 +1087,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             threads := threads.set! idx { threads[idx]! with
               cpu := s''
               clearTid := threadClearTid
+              robustListHead := threadRobustHead
+              robustListLen := threadRobustLen
+              rseqArea := threadRseqArea
+              rseqLen := threadRseqLen
+              rseqSig := threadRseqSig
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -1077,6 +1107,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
               clearTid := threadClearTid
+              robustListHead := threadRobustHead
+              robustListLen := threadRobustLen
+              rseqArea := threadRseqArea
+              rseqLen := threadRseqLen
+              rseqSig := threadRseqSig
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -1092,6 +1127,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             threads := threads.set! idx { threads[idx]! with
               cpu := s'
               clearTid := threadClearTid
+              robustListHead := threadRobustHead
+              robustListLen := threadRobustLen
+              rseqArea := threadRseqArea
+              rseqLen := threadRseqLen
+              rseqSig := threadRseqSig
               signals := threadSignals
               sigMeta := threadSigMeta
               sigQueue := threadSigQueue
@@ -1263,6 +1303,57 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let addr := s'.getReg (x 0)
               threadClearTid := if addr == 0 then none else some addr
               st := s'.setReg (x 0) threads[idx]!.tid
+            else if nr == Linux.sysSetRobustList then
+              let head := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              if len != robustListHeadSize then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                threadRobustHead := head
+                threadRobustLen := len
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysGetRobustList then
+              let pidArg := s'.getReg (x 0)
+              let headPtr := s'.getReg (x 1)
+              let lenPtr := s'.getReg (x 2)
+              let targetTid := if pidArg == 0 then threads[idx]!.tid else pidArg
+              match findThreadIndex? threads targetTid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some j =>
+                  if headPtr == 0 || lenPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let target := threads[j]!
+                    let mem := s'.mem.write64 headPtr target.robustListHead
+                    let mem := mem.write64 lenPtr target.robustListLen
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysRseq then
+              let area := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              let sig := s'.getReg (x 3)
+              if len != rseqAreaSize then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if flags == 0 then
+                if area == 0 || (area &&& 31) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if threadRseqArea != 0 then
+                  st := s'.setReg (x 0) (errnoValue ebusy)
+                else
+                  threadRseqArea := area
+                  threadRseqLen := len
+                  threadRseqSig := sig
+                  st := s'.setReg (x 0) 0
+              else if flags == rseqFlagUnregister then
+                if threadRseqArea == 0 || area != threadRseqArea || len != threadRseqLen then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  threadRseqArea := 0
+                  threadRseqLen := 0
+                  threadRseqSig := 0
+                  st := s'.setReg (x 0) 0
+              else
+                st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysClone then
               let flags := s'.getReg (x 0)
               let childStack := s'.getReg (x 1)
@@ -1680,6 +1771,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                               { t with exited := true, waitingFutex := none, waitingWait4 := none, waitingWaitid := none }
                             else t)
                           threadAlt := {}
+                          threadRobustHead := 0
+                          threadRobustLen := 0
+                          threadRseqArea := 0
+                          threadRseqLen := 0
+                          threadRseqSig := 0
                           threadWait4 := none
                           threadWaitid := none
                           threadWaiting := none
@@ -1745,6 +1841,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                   threads := threads.set! idx { tcur with
                     cpu := st
                     clearTid := threadClearTid
+                    robustListHead := threadRobustHead
+                    robustListLen := threadRobustLen
+                    rseqArea := threadRseqArea
+                    rseqLen := threadRseqLen
+                    rseqSig := threadRseqSig
                     signals := threadSignals
                     sigMeta := threadSigMeta
                     sigQueue := threadSigQueue
@@ -1759,6 +1860,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                       threads := threads.set! idx { tcur with
                         cpu := st
                         clearTid := threadClearTid
+                        robustListHead := threadRobustHead
+                        robustListLen := threadRobustLen
+                        rseqArea := threadRseqArea
+                        rseqLen := threadRseqLen
+                        rseqSig := threadRseqSig
                         signals := threadSignals
                         sigMeta := threadSigMeta
                         sigQueue := threadSigQueue
@@ -1773,6 +1879,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           threads := threads.set! idx { tcur with
                             cpu := st
                             clearTid := threadClearTid
+                            robustListHead := threadRobustHead
+                            robustListLen := threadRobustLen
+                            rseqArea := threadRseqArea
+                            rseqLen := threadRseqLen
+                            rseqSig := threadRseqSig
                             signals := threadSignals
                             sigMeta := threadSigMeta
                             sigQueue := threadSigQueue
@@ -1785,6 +1896,11 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                           threads := threads.set! idx { tcur with
                             cpu := st
                             clearTid := threadClearTid
+                            robustListHead := threadRobustHead
+                            robustListLen := threadRobustLen
+                            rseqArea := threadRseqArea
+                            rseqLen := threadRseqLen
+                            rseqSig := threadRseqSig
                             signals := threadSignals
                             sigMeta := threadSigMeta
                             sigQueue := threadSigQueue

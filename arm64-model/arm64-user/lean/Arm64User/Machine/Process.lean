@@ -76,6 +76,11 @@ structure Process where
   pid : UInt64 := 1
   tid : UInt64 := 1
   clearTid : Option UInt64 := none
+  robustListHead : UInt64 := 0
+  robustListLen : UInt64 := 0
+  rseqArea : UInt64 := 0
+  rseqLen : UInt64 := 0
+  rseqSig : UInt64 := 0
   vmId : UInt64 := 0
   threads : List Thread := []
   parentPid : UInt64 := 0
@@ -404,6 +409,29 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .getegid => (p, 0)
   | .setTidAddress addr =>
       ({ p with clearTid := if addr == 0 then none else some addr }, p.tid)
+  | .setRobustList head len =>
+      if len != robustListHeadSize then (p, errnoValue einval)
+      else ({ p with robustListHead := head, robustListLen := len }, 0)
+  | .getRobustList targetPid headPtr lenPtr =>
+      let target := if targetPid == 0 then p.pid else targetPid
+      if target != p.pid then (p, errnoValue esrch)
+      else if headPtr == 0 || lenPtr == 0 then (p, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem.write64 headPtr p.robustListHead
+        let mem := mem.write64 lenPtr p.robustListLen
+        ({ p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem } } }, 0)
+  | .rseq area len flags sig =>
+      if len != rseqAreaSize then (p, errnoValue einval)
+      else if flags == 0 then
+        if area == 0 || (area &&& 31) != 0 then (p, errnoValue einval)
+        else if p.rseqArea != 0 then (p, errnoValue ebusy)
+        else ({ p with rseqArea := area, rseqLen := len, rseqSig := sig }, 0)
+      else if flags == rseqFlagUnregister then
+        if p.rseqArea == 0 || area != p.rseqArea || len != p.rseqLen then
+          (p, errnoValue einval)
+        else ({ p with rseqArea := 0, rseqLen := 0, rseqSig := 0 }, 0)
+      else (p, errnoValue einval)
   | .getrandom buf count flags =>
       if !getrandomValidFlags flags then (p, errnoValue einval)
       else
@@ -1001,6 +1029,20 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.wait4 pid filterPid status options rusage
       | .waitid idtype selectId infop options rusage =>
           t.waitid pid idtype selectId infop options rusage
+      | .getRobustList targetPidArg headPtr lenPtr =>
+          let targetPid := if targetPidArg == 0 then pid else targetPidArg
+          match t.find? targetPid with
+          | none => (t, errnoValue esrch)
+          | some target =>
+              if headPtr == 0 || lenPtr == 0 then (t, errnoValue efault)
+              else
+                let mem := p.machine.cpu.mem.write64 headPtr target.robustListHead
+                let mem := mem.write64 lenPtr target.robustListLen
+                let caller' := { p with machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem } } }
+                let entries' := t.entries.map (fun e =>
+                  if e.1 == pid then (e.1, caller') else e)
+                ({ t with entries := entries' }, 0)
       | .kill targetPid signo => t.killSignal pid targetPid signo
       | _ =>
           let (p', r) := p.applySyscall sys
