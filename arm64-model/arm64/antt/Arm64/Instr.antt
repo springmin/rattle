@@ -309,6 +309,17 @@ pub data PauthBranchOp : Type 0 where
   blraaz : PauthBranchOp
   blrabz : PauthBranchOp
 
+pub data GcsOp : Type 0 where
+  barrier : GcsOp
+  str : Bool → Reg → Reg → GcsOp
+  pushm : Reg → GcsOp
+  pushx : GcsOp
+  popx : GcsOp
+  popcx : GcsOp
+  popm : Reg → GcsOp
+  ss1 : Reg → GcsOp
+  ss2 : Reg → GcsOp
+
 pub data Instr : Type 0 where
   nop : Instr
   movz : Reg → ℕ → ℕ → Instr
@@ -603,6 +614,7 @@ pub data Instr : Type 0 where
   ldapr : ℕ → Reg → Reg → Instr
   ldapur : ℕ → Bool → Bool → Reg → Reg → ℕ → Instr
   stlur : ℕ → Reg → Reg → ℕ → Instr
+  gcs : GcsOp → Instr
   ld64b : Reg → Reg → Instr
   st64b : Reg → Reg → Instr
   st64bv : Reg → Reg → Reg → Instr
@@ -4317,3 +4329,41 @@ abbrev pub ls64St64bvEncoding : ℕ
 ls64St64bvEncoding = 0xF820B062
 abbrev pub ls64St64bv0Encoding : ℕ
 ls64St64bv0Encoding = 0xF820A062
+
+-- FEAT_GCS instruction encodings and masks.
+abbrev pub gcsBarrierEncoding : ℕ
+gcsBarrierEncoding = 0xD503227F
+abbrev pub gcsStrBase : ℕ
+gcsStrBase = 0xD91F0C00
+abbrev pub gcsSttrBase : ℕ
+gcsSttrBase = 0xD91F1C00
+abbrev pub gcsStrMask : ℕ
+gcsStrMask = 0xFFFFFC00
+abbrev pub gcsSysMask : ℕ
+gcsSysMask = 0xFFFFFFE0
+abbrev pub gcsPushmBase : ℕ
+gcsPushmBase = 0xD50B7700
+abbrev pub gcsPushxEncoding : ℕ
+gcsPushxEncoding = 0xD508779F
+abbrev pub gcsPopxEncoding : ℕ
+gcsPopxEncoding = 0xD50877DF
+abbrev pub gcsPopcxEncoding : ℕ
+gcsPopcxEncoding = 0xD50877BF
+abbrev pub gcsPopmBase : ℕ
+gcsPopmBase = 0xD52B7720
+abbrev pub gcsSs1Base : ℕ
+gcsSs1Base = 0xD50B7740
+abbrev pub gcsSs2Base : ℕ
+gcsSs2Base = 0xD52B7760
+abbrev pub gcsStrX0X1Encoding : ℕ
+gcsStrX0X1Encoding = 0xD91F0C20
+abbrev pub gcsSttrX0X1Encoding : ℕ
+gcsSttrX0X1Encoding = 0xD91F1C20
+abbrev pub gcsPushmX0Encoding : ℕ
+gcsPushmX0Encoding = 0xD50B7700
+abbrev pub gcsPopmX0Encoding : ℕ
+gcsPopmX0Encoding = 0xD52B7720
+abbrev pub gcsSs1X0Encoding : ℕ
+gcsSs1X0Encoding = 0xD50B7740
+abbrev pub gcsSs2X0Encoding : ℕ
+gcsSs2X0Encoding = 0xD52B7760

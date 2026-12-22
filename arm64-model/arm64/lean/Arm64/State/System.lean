@@ -44,6 +44,8 @@ structure PState where
   virtualEl2 : Bool := false
   /-- PSTATE.TCO: Tag Check Override (MTE tag check suppression). -/
   tco : Bool := false
+  /-- PSTATE.EXLOCK: GCS exception-state lock. -/
+  exlock : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
@@ -51,6 +53,19 @@ def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
 
 def PState.toFlags (p : PState) : Flags :=
   { n := p.n, z := p.z, c := p.c, v := p.v }
+
+/-- FEAT_GCS control and pointer registers, grouped to preserve SystemRegs
+    field arity. -/
+structure GcsRegs where
+  gcscre0El1 : UInt64 := 0
+  gcscrEl1 : UInt64 := 0
+  gcscrEl2 : UInt64 := 0
+  gcscrEl3 : UInt64 := 0
+  gcsprEl0 : UInt64 := 0
+  gcsprEl1 : UInt64 := 0
+  gcsprEl2 : UInt64 := 0
+  gcsprEl3 : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
     PMU instruction-counter registers. -/
@@ -83,6 +98,8 @@ structure Fgt2Regs where
   pmuacrEl1 : UInt64 := 0
   mdselrEl1 : UInt64 := 0
   mdstepopEl1 : UInt64 := 0
+  /-- FEAT_GCS control and pointer registers. -/
+  gcs : GcsRegs := {}
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -109,6 +126,7 @@ structure MteRegs where
   tfsrEl0 : UInt64 := 0
   tfsrEl3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
+
 
 /-- System registers needed by the initial EL1 exception/MMU model. -/
 structure SystemRegs where
@@ -569,6 +587,7 @@ def scrFgtenBit : UInt64 := (1 : UInt64) <<< 27
 def scrFgten2Bit : UInt64 := (1 : UInt64) <<< 59
 def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
 def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
+def scrGcsenBit : UInt64 := (1 : UInt64) <<< 39
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
@@ -587,6 +606,59 @@ def sctlrMscenBit : UInt64 := (1 : UInt64) <<< 33
 def esrForMopsMismatchBase : UInt32 := 0x9E000000
 def otherInstrTrapEsrBase : UInt32 := 0x2A000000
 
+/-- FEAT_GCS register field bits, valid masks, FGT bits and exception syndromes. -/
+def gcscrPcrselBit : UInt64 := 1
+def gcscrRvchkenBit : UInt64 := (1 : UInt64) <<< 5
+def gcscrExlockenBit : UInt64 := (1 : UInt64) <<< 6
+def gcscrPushmenBit : UInt64 := (1 : UInt64) <<< 8
+def gcscrStrenBit : UInt64 := (1 : UInt64) <<< 9
+def gcscre0NtrBit : UInt64 := (1 : UInt64) <<< 10
+def gcscrWritableMask : UInt64 := 0x361
+def gcscre0WritableMask : UInt64 := 0x761
+def gcsprPtrMask : UInt64 := 0xFFFFFFFFFFFFFFF8
+def spsrExlockBit : UInt64 := (1 : UInt64) <<< 34
+
+def hfgrtrNgcsEl0Bit : Nat := 52
+def hfgrtrNgcsEl1Bit : Nat := 53
+def hfgitrNgcspushmBit : Nat := 57
+def hfgitrNgcsstrBit : Nat := 58
+def hfgitrNgcseppBit : Nat := 59
+def esrForGcsFailBase : UInt32 := 0xB6000000
+def esrForGcsDataCheck (it rn : UInt32) : UInt32 :=
+  esrForGcsFailBase ||| (it &&& (0x1F : UInt32)) |||
+    ((rn &&& (0x1F : UInt32)) <<< 5)
+def esrForGcsExlock : UInt32 :=
+  esrForGcsFailBase ||| ((1 : UInt32) <<< 20)
+def esrForGcsStrtrap (rn rt : Reg) : UInt32 :=
+  esrForGcsFailBase ||| ((2 : UInt32) <<< 20) |||
+    ((rn.val.toUInt32 &&& (0x1F : UInt32)) <<< 10) |||
+    ((rt.val.toUInt32 &&& (0x1F : UInt32)) <<< 5)
+def gcsItPopm : UInt32 := 1
+def gcsItSs1 : UInt32 := 4
+def gcsItSs2 : UInt32 := 5
+def gcsItPopcx : UInt32 := 8
+def gcsItPopx : UInt32 := 9
+
+/-- ESR for a trapped AArch64 SYS/SYSL system instruction (EC=0x18, IL=1). -/
+def esrForSysInstrTrapWord (w : UInt32) : UInt32 :=
+  let op0 := (w >>> 19) &&& 3
+  let op2 := (w >>> 5) &&& 7
+  let op1 := (w >>> 16) &&& 7
+  let crn := (w >>> 12) &&& 15
+  let rt := w &&& 31
+  let crm := (w >>> 8) &&& 15
+  let dir := (w >>> 21) &&& 1
+  (0x62000000 : UInt32) ||| (op0 <<< 20) ||| (op2 <<< 17) |||
+    (op1 <<< 14) ||| (crn <<< 10) ||| (rt <<< 5) |||
+    (crm <<< 1) ||| dir
+
+def esrForGcsPushmTrap (rt : Reg) : UInt32 :=
+  esrForSysInstrTrapWord ((0xD50B7700 : UInt32) ||| (rt.val.toUInt32 &&& 31))
+def esrForGcsPushxTrap : UInt32 :=
+  esrForSysInstrTrapWord 0xD508779F
+def esrForGcsPopcxTrap : UInt32 :=
+  esrForSysInstrTrapWord 0xD50877BF
+
 /-- SCTLR_ELx.TCF/TCF0 tag check fault mode fields ([41:40] / [39:38]). -/
 def sctlrTcf0Shift : Nat := 38
 def sctlrTcfShift : Nat := 40
@@ -600,6 +672,24 @@ def sctlrTcfAsyncMode : UInt64 := (2 : UInt64) <<< 40
 def sctlrTcfAsymMode : UInt64 := (3 : UInt64) <<< 40
 /-- PSTATE.TCO lives at SPSR bit 25. -/
 def spsrTcoBit : UInt64 := (1 : UInt64) <<< 25
+
+def elToBits (el : ExceptionLevel) : UInt64 :=
+  match el with
+  | .el0 => 0 | .el1 => 1 | .el2 => 2 | .el3 => 3
+
+def packPState (p : PState) : UInt64 :=
+  (if p.n then (1 : UInt64) <<< 31 else 0) |||
+  (if p.z then (1 : UInt64) <<< 30 else 0) |||
+  (if p.c then (1 : UInt64) <<< 29 else 0) |||
+  (if p.v then (1 : UInt64) <<< 28 else 0) |||
+  (if p.d then (1 : UInt64) <<< 9 else 0) |||
+  (if p.a then (1 : UInt64) <<< 8 else 0) |||
+  (if p.i then (1 : UInt64) <<< 7 else 0) |||
+  (if p.f then (1 : UInt64) <<< 6 else 0) |||
+  (if p.tco then spsrTcoBit else 0) |||
+  (if p.exlock then spsrExlockBit else 0) |||
+  ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
+  (if p.spSel then 1 else 0)
 def tfsrTf0Bit : UInt64 := 1
 def tfsrTf1Bit : UInt64 := 2
 def tfsrWritableMask : UInt64 := 3
@@ -913,6 +1003,67 @@ def isHcrxEl2Enabled (m : MachineState) : Bool :=
 
 def effectiveHcrxEl2 (m : MachineState) : UInt64 :=
   if isHcrxEl2Enabled m then m.sys.hcrxEl2 else 0
+
+/-- GCSCR_ELx selected by an exception level (EL0 uses GCSCRE0_EL1). -/
+def GcsRegs.gcscrFor (g : GcsRegs) : ExceptionLevel → UInt64
+  | .el0 => g.gcscre0El1
+  | .el1 => g.gcscrEl1
+  | .el2 => g.gcscrEl2
+  | .el3 => g.gcscrEl3
+
+/-- GCSPR_ELx selected by an exception level. -/
+def GcsRegs.gcsprFor (g : GcsRegs) : ExceptionLevel → UInt64
+  | .el0 => g.gcsprEl0
+  | .el1 => g.gcsprEl1
+  | .el2 => g.gcsprEl2
+  | .el3 => g.gcsprEl3
+
+def GcsRegs.setGcsprFor (g : GcsRegs) (el : ExceptionLevel) (v : UInt64) :
+    GcsRegs :=
+  let ptr := v &&& gcsprPtrMask
+  match el with
+  | .el0 => { g with gcsprEl0 := ptr }
+  | .el1 => { g with gcsprEl1 := ptr }
+  | .el2 => { g with gcsprEl2 := ptr }
+  | .el3 => { g with gcsprEl3 := ptr }
+
+def currentGcscr (m : MachineState) : UInt64 :=
+  m.sys.fgt2.gcs.gcscrFor m.sys.currentEl
+
+def getCurrentGcsPointer (m : MachineState) : UInt64 :=
+  (m.sys.fgt2.gcs.gcsprFor m.sys.currentEl) &&& gcsprPtrMask
+
+def setCurrentGcsPointer (m : MachineState) (ptr : UInt64) : MachineState :=
+  { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with
+        gcs := m.sys.fgt2.gcs.setGcsprFor m.sys.currentEl ptr } } }
+
+/-- GCSEnabled(el): SCR_EL3.GCSEn, HCRX_EL2.GCSEn and GCSCR_ELx.PCRSEL. -/
+def gcsEnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  let pcrSelected :=
+    (m.sys.fgt2.gcs.gcscrFor el &&& gcscrPcrselBit) != 0
+  let scrOk := el == .el3 || (m.sys.scrEl3 &&& scrGcsenBit) != 0
+  let hcrxOk :=
+    !(el == .el0 || el == .el1) || elIsInHost m .el0 ||
+      (isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxGcsenBit) != 0)
+  pcrSelected && scrOk && hcrxOk
+
+def gcsCurrentEnabled (m : MachineState) : Bool :=
+  gcsEnabledAt m m.sys.currentEl
+
+def gcsReturnValueCheckEnabled (m : MachineState) : Bool :=
+  (currentGcscr m &&& gcscrRvchkenBit) != 0
+
+/-- GetCurrentEXLOCKEN: GCSCR_ELx.EXLOCKEN at EL1/EL2/EL3, false at EL0. -/
+def gcsExlockEnabled (m : MachineState) : Bool :=
+  match m.sys.currentEl with
+  | .el0 => false
+  | _ => (currentGcscr m &&& gcscrExlockenBit) != 0
+
+/-- PSTATE.EXLOCK update on exception entry: preserve only for same-EL
+    exception when GetCurrentEXLOCKEN is true. -/
+def gcsExceptionEntryExlock (m : MachineState) (target : ExceptionLevel) : Bool :=
+  m.sys.currentEl == target && gcsExlockEnabled m
 
 def hcrxTmeaEnabled (m : MachineState) : Bool :=
   isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxTmeaBit) != 0
@@ -1568,7 +1719,7 @@ def takeExceptionToEl1 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el1, tco := true }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el1, tco := true, exlock := gcsExceptionEntryExlock m .el1 }
   let spsrPstate :=
     if m.sys.currentEl == .el1 && nvxReportsVirtualEl2 m then
       { savedPstate with virtualEl2 := true }
@@ -1590,7 +1741,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   if exceptionTargetsEl3 m kind then
     let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true }
+      { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, exlock := gcsExceptionEntryExlock m .el3 }
     let sys :=
       { m.sys with
           currentEl := .el3
@@ -1604,7 +1755,7 @@ def takeException (m : MachineState) (kind : ExceptionKind) (source : ExceptionS
     { m with cpu := cpu, sys := sys }
   else if exceptionTargetsEl2 m kind then
     let pstate : PState :=
-      { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true }
+      { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, exlock := gcsExceptionEntryExlock m .el2 }
     let sys :=
       { m.sys with
           currentEl := .el2
@@ -1623,7 +1774,7 @@ def takeExceptionToEl3 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el3, tco := true, exlock := gcsExceptionEntryExlock m .el3 }
   let sys :=
     { m.sys with
         currentEl := .el3
@@ -1641,7 +1792,7 @@ def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
     (source : ExceptionSource) (esr : UInt32 := 0) (far : UInt64 := 0) : MachineState :=
   let savedPstate := PState.ofFlags m.cpu.flags m.sys.pstate
   let pstate : PState :=
-    { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true }
+    { savedPstate with d := true, a := true, i := true, f := true, el := .el2, tco := true, exlock := gcsExceptionEntryExlock m .el2 }
   let sys :=
     { m.sys with
         currentEl := .el2
@@ -1652,6 +1803,56 @@ def takeExceptionToEl2 (m : MachineState) (kind : ExceptionKind)
         farEl2 := far }
   let cpu := { m.cpu with pc := exceptionTarget m.sys.vbarEl2 kind source }
   { m with cpu := cpu, sys := sys }
+
+/-- Route a synchronous exception to an explicit target EL, choosing the
+    current-SP vector when the target is the current EL and lower-A64 otherwise. -/
+def takeExplicitSynchronous (m : MachineState) (target : ExceptionLevel)
+    (esr : UInt32) : MachineState :=
+  let p := m.sys.pstate
+  let sameElSource : ExceptionSource :=
+    if p.el == .el0 then .lowerA64
+    else if p.spSel then .currentSPx else .currentSP0
+  let source : ExceptionSource :=
+    if m.sys.currentEl == target then sameElSource else .lowerA64
+  match target with
+  | .el3 => takeExceptionToEl3 m .synchronous source esr
+  | .el2 => takeExceptionToEl2 m .synchronous source esr
+  | .el1 => takeException m .synchronous source esr
+  | .el0 => m
+
+/-- AArch64_Undefined: undefined instruction routed at the current EL (EL0
+    routes to EL2 when TGE=1, otherwise EL1). -/
+def raiseUndefinedInstruction (m : MachineState) : MachineState :=
+  let target : ExceptionLevel :=
+    if m.sys.currentEl == .el3 then .el3
+    else if m.sys.currentEl == .el2 then .el2
+    else if m.sys.currentEl == .el0 && effectiveTge m then .el2
+    else .el1
+  takeExplicitSynchronous m target esrForUndefinedInstruction
+
+/-- Target EL for a GCS Data Check or GCSSTR trap from the current EL. -/
+def gcsExceptionTargetEl (m : MachineState) : ExceptionLevel :=
+  if m.sys.currentEl == .el0 then
+    if effectiveTge m then .el2 else .el1
+  else m.sys.currentEl
+
+/-- Enter a GCSFail exception at the given target EL. -/
+def takeGcsFailTo (m : MachineState) (target : ExceptionLevel)
+    (esr : UInt32) : MachineState :=
+  takeExplicitSynchronous m target esr
+
+/-- Take a GCS Data Check exception (EC=0x2D, EXTYPE=0). -/
+def takeGcsDataCheck (m : MachineState) (it : UInt32) (rn : Reg) : MachineState :=
+  takeGcsFailTo m (gcsExceptionTargetEl m) (esrForGcsDataCheck it rn.val.toUInt32)
+
+/-- Take a GCSSTR/GCSSTTR trap exception (EC=0x2D, EXTYPE=2). -/
+def takeGcsStrTrap (m : MachineState) (target : ExceptionLevel)
+    (rn rt : Reg) : MachineState :=
+  takeGcsFailTo m target (esrForGcsStrtrap rn rt)
+
+/-- Take an EXLOCK exception (EC=0x2D, EXTYPE=1) at the current EL. -/
+def takeGcsExlockException (m : MachineState) : MachineState :=
+  takeGcsFailTo m m.sys.currentEl esrForGcsExlock
 
 /-- Take a PACFail exception (EC=0x1C) targeting the current EL, with EL0
     routing to EL2 when HCR_EL2.E2H&TGE is set, otherwise EL1. -/
@@ -2101,6 +2302,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
   | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
   | .tfsre0El1 | .accdataEl1
+  | .gcscre0El1 | .gcscrEl1 | .gcsprEl0 | .gcsprEl1
   | .gcrEl1 | .rgsrEl1
   | .apiaKeyLoEl1 | .apiaKeyHiEl1 | .apibKeyLoEl1 | .apibKeyHiEl1
   | .apdaKeyLoEl1 | .apdaKeyHiEl1 | .apdbKeyLoEl1 | .apdbKeyHiEl1
@@ -2116,7 +2318,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .sctlr2El2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
   | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
-  | .mdcrEl2
+  | .mdcrEl2 | .gcscrEl2 | .gcsprEl2
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
   | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
@@ -2125,7 +2327,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3
-  | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 => .el3
+  | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -2223,6 +2425,75 @@ def isFgt2El2Reg : SysRegId → Bool
 
 def fgtTrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
   ((reg >>> UInt64.ofNat bit) &&& 1) != 0
+
+/-- FEAT_GCS system registers. -/
+def isGcsSysReg : SysRegId → Bool
+  | .gcscre0El1 | .gcscrEl1 | .gcscrEl2 | .gcscrEl3
+  | .gcsprEl0 | .gcsprEl1 | .gcsprEl2 | .gcsprEl3 => true
+  | _ => false
+
+def isGcsEl0ClassReg : SysRegId → Bool
+  | .gcscre0El1 | .gcsprEl0 => true
+  | _ => false
+
+/-- Whether an MRS/MSR access to a GCS register is architecturally UNDEFINED
+    at the current exception level (before trap-to-higher-EL checks). -/
+def isGcsUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  if !isGcsSysReg id then false
+  else
+    match m.sys.currentEl with
+    | .el0 => !(id == .gcsprEl0 && !isWrite)
+    | .el1 =>
+        !(isGcsEl0ClassReg id || id == .gcscrEl1 || id == .gcsprEl1)
+    | .el2 =>
+        !(isGcsEl0ClassReg id || id == .gcscrEl1 || id == .gcsprEl1 ||
+          id == .gcscrEl2 || id == .gcsprEl2)
+    | .el3 => false
+
+/-- Access trap target for GCS control/pointer registers (EC=0x18). -/
+def gcsSysRegTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  if !isGcsSysReg id || isGcsUndefinedAccess m id isWrite then .none
+  else
+    let el := m.sys.currentEl
+    let fgtr := if isWrite then m.sys.hfgwtrEl2 else m.sys.hfgrtrEl2
+    let fgtBit :=
+      if isGcsEl0ClassReg id then hfgrtrNgcsEl0Bit else hfgrtrNgcsEl1Bit
+    let fgtBlocks := fgtActive m && !fgtTrapBitSet fgtr fgtBit
+    if el == .el0 then
+      -- Only GCSPR_EL0 reads reach here.
+      if !((m.sys.fgt2.gcs.gcscre0El1 &&& gcscre0NtrBit) != 0) then
+        if effectiveTge m then .toEl2 else .toEl1
+      else if fgtBlocks then .toEl2
+      else if (m.sys.scrEl3 &&& scrGcsenBit) == 0 then .toEl3
+      else .none
+    else if el == .el1 then
+      if fgtBlocks then .toEl2
+      else if (m.sys.scrEl3 &&& scrGcsenBit) == 0 then .toEl3
+      else .none
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrGcsenBit) == 0 then .toEl3
+      else .none
+    else
+      if isWrite && id == .gcscrEl3 &&
+          fgtTrapBitSet m.sys.fgwte3El3 5 then .toEl3
+      else if isWrite && id == .gcsprEl3 &&
+          fgtTrapBitSet m.sys.fgwte3El3 6 then .toEl3
+      else .none
+
+/-- EXLOCK blocks MSR writes to the current EL's ELR/SPSR when PSTATE.EXLOCK
+    and GCSCR_ELx.EXLOCKEN are both set. -/
+def gcsExlockBlocksWrite (m : MachineState) (id : SysRegId) : Bool :=
+  if !m.sys.pstate.exlock || !gcsExlockEnabled m then false
+  else
+    match m.sys.currentEl with
+    | .el1 => id == .elrEl1 || id == .spsrEl1
+    | .el2 =>
+        id == .elrEl2 || id == .spsrEl2 ||
+          (effectiveHcrE2H m && (id == .elrEl1 || id == .spsrEl1))
+    | .el3 => id == .elrEl3 || id == .spsrEl3
+    | .el0 => false
 
 /-- FEAT_FGT2 HFGRTR2/HFGWTR2 read trap bits. Fields are n-prefixed
     (active-low): 0 traps and 1 suppresses the trap. -/
@@ -2323,6 +2594,8 @@ def fgtReadBit? : SysRegId → Option Nat
   | .revidrEl1 => some 28
   | .sctlrEl1 | .sctlr2El1 => some 29
   | .accdataEl1 => some 50
+  | .gcscre0El1 | .gcsprEl0 => some 52
+  | .gcscrEl1 | .gcsprEl1 => some 53
   | .tcrEl1 => some 32
   | .tpidrEl1 => some 33
   | .tpidrroEl0 => some 34
@@ -2360,6 +2633,8 @@ def fgtWriteBit? : SysRegId → Option Nat
   | .mairEl1 => some 24
   | .sctlrEl1 | .sctlr2El1 => some 29
   | .accdataEl1 => some 50
+  | .gcscre0El1 | .gcsprEl0 => some 52
+  | .gcscrEl1 | .gcsprEl1 => some 53
   | .tcrEl1 => some 32
   | .tpidrEl1 => some 33
   | .tpidrroEl0 => some 34
@@ -2460,7 +2735,8 @@ def mdcrDebugTrapTarget? (m : MachineState) (id : SysRegId) :
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
-  if id == .fpmr then fpmrDirectTrapTarget m
+  if isGcsSysReg id then gcsSysRegTrapTarget m id isWrite
+  else if id == .fpmr then fpmrDirectTrapTarget m
   else if isTimerEl02Reg id then
     if el == .el3 || el == .el2 then .none
     else if el == .el1 && isTimerEl02CtlCval id &&
@@ -2591,7 +2867,8 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
 def sysRegTrapTarget (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let base := sysRegTrapTargetBase m id isWrite
-  if isFgtEl2Reg id || isFgt2El2Reg id || id == .fgwte3El3 then base
+  if isFgtEl2Reg id || isFgt2El2Reg id || id == .fgwte3El3 ||
+      isGcsSysReg id then base
   else if fgtActive m && fgtSystemRegTrapBit m id isWrite &&
       base != .toEl1 then .toEl2
   else if fgt2Active m && fgt2SystemRegTrapBit m id isWrite &&

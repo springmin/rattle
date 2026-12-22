@@ -2822,6 +2822,30 @@ def encode (i : Instr) : UInt32 :=
                   (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .msrTcoImm imm =>
                   (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
+              | .gcs op =>
+                  match op with
+                  | .barrier => (0xD503227F : UInt32)
+                  | .str isUnpriv rt rn =>
+                      if rt.val >= 32 || rn.val >= 32 then 0
+                      else
+                        (if isUnpriv then (0xD91F1C00 : UInt32)
+                         else (0xD91F0C00 : UInt32)) |||
+                          (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+                  | .pushm rt =>
+                      if rt.val >= 32 then 0
+                      else (0xD50B7700 : UInt32) ||| rt.val.toUInt32
+                  | .pushx => (0xD508779F : UInt32)
+                  | .popx => (0xD50877DF : UInt32)
+                  | .popcx => (0xD50877BF : UInt32)
+                  | .popm rt =>
+                      if rt.val >= 32 then 0
+                      else (0xD52B7720 : UInt32) ||| rt.val.toUInt32
+                  | .ss1 rt =>
+                      if rt.val >= 32 then 0
+                      else (0xD50B7740 : UInt32) ||| rt.val.toUInt32
+                  | .ss2 rt =>
+                      if rt.val >= 32 then 0
+                      else (0xD52B7760 : UInt32) ||| rt.val.toUInt32
               | .ld64b rt rn =>
                   if rn.val >= 32 || rt.val >= 32 || (rt.val % 2) != 0 ||
                       rt.val >= 24 then 0

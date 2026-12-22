@@ -150,6 +150,14 @@ pub data SysRegId : Type 0 where
   zcrEl1 : SysRegId
   tfsrEl1 : SysRegId
   accdataEl1 : SysRegId
+  gcscre0El1 : SysRegId
+  gcscrEl1 : SysRegId
+  gcscrEl2 : SysRegId
+  gcscrEl3 : SysRegId
+  gcsprEl0 : SysRegId
+  gcsprEl1 : SysRegId
+  gcsprEl2 : SysRegId
+  gcsprEl3 : SysRegId
   tfsre0El1 : SysRegId
   gcrEl1 : SysRegId
   rgsrEl1 : SysRegId
@@ -353,6 +361,14 @@ sysRegCode afsr1El1 = 0xD5385120
 sysRegCode amairEl1 = 0xD538A300
 sysRegCode zcrEl1 = 0xD5381200
 sysRegCode accdataEl1 = 0xD538D0A0
+sysRegCode gcscre0El1 = 0xD5382540
+sysRegCode gcscrEl1 = 0xD5382500
+sysRegCode gcscrEl2 = 0xD53C2500
+sysRegCode gcscrEl3 = 0xD53E2500
+sysRegCode gcsprEl0 = 0xD53B2520
+sysRegCode gcsprEl1 = 0xD5382520
+sysRegCode gcsprEl2 = 0xD53C2520
+sysRegCode gcsprEl3 = 0xD53E2520
 sysRegCode tfsrEl1 = 0xD5385600
 sysRegCode tfsre0El1 = 0xD5385620
 sysRegCode gcrEl1 = 0xD53810C0
@@ -1439,3 +1455,49 @@ abbrev pub sctlrEnAlsBit : ℕ
 sctlrEnAlsBit = 0x100000000000000
 abbrev pub otherInstrTrapEsrBase : ℕ
 otherInstrTrapEsrBase = 0x2A000000
+
+-- FEAT_GCS register bits, FGT indices and GCSFail syndrome constants.
+abbrev pub gcscrPcrselBit : ℕ
+gcscrPcrselBit = 1
+abbrev pub gcscrRvchkenBit : ℕ
+gcscrRvchkenBit = 0x20
+abbrev pub gcscrExlockenBit : ℕ
+gcscrExlockenBit = 0x40
+abbrev pub gcscrPushmenBit : ℕ
+gcscrPushmenBit = 0x100
+abbrev pub gcscrStrenBit : ℕ
+gcscrStrenBit = 0x200
+abbrev pub gcscre0NtrBit : ℕ
+gcscre0NtrBit = 0x400
+abbrev pub gcscrWritableMask : ℕ
+gcscrWritableMask = 0x361
+abbrev pub gcscre0WritableMask : ℕ
+gcscre0WritableMask = 0x761
+abbrev pub gcsprPtrMask : ℕ
+gcsprPtrMask = 0xFFFFFFFFFFFFFFF8
+abbrev pub spsrExlockBit : ℕ
+spsrExlockBit = 0x400000000
+abbrev pub scrGcsenBit : ℕ
+scrGcsenBit = 0x8000000000
+abbrev pub hfgrtrNgcsEl0Bit : ℕ
+hfgrtrNgcsEl0Bit = 52
+abbrev pub hfgrtrNgcsEl1Bit : ℕ
+hfgrtrNgcsEl1Bit = 53
+abbrev pub hfgitrNgcspushmBit : ℕ
+hfgitrNgcspushmBit = 57
+abbrev pub hfgitrNgcsstrBit : ℕ
+hfgitrNgcsstrBit = 58
+abbrev pub hfgitrNgcseppBit : ℕ
+hfgitrNgcseppBit = 59
+abbrev pub esrForGcsFailBase : ℕ
+esrForGcsFailBase = 0xB6000000
+abbrev pub gcsItPopm : ℕ
+gcsItPopm = 1
+abbrev pub gcsItSs1 : ℕ
+gcsItSs1 = 4
+abbrev pub gcsItSs2 : ℕ
+gcsItSs2 = 5
+abbrev pub gcsItPopcx : ℕ
+gcsItPopcx = 8
+abbrev pub gcsItPopx : ℕ
+gcsItPopx = 9

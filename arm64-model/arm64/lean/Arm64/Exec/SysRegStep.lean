@@ -18,26 +18,9 @@ def esrForSysRegTrap (id : SysRegId) (isWrite : Bool) (rt : Reg) : UInt32 :=
     (op2 <<< 7) ||| rt.val.toUInt32
   (0x62000000 : UInt32) ||| iss
 
-def elToBits (el : ExceptionLevel) : UInt64 :=
-  match el with
-  | .el0 => 0 | .el1 => 1 | .el2 => 2 | .el3 => 3
-
 def bitsToEl (v : UInt64) : ExceptionLevel :=
   let b := v &&& 3
   if b == 0 then .el0 else if b == 1 then .el1 else if b == 2 then .el2 else .el3
-
-def packPState (p : PState) : UInt64 :=
-  (if p.n then (1 : UInt64) <<< 31 else 0) |||
-  (if p.z then (1 : UInt64) <<< 30 else 0) |||
-  (if p.c then (1 : UInt64) <<< 29 else 0) |||
-  (if p.v then (1 : UInt64) <<< 28 else 0) |||
-  (if p.d then (1 : UInt64) <<< 9 else 0) |||
-  (if p.a then (1 : UInt64) <<< 8 else 0) |||
-  (if p.i then (1 : UInt64) <<< 7 else 0) |||
-  (if p.f then (1 : UInt64) <<< 6 else 0) |||
-  (if p.tco then spsrTcoBit else 0) |||
-  ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
-  (if p.spSel then 1 else 0)
 
 private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
@@ -61,6 +44,18 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .amairEl1 => m.sys.amairEl1
   | .zcrEl1 => m.sys.zcrEl1
   | .accdataEl1 => m.sys.fgt2.accdataEl1 &&& 0xFFFFFFFF
+  | .gcscre0El1 => m.sys.fgt2.gcs.gcscre0El1 &&& gcscre0WritableMask
+  | .gcscrEl1 =>
+      (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.gcs.gcscrEl2 else m.sys.fgt2.gcs.gcscrEl1) &&& gcscrWritableMask
+  | .gcscrEl2 => m.sys.fgt2.gcs.gcscrEl2 &&& gcscrWritableMask
+  | .gcscrEl3 => m.sys.fgt2.gcs.gcscrEl3 &&& gcscrWritableMask
+  | .gcsprEl0 => m.sys.fgt2.gcs.gcsprEl0 &&& gcsprPtrMask
+  | .gcsprEl1 =>
+      (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.gcs.gcsprEl2 else m.sys.fgt2.gcs.gcsprEl1) &&& gcsprPtrMask
+  | .gcsprEl2 => m.sys.fgt2.gcs.gcsprEl2 &&& gcsprPtrMask
+  | .gcsprEl3 => m.sys.fgt2.gcs.gcsprEl3 &&& gcsprPtrMask
   | .tfsrEl1 => m.sys.mte.tfsrEl1
   | .tfsre0El1 => m.sys.mte.tfsrEl0
   | .gcrEl1 => m.sys.mte.gcrEl1 &&& gcrEl1WritableMask
@@ -304,6 +299,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl1 := p' } }
   | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
@@ -315,6 +311,42 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .accdataEl1 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with accdataEl1 := v &&& 0xFFFFFFFF } } }
+  | .gcscre0El1 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcscre0El1 := v &&& gcscre0WritableMask } } } }
+  | .gcscrEl1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with
+            fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+              gcscrEl2 := v &&& gcscrWritableMask } } } }
+      else
+        { m with sys := { m.sys with
+            fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+              gcscrEl1 := v &&& gcscrWritableMask } } } }
+  | .gcscrEl2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcscrEl2 := v &&& gcscrWritableMask } } } }
+  | .gcscrEl3 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcscrEl3 := v &&& gcscrWritableMask } } } }
+  | .gcsprEl0 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcsprEl0 := v &&& gcsprPtrMask } } } }
+  | .gcsprEl1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with
+            fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+              gcsprEl2 := v &&& gcsprPtrMask } } } }
+      else
+        { m with sys := { m.sys with
+            fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+              gcsprEl1 := v &&& gcsprPtrMask } } } }
+  | .gcsprEl2 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcsprEl2 := v &&& gcsprPtrMask } } } }
+  | .gcsprEl3 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with gcs := { m.sys.fgt2.gcs with
+        gcsprEl3 := v &&& gcsprPtrMask } } } }
   | .tfsrEl1 => { m with sys := { m.sys with
       mte := { m.sys.mte with tfsrEl1 := v &&& tfsrWritableMask } } }
   | .tfsre0El1 => { m with sys := { m.sys with
@@ -416,6 +448,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl2 := p' } }
   | .esrEl2 => { m with sys := { m.sys with esrEl2 := v.toUInt32 } }
@@ -594,6 +627,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         el := bitsToEl ((v >>> 2) &&& 3),
         spSel := (v &&& 1) != 0,
         tco := (v &&& spsrTcoBit) != 0,
+        exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
       { m with sys := { m.sys with spsrEl3 := p' } }
   | .esrEl3 => { m with sys := { m.sys with esrEl3 := v.toUInt32 } }
@@ -618,7 +652,11 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
 
 def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=
-  if id == .accdataEl1 && m.sys.currentEl == .el0 then
+  if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isWrite && gcsExlockBlocksWrite m id then
+    some (takeGcsExlockException { m with cpu := s })
+  else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
   else match sysRegTrapTarget m id isWrite with
@@ -728,5 +766,7 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       .running (tickAndService (executeDcSetWay m s op rt) 1)
   | .wait s isWfe =>
       .running (tickAndService (executeWait m s isWfe) 1)
+  | .gcs s op =>
+      .running (tickAndService (executeGcs m s op) 1)
 
 end Arm64

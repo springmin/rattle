@@ -1027,6 +1027,14 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD538A300 then some .amairEl1
   else if base = 0xD5381200 then some .zcrEl1
   else if base = 0xD538D0A0 then some .accdataEl1
+  else if base = 0xD5382540 then some .gcscre0El1
+  else if base = 0xD5382500 then some .gcscrEl1
+  else if base = 0xD53C2500 then some .gcscrEl2
+  else if base = 0xD53E2500 then some .gcscrEl3
+  else if base = 0xD53B2520 then some .gcsprEl0
+  else if base = 0xD5382520 then some .gcsprEl1
+  else if base = 0xD53C2520 then some .gcsprEl2
+  else if base = 0xD53E2520 then some .gcsprEl3
   else if base = 0xD5385600 then some .tfsrEl1
   else if base = 0xD5385620 then some .tfsre0El1
   else if base = 0xD53810C0 then some .gcrEl1
@@ -1628,6 +1636,26 @@ def decodeMops? (w : UInt32) : Option Instr :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if w = 0xD503227F then
+    some (.vFp (.misc (.smeZtOp (.gcs .barrier))))
+  else if (w &&& 0xFFFFFC00) = 0xD91F0C00 then
+    some (.vFp (.misc (.smeZtOp (.gcs (.str false (regField w 0) (regField w 5))))))
+  else if (w &&& 0xFFFFFC00) = 0xD91F1C00 then
+    some (.vFp (.misc (.smeZtOp (.gcs (.str true (regField w 0) (regField w 5))))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7700 then
+    some (.vFp (.misc (.smeZtOp (.gcs (.pushm (regField w 0))))))
+  else if w = 0xD508779F then
+    some (.vFp (.misc (.smeZtOp (.gcs .pushx))))
+  else if w = 0xD50877DF then
+    some (.vFp (.misc (.smeZtOp (.gcs .popx))))
+  else if w = 0xD50877BF then
+    some (.vFp (.misc (.smeZtOp (.gcs .popcx))))
+  else if (w &&& 0xFFFFFFE0) = 0xD52B7720 then
+    some (.vFp (.misc (.smeZtOp (.gcs (.popm (regField w 0))))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7740 then
+    some (.vFp (.misc (.smeZtOp (.gcs (.ss1 (regField w 0))))))
+  else if (w &&& 0xFFFFFFE0) = 0xD52B7760 then
+    some (.vFp (.misc (.smeZtOp (.gcs (.ss2 (regField w 0))))))
   else if (w &&& 0xFFFFFC00) = 0xF83FD000 then
     let rt := regField w 0
     if (rt.val % 2) != 0 || rt.val >= 24 then none

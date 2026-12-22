@@ -524,6 +524,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none
+      | .gcs _ => none
       | .ld64b _ _ => ls64AccessTrap? m 0
       | .st64b _ _ => ls64AccessTrap? m 0
       | .st64bv _ _ _ => ls64AccessTrap? m 1
@@ -700,6 +701,150 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | some true => checkNonStreamingSveEnabledTarget m
       | some false => checkSveEnabledTarget m
       | none => none
+
+/-- ESR source: SPSR_ELx packed for the current exception level. -/
+def gcsSpsrForCurrentEl (m : MachineState) : UInt64 :=
+  if m.sys.currentEl == .el3 then packPState m.sys.spsrEl3
+  else if m.sys.currentEl == .el2 then packPState m.sys.spsrEl2
+  else packPState m.sys.spsrEl1
+
+/-- CheckGCSSTREnabled target for an executed GCSSTR/GCSSTTR. -/
+def gcsStrTrapTarget? (m : MachineState) : Option ExceptionLevel :=
+  let el := m.sys.currentEl
+  match el with
+  | .el0 =>
+      if (m.sys.fgt2.gcs.gcscre0El1 &&& gcscrStrenBit) == 0 then
+        some (if effectiveTge m then .el2 else .el1)
+      else none
+  | .el1 =>
+      if (m.sys.fgt2.gcs.gcscrEl1 &&& gcscrStrenBit) == 0 then some .el1
+      else if fgtActive m && !hfgitrBit m hfgitrNgcsstrBit then some .el2
+      else none
+  | .el2 =>
+      if (m.sys.fgt2.gcs.gcscrEl2 &&& gcscrStrenBit) == 0 then some .el2
+      else none
+  | .el3 =>
+      if (m.sys.fgt2.gcs.gcscrEl3 &&& gcscrStrenBit) == 0 then some .el3
+      else none
+
+/-- Execute one FEAT_GCS instruction using the system state and flat memory. -/
+def executeGcs (m : MachineState) (s : State) (op : GcsOp) : MachineState :=
+  let base : MachineState := { m with cpu := s }
+  match op with
+  | .barrier => base
+  | .str isUnpriv rt rn =>
+      let checkEnabled := !isUnpriv || m.sys.currentEl == .el0
+      match (if checkEnabled then gcsStrTrapTarget? base else none) with
+      | some target => takeGcsStrTrap base target rn rt
+      | none =>
+          let addr := s.getReg rn true
+          let val := s.getReg rt
+          { base with cpu := { base.cpu with
+              mem := base.cpu.mem.write64 addr val } }
+  | .pushm rt =>
+      if m.sys.currentEl == .el1 && fgtActive base &&
+          !hfgitrBit base hfgitrNgcspushmBit then
+        takeExceptionToEl2 base .synchronous .lowerA64
+          (esrForGcsPushmTrap rt)
+      else if !gcsCurrentEnabled base then base
+      else if (currentGcscr base &&& gcscrPushmenBit) == 0 then
+        let target : ExceptionLevel :=
+          if m.sys.currentEl == .el0 then
+            (if effectiveTge base then .el2 else .el1)
+          else m.sys.currentEl
+        takeExplicitSynchronous base target (esrForGcsPushmTrap rt)
+      else
+        let ptr := getCurrentGcsPointer base
+        let addr := ptr - 8
+        let m1 := { base with cpu := { base.cpu with
+            mem := base.cpu.mem.write64 addr (s.getReg rt) } }
+        setCurrentGcsPointer m1 addr
+  | .pushx =>
+      if m.sys.currentEl == .el1 && fgtActive base &&
+          !hfgitrBit base hfgitrNgcseppBit then
+        takeExceptionToEl2 base .synchronous .lowerA64 esrForGcsPushxTrap
+      else if !gcsCurrentEnabled base then base
+      else
+        let ptr := getCurrentGcsPointer base
+        let elr := currentElElr base
+        let spsr := gcsSpsrForCurrentEl base
+        let lr := s.getReg (x 30)
+        let mem1 := s.mem.write64 (ptr - 32) 9
+        let mem2 := mem1.write64 (ptr - 24) elr
+        let mem3 := mem2.write64 (ptr - 16) spsr
+        let mem4 := mem3.write64 (ptr - 8) lr
+        let m1 := { base with
+            cpu := { base.cpu with mem := mem4 },
+            sys := { base.sys with
+              pstate := { base.sys.pstate with exlock := false } } }
+        setCurrentGcsPointer m1 (ptr - 32)
+  | .popm rt =>
+      if !gcsCurrentEnabled base then base
+      else
+        let ptr := getCurrentGcsPointer base
+        let entry := s.mem.read64 ptr
+        if (entry &&& 3) != 0 then
+          takeGcsDataCheck base gcsItPopm rt
+        else
+          let m1 := setCurrentGcsPointer base (ptr + 8)
+          { m1 with cpu := m1.cpu.setReg rt entry }
+  | .popx =>
+      if !gcsCurrentEnabled base then base
+      else
+        let ptr := getCurrentGcsPointer base
+        let token := s.mem.read64 ptr
+        if token != 9 then
+          takeGcsDataCheck base gcsItPopx (x 31)
+        else
+          setCurrentGcsPointer base (ptr + 32)
+  | .popcx =>
+      if m.sys.currentEl == .el1 && fgtActive base &&
+          !hfgitrBit base hfgitrNgcseppBit then
+        takeExceptionToEl2 base .synchronous .lowerA64 esrForGcsPopcxTrap
+      else if !gcsCurrentEnabled base then base
+      else
+        let ptr := getCurrentGcsPointer base
+        let token := s.mem.read64 ptr
+        let elr := currentElElr base
+        let spsr := gcsSpsrForCurrentEl base
+        let lr := s.getReg (x 30)
+        if token != 9 || s.mem.read64 (ptr + 8) != elr ||
+            s.mem.read64 (ptr + 16) != spsr ||
+            s.mem.read64 (ptr + 24) != lr then
+          takeGcsDataCheck base gcsItPopcx (x 31)
+        else
+          let m1 := setCurrentGcsPointer base (ptr + 32)
+          { m1 with sys := { m1.sys with
+              pstate := { m1.sys.pstate with
+                exlock := gcsExlockEnabled base } } }
+  | .ss1 rt =>
+      if !gcsCurrentEnabled base then base
+      else
+        let incoming := s.getReg rt
+        let outgoing := getCurrentGcsPointer base
+        let cmp := (incoming &&& 0xFFFFFFFFFFFFF000) ||| 1
+        let operand := (outgoing &&& gcsprPtrMask) ||| 5
+        if s.mem.read64 incoming == cmp then
+          let m1 := { base with cpu := { base.cpu with
+              mem := s.mem.write64 incoming operand } }
+          setCurrentGcsPointer m1 (incoming &&& gcsprPtrMask)
+        else
+          takeGcsDataCheck base gcsItSs1 rt
+  | .ss2 rt =>
+      if !gcsCurrentEnabled base then base
+      else
+        let incomingPtr := getCurrentGcsPointer base
+        let outgoingValue := s.mem.read64 incomingPtr
+        if (outgoingValue &&& 7) != 5 then
+          takeGcsDataCheck base gcsItSs2 rt
+        else
+          let outPtr := (outgoingValue &&& gcsprPtrMask) - 8
+          let cap := (outPtr &&& 0xFFFFFFFFFFFFF000) ||| 1
+          let cpu1 := base.cpu.setReg rt outPtr
+          let cpu2 := { cpu1 with
+              mem := s.mem.write64 outPtr cap }
+          let m1 := { base with cpu := cpu2 }
+          setCurrentGcsPointer m1 (incomingPtr + 8)
 
 /-- Execute a CPU step using effective Streaming VL for SVE/SME instructions,
     then restore the configured base VL. -/
@@ -1059,6 +1204,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
       .running (advance (executeDcSetWay m s op rt))
   | .wait s isWfe =>
       .running (advance (executeWait m s isWfe))
+  | .gcs s op =>
+      .running (advance (executeGcs m s op))
   | .svc s imm =>
       let m' := { m with cpu := s }
       if takeSvc then

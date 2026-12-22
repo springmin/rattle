@@ -402,6 +402,19 @@ inductive Lse128Op where
   | swpp | ldclrp | ldsetp
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_GCS instructions and SYS/SYSL aliases. -/
+inductive GcsOp where
+  | barrier
+  | str (isUnpriv : Bool) (rt rn : Reg)
+  | pushm (rt : Reg)
+  | pushx
+  | popx
+  | popcx
+  | popm (rt : Reg)
+  | ss1 (rt : Reg)
+  | ss2 (rt : Reg)
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -490,6 +503,7 @@ inductive SmeZtOp where
   | ldapur (bits : UInt32) (signed is64 : Bool) (rt rn : Reg)
       (imm9 : UInt32)
   | stlur (bits : UInt32) (rt rn : Reg) (imm9 : UInt32)
+  | gcs (op : GcsOp)
   | ld64b (rt rn : Reg)
   | st64b (rt rn : Reg)
   | st64bv (rs rt rn : Reg)
@@ -872,6 +886,8 @@ inductive SysRegId where
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | tfsrEl1
   | accdataEl1
+  | gcscre0El1 | gcscrEl1 | gcscrEl2 | gcscrEl3
+  | gcsprEl0 | gcsprEl1 | gcsprEl2 | gcsprEl3
   | tfsre0El1
   | gcrEl1 | rgsrEl1
   | apiaKeyLoEl1 | apiaKeyHiEl1 | apibKeyLoEl1 | apibKeyHiEl1
@@ -946,6 +962,14 @@ def SysRegId.code : SysRegId → UInt32
   | .amairEl1 => 0xD538A300
   | .zcrEl1 => 0xD5381200
   | .accdataEl1 => 0xD538D0A0
+  | .gcscre0El1 => 0xD5382540
+  | .gcscrEl1 => 0xD5382500
+  | .gcscrEl2 => 0xD53C2500
+  | .gcscrEl3 => 0xD53E2500
+  | .gcsprEl0 => 0xD53B2520
+  | .gcsprEl1 => 0xD5382520
+  | .gcsprEl2 => 0xD53C2520
+  | .gcsprEl3 => 0xD53E2520
   | .tfsrEl1 => 0xD5385600
   | .tfsre0El1 => 0xD5385620
   | .gcrEl1 => 0xD53810C0

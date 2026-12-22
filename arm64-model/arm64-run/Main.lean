@@ -1001,6 +1001,9 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               waitingWait4 := threadWait4
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
+        | .gcs _ _ =>
+            IO.eprintln "arm64-run: GCS requires the system-state executor"
+            return 1
         | .svc s' _ =>
             let mut doExitThread := false
             let mut doExitGroup := false

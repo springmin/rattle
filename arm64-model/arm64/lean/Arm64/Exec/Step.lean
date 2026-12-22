@@ -24,6 +24,7 @@ inductive Outcome where
   | dcZva (s : State) (rt : Reg)
   | dcSetWay (s : State) (op : UInt32) (rt : Reg)
   | wait (s : State) (isWfe : Bool)
+  | gcs (s : State) (op : GcsOp)
 
 /-- Default DC ZVA block size (DCZID_EL0.BS = 4 gives 64 bytes). -/
 def dcZvaBlockBytes : Nat := 64
@@ -9586,6 +9587,7 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
   | .dcZva s rt => .dcZva { s with sve := { s.sve with vl := vl } } rt
   | .dcSetWay s op rt => .dcSetWay { s with sve := { s.sve with vl := vl } } op rt
   | .wait s isWfe => .wait { s with sve := { s.sve with vl := vl } } isWfe
+  | .gcs s op => .gcs { s with sve := { s.sve with vl := vl } } op
 
 def execCore (s : State) (i : Instr) : Outcome :=
   let next := { s with pc := s.pc + 4 }
@@ -11349,6 +11351,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let mem' := writeLeAux s.mem addr (s.getReg rt)
                     (bits / 8).toNat 0
                   .running { next with mem := mem' }
+              | .gcs op => .gcs next op
               | .ld64b rt rn =>
                   let addr := s.getReg rn true
                   .running (ls64LoadRegisters next addr s.mem rt)

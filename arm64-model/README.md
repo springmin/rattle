@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4643 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (4732 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (227 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -766,6 +766,15 @@ Implemented in `arm64/lean`:
   SCTLR_EL1/EL2.EnALS/EnASR/EnAS0, HCRX_EL2.EnALS/EnASR/EnAS0 enable
   checks routing to EL1/EL2/EL3 and OtherInstrTrap (EC=0x0A, ISS
   2/0/1), and Arm64Example/Ls64.lean,
+  FEAT_GCS guarded control stack: GCSCRE0_EL1/GCSCR_EL1-3 and
+  GCSPR_EL0-3 encodings and access rules (SCR_EL3.GCSEn, HCRX_EL2.GCSEn,
+  HFGRTR_EL2/HFGWTR_EL2 nGCS_EL0/nGCS_EL1 bits 52/53, FGWTE3_EL3 bits
+  5/6, EL0 GCSCRE0_EL1.nTR, VHE host-EL2 redirection), GCSB DSYNC,
+  GCSSTR/GCSSTTR, GCSPUSHM/PUSHX, GCSPOPM/POPX/POPCX and GCSSS1/GCSSS2
+  stack switching with exception/procedure records and 8-byte atomic
+  stack caps, CheckGCSSTREnabled/PUSHMEn/HFGITR nGCSSTR/nGCSPUSHM/nGCSEPP
+  traps, GCSFail EC=0x2D data-check/STR/EXLOCK syndromes, PSTATE.EXLOCK
+  save/restore across exception entry and ERET, and Arm64Example/Gcs.lean,
   SME2/SME2.1 multi-vector BFloat16 BFMAX/BFMIN/BFMAXNM/BFMINNM/BFSCALE
   (in-place Zdn groups) and BFMUL (distinct destination/first-source/
   second-source groups) with zzv/zzw and two/four-register groups,
