@@ -562,3 +562,71 @@ abbrev pub stxSizeOffset : ℕ
 stxSizeOffset = 40
 abbrev pub stxBlocksOffset : ℕ
 stxBlocksOffset = 48
+
+-- Socket/loopback stream ABI constants.
+abbrev pub sysSocket : ℕ
+sysSocket = 198
+abbrev pub sysSocketpair : ℕ
+sysSocketpair = 199
+abbrev pub sysBind : ℕ
+sysBind = 200
+abbrev pub sysListen : ℕ
+sysListen = 201
+abbrev pub sysAccept : ℕ
+sysAccept = 202
+abbrev pub sysAccept4 : ℕ
+sysAccept4 = 242
+abbrev pub sysConnect : ℕ
+sysConnect = 203
+abbrev pub sysGetsockname : ℕ
+sysGetsockname = 204
+abbrev pub sysGetpeername : ℕ
+sysGetpeername = 205
+abbrev pub sysSetsockopt : ℕ
+sysSetsockopt = 208
+abbrev pub sysGetsockopt : ℕ
+sysGetsockopt = 209
+abbrev pub sysShutdown : ℕ
+sysShutdown = 210
+abbrev pub afUnix : ℕ
+afUnix = 1
+abbrev pub afInet : ℕ
+afInet = 2
+abbrev pub sockStream : ℕ
+sockStream = 1
+abbrev pub sockTypeMask : ℕ
+sockTypeMask = 15
+abbrev pub sockCloexec : ℕ
+sockCloexec = 524288
+abbrev pub sockNonblock : ℕ
+sockNonblock = 2048
+abbrev pub sockFlagsMask : ℕ
+sockFlagsMask = 526336
+abbrev pub solSocket : ℕ
+solSocket = 1
+abbrev pub soReuseAddr : ℕ
+soReuseAddr = 2
+abbrev pub shutRd : ℕ
+shutRd = 0
+abbrev pub shutWr : ℕ
+shutWr = 1
+abbrev pub shutRdwr : ℕ
+shutRdwr = 2
+abbrev pub sockaddrInSize : ℕ
+sockaddrInSize = 16
+abbrev pub loopbackAddr : ℕ
+loopbackAddr = 16777343
+abbrev pub eafnosupportErrno : ℕ
+eafnosupportErrno = 97
+abbrev pub esocktnosupportErrno : ℕ
+esocktnosupportErrno = 94
+abbrev pub eprotonosupportErrno : ℕ
+eprotonosupportErrno = 93
+abbrev pub eaddrinuseErrno : ℕ
+eaddrinuseErrno = 98
+abbrev pub eisconnErrno : ℕ
+eisconnErrno = 106
+abbrev pub enotconnErrno : ℕ
+enotconnErrno = 107
+abbrev pub econnrefusedErrno : ℕ
+econnrefusedErrno = 111

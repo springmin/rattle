@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5055 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (531 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (597 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1232,7 +1232,10 @@ Implemented in `arm64/lean`:
   `Arm64Example/UserFileMeta.lean`; `eventfd2` counters/semaphore/nonblocking,
   `epoll_create1`/`epoll_ctl`/`epoll_pwait` interest registration and readiness,
   and `statx` 256-byte metadata (regular/dir/symlink/no-follow), tested in
-  `Arm64Example/UserEpoll.lean`
+  `Arm64Example/UserEpoll.lean`; stream sockets `socket`/`socketpair`/`bind`/
+  `listen`/`connect`/`accept`/`accept4`/`getsockname`/`getpeername`/`setsockopt`/
+  `getsockopt`/`shutdown`, loopback `sockaddr_in` parsing, socket queues and
+  peer EOF/EPIPE behavior, tested in `Arm64Example/UserSocket.lean`
 - Larger real-program validation (`arm64-examples/c/realprog.c`): freestanding quicksort,
   CRC32, multi-block SHA-256 and 4x4 matrix multiply compiled at `-O2` and `-O3` and
   executed through `arm64-run` (`c-realprog-O2`, `c-realprog-O3`); plus SVE2
@@ -1245,7 +1248,8 @@ Implemented in `arm64/lean`:
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`), and FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), plus the compiled freestanding C file/mmap and
-  epoll/statx programs (`c-file-shared`, `c-epoll-statx`)
+  epoll/statx and socket programs (`c-file-shared`, `c-epoll-statx`,
+  `c-socket-echo`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
   handler dispatch/return and `rt_sigreturn`, vDSO page code emission/execution and
   `clock_gettime` fallback syscall, process fork, round-robin scheduler with quantum ticks
@@ -1343,6 +1347,12 @@ Implemented in `arm64/lean`:
   event packing, and `statx` regular/directory/symlink metadata; validated by
   the compiled freestanding static AArch64 C event-loop program
   `arm64-examples/c/epoll_statx.c` (`c-epoll-statx`)
+- `arm64-run` stream socket subsystem: AF_INET loopback and AF_UNIX socketpairs,
+  bind/listen/connect/accept4 backlog queues, sockaddr_in helpers, socket
+  read/write queues with peer close EOF/EPIPE, shutdown, socket options and
+  getsockname/getpeername; validated by the compiled freestanding static
+  AArch64 server/client program `arm64-examples/c/socket_echo.c`
+  (`c-socket-echo`)
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and

@@ -17,6 +17,7 @@ inductive FdKind where
   | file (fileId : UInt64)
   | eventfd (eventId : UInt64)
   | epoll (epollId : UInt64)
+  | socket (socketId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
@@ -80,6 +81,21 @@ deriving DecidableEq, Repr, Inhabited
 
 structure EpollState where
   interests : List EpollInterest := []
+deriving DecidableEq, Repr, Inhabited
+
+/-- A modeled Linux stream socket endpoint (loopback / AF_UNIX). -/
+structure SocketState where
+  domain : UInt64 := 0
+  localIp : UInt32 := 0x0100007F
+  localPort : UInt32 := 0
+  bound : Bool := false
+  listening : Bool := false
+  backlog : List UInt64 := []
+  peerId : Option UInt64 := none
+  recvQueue : List UInt8 := []
+  nonblock : Bool := false
+  readShutdown : Bool := false
+  writeShutdown : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- Data buffered in a modeled Linux pipe. -/

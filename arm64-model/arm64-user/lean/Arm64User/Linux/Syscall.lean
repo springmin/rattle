@@ -11,6 +11,18 @@ inductive Syscall where
   | epollCtl (epfd op fd event : UInt64)
   | epollPwait (epfd events maxevents timeout sigmask sigsetsize : UInt64)
   | statx (dirfd path flags mask statxbuf : UInt64)
+  | socket (domain type protocol : UInt64)
+  | socketpair (domain type protocol sv : UInt64)
+  | bind (fd addr addrlen : UInt64)
+  | listen (fd backlog : UInt64)
+  | accept (fd addr addrlen : UInt64)
+  | accept4 (fd addr addrlen flags : UInt64)
+  | connect (fd addr addrlen : UInt64)
+  | getsockname (fd addr addrlen : UInt64)
+  | getpeername (fd addr addrlen : UInt64)
+  | setsockopt (fd level optname optval optlen : UInt64)
+  | getsockopt (fd level optname optval optlen : UInt64)
+  | shutdown (fd how : UInt64)
   | fcntl (fd cmd arg : UInt64)
   | truncate (path length : UInt64)
   | ftruncate (fd length : UInt64)
@@ -84,6 +96,18 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 21 => .epollCtl a0 a1 a2 a3
   | 22 => .epollPwait a0 a1 a2 a3 a4 a5
   | 291 => .statx a0 a1 a2 a3 a4
+  | 198 => .socket a0 a1 a2
+  | 199 => .socketpair a0 a1 a2 a3
+  | 200 => .bind a0 a1 a2
+  | 201 => .listen a0 a1
+  | 202 => .accept a0 a1 a2
+  | 242 => .accept4 a0 a1 a2 a3
+  | 203 => .connect a0 a1 a2
+  | 204 => .getsockname a0 a1 a2
+  | 205 => .getpeername a0 a1 a2
+  | 208 => .setsockopt a0 a1 a2 a3 a4
+  | 209 => .getsockopt a0 a1 a2 a3 a4
+  | 210 => .shutdown a0 a1
   | 25 => .fcntl a0 a1 a2
   | 45 => .truncate a0 a1
   | 46 => .ftruncate a0 a1
