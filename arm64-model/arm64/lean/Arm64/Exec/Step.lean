@@ -63,6 +63,16 @@ def ror32 (x : UInt32) (n : Nat) : UInt32 :=
   if k == 0 then x
   else (x >>> UInt32.ofNat k) ||| (x <<< UInt32.ofNat (32 - k))
 
+def crc32Step (poly : UInt32) (crc : UInt32) (data : UInt64) (bits : Nat) : UInt32 :=
+  let rec go : Nat → UInt32 → UInt64 → UInt32
+    | 0, c, _ => c
+    | n + 1, c, d =>
+        let mix := c ^^^ d.toUInt32
+        let shifted := c >>> 1
+        let c' := if (mix &&& 1) != 0 then shifted ^^^ poly else shifted
+        go n c' (d >>> 1)
+  go bits crc data
+
 def asr32 (x : UInt32) (n : Nat) : UInt32 :=
   let k := n % 32
   if k == 0 then x
@@ -10476,6 +10486,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
             | .lsrv => a >>> UInt32.ofNat ((b &&& 31).toNat)
             | .asrv => asr32 a ((b &&& 31).toNat)
             | .rorv => ror32 a ((b &&& 31).toNat)
+          .running (next.setReg rd res.toUInt64)
+      | .crc32 kind rd rn rm =>
+          let a := (s.getReg rn).toUInt32
+          let m := s.getReg rm
+          let poly : UInt32 :=
+            match kind with
+            | .crc32b | .crc32h | .crc32w | .crc32x => 0xEDB88320
+            | .crc32cb | .crc32ch | .crc32cw | .crc32cx => 0x82F63B78
+          let res : UInt32 :=
+            match kind with
+            | .crc32b | .crc32cb => crc32Step poly a (m &&& 0xFF) 8
+            | .crc32h | .crc32ch => crc32Step poly a (m &&& 0xFFFF) 16
+            | .crc32w | .crc32cw => crc32Step poly a (m &&& 0xFFFFFFFF) 32
+            | .crc32x | .crc32cx => crc32Step poly a m 64
           .running (next.setReg rd res.toUInt64)
       | .misc mop =>
           match mop with

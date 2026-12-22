@@ -478,6 +478,21 @@ def encode (i : Instr) : UInt32 :=
             | .asrv => 10
             | .rorv => 11
           dp2EncodeW opcode rd rn rm
+      | .crc32 kind rd rn rm =>
+          let opcode : UInt32 :=
+            match kind with
+            | .crc32b => 16
+            | .crc32h => 17
+            | .crc32w => 18
+            | .crc32x => 19
+            | .crc32cb => 20
+            | .crc32ch => 21
+            | .crc32cw => 22
+            | .crc32cx => 23
+          let base : UInt32 :=
+            if kind == .crc32x || kind == .crc32cx then 0x9AC00000 else 0x1AC00000
+          base ||| (opcode <<< 10) ||| (rm.val.toUInt32 <<< 16)
+            ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
       | .misc mop =>
           match mop with
           | .bitSelect kind rd rn rm =>

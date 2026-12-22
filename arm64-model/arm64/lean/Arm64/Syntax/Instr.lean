@@ -895,6 +895,11 @@ inductive Dp2WKind where
   | udiv | sdiv | lslv | lsrv | asrv | rorv
 deriving DecidableEq, Repr, Inhabited
 
+inductive Crc32Kind where
+  | crc32b | crc32h | crc32w | crc32x
+  | crc32cb | crc32ch | crc32cw | crc32cx
+deriving DecidableEq, Repr, Inhabited
+
 inductive VecFpOp where
   | bin (size : VecSize) (op : VecFpBinKind) (rd rn rm : Reg)
   | unary (size : VecSize) (op : VecFpUnaryKind) (rd rn : Reg)
@@ -904,6 +909,7 @@ inductive VecFpOp where
   | cvtInt (size : VecSize) (mode : FCvtIntSKind) (rd rn : Reg)
   | cmp (size : VecSize) (op : VecFpCmpKind) (rd rn rm : Reg)
   | dp2W (kind : Dp2WKind) (rd rn rm : Reg)
+  | crc32 (kind : Crc32Kind) (rd rn rm : Reg)
   | misc (op : MiscOp)
 deriving DecidableEq, Repr, Inhabited
 

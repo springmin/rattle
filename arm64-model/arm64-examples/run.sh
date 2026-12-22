@@ -55,6 +55,12 @@ set +e; "$runner" "$tmp/bitops"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "bitops failed: exit=$rc" >&2; exit 1; }
 echo "ok bitops: exit=$rc"
 
+# crc32: CRC32/CRC32C B/H/W/X instruction semantics and chained updates
+build_arch armv8.1-a+crc "$here/crc/crc32.S" "$tmp/crc32"
+set +e; "$runner" "$tmp/crc32"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "crc32 failed: exit=$rc" >&2; exit 1; }
+echo "ok crc32: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

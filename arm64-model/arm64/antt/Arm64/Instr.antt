@@ -334,6 +334,16 @@ pub data GcsOp : Type 0 where
   ss1 : Reg → GcsOp
   ss2 : Reg → GcsOp
 
+pub data Crc32Kind : Type 0 where
+  crc32b : Crc32Kind
+  crc32h : Crc32Kind
+  crc32w : Crc32Kind
+  crc32x : Crc32Kind
+  crc32cb : Crc32Kind
+  crc32ch : Crc32Kind
+  crc32cw : Crc32Kind
+  crc32cx : Crc32Kind
+
 pub data Instr : Type 0 where
   nop : Instr
   movz : Reg → ℕ → ℕ → Instr
@@ -373,6 +383,7 @@ pub data Instr : Type 0 where
   lsrv : Reg → Reg → Reg → Instr
   asrv : Reg → Reg → Reg → Instr
   rorv : Reg → Reg → Reg → Instr
+  crc32 : Crc32Kind → Reg → Reg → Reg → Instr
   udivW : Reg → Reg → Reg → Instr
   sdivW : Reg → Reg → Reg → Instr
   lslvW : Reg → Reg → Reg → Instr
@@ -4492,3 +4503,21 @@ abbrev pub asrvWEncoding : ℕ
 asrvWEncoding = 0x1AC22820
 abbrev pub rorvWEncoding : ℕ
 rorvWEncoding = 0x1AC22C20
+
+-- CRC32/CRC32C instruction encodings (x0, x1, x2).
+abbrev pub crc32bEncoding : ℕ
+crc32bEncoding = 0x1AC24020
+abbrev pub crc32hEncoding : ℕ
+crc32hEncoding = 0x1AC24420
+abbrev pub crc32wEncoding : ℕ
+crc32wEncoding = 0x1AC24820
+abbrev pub crc32xEncoding : ℕ
+crc32xEncoding = 0x9AC24C20
+abbrev pub crc32cbEncoding : ℕ
+crc32cbEncoding = 0x1AC25020
+abbrev pub crc32chEncoding : ℕ
+crc32chEncoding = 0x1AC25420
+abbrev pub crc32cwEncoding : ℕ
+crc32cwEncoding = 0x1AC25820
+abbrev pub crc32cxEncoding : ℕ
+crc32cxEncoding = 0x9AC25C20

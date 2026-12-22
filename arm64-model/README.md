@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5067 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5084 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (821 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -37,6 +37,9 @@ Implemented in `arm64/lean`:
   variable-shift masking, divide-by-zero, signed overflow/truncation and zero-extension,
   round-trip encode/decode and execution tested in `Arm64Example/Dp2W.lean`,
   plus end-to-end runner checks in `arm64-examples/bitops/bitops.S`),
+  `CRC32`/`CRC32C` B/H/W/X instructions with reflected IEEE and Castagnoli
+  polynomials, width handling, 32-bit zero-extension and multi-byte chaining,
+  tested in `Arm64Example/Crc32.lean` and `arm64-examples/crc/crc32.S`,
   `CLZ`, `RBIT`, `REV16/REV32/REV`, `ERET`
 - `ADD/SUB/CMP` immediate, shifted-register and extended-register forms plus `ADDS/SUBS`,
   `ADD/SUB` extended-register SP operands and UXT/SXT byte/half/word/dword extensions, `MOV` register alias

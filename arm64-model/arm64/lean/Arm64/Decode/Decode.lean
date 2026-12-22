@@ -5673,6 +5673,8 @@ def decode? (w : UInt32) : Option Instr :=
     else if op = 9 then some (.lsrv rd rn rm)
     else if op = 10 then some (.asrv rd rn rm)
     else if op = 11 then some (.rorv rd rn rm)
+    else if op = 19 then some (.vFp (.crc32 .crc32x rd rn rm))
+    else if op = 23 then some (.vFp (.crc32 .crc32cx rd rn rm))
     else none
   else if (w &&& 0xFFE00000) = 0x1AC00000 then
     let op := field w 10 6
@@ -5686,6 +5688,12 @@ def decode? (w : UInt32) : Option Instr :=
     else if op = 9 then wrap .lsrv
     else if op = 10 then wrap .asrv
     else if op = 11 then wrap .rorv
+    else if op = 16 then some (.vFp (.crc32 .crc32b rd rn rm))
+    else if op = 17 then some (.vFp (.crc32 .crc32h rd rn rm))
+    else if op = 18 then some (.vFp (.crc32 .crc32w rd rn rm))
+    else if op = 20 then some (.vFp (.crc32 .crc32cb rd rn rm))
+    else if op = 21 then some (.vFp (.crc32 .crc32ch rd rn rm))
+    else if op = 22 then some (.vFp (.crc32 .crc32cw rd rn rm))
     else none
   else if (w &&& 0xFFFFFC00) = 0xDAC00000 then
     some (.rbit (regField w 0) (regField w 5))
