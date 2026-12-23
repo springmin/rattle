@@ -40,6 +40,9 @@ inductive Syscall where
   | pipe2 (fds flags : UInt64)
   | lseek (fd offset whence : UInt64)
   | openat (dirfd path flags mode : UInt64)
+  | getcwd (buf size : UInt64)
+  | chdir (path : UInt64)
+  | faccessat (dirfd path mode : UInt64)
   | mkdirat (dirfd path mode : UInt64)
   | unlinkat (dirfd path flags : UInt64)
   | renameat (olddirfd oldpath newdirfd newpath : UInt64)
@@ -157,6 +160,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 59 => .pipe2 a0 a1
   | 62 => .lseek a0 a1 a2
   | 56 => .openat a0 a1 a2 a3
+  | 17 => .getcwd a0 a1
+  | 49 => .chdir a0
+  | 48 => .faccessat a0 a1 a2
   | 34 => .mkdirat a0 a1 a2
   | 35 => .unlinkat a0 a1 a2
   | 38 => .renameat a0 a1 a2 a3

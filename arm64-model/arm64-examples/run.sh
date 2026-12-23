@@ -121,6 +121,12 @@ set +e; ( cd "$tmp" && "$runner" ./dir_path ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "dir_path failed: exit=$rc" >&2; exit 1; }
 echo "ok dir_path: exit=$rc"
 
+# cwd_faccessat: getcwd/chdir/faccessat and cwd-relative path resolution
+build "$here/syscalls/cwd_faccessat.S" "$tmp/cwd_faccessat"
+set +e; ( cd "$tmp" && "$runner" ./cwd_faccessat ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "cwd_faccessat failed: exit=$rc" >&2; exit 1; }
+echo "ok cwd_faccessat: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"

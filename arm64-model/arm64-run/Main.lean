@@ -45,12 +45,13 @@ private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String 
       | none => return out
     return out
 
-private def loadExecImage (path : String) (argv : List String) :
+private def loadExecImage (cwd : String) (path : String) (argv : List String) :
     Nat → IO (Except UInt64 (Arm64User.Elf.Image × List String))
   | 0 => pure (.error eloop)
   | fuel + 1 => do
+      let resolved := resolvePathWithCwd cwd path
       let data? ← try
-          let data ← IO.FS.readBinFile path
+          let data ← IO.FS.readBinFile resolved
           pure (some data)
         catch _ =>
           pure none
@@ -60,7 +61,7 @@ private def loadExecImage (path : String) (argv : List String) :
           match parseShebangBytes data with
           | some (interp, optArg) =>
               let argv' := shebangArgv interp optArg path argv
-              loadExecImage interp argv' fuel
+              loadExecImage cwd interp argv' fuel
           | none =>
               match Arm64User.Elf.load data with
               | .ok img => pure (.ok (img, argv))
@@ -655,6 +656,7 @@ private structure RunnerProcess where
   groupPending : UInt64 := 0
   groupMeta : List (Nat × SigInfo) := []
   groupQueue : List (Nat × SigInfo) := []
+  cwd : String := ""
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
   umask : UInt64 := umaskDefault
@@ -1146,6 +1148,10 @@ private def symlinkLookup? (symlinks : Array (String × String)) (path : String)
 
 private def resolveSymlinkR (symlinks : Array (String × String)) (path : String) : String :=
   resolveSymlinkPath symlinks.toList path
+
+private def resolvePathR (cwd : String) (symlinks : Array (String × String))
+    (path : String) : String :=
+  normalizePath (resolveSymlinkR symlinks (resolvePathWithCwd cwd path))
 
 private def eventFdLookup? (efds : Array (UInt64 × EventFdState)) (eventId : UInt64) :
     Option EventFdState :=
@@ -1964,7 +1970,54 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
             let mut waitidOn : Option WaitidRequest := none
             let mut pipeReadOn : Option PipeReadRequest := none
             let nr := s'.getReg (x 8)
-            if nr == Linux.sysWrite then
+            if nr == Linux.sysGetcwd then
+              let buf := s'.getReg (x 0)
+              let size := s'.getReg (x 1)
+              let path := if proc.cwd == "" || proc.cwd == "." then "/" else "/" ++ proc.cwd
+              let bytes := path.toUTF8.toList ++ [0]
+              if buf == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if size == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if size.toNat < bytes.length then
+                st := s'.setReg (x 0) (errnoValue erange)
+              else
+                let mem := fdWriteBytesAt s'.mem buf bytes
+                st := { (s'.setReg (x 0) (UInt64.ofNat bytes.length)) with mem := mem }
+            else if nr == Linux.sysChdir then
+              let pathPtr := s'.getReg (x 0)
+              match readCStringMem s'.mem pathPtr with
+              | none => st := s'.setReg (x 0) (errnoValue efault)
+              | some raw =>
+                  if raw == "" then
+                    st := s'.setReg (x 0) (errnoValue enoent)
+                  else
+                    let resolved := resolvePathR proc.cwd symlinks raw
+                    if dirExistsR dirs resolved then
+                      proc := { proc with cwd := resolved }
+                      st := s'.setReg (x 0) 0
+                    else if pathExistsForDir fsFiles dirs symlinks resolved then
+                      st := s'.setReg (x 0) (errnoValue enotdir)
+                    else
+                      st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysFaccessat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let mode := s'.getReg (x 2)
+              let _ := dirfd
+              if (mode &&& ~~~faccessModeMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let resolved := resolvePathR proc.cwd symlinks raw
+                    if pathExistsForDir fsFiles dirs symlinks resolved ||
+                        dirExistsR dirs resolved then
+                      st := s'.setReg (x 0) 0
+                    else
+                      st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysWrite then
               let fd := s'.getReg (x 0)
               let buf := s'.getReg (x 1)
               let count := min (s'.getReg (x 2)).toNat 16_777_216
@@ -2331,9 +2384,9 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               else
                 match readCStringMem s'.mem pathPtr with
                 | none => st := s'.setReg (x 0) (errnoValue efault)
-                | some path =>
+                | some raw =>
                     do
-                      let resolved := resolveSymlinkR symlinks path
+                      let resolved := resolvePathR proc.cwd symlinks raw
                       let access := flags &&& oAccmode
                       let readable := access == oRdonly || access == oRdwr
                       let writable := access == oWronly || access == oRdwr
@@ -2397,7 +2450,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               match readCStringMem s'.mem pathPtr with
               | none => st := s'.setReg (x 0) (errnoValue efault)
               | some raw =>
-                  let path := stripTrailingSlash raw
+                  let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
                   if path == "" then
                     st := s'.setReg (x 0) (errnoValue enoent)
                   else if pathExistsForDir fsFiles dirs symlinks path then
@@ -2426,8 +2479,8 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               else
                 match readCStringMem s'.mem oldPathPtr, readCStringMem s'.mem newPathPtr with
                 | some oldRaw, some newRaw =>
-                    let oldPath := stripTrailingSlash oldRaw
-                    let newPath := stripTrailingSlash newRaw
+                    let oldPath := stripTrailingSlash (resolvePathWithCwd proc.cwd oldRaw)
+                    let newPath := stripTrailingSlash (resolvePathWithCwd proc.cwd newRaw)
                     if oldPath == "" || newPath == "" then
                       st := s'.setReg (x 0) (errnoValue enoent)
                     else if oldPath == "/" || newPath == "/" ||
@@ -2506,7 +2559,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                 match readCStringMem s'.mem pathPtr with
                 | none => st := s'.setReg (x 0) (errnoValue efault)
                 | some raw =>
-                    let path := stripTrailingSlash raw
+                    let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
                     if path == "" then
                       st := s'.setReg (x 0) (errnoValue enoent)
                     else if dirs.contains path then
@@ -2544,7 +2597,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               let _ := newdirfd
               match readCStringMem s'.mem targetPtr, readCStringMem s'.mem linkPtr with
               | some target, some raw =>
-                  let path := stripTrailingSlash raw
+                  let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
                   if target == "" || path == "" then
                     st := s'.setReg (x 0) (errnoValue enoent)
                   else if pathExistsForDir fsFiles dirs symlinks path then
@@ -2566,7 +2619,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               match readCStringMem s'.mem pathPtr with
               | none => st := s'.setReg (x 0) (errnoValue efault)
               | some raw =>
-                  let path := stripTrailingSlash raw
+                  let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
                   match symlinkLookup? symlinks path with
                   | some target =>
                       if bufsiz > 0 && buf == 0 then
@@ -2620,7 +2673,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               match readCStringMem s'.mem pathPtr with
               | none => st := s'.setReg (x 0) (errnoValue efault)
               | some raw =>
-                  let path := stripTrailingSlash raw
+                  let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
                   let follow := (flags &&& atSymlinkNofollow) == 0
                   if statbuf == 0 then
                     st := s'.setReg (x 0) (errnoValue efault)
@@ -2631,7 +2684,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         let mem := writeLnkStatStruct s'.mem statbuf target.toUTF8.toList.length
                         st := { (s'.setReg (x 0) 0) with mem := mem }
                   else
-                    let resolved := resolveSymlinkR symlinks path
+                    let resolved := resolvePathR "" symlinks path
                     if dirExistsR dirs resolved then
                       let mem := writeDirStatStruct s'.mem statbuf
                       st := { (s'.setReg (x 0) 0) with mem := mem }
@@ -2771,7 +2824,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               | none => st := s'.setReg (x 0) (errnoValue efault)
               | some raw =>
                   do
-                    let resolved := resolveSymlinkR symlinks (stripTrailingSlash raw)
+                    let resolved := resolvePathR proc.cwd symlinks raw
                     if dirExistsR dirs resolved then
                       st := s'.setReg (x 0) (errnoValue eisdir)
                     else if isError length then
@@ -3063,7 +3116,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               match readCStringMem s'.mem pathPtr with
               | none => st := s'.setReg (x 0) (errnoValue efault)
               | some raw =>
-                  let path := stripTrailingSlash raw
+                  let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
                   let follow := (flags &&& atSymlinkNofollow) == 0
                   if statxbuf == 0 then
                     st := s'.setReg (x 0) (errnoValue efault)
@@ -3076,7 +3129,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                         let mem := writeStatxStruct s'.mem statxbuf target.toUTF8.toList.length statFileModeLnk.toUInt16 1
                         st := { (s'.setReg (x 0) 0) with mem := mem }
                   else
-                    let resolved := resolveSymlinkR symlinks path
+                    let resolved := resolvePathR "" symlinks path
                     if dirExistsR dirs resolved then
                       let mem := writeStatxStruct s'.mem statxbuf 4096 statFileModeDir.toUInt16 2
                       st := { (s'.setReg (x 0) 0) with mem := mem }
@@ -4544,7 +4597,7 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
               | some path =>
                   let argv := readStringVectorMem s'.mem argvPtr
                   let envp := readStringVectorMem s'.mem envpPtr
-                  let loaded ← loadExecImage path argv (shebangRecursionLimit + 1)
+                  let loaded ← loadExecImage proc.cwd path argv (shebangRecursionLimit + 1)
                   match loaded with
                   | .error err => st := s'.setReg (x 0) (errnoValue err)
                   | .ok (newImg, finalArgv) =>

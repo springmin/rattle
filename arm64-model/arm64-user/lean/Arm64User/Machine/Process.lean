@@ -94,6 +94,7 @@ structure Process where
   rseqArea : UInt64 := 0
   rseqLen : UInt64 := 0
   rseqSig : UInt64 := 0
+  cwd : String := ""
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
   umask : UInt64 := umaskDefault
@@ -1340,7 +1341,7 @@ def ProcessTable.execvePath (t : ProcessTable) (pid : UInt64) (path : String)
   match t.find? pid with
   | none => .error esrch
   | some p =>
-      match loadExecFromTable t path argv (shebangRecursionLimit + 1) with
+      match loadExecFromTable t (resolvePathWithCwd p.cwd path) argv (shebangRecursionLimit + 1) with
       | .error err => .error err
       | .ok (image, finalArgv) =>
           let entries' := t.entries.map (fun e =>
@@ -1439,8 +1440,8 @@ def ProcessTable.renameatSyscall (t : ProcessTable) (pid olddirfd oldPathPtr
         | none, _ => (t, errnoValue efault)
         | _, none => (t, errnoValue efault)
         | some oldRaw, some newRaw =>
-            let oldPath := stripTrailingSlash oldRaw
-            let newPath := stripTrailingSlash newRaw
+            let oldPath := stripTrailingSlash (resolvePathWithCwd p.cwd oldRaw)
+            let newPath := stripTrailingSlash (resolvePathWithCwd p.cwd newRaw)
             if oldPath == "" || newPath == "" then (t, errnoValue enoent)
             else if oldPath == "/" || newPath == "/" ||
                 oldPath == "." || newPath == "." then (t, errnoValue ebusy)
@@ -1513,7 +1514,7 @@ def ProcessTable.mkdiratSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UIn
       match readCStringAt p.machine.cpu.mem pathPtr with
       | none => (t, errnoValue efault)
       | some raw =>
-          let path := stripTrailingSlash raw
+          let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
           if path == "" then (t, errnoValue enoent)
           else if t.pathExists path then (t, errnoValue eexist)
           else if !t.parentDirExists path then (t, errnoValue enoent)
@@ -1530,7 +1531,7 @@ def ProcessTable.unlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr flags : U
         match readCStringAt p.machine.cpu.mem pathPtr with
         | none => (t, errnoValue efault)
         | some raw =>
-            let path := stripTrailingSlash raw
+            let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
             if path == "" then (t, errnoValue enoent)
             else if t.directories.contains path then
               if flags != atRemoveDir then (t, errnoValue eisdir)
@@ -1563,7 +1564,7 @@ def ProcessTable.symlinkatSyscall (t : ProcessTable) (pid targetPtr newdirfd lin
       | none, _ => (t, errnoValue efault)
       | _, none => (t, errnoValue efault)
       | some target, some raw =>
-          let path := stripTrailingSlash raw
+          let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
           if target == "" then (t, errnoValue enoent)
           else if path == "" then (t, errnoValue enoent)
           else if t.pathExists path then (t, errnoValue eexist)
@@ -1579,7 +1580,7 @@ def ProcessTable.readlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr buf buf
       match readCStringAt p.machine.cpu.mem pathPtr with
       | none => (t, errnoValue efault)
       | some raw =>
-          let path := stripTrailingSlash raw
+          let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
           match t.symlinks.find? (fun e => e.1 == path) with
           | some (_, target) =>
               if bufsiz > 0 && buf == 0 then (t, errnoValue efault)
@@ -1706,7 +1707,7 @@ def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode 
             let readable := access == oRdonly || access == oRdwr
             let writable := access == oWronly || access == oRdwr
             let cloexec := (flags &&& oCloexec) != 0
-            let resolved := resolveSymlinkPath t.symlinks path
+            let resolved := resolvePathFollow p.cwd t.symlinks path
             if t.isDirPath resolved then
               if access != oRdonly then (t, errnoValue eisdir)
               else
@@ -1762,7 +1763,7 @@ def ProcessTable.fstatatSyscall (t : ProcessTable) (pid dirfd pathPtr statbuf fl
       match readCStringAt p.machine.cpu.mem pathPtr with
       | none => (t, errnoValue efault)
       | some raw =>
-          let path := stripTrailingSlash raw
+          let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
           let follow := (flags &&& atSymlinkNofollow) == 0
           if statbuf == 0 then (t, errnoValue efault)
           else if !follow && t.isSymlinkPath path then
@@ -1776,7 +1777,7 @@ def ProcessTable.fstatatSyscall (t : ProcessTable) (pid dirfd pathPtr statbuf fl
                   if e.1 == pid then (e.1, p') else e)
                 ({ t with entries := entries' }, 0)
           else
-            let resolved := resolveSymlinkPath t.symlinks path
+            let resolved := resolvePathFollow p.cwd t.symlinks path
             if t.isDirPath resolved then
               let mem := writeDirStatStruct p.machine.cpu.mem statbuf
               let p' := { p with machine := { p.machine with
@@ -2266,6 +2267,53 @@ def ProcessTable.umaskSyscall (t : ProcessTable) (pid mask : UInt64) :
       let p' := { p with umask := mask &&& umaskMask }
       let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
       ({ t with entries := entries' }, old)
+
+def ProcessTable.getcwdSyscall (t : ProcessTable) (pid buf size : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let path := if p.cwd == "" || p.cwd == "." then "/" else "/" ++ p.cwd
+      let bytes := path.toUTF8.toList ++ [0]
+      if buf == 0 then (t, errnoValue efault)
+      else if size == 0 then (t, errnoValue einval)
+      else if size.toNat < bytes.length then (t, errnoValue erange)
+      else
+        let mem := fdWriteBytesAt p.machine.cpu.mem buf bytes
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        (t.replaceProcess pid p', UInt64.ofNat bytes.length)
+
+def ProcessTable.chdirSyscall (t : ProcessTable) (pid pathPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match readCStringAt p.machine.cpu.mem pathPtr with
+      | none => (t, errnoValue efault)
+      | some raw =>
+          if raw == "" then (t, errnoValue enoent)
+          else
+            let resolved := resolvePathFollow p.cwd t.symlinks raw
+            if t.isDirPath resolved then
+              (t.replaceProcess pid { p with cwd := resolved }, 0)
+            else if t.pathExists resolved then (t, errnoValue enotdir)
+            else (t, errnoValue enoent)
+
+def ProcessTable.faccessatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  if (mode &&& ~~~faccessModeMask) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let resolved := resolvePathFollow p.cwd t.symlinks raw
+            if t.isDirPath resolved || t.pathExists resolved then (t, 0)
+            else (t, errnoValue enoent)
 
 def ProcessTable.timesSyscall (t : ProcessTable) (pid buf : UInt64) :
     ProcessTable × UInt64 :=
@@ -3217,7 +3265,7 @@ def ProcessTable.statxSyscall (t : ProcessTable) (pid dirfd pathPtr flags mask s
       match readCStringAt p.machine.cpu.mem pathPtr with
       | none => (t, errnoValue efault)
       | some raw =>
-          let path := stripTrailingSlash raw
+          let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
           let follow := (flags &&& atSymlinkNofollow) == 0
           if statxbuf == 0 then (t, errnoValue efault)
           else if (mask &&& 0x80000000) != 0 then (t, errnoValue einval)
@@ -3230,7 +3278,7 @@ def ProcessTable.statxSyscall (t : ProcessTable) (pid dirfd pathPtr flags mask s
                 let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
                 ({ t with entries := entries' }, 0)
           else
-            let resolved := resolveSymlinkPath t.symlinks path
+            let resolved := resolvePathFollow p.cwd t.symlinks path
             if t.isDirPath resolved then
               let mem := writeStatxStruct p.machine.cpu.mem statxbuf 4096 statFileModeDir.toUInt16 2
               let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
@@ -3352,7 +3400,7 @@ def ProcessTable.truncateSyscall (t : ProcessTable) (pid pathPtr length : UInt64
           if isError length then (t, errnoValue einval)
           else if length.toNat > 16_777_216 then (t, errnoValue enomem)
           else
-            let resolved := resolveSymlinkPath t.symlinks (stripTrailingSlash raw)
+            let resolved := resolvePathFollow p.cwd t.symlinks raw
             if t.isDirPath resolved then (t, errnoValue eisdir)
             else
               match t.fsFind? resolved with
@@ -3715,6 +3763,9 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .clockNanosleep clockid flags req rem =>
           t.clockNanosleepSyscall pid clockid flags req rem
       | .openat dirfd pathPtr flags mode => t.openatSyscall pid dirfd pathPtr flags mode
+      | .getcwd buf size => t.getcwdSyscall pid buf size
+      | .chdir pathPtr => t.chdirSyscall pid pathPtr
+      | .faccessat dirfd pathPtr mode => t.faccessatSyscall pid dirfd pathPtr mode
       | .mkdirat dirfd pathPtr mode => t.mkdiratSyscall pid dirfd pathPtr mode
       | .unlinkat dirfd pathPtr flags => t.unlinkatSyscall pid dirfd pathPtr flags
       | .renameat olddirfd oldPtr newdirfd newPtr =>

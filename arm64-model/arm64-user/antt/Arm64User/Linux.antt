@@ -874,3 +874,23 @@ abbrev pub invalidId : ℕ
 invalidId = 18446744073709551615
 abbrev pub maxGroups : ℕ
 maxGroups = 65536
+
+-- getcwd/chdir/faccessat syscall numbers, errno and access-mode bits.
+abbrev pub sysGetcwd : ℕ
+sysGetcwd = 17
+abbrev pub sysFaccessat : ℕ
+sysFaccessat = 48
+abbrev pub sysChdir : ℕ
+sysChdir = 49
+abbrev pub erangeErrno : ℕ
+erangeErrno = 34
+abbrev pub faccessOk : ℕ
+faccessOk = 0
+abbrev pub faccessXok : ℕ
+faccessXok = 1
+abbrev pub faccessWok : ℕ
+faccessWok = 2
+abbrev pub faccessRok : ℕ
+faccessRok = 4
+abbrev pub faccessModeMask : ℕ
+faccessModeMask = 7

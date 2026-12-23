@@ -491,6 +491,14 @@ abbrev loopbackAddr : UInt32 := 0x0100007F
 abbrev efault : UInt64 := 14
 abbrev einval : UInt64 := 22
 abbrev enosys : UInt64 := 38
+abbrev erange : UInt64 := 34
+
+/-- faccessat mode bits and accepted mask. -/
+abbrev faccessOk : UInt64 := 0
+abbrev faccessXok : UInt64 := 1
+abbrev faccessWok : UInt64 := 2
+abbrev faccessRok : UInt64 := 4
+abbrev faccessModeMask : UInt64 := 7
 
 /-- Linux returns negative errno values as two's complement 64-bit values. -/
 def errnoValue (e : UInt64) : UInt64 := 0 - e

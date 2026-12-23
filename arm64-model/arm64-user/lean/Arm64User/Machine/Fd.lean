@@ -185,6 +185,32 @@ def pathParent (path : String) : String :=
       | [""] => "/"
       | rev => String.intercalate "/" rev.reverse
 
+/-- Normalize a path into the internal virtual-FS form (no leading slash,
+    empty string is the root, `.` and `..` components collapsed). -/
+def normalizePath (path : String) : String :=
+  if path == "" then ""
+  else
+    let parts := path.splitOn "/"
+    let rec go : List String → List String → List String
+      | [], accRev => accRev.reverse
+      | "" :: rest, accRev => go rest accRev
+      | "." :: rest, accRev => go rest accRev
+      | ".." :: rest, accRev =>
+          match accRev with
+          | [] => go rest []
+          | _ :: xs => go rest xs
+      | p :: rest, accRev => go rest (p :: accRev)
+    let result := String.intercalate "/" (go parts [])
+    if result == "" then "." else result
+
+/-- Resolve a user path against a process working directory. Absolute paths
+    start from the virtual root; relative paths join the cwd. -/
+def resolvePathWithCwd (cwd : String) (path : String) : String :=
+  if path == "" then ""
+  else if path.startsWith "/" then normalizePath path
+  else if cwd == "" || cwd == "." then normalizePath path
+  else normalizePath (cwd ++ "/" ++ path)
+
 def resolveSymlinkPath (symlinks : List (String × String)) (path : String) : String :=
   let rec go (fuel : Nat) (p : String) : String :=
     match fuel with
@@ -200,6 +226,11 @@ def resolveSymlinkPath (symlinks : List (String × String)) (path : String) : St
               else if parent == "/" then go fuel ("/" ++ target)
               else go fuel (parent ++ "/" ++ target)
   go 8 path
+
+/-- Resolve a cwd-relative path, follow symlinks, and normalize the result. -/
+def resolvePathFollow (cwd : String) (symlinks : List (String × String))
+    (path : String) : String :=
+  normalizePath (resolveSymlinkPath symlinks (resolvePathWithCwd cwd path))
 
 def writeDirent64 (mem : Memory) (addr ino off : UInt64) (reclen : Nat)
     (dtype : UInt8) (name : String) : Memory :=
