@@ -286,6 +286,19 @@ pub data SysRegId : Type 0 where
   iccDirEl1 : SysRegId
   iccNmiar1El1 : SysRegId
   isrEl1 : SysRegId
+  iccIar0El1 : SysRegId
+  iccEoir0El1 : SysRegId
+  iccHppir0El1 : SysRegId
+  iccBpr0El1 : SysRegId
+  iccAp0r0El1 : SysRegId
+  iccAp0r1El1 : SysRegId
+  iccAp0r2El1 : SysRegId
+  iccAp0r3El1 : SysRegId
+  iccAp1r0El1 : SysRegId
+  iccAp1r1El1 : SysRegId
+  iccAp1r2El1 : SysRegId
+  iccAp1r3El1 : SysRegId
+  iccIgrpen0El1 : SysRegId
   svcr : SysRegId
   tco : SysRegId
   pan : SysRegId
@@ -519,6 +532,19 @@ sysRegCode iccHppir1El1 = 0xD538CC40
 sysRegCode iccDirEl1 = 0xD538CB20
 sysRegCode iccNmiar1El1 = 0xD538C9A0
 sysRegCode isrEl1 = 0xD538C100
+sysRegCode iccIar0El1 = 0xD538C800
+sysRegCode iccEoir0El1 = 0xD538C820
+sysRegCode iccHppir0El1 = 0xD538C840
+sysRegCode iccBpr0El1 = 0xD538C860
+sysRegCode iccAp0r0El1 = 0xD538C880
+sysRegCode iccAp0r1El1 = 0xD538C8A0
+sysRegCode iccAp0r2El1 = 0xD538C8C0
+sysRegCode iccAp0r3El1 = 0xD538C8E0
+sysRegCode iccAp1r0El1 = 0xD538C900
+sysRegCode iccAp1r1El1 = 0xD538C920
+sysRegCode iccAp1r2El1 = 0xD538C940
+sysRegCode iccAp1r3El1 = 0xD538C960
+sysRegCode iccIgrpen0El1 = 0xD538CCC0
 sysRegCode svcr = 0xD53B4240
 sysRegCode scrEl3 = 0xD53E1100
 sysRegCode vbarEl3 = 0xD53EC000

@@ -1020,6 +1020,21 @@ private def decodeIchAp? (base : UInt32) : Option SysRegId :=
     | 11 => some .ichAp1r3El2
     | _ => none
 
+private def decodeIccAp? (base : UInt32) : Option SysRegId :=
+  if (base &&& (0x1F : UInt32)) != 0 then none
+  else
+    let off := ((base - 0xD538C880) >>> 5).toNat
+    match off with
+    | 0 => some .iccAp0r0El1
+    | 1 => some .iccAp0r1El1
+    | 2 => some .iccAp0r2El1
+    | 3 => some .iccAp0r3El1
+    | 4 => some .iccAp1r0El1
+    | 5 => some .iccAp1r1El1
+    | 6 => some .iccAp1r2El1
+    | 7 => some .iccAp1r3El1
+    | _ => none
+
 private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   let base := w &&& 0xFFFFFFE0
   if base = 0xD5381020 then some .actlrEl1
@@ -1232,6 +1247,14 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD538CB20 then some .iccDirEl1
   else if base = 0xD538C9A0 then some .iccNmiar1El1
   else if base = 0xD538C100 then some .isrEl1
+  else if base = 0xD538C800 then some .iccIar0El1
+  else if base = 0xD538C820 then some .iccEoir0El1
+  else if base = 0xD538C840 then some .iccHppir0El1
+  else if base = 0xD538C860 then some .iccBpr0El1
+  else if base = 0xD538CCC0 then some .iccIgrpen0El1
+  else if base >= 0xD538C880 && base <= 0xD538C960 &&
+      (base &&& (0x1F : UInt32)) == 0 then
+    decodeIccAp? base
   else if base = 0xD53BD040 then some .tpidrEl0
   else if base = 0xD538D080 then some .tpidrEl1
   else if base = 0xD53BD060 then some .tpidrroEl0

@@ -214,8 +214,20 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmuacrEl1 => m.sys.fgt2.pmuacrEl1
   | .mdselrEl1 => m.sys.fgt2.mdselrEl1
   | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1
+  | .iccIar0El1 => 1023
+  | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
   | .iccEoir1El1 => 0
+  | .iccBpr0El1 => m.gic.iccBpr0El1
+  | .iccIgrpen0El1 => m.gic.iccIgrpen0El1
+  | .iccAp0r0El1 => m.gic.iccAp.ap0r0 &&& 0xFFFFFFFF
+  | .iccAp0r1El1 => m.gic.iccAp.ap0r1 &&& 0xFFFFFFFF
+  | .iccAp0r2El1 => m.gic.iccAp.ap0r2 &&& 0xFFFFFFFF
+  | .iccAp0r3El1 => m.gic.iccAp.ap0r3 &&& 0xFFFFFFFF
+  | .iccAp1r0El1 => m.gic.iccAp.ap1r0 &&& 0xFFFFFFFF
+  | .iccAp1r1El1 => m.gic.iccAp.ap1r1 &&& 0xFFFFFFFF
+  | .iccAp1r2El1 => m.gic.iccAp.ap1r2 &&& 0xFFFFFFFF
+  | .iccAp1r3El1 => m.gic.iccAp.ap1r3 &&& 0xFFFFFFFF
   | .iccPmrEl1 =>
       (m.gic.priorityMaskFor (m.sys.security == .secure)).toUInt64
   | .iccSreEl1 => m.gic.iccSreEl1
@@ -236,6 +248,13 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
             match m.gic.pendingGroup1Irq? with
             | some irq => UInt64.ofNat irq
             | none => intidSpurious.toUInt64
+  | .iccHppir0El1 =>
+      match m.gic.pendingNmi? with
+      | some _ => UInt64.ofNat intidNmi
+      | none =>
+          match m.gic.pendingGroup0Irq? with
+          | some irq => UInt64.ofNat irq
+          | none => UInt64.ofNat intidSpurious
   | .iccNmiar1El1 => intidSpurious.toUInt64
   | .isrEl1 => isrEl1Value m
   | .iccDirEl1 => 0
@@ -680,6 +699,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .mdselrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with mdselrEl1 := v } } }
   | .mdstepopEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with mdstepopEl1 := v } } }
   | .erxgsrEl1 => m
+  | .iccEoir0El1 =>
+      let irq := v.toNat
+      { m with gic := m.gic.eoi irq }
   | .iccEoir1El1 =>
       let irq := v.toNat
       { m with gic := m.gic.eoi irq }
@@ -688,11 +710,23 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .iccSreEl1 => { m with gic := { m.gic with iccSreEl1 := v } }
   | .iccIgrpen1El1 => { m with gic := { m.gic with iccIgrpen1El1 := v } }
   | .iccBpr1El1 => { m with gic := { m.gic with iccBpr1El1 := v } }
+  | .iccIgrpen0El1 => { m with gic := { m.gic with iccIgrpen0El1 := v } }
+  | .iccBpr0El1 => { m with gic := { m.gic with iccBpr0El1 := v } }
+  | .iccAp0r0El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap0r0 := v &&& 0xFFFFFFFF } } }
+  | .iccAp0r1El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap0r1 := v &&& 0xFFFFFFFF } } }
+  | .iccAp0r2El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap0r2 := v &&& 0xFFFFFFFF } } }
+  | .iccAp0r3El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap0r3 := v &&& 0xFFFFFFFF } } }
+  | .iccAp1r0El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap1r0 := v &&& 0xFFFFFFFF } } }
+  | .iccAp1r1El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap1r1 := v &&& 0xFFFFFFFF } } }
+  | .iccAp1r2El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap1r2 := v &&& 0xFFFFFFFF } } }
+  | .iccAp1r3El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap1r3 := v &&& 0xFFFFFFFF } } }
   | .iccCtlrEl1 => { m with gic := { m.gic with iccCtlrEl1 := v } }
   | .iccRprEl1 => m
   | .iccHppir1El1 => m
+  | .iccHppir0El1 => m
   | .iccDirEl1 => { m with gic := m.gic.deactivate v.toNat }
   | .iccIar1El1 => m
+  | .iccIar0El1 => m
   | .iccNmiar1El1 => m
   | .isrEl1 => m
   | .tpidrEl0 => { m with sys := { m.sys with tpidrEl0 := v } }
@@ -908,7 +942,12 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                       .running (tickAndService
                         (takeAccessTrap { m with cpu := s } trap) 1)
                   | none =>
-                      if id == .iccIar1El1 then
+                      if id == .iccIar0El1 then
+                        let (irq?, gic') := m.gic.acknowledgeFiq
+                        let v : UInt64 :=
+                          match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
+                        finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
+                      else if id == .iccIar1El1 then
                         let virtualVlpiNmi :=
                           (m.sys.hcrEl2 &&& hcrImoBit) != 0 &&
                             m.gic.pendingNmiVlpi?.isSome

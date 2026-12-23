@@ -1047,6 +1047,9 @@ inductive SysRegId where
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
   | iccNmiar1El1 | isrEl1
+  | iccIar0El1 | iccEoir0El1 | iccHppir0El1 | iccBpr0El1 | iccIgrpen0El1
+  | iccAp0r0El1 | iccAp0r1El1 | iccAp0r2El1 | iccAp0r3El1
+  | iccAp1r0El1 | iccAp1r1El1 | iccAp1r2El1 | iccAp1r3El1
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
   | spEl0 | spEl1 | nzcv | daif | currentEl | spsel | tco
   | pan | uao | dit | ssbs | allint
@@ -1270,6 +1273,19 @@ def SysRegId.code : SysRegId → UInt32
   | .iccDirEl1 => 0xD538CB20
   | .iccNmiar1El1 => 0xD538C9A0
   | .isrEl1 => 0xD538C100
+  | .iccIar0El1 => 0xD538C800
+  | .iccEoir0El1 => 0xD538C820
+  | .iccHppir0El1 => 0xD538C840
+  | .iccBpr0El1 => 0xD538C860
+  | .iccAp0r0El1 => 0xD538C880
+  | .iccAp0r1El1 => 0xD538C8A0
+  | .iccAp0r2El1 => 0xD538C8C0
+  | .iccAp0r3El1 => 0xD538C8E0
+  | .iccAp1r0El1 => 0xD538C900
+  | .iccAp1r1El1 => 0xD538C920
+  | .iccAp1r2El1 => 0xD538C940
+  | .iccAp1r3El1 => 0xD538C960
+  | .iccIgrpen0El1 => 0xD538CCC0
   | .tpidrEl0 => 0xD53BD040
   | .tpidrEl1 => 0xD538D080
   | .tpidrroEl0 => 0xD53BD060

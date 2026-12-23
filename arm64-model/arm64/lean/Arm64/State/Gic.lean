@@ -29,6 +29,19 @@ structure IchApRegs where
   ap1r3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- Physical CPU interface active-priority registers ICC_AP0R0-3_EL1 /
+    ICC_AP1R0-3_EL1 (Group 0 and Group 1 banks). -/
+structure IccApRegs where
+  ap0r0 : UInt64 := 0
+  ap0r1 : UInt64 := 0
+  ap0r2 : UInt64 := 0
+  ap0r3 : UInt64 := 0
+  ap1r0 : UInt64 := 0
+  ap1r1 : UInt64 := 0
+  ap1r2 : UInt64 := 0
+  ap1r3 : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 def lrStatePendingBit : UInt64 := 1
 def lrStateActiveBit : UInt64 := 2
 
@@ -207,6 +220,9 @@ structure GicState where
   iccIgrpen1El1 : UInt64 := 1
   iccBpr1El1 : UInt64 := 0
   iccCtlrEl1 : UInt64 := 0
+  iccIgrpen0El1 : UInt64 := 1
+  iccBpr0El1 : UInt64 := 0
+  iccAp : IccApRegs := {}
   group1 : UInt64 := 0xFFFFFFFFFFFFFFFF
   /-- GICD_IGRPMODR: when DS=0, Group1 interrupts with this bit set are
       Secure Group1; the remaining Group1 interrupts are Non-secure Group1. -/
@@ -445,7 +461,7 @@ def GicState.group1AllowedMask (g : GicState) : UInt64 :=
   else g.group1NSAllowedMask ||| g.group1SAllowedMask
 
 def GicState.group0AllowedMask (g : GicState) : UInt64 :=
-  if g.group0Enabled then g.group0Mask else 0
+  if g.group0Enabled && (g.iccIgrpen0El1 &&& 1) != 0 then g.group0Mask else 0
 
 def GicState.groupAllowedMask (g : GicState) : UInt64 :=
   g.group1AllowedMask ||| g.group0AllowedMask
@@ -608,8 +624,9 @@ def GicState.pendingFiqForSecurity? (g : GicState) (secure : Bool) :
     Option Nat :=
   if secure then g.pendingSecureFiq? else g.pendingFiq?
 
-def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
-  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& g.group1NSAllowedMask &&& ~~~g.nmiMask
+private def GicState.pendingGroupIrqForMask? (g : GicState)
+    (allowed : UInt64) : Option Nat :=
+  let pre := g.pending &&& g.enabled &&& ~~~g.active &&& allowed &&& ~~~g.nmiMask
   let base := if g.routingDefault then pre else pre &&& g.routingAllowedMask
   if base == 0 then none
   else if g.prioritiesDefaultFor false then
@@ -631,6 +648,12 @@ def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
     match pick 64 0 none with
     | some (_, i) => some i
     | none => none
+
+def GicState.pendingGroup1Irq? (g : GicState) : Option Nat :=
+  g.pendingGroupIrqForMask? g.group1NSAllowedMask
+
+def GicState.pendingGroup0Irq? (g : GicState) : Option Nat :=
+  g.pendingGroupIrqForMask? g.group0AllowedMask
 
 def GicState.deactivate (g : GicState) (irq : Nat) : GicState :=
   if irq >= 8192 then
