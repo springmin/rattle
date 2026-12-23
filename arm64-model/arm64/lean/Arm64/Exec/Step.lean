@@ -3446,6 +3446,37 @@ def vTblResult (isTbx q : Bool) (numTables : Nat) (fp : FpState)
         go (i + 1) f (setVecLane acc 8 i v)
   go 0 bytes (if isTbx then vd else {})
 
+def satSignedBits (v : Int) (bits : Nat) : UInt64 :=
+  let half : Int := (2 : Int) ^ (bits - 1)
+  let lo : Int := -half
+  let hi : Int := half - 1
+  signedLaneToBits (max lo (min hi v)) bits &&& laneMaskN bits
+
+def vSqdmulhResult (kind : VSqdmulhKind) (bits : Nat) (q : Bool)
+    (vd vn vm : VReg) : VReg :=
+  let totalBits := if q then 128 else 64
+  let lanes := totalBits / bits
+  let denom : Int := (2 : Int) ^ bits
+  let half : Int := (2 : Int) ^ (bits - 1)
+  let rounding := kind != .sqdmulh
+  let rec go (fuel i : Nat) (acc : VReg) : VReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let a := vecLaneFlat vn bits i
+        let b := vecLaneFlat vm bits i
+        let prod := 2 * laneSignedN a bits * laneSignedN b bits
+        let qv := (prod + (if rounding then half else 0)) / denom
+        let val : Int :=
+          match kind with
+          | .sqdmulh | .sqrdmulh => qv
+          | .sqrdmlah =>
+              laneSignedN (vecLaneFlat vd bits i) bits + qv
+          | .sqrdmlsh =>
+              laneSignedN (vecLaneFlat vd bits i) bits - qv
+        go f (i + 1) (setVecLane acc bits i (satSignedBits val bits))
+  go lanes 0 {}
+
 def vDotProdResult (isSigned indexed q : Bool) (index : Nat)
     (vd vn vm : VReg) : VReg :=
   let conv (b : UInt64) : UInt64 :=
@@ -9592,6 +9623,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vXar _ _ _ _) => true
   | .smeZtOp (.vTbl _ _ _ _ _ _) => true
   | .smeZtOp (.vDotProd _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vSqdmulh _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9651,6 +9683,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vXar _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vTbl _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vDotProd _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSqdmulh _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -11952,6 +11985,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := s.fp.setV rd out }
               | .vDotProd isSigned indexed q index vd vn vm =>
                   let out := vDotProdResult isSigned indexed q index.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vSqdmulh kind bits q vd vn vm =>
+                  let out := vSqdmulhResult kind bits.toNat q
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>

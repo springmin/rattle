@@ -1664,6 +1664,26 @@ def decodeMops? (w : UInt32) : Option Instr :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if (w &&& 0x9F20FC00) = 0x0E20B400 then
+    let sz := (w >>> 22) &&& 3
+    if sz != 1 && sz != 2 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else 32
+      let q : Bool := ((w >>> 30) &&& 1) != 0
+      let kind : VSqdmulhKind :=
+        if ((w >>> 29) &&& 1) != 0 then .sqrdmulh else .sqdmulh
+      some (.vFp (.misc (.smeZtOp (.vSqdmulh kind bits q
+        (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0x9F20F400) = 0x0E008400 then
+    let sz := (w >>> 22) &&& 3
+    if sz != 1 && sz != 2 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else 32
+      let q : Bool := ((w >>> 30) &&& 1) != 0
+      let kind : VSqdmulhKind :=
+        if ((w >>> 11) &&& 1) != 0 then .sqrdmlsh else .sqrdmlah
+      some (.vFp (.misc (.smeZtOp (.vSqdmulh kind bits q
+        (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0x9FC0F400) = 0x0F80E000 then
     let q : Bool := ((w >>> 30) &&& 1) != 0
     let isSigned : Bool := ((w >>> 29) &&& 1) == 0

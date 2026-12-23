@@ -88,6 +88,12 @@ set +e; "$runner" "$tmp/dot"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "dot failed: exit=$rc" >&2; exit 1; }
 echo "ok dot: exit=$rc"
 
+# sqdmulh: AdvSIMD SQDMULH/SQRDMULH/SQRDMLAH/SQRDMLSH (4H/8H/2S/4S)
+build "$here/vector/sqdmulh.S" "$tmp/sqdmulh"
+set +e; "$runner" "$tmp/sqdmulh"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sqdmulh failed: exit=$rc" >&2; exit 1; }
+echo "ok sqdmulh: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

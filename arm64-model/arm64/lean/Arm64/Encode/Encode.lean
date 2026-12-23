@@ -2710,6 +2710,22 @@ def encode (i : Instr) : UInt32 :=
                     ((numTables - 1) <<< 13) |||
                     (if isTbx then (1 : UInt32) <<< 12 else 0) |||
                     (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vSqdmulh kind bits q vd vn vm =>
+                  if (bits != 16 && bits != 32) ||
+                      vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .sqdmulh => 0x0E20B400
+                      | .sqrdmulh => 0x2E20B400
+                      | .sqrdmlah => 0x2E008400
+                      | .sqrdmlsh => 0x2E008C00
+                    let sizeBits : UInt32 :=
+                      if bits == 16 then ((1 : UInt32) <<< 22)
+                      else ((2 : UInt32) <<< 22)
+                    base ||| (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      sizeBits ||| (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0
