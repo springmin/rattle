@@ -1423,7 +1423,8 @@ Implemented in `arm64/lean`:
   `-march=armv8.5-a+sve2 -O2/-O3` exercising SVE scalar+scalar memory, integer/FP
   lanes, FMAD and FP compare/select (`c-realprog-sve-O2`, `c-realprog-sve-O3`)
 - Additional ELF loader tests (`arm64-examples/elf/elf_tests.py`), syscall smoke test
-  (`arm64-examples/syscalls/syscalls.S`), Linux ABI extras, robust-list/rseq,
+  (`arm64-examples/syscalls/syscalls.S`), user-mode system-register read/write
+  (`arm64-examples/syscalls/user_sysreg.S`), Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
@@ -1503,6 +1504,10 @@ Implemented in `arm64/lean`:
   `signal_frame.S`
 - `arm64-run` process-directed `kill` selects an unblocked thread in the thread group and
   supports thread-directed `tkill(tid, sig)` delivery
+- `arm64-run` user-mode system registers: `MRS NZCV` / `MSR NZCV` condition-flag
+  read/write affecting conditional branch and `cset` semantics, plus `MRS CTR_EL0`
+  and `MRS DCZID_EL0` (modeled 64-byte cache/ZVA geometry), tested by
+  `arm64-examples/syscalls/user_sysreg.S`
 - `arm64-run` per-thread robust-list and rseq registration state (`set_robust_list`,
   `get_robust_list`, `rseq`) with cross-thread lookup, non-inherited clone state and
   validation of lengths, alignment, unregister target and busy re-registration, tested by

@@ -5,6 +5,34 @@ open Arm64 Arm64User
 open Arm64User.Linux Arm64User.Machine
 set_option maxRecDepth 8192
 
+/-- Modeled user-visible CTR_EL0 value: 64-byte I/D cache lines. -/
+private def runnerCtrEl0 : UInt64 := 0x8444C004
+
+/-- Modeled user-visible DCZID_EL0 value: 64-byte DC ZVA block size. -/
+private def runnerDczidEl0 : UInt64 := 4
+
+private def packRunnerFlags (f : Flags) : UInt64 :=
+  (if f.n then (1 : UInt64) <<< 31 else 0) |||
+  (if f.z then (1 : UInt64) <<< 30 else 0) |||
+  (if f.c then (1 : UInt64) <<< 29 else 0) |||
+  (if f.v then (1 : UInt64) <<< 28 else 0)
+
+private def unpackRunnerFlags (v : UInt64) : Flags :=
+  { n := (v &&& ((1 : UInt64) <<< 31)) != 0
+    z := (v &&& ((1 : UInt64) <<< 30)) != 0
+    c := (v &&& ((1 : UInt64) <<< 29)) != 0
+    v := (v &&& ((1 : UInt64) <<< 28)) != 0 }
+
+/-- Read a user-mode system register: NZCV/CTR_EL0/DCZID_EL0 from runner
+    state, and chip identification registers from the Chip profile. -/
+private def runnerReadSysReg? (chip : Chip) (st : State) (id : SysRegId) :
+    Option UInt64 :=
+  match id with
+  | .nzcv => some (packRunnerFlags st.flags)
+  | .ctrEl0 => some runnerCtrEl0
+  | .dczidEl0 => some runnerDczidEl0
+  | _ => chip.readSysReg? id
+
 private def writeFd (fd : UInt64) (bytes : ByteArray) : IO Unit := do
   if fd == 2 then
     let err ← IO.getStderr
@@ -1898,7 +1926,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
             IO.eprintln "arm64-run: PACFail exception encountered"
             return 1
         | .sysRead s' rd id =>
-            match chip.readSysReg? id with
+            match runnerReadSysReg? chip s' id with
             | some v =>
                 let s'' := s'.setReg rd v
                 proc := { proc with mem := s''.mem }
@@ -1924,9 +1952,33 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
             | none =>
                 IO.eprintln s!"arm64-run: unsupported MRS system register {repr id}"
                 return 1
-        | .sysWrite _ _ _ =>
-            IO.eprintln "arm64-run: MSR is not supported by the user-mode runner"
-            return 1
+        | .sysWrite s' id rn =>
+            match id with
+            | .nzcv =>
+                let s'' := { s' with flags := unpackRunnerFlags (s'.getReg rn) }
+                proc := { proc with mem := s''.mem }
+                processes := propagateVm processes proc
+                threads := threads.set! idx { threads[idx]! with
+                  cpu := s''
+                  clearTid := threadClearTid
+                  robustListHead := threadRobustHead
+                  robustListLen := threadRobustLen
+                  rseqArea := threadRseqArea
+                  rseqLen := threadRseqLen
+                  rseqSig := threadRseqSig
+                  signals := threadSignals
+                  sigMeta := threadSigMeta
+                  sigQueue := threadSigQueue
+                  altStack := threadAlt
+                  waitingFutex := threadWaiting
+                  waitingWait4 := threadWait4
+                  waitingWaitid := threadWaitid
+                  waitingPipeRead := threadPipeRead
+                  restartPc := threadRestartPc }
+                current := (idx + 1) % threads.size
+            | _ =>
+                IO.eprintln s!"arm64-run: unsupported MSR system register {repr id}"
+                return 1
         | .hvc _ _ =>
             IO.eprintln "arm64-run: HVC is not supported by the user-mode runner"
             return 1

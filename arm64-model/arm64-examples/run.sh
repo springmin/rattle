@@ -215,6 +215,12 @@ set +e; "$runner" "$tmp/syscalls"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "syscalls failed: exit=$rc" >&2; exit 1; }
 echo "ok syscalls: exit=$rc"
 
+# user_sysreg: MRS/MSR NZCV and MRS CTR_EL0/DCZID_EL0
+build "$here/syscalls/user_sysreg.S" "$tmp/user_sysreg"
+set +e; "$runner" "$tmp/user_sysreg"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "user_sysreg failed: exit=$rc" >&2; exit 1; }
+echo "ok user_sysreg: exit=$rc"
+
 # linux_abi: getgid/getegid, set_tid_address/clear_child_tid, getrandom, writev/readv
 build "$here/syscalls/linux_abi.S" "$tmp/linux_abi"
 set +e
