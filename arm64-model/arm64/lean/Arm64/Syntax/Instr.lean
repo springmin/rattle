@@ -309,6 +309,10 @@ inductive VSqdmulhKind where
   | sqdmulh | sqrdmulh | sqrdmlah | sqrdmlsh
 deriving DecidableEq, Repr, Inhabited
 
+inductive VSqdmullKind where
+  | sqdmull | sqdmlal | sqdmlsl
+deriving DecidableEq, Repr, Inhabited
+
 inductive MteMemKind where
   | stg | stzg | st2g | stz2g | ldg
 deriving DecidableEq, Repr, Inhabited
@@ -506,6 +510,7 @@ inductive SmeZtOp where
   | vTbl (isTbx q : Bool) (numTables : UInt32) (rd rn rm : Reg)
   | vDotProd (isSigned indexed q : Bool) (index : UInt32) (vd vn vm : Reg)
   | vSqdmulh (kind : VSqdmulhKind) (bits : UInt32) (q : Bool) (vd vn vm : Reg)
+  | vSqdmull (kind : VSqdmullKind) (isHigh : Bool) (srcBits : UInt32) (vd vn vm : Reg)
   | mteAddSubG (isSub : Bool) (imm6 imm4 : UInt32) (rd rn : Reg)
   | mteIrg (rd rn rm : Reg)
   | mteGmi (rd rn rm : Reg)

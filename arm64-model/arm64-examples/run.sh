@@ -94,6 +94,12 @@ set +e; "$runner" "$tmp/sqdmulh"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sqdmulh failed: exit=$rc" >&2; exit 1; }
 echo "ok sqdmulh: exit=$rc"
 
+# sqdmull: AdvSIMD SQDMULL/SQDMLAL/SQDMLSL long and upper-half forms
+build "$here/vector/sqdmull.S" "$tmp/sqdmull"
+set +e; "$runner" "$tmp/sqdmull"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sqdmull failed: exit=$rc" >&2; exit 1; }
+echo "ok sqdmull: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

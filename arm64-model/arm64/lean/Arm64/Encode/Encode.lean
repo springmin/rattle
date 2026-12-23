@@ -2726,6 +2726,21 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (if q then ((1 : UInt32) <<< 30) else 0) |||
                       sizeBits ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSqdmull kind isHigh srcBits vd vn vm =>
+                  if (srcBits != 16 && srcBits != 32) ||
+                      vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .sqdmull => 0x0E20D000
+                      | .sqdmlal => 0x0E209000
+                      | .sqdmlsl => 0x0E20B000
+                    let sizeBits : UInt32 :=
+                      if srcBits == 16 then ((1 : UInt32) <<< 22)
+                      else ((2 : UInt32) <<< 22)
+                    base ||| (if isHigh then ((1 : UInt32) <<< 30) else 0) |||
+                      sizeBits ||| (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0
