@@ -36,7 +36,7 @@ def ichHcrUieBit : UInt64 := 2
 def ichHcrLrEnpieBit : UInt64 := 4
 def ichHcrNpieBit : UInt64 := 8
 
-def defaultListRegs : List VgicListReg := [{}, {}, {}, {}]
+def defaultListRegs : List VgicListReg := List.replicate 16 ({} : VgicListReg)
 def defaultGicPriorities : List UInt8 := List.replicate 64 0x80
 /-- Number of per-interrupt priority banks (Secure and Non-secure). -/
 def gicNumPriorityBanks : Nat := 2
@@ -2807,7 +2807,7 @@ def GicState.getIchLr (g : GicState) (idx : Nat) : UInt64 :=
   | none => 0
 
 def GicState.setIchLr (g : GicState) (idx : Nat) (v : UInt64) : GicState :=
-  if idx < 4 then g.writeListReg idx (vgicListRegOfRaw v) else g
+  if idx < g.listRegs.length then g.writeListReg idx (vgicListRegOfRaw v) else g
 
 theorem vgic_lr_raw_vintid_roundtrip :
     let lr : VgicListReg := {

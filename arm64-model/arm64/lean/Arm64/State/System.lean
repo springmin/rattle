@@ -2874,8 +2874,11 @@ def sysRegClass : SysRegId → SysRegClass
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
-  | .ichHcrEl2 | .ichVmcrEl2 | .ichLr0El2 | .ichLr1El2
-  | .ichLr2El2 | .ichLr3El2
+  | .ichHcrEl2 | .ichVmcrEl2
+  | .ichLr0El2 | .ichLr1El2 | .ichLr2El2 | .ichLr3El2
+  | .ichLr4El2 | .ichLr5El2 | .ichLr6El2 | .ichLr7El2 | .ichLr8El2
+  | .ichLr9El2 | .ichLr10El2 | .ichLr11El2 | .ichLr12El2
+  | .ichLr13El2 | .ichLr14El2 | .ichLr15El2
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3

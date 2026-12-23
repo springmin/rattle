@@ -1245,10 +1245,26 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53C0000 then some .vpidrEl2
   else if base = 0xD53CCB00 then some .ichHcrEl2
   else if base = 0xD53CCBE0 then some .ichVmcrEl2
-  else if base = 0xD53CCC00 then some .ichLr0El2
-  else if base = 0xD53CCC20 then some .ichLr1El2
-  else if base = 0xD53CCC40 then some .ichLr2El2
-  else if base = 0xD53CCC60 then some .ichLr3El2
+  else if base >= 0xD53CCC00 && base <= 0xD53CCDE0 &&
+      (base &&& (0x1F : UInt32)) == 0 then
+    match (((base >>> 5) &&& (0xF : UInt32)).toNat) with
+    | 0 => some .ichLr0El2
+    | 1 => some .ichLr1El2
+    | 2 => some .ichLr2El2
+    | 3 => some .ichLr3El2
+    | 4 => some .ichLr4El2
+    | 5 => some .ichLr5El2
+    | 6 => some .ichLr6El2
+    | 7 => some .ichLr7El2
+    | 8 => some .ichLr8El2
+    | 9 => some .ichLr9El2
+    | 10 => some .ichLr10El2
+    | 11 => some .ichLr11El2
+    | 12 => some .ichLr12El2
+    | 13 => some .ichLr13El2
+    | 14 => some .ichLr14El2
+    | 15 => some .ichLr15El2
+    | _ => none
   else if base = 0xD53E1100 then some .scrEl3
   else if base = 0xD53EC000 then some .vbarEl3
   else if base = 0xD53E4020 then some .elrEl3

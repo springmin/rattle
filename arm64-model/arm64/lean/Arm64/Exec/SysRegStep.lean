@@ -273,6 +273,18 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ichLr1El2 => m.gic.getIchLr 1
   | .ichLr2El2 => m.gic.getIchLr 2
   | .ichLr3El2 => m.gic.getIchLr 3
+  | .ichLr4El2 => m.gic.getIchLr 4
+  | .ichLr5El2 => m.gic.getIchLr 5
+  | .ichLr6El2 => m.gic.getIchLr 6
+  | .ichLr7El2 => m.gic.getIchLr 7
+  | .ichLr8El2 => m.gic.getIchLr 8
+  | .ichLr9El2 => m.gic.getIchLr 9
+  | .ichLr10El2 => m.gic.getIchLr 10
+  | .ichLr11El2 => m.gic.getIchLr 11
+  | .ichLr12El2 => m.gic.getIchLr 12
+  | .ichLr13El2 => m.gic.getIchLr 13
+  | .ichLr14El2 => m.gic.getIchLr 14
+  | .ichLr15El2 => m.gic.getIchLr 15
   | .svcr => m.cpu.sme.svcr
   | .fpmr => m.cpu.fpmr &&& fpmrWritableMask
   | .tco => if m.sys.pstate.tco then spsrTcoBit else 0
@@ -715,6 +727,18 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .ichLr1El2 => { m with gic := m.gic.setIchLr 1 v }
   | .ichLr2El2 => { m with gic := m.gic.setIchLr 2 v }
   | .ichLr3El2 => { m with gic := m.gic.setIchLr 3 v }
+  | .ichLr4El2 => { m with gic := m.gic.setIchLr 4 v }
+  | .ichLr5El2 => { m with gic := m.gic.setIchLr 5 v }
+  | .ichLr6El2 => { m with gic := m.gic.setIchLr 6 v }
+  | .ichLr7El2 => { m with gic := m.gic.setIchLr 7 v }
+  | .ichLr8El2 => { m with gic := m.gic.setIchLr 8 v }
+  | .ichLr9El2 => { m with gic := m.gic.setIchLr 9 v }
+  | .ichLr10El2 => { m with gic := m.gic.setIchLr 10 v }
+  | .ichLr11El2 => { m with gic := m.gic.setIchLr 11 v }
+  | .ichLr12El2 => { m with gic := m.gic.setIchLr 12 v }
+  | .ichLr13El2 => { m with gic := m.gic.setIchLr 13 v }
+  | .ichLr14El2 => { m with gic := m.gic.setIchLr 14 v }
+  | .ichLr15El2 => { m with gic := m.gic.setIchLr 15 v }
   | .svcr => { m with cpu := m.cpu.writeSvcr v }
   | .fpmr => { m with cpu := { m.cpu with fpmr := v &&& fpmrWritableMask } }
   | .scrEl3 =>

@@ -219,6 +219,18 @@ pub data SysRegId : Type 0 where
   ichLr1El2 : SysRegId
   ichLr2El2 : SysRegId
   ichLr3El2 : SysRegId
+  ichLr4El2 : SysRegId
+  ichLr5El2 : SysRegId
+  ichLr6El2 : SysRegId
+  ichLr7El2 : SysRegId
+  ichLr8El2 : SysRegId
+  ichLr9El2 : SysRegId
+  ichLr10El2 : SysRegId
+  ichLr11El2 : SysRegId
+  ichLr12El2 : SysRegId
+  ichLr13El2 : SysRegId
+  ichLr14El2 : SysRegId
+  ichLr15El2 : SysRegId
   actlrEl1 : SysRegId
   sctlr2El1 : SysRegId
   sctlr2El2 : SysRegId
@@ -466,6 +478,18 @@ sysRegCode ichLr0El2 = 0xD53CCC00
 sysRegCode ichLr1El2 = 0xD53CCC20
 sysRegCode ichLr2El2 = 0xD53CCC40
 sysRegCode ichLr3El2 = 0xD53CCC60
+sysRegCode ichLr4El2 = 0xD53CCC80
+sysRegCode ichLr5El2 = 0xD53CCCA0
+sysRegCode ichLr6El2 = 0xD53CCCC0
+sysRegCode ichLr7El2 = 0xD53CCCE0
+sysRegCode ichLr8El2 = 0xD53CCD00
+sysRegCode ichLr9El2 = 0xD53CCD20
+sysRegCode ichLr10El2 = 0xD53CCD40
+sysRegCode ichLr11El2 = 0xD53CCD60
+sysRegCode ichLr12El2 = 0xD53CCD80
+sysRegCode ichLr13El2 = 0xD53CCDA0
+sysRegCode ichLr14El2 = 0xD53CCDC0
+sysRegCode ichLr15El2 = 0xD53CCDE0
 sysRegCode iccRprEl1 = 0xD538CB60
 sysRegCode iccHppir1El1 = 0xD538CC40
 sysRegCode iccDirEl1 = 0xD538CB20

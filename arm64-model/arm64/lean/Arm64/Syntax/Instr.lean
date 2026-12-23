@@ -1043,7 +1043,11 @@ inductive SysRegId where
   | spEl0 | spEl1 | nzcv | daif | currentEl | spsel | tco
   | pan | uao | dit | ssbs | allint
   | cntvoffEl2 | cnthctlEl2 | sctlrEl2 | ttbr0El2 | tcrEl2 | mairEl2 | vpidrEl2
-  | ichHcrEl2 | ichVmcrEl2 | ichLr0El2 | ichLr1El2 | ichLr2El2 | ichLr3El2
+  | ichHcrEl2 | ichVmcrEl2
+  | ichLr0El2 | ichLr1El2 | ichLr2El2 | ichLr3El2 | ichLr4El2
+  | ichLr5El2 | ichLr6El2 | ichLr7El2 | ichLr8El2 | ichLr9El2
+  | ichLr10El2 | ichLr11El2 | ichLr12El2 | ichLr13El2 | ichLr14El2
+  | ichLr15El2
   | svcr
   | fpmr
   | scrEl3 | vbarEl3 | elrEl3 | spsrEl3 | esrEl3 | farEl3
@@ -1285,6 +1289,18 @@ def SysRegId.code : SysRegId → UInt32
   | .ichLr1El2 => 0xD53CCC20
   | .ichLr2El2 => 0xD53CCC40
   | .ichLr3El2 => 0xD53CCC60
+  | .ichLr4El2 => 0xD53CCC80
+  | .ichLr5El2 => 0xD53CCCA0
+  | .ichLr6El2 => 0xD53CCCC0
+  | .ichLr7El2 => 0xD53CCCE0
+  | .ichLr8El2 => 0xD53CCD00
+  | .ichLr9El2 => 0xD53CCD20
+  | .ichLr10El2 => 0xD53CCD40
+  | .ichLr11El2 => 0xD53CCD60
+  | .ichLr12El2 => 0xD53CCD80
+  | .ichLr13El2 => 0xD53CCDA0
+  | .ichLr14El2 => 0xD53CCDC0
+  | .ichLr15El2 => 0xD53CCDE0
   | .svcr => 0xD53B4240
   | .fpmr => 0xD53B4440
   | .scrEl3 => 0xD53E1100
