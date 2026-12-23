@@ -2763,6 +2763,20 @@ def encode (i : Instr) : UInt32 :=
                       | .usmmla => 0x4E80AC00
                     base ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFcmla bits q rot vd vn vm =>
+                  if (bits != 16 && bits != 32) || rot > 3 ||
+                      vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let sizeBits : UInt32 :=
+                      if bits == 16 then ((1 : UInt32) <<< 22)
+                      else ((2 : UInt32) <<< 22)
+                    (0x2E00C400 : UInt32) |||
+                      (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      sizeBits |||
+                      ((rot &&& 1) <<< 11) |||
+                      (((rot >>> 1) &&& 1) <<< 12) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0

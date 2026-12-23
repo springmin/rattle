@@ -112,6 +112,12 @@ set +e; "$runner" "$tmp/mmla"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mmla failed: exit=$rc" >&2; exit 1; }
 echo "ok mmla: exit=$rc"
 
+# fcmla: AdvSIMD FCMLA complex multiply-accumulate rotations/sizes
+build_arch armv8.3-a+fp16 "$here/vector/fcmla.S" "$tmp/fcmla"
+set +e; "$runner" "$tmp/fcmla"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fcmla failed: exit=$rc" >&2; exit 1; }
+echo "ok fcmla: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"
