@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5299 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5319 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -760,6 +760,12 @@ Implemented in `arm64/lean`:
   and propagation, exact FP16/FP32/FP64 rounding, encode/decode,
   FP access checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFpRecp.lean,
+  Scalar FMULX/FRECPS/FRSQRTS: scalar H/S/D floating-point extended
+  multiply and reciprocal-step instructions sharing the same 0*Inf,
+  signed-zero, infinity, NaN and FP16/FP32/FP64 rounding semantics,
+  with scalar destination upper-bit clearing, encode/decode, FP access
+  checks and FA64 streaming gating, and
+  Arm64Example/AdvSimdFpRecpScalar.lean,
   MTE tag memory and tag-manipulation instructions: State allocation-tag
   memory per 16-byte granule, ADDG/SUBG tag-offset address arithmetic with
   GCR_EL1.Exclude and MTE enable, IRG deterministic non-excluded tag
@@ -1361,8 +1367,8 @@ Implemented in `arm64/lean`:
   `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
   `vector/mmla.S`, `vector/fcmla.S`, `vector/bf16.S`,
-  `vector/fcmla_idx.S`, `vector/fp_by_elem.S`, `vector/fp_recp.S`),
-  FP/SIMD assembly test
+  `vector/fcmla_idx.S`, `vector/fp_by_elem.S`, `vector/fp_recp.S`,
+  `vector/fp_recp_scalar.S`), FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), CRC32/SHA3 instruction tests
   (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`) and TBL/TBX
   table lookup tests (`arm64-examples/vector/tbl.S`), plus the compiled freestanding C file/mmap and

@@ -142,6 +142,12 @@ set +e; "$runner" "$tmp/fp_recp"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_recp failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_recp: exit=$rc"
 
+# fp_recp_scalar: scalar FMULX/FRECPS/FRSQRTS H/S/D forms
+build_arch armv8.3-a+fp16 "$here/vector/fp_recp_scalar.S" "$tmp/fp_recp_scalar"
+set +e; "$runner" "$tmp/fp_recp_scalar"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_recp_scalar failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_recp_scalar: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

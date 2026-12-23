@@ -646,6 +646,7 @@ pub data Instr : Type 0 where
   vFcmlaIdx : ℕ → Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   vFpByElem : ℕ → ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
+  vFpRecpScalar : ℕ → ℕ → Reg → Reg → Reg → Instr
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
@@ -4753,3 +4754,23 @@ abbrev pub vFpRecpMask : ℕ
 vFpRecpMask = 0xBFE0FC00
 abbrev pub vFpRecpQBit : ℕ
 vFpRecpQBit = 30
+abbrev pub vFpRecpScalarFmulxHBase : ℕ
+vFpRecpScalarFmulxHBase = 0x5E401C00
+abbrev pub vFpRecpScalarFrecpsHBase : ℕ
+vFpRecpScalarFrecpsHBase = 0x5E403C00
+abbrev pub vFpRecpScalarFrsqrtsHBase : ℕ
+vFpRecpScalarFrsqrtsHBase = 0x5EC03C00
+abbrev pub vFpRecpScalarFmulxSBase : ℕ
+vFpRecpScalarFmulxSBase = 0x5E20DC00
+abbrev pub vFpRecpScalarFrecpsSBase : ℕ
+vFpRecpScalarFrecpsSBase = 0x5E20FC00
+abbrev pub vFpRecpScalarFrsqrtsSBase : ℕ
+vFpRecpScalarFrsqrtsSBase = 0x5EA0FC00
+abbrev pub vFpRecpScalarFmulxDBase : ℕ
+vFpRecpScalarFmulxDBase = 0x5E60DC00
+abbrev pub vFpRecpScalarFrecpsDBase : ℕ
+vFpRecpScalarFrecpsDBase = 0x5E60FC00
+abbrev pub vFpRecpScalarFrsqrtsDBase : ℕ
+vFpRecpScalarFrsqrtsDBase = 0x5EE0FC00
+abbrev pub vFpRecpScalarMask : ℕ
+vFpRecpScalarMask = 0xFFE0FC00

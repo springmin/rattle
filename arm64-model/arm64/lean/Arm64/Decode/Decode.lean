@@ -1684,6 +1684,33 @@ def decode? (w : UInt32) : Option Instr :=
     let isN2 : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vBfCvtN isN2
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E401C00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .fmulx 16
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E403C00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .frecps 16
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5EC03C00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .frsqrts 16
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E20DC00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .fmulx 32
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E20FC00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .frecps 32
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5EA0FC00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .frsqrts 32
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E60DC00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .fmulx 64
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5E60FC00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .frecps 64
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x5EE0FC00 then
+    some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .frsqrts 64
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xBFE0FC00) = 0x0E401C00 then
     let q : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vFpRecpStep .fmulx 16 q

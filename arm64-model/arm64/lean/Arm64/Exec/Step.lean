@@ -3587,6 +3587,26 @@ def vFcmlaResult (bits : Nat) (q : Bool) (rot : Nat)
   let acc0 : VReg := if q then vd else { lo := vd.lo, hi := 0 }
   go pairs 0 0 acc0
 
+def vFpRecpScalarResult (kind : VFpRecpKind) (bits : Nat)
+    (hd sn sm : Reg) (fp : FpState) : FpState :=
+  let read (r : Reg) : UInt64 :=
+    if bits == 16 then (fp.getH r).toUInt64
+    else if bits == 32 then (fp.getS r).toUInt64
+    else fp.getD r
+  let x := read sn
+  let y := read sm
+  let res : UInt64 :=
+    match kind with
+    | .fmulx => vecFpMulxLane bits x y
+    | .frecps => vecFpRecpStepLane bits false x y
+    | .frsqrts => vecFpRecpStepLane bits true x y
+  let out : VReg :=
+    if bits == 16 then { lo := res &&& (0xFFFF : UInt64), hi := 0 }
+    else if bits == 32 then
+      { lo := res &&& (0xFFFFFFFF : UInt64), hi := 0 }
+    else { lo := res, hi := 0 }
+  fp.setV hd out
+
 def vFpRecpStepResult (kind : VFpRecpKind) (bits : Nat) (q : Bool)
     (vd vn vm : VReg) : VReg :=
   let size : VecSize :=
@@ -9932,6 +9952,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpByElem _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
+  | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -10003,6 +10024,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpByElem _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -12354,6 +12376,9 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let out := vFpRecpStepResult kind bits.toNat q
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
+              | .vFpRecpScalar kind bits hd sn sm =>
+                  let fp' := vFpRecpScalarResult kind bits.toNat hd sn sm s.fp
+                  .running { next with fp := fp' }
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   let base := s.getReg rn true
                   let offset := UInt64.ofNat (imm6.toNat * 16)
