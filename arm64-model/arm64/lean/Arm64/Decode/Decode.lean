@@ -1684,6 +1684,35 @@ def decode? (w : UInt32) : Option Instr :=
     let isN2 : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vBfCvtN isN2
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xBF003400) = 0x0F001000 then
+    let sz := (w >>> 22) &&& 3
+    if sz == 1 then none
+    else
+      let bits : UInt32 :=
+        if sz == 0 then 16 else if sz == 2 then 32 else 64
+      let q : Bool := ((w >>> 30) &&& 1) != 0
+      let opBits := (w >>> 14) &&& 3
+      if opBits == 3 then none
+      else
+        let kind : VFpByElemKind :=
+          if opBits == 0 then .fmla else if opBits == 1 then .fmls else .fmul
+        let b21 : UInt32 := (w >>> 21) &&& 1
+        let b20 : UInt32 := (w >>> 20) &&& 1
+        let b11 : UInt32 := (w >>> 11) &&& 1
+        if bits == 16 then
+          let vmN : Nat := ((w >>> 16) &&& 0xF).toNat
+          let index : UInt32 := b20 ||| (b21 <<< 1) ||| (b11 <<< 2)
+          some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
+            (regField w 0) (regField w 5) (x vmN)))))
+        else if bits == 32 then
+          let index : UInt32 := b21 ||| (b11 <<< 1)
+          some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
+            (regField w 0) (regField w 5) (regField w 16)))))
+        else if !q || b21 != 0 then none
+        else
+          let index : UInt32 := b11
+          some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
+            (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xBF009400) = 0x2F001000 then
     let sz := (w >>> 22) &&& 3
     if sz != 1 && sz != 2 then none

@@ -3483,6 +3483,23 @@ def vFcmlaResult (bits : Nat) (q : Bool) (rot : Nat)
   let acc0 : VReg := if q then vd else { lo := vd.lo, hi := 0 }
   go pairs 0 0 acc0
 
+def vFpByElemResult (kind : VFpByElemKind) (bits : Nat) (q : Bool)
+    (index : Nat) (vd vn vm : VReg) : VReg :=
+  let size : VecSize :=
+    if bits == 16 then (if q then .h8 else .h4)
+    else if bits == 32 then (if q then .s4 else .s2)
+    else .d2
+  let m := vecLaneFlat vm bits index
+  match kind with
+  | .fmla =>
+      vecMap2 size (fun a n =>
+        vecFpFmaLane size a n m) vd vn
+  | .fmls =>
+      vecMap2 size (fun a n =>
+        vecFpFmaLane size a (vecFpUnaryLane size .fneg n) m) vd vn
+  | .fmul =>
+      vecMap1 size (fun n => vecFpBinLane size .fmul n m) vn
+
 def vFcmlaIdxResult (bits : Nat) (q : Bool) (index rot : Nat)
     (vd vn vm : VReg) : VReg :=
   let mask := laneMaskN bits
@@ -9798,6 +9815,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vBfCvtScalar _ _) => true
   | .smeZtOp (.vBfCvtN _ _ _) => true
   | .smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vFpByElem _ _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9867,6 +9885,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vBfCvtScalar _ _))) => true
   | .vFp (.misc (.smeZtOp (.vBfCvtN _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpByElem _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -12208,6 +12227,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vFcmlaIdx bits q index rot vd vn vm =>
                   let out := vFcmlaIdxResult bits.toNat q
                     index.toNat rot.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vFpByElem kind bits q index vd vn vm =>
+                  let out := vFpByElemResult kind bits.toNat q index.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>

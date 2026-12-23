@@ -644,6 +644,7 @@ pub data Instr : Type 0 where
   vBfCvtScalar : Reg → Reg → Instr
   vBfCvtN : Bool → Reg → Reg → Instr
   vFcmlaIdx : ℕ → Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
+  vFpByElem : ℕ → ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
@@ -4713,3 +4714,19 @@ abbrev pub vFcmlaIdxLowBit : ℕ
 vFcmlaIdxLowBit = 21
 abbrev pub vFcmlaIdxHighBit : ℕ
 vFcmlaIdxHighBit = 11
+abbrev pub vFpByElemBase : ℕ
+vFpByElemBase = 0x0F001000
+abbrev pub vFpByElemMask : ℕ
+vFpByElemMask = 0xBF003400
+abbrev pub vFpByElemQBit : ℕ
+vFpByElemQBit = 30
+abbrev pub vFpByElemSizeShift : ℕ
+vFpByElemSizeShift = 22
+abbrev pub vFpByElemOpShift : ℕ
+vFpByElemOpShift = 14
+abbrev pub vFpByElemLowBit : ℕ
+vFpByElemLowBit = 21
+abbrev pub vFpByElemMidBit : ℕ
+vFpByElemMidBit = 20
+abbrev pub vFpByElemHighBit : ℕ
+vFpByElemHighBit = 11

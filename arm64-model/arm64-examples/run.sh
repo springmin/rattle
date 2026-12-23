@@ -130,6 +130,12 @@ set +e; "$runner" "$tmp/fcmla_idx"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fcmla_idx failed: exit=$rc" >&2; exit 1; }
 echo "ok fcmla_idx: exit=$rc"
 
+# fp_by_elem: AdvSIMD by-element FMLA/FMLS/FMUL for 2S/4S/4H/8H/2D
+build_arch armv8.3-a+fp16 "$here/vector/fp_by_elem.S" "$tmp/fp_by_elem"
+set +e; "$runner" "$tmp/fp_by_elem"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_by_elem failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_by_elem: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"
