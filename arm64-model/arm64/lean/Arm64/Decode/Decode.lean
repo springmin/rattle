@@ -5562,6 +5562,9 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fcvtzs (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x9E790000 then
     some (.fcvtzu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1E7E0000 then
+    some (.vFp (.misc (.smeZtOp (.vFjcvtzs
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFFFFC00) = 0x1EE20000 then
     some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .scvtfW
       (regField w 0) (regField w 5)))))

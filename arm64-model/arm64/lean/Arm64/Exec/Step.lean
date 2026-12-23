@@ -877,6 +877,41 @@ def fp16ToIntResult (isSigned is64 : Bool) (x : UInt64) : UInt64 :=
       let res := Float.toUInt64 f
       if is64 then res else res &&& 0xFFFFFFFF
 
+def fp64Fjcvtzs (x : UInt64) : UInt32 × Bool :=
+  let sign := ((x >>> 63) &&& 1) != 0
+  let exp := ((x >>> 52) &&& 0x7FF).toNat
+  let frac := x &&& 0xFFFFFFFFFFFFF
+  if exp == 0x7FF then (0, false)
+  else if exp == 0 && frac == 0 then (0, !sign)
+  else if exp == 0 then (0, false)
+  else if exp < 1023 then (0, false)
+  else
+    let e := exp - 1023
+    let mant : UInt64 := ((1 : UInt64) <<< 52) ||| frac
+    if e >= 52 then
+      let shift := e - 52
+      let low : UInt32 :=
+        if shift >= 32 then 0
+        else (((mant &&& 0xFFFFFFFF) <<< UInt64.ofNat shift) &&&
+          0xFFFFFFFF).toUInt32
+      let inRange : Bool :=
+        if !sign then e <= 30
+        else (e < 31) || (e == 31 && frac == 0)
+      let res : UInt32 := if sign then (0 : UInt32) - low else low
+      (res, inRange)
+    else
+      let fshift := 52 - e
+      let intpart : UInt64 := mant >>> UInt64.ofNat fshift
+      let remMask : UInt64 :=
+        ((1 : UInt64) <<< UInt64.ofNat fshift) - 1
+      let exact := (mant &&& remMask) == 0
+      let low := (intpart &&& 0xFFFFFFFF).toUInt32
+      let inRange : Bool :=
+        if !sign then intpart <= 0x7FFFFFFF
+        else intpart <= 0x80000000
+      let res : UInt32 := if sign then (0 : UInt32) - low else low
+      (res, exact && inRange)
+
 def fp16ToIntRounded (mode : FCvtIntSKind) (is64 : Bool)
     (x : UInt64) : UInt64 :=
   let x := x &&& (0xFFFF : UInt64)
@@ -10314,6 +10349,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpScalarHCvt _ _ _) => true
   | .smeZtOp (.vFpScalarHIntCvt _ _ _) => true
   | .smeZtOp (.vFpScalarHRoundCvt _ _ _ _) => true
+  | .smeZtOp (.vFjcvtzs _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10397,6 +10433,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpScalarHCvt _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHIntCvt _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHRoundCvt _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFjcvtzs _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -12799,6 +12836,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vFpScalarHRoundCvt mode is64 rd rn =>
                   let res := fp16ToIntRounded mode is64 (s.fp.getH rn).toUInt64
                   .running (next.setReg rd res)
+              | .vFjcvtzs rd rn =>
+                  let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
+                  let flags : Flags :=
+                    { n := false, z := exact, c := false, v := false }
+                  .running ((next.setReg rd res.toUInt64).setFlags flags)
               | .vFpRecpStep kind bits q vd vn vm =>
                   let out := vFpRecpStepResult kind bits.toNat q
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)

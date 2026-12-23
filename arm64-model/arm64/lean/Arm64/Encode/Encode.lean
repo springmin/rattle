@@ -2956,6 +2956,10 @@ def encode (i : Instr) : UInt32 :=
                       | .mu => 0x1EF10000
                     (base ||| (if is64 then ((1 : UInt32) <<< 31) else 0)) |||
                       (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFjcvtzs rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else (0x1E7E0000 : UInt32) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .vFpByElemScalar kind bits index hd sn vm =>
                   let maxIdx : UInt32 :=
                     if bits == 16 then 8 else if bits == 32 then 4 else 2
