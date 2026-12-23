@@ -6,7 +6,7 @@ import Arm64.State.FpSimd
 namespace Arm64
 
 set_option maxRecDepth 8192
-set_option maxHeartbeats 800000
+set_option maxHeartbeats 2000000
 
 def field (w : UInt32) (lo len : Nat) : UInt32 :=
   (w >>> UInt32.ofNat lo) &&& ((1 : UInt32) <<< UInt32.ofNat len) - 1
@@ -1661,6 +1661,73 @@ def decodeMops? (w : UInt32) : Option Instr :=
           (regField w 0) (regField w 16) (regField w 5)))))
   else none
 
+/-- Decode AdvSIMD vector by-element FMLA/FMLS/FMUL/FMULX. -/
+def decodeFpByElem? (w : UInt32) (isFmulx : Bool) : Option Instr :=
+  let sz := (w >>> 22) &&& 3
+  if sz == 1 then none
+  else
+    let bits : UInt32 :=
+      if sz == 0 then 16 else if sz == 2 then 32 else 64
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    let opBits := (w >>> 14) &&& 3
+    let build (kind : VFpByElemKind) : Option Instr :=
+      let b21 : UInt32 := (w >>> 21) &&& 1
+      let b20 : UInt32 := (w >>> 20) &&& 1
+      let b11 : UInt32 := (w >>> 11) &&& 1
+      if bits == 16 then
+        let vmN : Nat := ((w >>> 16) &&& 0xF).toNat
+        let index : UInt32 := b20 ||| (b21 <<< 1) ||| (b11 <<< 2)
+        some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
+          (regField w 0) (regField w 5) (x vmN)))))
+      else if bits == 32 then
+        let index : UInt32 := b21 ||| (b11 <<< 1)
+        some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
+          (regField w 0) (regField w 5) (regField w 16)))))
+      else if !q || b21 != 0 then none
+      else
+        let index : UInt32 := b11
+        some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
+          (regField w 0) (regField w 5) (regField w 16)))))
+    if isFmulx then
+      if opBits == 2 then build .fmulx else none
+    else if opBits == 0 then build .fmla
+    else if opBits == 1 then build .fmls
+    else if opBits == 2 then build .fmul
+    else none
+
+/-- Decode scalar by-element FMLA/FMLS/FMUL/FMULX. -/
+def decodeFpByElemScalar? (w : UInt32) (isFmulx : Bool) : Option Instr :=
+  let sz := (w >>> 22) &&& 3
+  if sz == 1 then none
+  else
+    let bits : UInt32 :=
+      if sz == 0 then 16 else if sz == 2 then 32 else 64
+    let opBits := (w >>> 14) &&& 3
+    let build (kind : VFpByElemKind) : Option Instr :=
+      let b21 : UInt32 := (w >>> 21) &&& 1
+      let b20 : UInt32 := (w >>> 20) &&& 1
+      let b11 : UInt32 := (w >>> 11) &&& 1
+      if bits == 16 then
+        let vmN : Nat := ((w >>> 16) &&& 0xF).toNat
+        let index : UInt32 := b20 ||| (b21 <<< 1) ||| (b11 <<< 2)
+        some (.vFp (.misc (.smeZtOp (.vFpByElemScalar kind bits index
+          (regField w 0) (regField w 5) (x vmN)))))
+      else if bits == 32 then
+        let index : UInt32 := b21 ||| (b11 <<< 1)
+        some (.vFp (.misc (.smeZtOp (.vFpByElemScalar kind bits index
+          (regField w 0) (regField w 5) (regField w 16)))))
+      else if b21 != 0 then none
+      else
+        let index : UInt32 := b11
+        some (.vFp (.misc (.smeZtOp (.vFpByElemScalar kind bits index
+          (regField w 0) (regField w 5) (regField w 16)))))
+    if isFmulx then
+      if opBits == 2 then build .fmulx else none
+    else if opBits == 0 then build .fmla
+    else if opBits == 1 then build .fmls
+    else if opBits == 2 then build .fmul
+    else none
+
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
@@ -1772,35 +1839,14 @@ def decode? (w : UInt32) : Option Instr :=
     if !q then none
     else some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frsqrts 64 q
       (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF003400) = 0x5F001000 then
+    decodeFpByElemScalar? w false
+  else if (w &&& 0xFF003400) = 0x7F001000 then
+    decodeFpByElemScalar? w true
   else if (w &&& 0xBF003400) = 0x0F001000 then
-    let sz := (w >>> 22) &&& 3
-    if sz == 1 then none
-    else
-      let bits : UInt32 :=
-        if sz == 0 then 16 else if sz == 2 then 32 else 64
-      let q : Bool := ((w >>> 30) &&& 1) != 0
-      let opBits := (w >>> 14) &&& 3
-      if opBits == 3 then none
-      else
-        let kind : VFpByElemKind :=
-          if opBits == 0 then .fmla else if opBits == 1 then .fmls else .fmul
-        let b21 : UInt32 := (w >>> 21) &&& 1
-        let b20 : UInt32 := (w >>> 20) &&& 1
-        let b11 : UInt32 := (w >>> 11) &&& 1
-        if bits == 16 then
-          let vmN : Nat := ((w >>> 16) &&& 0xF).toNat
-          let index : UInt32 := b20 ||| (b21 <<< 1) ||| (b11 <<< 2)
-          some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
-            (regField w 0) (regField w 5) (x vmN)))))
-        else if bits == 32 then
-          let index : UInt32 := b21 ||| (b11 <<< 1)
-          some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
-            (regField w 0) (regField w 5) (regField w 16)))))
-        else if !q || b21 != 0 then none
-        else
-          let index : UInt32 := b11
-          some (.vFp (.misc (.smeZtOp (.vFpByElem kind bits q index
-            (regField w 0) (regField w 5) (regField w 16)))))
+    decodeFpByElem? w false
+  else if (w &&& 0xBF003400) = 0x2F001000 && (w &&& 0xC000) = 0x8000 then
+    decodeFpByElem? w true
   else if (w &&& 0xBF009400) = 0x2F001000 then
     let sz := (w >>> 22) &&& 3
     if sz != 1 && sz != 2 then none

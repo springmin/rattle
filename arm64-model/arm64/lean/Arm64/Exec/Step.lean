@@ -3671,6 +3671,32 @@ def vFpByElemResult (kind : VFpByElemKind) (bits : Nat) (q : Bool)
         vecFpFmaLane size a (vecFpUnaryLane size .fneg n) m) vd vn
   | .fmul =>
       vecMap1 size (fun n => vecFpBinLane size .fmul n m) vn
+  | .fmulx =>
+      vecMap1 size (fun n => vecFpMulxLane bits n m) vn
+
+def vFpByElemScalarResult (kind : VFpByElemKind) (bits index : Nat)
+    (hd sn vm : Reg) (fp : FpState) : FpState :=
+  let read (r : Reg) : UInt64 :=
+    if bits == 16 then (fp.getH r).toUInt64
+    else if bits == 32 then (fp.getS r).toUInt64
+    else fp.getD r
+  let dst := read hd
+  let src := read sn
+  let elem := vecLaneFlat (fp.getV vm) bits index
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
+  let res : UInt64 :=
+    match kind with
+    | .fmla => vecFpFmaLane size dst src elem
+    | .fmls => vecFpFmaLane size dst (vecFpUnaryLane size .fneg src) elem
+    | .fmul => vecFpBinLane size .fmul src elem
+    | .fmulx => vecFpMulxLane bits src elem
+  let out : VReg :=
+    if bits == 16 then { lo := res &&& (0xFFFF : UInt64), hi := 0 }
+    else if bits == 32 then
+      { lo := res &&& (0xFFFFFFFF : UInt64), hi := 0 }
+    else { lo := res, hi := 0 }
+  fp.setV hd out
 
 def vFcmlaIdxResult (bits : Nat) (q : Bool) (index rot : Nat)
     (vd vn vm : VReg) : VReg :=
@@ -10008,6 +10034,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vBfCvtN _ _ _) => true
   | .smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpByElem _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vFpByElemScalar _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10083,6 +10110,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vBfCvtN _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpByElem _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpByElemScalar _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -12438,6 +12466,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let out := vFpByElemResult kind bits.toNat q index.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
+              | .vFpByElemScalar kind bits index hd sn vm =>
+                  let fp' := vFpByElemScalarResult kind bits.toNat index.toNat
+                    hd sn vm s.fp
+                  .running { next with fp := fp' }
               | .vFpRecpStep kind bits q vd vn vm =>
                   let out := vFpRecpStepResult kind bits.toNat q
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)

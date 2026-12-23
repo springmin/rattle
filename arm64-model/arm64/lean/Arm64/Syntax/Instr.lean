@@ -442,7 +442,7 @@ inductive GcsOp where
 deriving DecidableEq, Repr, Inhabited
 
 inductive VFpByElemKind where
-  | fmla | fmls | fmul
+  | fmla | fmls | fmul | fmulx
 deriving DecidableEq, Repr, Inhabited
 
 inductive VFpRecpKind where
@@ -530,6 +530,8 @@ inductive SmeZtOp where
       (vd vn vm : Reg)
   | vFpByElem (kind : VFpByElemKind) (bits : UInt32) (q : Bool)
       (index : UInt32) (vd vn vm : Reg)
+  | vFpByElemScalar (kind : VFpByElemKind) (bits : UInt32)
+      (index : UInt32) (hd sn vm : Reg)
   | vFpRecpStep (kind : VFpRecpKind) (bits : UInt32) (q : Bool)
       (vd vn vm : Reg)
   | vFpRecpScalar (kind : VFpRecpKind) (bits : UInt32)

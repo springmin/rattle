@@ -136,6 +136,12 @@ set +e; "$runner" "$tmp/fp_by_elem"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_by_elem failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_by_elem: exit=$rc"
 
+# fp_by_elem_scalar: vector FMULX and scalar FMLA/FMLS/FMUL/FMULX by element
+build_arch armv8.3-a+fp16 "$here/vector/fp_by_elem_scalar.S" "$tmp/fp_by_elem_scalar"
+set +e; "$runner" "$tmp/fp_by_elem_scalar"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_by_elem_scalar failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_by_elem_scalar: exit=$rc"
+
 # fp_recp: AdvSIMD FMULX/FRECPS/FRSQRTS reciprocal-step instructions
 build_arch armv8.3-a+fp16 "$here/vector/fp_recp.S" "$tmp/fp_recp"
 set +e; "$runner" "$tmp/fp_recp"; rc=$?; set -e

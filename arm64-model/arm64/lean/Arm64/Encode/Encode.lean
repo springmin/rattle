@@ -2844,6 +2844,9 @@ def encode (i : Instr) : UInt32 :=
                       | .fmla => 0
                       | .fmls => ((1 : UInt32) <<< 14)
                       | .fmul => ((2 : UInt32) <<< 14)
+                      | .fmulx => ((2 : UInt32) <<< 14)
+                    let extra : UInt32 :=
+                      if kind == .fmulx then ((1 : UInt32) <<< 29) else 0
                     let idxBits : UInt32 :=
                       if bits == 16 then
                         ((index &&& 1) <<< 20) |||
@@ -2853,11 +2856,43 @@ def encode (i : Instr) : UInt32 :=
                         ((index &&& 1) <<< 21) |||
                         (((index >>> 1) &&& 1) <<< 11)
                       else ((index &&& 1) <<< 11)
-                    (0x0F001000 : UInt32) |||
+                    (0x0F001000 : UInt32) ||| extra |||
                       (if q then ((1 : UInt32) <<< 30) else 0) |||
                       sizeBits ||| opBits ||| idxBits |||
                       (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFpByElemScalar kind bits index hd sn vm =>
+                  let maxIdx : UInt32 :=
+                    if bits == 16 then 8 else if bits == 32 then 4 else 2
+                  if (bits != 16 && bits != 32 && bits != 64) ||
+                      index >= maxIdx || (bits == 16 && vm.val >= 16) ||
+                      hd.val >= 32 || sn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let sizeBits : UInt32 :=
+                      if bits == 16 then (0 : UInt32)
+                      else if bits == 32 then ((2 : UInt32) <<< 22)
+                      else ((3 : UInt32) <<< 22)
+                    let opBits : UInt32 :=
+                      match kind with
+                      | .fmla => 0
+                      | .fmls => ((1 : UInt32) <<< 14)
+                      | .fmul => ((2 : UInt32) <<< 14)
+                      | .fmulx => ((2 : UInt32) <<< 14)
+                    let extra : UInt32 :=
+                      if kind == .fmulx then ((1 : UInt32) <<< 29) else 0
+                    let idxBits : UInt32 :=
+                      if bits == 16 then
+                        ((index &&& 1) <<< 20) |||
+                        (((index >>> 1) &&& 1) <<< 21) |||
+                        (((index >>> 2) &&& 1) <<< 11)
+                      else if bits == 32 then
+                        ((index &&& 1) <<< 21) |||
+                        (((index >>> 1) &&& 1) <<< 11)
+                      else ((index &&& 1) <<< 11)
+                    (0x5F001000 : UInt32) ||| extra |||
+                      sizeBits ||| opBits ||| idxBits |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (sn.val.toUInt32 <<< 5) ||| hd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0

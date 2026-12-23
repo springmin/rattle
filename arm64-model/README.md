@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5351 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5363 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -754,6 +754,12 @@ Implemented in `arm64/lean`:
   index-bit placement and H source-register constraints, 4H/2S/2D
   upper-half zeroing, encode/decode validation, FP access checks and
   FA64 streaming gating, and Arm64Example/AdvSimdFpByElem.lean,
+  AdvSIMD by-element FMULX and scalar by-element FMLA/FMLS/FMUL/FMULX:
+  vector FMULX 2S/4S/4H/8H/2D forms and scalar H/S/D forms with
+  indexed source element selection, special 0*Inf/NaN semantics,
+  scalar destination upper-bit clearing, encode/decode validation,
+  FP access checks and FA64 streaming gating, and
+  Arm64Example/AdvSimdFpByElemScalar.lean,
   AdvSIMD FMULX/FRECPS/FRSQRTS: 4H/8H, 2S/4S and 2D floating-point
   extended multiply and reciprocal-step instructions with 0*Inf special
   results (±2.0/2.0/1.5), signed zero/infinity handling, NaN quieting
@@ -1378,7 +1384,8 @@ Implemented in `arm64/lean`:
   `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
   `vector/mmla.S`, `vector/fcmla.S`, `vector/bf16.S`,
-  `vector/fcmla_idx.S`, `vector/fp_by_elem.S`, `vector/fp_recp.S`,
+  `vector/fcmla_idx.S`, `vector/fp_by_elem.S`,
+  `vector/fp_by_elem_scalar.S`, `vector/fp_recp.S`,
   `vector/fp_recp_scalar.S`, `vector/fabd.S`, `vector/usdot.S`),
   FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), CRC32/SHA3 instruction tests

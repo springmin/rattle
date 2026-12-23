@@ -645,6 +645,7 @@ pub data Instr : Type 0 where
   vBfCvtN : Bool → Reg → Reg → Instr
   vFcmlaIdx : ℕ → Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   vFpByElem : ℕ → ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
+  vFpByElemScalar : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
   vFpRecpScalar : ℕ → ℕ → Reg → Reg → Reg → Instr
   vFabd : ℕ → Bool → Reg → Reg → Reg → Instr
@@ -4809,3 +4810,15 @@ abbrev pub vUsdotIdxLowBit : ℕ
 vUsdotIdxLowBit = 21
 abbrev pub vUsdotIdxHighBit : ℕ
 vUsdotIdxHighBit = 11
+abbrev pub vFpByElemKindFmulx : ℕ
+vFpByElemKindFmulx = 3
+abbrev pub vFpByElemFmulxBit : ℕ
+vFpByElemFmulxBit = 29
+abbrev pub vFpByElemFmulxBase : ℕ
+vFpByElemFmulxBase = 0x2F001000
+abbrev pub vFpByElemScalarBase : ℕ
+vFpByElemScalarBase = 0x5F001000
+abbrev pub vFpByElemScalarFmulxBase : ℕ
+vFpByElemScalarFmulxBase = 0x7F001000
+abbrev pub vFpByElemScalarMask : ℕ
+vFpByElemScalarMask = 0xFF003400
