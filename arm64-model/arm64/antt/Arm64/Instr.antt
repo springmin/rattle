@@ -488,6 +488,8 @@ pub data Instr : Type 0 where
   prefetchUnscaled : ℕ → Reg → ℕ → Instr
   prefetchReg : ℕ → Reg → Reg → ℕ → Bool → Instr
   prefetchLiteral : ℕ → ℕ → Instr
+  ldrLiteralFp : ℕ → Reg → ℕ → Instr
+  ldrLiteralSw : Reg → ℕ → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5017,3 +5019,21 @@ abbrev pub prefetchOptionShift : ℕ
 prefetchOptionShift = 13
 abbrev pub prefetchRegScaledBit : ℕ
 prefetchRegScaledBit = 12
+abbrev pub ldrLiteralFpSBase : ℕ
+ldrLiteralFpSBase = 0x1C000000
+abbrev pub ldrLiteralFpDBase : ℕ
+ldrLiteralFpDBase = 0x5C000000
+abbrev pub ldrLiteralFpQBase : ℕ
+ldrLiteralFpQBase = 0x9C000000
+abbrev pub ldrLiteralFpMask : ℕ
+ldrLiteralFpMask = 0xFF000000
+abbrev pub ldrLiteralSwBase : ℕ
+ldrLiteralSwBase = 0x98000000
+abbrev pub ldrLiteralSwMask : ℕ
+ldrLiteralSwMask = 0xFF000000
+abbrev pub ldrLiteralImm19Shift : ℕ
+ldrLiteralImm19Shift = 5
+abbrev pub ldrLiteralImm19Mask : ℕ
+ldrLiteralImm19Mask = 0x7FFFF
+abbrev pub ldrLiteralRtMask : ℕ
+ldrLiteralRtMask = 0x1F

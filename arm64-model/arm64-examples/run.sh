@@ -724,6 +724,12 @@ set +e; "$runner" "$tmp/prfm"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "prfm failed: exit=$rc" >&2; exit 1; }
 echo "ok prfm: exit=$rc"
 
+# literal_fp: PC-relative LDR S/D/Q and LDRSW literal loads
+build "$here/memops/literal_fp.S" "$tmp/literal_fp"
+set +e; "$runner" "$tmp/literal_fp"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "literal_fp failed: exit=$rc" >&2; exit 1; }
+echo "ok literal_fp: exit=$rc"
+
 # dc_zva: DC ZVA clears the aligned 64-byte block containing Xt
 build "$here/memops/dc_zva.S" "$tmp/dc_zva"
 set +e; "$runner" "$tmp/dc_zva"; rc=$?; set -e

@@ -543,6 +543,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .prefetchUnscaled _ _ _ => none
       | .prefetchReg _ _ _ _ _ => none
       | .prefetchLiteral _ _ => none
+      | .ldrLiteralFp _ _ _ => none
+      | .ldrLiteralSw _ _ => none
       | .msrTcoImm _ => none
       | .msrPstateImm field imm =>
           if m.sys.currentEl == .el0 &&

@@ -680,6 +680,8 @@ inductive SmeZtOp where
   | prefetchReg (prfop : UInt32) (rn rm : Reg) (option : UInt32)
       (scaled : Bool)
   | prefetchLiteral (prfop : UInt32) (imm19 : UInt32)
+  | ldrLiteralFp (bits : UInt32) (rt : Reg) (imm19 : UInt32)
+  | ldrLiteralSw (rt : Reg) (imm19 : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

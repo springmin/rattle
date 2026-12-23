@@ -10661,6 +10661,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.prefetchUnscaled _ _ _) => false
   | .smeZtOp (.prefetchReg _ _ _ _ _) => false
   | .smeZtOp (.prefetchLiteral _ _) => false
+  | .smeZtOp (.ldrLiteralFp _ _ _) => false
+  | .smeZtOp (.ldrLiteralSw _ _) => false
   | .smeZtOp (.unprivMem _ _ _ _ _ _ _) => false
   | .smeZtOp (.mops _ _ _ _ _ _) => false
   | .smeZtOp (.casp _ _ _ _ _ _) => false
@@ -12899,6 +12901,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .prefetchUnscaled _ _ _ => .running next
               | .prefetchReg _ _ _ _ _ => .running next
               | .prefetchLiteral _ _ => .running next
+              | .ldrLiteralFp bits rt imm19 =>
+                  let addr := loadLiteralTarget s.pc imm19
+                  if bits == 32 then
+                    let v := s.mem.read32 addr
+                    .running { next with fp := s.fp.setS rt v }
+                  else if bits == 64 then
+                    let v := s.mem.read64 addr
+                    .running { next with fp := s.fp.setD rt v }
+                  else
+                    let v : VReg := { lo := s.mem.read64 addr, hi := s.mem.read64 (addr + 8) }
+                    .running { next with fp := s.fp.setV rt v }
+              | .ldrLiteralSw rt imm19 =>
+                  let addr := loadLiteralTarget s.pc imm19
+                  .running (next.setReg rt (signExtend32 (s.mem.read32 addr).toUInt64))
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=

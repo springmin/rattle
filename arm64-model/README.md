@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5601 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5619 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -104,7 +104,8 @@ Implemented in `arm64/lean`:
   multiply-add/subtract, LDPSW offset/pre/post-index, 32-bit logical immediate AND/ORR/EOR/ANDS
   (including MOV W bitmask immediate), barriers DMB/DSB/ISB, CLREX exclusive-monitor clearing,
   scalar PRFM/PRFUM prefetch immediate/unscaled/register-offset/literal hints,
-  and HINT-family YIELD/WFE/WFI/SEV/SEVL, vector saturating add/sub and absolute
+  PC-relative literal loads LDR S/D/Q and LDRSW Xt (positive/negative imm19,
+  sign extension), and HINT-family YIELD/WFE/WFI/SEV/SEVL, vector saturating add/sub and absolute
   difference SQADD/UQADD/SQSUB/UQSUB/SABD/UABD across byte/half/word/dword lane sizes,
   vector pairwise long add/accumulate SADDLP/UADDLP/SADALP/UADALP (including 1D/2D),
   byte popcount CNT, within-block vector reversals REV64/REV32/REV16, and AdvSIMD
@@ -1440,7 +1441,8 @@ Implemented in `arm64/lean`:
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
-  `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`, `vector/dot.S`,
+  `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`,
+  `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
   `vector/mmla.S`, `vector/fcmla.S`, `vector/bf16.S`,
   `vector/fcmla_idx.S`, `vector/fp_by_elem.S`,

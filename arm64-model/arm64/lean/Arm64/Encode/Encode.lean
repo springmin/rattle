@@ -2994,6 +2994,15 @@ def encode (i : Instr) : UInt32 :=
               | .prefetchLiteral prfop imm19 =>
                   (0xD8000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5)
                     ||| (prfop &&& 0x1F)
+              | .ldrLiteralFp bits rt imm19 =>
+                  let base : UInt32 :=
+                    if bits == 32 then 0x1C000000
+                    else if bits == 64 then 0x5C000000
+                    else 0x9C000000
+                  base ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
+              | .ldrLiteralSw rt imm19 =>
+                  (0x98000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5)
+                    ||| rt.val.toUInt32
               | .vFjcvtzs rd rn =>
                   if rd.val >= 32 || rn.val >= 32 then 0
                   else (0x1E7E0000 : UInt32) |||

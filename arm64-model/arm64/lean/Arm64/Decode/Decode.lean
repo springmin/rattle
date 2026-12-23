@@ -6384,6 +6384,18 @@ def decode? (w : UInt32) : Option Instr :=
     let scaled := ((w >>> 12) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.prefetchReg
       (field w 0 5) (regField w 5) (regField w 16) option scaled))))
+  else if (w &&& 0xFF000000) = 0x98000000 then
+    some (.vFp (.misc (.smeZtOp (.ldrLiteralSw
+      (regField w 0) (field w 5 19)))))
+  else if (w &&& 0xFF000000) = 0x1C000000 then
+    some (.vFp (.misc (.smeZtOp (.ldrLiteralFp 32
+      (regField w 0) (field w 5 19)))))
+  else if (w &&& 0xFF000000) = 0x5C000000 then
+    some (.vFp (.misc (.smeZtOp (.ldrLiteralFp 64
+      (regField w 0) (field w 5 19)))))
+  else if (w &&& 0xFF000000) = 0x9C000000 then
+    some (.vFp (.misc (.smeZtOp (.ldrLiteralFp 128
+      (regField w 0) (field w 5 19)))))
   else if (w &&& 0xFF000000) = 0x58000000 then
     some (.ldrLiteral64 (regField w 0) (field w 5 19))
   else if (w &&& 0xFF000000) = 0x18000000 then
