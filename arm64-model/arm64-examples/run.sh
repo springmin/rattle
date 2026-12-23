@@ -124,6 +124,12 @@ set +e; "$runner" "$tmp/bf16"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "bf16 failed: exit=$rc" >&2; exit 1; }
 echo "ok bf16: exit=$rc"
 
+# fcmla_idx: AdvSIMD FCMLA by element for 4S/4H/8H rotations
+build_arch armv8.3-a+fp16 "$here/vector/fcmla_idx.S" "$tmp/fcmla_idx"
+set +e; "$runner" "$tmp/fcmla_idx"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fcmla_idx failed: exit=$rc" >&2; exit 1; }
+echo "ok fcmla_idx: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

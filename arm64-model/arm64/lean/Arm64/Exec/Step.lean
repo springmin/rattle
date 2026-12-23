@@ -3483,6 +3483,37 @@ def vFcmlaResult (bits : Nat) (q : Bool) (rot : Nat)
   let acc0 : VReg := if q then vd else { lo := vd.lo, hi := 0 }
   go pairs 0 0 acc0
 
+def vFcmlaIdxResult (bits : Nat) (q : Bool) (index rot : Nat)
+    (vd vn vm : VReg) : VReg :=
+  let mask := laneMaskN bits
+  let lanes := (if q then 128 else 64) / bits
+  let pairs := lanes / 2
+  let size : VecSize := if bits == 16 then .h8 else .s4
+  let selA : Nat := rot % 2
+  let selB : Nat := 1 - selA
+  let negI : Bool := (rot &&& 2) != 0
+  let negR : Bool := ((rot &&& 1) != 0) != ((rot &&& 2) != 0)
+  let mBase := 2 * index
+  let rec go (fuel p idx : Nat) (acc : VReg) : VReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let a := vecLaneFlat vn bits (idx + selA) &&& mask
+        let bRealRaw := vecLaneFlat vm bits (mBase + selA) &&& mask
+        let bImagRaw := vecLaneFlat vm bits (mBase + selB) &&& mask
+        let bReal :=
+          if negR then vecFpUnaryLane size .fneg bRealRaw &&& mask else bRealRaw
+        let bImag :=
+          if negI then vecFpUnaryLane size .fneg bImagRaw &&& mask else bImagRaw
+        let addendR := vecLaneFlat acc bits idx &&& mask
+        let addendI := vecLaneFlat acc bits (idx + 1) &&& mask
+        let r0 := vecFpFmaLane size addendR a bReal &&& mask
+        let r1 := vecFpFmaLane size addendI a bImag &&& mask
+        let acc' := setVecLane (setVecLane acc bits idx r0) bits (idx + 1) r1
+        go f (p + 1) (idx + 2) acc'
+  let acc0 : VReg := if q then vd else { lo := vd.lo, hi := 0 }
+  go pairs 0 0 acc0
+
 def vBfDotResult (indexed q : Bool) (index : Nat) (vd vn vm : VReg) : VReg :=
   let bf (v : VReg) (i : Nat) : UInt64 := vecLaneFlat v 16 i &&& 0xFFFF
   let lane (i : Nat) : UInt64 :=
@@ -9766,6 +9797,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vBfMmla _ _ _) => true
   | .smeZtOp (.vBfCvtScalar _ _) => true
   | .smeZtOp (.vBfCvtN _ _ _) => true
+  | .smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9834,6 +9866,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vBfMmla _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vBfCvtScalar _ _))) => true
   | .vFp (.misc (.smeZtOp (.vBfCvtN _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -12171,6 +12204,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vBfCvtN isN2 vd vn =>
                   let out := vBfCvtNResult isN2
                     (s.fp.getV vd) (s.fp.getV vn)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vFcmlaIdx bits q index rot vd vn vm =>
+                  let out := vFcmlaIdxResult bits.toNat q
+                    index.toNat rot.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   let base := s.getReg rn true

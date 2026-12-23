@@ -2807,6 +2807,26 @@ def encode (i : Instr) : UInt32 :=
                   else (0x0EA16800 : UInt32) |||
                     (if isN2 then ((1 : UInt32) <<< 30) else 0) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFcmlaIdx bits q index rot vd vn vm =>
+                  let maxIdx : UInt32 :=
+                    if q && bits == 16 then 4 else 2
+                  if (bits != 16 && bits != 32) || rot > 3 ||
+                      (bits == 32 && !q) || index >= maxIdx ||
+                      vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let sizeBits : UInt32 :=
+                      if bits == 16 then ((1 : UInt32) <<< 22)
+                      else ((2 : UInt32) <<< 22)
+                    let idxBits : UInt32 :=
+                      if bits == 32 then ((index &&& 1) <<< 11)
+                      else ((index &&& 1) <<< 21) |||
+                        (((index >>> 1) &&& 1) <<< 11)
+                    (0x2F001000 : UInt32) |||
+                      (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      sizeBits ||| idxBits |||
+                      ((rot &&& 3) <<< 13) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0

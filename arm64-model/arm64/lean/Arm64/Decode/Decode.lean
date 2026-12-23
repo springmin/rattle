@@ -1684,6 +1684,26 @@ def decode? (w : UInt32) : Option Instr :=
     let isN2 : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vBfCvtN isN2
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xBF009400) = 0x2F001000 then
+    let sz := (w >>> 22) &&& 3
+    if sz != 1 && sz != 2 then none
+    else
+      let q : Bool := ((w >>> 30) &&& 1) != 0
+      let rawL : UInt32 := (w >>> 21) &&& 1
+      let rawH : UInt32 := (w >>> 11) &&& 1
+      let bits : UInt32 := if sz == 1 then 16 else 32
+      let index? : Option UInt32 :=
+        if sz == 2 then
+          if q && rawL == 0 then some rawH else none
+        else
+          if rawH == 1 && !q then none
+          else some (rawL ||| (rawH <<< 1))
+      match index? with
+      | none => none
+      | some index =>
+          let rot : UInt32 := (w >>> 13) &&& 3
+          some (.vFp (.misc (.smeZtOp (.vFcmlaIdx bits q index rot
+            (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xBF20E400) = 0x2E00C400 then
     let sz := (w >>> 22) &&& 3
     if sz != 1 && sz != 2 then none
