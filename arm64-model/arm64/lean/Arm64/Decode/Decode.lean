@@ -1684,6 +1684,28 @@ def decode? (w : UInt32) : Option Instr :=
     let isN2 : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vBfCvtN isN2
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFE0FC00) = 0x7EC01400 then
+    some (.vFp (.misc (.smeZtOp (.vFabdScalar 16
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x7EA0D400 then
+    some (.vFp (.misc (.smeZtOp (.vFabdScalar 32
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x7EE0D400 then
+    some (.vFp (.misc (.smeZtOp (.vFabdScalar 64
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x2EC01400 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFabd 16 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x2EA0D400 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFabd 32 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x2EE0D400 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    if !q then none
+    else some (.vFp (.misc (.smeZtOp (.vFabd 64 q
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFE0FC00) = 0x5E401C00 then
     some (.vFp (.misc (.smeZtOp (.vFpRecpScalar .fmulx 16
       (regField w 0) (regField w 5) (regField w 16)))))

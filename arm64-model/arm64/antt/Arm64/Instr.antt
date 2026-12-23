@@ -647,6 +647,8 @@ pub data Instr : Type 0 where
   vFpByElem : ℕ → ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
   vFpRecpScalar : ℕ → ℕ → Reg → Reg → Reg → Instr
+  vFabd : ℕ → Bool → Reg → Reg → Reg → Instr
+  vFabdScalar : ℕ → Reg → Reg → Reg → Instr
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
@@ -4774,3 +4776,21 @@ abbrev pub vFpRecpScalarFrsqrtsDBase : ℕ
 vFpRecpScalarFrsqrtsDBase = 0x5EE0FC00
 abbrev pub vFpRecpScalarMask : ℕ
 vFpRecpScalarMask = 0xFFE0FC00
+abbrev pub vFabdHBase : ℕ
+vFabdHBase = 0x2EC01400
+abbrev pub vFabdSBase : ℕ
+vFabdSBase = 0x2EA0D400
+abbrev pub vFabdDBase : ℕ
+vFabdDBase = 0x2EE0D400
+abbrev pub vFabdVecMask : ℕ
+vFabdVecMask = 0xBFE0FC00
+abbrev pub vFabdQBit : ℕ
+vFabdQBit = 30
+abbrev pub vFabdScalarHBase : ℕ
+vFabdScalarHBase = 0x7EC01400
+abbrev pub vFabdScalarSBase : ℕ
+vFabdScalarSBase = 0x7EA0D400
+abbrev pub vFabdScalarDBase : ℕ
+vFabdScalarDBase = 0x7EE0D400
+abbrev pub vFabdScalarMask : ℕ
+vFabdScalarMask = 0xFFE0FC00

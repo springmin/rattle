@@ -2910,6 +2910,28 @@ def encode (i : Instr) : UInt32 :=
                       | _, _ => 0
                     base ||| (sm.val.toUInt32 <<< 16) |||
                       (sn.val.toUInt32 <<< 5) ||| hd.val.toUInt32
+              | .vFabd bits q vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
+                      (bits != 16 && bits != 32 && bits != 64) ||
+                      (bits == 64 && !q) then 0
+                  else
+                    let base : UInt32 :=
+                      if bits == 16 then 0x2EC01400
+                      else if bits == 32 then 0x2EA0D400
+                      else 0x2EE0D400
+                    base ||| (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFabdScalar bits hd sn sm =>
+                  if hd.val >= 32 || sn.val >= 32 || sm.val >= 32 ||
+                      (bits != 16 && bits != 32 && bits != 64) then 0
+                  else
+                    let base : UInt32 :=
+                      if bits == 16 then 0x7EC01400
+                      else if bits == 32 then 0x7EA0D400
+                      else 0x7EE0D400
+                    base ||| (sm.val.toUInt32 <<< 16) |||
+                      (sn.val.toUInt32 <<< 5) ||| hd.val.toUInt32
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   if imm6 > 0x3F || imm4 > 0xF ||
                       rd.val >= 32 || rn.val >= 32 then 0
