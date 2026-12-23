@@ -166,6 +166,12 @@ set +e; "$runner" "$tmp/fp_scalar_h2"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_scalar_h2 failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_scalar_h2: exit=$rc"
 
+# fp_scalar_h_int: scalar FP16 <-> GPR conversions
+build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h_int.S" "$tmp/fp_scalar_h_int"
+set +e; "$runner" "$tmp/fp_scalar_h_int"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_scalar_h_int failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_scalar_h_int: exit=$rc"
+
 # fabd: AdvSIMD/scalar FABD floating-point absolute difference
 build_arch armv8.3-a+fp16 "$here/vector/fabd.S" "$tmp/fabd"
 set +e; "$runner" "$tmp/fabd"; rc=$?; set -e

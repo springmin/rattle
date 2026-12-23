@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5439 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5457 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -783,6 +783,12 @@ Implemented in `arm64/lean`:
   with NaN payload/quieting preservation on widening conversions,
   scalar destination upper-bit clearing, encode/decode, FP access checks
   and FA64 streaming gating, and Arm64Example/AdvSimdFpScalarH2.lean,
+  Scalar FP16 GPR conversions: SCVTF/UCVTF H from W/X and FCVTZS/
+  FCVTZU W/X from H with round-to-nearest-even integer->FP16,
+  truncation toward zero, out-of-range/infinity saturation, NaN-to-zero,
+  negative-unsigned-to-zero, W zero-extension and scalar upper-bit
+  clearing, encode/decode, FP access checks and FA64 streaming gating,
+  and Arm64Example/AdvSimdFpScalarHInt.lean,
   AdvSIMD/scalar FABD floating-point absolute difference: 2S/4S,
   4H/8H, 2D vector forms and H/S/D scalar forms with NaN quieting and
   propagation, sign clearing, invalid infinity cancellation to default
@@ -1398,8 +1404,8 @@ Implemented in `arm64/lean`:
   `vector/fcmla_idx.S`, `vector/fp_by_elem.S`,
   `vector/fp_by_elem_scalar.S`, `vector/fp_recp.S`,
   `vector/fp_recp_scalar.S`, `vector/fp_scalar_h.S`,
-  `vector/fp_scalar_h2.S`, `vector/fabd.S`, `vector/usdot.S`),
-  FP/SIMD assembly test
+  `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`, `vector/fabd.S`,
+  `vector/usdot.S`), FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), CRC32/SHA3 instruction tests
   (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`) and TBL/TBX
   table lookup tests (`arm64-examples/vector/tbl.S`), plus the compiled freestanding C file/mmap and

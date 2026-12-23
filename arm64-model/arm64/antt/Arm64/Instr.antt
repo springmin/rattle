@@ -651,6 +651,7 @@ pub data Instr : Type 0 where
   vFpScalarHRint : ℕ → Reg → Reg → Instr
   vFpScalarHMove : Reg → Reg → Instr
   vFpScalarHCvt : ℕ → Reg → Reg → Instr
+  vFpScalarHIntCvt : ℕ → Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
   vFpRecpScalar : ℕ → ℕ → Reg → Reg → Reg → Instr
   vFabd : ℕ → Bool → Reg → Reg → Reg → Instr
@@ -4903,3 +4904,21 @@ abbrev pub vFpScalarHCvtDFromHBase : ℕ
 vFpScalarHCvtDFromHBase = 0x1EE2C000
 abbrev pub vFpScalarHCvtMask : ℕ
 vFpScalarHCvtMask = 0xFFFFFC00
+abbrev pub vFpScalarHIntScvtfWBase : ℕ
+vFpScalarHIntScvtfWBase = 0x1EE20000
+abbrev pub vFpScalarHIntScvtfXBase : ℕ
+vFpScalarHIntScvtfXBase = 0x9EE20000
+abbrev pub vFpScalarHIntUcvtfWBase : ℕ
+vFpScalarHIntUcvtfWBase = 0x1EE30000
+abbrev pub vFpScalarHIntUcvtfXBase : ℕ
+vFpScalarHIntUcvtfXBase = 0x9EE30000
+abbrev pub vFpScalarHIntFcvtzsWBase : ℕ
+vFpScalarHIntFcvtzsWBase = 0x1EF80000
+abbrev pub vFpScalarHIntFcvtzsXBase : ℕ
+vFpScalarHIntFcvtzsXBase = 0x9EF80000
+abbrev pub vFpScalarHIntFcvtzuWBase : ℕ
+vFpScalarHIntFcvtzuWBase = 0x1EF90000
+abbrev pub vFpScalarHIntFcvtzuXBase : ℕ
+vFpScalarHIntFcvtzuXBase = 0x9EF90000
+abbrev pub vFpScalarHIntCvtMask : ℕ
+vFpScalarHIntCvtMask = 0xFFFFFC00

@@ -5548,6 +5548,30 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fcvtzs (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x9E790000 then
     some (.fcvtzu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFFFFC00) = 0x1EE20000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .scvtfW
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x9EE20000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .scvtfX
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x1EE30000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .ucvtfW
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x9EE30000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .ucvtfX
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x1EF80000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .fcvtzsW
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x9EF80000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .fcvtzsX
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x1EF90000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .fcvtzuW
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x9EF90000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .fcvtzuX
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFC00000) = 0x1EC00000 ||
       (w &&& 0xFFC00000) = 0x1FC00000 then
     decodeScalarH? w

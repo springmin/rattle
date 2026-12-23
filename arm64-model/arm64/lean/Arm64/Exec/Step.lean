@@ -834,6 +834,49 @@ def fp16ToF64BitsNaN (x : UInt32) : UInt64 :=
   else
     bitsFloat (Float32.toFloat (float32Bits (fp16ToFloat32Bits x16)))
 
+def fpIntToHBits (kind : FpHIntCvtKind) (raw : UInt64) : UInt64 :=
+  let (isSigned, is64) : Bool × Bool :=
+    match kind with
+    | .scvtfW => (true, false)
+    | .scvtfX => (true, true)
+    | .ucvtfW => (false, false)
+    | .ucvtfX => (false, true)
+    | _ => (false, false)
+  let v : Int :=
+    if is64 then
+      if isSigned then u64ToInt raw else Int.ofNat raw.toNat
+    else
+      let w := raw &&& (0xFFFFFFFF : UInt64)
+      if isSigned then laneSignedN w 32 else Int.ofNat w.toNat
+  let f := Float.toFloat32 (Float.ofInt v)
+  (f32ToFp16Bits (bitsFloat32 f)).toUInt64 &&& 0xFFFF
+
+def fp16ToIntResult (isSigned is64 : Bool) (x : UInt64) : UInt64 :=
+  let x := x &&& (0xFFFF : UInt64)
+  let u := unpackFmaPart 16 x
+  if u.cls == 3 then 0
+  else if u.cls == 2 then
+    if isSigned then
+      if is64 then
+        if u.sign then (0x8000000000000000 : UInt64)
+        else 0x7FFFFFFFFFFFFFFF
+      else
+        if u.sign then (0x80000000 : UInt64) else 0x7FFFFFFF
+    else
+      if u.sign then 0
+      else if is64 then 0xFFFFFFFFFFFFFFFF else 0xFFFFFFFF
+  else
+    let f := Float32.toFloat
+      (float32Bits (fp16ToF32BitsNaN x.toUInt32))
+    if isSigned then
+      let v := Float.toInt64 f
+      let res := UInt64.ofInt v.toInt
+      if is64 then res else res &&& 0xFFFFFFFF
+    else if f <= 0.0 then 0
+    else
+      let res := Float.toUInt64 f
+      if is64 then res else res &&& 0xFFFFFFFF
+
 def fp16RintLane (mode : FRintSKind) (x : UInt64) : UInt64 :=
   let x := x &&& (0xFFFF : UInt64)
   if (unpackFmaPart 16 x).cls == 3 then
@@ -10234,6 +10277,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpScalarHRint _ _ _) => true
   | .smeZtOp (.vFpScalarHMove _ _) => true
   | .smeZtOp (.vFpScalarHCvt _ _ _) => true
+  | .smeZtOp (.vFpScalarHIntCvt _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10315,6 +10359,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpScalarHRint _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHMove _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHCvt _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHIntCvt _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -12692,6 +12737,28 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vFpScalarHCvt kind rd rn =>
                   let fp' := vFpScalarHCvtResult kind rd rn s.fp
                   .running { next with fp := fp' }
+              | .vFpScalarHIntCvt kind rd rn =>
+                  match kind with
+                  | .scvtfW | .scvtfX | .ucvtfW | .ucvtfX =>
+                      let bits := fpIntToHBits kind (s.getReg rn)
+                      .running { next with
+                        fp := s.fp.setV rd { lo := bits &&& 0xFFFF, hi := 0 } }
+                  | .fcvtzsW =>
+                      let res := fp16ToIntResult true false
+                        (s.fp.getH rn).toUInt64
+                      .running (next.setReg rd res)
+                  | .fcvtzsX =>
+                      let res := fp16ToIntResult true true
+                        (s.fp.getH rn).toUInt64
+                      .running (next.setReg rd res)
+                  | .fcvtzuW =>
+                      let res := fp16ToIntResult false false
+                        (s.fp.getH rn).toUInt64
+                      .running (next.setReg rd res)
+                  | .fcvtzuX =>
+                      let res := fp16ToIntResult false true
+                        (s.fp.getH rn).toUInt64
+                      .running (next.setReg rd res)
               | .vFpRecpStep kind bits q vd vn vm =>
                   let out := vFpRecpStepResult kind bits.toNat q
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)

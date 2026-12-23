@@ -2927,6 +2927,20 @@ def encode (i : Instr) : UInt32 :=
                       | .sFromH => 0x1EE24000
                       | .dFromH => 0x1EE2C000
                     base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFpScalarHIntCvt kind rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .scvtfW => 0x1EE20000
+                      | .scvtfX => 0x9EE20000
+                      | .ucvtfW => 0x1EE30000
+                      | .ucvtfX => 0x9EE30000
+                      | .fcvtzsW => 0x1EF80000
+                      | .fcvtzsX => 0x9EF80000
+                      | .fcvtzuW => 0x1EF90000
+                      | .fcvtzuX => 0x9EF90000
+                    base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .vFpByElemScalar kind bits index hd sn vm =>
                   let maxIdx : UInt32 :=
                     if bits == 16 then 8 else if bits == 32 then 4 else 2
