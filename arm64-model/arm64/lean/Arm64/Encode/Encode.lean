@@ -2941,6 +2941,21 @@ def encode (i : Instr) : UInt32 :=
                       | .fcvtzuW => 0x1EF90000
                       | .fcvtzuX => 0x9EF90000
                     base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFpScalarHRoundCvt mode is64 rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match mode with
+                      | .ns => 0x1EE00000
+                      | .nu => 0x1EE10000
+                      | .as => 0x1EE40000
+                      | .au => 0x1EE50000
+                      | .ps => 0x1EE80000
+                      | .pu => 0x1EE90000
+                      | .ms => 0x1EF00000
+                      | .mu => 0x1EF10000
+                    (base ||| (if is64 then ((1 : UInt32) <<< 31) else 0)) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .vFpByElemScalar kind bits index hd sn vm =>
                   let maxIdx : UInt32 :=
                     if bits == 16 then 8 else if bits == 32 then 4 else 2

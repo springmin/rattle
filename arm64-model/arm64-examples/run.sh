@@ -172,6 +172,12 @@ set +e; "$runner" "$tmp/fp_scalar_h_int"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_scalar_h_int failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_scalar_h_int: exit=$rc"
 
+# fp_scalar_h_round: scalar FP16 rounded integer conversions to GPR
+build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h_round.S" "$tmp/fp_scalar_h_round"
+set +e; "$runner" "$tmp/fp_scalar_h_round"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_scalar_h_round failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_scalar_h_round: exit=$rc"
+
 # fabd: AdvSIMD/scalar FABD floating-point absolute difference
 build_arch armv8.3-a+fp16 "$here/vector/fabd.S" "$tmp/fabd"
 set +e; "$runner" "$tmp/fabd"; rc=$?; set -e

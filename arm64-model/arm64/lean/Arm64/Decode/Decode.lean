@@ -1708,6 +1708,20 @@ def decodeScalarH? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE08000) = 0x1FE08000 then
     some (.vFp (.misc (.smeZtOp (.vFpScalarH .fnmsub
       (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0x7FFEFC00) = 0x1EE00000 ||
+      (w &&& 0x7FFEFC00) = 0x1EE40000 ||
+      (w &&& 0x7FFEFC00) = 0x1EE80000 ||
+      (w &&& 0x7FFEFC00) = 0x1EF00000 then
+    let core := w &&& 0x7FFEFC00
+    let is64 : Bool := ((w >>> 31) &&& 1) != 0
+    let isU : Bool := ((w >>> 16) &&& 1) != 0
+    let mode : FCvtIntSKind :=
+      if core == 0x1EE00000 then (if isU then .nu else .ns)
+      else if core == 0x1EE40000 then (if isU then .au else .as)
+      else if core == 0x1EE80000 then (if isU then .pu else .ps)
+      else (if isU then .mu else .ms)
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHRoundCvt mode is64
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFFFFC1F) = 0x1EE02008 then
     some (.vFp (.misc (.smeZtOp (.vFpScalarHCompare true false
       (regField w 5) (x 0)))))
@@ -5573,7 +5587,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.vFpScalarHIntCvt .fcvtzuX
       (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFC00000) = 0x1EC00000 ||
-      (w &&& 0xFFC00000) = 0x1FC00000 then
+      (w &&& 0xFFC00000) = 0x1FC00000 ||
+      (w &&& 0xFFC00000) = 0x9EC00000 then
     decodeScalarH? w
   else if (w &&& 0xBF200000) = 0x0C000000 then
     let q := field w 30 1

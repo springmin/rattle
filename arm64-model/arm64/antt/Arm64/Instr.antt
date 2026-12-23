@@ -652,6 +652,7 @@ pub data Instr : Type 0 where
   vFpScalarHMove : Reg → Reg → Instr
   vFpScalarHCvt : ℕ → Reg → Reg → Instr
   vFpScalarHIntCvt : ℕ → Reg → Reg → Instr
+  vFpScalarHRoundCvt : ℕ → Bool → Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
   vFpRecpScalar : ℕ → ℕ → Reg → Reg → Reg → Instr
   vFabd : ℕ → Bool → Reg → Reg → Reg → Instr
@@ -4922,3 +4923,27 @@ abbrev pub vFpScalarHIntFcvtzuXBase : ℕ
 vFpScalarHIntFcvtzuXBase = 0x9EF90000
 abbrev pub vFpScalarHIntCvtMask : ℕ
 vFpScalarHIntCvtMask = 0xFFFFFC00
+abbrev pub vFpScalarHRoundNsBase : ℕ
+vFpScalarHRoundNsBase = 0x1EE00000
+abbrev pub vFpScalarHRoundNuBase : ℕ
+vFpScalarHRoundNuBase = 0x1EE10000
+abbrev pub vFpScalarHRoundAsBase : ℕ
+vFpScalarHRoundAsBase = 0x1EE40000
+abbrev pub vFpScalarHRoundAuBase : ℕ
+vFpScalarHRoundAuBase = 0x1EE50000
+abbrev pub vFpScalarHRoundPsBase : ℕ
+vFpScalarHRoundPsBase = 0x1EE80000
+abbrev pub vFpScalarHRoundPuBase : ℕ
+vFpScalarHRoundPuBase = 0x1EE90000
+abbrev pub vFpScalarHRoundMsBase : ℕ
+vFpScalarHRoundMsBase = 0x1EF00000
+abbrev pub vFpScalarHRoundMuBase : ℕ
+vFpScalarHRoundMuBase = 0x1EF10000
+abbrev pub vFpScalarHRoundCoreMask : ℕ
+vFpScalarHRoundCoreMask = 0x7FFEFC00
+abbrev pub vFpScalarHRoundIs64Bit : ℕ
+vFpScalarHRoundIs64Bit = 31
+abbrev pub vFpScalarHRoundIsUnsignedBit : ℕ
+vFpScalarHRoundIsUnsignedBit = 16
+abbrev pub vFpScalarHRoundMask : ℕ
+vFpScalarHRoundMask = 0xFFFFFC00
