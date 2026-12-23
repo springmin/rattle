@@ -1612,7 +1612,7 @@ private def wakeFutexWaiters (threads : Array RunnerThread) (addr : UInt64)
         | none => pure ()
     return (ts, woken)
 
-private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
+private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO UInt32 := do
   let restorerAddr : UInt64 := 0x10000
   let restorerMem := writeRestorerStub img.mem restorerAddr
   let initialSmcr : UInt64 := userSmcrEl1ForVl vl
@@ -1897,9 +1897,33 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
         | .pacFail _ _ =>
             IO.eprintln "arm64-run: PACFail exception encountered"
             return 1
-        | .sysRead _ _ _ =>
-            IO.eprintln "arm64-run: MRS is not supported by the user-mode runner"
-            return 1
+        | .sysRead s' rd id =>
+            match chip.readSysReg? id with
+            | some v =>
+                let s'' := s'.setReg rd v
+                proc := { proc with mem := s''.mem }
+                processes := propagateVm processes proc
+                threads := threads.set! idx { threads[idx]! with
+                  cpu := s''
+                  clearTid := threadClearTid
+                  robustListHead := threadRobustHead
+                  robustListLen := threadRobustLen
+                  rseqArea := threadRseqArea
+                  rseqLen := threadRseqLen
+                  rseqSig := threadRseqSig
+                  signals := threadSignals
+                  sigMeta := threadSigMeta
+                  sigQueue := threadSigQueue
+                  altStack := threadAlt
+                  waitingFutex := threadWaiting
+                  waitingWait4 := threadWait4
+                  waitingWaitid := threadWaitid
+                  waitingPipeRead := threadPipeRead
+                  restartPc := threadRestartPc }
+                current := (idx + 1) % threads.size
+            | none =>
+                IO.eprintln s!"arm64-run: unsupported MRS system register {repr id}"
+                return 1
         | .sysWrite _ _ _ =>
             IO.eprintln "arm64-run: MSR is not supported by the user-mode runner"
             return 1
@@ -5030,20 +5054,31 @@ private def parseVl? (s : String) : Option Nat :=
   | none => none
 
 def main (args : List String) : IO UInt32 := do
-  let (vl, path?) : Nat × Option String :=
-    match args with
+  let parseOpts : List String → Option (Nat × Chip × String)
     | ["--vl", v, path] =>
         match parseVl? v with
-        | some n => (n, some path)
-        | none => (0, none)
-    | [path] => (128, some path)
-    | _ => (0, none)
-  let some path := path?
-    | IO.eprintln "usage: arm64-run [--vl <128..2048 multiple of 128>] <static-aarch64-elf>"
+        | some n => some (n, defaultChip, path)
+        | none => none
+    | ["--cpu", c, path] =>
+        match Chip.ofName? c with
+        | some chip => some (128, chip, path)
+        | none => none
+    | ["--vl", v, "--cpu", c, path] =>
+        match parseVl? v, Chip.ofName? c with
+        | some n, some chip => some (n, chip, path)
+        | _, _ => none
+    | ["--cpu", c, "--vl", v, path] =>
+        match parseVl? v, Chip.ofName? c with
+        | some n, some chip => some (n, chip, path)
+        | _, _ => none
+    | [path] => some (128, defaultChip, path)
+    | _ => none
+  let some (vl, chip, path) := parseOpts args
+    | IO.eprintln "usage: arm64-run [--vl <128..2048 multiple of 128>] [--cpu <chip>] <static-aarch64-elf>"
       return 1
   let data ← IO.FS.readBinFile path
   match Arm64User.Elf.load data with
   | .error e =>
       IO.eprintln s!"arm64-run: {e}"
       return 1
-  | .ok img => runImage vl img
+  | .ok img => runImage vl chip img

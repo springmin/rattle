@@ -4564,3 +4564,17 @@ abbrev pub crc32cwEncoding : ℕ
 crc32cwEncoding = 0x1AC25820
 abbrev pub crc32cxEncoding : ℕ
 crc32cxEncoding = 0x9AC25C20
+abbrev pub chipCortexA53Midr : ℕ
+chipCortexA53Midr = 0x410FD030
+abbrev pub chipNeoverseN2Midr : ℕ
+chipNeoverseN2Midr = 0x410FD490
+abbrev pub chipNeoverseN2Pfr0 : ℕ
+chipNeoverseN2Pfr0 = 0x0000000101111111
+abbrev pub chipNeoverseN2Isar0 : ℕ
+chipNeoverseN2Isar0 = 0x0000011110111110
+abbrev pub chipNeoverseN2Mmfr0 : ℕ
+chipNeoverseN2Mmfr0 = 0x26
+abbrev pub chipFujitsuA64fxCacheLineBytes : ℕ
+chipFujitsuA64fxCacheLineBytes = 256
+abbrev pub chipNeoverseN2MaxSveVlBits : ℕ
+chipNeoverseN2MaxSveVlBits = 2048

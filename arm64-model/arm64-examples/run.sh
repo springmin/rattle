@@ -23,6 +23,15 @@ build() {
   build_arch armv8.1-a "$1" "$2"
 }
 
+# chip_id: MIDR/ID register profile values for default and --cpu profiles
+build "$here/chip/chip_id.S" "$tmp/chip_id"
+set +e; "$runner" "$tmp/chip_id"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "chip_id default failed: exit=$rc" >&2; exit 1; }
+echo "ok chip_id: exit=$rc"
+set +e; "$runner" --cpu cortex-a53 "$tmp/chip_id"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "chip_id cortex-a53 failed: exit=$rc" >&2; exit 1; }
+echo "ok chip_id-cortex-a53: exit=$rc"
+
 # hello: check output and exit code
 build "$here/hello/hello.S" "$tmp/hello"
 out=$("$runner" "$tmp/hello" 2>&1 || true)

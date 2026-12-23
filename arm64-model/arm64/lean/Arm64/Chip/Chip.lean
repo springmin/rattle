@@ -1,0 +1,186 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64.State.System
+
+set_option maxRecDepth 2000
+
+namespace Arm64
+
+/-- CPU implementer field of MIDR_EL1. -/
+inductive ChipVendor where
+  | arm
+  | fujitsu
+  | hisilicon
+  | ampere
+deriving DecidableEq, Repr, Inhabited
+
+/-- Modeled AArch64 processor implementations with MIDR signatures and
+    feature profiles. -/
+inductive Chip where
+  | cortexA53 | cortexA55 | cortexA57 | cortexA72 | cortexA76
+  | neoverseN1 | neoverseV1 | neoverseN2
+  | ampereAltra
+  | fujitsuA64fx
+  | kunpeng920
+deriving DecidableEq, Repr, Inhabited
+
+/-- Architectural feature choices visible to the chip/profile model. -/
+inductive ChipFeature where
+  | fp16
+  | sve | sve2 | sme | sme2
+  | aes | sha1 | sha256 | sha512 | sha3 | sm3 | sm4 | crc32
+  | atomics | dotprod | bf16 | i8mm
+  | pauth | mte | gcs | lse128 | mops | fpmr
+deriving DecidableEq, Repr, Inhabited
+
+def defaultChip : Chip := .neoverseN2
+
+def Chip.all : List Chip :=
+  [.cortexA53, .cortexA55, .cortexA57, .cortexA72, .cortexA76,
+   .neoverseN1, .neoverseV1, .neoverseN2,
+   .ampereAltra, .fujitsuA64fx, .kunpeng920]
+
+def Chip.name : Chip → String
+  | .cortexA53 => "cortex-a53"
+  | .cortexA55 => "cortex-a55"
+  | .cortexA57 => "cortex-a57"
+  | .cortexA72 => "cortex-a72"
+  | .cortexA76 => "cortex-a76"
+  | .neoverseN1 => "neoverse-n1"
+  | .neoverseV1 => "neoverse-v1"
+  | .neoverseN2 => "neoverse-n2"
+  | .ampereAltra => "ampere-altra"
+  | .fujitsuA64fx => "fujitsu-a64fx"
+  | .kunpeng920 => "kunpeng-920"
+
+def Chip.ofName? : String → Option Chip
+  | "cortex-a53" => some .cortexA53
+  | "cortex-a55" => some .cortexA55
+  | "cortex-a57" => some .cortexA57
+  | "cortex-a72" => some .cortexA72
+  | "cortex-a76" => some .cortexA76
+  | "neoverse-n1" => some .neoverseN1
+  | "neoverse-v1" => some .neoverseV1
+  | "neoverse-n2" => some .neoverseN2
+  | "ampere-altra" => some .ampereAltra
+  | "fujitsu-a64fx" => some .fujitsuA64fx
+  | "kunpeng-920" => some .kunpeng920
+  | _ => none
+
+def Chip.vendor : Chip → ChipVendor
+  | .fujitsuA64fx => .fujitsu
+  | .kunpeng920 => .hisilicon
+  | .ampereAltra => .ampere
+  | _ => .arm
+
+def ChipVendor.implementer : ChipVendor → UInt64
+  | .arm => 0x41
+  | .fujitsu => 0x46
+  | .hisilicon => 0x48
+  | .ampere => 0xC0
+
+def Chip.implementer (c : Chip) : UInt64 := c.vendor.implementer
+
+def Chip.partNumber : Chip → UInt64
+  | .cortexA53 => 0xD03
+  | .cortexA55 => 0xD05
+  | .cortexA57 => 0xD07
+  | .cortexA72 => 0xD08
+  | .cortexA76 => 0xD0B
+  | .neoverseN1 => 0xD0C
+  | .neoverseV1 => 0xD40
+  | .neoverseN2 => 0xD49
+  | .ampereAltra => 0xAC3
+  | .fujitsuA64fx => 0x001
+  | .kunpeng920 => 0xD01
+
+/-- MIDR_EL1 value: implementer, architecture 0xF, part number, revision 0. -/
+def Chip.midr (c : Chip) : UInt64 :=
+  (c.implementer <<< 24) ||| ((0xF : UInt64) <<< 16) ||| (c.partNumber <<< 4)
+
+def Chip.features : Chip → List ChipFeature
+  | .cortexA53 => [.aes, .sha1, .sha256, .crc32]
+  | .cortexA55 => [.fp16, .aes, .sha1, .sha256, .crc32, .atomics]
+  | .cortexA57 => [.aes, .sha1, .sha256, .crc32]
+  | .cortexA72 => [.fp16, .aes, .sha1, .sha256, .crc32]
+  | .cortexA76 =>
+      [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
+  | .neoverseN1 =>
+      [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
+  | .neoverseV1 =>
+      [.fp16, .sve, .aes, .sha1, .sha256, .sha512, .crc32, .atomics,
+       .dotprod, .bf16, .i8mm, .pauth]
+  | .neoverseN2 =>
+      [.fp16, .sve, .sve2, .aes, .sha1, .sha256, .sha512, .sha3, .sm3, .sm4,
+       .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
+       .lse128, .mops, .fpmr]
+  | .ampereAltra =>
+      [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
+  | .fujitsuA64fx =>
+      [.fp16, .sve, .aes, .sha1, .sha256, .sha512, .crc32, .atomics]
+  | .kunpeng920 =>
+      [.fp16, .aes, .sha1, .sha256, .crc32, .atomics]
+
+def Chip.hasFeature (c : Chip) (f : ChipFeature) : Bool :=
+  c.features.contains f
+
+def Chip.parange (c : Chip) : UInt64 :=
+  match c with
+  | .neoverseN1 | .neoverseV1 | .neoverseN2 | .ampereAltra | .fujitsuA64fx => 6
+  | _ => 5
+
+/-- Computed ID_AA64PFR0_EL1 value for the profile. -/
+def Chip.idAa64Pfr0El1 (c : Chip) : UInt64 :=
+  let elFields : UInt64 := 0x1111
+  let fp : UInt64 := (1 : UInt64) <<< 16
+  let advSimd : UInt64 := (1 : UInt64) <<< 20
+  let gic : UInt64 := (1 : UInt64) <<< 24
+  let sve : UInt64 := if c.hasFeature .sve then (1 : UInt64) <<< 32 else 0
+  elFields ||| fp ||| advSimd ||| gic ||| sve
+
+/-- Computed ID_AA64ISAR0_EL1 value for the profile. -/
+def Chip.idAa64Isar0El1 (c : Chip) : UInt64 :=
+  let f (feat : ChipFeature) (shift : Nat) : UInt64 :=
+    if c.hasFeature feat then (1 : UInt64) <<< UInt64.ofNat shift else 0
+  f .aes 4 ||| f .sha1 8 ||| f .sha256 12 ||| f .crc32 16 |||
+    f .atomics 20 ||| f .sha3 28 ||| f .sm3 32 ||| f .sm4 36 |||
+    f .dotprod 40
+
+/-- Computed ID_AA64MMFR0_EL1 value: PARange and 16-bit ASID support. -/
+def Chip.idAa64Mmfr0El1 (c : Chip) : UInt64 :=
+  c.parange ||| ((2 : UInt64) <<< 4)
+
+/-- Implementation cache line size in bytes. -/
+def Chip.cacheLineBytes : Chip → Nat
+  | .fujitsuA64fx => 256
+  | _ => 64
+
+/-- Maximum SVE vector length in bits, or 0 when SVE is absent. -/
+def Chip.maxSveVlBits : Chip → Nat
+  | .fujitsuA64fx => 512
+  | .neoverseV1 => 256
+  | .neoverseN2 => 2048
+  | _ => 0
+
+/-- Apply a chip profile to a system-register state. -/
+def Chip.applyToSystem (c : Chip) (sys : SystemRegs) : SystemRegs :=
+  { sys with
+      fgt2 := { sys.fgt2 with midrEl1 := c.midr }
+      idAa64Pfr0El1 := c.idAa64Pfr0El1
+      idAa64Mmfr0El1 := c.idAa64Mmfr0El1
+      idAa64Isar0El1 := c.idAa64Isar0El1
+      revidrEl1 := 0
+      aidrEl1 := 0 }
+
+/-- Read a chip-identifying system register from a profile. -/
+def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
+  match id with
+  | .midrEl1 => some c.midr
+  | .idAa64Pfr0El1 => some c.idAa64Pfr0El1
+  | .idAa64Mmfr0El1 => some c.idAa64Mmfr0El1
+  | .idAa64Isar0El1 => some c.idAa64Isar0El1
+  | .revidrEl1 => some 0
+  | .aidrEl1 => some 0
+  | .smidrEl1 => some 0
+  | _ => none
+
+end Arm64

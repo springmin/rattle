@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5122 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5137 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -57,6 +57,14 @@ Implemented in `arm64/lean`:
   and EL3/EL1 ERET restore
 - System-state executor (`Arm64/Exec/SystemStep.lean`): SVC enters the EL1 vector table and
   ERET restores PC/EL/flags, tested end-to-end in `Arm64Example/SystemExec.lean`
+- Phase 5 CPU/chip profiles (`Arm64/Chip/Chip.lean`): Cortex-A53/A55/A57/A72/A76,
+  Neoverse N1/V1/N2, Ampere Altra, Fujitsu A64FX and HiSilicon Kunpeng 920
+  models with MIDR implementer/part signatures, feature lists (SVE/SVE2,
+  crypto, atomics, dotprod, BF16, I8MM, PAuth, MTE, GCS, LSE128, MOPS, FPMR),
+  computed ID_AA64PFR0/ISAR0/MMFR0 values, cache-line/SVE-VL limits,
+  MIDR_EL1 system-register encode/decode/read, `Chip.applyToSystem` and
+  `arm64-run --cpu` profile selection; tested by `Arm64Example/ChipProfile.lean`
+  and `arm64-examples/chip/chip_id.S`
 - MMU model (`Arm64/State/Mmu.lean`): 4 KiB/16 KiB/64 KiB granule stage-1 TTBR0 walks,
   table/block/page descriptors, AF/validity/permission faults, attribute decoding and checked
   translation tests (`Arm64Example/MmuGranules.lean` covers 16K/64K and AP/UXN permissions)
@@ -1300,7 +1308,7 @@ Implemented in `arm64/lean`:
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
-  `fchdir_fstat.S`, `file_perm.S`), FP/SIMD assembly test
+  `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`), FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), CRC32/SHA3 instruction tests
   (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`) and TBL/TBX
   table lookup tests (`arm64-examples/vector/tbl.S`), plus the compiled freestanding C file/mmap and

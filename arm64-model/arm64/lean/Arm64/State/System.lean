@@ -102,6 +102,8 @@ deriving DecidableEq, Repr, Inhabited
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
     PMU instruction-counter registers. -/
 structure Fgt2Regs where
+  /-- MIDR_EL1 provisioned by the active chip profile. -/
+  midrEl1 : UInt64 := 0x410FD490
   pfarEl1 : UInt64 := 0
   erxgsrEl1 : UInt64 := 0
   rcwSmaskEl1 : UInt64 := 0
@@ -194,9 +196,9 @@ structure SystemRegs where
   cpacrEl1 : UInt64 := 0
   smcrEl1 : UInt64 := 0x40000000
   dczidEl0 : UInt64 := 0x4
-  idAa64Pfr0El1 : UInt64 := 0x0000000000000001
-  idAa64Mmfr0El1 : UInt64 := 0
-  idAa64Isar0El1 : UInt64 := 0
+  idAa64Pfr0El1 : UInt64 := 0x0000000101111111
+  idAa64Mmfr0El1 : UInt64 := 0x0000000000000026
+  idAa64Isar0El1 : UInt64 := 0x0000011110111110
   revidrEl1 : UInt64 := 0
   aidrEl1 : UInt64 := 0
   smidrEl1 : UInt64 := 0
@@ -2836,6 +2838,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0
+  | .midrEl1
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
   | .idPfr0El1 | .impDefCrn11El1 | .impDefCrn15El1
@@ -3467,8 +3470,8 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
       else if el == .el1 && id == .actlrEl1 &&
           (m.sys.hcrEl2 &&& hcrTacrBit) != 0 then .toEl2
       else if el == .el1 &&
-          (id == .idAa64Pfr0El1 || id == .idAa64Mmfr0El1 || id == .idAa64Isar0El1 ||
-           id == .idAa64Mmfr3El1) &&
+          (id == .midrEl1 || id == .idAa64Pfr0El1 || id == .idAa64Mmfr0El1 ||
+           id == .idAa64Isar0El1 || id == .idAa64Mmfr3El1) &&
           (m.sys.hcrEl2 &&& hcrTid3Bit) != 0 then .toEl2
       else if el == .el1 &&
           (id == .revidrEl1 || id == .aidrEl1 || id == .smidrEl1) &&

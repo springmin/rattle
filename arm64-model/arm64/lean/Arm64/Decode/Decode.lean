@@ -1085,6 +1085,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53DE320 then some .cntvCtlEl02
   else if base = 0xD53DE340 then some .cntvCvalEl02
   else if base = 0xD53B00E0 then some .dczidEl0
+  else if base = 0xD5380000 then some .midrEl1
   else if base = 0xD5380400 then some .idAa64Pfr0El1
   else if base = 0xD5380700 then some .idAa64Mmfr0El1
   else if base = 0xD5380600 then some .idAa64Isar0El1
