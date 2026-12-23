@@ -599,6 +599,110 @@ def fmaBits (bits : Nat) (addend x y : UInt64) : UInt64 :=
           roundFmaMag bits c.sign (cMag - pMag) eMin
         else 0
 
+def fpQuietBitOf (bits : Nat) : UInt64 :=
+  (1 : UInt64) <<< UInt64.ofNat (fpFmaFracBits bits - 1)
+
+def fpIsSNaNBits (bits : Nat) (x : UInt64) : Bool :=
+  let u := unpackFmaPart bits x
+  if u.cls != 3 then false
+  else
+    let fracMask : UInt64 :=
+      ((1 : UInt64) <<< UInt64.ofNat (fpFmaFracBits bits)) - 1
+    ((x &&& fracMask) &&& fpQuietBitOf bits) == 0
+
+def fpProcessNaNs? (bits : Nat) (x y : UInt64) : Option UInt64 :=
+  let mask := laneMaskN bits
+  let quiet := fpQuietBitOf bits
+  if fpIsSNaNBits bits x then some (((x &&& mask) ||| quiet))
+  else if fpIsSNaNBits bits y then some (((y &&& mask) ||| quiet))
+  else if (unpackFmaPart bits x).cls == 3 then some (x &&& mask)
+  else if (unpackFmaPart bits y).cls == 3 then some (y &&& mask)
+  else none
+
+def fpHalfBits (bits : Nat) (x : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let x := x &&& mask
+  let a := unpackFmaPart bits x
+  if a.cls == 1 || a.cls == 2 || a.cls == 3 then x
+  else
+    let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+    let sbit := if a.sign then signBit else 0
+    let ebits := fpFmaExpBits bits
+    let fbits := fpFmaFracBits bits
+    let expMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat ebits) - 1
+    let fracMask : UInt64 := ((1 : UInt64) <<< UInt64.ofNat fbits) - 1
+    let ef := ((x >>> UInt64.ofNat fbits) &&& expMask).toNat
+    let frac := x &&& fracMask
+    if ef == 0 then
+      let f := frac.toNat
+      let q := f / 2
+      let rem := f % 2
+      let r := if rem == 1 && (q % 2 == 1) then q + 1 else q
+      sbit ||| UInt64.ofNat r
+    else if ef == 1 then
+      let m := ((1 : Nat) <<< fbits) + frac.toNat
+      let q := m / 2
+      let rem := m % 2
+      let r := if rem == 1 && (q % 2 == 1) then q + 1 else q
+      if r >= ((1 : Nat) <<< fbits) then
+        sbit ||| ((1 : UInt64) <<< UInt64.ofNat fbits)
+      else sbit ||| UInt64.ofNat r
+    else
+      let ef2 := ef - 1
+      sbit ||| (UInt64.ofNat ef2 <<< UInt64.ofNat fbits) ||| frac
+
+def vecFpMulxLane (bits : Nat) (x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let x := x &&& mask
+  let y := y &&& mask
+  match fpProcessNaNs? bits x y with
+  | some n => n
+  | none =>
+      let a := unpackFmaPart bits x
+      let b := unpackFmaPart bits y
+      let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+      let sbit := if a.sign != b.sign then signBit else 0
+      let twoBits : UInt64 :=
+        if bits == 16 then 0x4000
+        else if bits == 32 then 0x40000000
+        else 0x4000000000000000
+      if (a.cls == 1 && b.cls == 2) || (a.cls == 2 && b.cls == 1) then
+        sbit ||| twoBits
+      else if a.cls == 1 || b.cls == 1 then sbit
+      else if a.cls == 2 || b.cls == 2 then sbit ||| fpFmaInfBits bits
+      else fmaBits bits 0 x y
+
+def vecFpRecpStepLane (bits : Nat) (isSqrt : Bool)
+    (x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let x := x &&& mask
+  let y := y &&& mask
+  let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let xr := x ^^^ signBit
+  match fpProcessNaNs? bits xr y with
+  | some n => n
+  | none =>
+      let a := unpackFmaPart bits x
+      let b := unpackFmaPart bits y
+      let twoBits : UInt64 :=
+        if bits == 16 then 0x4000
+        else if bits == 32 then 0x40000000
+        else 0x4000000000000000
+      let halfBits : UInt64 :=
+        if bits == 16 then 0x3E00
+        else if bits == 32 then 0x3FC00000
+        else 0x3FF8000000000000
+      let threeBits : UInt64 :=
+        if bits == 16 then 0x4200
+        else if bits == 32 then 0x40400000
+        else 0x4008000000000000
+      if (a.cls == 1 && b.cls == 2) || (a.cls == 2 && b.cls == 1) then
+        if isSqrt then halfBits else twoBits
+      else
+        let addend := if isSqrt then threeBits else twoBits
+        let r := fmaBits bits addend xr y
+        if isSqrt then fpHalfBits bits r else r
+
 def vecFpFmaLane (size : VecSize) (addend x y : UInt64) : UInt64 :=
   match size with
   | .h8 | .h4 => fmaBits 16 addend x y
@@ -3482,6 +3586,17 @@ def vFcmlaResult (bits : Nat) (q : Bool) (rot : Nat)
         go f (p + 1) (idx + 2) acc'
   let acc0 : VReg := if q then vd else { lo := vd.lo, hi := 0 }
   go pairs 0 0 acc0
+
+def vFpRecpStepResult (kind : VFpRecpKind) (bits : Nat) (q : Bool)
+    (vd vn vm : VReg) : VReg :=
+  let size : VecSize :=
+    if bits == 16 then (if q then .h8 else .h4)
+    else if bits == 32 then (if q then .s4 else .s2)
+    else .d2
+  match kind with
+  | .fmulx => vecMap2 size (vecFpMulxLane bits) vn vm
+  | .frecps => vecMap2 size (vecFpRecpStepLane bits false) vn vm
+  | .frsqrts => vecMap2 size (vecFpRecpStepLane bits true) vn vm
 
 def vFpByElemResult (kind : VFpByElemKind) (bits : Nat) (q : Bool)
     (index : Nat) (vd vn vm : VReg) : VReg :=
@@ -9816,6 +9931,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vBfCvtN _ _ _) => true
   | .smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpByElem _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9886,6 +10002,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vBfCvtN _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpByElem _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -12231,6 +12348,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := s.fp.setV vd out }
               | .vFpByElem kind bits q index vd vn vm =>
                   let out := vFpByElemResult kind bits.toNat q index.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vFpRecpStep kind bits q vd vn vm =>
+                  let out := vFpRecpStepResult kind bits.toNat q
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>

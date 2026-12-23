@@ -2872,6 +2872,26 @@ def encode (i : Instr) : UInt32 :=
                         ((index &&& 1) <<< 21) |||
                         (((index >>> 1) &&& 1) <<< 11)
                     else (0x0E809400 : UInt32) ||| common
+              | .vFpRecpStep kind bits q vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
+                      (bits != 16 && bits != 32 && bits != 64) ||
+                      (bits == 64 && !q) then 0
+                  else
+                    let base : UInt32 :=
+                      match kind, bits with
+                      | .fmulx, 16 => 0x0E401C00
+                      | .frecps, 16 => 0x0E403C00
+                      | .frsqrts, 16 => 0x0EC03C00
+                      | .fmulx, 32 => 0x0E20DC00
+                      | .frecps, 32 => 0x0E20FC00
+                      | .frsqrts, 32 => 0x0EA0FC00
+                      | .fmulx, 64 => 0x0E60DC00
+                      | .frecps, 64 => 0x0E60FC00
+                      | .frsqrts, 64 => 0x0EE0FC00
+                      | _, _ => 0
+                    base ||| (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   if imm6 > 0x3F || imm4 > 0xF ||
                       rd.val >= 32 || rn.val >= 32 then 0

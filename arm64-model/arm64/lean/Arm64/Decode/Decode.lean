@@ -1684,6 +1684,45 @@ def decode? (w : UInt32) : Option Instr :=
     let isN2 : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vBfCvtN isN2
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xBFE0FC00) = 0x0E401C00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFpRecpStep .fmulx 16 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0E403C00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frecps 16 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0EC03C00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frsqrts 16 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0E20DC00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFpRecpStep .fmulx 32 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0E20FC00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frecps 32 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0EA0FC00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frsqrts 32 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0E60DC00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    if !q then none
+    else some (.vFp (.misc (.smeZtOp (.vFpRecpStep .fmulx 64 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0E60FC00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    if !q then none
+    else some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frecps 64 q
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0EE0FC00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    if !q then none
+    else some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frsqrts 64 q
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xBF003400) = 0x0F001000 then
     let sz := (w >>> 22) &&& 3
     if sz == 1 then none
