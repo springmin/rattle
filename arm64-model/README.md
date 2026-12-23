@@ -1474,8 +1474,9 @@ Implemented in `arm64/lean`:
 - Actual `arm64-run` thread scheduling: `clone` (CLONE_THREAD/VM/FS/FILES/SIGHAND,
   PARENT_SETTID, CHILD_SETTID/CHILD_CLEARTID), per-thread CPU/FP/SVE/altstack/signal state
   sharing memory, `futex` WAIT/WAKE/WAIT_BITSET/WAKE_BITSET, clear-child-tid wake on thread
-  exit, round-robin instruction scheduling, tested end-to-end by
-  `arm64-examples/threads/thread_futex.S`
+  exit, round-robin instruction scheduling, and per-thread `TPIDR_EL0` TLS state with
+  `CLONE_SETTLS`, tested end-to-end by `arm64-examples/threads/thread_futex.S` and
+  `arm64-examples/threads/tls.S`
 - Actual `arm64-run` real multiprocess execution: `clone` without CLONE_THREAD creates a
   forked process with separate process memory address space, regions/brk/mmap state and
   signal handlers; `wait4` supports blocking wait queues, child-exit wakeup, ECHILD,
@@ -1520,6 +1521,10 @@ Implemented in `arm64/lean`:
   read/write affecting conditional branch and `cset` semantics, plus `MRS CTR_EL0`
   and `MRS DCZID_EL0` (modeled 64-byte cache/ZVA geometry), tested by
   `arm64-examples/syscalls/user_sysreg.S`
+- `arm64-run` per-thread TLS register state: `MRS`/`MSR TPIDR_EL0` read/write,
+  read-only `TPIDRRO_EL0` returning zero, `CLONE_SETTLS` initializing the child
+  TLS pointer and other clones inheriting the parent TLS pointer, tested by
+  `arm64-examples/threads/tls.S`
 - `arm64-run` per-thread robust-list and rseq registration state (`set_robust_list`,
   `get_robust_list`, `rseq`) with cross-thread lookup, non-inherited clone state and
   validation of lengths, alignment, unregister target and busy re-registration, tested by

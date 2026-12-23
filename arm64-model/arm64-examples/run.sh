@@ -2020,6 +2020,12 @@ set +e; "$runner" "$tmp/thread_futex"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "thread_futex failed: exit=$rc" >&2; exit 1; }
 echo "ok thread_futex: exit=$rc"
 
+# tls: TPIDR_EL0/TPIDRRO_EL0 and clone CLONE_SETTLS / TLS inheritance
+build "$here/threads/tls.S" "$tmp/tls"
+set +e; "$runner" "$tmp/tls"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "tls failed: exit=$rc" >&2; exit 1; }
+echo "ok tls: exit=$rc"
+
 # tgkill_restart: thread-directed tgkill, SA_RESTART restart and EINTR semantics
 build "$here/threads/tgkill_restart.S" "$tmp/tgkill_restart"
 set +e; "$runner" "$tmp/tgkill_restart"; rc=$?; set -e
