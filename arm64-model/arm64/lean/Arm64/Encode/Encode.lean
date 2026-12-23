@@ -2861,6 +2861,36 @@ def encode (i : Instr) : UInt32 :=
                       sizeBits ||| opBits ||| idxBits |||
                       (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFpScalarH op rd rn rm ra =>
+                  if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 ||
+                      ra.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match op with
+                      | .fadd => 0x1EE02800
+                      | .fsub => 0x1EE03800
+                      | .fmul => 0x1EE00800
+                      | .fdiv => 0x1EE01800
+                      | .fmax => 0x1EE04800
+                      | .fmin => 0x1EE05800
+                      | .fmaxnm => 0x1EE06800
+                      | .fminnm => 0x1EE07800
+                      | .fabs => 0x1EE0C000
+                      | .fneg => 0x1EE14000
+                      | .fsqrt => 0x1EE1C000
+                      | .fmadd => 0x1FC00000
+                      | .fmsub => 0x1FC08000
+                      | .fnmadd => 0x1FE00000
+                      | .fnmsub => 0x1FE08000
+                    let r := rn.val.toUInt32 <<< 5 ||| rd.val.toUInt32
+                    match op with
+                    | .fadd | .fsub | .fmul | .fdiv
+                    | .fmax | .fmin | .fmaxnm | .fminnm =>
+                        base ||| (rm.val.toUInt32 <<< 16) ||| r
+                    | .fabs | .fneg | .fsqrt => base ||| r
+                    | .fmadd | .fmsub | .fnmadd | .fnmsub =>
+                        base ||| (rm.val.toUInt32 <<< 16) |||
+                          (ra.val.toUInt32 <<< 10) ||| r
               | .vFpByElemScalar kind bits index hd sn vm =>
                   let maxIdx : UInt32 :=
                     if bits == 16 then 8 else if bits == 32 then 4 else 2

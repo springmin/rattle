@@ -445,6 +445,12 @@ inductive VFpByElemKind where
   | fmla | fmls | fmul | fmulx
 deriving DecidableEq, Repr, Inhabited
 
+inductive FpScalarHKind where
+  | fadd | fsub | fmul | fdiv | fmax | fmin | fmaxnm | fminnm
+  | fabs | fneg | fsqrt
+  | fmadd | fmsub | fnmadd | fnmsub
+deriving DecidableEq, Repr, Inhabited
+
 inductive VFpRecpKind where
   | fmulx | frecps | frsqrts
 deriving DecidableEq, Repr, Inhabited
@@ -532,6 +538,7 @@ inductive SmeZtOp where
       (index : UInt32) (vd vn vm : Reg)
   | vFpByElemScalar (kind : VFpByElemKind) (bits : UInt32)
       (index : UInt32) (hd sn vm : Reg)
+  | vFpScalarH (op : FpScalarHKind) (rd rn rm ra : Reg)
   | vFpRecpStep (kind : VFpRecpKind) (bits : UInt32) (q : Bool)
       (vd vn vm : Reg)
   | vFpRecpScalar (kind : VFpRecpKind) (bits : UInt32)

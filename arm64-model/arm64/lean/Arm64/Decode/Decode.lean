@@ -1661,6 +1661,55 @@ def decodeMops? (w : UInt32) : Option Instr :=
           (regField w 0) (regField w 16) (regField w 5)))))
   else none
 
+/-- Decode scalar FP16 arithmetic, unary and fused-multiply-add ops. -/
+def decodeScalarH? (w : UInt32) : Option Instr :=
+  if (w &&& 0xFFE0FC00) = 0x1EE02800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fadd
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE03800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fsub
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE00800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fmul
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE01800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fdiv
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE04800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fmax
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE05800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fmin
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE06800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fmaxnm
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE07800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fminnm
+      (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFFFFC00) = 0x1EE0C000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fabs
+      (regField w 0) (regField w 5) (x 0) (x 0)))))
+  else if (w &&& 0xFFFFFC00) = 0x1EE14000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fneg
+      (regField w 0) (regField w 5) (x 0) (x 0)))))
+  else if (w &&& 0xFFFFFC00) = 0x1EE1C000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fsqrt
+      (regField w 0) (regField w 5) (x 0) (x 0)))))
+  else if (w &&& 0xFFE08000) = 0x1FC00000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fmadd
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE08000) = 0x1FC08000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fmsub
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE08000) = 0x1FE00000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fnmadd
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE08000) = 0x1FE08000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarH .fnmsub
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else none
+
 /-- Decode AdvSIMD vector by-element FMLA/FMLS/FMUL/FMULX. -/
 def decodeFpByElem? (w : UInt32) (isFmulx : Bool) : Option Instr :=
   let sz := (w >>> 22) &&& 3
@@ -5451,6 +5500,9 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fcvtzs (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x9E790000 then
     some (.fcvtzu (regField w 0) (regField w 5))
+  else if (w &&& 0xFFC00000) = 0x1EC00000 ||
+      (w &&& 0xFFC00000) = 0x1FC00000 then
+    decodeScalarH? w
   else if (w &&& 0xBF200000) = 0x0C000000 then
     let q := field w 30 1
     let sz := field w 10 2

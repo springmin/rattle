@@ -719,6 +719,101 @@ def vecFpRecpStepLane (bits : Nat) (isSqrt : Bool)
         let r := fmaBits bits addend xr y
         if isSqrt then fpHalfBits bits r else r
 
+def fpProcessNaNs3? (bits : Nat) (x y z : UInt64) : Option UInt64 :=
+  let mask := laneMaskN bits
+  let quiet := fpQuietBitOf bits
+  if fpIsSNaNBits bits x then some (((x &&& mask) ||| quiet))
+  else if fpIsSNaNBits bits y then some (((y &&& mask) ||| quiet))
+  else if fpIsSNaNBits bits z then some (((z &&& mask) ||| quiet))
+  else if (unpackFmaPart bits x).cls == 3 then some (x &&& mask)
+  else if (unpackFmaPart bits y).cls == 3 then some (y &&& mask)
+  else if (unpackFmaPart bits z).cls == 3 then some (z &&& mask)
+  else none
+
+def fp16AddSubLane (isSub : Bool) (x y : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFF
+  let y0 := y &&& 0xFFFF
+  let y := if isSub then ((y0 ^^^ (0x8000 : UInt64)) &&& 0xFFFF) else y0
+  match fpProcessNaNs? 16 x y with
+  | some n => n
+  | none => fmaBits 16 x 0x3C00 y &&& 0xFFFF
+
+def fp16MulLane (x y : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFF
+  let y := y &&& 0xFFFF
+  match fpProcessNaNs? 16 x y with
+  | some n => n
+  | none =>
+      let a := unpackFmaPart 16 x
+      let b := unpackFmaPart 16 y
+      let sbit : UInt64 := if a.sign != b.sign then 0x8000 else 0
+      if (a.cls == 1 && b.cls == 2) || (a.cls == 2 && b.cls == 1) then
+        0x7E00
+      else if a.cls == 1 || b.cls == 1 then sbit
+      else if a.cls == 2 || b.cls == 2 then sbit ||| 0x7C00
+      else fmaBits 16 0 x y &&& 0xFFFF
+
+def fp16DivLane (x y : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFF
+  let y := y &&& 0xFFFF
+  match fpProcessNaNs? 16 x y with
+  | some n => n
+  | none =>
+      let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+      let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+      let r32 := bitsFloat32 (fx / fy)
+      if (unpackFmaPart 32 r32.toUInt64).cls == 3 then 0x7E00
+      else (f32ToFp16Bits r32).toUInt64 &&& 0xFFFF
+
+def fp16MaxMinLane (isMax isNum : Bool) (x y : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFF
+  let y := y &&& 0xFFFF
+  let xNaN := (unpackFmaPart 16 x).cls == 3
+  let yNaN := (unpackFmaPart 16 y).cls == 3
+  let chooseNaN : UInt64 :=
+    match fpProcessNaNs? 16 x y with
+    | some n => n
+    | none => 0x7E00
+  let numeric : UInt64 :=
+    let a := unpackFmaPart 16 x
+    let b := unpackFmaPart 16 y
+    if a.cls == 1 && b.cls == 1 then
+      if isMax then (if a.sign && b.sign then 0x8000 else 0)
+      else (if a.sign || b.sign then 0x8000 else 0)
+    else
+      let fx := Float32.toFloat (float32Bits (fp16ToFloat32Bits x.toUInt32))
+      let fy := Float32.toFloat (float32Bits (fp16ToFloat32Bits y.toUInt32))
+      if isMax then (if fx >= fy then x else y)
+      else (if fx <= fy then x else y)
+  if isNum then
+    if fpIsSNaNBits 16 x || fpIsSNaNBits 16 y then chooseNaN
+    else if xNaN && yNaN then chooseNaN
+    else if xNaN then y
+    else if yNaN then x
+    else numeric
+  else
+    if xNaN || yNaN then chooseNaN else numeric
+
+def fp16SqrtLane (x : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFF
+  if (unpackFmaPart 16 x).cls == 3 then
+    if fpIsSNaNBits 16 x then (x ||| fpQuietBitOf 16) &&& 0xFFFF else x
+  else
+    let r32 := bitsFloat32 (Float32.sqrt
+      (float32Bits (fp16ToFloat32Bits x.toUInt32)))
+    if (unpackFmaPart 32 r32.toUInt64).cls == 3 then 0x7E00
+    else (f32ToFp16Bits r32).toUInt64 &&& 0xFFFF
+
+def fp16FmaLane (negA negN : Bool) (ra rn rm : UInt64) : UInt64 :=
+  let ra0 := ra &&& 0xFFFF
+  let rn0 := rn &&& 0xFFFF
+  let rm0 := rm &&& 0xFFFF
+  let ra' := if negA then ((ra0 ^^^ (0x8000 : UInt64)) &&& 0xFFFF) else ra0
+  let rn' := if negN then ((rn0 ^^^ (0x8000 : UInt64)) &&& 0xFFFF) else rn0
+  match fpProcessNaNs3? 16 ra' rn' rm0 with
+  | some n => n
+  | none => fmaBits 16 ra' rn' rm0 &&& 0xFFFF
+
 def vecFpFmaLane (size : VecSize) (addend x y : UInt64) : UInt64 :=
   match size with
   | .h8 | .h4 => fmaBits 16 addend x y
@@ -3673,6 +3768,30 @@ def vFpByElemResult (kind : VFpByElemKind) (bits : Nat) (q : Bool)
       vecMap1 size (fun n => vecFpBinLane size .fmul n m) vn
   | .fmulx =>
       vecMap1 size (fun n => vecFpMulxLane bits n m) vn
+
+def vFpScalarHResult (op : FpScalarHKind) (rd rn rm ra : Reg)
+    (fp : FpState) : FpState :=
+  let x := (fp.getH rn).toUInt64
+  let y := (fp.getH rm).toUInt64
+  let z := (fp.getH ra).toUInt64
+  let out : UInt64 :=
+    match op with
+    | .fadd => fp16AddSubLane false x y
+    | .fsub => fp16AddSubLane true x y
+    | .fmul => fp16MulLane x y
+    | .fdiv => fp16DivLane x y
+    | .fmax => fp16MaxMinLane true false x y
+    | .fmin => fp16MaxMinLane false false x y
+    | .fmaxnm => fp16MaxMinLane true true x y
+    | .fminnm => fp16MaxMinLane false true x y
+    | .fabs => (vecFpUnaryLane .h8 .fabs x) &&& 0xFFFF
+    | .fneg => (vecFpUnaryLane .h8 .fneg x) &&& 0xFFFF
+    | .fsqrt => fp16SqrtLane x
+    | .fmadd => fp16FmaLane false false z x y
+    | .fmsub => fp16FmaLane false true z x y
+    | .fnmadd => fp16FmaLane true true z x y
+    | .fnmsub => fp16FmaLane true false z x y
+  fp.setV rd { lo := out &&& 0xFFFF, hi := 0 }
 
 def vFpByElemScalarResult (kind : VFpByElemKind) (bits index : Nat)
     (hd sn vm : Reg) (fp : FpState) : FpState :=
@@ -10035,6 +10154,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpByElem _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpByElemScalar _ _ _ _ _ _) => true
+  | .smeZtOp (.vFpScalarH _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10111,6 +10231,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFcmlaIdx _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpByElem _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpByElemScalar _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarH _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -12469,6 +12590,9 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vFpByElemScalar kind bits index hd sn vm =>
                   let fp' := vFpByElemScalarResult kind bits.toNat index.toNat
                     hd sn vm s.fp
+                  .running { next with fp := fp' }
+              | .vFpScalarH op rd rn rm ra =>
+                  let fp' := vFpScalarHResult op rd rn rm ra s.fp
                   .running { next with fp := fp' }
               | .vFpRecpStep kind bits q vd vn vm =>
                   let out := vFpRecpStepResult kind bits.toNat q

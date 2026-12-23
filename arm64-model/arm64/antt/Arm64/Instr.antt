@@ -646,6 +646,7 @@ pub data Instr : Type 0 where
   vFcmlaIdx : ℕ → Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   vFpByElem : ℕ → ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vFpByElemScalar : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
+  vFpScalarH : ℕ → Reg → Reg → Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
   vFpRecpScalar : ℕ → ℕ → Reg → Reg → Reg → Instr
   vFabd : ℕ → Bool → Reg → Reg → Reg → Instr
@@ -4822,3 +4823,39 @@ abbrev pub vFpByElemScalarFmulxBase : ℕ
 vFpByElemScalarFmulxBase = 0x7F001000
 abbrev pub vFpByElemScalarMask : ℕ
 vFpByElemScalarMask = 0xFF003400
+abbrev pub vFpScalarHFaddBase : ℕ
+vFpScalarHFaddBase = 0x1EE02800
+abbrev pub vFpScalarHFsubBase : ℕ
+vFpScalarHFsubBase = 0x1EE03800
+abbrev pub vFpScalarHFmulBase : ℕ
+vFpScalarHFmulBase = 0x1EE00800
+abbrev pub vFpScalarHFdivBase : ℕ
+vFpScalarHFdivBase = 0x1EE01800
+abbrev pub vFpScalarHFmaxBase : ℕ
+vFpScalarHFmaxBase = 0x1EE04800
+abbrev pub vFpScalarHFminBase : ℕ
+vFpScalarHFminBase = 0x1EE05800
+abbrev pub vFpScalarHFmaxnmBase : ℕ
+vFpScalarHFmaxnmBase = 0x1EE06800
+abbrev pub vFpScalarHFminnmBase : ℕ
+vFpScalarHFminnmBase = 0x1EE07800
+abbrev pub vFpScalarHFabsBase : ℕ
+vFpScalarHFabsBase = 0x1EE0C000
+abbrev pub vFpScalarHFnegBase : ℕ
+vFpScalarHFnegBase = 0x1EE14000
+abbrev pub vFpScalarHFsqrtBase : ℕ
+vFpScalarHFsqrtBase = 0x1EE1C000
+abbrev pub vFpScalarHFmaddBase : ℕ
+vFpScalarHFmaddBase = 0x1FC00000
+abbrev pub vFpScalarHFmsubBase : ℕ
+vFpScalarHFmsubBase = 0x1FC08000
+abbrev pub vFpScalarHFnmaddBase : ℕ
+vFpScalarHFnmaddBase = 0x1FE00000
+abbrev pub vFpScalarHFnmsubBase : ℕ
+vFpScalarHFnmsubBase = 0x1FE08000
+abbrev pub vFpScalarHBinaryMask : ℕ
+vFpScalarHBinaryMask = 0xFFE0FC00
+abbrev pub vFpScalarHUnaryMask : ℕ
+vFpScalarHUnaryMask = 0xFFFFFC00
+abbrev pub vFpScalarHFmaMask : ℕ
+vFpScalarHFmaMask = 0xFFE08000

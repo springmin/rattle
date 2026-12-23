@@ -154,6 +154,12 @@ set +e; "$runner" "$tmp/fp_recp_scalar"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_recp_scalar failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_recp_scalar: exit=$rc"
 
+# fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
+build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
+set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_scalar_h failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_scalar_h: exit=$rc"
+
 # fabd: AdvSIMD/scalar FABD floating-point absolute difference
 build_arch armv8.3-a+fp16 "$here/vector/fabd.S" "$tmp/fabd"
 set +e; "$runner" "$tmp/fabd"; rc=$?; set -e
