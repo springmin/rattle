@@ -1664,6 +1664,15 @@ def decodeMops? (w : UInt32) : Option Instr :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if (w &&& 0xDFE0F400) = 0x4E80A400 then
+    let u := ((w >>> 29) &&& 1) != 0
+    let us := ((w >>> 11) &&& 1) != 0
+    if u && us then none
+    else
+      let kind : SveMmlaKind :=
+        if u then .ummla else if us then .usmmla else .smmla
+      some (.vFp (.misc (.smeZtOp (.vMmla kind
+        (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xBFE0FC00) = 0x0E20EC00 then
     let q : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vFmlal false false q

@@ -637,6 +637,7 @@ pub data Instr : Type 0 where
   vSqdmulh : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
   vSqdmull : ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vFmlal : Bool → Bool → Bool → Reg → Reg → Reg → Instr
+  vMmla : ℕ → Reg → Reg → Reg → Instr
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
@@ -4644,3 +4645,15 @@ abbrev pub vFmlalMask : ℕ
 vFmlalMask = 0xBFE0FC00
 abbrev pub vFmlalQBit : ℕ
 vFmlalQBit = 30
+abbrev pub vMmlaBase : ℕ
+vMmlaBase = 0x4E80A400
+abbrev pub vUmmlaBase : ℕ
+vUmmlaBase = 0x6E80A400
+abbrev pub vUsmmlaBase : ℕ
+vUsmmlaBase = 0x4E80AC00
+abbrev pub vMmlaMask : ℕ
+vMmlaMask = 0xDFE0F400
+abbrev pub vMmlaUBit : ℕ
+vMmlaUBit = 29
+abbrev pub vMmlaUsBit : ℕ
+vMmlaUsBit = 11

@@ -3453,6 +3453,29 @@ def satSignedInt (v : Int) (bits : Nat) : Int :=
 def satSignedBits (v : Int) (bits : Nat) : UInt64 :=
   signedLaneToBits (satSignedInt v bits) bits &&& laneMaskN bits
 
+def vMmlaResult (kind : SveMmlaKind) (vd vn vm : VReg) : VReg :=
+  let signedN := kind == .smmla
+  let signedM := kind == .smmla || kind == .usmmla
+  let byteVal (signed : Bool) (v : VReg) (i : Nat) : Int :=
+    let b := vecLaneFlat v 8 i &&& 0xFF
+    if signed then laneSignedN b 8 else Int.ofNat b.toNat
+  let dot8 (zBase mBase : Nat) : Int :=
+    let rec go (fuel k : Nat) (acc : Int) : Int :=
+      match fuel with
+      | 0 => acc
+      | f + 1 =>
+          let a := byteVal signedN vn (zBase + k)
+          let b := byteVal signedM vm (mBase + k)
+          go f (k + 1) (acc + a * b)
+    go 8 0 0
+  let lane (idx : Nat) : UInt64 :=
+    let row := idx / 2
+    let col := idx % 2
+    let oldWord := vWord32 vd idx
+    let sum := dot8 (8 * row) (8 * col)
+    signedLaneToBits (Int.ofNat oldWord.toNat + sum) 32 &&& (0xFFFFFFFF : UInt64)
+  vFromWords32 (lane 0) (lane 1) (lane 2) (lane 3)
+
 def vFmlalResult (isSub isUpper q : Bool) (vd vn vm : VReg) : VReg :=
   let lanes := if q then 4 else 2
   let baseIdx := if isUpper then lanes else 0
@@ -9668,6 +9691,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSqdmulh _ _ _ _ _ _) => true
   | .smeZtOp (.vSqdmull _ _ _ _ _ _) => true
   | .smeZtOp (.vFmlal _ _ _ _ _ _) => true
+  | .smeZtOp (.vMmla _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9730,6 +9754,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSqdmulh _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSqdmull _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFmlal _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vMmla _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -12043,6 +12068,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := s.fp.setV vd out }
               | .vFmlal isSub isUpper q vd vn vm =>
                   let out := vFmlalResult isSub isUpper q
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vMmla kind vd vn vm =>
+                  let out := vMmlaResult kind
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>

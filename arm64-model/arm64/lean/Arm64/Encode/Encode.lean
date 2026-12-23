@@ -2753,6 +2753,16 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (if q then ((1 : UInt32) <<< 30) else 0) |||
                       (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vMmla kind vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .smmla => 0x4E80A400
+                      | .ummla => 0x6E80A400
+                      | .usmmla => 0x4E80AC00
+                    base ||| (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0

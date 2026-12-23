@@ -106,6 +106,12 @@ set +e; "$runner" "$tmp/fmlal"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fmlal failed: exit=$rc" >&2; exit 1; }
 echo "ok fmlal: exit=$rc"
 
+# mmla: AdvSIMD I8MM SMMLA/UMMLA/USMMLA matrix multiply-accumulate
+build_arch armv8.6-a+i8mm "$here/vector/mmla.S" "$tmp/mmla"
+set +e; "$runner" "$tmp/mmla"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mmla failed: exit=$rc" >&2; exit 1; }
+echo "ok mmla: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"
