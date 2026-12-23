@@ -2675,6 +2675,32 @@ def encode (i : Instr) : UInt32 :=
                   else (0xCE608800 : UInt32) |||
                     (vm.val.toUInt32 <<< 16) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vEor3 vd vn vm va =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
+                      va.val >= 32 then 0
+                  else (0xCE000000 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (va.val.toUInt32 <<< 10) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vBcax vd vn vm va =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
+                      va.val >= 32 then 0
+                  else (0xCE200000 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (va.val.toUInt32 <<< 10) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vRax1 vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else (0xCE608C00 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vXar imm6 vd vn vm =>
+                  if imm6 > 63 || vd.val >= 32 || vn.val >= 32 ||
+                      vm.val >= 32 then 0
+                  else (0xCE800000 : UInt32) |||
+                    ((imm6 &&& 0x3F) <<< 10) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   if imm6 > 0x3F || imm4 > 0xF ||
                       rd.val >= 32 || rn.val >= 32 then 0

@@ -2346,6 +2346,18 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE0FC00) = 0xCE608800 then
     some (.vFp (.misc (.smeZtOp (.vSha512Su1
       (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE08000) = 0xCE000000 then
+    some (.vFp (.misc (.smeZtOp (.vEor3
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE08000) = 0xCE200000 then
+    some (.vFp (.misc (.smeZtOp (.vBcax
+      (regField w 0) (regField w 5) (regField w 16) (regField w 10)))))
+  else if (w &&& 0xFFE0FC00) = 0xCE608C00 then
+    some (.vFp (.misc (.smeZtOp (.vRax1
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE00000) = 0xCE800000 then
+    some (.vFp (.misc (.smeZtOp (.vXar (field w 10 6)
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFC0C000) = 0x91800000 then
     some (.vFp (.misc (.smeZtOp (.mteAddSubG false
       (field w 16 6) (field w 10 4) (regField w 0) (regField w 5)))))

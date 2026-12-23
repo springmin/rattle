@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5084 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5108 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (821 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -693,6 +693,10 @@ Implemented in `arm64/lean`:
   round groups with 64-bit sigma/majority and 128-bit state updates,
   SHA512SU0/SHA512SU1 message-schedule updates, encode/decode, FP access
   checks and FA64 streaming gating, and Arm64Example/AdvSimdSha512.lean,
+  AdvSIMD SHA3 crypto: EOR3 three-way exclusive-OR, BCAX exclusive-OR
+  with AND-NOT, RAX1 per-64-bit-lane rotate-left-by-1 and XOR, XAR
+  exclusive-OR with per-lane rotate-right immediate, encode/decode, FP
+  access checks and FA64 streaming gating, and Arm64Example/Sha3Vec.lean,
   MTE tag memory and tag-manipulation instructions: State allocation-tag
   memory per 16-byte granule, ADDG/SUBG tag-offset address arithmetic with
   GCR_EL1.Exclude and MTE enable, IRG deterministic non-excluded tag
@@ -1290,8 +1294,9 @@ Implemented in `arm64/lean`:
   (`arm64-examples/syscalls/syscalls.S`), Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`), and FP/SIMD assembly test
-  (`arm64-examples/fp/fp.S`), plus the compiled freestanding C file/mmap and
+  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`), FP/SIMD assembly test
+  (`arm64-examples/fp/fp.S`) and CRC32/SHA3 instruction tests
+  (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`), plus the compiled freestanding C file/mmap and
   epoll/statx, socket, signalfd, timerfd, coherent clock, poll/select,
   interval-timer, sigtimedwait, sigsuspend, rename, resource-info and credential
   programs (`c-file-shared`, `c-epoll-statx`, `c-socket-echo`,

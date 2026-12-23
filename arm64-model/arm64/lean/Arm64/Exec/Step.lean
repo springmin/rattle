@@ -3368,8 +3368,13 @@ def vSm3PartWResult (isPart2 : Bool) (vd vn vm : VReg) : VReg :=
     vFromWords32 r0 r1 r2 r3
 
 
+def rotl64 (x : UInt64) (n : Nat) : UInt64 :=
+  if n == 0 then x
+  else (x <<< UInt64.ofNat n) ||| (x >>> UInt64.ofNat (64 - n))
+
 def rotr64 (x : UInt64) (n : Nat) : UInt64 :=
-  (x >>> UInt64.ofNat n) ||| (x <<< UInt64.ofNat (64 - n))
+  if n == 0 then x
+  else (x >>> UInt64.ofNat n) ||| (x <<< UInt64.ofNat (64 - n))
 
 def shaMajority64 (x y z : UInt64) : UInt64 :=
   (x &&& y) ||| ((x ||| y) &&& z)
@@ -3406,6 +3411,21 @@ def vSha512Su1Result (vd vn vm : VReg) : VReg :=
   let sigHi := rotr64 x.hi 19 ^^^ rotr64 x.hi 61 ^^^ (x.hi >>> 6)
   let sigLo := rotr64 x.lo 19 ^^^ rotr64 x.lo 61 ^^^ (x.lo >>> 6)
   { lo := w.lo + sigLo + y.lo, hi := w.hi + sigHi + y.hi }
+
+def vEor3Result (vn vm va : VReg) : VReg :=
+  { lo := vn.lo ^^^ vm.lo ^^^ va.lo, hi := vn.hi ^^^ vm.hi ^^^ va.hi }
+
+def vBcaxResult (vn vm va : VReg) : VReg :=
+  { lo := vn.lo ^^^ (vm.lo &&& ~~~va.lo)
+    hi := vn.hi ^^^ (vm.hi &&& ~~~va.hi) }
+
+def vRax1Result (vn vm : VReg) : VReg :=
+  { lo := vn.lo ^^^ rotl64 vm.lo 1
+    hi := vn.hi ^^^ rotl64 vm.hi 1 }
+
+def vXarResult (imm6 : Nat) (vn vm : VReg) : VReg :=
+  { lo := rotr64 (vn.lo ^^^ vm.lo) (imm6 % 64)
+    hi := rotr64 (vn.hi ^^^ vm.hi) (imm6 % 64) }
 
 def mteTagExcluded (exclude tag : UInt64) : Bool :=
   ((exclude >>> UInt64.ofNat (tag &&& 0xF).toNat) &&& 1) != 0
@@ -9523,6 +9543,10 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSha512H _ _ _ _) => true
   | .smeZtOp (.vSha512Su0 _ _) => true
   | .smeZtOp (.vSha512Su1 _ _ _) => true
+  | .smeZtOp (.vEor3 _ _ _ _) => true
+  | .smeZtOp (.vBcax _ _ _ _) => true
+  | .smeZtOp (.vRax1 _ _ _) => true
+  | .smeZtOp (.vXar _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9576,6 +9600,10 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSha512H _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSha512Su0 _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSha512Su1 _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vEor3 _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vBcax _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vRax1 _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vXar _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -11854,6 +11882,22 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vSha512Su1 vd vn vm =>
                   let out := vSha512Su1Result
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vEor3 vd vn vm va =>
+                  let out := vEor3Result
+                    (s.fp.getV vn) (s.fp.getV vm) (s.fp.getV va)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vBcax vd vn vm va =>
+                  let out := vBcaxResult
+                    (s.fp.getV vn) (s.fp.getV vm) (s.fp.getV va)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vRax1 vd vn vm =>
+                  let out := vRax1Result
+                    (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vXar imm6 vd vn vm =>
+                  let out := vXarResult imm6.toNat
+                    (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   let base := s.getReg rn true

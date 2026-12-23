@@ -61,6 +61,12 @@ set +e; "$runner" "$tmp/crc32"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "crc32 failed: exit=$rc" >&2; exit 1; }
 echo "ok crc32: exit=$rc"
 
+# sha3: AdvSIMD EOR3/BCAX/RAX1/XAR encoding and execution semantics
+build_arch armv8.2-a+sha3 "$here/sha3/sha3.S" "$tmp/sha3"
+set +e; "$runner" "$tmp/sha3"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sha3 failed: exit=$rc" >&2; exit 1; }
+echo "ok sha3: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"
