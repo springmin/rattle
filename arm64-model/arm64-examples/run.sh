@@ -100,6 +100,12 @@ set +e; "$runner" "$tmp/sqdmull"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sqdmull failed: exit=$rc" >&2; exit 1; }
 echo "ok sqdmull: exit=$rc"
 
+# fmlal: AdvSIMD FP16 widening FMLAL/FMLAL2/FMLSL/FMLSL2
+build_arch armv8.2-a+fp16fml "$here/vector/fmlal.S" "$tmp/fmlal"
+set +e; "$runner" "$tmp/fmlal"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fmlal failed: exit=$rc" >&2; exit 1; }
+echo "ok fmlal: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

@@ -2741,6 +2741,18 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (if isHigh then ((1 : UInt32) <<< 30) else 0) |||
                       sizeBits ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFmlal isSub isUpper q vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match isSub, isUpper with
+                      | false, false => 0x0E20EC00
+                      | false, true => 0x2E20CC00
+                      | true, false => 0x0EA0EC00
+                      | true, true => 0x2EA0CC00
+                    base ||| (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0
