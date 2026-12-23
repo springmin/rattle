@@ -57,7 +57,7 @@ static const char p_newlink[] = "newlink";
 static const char p_missing[] = "missing";
 
 static long write_new(const char *path, long n, const char *data) {
-    long fd = sc6(56, -100, (long)path, 2 | 0x40 | 0x200, 0, 0, 0);
+    long fd = sc6(56, -100, (long)path, 2 | 0x40 | 0x200, 420, 0, 0);
     if (fd < 0)
         return fd;
     if (sc3(64, fd, (long)data, n) != n)

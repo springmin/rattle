@@ -37,7 +37,7 @@ long file_shared_main(void) {
     for (i = 0; i < 64; i++)
         wbuf[i] = (unsigned char)((i * 7 + 3) & 0xff);
 
-    fd = sc6(56, -100, (long)path, 2 | 0x40 | 0x200, 0, 0, 0);
+    fd = sc6(56, -100, (long)path, 2 | 0x40 | 0x200, 420, 0, 0);
     if (fd < 0)
         return 11;
     n = sc3(64, fd, (long)wbuf, 64);

@@ -15,20 +15,20 @@ _start:
     // mkdirat: create "dir"; duplicate -> -EEXIST; missing parent -> -ENOENT.
     mov x0, #-100
     ADDR x1, path_dir
-    mov x2, #0
+    mov x2, #0755
     mov x8, #34
     svc #0
     cbnz x0, fail
     mov x0, #-100
     ADDR x1, path_dir
-    mov x2, #0
+    mov x2, #0755
     mov x8, #34
     svc #0
     cmn x0, #17
     b.ne fail
     mov x0, #-100
     ADDR x1, path_missing_parent
-    mov x2, #0
+    mov x2, #0755
     mov x8, #34
     svc #0
     cmn x0, #2
@@ -49,7 +49,7 @@ _start:
     mov x0, #-100
     ADDR x1, path_file
     mov x2, #0x42
-    mov x3, #0
+    mov x3, #0644
     mov x8, #56
     svc #0
     cmp x0, #4

@@ -12,7 +12,7 @@ _start:
     // Set up dir/file.txt with content "abcd".
     mov x0, #-100
     ADDR x1, path_dir
-    mov x2, #0
+    mov x2, #0755
     mov x8, #34
     svc #0
     cbnz x0, fail

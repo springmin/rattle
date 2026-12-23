@@ -27,6 +27,8 @@ abbrev sysIoctl : UInt64 := 29
 abbrev sysFaccessat : UInt64 := 48
 abbrev sysChdir : UInt64 := 49
 abbrev sysFchdir : UInt64 := 50
+abbrev sysFchmod : UInt64 := 52
+abbrev sysFchmodat : UInt64 := 53
 abbrev sysFstat : UInt64 := 80
 abbrev sysFaccessat2 : UInt64 := 439
 abbrev sysMkdirat : UInt64 := 34
@@ -506,6 +508,17 @@ abbrev faccessModeMask : UInt64 := 7
 /-- faccessat2 flags (AT_SYMLINK_NOFOLLOW / AT_EACCESS / AT_EMPTY_PATH). -/
 abbrev atEaccess : UInt64 := 0x200
 abbrev atEmptyPath : UInt64 := 0x1000
+
+/-- File mode constants: permission bits, S_IFMT types, defaults and access bits. -/
+abbrev statPermMask : UInt32 := 0xFFF
+abbrev statSIFReg : UInt32 := 0x8000
+abbrev statSIFDir : UInt32 := 0x4000
+abbrev statSIFLnk : UInt32 := 0xA000
+abbrev defaultFilePerm : UInt32 := 0x1A4
+abbrev defaultDirPerm : UInt32 := 0x1ED
+abbrev permExec : UInt32 := 1
+abbrev permWrite : UInt32 := 2
+abbrev permRead : UInt32 := 4
 abbrev faccessat2SupportedFlagsMask : UInt64 :=
   atSymlinkNofollow ||| atEaccess ||| atEmptyPath
 

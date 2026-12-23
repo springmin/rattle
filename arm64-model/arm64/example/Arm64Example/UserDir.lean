@@ -79,10 +79,10 @@ def dirHasEntry (entries : List (String × UInt8)) (name : String) (dtype : UInt
 
 def dirCreateListCheck : Bool :=
   let t := dirSetup
-  let (t1, rMkdir) := t.applySyscall 1 (.mkdirat atFdcwd 0x6000 0)
-  let (_, rDup) := t1.applySyscall 1 (.mkdirat atFdcwd 0x6000 0)
-  let (t2, rSub) := t1.applySyscall 1 (.mkdirat atFdcwd 0x6030 0)
-  let (t3, fdFile) := t2.applySyscall 1 (.openat atFdcwd 0x6010 (oCreat ||| oRdwr) 0)
+  let (t1, rMkdir) := t.applySyscall 1 (.mkdirat atFdcwd 0x6000 0x1ED)
+  let (_, rDup) := t1.applySyscall 1 (.mkdirat atFdcwd 0x6000 0x1ED)
+  let (t2, rSub) := t1.applySyscall 1 (.mkdirat atFdcwd 0x6030 0x1ED)
+  let (t3, fdFile) := t2.applySyscall 1 (.openat atFdcwd 0x6010 (oCreat ||| oRdwr) 0x1A4)
   let (t4, rWr) := t3.applySyscall 1 (.write fdFile 0x6100 3)
   let (t5, rPos) := t4.applySyscall 1 (.lseek fdFile 0 seekSet)
   let (t6, rRd) := t5.applySyscall 1 (.read fdFile 0x6200 3)
@@ -92,7 +92,7 @@ def dirCreateListCheck : Bool :=
   let (_, rEof) := t9.applySyscall 1 (.getdents64 fdDir 0x7800 4096)
   let (t10, rSubStat) := t8.applySyscall 1 (.fstatat atFdcwd 0x6030 0x7300 0)
   let (_, rNotDir) := t.applySyscall 1
-    (.mkdirat atFdcwd 0x6010 0)
+    (.mkdirat atFdcwd 0x6010 0x1ED)
   match t6.find? 1, t9.find? 1, t10.find? 1 with
   | some p6, some p9, some p10 =>
       let entries := readDirents p9.machine.cpu.mem 0x7000 rDents.toNat
@@ -114,8 +114,8 @@ theorem dir_mkdir_file_getdents_fstat : dirCreateListCheck = true := by
 
 def dirSymlinkReadCheck : Bool :=
   let t := dirSetup
-  let (t1, _) := t.applySyscall 1 (.mkdirat atFdcwd 0x6000 0)
-  let (t2, fdFile) := t1.applySyscall 1 (.openat atFdcwd 0x6010 (oCreat ||| oRdwr) 0)
+  let (t1, _) := t.applySyscall 1 (.mkdirat atFdcwd 0x6000 0x1ED)
+  let (t2, fdFile) := t1.applySyscall 1 (.openat atFdcwd 0x6010 (oCreat ||| oRdwr) 0x1A4)
   let (t3, _) := t2.applySyscall 1 (.write fdFile 0x6100 3)
   let (t4, _) := t3.applySyscall 1 (.close fdFile)
   let (t5, rLink) := t4.applySyscall 1 (.symlinkat 0x6040 atFdcwd 0x6050)
@@ -156,9 +156,9 @@ theorem dir_symlink_readlink_open_follow_fstat : dirSymlinkReadCheck = true := b
 
 def dirUnlinkCheck : Bool :=
   let t := dirSetup
-  let (t1, _) := t.applySyscall 1 (.mkdirat atFdcwd 0x6000 0)
-  let (t2, _) := t1.applySyscall 1 (.mkdirat atFdcwd 0x6030 0)
-  let (t3, fdFile) := t2.applySyscall 1 (.openat atFdcwd 0x6010 (oCreat ||| oRdwr) 0)
+  let (t1, _) := t.applySyscall 1 (.mkdirat atFdcwd 0x6000 0x1ED)
+  let (t2, _) := t1.applySyscall 1 (.mkdirat atFdcwd 0x6030 0x1ED)
+  let (t3, fdFile) := t2.applySyscall 1 (.openat atFdcwd 0x6010 (oCreat ||| oRdwr) 0x1A4)
   let (t4, _) := t3.applySyscall 1 (.close fdFile)
   let (t5, _) := t4.applySyscall 1 (.symlinkat 0x6040 atFdcwd 0x6050)
   let (_, rUnlinkDir) := t5.applySyscall 1 (.unlinkat atFdcwd 0x6000 0)

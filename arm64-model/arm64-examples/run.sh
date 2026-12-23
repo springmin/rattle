@@ -133,6 +133,12 @@ set +e; ( cd "$tmp" && "$runner" ./fchdir_fstat ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fchdir_fstat failed: exit=$rc" >&2; exit 1; }
 echo "ok fchdir_fstat: exit=$rc"
 
+# file_perm: creation mode/umask, fchmod/fchmodat and DAC permission checks
+build "$here/syscalls/file_perm.S" "$tmp/file_perm"
+set +e; ( cd "$tmp" && "$runner" ./file_perm ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "file_perm failed: exit=$rc" >&2; exit 1; }
+echo "ok file_perm: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"

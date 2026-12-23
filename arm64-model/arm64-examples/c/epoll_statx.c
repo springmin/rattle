@@ -71,7 +71,7 @@ long epoll_statx_main(void) {
     for (i = 0; i < 32; i++)
         data[i] = (unsigned char)(i + 1);
 
-    fd = sc6(56, -100, (long)path, 2 | 0x40 | 0x200, 0, 0, 0);
+    fd = sc6(56, -100, (long)path, 2 | 0x40 | 0x200, 420, 0, 0);
     if (fd < 0)
         return 11;
     if (sc3(64, fd, (long)data, 32) != 32)

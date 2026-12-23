@@ -573,11 +573,13 @@ def writeStatStruct (mem : Memory) (addr : UInt64) (size : Nat)
   let m := m.write32 (addr + UInt64.ofNat statBlksizeOffset) statBlksizeValue
   m.write64 (addr + UInt64.ofNat statBlocksOffset) (UInt64.ofNat ((size + 511) / 512))
 
-def writeFileStatStruct (mem : Memory) (addr : UInt64) (size : Nat) : Memory :=
-  writeStatStruct mem addr size statFileModeReg 1
+def writeFileStatStruct (mem : Memory) (addr : UInt64) (size : Nat)
+    (perms : UInt32 := defaultFilePerm) : Memory :=
+  writeStatStruct mem addr size (statSIFReg ||| (perms &&& statPermMask)) 1
 
-def writeDirStatStruct (mem : Memory) (addr : UInt64) : Memory :=
-  writeStatStruct mem addr 4096 statFileModeDir 2
+def writeDirStatStruct (mem : Memory) (addr : UInt64)
+    (perms : UInt32 := defaultDirPerm) : Memory :=
+  writeStatStruct mem addr 4096 (statSIFDir ||| (perms &&& statPermMask)) 2
 
 def writeLnkStatStruct (mem : Memory) (addr : UInt64) (targetLen : Nat) : Memory :=
   writeStatStruct mem addr targetLen statFileModeLnk 1
@@ -822,6 +824,7 @@ structure ProcessTable where
   nextFileId : UInt64 := 1
   directories : List String := []
   symlinks : List (String × String) := []
+  modes : List (String × UInt32) := []
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -1310,6 +1313,19 @@ def ProcessTable.killSignal (t : ProcessTable) (callerPid targetPid signo : UInt
         else e)
       ({ t with entries := entries' }, 0)
 
+def Process.permAllows (p : Process) (perms : UInt32) (want : UInt32) : Bool :=
+  dacPermAllows 0 0 perms p.fsuid p.fsgid p.groups want
+
+def ProcessTable.modeOf (t : ProcessTable) (path : String) (isDir : Bool) : UInt32 :=
+  match t.modes.find? (fun e => e.1 == path) with
+  | some e => e.2 &&& statPermMask
+  | none => if isDir then defaultDirPerm else defaultFilePerm
+
+def ProcessTable.setMode (t : ProcessTable) (path : String) (perms : UInt32) :
+    ProcessTable :=
+  let m := perms &&& statPermMask
+  { t with modes := (t.modes.filter (fun e => e.1 != path)) ++ [(path, m)] }
+
 def ProcessTable.fsFind? (t : ProcessTable) (path : String) : Option (List UInt8) :=
   (t.filesystem.find? (fun e => e.1 == path)).map (·.2)
 
@@ -1412,6 +1428,7 @@ private def ProcessTable.applyPathRemap (t : ProcessTable) (f : String → Strin
       filesystem := t.filesystem.map (fun e => (f e.1, e.2)),
       directories := t.directories.map f,
       symlinks := t.symlinks.map (fun e => (f e.1, e.2)),
+      modes := t.modes.map (fun e => (f e.1, e.2)),
       openFiles := openFiles',
       entries := entries' }
 
@@ -1419,7 +1436,8 @@ private def ProcessTable.removePathExact (t : ProcessTable) (path : String) : Pr
   { t with
       filesystem := t.filesystem.filter (fun e => e.1 != path),
       directories := t.directories.filter (fun d => d != path),
-      symlinks := t.symlinks.filter (fun e => e.1 != path) }
+      symlinks := t.symlinks.filter (fun e => e.1 != path),
+      modes := t.modes.filter (fun e => e.1 != path) }
 
 def ProcessTable.renameatSyscall (t : ProcessTable) (pid olddirfd oldPathPtr
     newdirfd newPathPtr flags : UInt64) :
@@ -1507,7 +1525,6 @@ private def packDirEntries (mem : Memory) (base : UInt64) (count : Nat)
 def ProcessTable.mkdiratSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UInt64) :
     ProcessTable × UInt64 :=
   let _ := dirfd
-  let _ := mode
   match t.find? pid with
   | none => (t, errnoValue esrch)
   | some p =>
@@ -1518,7 +1535,17 @@ def ProcessTable.mkdiratSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UIn
           if path == "" then (t, errnoValue enoent)
           else if t.pathExists path then (t, errnoValue eexist)
           else if !t.parentDirExists path then (t, errnoValue enoent)
-          else ({ t with directories := t.directories ++ [path] }, 0)
+          else
+            let parent := pathParent path
+            let parentPerms := if parent == "" || parent == "." then defaultDirPerm
+              else t.modeOf parent true
+            if !p.permAllows parentPerms (permWrite ||| permExec) then
+              (t, errnoValue eacces)
+            else
+              let perms := (mode.toUInt32 &&& statPermMask) &&&
+                ~~~((p.umask.toUInt32) &&& statPermMask)
+              let t1 := t.setMode path perms
+              ({ t1 with directories := t1.directories ++ [path] }, 0)
 
 def ProcessTable.unlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr flags : UInt64) :
     ProcessTable × UInt64 :=
@@ -1542,15 +1569,19 @@ def ProcessTable.unlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr flags : U
                   t.directories.any (fun d => d != path && d.startsWith dirPrefix) ||
                   t.symlinks.any (fun e => e.1.startsWith dirPrefix)
                 if nonempty then (t, errnoValue enotempty)
-                else ({ t with directories := t.directories.filter (fun d => d != path) }, 0)
+                else ({ t with
+                  directories := t.directories.filter (fun d => d != path),
+                  modes := t.modes.filter (fun e => e.1 != path) }, 0)
             else if t.isSymlinkPath path then
               if flags == atRemoveDir then (t, errnoValue enotdir)
               else
-                ({ t with symlinks := t.symlinks.filter (fun e => e.1 != path) }, 0)
+                ({ t with symlinks := t.symlinks.filter (fun e => e.1 != path),
+                          modes := t.modes.filter (fun e => e.1 != path) }, 0)
             else if (t.fsFind? path).isSome then
               if flags == atRemoveDir then (t, errnoValue enotdir)
               else
-                ({ t with filesystem := t.filesystem.filter (fun e => e.1 != path) }, 0)
+                ({ t with filesystem := t.filesystem.filter (fun e => e.1 != path),
+                          modes := t.modes.filter (fun e => e.1 != path) }, 0)
             else (t, errnoValue enoent)
 
 def ProcessTable.symlinkatSyscall (t : ProcessTable) (pid targetPtr newdirfd linkPtr : UInt64) :
@@ -1694,7 +1725,6 @@ def ProcessTable.munmapSyscall (t : ProcessTable) (pid addr len : UInt64) :
 def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode : UInt64) :
     ProcessTable × UInt64 :=
   let _ := dirfd
-  let _ := mode
   match t.find? pid with
   | none => (t, errnoValue esrch)
   | some p =>
@@ -1706,10 +1736,17 @@ def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode 
             let access := flags &&& oAccmode
             let readable := access == oRdonly || access == oRdwr
             let writable := access == oWronly || access == oRdwr
+            let required : UInt32 :=
+              if access == oRdonly then permRead
+              else if access == oWronly then permWrite
+              else if access == oRdwr then permRead ||| permWrite
+              else 0
             let cloexec := (flags &&& oCloexec) != 0
             let resolved := resolvePathFollow p.cwd t.symlinks path
             if t.isDirPath resolved then
               if access != oRdonly then (t, errnoValue eisdir)
+              else if !p.permAllows (t.modeOf resolved true) permRead then
+                (t, errnoValue eacces)
               else
                 match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
                 | none => (t, errnoValue emfile)
@@ -1728,17 +1765,28 @@ def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode 
               | none =>
                   if (flags &&& oCreat) == 0 then (t, errnoValue enoent)
                   else
-                    match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
-                    | none => (t, errnoValue emfile)
-                    | some (fd, fds') =>
-                        let desc : FileDesc :=
-                          { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) }
-                        let p' := { p with fds := fds' }
-                        let entries' := t.entries.map (fun e =>
-                          if e.1 == pid then (e.1, p') else e)
-                        ({ t with entries := entries', filesystem := t.filesystem ++ [(resolved, [])], openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
+                    let parent := pathParent resolved
+                    let parentPerms := if parent == "" || parent == "." then defaultDirPerm
+                      else t.modeOf parent true
+                    if !p.permAllows parentPerms (permWrite ||| permExec) then
+                      (t, errnoValue eacces)
+                    else
+                      let newPerm := (mode.toUInt32 &&& statPermMask) &&&
+                        ~~~((p.umask.toUInt32) &&& statPermMask)
+                      let t1 := t.setMode resolved newPerm
+                      match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
+                      | none => (t, errnoValue emfile)
+                      | some (fd, fds') =>
+                          let desc : FileDesc :=
+                            { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) }
+                          let p' := { p with fds := fds' }
+                          let entries' := t.entries.map (fun e =>
+                            if e.1 == pid then (e.1, p') else e)
+                          ({ t1 with entries := entries', filesystem := t1.filesystem ++ [(resolved, [])], openFiles := t1.openFiles ++ [(t1.nextFileId, desc)], nextFileId := t1.nextFileId + 1 }, fd)
               | some _ =>
-                  if (flags &&& oTrunc) != 0 && !writable then (t, errnoValue eacces)
+                  if !p.permAllows (t.modeOf resolved false) required then
+                    (t, errnoValue eacces)
+                  else if (flags &&& oTrunc) != 0 && !writable then (t, errnoValue eacces)
                   else
                     match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
                     | none => (t, errnoValue emfile)
@@ -1780,6 +1828,7 @@ def ProcessTable.fstatatSyscall (t : ProcessTable) (pid dirfd pathPtr statbuf fl
             let resolved := resolvePathFollow p.cwd t.symlinks path
             if t.isDirPath resolved then
               let mem := writeDirStatStruct p.machine.cpu.mem statbuf
+                (t.modeOf resolved true)
               let p' := { p with machine := { p.machine with
                 cpu := { p.machine.cpu with mem := mem } } }
               let entries' := t.entries.map (fun e =>
@@ -1790,6 +1839,7 @@ def ProcessTable.fstatatSyscall (t : ProcessTable) (pid dirfd pathPtr statbuf fl
               | none => (t, errnoValue enoent)
               | some content =>
                   let mem := writeFileStatStruct p.machine.cpu.mem statbuf content.length
+                    (t.modeOf resolved false)
                   let p' := { p with machine := { p.machine with
                     cpu := { p.machine.cpu with mem := mem } } }
                   let entries' := t.entries.map (fun e =>
@@ -2296,7 +2346,9 @@ def ProcessTable.chdirSyscall (t : ProcessTable) (pid pathPtr : UInt64) :
           else
             let resolved := resolvePathFollow p.cwd t.symlinks raw
             if t.isDirPath resolved then
-              (t.replaceProcess pid { p with cwd := resolved }, 0)
+              if p.permAllows (t.modeOf resolved true) permExec then
+                (t.replaceProcess pid { p with cwd := resolved }, 0)
+              else (t, errnoValue eacces)
             else if t.pathExists resolved then (t, errnoValue enotdir)
             else (t, errnoValue enoent)
 
@@ -2311,9 +2363,17 @@ def ProcessTable.faccessatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : U
         match readCStringAt p.machine.cpu.mem pathPtr with
         | none => (t, errnoValue efault)
         | some raw =>
+            let want := mode.toUInt32 &&& 7
             let resolved := resolvePathFollow p.cwd t.symlinks raw
-            if t.isDirPath resolved || t.pathExists resolved then (t, 0)
-            else (t, errnoValue enoent)
+            if t.isDirPath resolved then
+              if p.permAllows (t.modeOf resolved true) want then (t, 0)
+              else (t, errnoValue eacces)
+            else
+              match t.fsFind? resolved with
+              | some _ =>
+                  if p.permAllows (t.modeOf resolved false) want then (t, 0)
+                  else (t, errnoValue eacces)
+              | none => (t, errnoValue enoent)
 
 def ProcessTable.fchdirSyscall (t : ProcessTable) (pid fd : UInt64) :
     ProcessTable × UInt64 :=
@@ -2329,9 +2389,47 @@ def ProcessTable.fchdirSyscall (t : ProcessTable) (pid fd : UInt64) :
               | none => (t, errnoValue ebadf)
               | some desc =>
                   if desc.isDir then
-                    (t.replaceProcess pid { p with cwd := desc.path }, 0)
+                    if p.permAllows (t.modeOf desc.path true) permExec then
+                      (t.replaceProcess pid { p with cwd := desc.path }, 0)
+                    else (t, errnoValue eacces)
                   else (t, errnoValue enotdir)
           | _ => (t, errnoValue ebadf)
+
+def ProcessTable.fchmodSyscall (t : ProcessTable) (pid fd mode : UInt64) :
+    ProcessTable × UInt64 :=
+  if (mode &&& ~~~(statPermMask.toUInt64)) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some desc =>
+                    if p.fsuid != 0 then (t, errnoValue eperm)
+                    else (t.setMode desc.path mode.toUInt32, 0)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.fchmodatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  if (mode &&& ~~~(statPermMask.toUInt64)) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let resolved := resolvePathFollow p.cwd t.symlinks raw
+            if !(t.isDirPath resolved || t.pathExists resolved) then
+              (t, errnoValue enoent)
+            else if p.fsuid != 0 then (t, errnoValue eperm)
+            else (t.setMode resolved mode.toUInt32, 0)
 
 def ProcessTable.fstatSyscall (t : ProcessTable) (pid fd statbuf : UInt64) :
     ProcessTable × UInt64 :=
@@ -2350,6 +2448,7 @@ def ProcessTable.fstatSyscall (t : ProcessTable) (pid fd statbuf : UInt64) :
                 | some desc =>
                     if desc.isDir then
                       let mem := writeDirStatStruct p.machine.cpu.mem statbuf
+                        (t.modeOf desc.path true)
                       let p' := { p with machine := { p.machine with
                         cpu := { p.machine.cpu with mem := mem } } }
                       (t.replaceProcess pid p', 0)
@@ -2357,7 +2456,8 @@ def ProcessTable.fstatSyscall (t : ProcessTable) (pid fd statbuf : UInt64) :
                       match t.fsFind? desc.path with
                       | none => (t, errnoValue enoent)
                       | some content =>
-                          let mem := writeFileStatStruct p.machine.cpu.mem statbuf content.length
+                          let mem := writeFileStatStruct p.machine.cpu.mem statbuf
+                            content.length (t.modeOf desc.path false)
                           let p' := { p with machine := { p.machine with
                             cpu := { p.machine.cpu with mem := mem } } }
                           (t.replaceProcess pid p', 0)
@@ -2375,21 +2475,46 @@ def ProcessTable.faccessat2Syscall (t : ProcessTable) (pid dirfd pathPtr mode fl
         match readCStringAt p.machine.cpu.mem pathPtr with
         | none => (t, errnoValue efault)
         | some raw =>
+            let want := mode.toUInt32 &&& 7
             if raw == "" then
               if (flags &&& atEmptyPath) == 0 then (t, errnoValue enoent)
               else
                 match p.fds.lookup dirfd with
                 | none => (t, errnoValue ebadf)
-                | some _ => (t, 0)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match t.openFiles.lookup fileId with
+                        | none => (t, errnoValue ebadf)
+                        | some desc =>
+                            if p.permAllows (t.modeOf desc.path desc.isDir) want then
+                              (t, 0)
+                            else (t, errnoValue eacces)
+                    | _ => (t, 0)
             else if (flags &&& atSymlinkNofollow) != 0 then
               let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
-              if t.isSymlinkPath path || t.isDirPath path || t.pathExists path then
-                (t, 0)
-              else (t, errnoValue enoent)
+              if t.isSymlinkPath path then
+                if p.permAllows 0x1FF want then (t, 0) else (t, errnoValue eacces)
+              else if t.isDirPath path then
+                if p.permAllows (t.modeOf path true) want then (t, 0)
+                else (t, errnoValue eacces)
+              else
+                match t.fsFind? path with
+                | some _ =>
+                    if p.permAllows (t.modeOf path false) want then (t, 0)
+                    else (t, errnoValue eacces)
+                | none => (t, errnoValue enoent)
             else
               let resolved := resolvePathFollow p.cwd t.symlinks raw
-              if t.isDirPath resolved || t.pathExists resolved then (t, 0)
-              else (t, errnoValue enoent)
+              if t.isDirPath resolved then
+                if p.permAllows (t.modeOf resolved true) want then (t, 0)
+                else (t, errnoValue eacces)
+              else
+                match t.fsFind? resolved with
+                | some _ =>
+                    if p.permAllows (t.modeOf resolved false) want then (t, 0)
+                    else (t, errnoValue eacces)
+                | none => (t, errnoValue enoent)
 
 def ProcessTable.timesSyscall (t : ProcessTable) (pid buf : UInt64) :
     ProcessTable × UInt64 :=
@@ -3356,7 +3481,8 @@ def ProcessTable.statxSyscall (t : ProcessTable) (pid dirfd pathPtr flags mask s
           else
             let resolved := resolvePathFollow p.cwd t.symlinks path
             if t.isDirPath resolved then
-              let mem := writeStatxStruct p.machine.cpu.mem statxbuf 4096 statFileModeDir.toUInt16 2
+              let mem := writeStatxStruct p.machine.cpu.mem statxbuf 4096
+                (statSIFDir ||| t.modeOf resolved true).toUInt16 2
               let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
               let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
               ({ t with entries := entries' }, 0)
@@ -3364,7 +3490,8 @@ def ProcessTable.statxSyscall (t : ProcessTable) (pid dirfd pathPtr flags mask s
               match t.fsFind? resolved with
               | none => (t, errnoValue enoent)
               | some content =>
-                  let mem := writeStatxStruct p.machine.cpu.mem statxbuf content.length statFileModeReg.toUInt16 1
+                  let mem := writeStatxStruct p.machine.cpu.mem statxbuf content.length
+                    (statSIFReg ||| t.modeOf resolved false).toUInt16 1
                   let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
                   let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
                   ({ t with entries := entries' }, 0)
@@ -3482,10 +3609,13 @@ def ProcessTable.truncateSyscall (t : ProcessTable) (pid pathPtr length : UInt64
               match t.fsFind? resolved with
               | none => (t, errnoValue enoent)
               | some content =>
-                  let content' := truncateList content length.toNat
-                  let fs' := (t.filesystem.filter (fun e => e.1 != resolved)) ++
-                    [(resolved, content')]
-                  ({ t with filesystem := fs' }, 0)
+                  if !p.permAllows (t.modeOf resolved false) permWrite then
+                    (t, errnoValue eacces)
+                  else
+                    let content' := truncateList content length.toNat
+                    let fs' := (t.filesystem.filter (fun e => e.1 != resolved)) ++
+                      [(resolved, content')]
+                    ({ t with filesystem := fs' }, 0)
 
 def ProcessTable.ftruncateSyscall (t : ProcessTable) (pid fd length : UInt64) :
     ProcessTable × UInt64 :=
@@ -3842,6 +3972,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .getcwd buf size => t.getcwdSyscall pid buf size
       | .chdir pathPtr => t.chdirSyscall pid pathPtr
       | .fchdir fd => t.fchdirSyscall pid fd
+      | .fchmod fd mode => t.fchmodSyscall pid fd mode
+      | .fchmodat dirfd pathPtr mode => t.fchmodatSyscall pid dirfd pathPtr mode
       | .fstat fd statbuf => t.fstatSyscall pid fd statbuf
       | .faccessat dirfd pathPtr mode => t.faccessatSyscall pid dirfd pathPtr mode
       | .faccessat2 dirfd pathPtr mode flags =>

@@ -232,6 +232,19 @@ def resolvePathFollow (cwd : String) (symlinks : List (String × String))
     (path : String) : String :=
   normalizePath (resolveSymlinkPath symlinks (resolvePathWithCwd cwd path))
 
+/-- DAC permission check: root (fsuid 0) bypasses, otherwise select the
+    owner/group/other triad from `perms` (12-bit chmod mode) and require
+    all bits in `want`. All modeled files are owned by uid/gid 0. -/
+def dacPermAllows (ownerUid ownerGid : UInt64) (perms : UInt32)
+    (fsuid fsgid : UInt64) (groups : List UInt64) (want : UInt32) : Bool :=
+  if fsuid == 0 then true
+  else
+    let bits : UInt32 :=
+      if fsuid == ownerUid then (perms >>> 6) &&& 7
+      else if fsgid == ownerGid || groups.contains ownerGid then (perms >>> 3) &&& 7
+      else perms &&& 7
+    (bits &&& want) == want
+
 def writeDirent64 (mem : Memory) (addr ino off : UInt64) (reclen : Nat)
     (dtype : UInt8) (name : String) : Memory :=
   let m := mem.write64 addr ino

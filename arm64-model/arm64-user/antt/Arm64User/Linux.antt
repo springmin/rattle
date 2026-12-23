@@ -906,3 +906,25 @@ abbrev pub atEmptyPath : ℕ
 atEmptyPath = 4096
 abbrev pub faccessat2SupportedFlagsMask : ℕ
 faccessat2SupportedFlagsMask = 4864
+abbrev pub sysFchmod : ℕ
+sysFchmod = 52
+abbrev pub sysFchmodat : ℕ
+sysFchmodat = 53
+abbrev pub statPermMask : ℕ
+statPermMask = 4095
+abbrev pub statSIFReg : ℕ
+statSIFReg = 32768
+abbrev pub statSIFDir : ℕ
+statSIFDir = 16384
+abbrev pub statSIFLnk : ℕ
+statSIFLnk = 40960
+abbrev pub defaultFilePerm : ℕ
+defaultFilePerm = 420
+abbrev pub defaultDirPerm : ℕ
+defaultDirPerm = 493
+abbrev pub permExec : ℕ
+permExec = 1
+abbrev pub permWrite : ℕ
+permWrite = 2
+abbrev pub permRead : ℕ
+permRead = 4

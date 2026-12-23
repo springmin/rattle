@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5122 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (851 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1300,7 +1300,7 @@ Implemented in `arm64/lean`:
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
-  `fchdir_fstat.S`), FP/SIMD assembly test
+  `fchdir_fstat.S`, `file_perm.S`), FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), CRC32/SHA3 instruction tests
   (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`) and TBL/TBX
   table lookup tests (`arm64-examples/vector/tbl.S`), plus the compiled freestanding C file/mmap and
@@ -1488,6 +1488,14 @@ Implemented in `arm64/lean`:
   validation, dangling-symlink behavior and empty-path fd checks; validated
   by `Arm64Example/UserFdDir.lean` and
   `arm64-examples/syscalls/fchdir_fstat.S`
+- `arm64-run` file permission model: per-path mode bits with `umask`
+  applied on `openat(O_CREAT)`/`mkdirat` creation, default root-owned
+  0644/0755 files and root DAC bypass, non-root owner/group/other checks
+  in `faccessat`/`faccessat2`/`openat`/`chdir`/`fchdir`/`truncate`, mode
+  reporting in `stat`/`fstat`/`fstatat`/`statx`, and `fchmod`/`fchmodat`
+  mode updates with `EPERM`/`EINVAL`/`EBADF`/`ENOENT` validation; validated
+  by `Arm64Example/UserPerm.lean` and
+  `arm64-examples/syscalls/file_perm.S`
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and
