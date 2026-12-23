@@ -269,6 +269,18 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .vpidrEl2 => m.sys.vpidrEl2
   | .ichHcrEl2 => m.sys.ichHcrEl2
   | .ichVmcrEl2 => m.sys.ichVmcrEl2
+  | .ichVtrEl2 => ichVtrValue
+  | .ichMisrEl2 => m.gic.maintenanceMisr
+  | .ichEisrEl2 => m.gic.ichEisrValue
+  | .ichElrsrEl2 => m.gic.ichElrsrValue
+  | .ichAp0r0El2 => m.gic.ichAp.ap0r0 &&& 0xFFFFFFFF
+  | .ichAp0r1El2 => m.gic.ichAp.ap0r1 &&& 0xFFFFFFFF
+  | .ichAp0r2El2 => m.gic.ichAp.ap0r2 &&& 0xFFFFFFFF
+  | .ichAp0r3El2 => m.gic.ichAp.ap0r3 &&& 0xFFFFFFFF
+  | .ichAp1r0El2 => m.gic.ichAp.ap1r0 &&& 0xFFFFFFFF
+  | .ichAp1r1El2 => m.gic.ichAp.ap1r1 &&& 0xFFFFFFFF
+  | .ichAp1r2El2 => m.gic.ichAp.ap1r2 &&& 0xFFFFFFFF
+  | .ichAp1r3El2 => m.gic.ichAp.ap1r3 &&& 0xFFFFFFFF
   | .ichLr0El2 => m.gic.getIchLr 0
   | .ichLr1El2 => m.gic.getIchLr 1
   | .ichLr2El2 => m.gic.getIchLr 2
@@ -521,6 +533,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .idAa64Mmfr3El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1 | .idPfr0El1
   | .ctrEl0 | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 => m
+  | .ichVtrEl2 | .ichMisrEl2 | .ichEisrEl2 | .ichElrsrEl2 => m
   | .impDefCrn11El1 => { m with sys := { m.sys with impDefCrn11El1 := v } }
   | .impDefCrn15El1 => { m with sys := { m.sys with impDefCrn15El1 := v } }
   | .lorSaEl1 => { m with sys := { m.sys with lorSaEl1 := v } }
@@ -723,6 +736,14 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .vpidrEl2 => { m with sys := { m.sys with vpidrEl2 := v } }
   | .ichHcrEl2 => { m with sys := { m.sys with ichHcrEl2 := v } }
   | .ichVmcrEl2 => { m with sys := { m.sys with ichVmcrEl2 := v } }
+  | .ichAp0r0El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap0r0 := v &&& 0xFFFFFFFF } } }
+  | .ichAp0r1El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap0r1 := v &&& 0xFFFFFFFF } } }
+  | .ichAp0r2El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap0r2 := v &&& 0xFFFFFFFF } } }
+  | .ichAp0r3El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap0r3 := v &&& 0xFFFFFFFF } } }
+  | .ichAp1r0El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap1r0 := v &&& 0xFFFFFFFF } } }
+  | .ichAp1r1El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap1r1 := v &&& 0xFFFFFFFF } } }
+  | .ichAp1r2El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap1r2 := v &&& 0xFFFFFFFF } } }
+  | .ichAp1r3El2 => { m with gic := { m.gic with ichAp := { m.gic.ichAp with ap1r3 := v &&& 0xFFFFFFFF } } }
   | .ichLr0El2 => { m with gic := m.gic.setIchLr 0 v }
   | .ichLr1El2 => { m with gic := m.gic.setIchLr 1 v }
   | .ichLr2El2 => { m with gic := m.gic.setIchLr 2 v }

@@ -2875,6 +2875,9 @@ def sysRegClass : SysRegId → SysRegClass
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
   | .ichHcrEl2 | .ichVmcrEl2
+  | .ichVtrEl2 | .ichMisrEl2 | .ichEisrEl2 | .ichElrsrEl2
+  | .ichAp0r0El2 | .ichAp0r1El2 | .ichAp0r2El2 | .ichAp0r3El2
+  | .ichAp1r0El2 | .ichAp1r1El2 | .ichAp1r2El2 | .ichAp1r3El2
   | .ichLr0El2 | .ichLr1El2 | .ichLr2El2 | .ichLr3El2
   | .ichLr4El2 | .ichLr5El2 | .ichLr6El2 | .ichLr7El2 | .ichLr8El2
   | .ichLr9El2 | .ichLr10El2 | .ichLr11El2 | .ichLr12El2

@@ -12,6 +12,21 @@ structure VgicListReg where
   group : Bool := false
   hw : Bool := false
   nmi : Bool := false
+  /-- ICH_LR_EL2.EOI bit [41]. -/
+  eoi : Bool := false
+deriving DecidableEq, Repr, Inhabited
+
+/-- Virtual CPU interface active-priority registers ICH_AP0R0-3_EL2 /
+    ICH_AP1R0-3_EL2 (Group 0 and Group 1 banks). -/
+structure IchApRegs where
+  ap0r0 : UInt64 := 0
+  ap0r1 : UInt64 := 0
+  ap0r2 : UInt64 := 0
+  ap0r3 : UInt64 := 0
+  ap1r0 : UInt64 := 0
+  ap1r1 : UInt64 := 0
+  ap1r2 : UInt64 := 0
+  ap1r3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 def lrStatePendingBit : UInt64 := 1
@@ -35,6 +50,22 @@ def ichHcrEnBit : UInt64 := 1
 def ichHcrUieBit : UInt64 := 2
 def ichHcrLrEnpieBit : UInt64 := 4
 def ichHcrNpieBit : UInt64 := 8
+
+/-- ICH_VTR_EL2 fields and composed model value: 16 list registers,
+    5 priority bits, 5 preemption bits, and a 24-bit INTID space. -/
+def ichVtrListRegs : UInt64 := 15
+def ichVtrPriBits : UInt64 := 4
+def ichVtrPreBits : UInt64 := 4
+def ichVtrIdBits : UInt64 := 1
+def ichVtrValue : UInt64 :=
+  ichVtrListRegs ||| (ichVtrPriBits <<< 19) ||| (ichVtrPreBits <<< 23) |||
+    (ichVtrIdBits <<< 29)
+
+/-- ICH_MISR_EL2 maintenance interrupt status bits. -/
+def ichMisrEoiBit : UInt64 := 1
+def ichMisrUnderflowBit : UInt64 := 2
+def ichMisrLrEnpBit : UInt64 := 4
+def ichMisrNpBit : UInt64 := 8
 
 def defaultListRegs : List VgicListReg := List.replicate 16 ({} : VgicListReg)
 def defaultGicPriorities : List UInt8 := List.replicate 64 0x80
@@ -171,6 +202,7 @@ structure GicState where
   priorityMaskSecure : UInt8 := 0xFF
   lastAck : Nat := 0
   listRegs : List VgicListReg := defaultListRegs
+  ichAp : IchApRegs := {}
   iccSreEl1 : UInt64 := 7
   iccIgrpen1El1 : UInt64 := 1
   iccBpr1El1 : UInt64 := 0
@@ -199,6 +231,8 @@ structure GicState where
   prioritiesSecure : List UInt8 := defaultGicPriorities
   priorityDropped : UInt64 := 0
   maintenancePending : Bool := false
+  /-- Latched ICH_MISR_EL2 status bits when a maintenance interrupt fires. -/
+  maintenanceMisr : UInt64 := 0
   lpiEntries : List LpiEntry := []
   gicrPropbaser : UInt64 := 0
   gicrPendbaser : UInt64 := 0
@@ -1221,10 +1255,14 @@ def GicState.afterGuestEoi (g : GicState) (ichHcr : UInt64) (irq : Nat) : GicSta
   let eoiMaint := en && (ichHcr &&& ichHcrUieBit) != 0
   let lrEnpMaint := en && (ichHcr &&& ichHcrLrEnpieBit) != 0 && g1.listRegsEmpty
   let npMaint := en && (ichHcr &&& ichHcrNpieBit) != 0 && g1.pendingListIrq?.isNone
-  { g1 with maintenancePending := eoiMaint || lrEnpMaint || npMaint }
+  let misr :=
+    (if eoiMaint then ichMisrEoiBit else 0) |||
+    (if lrEnpMaint then ichMisrLrEnpBit else 0) |||
+    (if npMaint then ichMisrNpBit else 0)
+  { g1 with maintenancePending := misr != 0, maintenanceMisr := misr }
 
 def GicState.clearMaintenance (g : GicState) : GicState :=
-  { g with maintenancePending := false }
+  { g with maintenancePending := false, maintenanceMisr := 0 }
 
 def GicState.itsEnabled (g : GicState) : Bool :=
   (g.itsCtlr &&& 1) != 0
@@ -2785,7 +2823,8 @@ def GicState.gicrWriteNonSecure (g : GicState) (offset : Nat) (v : UInt64) :
 
 def vgicListRegToRaw (lr : VgicListReg) : UInt64 :=
   (lr.vintid.toUInt64 &&& (0xFFFFFFFF : UInt64)) |||
-  ((lr.pintid.toUInt64 &&& (0x3FF : UInt64)) <<< 32) |||
+  ((lr.pintid.toUInt64 &&& (0x1FF : UInt64)) <<< 32) |||
+  ((if lr.eoi then (1 : UInt64) else 0) <<< 41) |||
   ((lr.priority.toUInt64 &&& (0xFF : UInt64)) <<< 48) |||
   ((if lr.nmi then (1 : UInt64) else 0) <<< 59) |||
   ((if lr.group then (1 : UInt64) else 0) <<< 60) |||
@@ -2794,7 +2833,8 @@ def vgicListRegToRaw (lr : VgicListReg) : UInt64 :=
 
 def vgicListRegOfRaw (v : UInt64) : VgicListReg :=
   { vintid := (v &&& (0xFFFFFFFF : UInt64)).toNat,
-    pintid := ((v >>> 32) &&& (0x3FF : UInt64)).toNat,
+    pintid := ((v >>> 32) &&& (0x1FF : UInt64)).toNat,
+    eoi := ((v >>> 41) &&& (1 : UInt64)) != 0,
     priority := ((v >>> 48) &&& (0xFF : UInt64)).toUInt8,
     nmi := ((v >>> 59) &&& (1 : UInt64)) != 0,
     group := ((v >>> 60) &&& (1 : UInt64)) != 0,
@@ -2808,6 +2848,25 @@ def GicState.getIchLr (g : GicState) (idx : Nat) : UInt64 :=
 
 def GicState.setIchLr (g : GicState) (idx : Nat) (v : UInt64) : GicState :=
   if idx < g.listRegs.length then g.writeListReg idx (vgicListRegOfRaw v) else g
+
+/-- ICH_EISR_EL2: bit n is set when list register n has EOI=1. -/
+def GicState.ichEisrValue (g : GicState) : UInt64 :=
+  (List.range 16).foldl (fun acc idx =>
+    let bit := (1 : UInt64) <<< UInt64.ofNat idx
+    match g.listReg? idx with
+    | some lr => if lr.eoi then acc ||| bit else acc
+    | none => acc) 0
+
+/-- ICH_ELRSR_EL2: bit n is set when list register n is empty (neither
+    pending nor active). -/
+def GicState.ichElrsrValue (g : GicState) : UInt64 :=
+  (List.range 16).foldl (fun acc idx =>
+    let bit := (1 : UInt64) <<< UInt64.ofNat idx
+    let empty :=
+      match g.listReg? idx with
+      | some lr => (lr.state &&& (lrStatePendingBit ||| lrStateActiveBit)) == 0
+      | none => true
+    if empty then acc ||| bit else acc) 0
 
 theorem vgic_lr_raw_vintid_roundtrip :
     let lr : VgicListReg := {

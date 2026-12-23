@@ -1005,6 +1005,21 @@ def shiftKindBits : ShiftKind → UInt32
 private def packedShiftField (w : UInt32) : UInt32 :=
   (field w 22 2 <<< 8) ||| field w 10 6
 
+private def decodeIchAp? (base : UInt32) : Option SysRegId :=
+  if (base &&& (0x1F : UInt32)) != 0 then none
+  else
+    let off := ((base - 0xD53CC800) >>> 5).toNat
+    match off with
+    | 0 => some .ichAp0r0El2
+    | 1 => some .ichAp0r1El2
+    | 2 => some .ichAp0r2El2
+    | 3 => some .ichAp0r3El2
+    | 8 => some .ichAp1r0El2
+    | 9 => some .ichAp1r1El2
+    | 10 => some .ichAp1r2El2
+    | 11 => some .ichAp1r3El2
+    | _ => none
+
 private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   let base := w &&& 0xFFFFFFE0
   if base = 0xD5381020 then some .actlrEl1
@@ -1244,6 +1259,12 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53CA200 then some .mairEl2
   else if base = 0xD53C0000 then some .vpidrEl2
   else if base = 0xD53CCB00 then some .ichHcrEl2
+  else if base = 0xD53CCB20 then some .ichVtrEl2
+  else if base = 0xD53CCB40 then some .ichMisrEl2
+  else if base = 0xD53CCB60 then some .ichEisrEl2
+  else if base = 0xD53CCBA0 then some .ichElrsrEl2
+  else if base >= 0xD53CC800 && base <= 0xD53CC960 && (base &&& (0x1F : UInt32)) == 0 then
+    decodeIchAp? base
   else if base = 0xD53CCBE0 then some .ichVmcrEl2
   else if base >= 0xD53CCC00 && base <= 0xD53CCDE0 &&
       (base &&& (0x1F : UInt32)) == 0 then

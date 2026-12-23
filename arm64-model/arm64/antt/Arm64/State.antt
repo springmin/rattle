@@ -215,6 +215,18 @@ pub data SysRegId : Type 0 where
   vpidrEl2 : SysRegId
   ichHcrEl2 : SysRegId
   ichVmcrEl2 : SysRegId
+  ichVtrEl2 : SysRegId
+  ichMisrEl2 : SysRegId
+  ichEisrEl2 : SysRegId
+  ichElrsrEl2 : SysRegId
+  ichAp0r0El2 : SysRegId
+  ichAp0r1El2 : SysRegId
+  ichAp0r2El2 : SysRegId
+  ichAp0r3El2 : SysRegId
+  ichAp1r0El2 : SysRegId
+  ichAp1r1El2 : SysRegId
+  ichAp1r2El2 : SysRegId
+  ichAp1r3El2 : SysRegId
   ichLr0El2 : SysRegId
   ichLr1El2 : SysRegId
   ichLr2El2 : SysRegId
@@ -474,6 +486,18 @@ sysRegCode mairEl2 = 0xD53CA200
 sysRegCode vpidrEl2 = 0xD53C0000
 sysRegCode ichHcrEl2 = 0xD53CCB00
 sysRegCode ichVmcrEl2 = 0xD53CCBE0
+sysRegCode ichVtrEl2 = 0xD53CCB20
+sysRegCode ichMisrEl2 = 0xD53CCB40
+sysRegCode ichEisrEl2 = 0xD53CCB60
+sysRegCode ichElrsrEl2 = 0xD53CCBA0
+sysRegCode ichAp0r0El2 = 0xD53CC800
+sysRegCode ichAp0r1El2 = 0xD53CC820
+sysRegCode ichAp0r2El2 = 0xD53CC840
+sysRegCode ichAp0r3El2 = 0xD53CC860
+sysRegCode ichAp1r0El2 = 0xD53CC900
+sysRegCode ichAp1r1El2 = 0xD53CC920
+sysRegCode ichAp1r2El2 = 0xD53CC940
+sysRegCode ichAp1r3El2 = 0xD53CC960
 sysRegCode ichLr0El2 = 0xD53CCC00
 sysRegCode ichLr1El2 = 0xD53CCC20
 sysRegCode ichLr2El2 = 0xD53CCC40
@@ -858,6 +882,24 @@ abbrev pub ichHcrLrEnpieBit : ℕ
 ichHcrLrEnpieBit = 4
 abbrev pub ichHcrNpieBit : ℕ
 ichHcrNpieBit = 8
+abbrev pub ichVtrListRegs : ℕ
+ichVtrListRegs = 15
+abbrev pub ichVtrPriBits : ℕ
+ichVtrPriBits = 4
+abbrev pub ichVtrPreBits : ℕ
+ichVtrPreBits = 4
+abbrev pub ichVtrIdBits : ℕ
+ichVtrIdBits = 1
+abbrev pub ichVtrValue : ℕ
+ichVtrValue = 0x2220000F
+abbrev pub ichMisrEoiBit : ℕ
+ichMisrEoiBit = 1
+abbrev pub ichMisrUnderflowBit : ℕ
+ichMisrUnderflowBit = 2
+abbrev pub ichMisrLrEnpBit : ℕ
+ichMisrLrEnpBit = 4
+abbrev pub ichMisrNpBit : ℕ
+ichMisrNpBit = 8
 abbrev pub gicDefaultPriority : ℕ
 gicDefaultPriority = 128
 abbrev pub gicNumPriorityBanks : ℕ

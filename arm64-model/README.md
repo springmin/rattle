@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5523 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5553 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -127,7 +127,9 @@ Implemented in `arm64/lean`:
   control bits (EL0PCTEN/EL0VCTEN/EL0PTEN/EL0VTEN) and CNTHCTL_EL2 timer trap matrix, and vGIC
   virtualization registers ICH_HCR_EL2/ICH_VMCR_EL2 and the full 16-entry
   ICH_LR0-15_EL2 list register bank (mapped to 16 GicState listRegs, with
-  generic LR4-15 MRS/MSR decode/read/write), SVE predicate logical
+  generic LR4-15 MRS/MSR decode/read/write and ICH_LR_EL2.EOI bit 41),
+  ICH_VTR_EL2 / ICH_MISR_EL2 / ICH_EISR_EL2 / ICH_ELRSR_EL2 and
+  ICH_AP0R0-3_EL2 / ICH_AP1R0-3_EL2, SVE predicate logical
   AND/ORR/EOR/BIC (NOT alias) with /Z zeroing,
   SVE UADDV/SADDV reductions, CNTVOFF_EL2 virtual-counter offset adjustment and
   CNTHCTL_EL2 physical timer access trapping to EL2, precise ESR_EL2 ISS encoding for
@@ -1298,9 +1300,13 @@ Implemented in `arm64/lean`:
   MRS/MSR access to EL2
   HCR/VTTBR/VTCR/VBAR/ELR/SPSR/ESR/FAR/SP and CNTV_CTL/CVAL/CNTVCT/CNTFRQ virtual timer
   registers, GIC ICC_IAR1/EOIR1/PMR/SRE/IGRPEN1/BPR1/CTLR system registers and
-  TPIDR_EL0/TPIDR_EL1/TPIDRRO_EL0/CNTKCTL_EL1
+  TPIDR_EL0/TPIDR_EL1/TPIDRRO_EL0/CNTKCTL_EL1, plus vGIC identification/status and
+  active-priority registers ICH_VTR_EL2 (16 list registers, 5 priority/preemption
+  bits, 24-bit INTID space), ICH_MISR_EL2 latched EOI/LRENP/NP status,
+  ICH_EISR_EL2 per-LR EOI bits, ICH_ELRSR_EL2 per-LR empty bits, and
+  ICH_AP0R0-3_EL2 / ICH_AP1R0-3_EL2 active-priority banks with EL2-only access
   (`Arm64Example/VGic.lean`, `VirtMmu.lean`, `VirtStage2.lean`, `VirtSysModel.lean`,
-  `GicSysReg.lean`, `VgicListRegs.lean`)
+  `GicSysReg.lean`, `VgicListRegs.lean`, `VgicSysRegs.lean`)
 - MMU exception linkage (`Arm64/Exec/MemoryAccess.lean`): MMU-enabled loads/stores translate
   through TTBR0, translation faults enter EL1 synchronous vector with FAR/ESR/ELR updates,
   plus 4 KiB TLB lookup/fill (`mmuLoad64Cached`/`mmuStore64Cached`, `Arm64/State/Tlb.lean`)
