@@ -2956,6 +2956,20 @@ def encode (i : Instr) : UInt32 :=
                       | .mu => 0x1EF10000
                     (base ||| (if is64 then ((1 : UInt32) <<< 31) else 0)) |||
                       (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFpScalarHIntRound mode rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match mode with
+                      | .ns => 0x5E79A800
+                      | .nu => 0x7E79A800
+                      | .ps => 0x5EF9A800
+                      | .pu => 0x7EF9A800
+                      | .ms => 0x5E79B800
+                      | .mu => 0x7E79B800
+                      | .as => 0x5E79C800
+                      | .au => 0x7E79C800
+                    base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .vFjcvtzs rd rn =>
                   if rd.val >= 32 || rn.val >= 32 then 0
                   else (0x1E7E0000 : UInt32) |||

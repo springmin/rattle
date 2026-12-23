@@ -184,6 +184,12 @@ set +e; "$runner" "$tmp/fjcvtzs"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fjcvtzs failed: exit=$rc" >&2; exit 1; }
 echo "ok fjcvtzs: exit=$rc"
 
+# fp_scalar_h_int_round: scalar FP16 to 16-bit integer-in-H conversions
+build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h_int_round.S" "$tmp/fp_scalar_h_int_round"
+set +e; "$runner" "$tmp/fp_scalar_h_int_round"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_scalar_h_int_round failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_scalar_h_int_round: exit=$rc"
+
 # fabd: AdvSIMD/scalar FABD floating-point absolute difference
 build_arch armv8.3-a+fp16 "$here/vector/fabd.S" "$tmp/fabd"
 set +e; "$runner" "$tmp/fabd"; rc=$?; set -e

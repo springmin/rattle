@@ -1852,6 +1852,21 @@ def decodeFpByElemScalar? (w : UInt32) (isFmulx : Bool) : Option Instr :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if (w &&& 0xDF7F8C00) = 0x5E798800 then
+    let isU := ((w >>> 29) &&& 1) != 0
+    let isCeil := ((w >>> 23) &&& 1) != 0
+    let sel := (w >>> 12) &&& 7
+    let mode? : Option FCvtIntSKind :=
+      if isCeil then some (if isU then .pu else .ps)
+      else if sel == 2 then some (if isU then .nu else .ns)
+      else if sel == 3 then some (if isU then .mu else .ms)
+      else if sel == 4 then some (if isU then .au else .as)
+      else none
+    match mode? with
+    | none => none
+    | some mode =>
+        some (.vFp (.misc (.smeZtOp (.vFpScalarHIntRound mode
+          (regField w 0) (regField w 5)))))
   else if (w &&& 0xBFC0F400) = 0x0F40F000 then
     let q : Bool := ((w >>> 30) &&& 1) != 0
     let index : UInt32 := ((w >>> 21) &&& (1 : UInt32)) |||
