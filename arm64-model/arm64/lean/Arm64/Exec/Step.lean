@@ -3855,6 +3855,25 @@ def vDotProdResult (isSigned indexed q : Bool) (index : Nat)
   let w3 := if q then lane 3 else 0
   vFromWords32 w0 w1 w2 w3
 
+def vUsdotResult (indexed q : Bool) (index : Nat)
+    (vd vn vm : VReg) : VReg :=
+  let byte (v : VReg) (i : Nat) : UInt64 := vecLaneFlat v 8 i &&& 0xFF
+  let lane (i : Nat) : UInt64 :=
+    let base := i * 4
+    let vmBase := if indexed then index * 4 else base
+    let a0 := byte vn base
+    let a1 := byte vn (base + 1)
+    let a2 := byte vn (base + 2)
+    let a3 := byte vn (base + 3)
+    let b0 := signExtendN (byte vm vmBase) 8
+    let b1 := signExtendN (byte vm (vmBase + 1)) 8
+    let b2 := signExtendN (byte vm (vmBase + 2)) 8
+    let b3 := signExtendN (byte vm (vmBase + 3)) 8
+    let acc := vWord32 vd i
+    (acc + a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3) &&& 0xFFFFFFFF
+  vFromWords32 (lane 0) (lane 1)
+    (if q then lane 2 else 0) (if q then lane 3 else 0)
+
 def mteTagExcluded (exclude tag : UInt64) : Bool :=
   ((exclude >>> UInt64.ofNat (tag &&& 0xF).toNat) &&& 1) != 0
 
@@ -9977,6 +9996,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vXar _ _ _ _) => true
   | .smeZtOp (.vTbl _ _ _ _ _ _) => true
   | .smeZtOp (.vDotProd _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vUsdot _ _ _ _ _ _) => true
   | .smeZtOp (.vSqdmulh _ _ _ _ _ _) => true
   | .smeZtOp (.vSqdmull _ _ _ _ _ _) => true
   | .smeZtOp (.vFmlal _ _ _ _ _ _) => true
@@ -10051,6 +10071,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vXar _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vTbl _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vDotProd _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vUsdot _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSqdmulh _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSqdmull _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFmlal _ _ _ _ _ _))) => true
@@ -12367,6 +12388,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := s.fp.setV rd out }
               | .vDotProd isSigned indexed q index vd vn vm =>
                   let out := vDotProdResult isSigned indexed q index.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vUsdot indexed q index vd vn vm =>
+                  let out := vUsdotResult indexed q index.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .vSqdmulh kind bits q vd vn vm =>

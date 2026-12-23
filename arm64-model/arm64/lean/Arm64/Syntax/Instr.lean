@@ -536,6 +536,7 @@ inductive SmeZtOp where
       (hd sn sm : Reg)
   | vFabd (bits : UInt32) (q : Bool) (vd vn vm : Reg)
   | vFabdScalar (bits : UInt32) (hd sn sm : Reg)
+  | vUsdot (indexed q : Bool) (index : UInt32) (vd vn vm : Reg)
   | mteAddSubG (isSub : Bool) (imm6 imm4 : UInt32) (rd rn : Reg)
   | mteIrg (rd rn rm : Reg)
   | mteGmi (rd rn rm : Reg)

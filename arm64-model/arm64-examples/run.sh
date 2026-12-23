@@ -154,6 +154,12 @@ set +e; "$runner" "$tmp/fabd"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fabd failed: exit=$rc" >&2; exit 1; }
 echo "ok fabd: exit=$rc"
 
+# usdot: AdvSIMD USDOT unsigned-by-signed dot product (vector/indexed)
+build_arch armv8.6-a+i8mm "$here/vector/usdot.S" "$tmp/usdot"
+set +e; "$runner" "$tmp/usdot"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "usdot failed: exit=$rc" >&2; exit 1; }
+echo "ok usdot: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

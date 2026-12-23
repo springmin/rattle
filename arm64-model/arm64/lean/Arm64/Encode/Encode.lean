@@ -2932,6 +2932,19 @@ def encode (i : Instr) : UInt32 :=
                       else 0x7EE0D400
                     base ||| (sm.val.toUInt32 <<< 16) |||
                       (sn.val.toUInt32 <<< 5) ||| hd.val.toUInt32
+              | .vUsdot indexed q index vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
+                      (indexed && index > 3) then 0
+                  else
+                    let common : UInt32 :=
+                      (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+                    if indexed then
+                      (0x0F80F000 : UInt32) ||| common |||
+                        ((index &&& 1) <<< 21) |||
+                        (((index >>> 1) &&& 1) <<< 11)
+                    else (0x0E809C00 : UInt32) ||| common
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   if imm6 > 0x3F || imm4 > 0xF ||
                       rd.val >= 32 || rn.val >= 32 then 0

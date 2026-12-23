@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5337 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5351 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -772,6 +772,11 @@ Implemented in `arm64/lean`:
   NaN, signed-zero handling, scalar upper-bit clearing, encode/decode,
   FP access checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFabd.lean,
+  AdvSIMD USDOT unsigned-by-signed integer dot product: vector 2S/4S
+  and indexed-element forms with unsigned Vn bytes, signed Vm bytes,
+  32-bit wrapping accumulation and Q=0 upper-half zeroing, encode/decode,
+  FP access checks and FA64 streaming gating, and
+  Arm64Example/AdvSimdUsdot.lean,
   MTE tag memory and tag-manipulation instructions: State allocation-tag
   memory per 16-byte granule, ADDG/SUBG tag-offset address arithmetic with
   GCR_EL1.Exclude and MTE enable, IRG deterministic non-excluded tag
@@ -1374,7 +1379,8 @@ Implemented in `arm64/lean`:
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
   `vector/mmla.S`, `vector/fcmla.S`, `vector/bf16.S`,
   `vector/fcmla_idx.S`, `vector/fp_by_elem.S`, `vector/fp_recp.S`,
-  `vector/fp_recp_scalar.S`, `vector/fabd.S`), FP/SIMD assembly test
+  `vector/fp_recp_scalar.S`, `vector/fabd.S`, `vector/usdot.S`),
+  FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), CRC32/SHA3 instruction tests
   (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`) and TBL/TBX
   table lookup tests (`arm64-examples/vector/tbl.S`), plus the compiled freestanding C file/mmap and

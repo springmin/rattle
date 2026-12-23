@@ -1900,6 +1900,16 @@ def decode? (w : UInt32) : Option Instr :=
         if ((w >>> 11) &&& 1) != 0 then .sqrdmlsh else .sqrdmlah
       some (.vFp (.misc (.smeZtOp (.vSqdmulh kind bits q
         (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFC0F400) = 0x0F80F000 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    let index : UInt32 := ((w >>> 21) &&& (1 : UInt32)) |||
+      (((w >>> 11) &&& (1 : UInt32)) <<< 1)
+    some (.vFp (.misc (.smeZtOp (.vUsdot true q index
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x0E809C00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vUsdot false q 0
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0x9FC0F400) = 0x0F80E000 then
     let q : Bool := ((w >>> 30) &&& 1) != 0
     let isSigned : Bool := ((w >>> 29) &&& 1) == 0
