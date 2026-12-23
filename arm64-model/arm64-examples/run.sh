@@ -349,6 +349,15 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c socket-echo failed: exit=$rc" >&2; exit 1; }
   echo "ok c-socket-echo: exit=$rc"
 
+  # Realistic freestanding C static program: loopback HTTP/1.1 server and two
+  # clients driven by epoll with partial request accumulation and path routing.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -fno-jump-tables -ffreestanding -fno-stack-protector -c "$here/c/http_server.c" -o "$tmp/http_server.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/http_server_start.S" -o "$tmp/http_server_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/http_server_start.o" "$tmp/http_server.o" -o "$tmp/http_server.elf"
+  set +e; ( cd "$tmp" && "$runner" ./http_server.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c http-server failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-http-server: exit=$rc"
+
   # Realistic freestanding C static program: signalfd4 + blocked signals + epoll.
   clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/signalfd_signal.c" -o "$tmp/signalfd_signal.o"
   clang --target=aarch64-linux-gnu -c "$here/c/signalfd_signal_start.S" -o "$tmp/signalfd_signal_start.o"

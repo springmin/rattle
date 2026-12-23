@@ -1394,7 +1394,7 @@ Implemented in `arm64/lean`:
   epoll/statx, socket, signalfd, timerfd, coherent clock, poll/select,
   interval-timer, sigtimedwait, sigsuspend, rename, resource-info and credential
   programs (`c-file-shared`, `c-epoll-statx`, `c-socket-echo`,
-  `c-signalfd-signal`, `c-timerfd-timer`, `c-clock-time`, `c-poll-select`,
+  `c-http-server`, `c-signalfd-signal`, `c-timerfd-timer`, `c-clock-time`, `c-poll-select`,
   `c-itimer-signal`, `c-sigtimedwait-signal`, `c-sigsuspend-signal`,
   `c-rename-path`, `c-resource-info`, `c-cred-process`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
@@ -1500,6 +1500,12 @@ Implemented in `arm64/lean`:
   getsockname/getpeername; validated by the compiled freestanding static
   AArch64 server/client program `arm64-examples/c/socket_echo.c`
   (`c-socket-echo`)
+- `arm64-run` Phase 7 server-level validation: a freestanding static
+  AArch64 HTTP/1.1 server with two epoll-driven clients, accept4
+  SOCK_NONBLOCK connections, F_GETFL nonblocking verification, partial
+  request accumulation, request-line path routing (`/alpha`, `/beta?x=1`),
+  exact response generation and client-side response verification, tested
+  by `arm64-examples/c/http_server.c` (`c-http-server`)
 - `arm64-run` `signalfd4` support integrated with blocked signals, kill pending
   delivery, 128-byte `signalfd_siginfo` reads and epoll readiness; validated by
   the compiled freestanding static AArch64 program
