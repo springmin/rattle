@@ -3446,6 +3446,30 @@ def vTblResult (isTbx q : Bool) (numTables : Nat) (fp : FpState)
         go (i + 1) f (setVecLane acc 8 i v)
   go 0 bytes (if isTbx then vd else {})
 
+def vDotProdResult (isSigned indexed q : Bool) (index : Nat)
+    (vd vn vm : VReg) : VReg :=
+  let conv (b : UInt64) : UInt64 :=
+    if isSigned then signExtendN b 8 else b
+  let byte (v : VReg) (i : Nat) : UInt64 := vecLaneFlat v 8 i
+  let lane (i : Nat) : UInt64 :=
+    let base := i * 4
+    let vmBase := if indexed then index * 4 else base
+    let a0 := conv (byte vn base)
+    let a1 := conv (byte vn (base + 1))
+    let a2 := conv (byte vn (base + 2))
+    let a3 := conv (byte vn (base + 3))
+    let b0 := conv (byte vm vmBase)
+    let b1 := conv (byte vm (vmBase + 1))
+    let b2 := conv (byte vm (vmBase + 2))
+    let b3 := conv (byte vm (vmBase + 3))
+    let acc := vWord32 vd i
+    (acc + a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3) &&& 0xFFFFFFFF
+  let w0 := lane 0
+  let w1 := lane 1
+  let w2 := if q then lane 2 else 0
+  let w3 := if q then lane 3 else 0
+  vFromWords32 w0 w1 w2 w3
+
 def mteTagExcluded (exclude tag : UInt64) : Bool :=
   ((exclude >>> UInt64.ofNat (tag &&& 0xF).toNat) &&& 1) != 0
 
@@ -9567,6 +9591,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vRax1 _ _ _) => true
   | .smeZtOp (.vXar _ _ _ _) => true
   | .smeZtOp (.vTbl _ _ _ _ _ _) => true
+  | .smeZtOp (.vDotProd _ _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9625,6 +9650,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vRax1 _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vXar _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vTbl _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vDotProd _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -11924,6 +11950,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let out := vTblResult isTbx q numTables.toNat s.fp rn
                     (s.fp.getV rd) (s.fp.getV rm)
                   .running { next with fp := s.fp.setV rd out }
+              | .vDotProd isSigned indexed q index vd vn vm =>
+                  let out := vDotProdResult isSigned indexed q index.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   let base := s.getReg rn true
                   let offset := UInt64.ofNat (imm6.toNat * 16)

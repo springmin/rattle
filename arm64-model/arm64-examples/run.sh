@@ -82,6 +82,12 @@ set +e; "$runner" "$tmp/tbl"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "tbl failed: exit=$rc" >&2; exit 1; }
 echo "ok tbl: exit=$rc"
 
+# dot: AdvSIMD SDOT/UDOT vector and indexed-element forms (4S/2S)
+build_arch armv8.2-a+dotprod "$here/vector/dot.S" "$tmp/dot"
+set +e; "$runner" "$tmp/dot"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "dot failed: exit=$rc" >&2; exit 1; }
+echo "ok dot: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

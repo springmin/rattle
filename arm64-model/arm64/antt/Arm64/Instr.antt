@@ -633,6 +633,7 @@ pub data Instr : Type 0 where
   vRax1 : Reg → Reg → Reg → Instr
   vXar : ℕ → Reg → Reg → Reg → Instr
   vTbl : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  vDotProd : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
@@ -4578,3 +4579,23 @@ abbrev pub chipFujitsuA64fxCacheLineBytes : ℕ
 chipFujitsuA64fxCacheLineBytes = 256
 abbrev pub chipNeoverseN2MaxSveVlBits : ℕ
 chipNeoverseN2MaxSveVlBits = 2048
+abbrev pub vDotVecBase : ℕ
+vDotVecBase = 0x0E809400
+abbrev pub vDotVecMask : ℕ
+vDotVecMask = 0x9FE0FC00
+abbrev pub vDotIdxBase : ℕ
+vDotIdxBase = 0x0F80E000
+abbrev pub vDotIdxMask : ℕ
+vDotIdxMask = 0x9FC0F400
+abbrev pub vDotQBit : ℕ
+vDotQBit = 30
+abbrev pub vDotUBit : ℕ
+vDotUBit = 29
+abbrev pub vDotIdxLowBit : ℕ
+vDotIdxLowBit = 21
+abbrev pub vDotIdxHighBit : ℕ
+vDotIdxHighBit = 11
+abbrev pub vDotRmShift : ℕ
+vDotRmShift = 16
+abbrev pub vDotRnShift : ℕ
+vDotRnShift = 5
