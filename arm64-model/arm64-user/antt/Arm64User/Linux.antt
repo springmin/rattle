@@ -894,3 +894,15 @@ abbrev pub faccessRok : ℕ
 faccessRok = 4
 abbrev pub faccessModeMask : ℕ
 faccessModeMask = 7
+abbrev pub sysFchdir : ℕ
+sysFchdir = 50
+abbrev pub sysFstat : ℕ
+sysFstat = 80
+abbrev pub sysFaccessat2 : ℕ
+sysFaccessat2 = 439
+abbrev pub atEaccess : ℕ
+atEaccess = 512
+abbrev pub atEmptyPath : ℕ
+atEmptyPath = 4096
+abbrev pub faccessat2SupportedFlagsMask : ℕ
+faccessat2SupportedFlagsMask = 4864

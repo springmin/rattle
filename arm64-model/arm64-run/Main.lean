@@ -2017,6 +2017,83 @@ private def runImage (vl : Nat) (img : Arm64User.Elf.Image) : IO UInt32 := do
                       st := s'.setReg (x 0) 0
                     else
                       st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysFchdir then
+              let fd := s'.getReg (x 0)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if desc.isDir then
+                            proc := { proc with cwd := desc.path }
+                            st := s'.setReg (x 0) 0
+                          else
+                            st := s'.setReg (x 0) (errnoValue enotdir)
+                  | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysFstat then
+              let fd := s'.getReg (x 0)
+              let statbuf := s'.getReg (x 1)
+              if statbuf == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if desc.isDir then
+                              let mem := writeDirStatStruct s'.mem statbuf
+                              st := { (s'.setReg (x 0) 0) with mem := mem }
+                            else
+                              do
+                                let (fs1, contentOpt) ← ensureFsFile fsFiles desc.path
+                                match contentOpt with
+                                | none => st := s'.setReg (x 0) (errnoValue enoent)
+                                | some content =>
+                                    fsFiles := fs1
+                                    let mem := writeFileStatStruct s'.mem statbuf content.size
+                                    st := { (s'.setReg (x 0) 0) with mem := mem }
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysFaccessat2 then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let mode := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if (mode &&& ~~~faccessModeMask) != 0 ||
+                  (flags &&& ~~~faccessat2SupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    if raw == "" then
+                      if (flags &&& atEmptyPath) == 0 then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        match proc.fds.lookup dirfd with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some _ => st := s'.setReg (x 0) 0
+                    else if (flags &&& atSymlinkNofollow) != 0 then
+                      let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                      if symlinks.any (fun e => e.1 == path) ||
+                          dirExistsR dirs path ||
+                          (fsFind? fsFiles path).isSome then
+                        st := s'.setReg (x 0) 0
+                      else
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let resolved := resolvePathR proc.cwd symlinks raw
+                      if pathExistsForDir fsFiles dirs symlinks resolved ||
+                          dirExistsR dirs resolved then
+                        st := s'.setReg (x 0) 0
+                      else
+                        st := s'.setReg (x 0) (errnoValue enoent)
             else if nr == Linux.sysWrite then
               let fd := s'.getReg (x 0)
               let buf := s'.getReg (x 1)

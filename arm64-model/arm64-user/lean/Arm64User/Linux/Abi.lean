@@ -26,6 +26,9 @@ abbrev sysFcntl : UInt64 := 25
 abbrev sysIoctl : UInt64 := 29
 abbrev sysFaccessat : UInt64 := 48
 abbrev sysChdir : UInt64 := 49
+abbrev sysFchdir : UInt64 := 50
+abbrev sysFstat : UInt64 := 80
+abbrev sysFaccessat2 : UInt64 := 439
 abbrev sysMkdirat : UInt64 := 34
 abbrev sysUnlinkat : UInt64 := 35
 abbrev sysRenameat : UInt64 := 38
@@ -499,6 +502,12 @@ abbrev faccessXok : UInt64 := 1
 abbrev faccessWok : UInt64 := 2
 abbrev faccessRok : UInt64 := 4
 abbrev faccessModeMask : UInt64 := 7
+
+/-- faccessat2 flags (AT_SYMLINK_NOFOLLOW / AT_EACCESS / AT_EMPTY_PATH). -/
+abbrev atEaccess : UInt64 := 0x200
+abbrev atEmptyPath : UInt64 := 0x1000
+abbrev faccessat2SupportedFlagsMask : UInt64 :=
+  atSymlinkNofollow ||| atEaccess ||| atEmptyPath
 
 /-- Linux returns negative errno values as two's complement 64-bit values. -/
 def errnoValue (e : UInt64) : UInt64 := 0 - e

@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5122 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (839 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (851 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1299,7 +1299,8 @@ Implemented in `arm64/lean`:
   (`arm64-examples/syscalls/syscalls.S`), Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`), FP/SIMD assembly test
+  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
+  `fchdir_fstat.S`), FP/SIMD assembly test
   (`arm64-examples/fp/fp.S`), CRC32/SHA3 instruction tests
   (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`) and TBL/TBX
   table lookup tests (`arm64-examples/vector/tbl.S`), plus the compiled freestanding C file/mmap and
@@ -1479,6 +1480,14 @@ Implemented in `arm64/lean`:
   cwd-relative path resolution across `openat`, `mkdirat`, `symlinkat`,
   `renameat`, `fstatat`, `statx` and `truncate`; validated by
   `Arm64Example/UserCwd.lean` and `arm64-examples/syscalls/cwd_faccessat.S`
+- `arm64-run` fd-based directory/metadata syscalls: `fchdir` on open
+  directory descriptors (regular-file `ENOTDIR`, bad fd `EBADF`), `fstat`
+  for regular files and directories (128-byte AArch64 stat layout,
+  size/mode offsets, NULL `EFAULT`), and `faccessat2` with
+  `AT_SYMLINK_NOFOLLOW`, `AT_EACCESS` and `AT_EMPTY_PATH`, mode/flag
+  validation, dangling-symlink behavior and empty-path fd checks; validated
+  by `Arm64Example/UserFdDir.lean` and
+  `arm64-examples/syscalls/fchdir_fstat.S`
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and

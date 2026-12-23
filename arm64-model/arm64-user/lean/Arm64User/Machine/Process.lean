@@ -2315,6 +2315,82 @@ def ProcessTable.faccessatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : U
             if t.isDirPath resolved || t.pathExists resolved then (t, 0)
             else (t, errnoValue enoent)
 
+def ProcessTable.fchdirSyscall (t : ProcessTable) (pid fd : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc =>
+                  if desc.isDir then
+                    (t.replaceProcess pid { p with cwd := desc.path }, 0)
+                  else (t, errnoValue enotdir)
+          | _ => (t, errnoValue ebadf)
+
+def ProcessTable.fstatSyscall (t : ProcessTable) (pid fd statbuf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if statbuf == 0 then (t, errnoValue efault)
+      else
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some desc =>
+                    if desc.isDir then
+                      let mem := writeDirStatStruct p.machine.cpu.mem statbuf
+                      let p' := { p with machine := { p.machine with
+                        cpu := { p.machine.cpu with mem := mem } } }
+                      (t.replaceProcess pid p', 0)
+                    else
+                      match t.fsFind? desc.path with
+                      | none => (t, errnoValue enoent)
+                      | some content =>
+                          let mem := writeFileStatStruct p.machine.cpu.mem statbuf content.length
+                          let p' := { p with machine := { p.machine with
+                            cpu := { p.machine.cpu with mem := mem } } }
+                          (t.replaceProcess pid p', 0)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.faccessat2Syscall (t : ProcessTable) (pid dirfd pathPtr mode flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (mode &&& ~~~faccessModeMask) != 0 ||
+      (flags &&& ~~~faccessat2SupportedFlagsMask) != 0 then
+    (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            if raw == "" then
+              if (flags &&& atEmptyPath) == 0 then (t, errnoValue enoent)
+              else
+                match p.fds.lookup dirfd with
+                | none => (t, errnoValue ebadf)
+                | some _ => (t, 0)
+            else if (flags &&& atSymlinkNofollow) != 0 then
+              let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+              if t.isSymlinkPath path || t.isDirPath path || t.pathExists path then
+                (t, 0)
+              else (t, errnoValue enoent)
+            else
+              let resolved := resolvePathFollow p.cwd t.symlinks raw
+              if t.isDirPath resolved || t.pathExists resolved then (t, 0)
+              else (t, errnoValue enoent)
+
 def ProcessTable.timesSyscall (t : ProcessTable) (pid buf : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -3765,7 +3841,11 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .openat dirfd pathPtr flags mode => t.openatSyscall pid dirfd pathPtr flags mode
       | .getcwd buf size => t.getcwdSyscall pid buf size
       | .chdir pathPtr => t.chdirSyscall pid pathPtr
+      | .fchdir fd => t.fchdirSyscall pid fd
+      | .fstat fd statbuf => t.fstatSyscall pid fd statbuf
       | .faccessat dirfd pathPtr mode => t.faccessatSyscall pid dirfd pathPtr mode
+      | .faccessat2 dirfd pathPtr mode flags =>
+          t.faccessat2Syscall pid dirfd pathPtr mode flags
       | .mkdirat dirfd pathPtr mode => t.mkdiratSyscall pid dirfd pathPtr mode
       | .unlinkat dirfd pathPtr flags => t.unlinkatSyscall pid dirfd pathPtr flags
       | .renameat olddirfd oldPtr newdirfd newPtr =>

@@ -127,6 +127,12 @@ set +e; ( cd "$tmp" && "$runner" ./cwd_faccessat ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "cwd_faccessat failed: exit=$rc" >&2; exit 1; }
 echo "ok cwd_faccessat: exit=$rc"
 
+# fchdir_fstat: fchdir/fstat/faccessat2 fd metadata and flag semantics
+build "$here/syscalls/fchdir_fstat.S" "$tmp/fchdir_fstat"
+set +e; ( cd "$tmp" && "$runner" ./fchdir_fstat ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fchdir_fstat failed: exit=$rc" >&2; exit 1; }
+echo "ok fchdir_fstat: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"
