@@ -639,6 +639,10 @@ pub data Instr : Type 0 where
   vFmlal : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   vMmla : ℕ → Reg → Reg → Reg → Instr
   vFcmla : ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
+  vBfDot : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  vBfMmla : Reg → Reg → Reg → Instr
+  vBfCvtScalar : Reg → Reg → Instr
+  vBfCvtN : Bool → Reg → Reg → Instr
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
@@ -4668,3 +4672,29 @@ abbrev pub vFcmlaSizeShift : ℕ
 vFcmlaSizeShift = 22
 abbrev pub vFcmlaRotShift : ℕ
 vFcmlaRotShift = 11
+abbrev pub vBfDotVecBase : ℕ
+vBfDotVecBase = 0x2E40FC00
+abbrev pub vBfDotVecMask : ℕ
+vBfDotVecMask = 0xBFE0FC00
+abbrev pub vBfDotIdxBase : ℕ
+vBfDotIdxBase = 0x0F40F000
+abbrev pub vBfDotIdxMask : ℕ
+vBfDotIdxMask = 0xBFC0F400
+abbrev pub vBfMmlaBase : ℕ
+vBfMmlaBase = 0x6E40EC00
+abbrev pub vBfMmlaMask : ℕ
+vBfMmlaMask = 0xFFE0FC00
+abbrev pub vBfCvtScalarBase : ℕ
+vBfCvtScalarBase = 0x1E634000
+abbrev pub vBfCvtScalarMask : ℕ
+vBfCvtScalarMask = 0xFFFFFC00
+abbrev pub vBfCvtNBase : ℕ
+vBfCvtNBase = 0x0EA16800
+abbrev pub vBfCvtNMask : ℕ
+vBfCvtNMask = 0xBFFFFC00
+abbrev pub vBfQBit : ℕ
+vBfQBit = 30
+abbrev pub vBfDotIdxLowBit : ℕ
+vBfDotIdxLowBit = 21
+abbrev pub vBfDotIdxHighBit : ℕ
+vBfDotIdxHighBit = 11

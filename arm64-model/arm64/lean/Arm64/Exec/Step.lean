@@ -3483,6 +3483,45 @@ def vFcmlaResult (bits : Nat) (q : Bool) (rot : Nat)
   let acc0 : VReg := if q then vd else { lo := vd.lo, hi := 0 }
   go pairs 0 0 acc0
 
+def vBfDotResult (indexed q : Bool) (index : Nat) (vd vn vm : VReg) : VReg :=
+  let bf (v : VReg) (i : Nat) : UInt64 := vecLaneFlat v 16 i &&& 0xFFFF
+  let lane (i : Nat) : UInt64 :=
+    let nBase := 2 * i
+    let mBase := if indexed then 2 * index else 2 * i
+    let acc := vWord32 vd i
+    bfDotAdd acc (bf vn nBase) (bf vn (nBase + 1))
+      (bf vm mBase) (bf vm (mBase + 1)) &&& 0xFFFFFFFF
+  vFromWords32 (lane 0) (lane 1)
+    (if q then lane 2 else 0) (if q then lane 3 else 0)
+
+def vBfMmlaResult (vd vn vm : VReg) : VReg :=
+  let bf (v : VReg) (i : Nat) : UInt64 := vecLaneFlat v 16 i &&& 0xFFFF
+  let lane (i : Nat) : UInt64 :=
+    let row := i / 2
+    let col := i % 2
+    let nBase := row * 4
+    let mBase := col * 4
+    let acc := vWord32 vd i
+    let s1 := bfDotAdd acc (bf vn nBase) (bf vn (nBase + 1))
+      (bf vm mBase) (bf vm (mBase + 1))
+    let s2 := bfDotAdd s1 (bf vn (nBase + 2)) (bf vn (nBase + 3))
+      (bf vm (mBase + 2)) (bf vm (mBase + 3))
+    s2 &&& 0xFFFFFFFF
+  vFromWords32 (lane 0) (lane 1) (lane 2) (lane 3)
+
+def vBfCvtScalarResult (hd sn : VReg) : VReg :=
+  let src := (sn.lo &&& 0xFFFFFFFF).toUInt32
+  let c := (f32ToBf16Bits src).toUInt64 &&& (0xFFFF : UInt64)
+  { lo := c, hi := 0 }
+
+def vBfCvtNResult (isN2 : Bool) (vd vn : VReg) : VReg :=
+  let lane (i : Nat) : UInt64 :=
+    let src := (vecLaneFlat vn 32 i &&& 0xFFFFFFFF).toUInt32
+    (f32ToBf16Bits src).toUInt64 &&& (0xFFFF : UInt64)
+  let packed := (lane 0) ||| (lane 1 <<< 16) ||| (lane 2 <<< 32) |||
+    (lane 3 <<< 48)
+  if isN2 then { vd with hi := packed } else { lo := packed, hi := 0 }
+
 def vMmlaResult (kind : SveMmlaKind) (vd vn vm : VReg) : VReg :=
   let signedN := kind == .smmla
   let signedM := kind == .smmla || kind == .usmmla
@@ -9723,6 +9762,10 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFmlal _ _ _ _ _ _) => true
   | .smeZtOp (.vMmla _ _ _ _) => true
   | .smeZtOp (.vFcmla _ _ _ _ _ _) => true
+  | .smeZtOp (.vBfDot _ _ _ _ _ _) => true
+  | .smeZtOp (.vBfMmla _ _ _) => true
+  | .smeZtOp (.vBfCvtScalar _ _) => true
+  | .smeZtOp (.vBfCvtN _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | _ => false
@@ -9787,6 +9830,10 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFmlal _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vMmla _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFcmla _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vBfDot _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vBfMmla _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vBfCvtScalar _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vBfCvtN _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaAdd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.sveCpaMul _ _ _ _))) => true
   | _ => false
@@ -12109,6 +12156,21 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vFcmla bits q rot vd vn vm =>
                   let out := vFcmlaResult bits.toNat q rot.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vBfDot indexed q index vd vn vm =>
+                  let out := vBfDotResult indexed q index.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vBfMmla vd vn vm =>
+                  let out := vBfMmlaResult
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vBfCvtScalar hd sn =>
+                  let out := vBfCvtScalarResult (s.fp.getV hd) (s.fp.getV sn)
+                  .running { next with fp := s.fp.setV hd out }
+              | .vBfCvtN isN2 vd vn =>
+                  let out := vBfCvtNResult isN2
+                    (s.fp.getV vd) (s.fp.getV vn)
                   .running { next with fp := s.fp.setV vd out }
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   let base := s.getReg rn true

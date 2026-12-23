@@ -2777,6 +2777,36 @@ def encode (i : Instr) : UInt32 :=
                       (((rot >>> 1) &&& 1) <<< 12) |||
                       (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vBfDot indexed q index vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else if indexed then
+                    if index > 3 then 0
+                    else
+                      (0x0F40F000 : UInt32) |||
+                        (if q then ((1 : UInt32) <<< 30) else 0) |||
+                        ((index &&& 1) <<< 21) |||
+                        (((index >>> 1) &&& 1) <<< 11) |||
+                        (vm.val.toUInt32 <<< 16) |||
+                        (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+                  else
+                    (0x2E40FC00 : UInt32) |||
+                      (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vBfMmla vd vn vm =>
+                  if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else (0x6E40EC00 : UInt32) |||
+                    (vm.val.toUInt32 <<< 16) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vBfCvtScalar hd sn =>
+                  if hd.val >= 32 || sn.val >= 32 then 0
+                  else (0x1E634000 : UInt32) |||
+                    (sn.val.toUInt32 <<< 5) ||| hd.val.toUInt32
+              | .vBfCvtN isN2 vd vn =>
+                  if vd.val >= 32 || vn.val >= 32 then 0
+                  else (0x0EA16800 : UInt32) |||
+                    (if isN2 then ((1 : UInt32) <<< 30) else 0) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vDotProd isSigned indexed q index vd vn vm =>
                   if vd.val >= 32 || vn.val >= 32 || vm.val >= 32 ||
                       (indexed && index > 3) then 0

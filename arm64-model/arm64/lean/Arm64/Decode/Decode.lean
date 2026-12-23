@@ -1664,6 +1664,26 @@ def decodeMops? (w : UInt32) : Option Instr :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  else if (w &&& 0xBFC0F400) = 0x0F40F000 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    let index : UInt32 := ((w >>> 21) &&& (1 : UInt32)) |||
+      (((w >>> 11) &&& (1 : UInt32)) <<< 1)
+    some (.vFp (.misc (.smeZtOp (.vBfDot true q index
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBFE0FC00) = 0x2E40FC00 then
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vBfDot false q 0
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0FC00) = 0x6E40EC00 then
+    some (.vFp (.misc (.smeZtOp (.vBfMmla
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFFFFC00) = 0x1E634000 then
+    some (.vFp (.misc (.smeZtOp (.vBfCvtScalar
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xBFFFFC00) = 0x0EA16800 then
+    let isN2 : Bool := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vBfCvtN isN2
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xBF20E400) = 0x2E00C400 then
     let sz := (w >>> 22) &&& 3
     if sz != 1 && sz != 2 then none
