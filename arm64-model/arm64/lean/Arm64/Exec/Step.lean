@@ -10657,6 +10657,10 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.cpaMul _ _ _ _ _) => false
   | .smeZtOp (.msrTcoImm _) => false
   | .smeZtOp (.msrPstateImm _ _) => false
+  | .smeZtOp (.prefetchImm _ _ _) => false
+  | .smeZtOp (.prefetchUnscaled _ _ _) => false
+  | .smeZtOp (.prefetchReg _ _ _ _ _) => false
+  | .smeZtOp (.prefetchLiteral _ _) => false
   | .smeZtOp (.unprivMem _ _ _ _ _ _ _) => false
   | .smeZtOp (.mops _ _ _ _ _ _) => false
   | .smeZtOp (.casp _ _ _ _ _ _) => false
@@ -12891,6 +12895,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     else (s.fp.getH rm).toUInt64
                   .running { next with
                     fp := s.fp.setV rd { lo := v &&& 0xFFFF, hi := 0 } }
+              | .prefetchImm _ _ _ => .running next
+              | .prefetchUnscaled _ _ _ => .running next
+              | .prefetchReg _ _ _ _ _ => .running next
+              | .prefetchLiteral _ _ => .running next
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=

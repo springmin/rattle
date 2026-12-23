@@ -718,6 +718,12 @@ set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "memops2 failed: exit=$rc" >&2; exit 1; }
 echo "ok memops2: exit=$rc"
 
+# prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
+build "$here/memops/prfm.S" "$tmp/prfm"
+set +e; "$runner" "$tmp/prfm"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "prfm failed: exit=$rc" >&2; exit 1; }
+echo "ok prfm: exit=$rc"
+
 # dc_zva: DC ZVA clears the aligned 64-byte block containing Xt
 build "$here/memops/dc_zva.S" "$tmp/dc_zva"
 set +e; "$runner" "$tmp/dc_zva"; rc=$?; set -e

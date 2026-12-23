@@ -2980,6 +2980,20 @@ def encode (i : Instr) : UInt32 :=
                     (rm.val.toUInt32 <<< 16) |||
                     (condBits cond <<< 12) |||
                     (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .prefetchImm prfop rn imm12 =>
+                  (0xF9800000 : UInt32) ||| ((imm12 &&& 0xFFF) <<< 10)
+                    ||| (rn.val.toUInt32 <<< 5) ||| (prfop &&& 0x1F)
+              | .prefetchUnscaled prfop rn imm9 =>
+                  (0xF8800000 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12)
+                    ||| (rn.val.toUInt32 <<< 5) ||| (prfop &&& 0x1F)
+              | .prefetchReg prfop rn rm option scaled =>
+                  (0xF8A00800 : UInt32) ||| (rm.val.toUInt32 <<< 16)
+                    ||| ((option &&& 7) <<< 13)
+                    ||| (if scaled then (1 : UInt32) <<< 12 else 0)
+                    ||| (rn.val.toUInt32 <<< 5) ||| (prfop &&& 0x1F)
+              | .prefetchLiteral prfop imm19 =>
+                  (0xD8000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5)
+                    ||| (prfop &&& 0x1F)
               | .vFjcvtzs rd rn =>
                   if rd.val >= 32 || rn.val >= 32 then 0
                   else (0x1E7E0000 : UInt32) |||

@@ -675,6 +675,11 @@ inductive SmeZtOp where
   | addSvl (xd xn : Reg) (imm6 : UInt32)
   | addSpl (xd xn : Reg) (imm6 : UInt32)
   | zeroZa (nvec ngrp : UInt32) (wv : Reg) (offset : UInt32)
+  | prefetchImm (prfop : UInt32) (rn : Reg) (imm12 : UInt32)
+  | prefetchUnscaled (prfop : UInt32) (rn : Reg) (imm9 : UInt32)
+  | prefetchReg (prfop : UInt32) (rn rm : Reg) (option : UInt32)
+      (scaled : Bool)
+  | prefetchLiteral (prfop : UInt32) (imm19 : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

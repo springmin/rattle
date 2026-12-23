@@ -6344,6 +6344,20 @@ def decode? (w : UInt32) : Option Instr :=
     some (.cbz32 (regField w 0) (field w 5 19))
   else if (w &&& 0xFF000000) = 0x35000000 then
     some (.cbnz32 (regField w 0) (field w 5 19))
+  else if (w &&& 0xFF000000) = 0xD8000000 then
+    some (.vFp (.misc (.smeZtOp (.prefetchLiteral
+      (field w 0 5) (field w 5 19)))))
+  else if (w &&& 0xFFC00000) = 0xF9800000 then
+    some (.vFp (.misc (.smeZtOp (.prefetchImm
+      (field w 0 5) (regField w 5) (field w 10 12)))))
+  else if (w &&& 0xFFE00C00) = 0xF8800000 then
+    some (.vFp (.misc (.smeZtOp (.prefetchUnscaled
+      (field w 0 5) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE00C00) = 0xF8A00800 then
+    let option := field w 13 3
+    let scaled := ((w >>> 12) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.prefetchReg
+      (field w 0 5) (regField w 5) (regField w 16) option scaled))))
   else if (w &&& 0xFF000000) = 0x58000000 then
     some (.ldrLiteral64 (regField w 0) (field w 5 19))
   else if (w &&& 0xFF000000) = 0x18000000 then
