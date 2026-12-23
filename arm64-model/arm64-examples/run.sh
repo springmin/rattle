@@ -67,6 +67,12 @@ set +e; "$runner" "$tmp/sha3"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sha3 failed: exit=$rc" >&2; exit 1; }
 echo "ok sha3: exit=$rc"
 
+# tbl: AdvSIMD TBL/TBX table lookup with 8B/16B and 1-4 table registers
+build "$here/vector/tbl.S" "$tmp/tbl"
+set +e; "$runner" "$tmp/tbl"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "tbl failed: exit=$rc" >&2; exit 1; }
+echo "ok tbl: exit=$rc"
+
 
 # syscalls: getpid/brk/mmap/close/mprotect/exit_group
 build "$here/syscalls/syscalls.S" "$tmp/syscalls"

@@ -632,6 +632,7 @@ pub data Instr : Type 0 where
   vBcax : Reg → Reg → Reg → Reg → Instr
   vRax1 : Reg → Reg → Reg → Instr
   vXar : ℕ → Reg → Reg → Reg → Instr
+  vTbl : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
@@ -3948,6 +3949,20 @@ abbrev pub vXarBase : ℕ
 vXarBase = 0xCE800000
 abbrev pub vXarMask : ℕ
 vXarMask = 0xFFE00000
+abbrev pub vTblBase : ℕ
+vTblBase = 0x0E000000
+abbrev pub vTblMask : ℕ
+vTblMask = 0xBFE08C00
+abbrev pub vTblQBit : ℕ
+vTblQBit = 30
+abbrev pub vTblLenShift : ℕ
+vTblLenShift = 13
+abbrev pub vTblTbxBit : ℕ
+vTblTbxBit = 12
+abbrev pub vTblRmShift : ℕ
+vTblRmShift = 16
+abbrev pub vTblRnShift : ℕ
+vTblRnShift = 5
 abbrev pub mteAddGBase : ℕ
 mteAddGBase = 0x91800000
 

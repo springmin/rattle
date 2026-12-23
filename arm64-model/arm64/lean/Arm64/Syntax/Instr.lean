@@ -499,6 +499,7 @@ inductive SmeZtOp where
   | vBcax (vd vn vm va : Reg)
   | vRax1 (vd vn vm : Reg)
   | vXar (imm6 : UInt32) (vd vn vm : Reg)
+  | vTbl (isTbx q : Bool) (numTables : UInt32) (rd rn rm : Reg)
   | mteAddSubG (isSub : Bool) (imm6 imm4 : UInt32) (rd rn : Reg)
   | mteIrg (rd rn rm : Reg)
   | mteGmi (rd rn rm : Reg)

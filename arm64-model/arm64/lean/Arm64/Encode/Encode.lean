@@ -2701,6 +2701,15 @@ def encode (i : Instr) : UInt32 :=
                     ((imm6 &&& 0x3F) <<< 10) |||
                     (vm.val.toUInt32 <<< 16) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vTbl isTbx q numTables rd rn rm =>
+                  if numTables < 1 || numTables > 4 ||
+                      rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
+                  else (0x0E000000 : UInt32) |||
+                    (if q then (1 : UInt32) <<< 30 else 0) |||
+                    (rm.val.toUInt32 <<< 16) |||
+                    ((numTables - 1) <<< 13) |||
+                    (if isTbx then (1 : UInt32) <<< 12 else 0) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .mteAddSubG isSub imm6 imm4 rd rn =>
                   if imm6 > 0x3F || imm4 > 0xF ||
                       rd.val >= 32 || rn.val >= 32 then 0
