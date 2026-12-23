@@ -647,6 +647,10 @@ pub data Instr : Type 0 where
   vFpByElem : ℕ → ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vFpByElemScalar : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   vFpScalarH : ℕ → Reg → Reg → Reg → Reg → Instr
+  vFpScalarHCompare : Bool → Bool → Reg → Reg → Instr
+  vFpScalarHRint : ℕ → Reg → Reg → Instr
+  vFpScalarHMove : Reg → Reg → Instr
+  vFpScalarHCvt : ℕ → Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
   vFpRecpScalar : ℕ → ℕ → Reg → Reg → Reg → Instr
   vFabd : ℕ → Bool → Reg → Reg → Reg → Instr
@@ -4859,3 +4863,43 @@ abbrev pub vFpScalarHUnaryMask : ℕ
 vFpScalarHUnaryMask = 0xFFFFFC00
 abbrev pub vFpScalarHFmaMask : ℕ
 vFpScalarHFmaMask = 0xFFE08000
+abbrev pub vFpScalarHCompareBase : ℕ
+vFpScalarHCompareBase = 0x1EE02000
+abbrev pub vFpScalarHCompareEBase : ℕ
+vFpScalarHCompareEBase = 0x1EE02010
+abbrev pub vFpScalarHCompareZeroBase : ℕ
+vFpScalarHCompareZeroBase = 0x1EE02008
+abbrev pub vFpScalarHCompareEZeroBase : ℕ
+vFpScalarHCompareEZeroBase = 0x1EE02018
+abbrev pub vFpScalarHCompareMask : ℕ
+vFpScalarHCompareMask = 0xFFE0FC1F
+abbrev pub vFpScalarHCompareZeroMask : ℕ
+vFpScalarHCompareZeroMask = 0xFFFFFC1F
+abbrev pub vFpScalarHRintNBase : ℕ
+vFpScalarHRintNBase = 0x1EE44000
+abbrev pub vFpScalarHRintPBase : ℕ
+vFpScalarHRintPBase = 0x1EE4C000
+abbrev pub vFpScalarHRintMBase : ℕ
+vFpScalarHRintMBase = 0x1EE54000
+abbrev pub vFpScalarHRintZBase : ℕ
+vFpScalarHRintZBase = 0x1EE5C000
+abbrev pub vFpScalarHRintABase : ℕ
+vFpScalarHRintABase = 0x1EE64000
+abbrev pub vFpScalarHRintXBase : ℕ
+vFpScalarHRintXBase = 0x1EE74000
+abbrev pub vFpScalarHRintIBase : ℕ
+vFpScalarHRintIBase = 0x1EE7C000
+abbrev pub vFpScalarHRintMask : ℕ
+vFpScalarHRintMask = 0xFFFFFC00
+abbrev pub vFpScalarHMoveBase : ℕ
+vFpScalarHMoveBase = 0x1EE04000
+abbrev pub vFpScalarHCvtHFromSBase : ℕ
+vFpScalarHCvtHFromSBase = 0x1E23C000
+abbrev pub vFpScalarHCvtHFromDBase : ℕ
+vFpScalarHCvtHFromDBase = 0x1E63C000
+abbrev pub vFpScalarHCvtSFromHBase : ℕ
+vFpScalarHCvtSFromHBase = 0x1EE24000
+abbrev pub vFpScalarHCvtDFromHBase : ℕ
+vFpScalarHCvtDFromHBase = 0x1EE2C000
+abbrev pub vFpScalarHCvtMask : ℕ
+vFpScalarHCvtMask = 0xFFFFFC00

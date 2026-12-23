@@ -814,6 +814,57 @@ def fp16FmaLane (negA negN : Bool) (ra rn rm : UInt64) : UInt64 :=
   | some n => n
   | none => fmaBits 16 ra' rn' rm0 &&& 0xFFFF
 
+def fp16ToF32BitsNaN (x : UInt32) : UInt32 :=
+  let x := x &&& (0xFFFF : UInt32)
+  let sign : UInt32 := (x &&& (0x8000 : UInt32)) <<< 16
+  let exp : UInt32 := (x >>> 10) &&& (0x1F : UInt32)
+  let frac : UInt32 := x &&& (0x3FF : UInt32)
+  if exp == (0x1F : UInt32) && frac != 0 then
+    sign ||| (0x7FC00000 : UInt32) ||| (frac <<< 13)
+  else fp16ToFloat32Bits x
+
+def fp16ToF64BitsNaN (x : UInt32) : UInt64 :=
+  let x16 := x &&& (0xFFFF : UInt32)
+  let sign : UInt64 := (x16 &&& (0x8000 : UInt32)).toUInt64 <<< 48
+  let exp : UInt32 := (x16 >>> 10) &&& (0x1F : UInt32)
+  let frac : UInt32 := x16 &&& (0x3FF : UInt32)
+  if exp == (0x1F : UInt32) && frac != 0 then
+    sign ||| (0x7FF8000000000000 : UInt64) |||
+      (frac.toUInt64 <<< 42)
+  else
+    bitsFloat (Float32.toFloat (float32Bits (fp16ToFloat32Bits x16)))
+
+def fp16RintLane (mode : FRintSKind) (x : UInt64) : UInt64 :=
+  let x := x &&& (0xFFFF : UInt64)
+  if (unpackFmaPart 16 x).cls == 3 then
+    if fpIsSNaNBits 16 x then (x ||| fpQuietBitOf 16) &&& 0xFFFF else x
+  else
+    let a := float32Bits (fp16ToFloat32Bits x.toUInt32)
+    let v : Float32 :=
+      match mode with
+      | .n => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+      | .p => Float32.ceil a
+      | .m => Float32.floor a
+      | .z => if Float32.toFloat a >= 0.0 then Float32.floor a else Float32.ceil a
+      | .a => Float32.round a
+      | .x => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+      | .i => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+    (f32ToFp16Bits (bitsFloat32 v)).toUInt64 &&& 0xFFFF
+
+def fpCompareHFlags (x y : UInt64) : Flags :=
+  let bx := float32Bits (fp16ToF32BitsNaN (x &&& (0xFFFF : UInt64)).toUInt32)
+  let fy := float32Bits (fp16ToF32BitsNaN (y &&& (0xFFFF : UInt64)).toUInt32)
+  let a := Float32.toFloat bx
+  let b := Float32.toFloat fy
+  if Float32.isNaN bx || Float32.isNaN fy then
+    { n := false, z := false, c := true, v := true }
+  else if a == b then
+    { n := false, z := true, c := true, v := false }
+  else if a < b then
+    { n := true, z := false, c := false, v := false }
+  else
+    { n := false, z := false, c := true, v := false }
+
 def vecFpFmaLane (size : VecSize) (addend x y : UInt64) : UInt64 :=
   match size with
   | .h8 | .h4 => fmaBits 16 addend x y
@@ -3792,6 +3843,30 @@ def vFpScalarHResult (op : FpScalarHKind) (rd rn rm ra : Reg)
     | .fnmadd => fp16FmaLane true true z x y
     | .fnmsub => fp16FmaLane true false z x y
   fp.setV rd { lo := out &&& 0xFFFF, hi := 0 }
+
+def vFpScalarHRintResult (mode : FRintSKind) (rd rn : Reg)
+    (fp : FpState) : FpState :=
+  let out := fp16RintLane mode (fp.getH rn).toUInt64
+  fp.setV rd { lo := out &&& 0xFFFF, hi := 0 }
+
+def vFpScalarHMoveResult (rd rn : Reg) (fp : FpState) : FpState :=
+  fp.setV rd { lo := (fp.getH rn).toUInt64 &&& 0xFFFF, hi := 0 }
+
+def vFpScalarHCvtResult (kind : FpHalfCvtKind) (rd rn : Reg)
+    (fp : FpState) : FpState :=
+  let out : UInt64 :=
+    match kind with
+    | .hFromS =>
+        (f32ToFp16Bits (fp.getS rn)).toUInt64 &&& 0xFFFF
+    | .hFromD =>
+        let s32 := bitsFloat32 (Float.toFloat32 (floatBits (fp.getD rn)))
+        (f32ToFp16Bits s32).toUInt64 &&& 0xFFFF
+    | .sFromH =>
+        (fp16ToF32BitsNaN (fp.getH rn)).toUInt64 &&& 0xFFFFFFFF
+    | .dFromH =>
+        fp16ToF64BitsNaN (fp.getH rn)
+  let hi : UInt64 := 0
+  fp.setV rd { lo := out, hi := hi }
 
 def vFpByElemScalarResult (kind : VFpByElemKind) (bits index : Nat)
     (hd sn vm : Reg) (fp : FpState) : FpState :=
@@ -10155,6 +10230,10 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpByElem _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpByElemScalar _ _ _ _ _ _) => true
   | .smeZtOp (.vFpScalarH _ _ _ _ _) => true
+  | .smeZtOp (.vFpScalarHCompare _ _ _ _) => true
+  | .smeZtOp (.vFpScalarHRint _ _ _) => true
+  | .smeZtOp (.vFpScalarHMove _ _) => true
+  | .smeZtOp (.vFpScalarHCvt _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10232,6 +10311,10 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpByElem _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpByElemScalar _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarH _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHCompare _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHRint _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHMove _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHCvt _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -12593,6 +12676,21 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := fp' }
               | .vFpScalarH op rd rn rm ra =>
                   let fp' := vFpScalarHResult op rd rn rm ra s.fp
+                  .running { next with fp := fp' }
+              | .vFpScalarHCompare isZero raising rn rm =>
+                  let y := if isZero then (0 : UInt64)
+                    else (s.fp.getH rm).toUInt64
+                  let flags := fpCompareHFlags (s.fp.getH rn).toUInt64 y
+                  let _ := raising
+                  .running { next with flags := flags }
+              | .vFpScalarHRint mode rd rn =>
+                  let fp' := vFpScalarHRintResult mode rd rn s.fp
+                  .running { next with fp := fp' }
+              | .vFpScalarHMove rd rn =>
+                  let fp' := vFpScalarHMoveResult rd rn s.fp
+                  .running { next with fp := fp' }
+              | .vFpScalarHCvt kind rd rn =>
+                  let fp' := vFpScalarHCvtResult kind rd rn s.fp
                   .running { next with fp := fp' }
               | .vFpRecpStep kind bits q vd vn vm =>
                   let out := vFpRecpStepResult kind bits.toNat q

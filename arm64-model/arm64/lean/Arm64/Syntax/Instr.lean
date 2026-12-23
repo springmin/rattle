@@ -451,6 +451,10 @@ inductive FpScalarHKind where
   | fmadd | fmsub | fnmadd | fnmsub
 deriving DecidableEq, Repr, Inhabited
 
+inductive FpHalfCvtKind where
+  | hFromS | hFromD | sFromH | dFromH
+deriving DecidableEq, Repr, Inhabited
+
 inductive VFpRecpKind where
   | fmulx | frecps | frsqrts
 deriving DecidableEq, Repr, Inhabited
@@ -539,6 +543,10 @@ inductive SmeZtOp where
   | vFpByElemScalar (kind : VFpByElemKind) (bits : UInt32)
       (index : UInt32) (hd sn vm : Reg)
   | vFpScalarH (op : FpScalarHKind) (rd rn rm ra : Reg)
+  | vFpScalarHCompare (isZero raising : Bool) (rn rm : Reg)
+  | vFpScalarHRint (mode : FRintSKind) (rd rn : Reg)
+  | vFpScalarHMove (rd rn : Reg)
+  | vFpScalarHCvt (kind : FpHalfCvtKind) (rd rn : Reg)
   | vFpRecpStep (kind : VFpRecpKind) (bits : UInt32) (q : Bool)
       (vd vn vm : Reg)
   | vFpRecpScalar (kind : VFpRecpKind) (bits : UInt32)

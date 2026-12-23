@@ -2891,6 +2891,42 @@ def encode (i : Instr) : UInt32 :=
                     | .fmadd | .fmsub | .fnmadd | .fnmsub =>
                         base ||| (rm.val.toUInt32 <<< 16) |||
                           (ra.val.toUInt32 <<< 10) ||| r
+              | .vFpScalarHCompare isZero raising rn rm =>
+                  if rn.val >= 32 || rm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      (if isZero then (0x1EE02008 : UInt32) else 0x1EE02000) |||
+                      (if raising then ((1 : UInt32) <<< 4) else 0)
+                    if isZero then base ||| (rn.val.toUInt32 <<< 5)
+                    else base ||| (rm.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5)
+              | .vFpScalarHRint mode rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match mode with
+                      | .n => 0x1EE44000
+                      | .p => 0x1EE4C000
+                      | .m => 0x1EE54000
+                      | .z => 0x1EE5C000
+                      | .a => 0x1EE64000
+                      | .x => 0x1EE74000
+                      | .i => 0x1EE7C000
+                    base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFpScalarHMove rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else (0x1EE04000 : UInt32) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFpScalarHCvt kind rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .hFromS => 0x1E23C000
+                      | .hFromD => 0x1E63C000
+                      | .sFromH => 0x1EE24000
+                      | .dFromH => 0x1EE2C000
+                    base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .vFpByElemScalar kind bits index hd sn vm =>
                   let maxIdx : UInt32 :=
                     if bits == 16 then 8 else if bits == 32 then 4 else 2
