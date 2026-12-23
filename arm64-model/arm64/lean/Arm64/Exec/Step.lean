@@ -10386,6 +10386,8 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpScalarHRoundCvt _ _ _ _) => true
   | .smeZtOp (.vFjcvtzs _ _) => true
   | .smeZtOp (.vFpScalarHIntRound _ _ _) => true
+  | .smeZtOp (.vFpScalarHFmovImm _ _) => true
+  | .smeZtOp (.vFpScalarHFcsel _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10471,6 +10473,8 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpScalarHRoundCvt _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFjcvtzs _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHIntRound _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHFmovImm _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHFcsel _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -12878,6 +12882,15 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     (s.fp.getH rn).toUInt64
                   .running { next with
                     fp := s.fp.setV rd { lo := res &&& 0xFFFF, hi := 0 } }
+              | .vFpScalarHFmovImm imm8 rd =>
+                  let v := (fpImmBits16 imm8).toUInt64
+                  .running { next with fp := s.fp.setV rd { lo := v, hi := 0 } }
+              | .vFpScalarHFcsel rd rn rm cond =>
+                  let v : UInt64 :=
+                    if cond.holds s.flags then (s.fp.getH rn).toUInt64
+                    else (s.fp.getH rm).toUInt64
+                  .running { next with
+                    fp := s.fp.setV rd { lo := v &&& 0xFFFF, hi := 0 } }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=

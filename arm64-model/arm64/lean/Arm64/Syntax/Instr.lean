@@ -556,6 +556,8 @@ inductive SmeZtOp where
   | vFpScalarHRoundCvt (mode : FCvtIntSKind) (is64 : Bool)
       (rd rn : Reg)
   | vFpScalarHIntRound (mode : FCvtIntSKind) (rd rn : Reg)
+  | vFpScalarHFmovImm (imm8 : UInt32) (rd : Reg)
+  | vFpScalarHFcsel (rd rn rm : Reg) (cond : Cond)
   | vFjcvtzs (rd rn : Reg)
   | vFpRecpStep (kind : VFpRecpKind) (bits : UInt32) (q : Bool)
       (vd vn vm : Reg)

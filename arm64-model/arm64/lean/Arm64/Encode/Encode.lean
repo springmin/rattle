@@ -2970,6 +2970,16 @@ def encode (i : Instr) : UInt32 :=
                       | .as => 0x5E79C800
                       | .au => 0x7E79C800
                     base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFpScalarHFmovImm imm8 rd =>
+                  if rd.val >= 32 then 0
+                  else (0x1EE01000 : UInt32) |||
+                    ((imm8 &&& 0xFF) <<< 13) ||| rd.val.toUInt32
+              | .vFpScalarHFcsel rd rn rm cond =>
+                  if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
+                  else (0x1EE00C00 : UInt32) |||
+                    (rm.val.toUInt32 <<< 16) |||
+                    (condBits cond <<< 12) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .vFjcvtzs rd rn =>
                   if rd.val >= 32 || rn.val >= 32 then 0
                   else (0x1E7E0000 : UInt32) |||

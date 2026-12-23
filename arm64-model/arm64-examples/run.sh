@@ -178,6 +178,12 @@ set +e; "$runner" "$tmp/fp_scalar_h_round"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_scalar_h_round failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_scalar_h_round: exit=$rc"
 
+# fp_scalar_h_fmove: scalar FP16 FMOV immediate and FCSEL H
+build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h_fmove.S" "$tmp/fp_scalar_h_fmove"
+set +e; "$runner" "$tmp/fp_scalar_h_fmove"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_scalar_h_fmove failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_scalar_h_fmove: exit=$rc"
+
 # fjcvtzs: JavaScript double-to-int32 conversion with exactness flags
 build_arch armv8.3-a "$here/vector/fjcvtzs.S" "$tmp/fjcvtzs"
 set +e; "$runner" "$tmp/fjcvtzs"; rc=$?; set -e

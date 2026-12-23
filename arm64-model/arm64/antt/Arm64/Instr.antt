@@ -653,6 +653,8 @@ pub data Instr : Type 0 where
   vFpScalarHCvt : ℕ → Reg → Reg → Instr
   vFpScalarHIntCvt : ℕ → Reg → Reg → Instr
   vFpScalarHIntRound : ℕ → Reg → Reg → Instr
+  vFpScalarHFmovImm : ℕ → Reg → Instr
+  vFpScalarHFcsel : Reg → Reg → Reg → ℕ → Instr
   vFpScalarHRoundCvt : ℕ → Bool → Reg → Reg → Instr
   vFjcvtzs : Reg → Reg → Instr
   vFpRecpStep : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
@@ -4971,3 +4973,11 @@ abbrev pub vFpScalarHIntRoundAuBase : ℕ
 vFpScalarHIntRoundAuBase = 0x7E79C800
 abbrev pub vFpScalarHIntRoundMask : ℕ
 vFpScalarHIntRoundMask = 0xDF7F8C00
+abbrev pub vFpScalarHFmovImmBase : ℕ
+vFpScalarHFmovImmBase = 0x1EE01000
+abbrev pub vFpScalarHFmovImmMask : ℕ
+vFpScalarHFmovImmMask = 0xFFE01FE0
+abbrev pub vFpScalarHFcselBase : ℕ
+vFpScalarHFcselBase = 0x1EE00C00
+abbrev pub vFpScalarHFcselMask : ℕ
+vFpScalarHFcselMask = 0xFFE00C00

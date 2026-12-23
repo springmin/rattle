@@ -5388,6 +5388,15 @@ def decode? (w : UInt32) : Option Instr :=
     some (.ubfmW (regField w 0) (regField w 5) (field w 16 6) (field w 10 6))
   else if (w &&& 0xFFC00000) = 0x13000000 then
     some (.sbfmW (regField w 0) (regField w 5) (field w 16 6) (field w 10 6))
+  else if (w &&& 0xFFE00C00) = 0x1EE00C00 then
+    match condOfNat? (field w 12 4).toNat with
+    | some cond =>
+        some (.vFp (.misc (.smeZtOp (.vFpScalarHFcsel
+          (regField w 0) (regField w 5) (regField w 16) cond))))
+    | none => none
+  else if (w &&& 0xFFE01FE0) = 0x1EE01000 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHFmovImm
+      (field w 13 8) (regField w 0)))))
   else if (w &&& 0xFFE00C00) = 0x1E200C00 || (w &&& 0xFFE00C00) = 0x1E600C00 then
     match condOfNat? (field w 12 4).toNat with
     | some cond =>
