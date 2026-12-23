@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5598 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5601 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -1052,8 +1052,11 @@ Implemented in `arm64/lean`:
   physical Group 0 CPU interface system registers ICC_IAR0_EL1/EOIR0_EL1/
   HPPIR0_EL1/BPR0_EL1/IGRPEN0_EL1, physical active-priority banks
   ICC_AP0R0-3_EL1 / ICC_AP1R0-3_EL1 with 32-bit read/write storage,
-  IGRPEN0 gating of Group 0 pending interrupts, and
-  Arm64Example/GicSysReg.lean / GicGroup0.lean. Per-interrupt secure and non-secure
+  IGRPEN0 gating of Group 0 pending interrupts, physical SGI generation
+  registers ICC_SGI0R_EL1 / ICC_SGI1R_EL1 / ICC_ASGI1R_EL1 with target-list,
+  IRM/cpuMask broadcast, affinity match, SGI-ID extraction and Group0/Group1
+  classification updates, and
+  Arm64Example/GicSysReg.lean / GicGroup0.lean / GicSgiRegs.lean. Per-interrupt secure and non-secure
   priority banks are stored independently (`priorities` and
   `prioritiesSecure`), secure/NS GICD/GICR priority register accesses update
   their respective bank (NS writes masked to Group1NS INTIDs), pending
@@ -1305,15 +1308,17 @@ Implemented in `arm64/lean`:
   MRS/MSR access to EL2
   HCR/VTTBR/VTCR/VBAR/ELR/SPSR/ESR/FAR/SP and CNTV_CTL/CVAL/CNTVCT/CNTFRQ virtual timer
   registers, GIC ICC_IAR1/EOIR1/PMR/SRE/IGRPEN1/BPR1/CTLR and physical
-  Group 0 CPU interface ICC_IAR0/EOIR0/HPPIR0/IGRPEN0/BPR0 and
-  ICC_AP0R0-3/ICC_AP1R0-3 system registers and TPIDR_EL0/TPIDR_EL1/TPIDRRO_EL0/CNTKCTL_EL1,
+  Group 0 CPU interface ICC_IAR0/EOIR0/HPPIR0/IGRPEN0/BPR0, ICC_AP0R0-3/ICC_AP1R0-3,
+  SGI generation ICC_SGI0R/SGI1R/ASGI1R system registers and
+  TPIDR_EL0/TPIDR_EL1/TPIDRRO_EL0/CNTKCTL_EL1,
   plus vGIC identification/status and
   active-priority registers ICH_VTR_EL2 (16 list registers, 5 priority/preemption
   bits, 24-bit INTID space), ICH_MISR_EL2 latched EOI/LRENP/NP status,
   ICH_EISR_EL2 per-LR EOI bits, ICH_ELRSR_EL2 per-LR empty bits, and
   ICH_AP0R0-3_EL2 / ICH_AP1R0-3_EL2 active-priority banks with EL2-only access
   (`Arm64Example/VGic.lean`, `VirtMmu.lean`, `VirtStage2.lean`, `VirtSysModel.lean`,
-  `GicSysReg.lean`, `GicGroup0.lean`, `VgicListRegs.lean`, `VgicSysRegs.lean`)
+  `GicSysReg.lean`, `GicGroup0.lean`, `GicSgiRegs.lean`, `VgicListRegs.lean`,
+  `VgicSysRegs.lean`)
 - MMU exception linkage (`Arm64/Exec/MemoryAccess.lean`): MMU-enabled loads/stores translate
   through TTBR0, translation faults enter EL1 synchronous vector with FAR/ESR/ELR updates,
   plus 4 KiB TLB lookup/fill (`mmuLoad64Cached`/`mmuStore64Cached`, `Arm64/State/Tlb.lean`)

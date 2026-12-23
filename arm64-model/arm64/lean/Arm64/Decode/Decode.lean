@@ -1252,6 +1252,9 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD538C840 then some .iccHppir0El1
   else if base = 0xD538C860 then some .iccBpr0El1
   else if base = 0xD538CCC0 then some .iccIgrpen0El1
+  else if base = 0xD538CBE0 then some .iccSgi0rEl1
+  else if base = 0xD538CBA0 then some .iccSgi1rEl1
+  else if base = 0xD538CBC0 then some .iccAsgi1rEl1
   else if base >= 0xD538C880 && base <= 0xD538C960 &&
       (base &&& (0x1F : UInt32)) == 0 then
     decodeIccAp? base

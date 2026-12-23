@@ -299,6 +299,9 @@ pub data SysRegId : Type 0 where
   iccAp1r2El1 : SysRegId
   iccAp1r3El1 : SysRegId
   iccIgrpen0El1 : SysRegId
+  iccSgi0rEl1 : SysRegId
+  iccSgi1rEl1 : SysRegId
+  iccAsgi1rEl1 : SysRegId
   svcr : SysRegId
   tco : SysRegId
   pan : SysRegId
@@ -545,6 +548,9 @@ sysRegCode iccAp1r1El1 = 0xD538C920
 sysRegCode iccAp1r2El1 = 0xD538C940
 sysRegCode iccAp1r3El1 = 0xD538C960
 sysRegCode iccIgrpen0El1 = 0xD538CCC0
+sysRegCode iccSgi0rEl1 = 0xD538CBE0
+sysRegCode iccSgi1rEl1 = 0xD538CBA0
+sysRegCode iccAsgi1rEl1 = 0xD538CBC0
 sysRegCode svcr = 0xD53B4240
 sysRegCode scrEl3 = 0xD53E1100
 sysRegCode vbarEl3 = 0xD53EC000

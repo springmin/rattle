@@ -2864,6 +2864,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccIar0El1 | .iccEoir0El1 | .iccHppir0El1 | .iccBpr0El1 | .iccIgrpen0El1
   | .iccAp0r0El1 | .iccAp0r1El1 | .iccAp0r2El1 | .iccAp0r3El1
   | .iccAp1r0El1 | .iccAp1r1El1 | .iccAp1r2El1 | .iccAp1r3El1
+  | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _

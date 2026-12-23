@@ -220,6 +220,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .iccEoir1El1 => 0
   | .iccBpr0El1 => m.gic.iccBpr0El1
   | .iccIgrpen0El1 => m.gic.iccIgrpen0El1
+  | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1 => 0
   | .iccAp0r0El1 => m.gic.iccAp.ap0r0 &&& 0xFFFFFFFF
   | .iccAp0r1El1 => m.gic.iccAp.ap0r1 &&& 0xFFFFFFFF
   | .iccAp0r2El1 => m.gic.iccAp.ap0r2 &&& 0xFFFFFFFF
@@ -712,6 +713,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .iccBpr1El1 => { m with gic := { m.gic with iccBpr1El1 := v } }
   | .iccIgrpen0El1 => { m with gic := { m.gic with iccIgrpen0El1 := v } }
   | .iccBpr0El1 => { m with gic := { m.gic with iccBpr0El1 := v } }
+  | .iccSgi0rEl1 => { m with gic := m.gic.sendSgiRegister v true }
+  | .iccSgi1rEl1 => { m with gic := m.gic.sendSgiRegister v false }
+  | .iccAsgi1rEl1 => { m with gic := m.gic.sendSgiRegister v false }
   | .iccAp0r0El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap0r0 := v &&& 0xFFFFFFFF } } }
   | .iccAp0r1El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap0r1 := v &&& 0xFFFFFFFF } } }
   | .iccAp0r2El1 => { m with gic := { m.gic with iccAp := { m.gic.iccAp with ap0r2 := v &&& 0xFFFFFFFF } } }

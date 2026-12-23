@@ -808,6 +808,33 @@ def GicState.sendSgi (g : GicState) (irq targetCpu : Nat) (broadcast : Bool) : G
                 else (targetBit &&& currentBit) != 0)
     if hit then { g with pending := g.pending ||| bit } else g
 
+/-- Generate an SGI from an ICC_SGI0R/ICC_SGI1R/ICC_ASGI1R_EL1 register value.
+    TargetList [15:0], Aff1 [23:16], SGI ID [27:24], Aff2 [39:32],
+    IRM [40], RS [47:44], Aff3 [63:56]. The single modeled CPU has all-zero
+    affinity and index currentCpu. IRM broadcasts through cpuMask; Group0
+    SGIs update Group0 classification, Group1 SGIs update Group1. -/
+def GicState.sendSgiRegister (g : GicState) (v : UInt64) (group0 : Bool) :
+    GicState :=
+  let irq := ((v >>> 24) &&& (0xF : UInt64)).toNat
+  let irm := ((v >>> 40) &&& (1 : UInt64)) != 0
+  let targetList := (v &&& (0xFFFF : UInt64)).toNat
+  let aff1 := (v >>> 16) &&& (0xFF : UInt64)
+  let aff2 := (v >>> 32) &&& (0xFF : UInt64)
+  let aff3 := (v >>> 56) &&& (0xFF : UInt64)
+  let currentBit : UInt64 :=
+    if g.currentCpu < 64 then (1 : UInt64) <<< UInt64.ofNat g.currentCpu else 0
+  let targetHit :=
+    g.currentCpu < 16 && ((targetList >>> g.currentCpu) &&& 1) == 1
+  let targeted :=
+    if irm then (g.cpuMask &&& currentBit) != 0
+    else aff1 == 0 && aff2 == 0 && aff3 == 0 && targetHit
+  if irq >= 16 || !targeted then g
+  else
+    let bit := gicBit irq
+    { g with
+        pending := g.pending ||| bit
+        group1 := if group0 then g.group1 &&& ~~~bit else g.group1 ||| bit }
+
 private def updateListRegAux (idx : Nat) (f : VgicListReg → VgicListReg) :
     List VgicListReg → List VgicListReg
   | [] => []
