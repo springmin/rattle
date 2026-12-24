@@ -268,6 +268,12 @@ set +e; "$runner" "$tmp/simd_add_wide"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_add_wide failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_add_wide: exit=$rc"
 
+# simd_add_long: AdvSIMD widening add/subtract SADDL/UADDL/SSUBL/USUBL
+build_arch armv8.3-a+fp16 "$here/vector/simd_add_long.S" "$tmp/simd_add_long"
+set +e; "$runner" "$tmp/simd_add_long"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_add_long failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_add_long: exit=$rc"
+
 # simd_absdiff_long: AdvSIMD widening absolute difference SABDL/UABDL/SABAL/UABAL
 build_arch armv8.3-a+fp16 "$here/vector/simd_absdiff_long.S" "$tmp/simd_absdiff_long"
 set +e; "$runner" "$tmp/simd_absdiff_long"; rc=$?; set -e

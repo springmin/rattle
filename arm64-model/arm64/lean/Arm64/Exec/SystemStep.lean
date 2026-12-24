@@ -667,6 +667,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .vAddhn _ _ _ _ _ _ _ => checkFpEnabledTarget m
       | .vAddWide _ _ _ _ _ _ _ => checkFpEnabledTarget m
       | .vMulLong _ _ _ _ _ _ _ => checkFpEnabledTarget m
+      | .vAddLong _ _ _ _ _ _ _ => checkFpEnabledTarget m
       | .vAbsDiffLong _ _ _ _ _ _ _ => checkFpEnabledTarget m
       | .vShiftVecRound _ _ _ _ _ => checkFpEnabledTarget m
       | .vIntByElem _ _ _ _ _ _ _ => checkFpEnabledTarget m

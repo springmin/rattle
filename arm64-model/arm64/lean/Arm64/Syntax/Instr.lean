@@ -722,6 +722,8 @@ inductive SmeZtOp where
       (vd vn vm : Reg)
   | vMulLong (isUnsigned isSub isHigh : Bool) (srcBits : UInt32)
       (vd vn vm : Reg)
+  | vAddLong (isUnsigned subtract high : Bool) (srcBits : UInt32)
+      (vd vn vm : Reg)
   | vAbsDiffLong (isUnsigned accumulate high : Bool) (srcBits : UInt32)
       (vd vn vm : Reg)
   | vAba (isUnsigned : Bool) (size : VecSize) (vd vn vm : Reg)

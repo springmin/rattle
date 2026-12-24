@@ -500,6 +500,7 @@ pub data Instr : Type 0 where
   vAddhn : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vAddWide : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vMulLong : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  vAddLong : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vAbsDiffLong : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vAba : Bool → VecSize → Reg → Reg → Reg → Instr
   vShiftSat : Bool → Bool → VecSize → Reg → Reg → Reg → Instr
@@ -5320,6 +5321,16 @@ abbrev pub vMulLongSmlslBase : ℕ
 vMulLongSmlslBase = 0x0E20A000
 abbrev pub vMulLongUmlslBase : ℕ
 vMulLongUmlslBase = 0x2E20A000
+abbrev pub vAddLongMask : ℕ
+vAddLongMask = 0xBF20FC00
+abbrev pub vAddLongSaddlBase : ℕ
+vAddLongSaddlBase = 0x0E200000
+abbrev pub vAddLongUaddlBase : ℕ
+vAddLongUaddlBase = 0x2E200000
+abbrev pub vAddLongSsublBase : ℕ
+vAddLongSsublBase = 0x0E202000
+abbrev pub vAddLongUsublBase : ℕ
+vAddLongUsublBase = 0x2E202000
 abbrev pub vAbsDiffLongMask : ℕ
 vAbsDiffLongMask = 0xBF20FC00
 abbrev pub vAbsDiffLongSabdlBase : ℕ

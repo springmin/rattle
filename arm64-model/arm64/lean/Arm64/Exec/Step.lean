@@ -4710,6 +4710,27 @@ def vIntByElemResult (kind : VIntByElemKind) (bits : Nat) (q : Bool)
         go f (i + 1) (setVecLane acc bits i val)
   go lanes 0 {}
 
+def vAddLongResult (isUnsigned subtract high : Bool) (srcBits : Nat)
+    (vn vm : VReg) : VReg :=
+  let dstBits := srcBits * 2
+  let lanes := 128 / dstBits
+  let srcMask := laneMaskN srcBits
+  let dstMask := laneMaskN dstBits
+  let rec go (fuel i : Nat) (acc : VReg) : VReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let idx := i + (if high then lanes else 0)
+        let aRaw := vecLaneFlat vn srcBits idx &&& srcMask
+        let bRaw := vecLaneFlat vm srcBits idx &&& srcMask
+        let a := if isUnsigned then aRaw else signExtendN aRaw srcBits
+        let b := if isUnsigned then bRaw else signExtendN bRaw srcBits
+        let val :=
+          if subtract then (a - b) &&& dstMask
+          else (a + b) &&& dstMask
+        go f (i + 1) (setVecLane acc dstBits i val)
+  go lanes 0 {}
+
 def vAbsDiffLongResult (isUnsigned accumulate high : Bool) (srcBits : Nat)
     (vd vn vm : VReg) : VReg :=
   let dstBits := srcBits * 2
@@ -11098,6 +11119,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vAddhn _ _ _ _ _ _ _) => true
   | .smeZtOp (.vAddWide _ _ _ _ _ _ _) => true
   | .smeZtOp (.vMulLong _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vAddLong _ _ _ _ _ _ _) => true
   | .smeZtOp (.vAbsDiffLong _ _ _ _ _ _ _) => true
   | .smeZtOp (.vShiftVecRound _ _ _ _ _) => true
   | .smeZtOp (.vIntByElem _ _ _ _ _ _ _) => true
@@ -11212,6 +11234,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vAddhn _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAddWide _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vMulLong _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vAddLong _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAbsDiffLong _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vShiftVecRound _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vIntByElem _ _ _ _ _ _ _))) => true
@@ -13888,6 +13911,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let out := vShiftVecRoundResult unsigned size
                     (s.fp.getV rn) (s.fp.getV rm)
                   .running { next with fp := s.fp.setV rd out }
+              | .vAddLong isUnsigned subtract high srcBits vd vn vm =>
+                  let out := vAddLongResult isUnsigned subtract high srcBits.toNat
+                    (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
               | .vAbsDiffLong isUnsigned accumulate high srcBits vd vn vm =>
                   let out := vAbsDiffLongResult isUnsigned accumulate high srcBits.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)

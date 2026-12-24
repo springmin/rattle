@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6017 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6027 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1041 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -850,6 +850,10 @@ Implemented in `arm64/lean`:
   variants across 8B->8H, 4H->4S and 2S->2D with signed/unsigned source
   extension and modulo-widening destination arithmetic, encode/decode and
   Arm64Example/AdvSimdAddWide.lean,
+  AdvSIMD widening add/subtract SADDL/UADDL/SSUBL/USUBL with low/high source
+  selection across 8B->8H, 4H->4S and 2S->2D, signed/unsigned extension and
+  modulo-widening destination arithmetic, encode/decode and
+  Arm64Example/AdvSimdAddLong.lean,
   AdvSIMD widening absolute difference SABDL/UABDL and accumulate
   SABAL/UABAL with high-half variants across 8B->8H, 4H->4S and 2S->2D,
   signed/unsigned difference, modulo accumulation and encode/decode, plus
@@ -1604,7 +1608,7 @@ Implemented in `arm64/lean`:
   `vector/fp_h_widen_narrow.S`, `vector/fp_cmp_zero.S`,
   `vector/fp_sat_narrow.S`, `vector/simd_sat_unary.S`,
   `vector/simd_clz_addhn.S`, `vector/simd_mul_long.S`, `vector/simd_add_wide.S`,
-  `vector/simd_absdiff_long.S`,
+  `vector/simd_add_long.S`, `vector/simd_absdiff_long.S`,
   `vector/simd_aba_shift.S`, `vector/fp_h_scalar_misc.S`,
   `vector/simd_shift_imm.S`, `vector/simd_shift_insert.S`, `vector/simd_narrow_shift.S`, `vector/simd_rounding_shift.S`, `vector/simd_int_by_elem.S`, `vector/simd_sqdmulh_idx.S`, `vector/simd_pair_half.S`,
   `vector/simd_addlv.S`, `vector/simd_mod_imm.S`, `vector/simd_rbit.S`,

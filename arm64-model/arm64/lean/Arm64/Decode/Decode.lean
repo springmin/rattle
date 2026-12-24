@@ -2560,6 +2560,25 @@ def decode? (w : UInt32) : Option Instr :=
         some (.vFp (.misc (.smeZtOp (.vMulLong isUnsigned isSub isHigh
           srcBits (regField w 0) (regField w 5) (regField w 16)))))
     | none => none
+  else if (w &&& 0xBF20FC00) = 0x0E200000
+      || (w &&& 0xBF20FC00) = 0x2E200000
+      || (w &&& 0xBF20FC00) = 0x0E202000
+      || (w &&& 0xBF20FC00) = 0x2E202000 then
+    let key := w &&& 0xBF20FC00
+    let sz := (w >>> 22) &&& 3
+    let srcBits? : Option UInt32 :=
+      if sz == 0 then some 8
+      else if sz == 1 then some 16
+      else if sz == 2 then some 32
+      else none
+    let isUnsigned := key == 0x2E200000 || key == 0x2E202000
+    let subtract := key == 0x0E202000 || key == 0x2E202000
+    let isHigh := ((w >>> 30) &&& 1) != 0
+    match srcBits? with
+    | some srcBits =>
+        some (.vFp (.misc (.smeZtOp (.vAddLong isUnsigned subtract isHigh
+          srcBits (regField w 0) (regField w 5) (regField w 16)))))
+    | none => none
   else if (w &&& 0xBF20FC00) = 0x0E207000
       || (w &&& 0xBF20FC00) = 0x2E207000
       || (w &&& 0xBF20FC00) = 0x0E205000
