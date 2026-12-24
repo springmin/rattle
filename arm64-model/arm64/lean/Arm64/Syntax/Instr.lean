@@ -705,6 +705,9 @@ inductive SmeZtOp where
   | vAba (isUnsigned : Bool) (size : VecSize) (vd vn vm : Reg)
   | vShiftSat (isUnsigned isRounding : Bool) (size : VecSize)
       (vd vn vm : Reg)
+  | vFpScalarHIntLane (isUnsigned isToFloat : Bool) (rd rn : Reg)
+  | vFpScalarHRecpx (rd rn : Reg)
+  | vScalarSqdmulh (rounding : Bool) (bits : UInt32) (hd sn sm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

@@ -3204,6 +3204,29 @@ def encode (i : Instr) : UInt32 :=
                     vecSizeQBit size ||| (vecSizeField size <<< 22) |||
                     (vm.val.toUInt32 <<< 16) ||| (vn.val.toUInt32 <<< 5) |||
                     vd.val.toUInt32
+              | .vFpScalarHIntLane isUnsigned isToFloat rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match isToFloat, isUnsigned with
+                      | true, false => 0x5E79D800
+                      | true, true => 0x7E79D800
+                      | false, false => 0x5EF9B800
+                      | false, true => 0x7EF9B800
+                    base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vFpScalarHRecpx rd rn =>
+                  if rd.val >= 32 || rn.val >= 32 then 0
+                  else (0x5EF9F800 : UInt32) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .vScalarSqdmulh rounding bits hd sn sm =>
+                  if (bits != 16 && bits != 32) ||
+                      hd.val >= 32 || sn.val >= 32 || sm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if bits == 16 then 0x5E60B400 else 0x5EA0B400
+                    base ||| (if rounding then (0x20000000 : UInt32) else 0) |||
+                      (sm.val.toUInt32 <<< 16) ||| (sn.val.toUInt32 <<< 5) |||
+                      hd.val.toUInt32
               | .vFpPair op size vd vn vm =>
                   let base : UInt32 :=
                     match op, size with

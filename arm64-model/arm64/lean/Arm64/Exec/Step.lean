@@ -1287,6 +1287,30 @@ def fp16ToInt16Rounded (mode : FCvtIntSKind) (x : UInt64) : UInt64 :=
         else v.toInt
       UInt64.ofInt clamped &&& 0xFFFF
 
+def fp16ToInt16Trunc (isUnsigned : Bool) (x : UInt64) : UInt64 :=
+  let x := x &&& (0xFFFF : UInt64)
+  let u := unpackFmaPart 16 x
+  if u.cls == 3 then 0
+  else if u.cls == 2 then
+    if isUnsigned then (if u.sign then 0 else 0xFFFF)
+    else (if u.sign then 0x8000 else 0x7FFF)
+  else
+    let f := Float32.toFloat
+      (float32Bits (fp16ToF32BitsNaN x.toUInt32))
+    let r := fpTruncZero f
+    if isUnsigned then
+      if r <= 0.0 then 0
+      else
+        let v := Float.toInt64 r
+        let clamped : Int :=
+          if v > 65535 then 65535 else if v < 0 then 0 else v.toInt
+        UInt64.ofInt clamped &&& 0xFFFF
+    else
+      let v := Float.toInt64 r
+      let clamped : Int :=
+        if v > 32767 then 32767 else if v < -32768 then -32768 else v.toInt
+      UInt64.ofInt clamped &&& 0xFFFF
+
 def fp16RintLane (mode : FRintSKind) (x : UInt64) : UInt64 :=
   let x := x &&& (0xFFFF : UInt64)
   if (unpackFmaPart 16 x).cls == 3 then
@@ -10803,6 +10827,9 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vMulLong _ _ _ _ _ _ _) => true
   | .smeZtOp (.vAba _ _ _ _ _) => true
   | .smeZtOp (.vShiftSat _ _ _ _ _ _) => true
+  | .smeZtOp (.vFpScalarHIntLane _ _ _ _) => true
+  | .smeZtOp (.vFpScalarHRecpx _ _) => true
+  | .smeZtOp (.vScalarSqdmulh _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10901,6 +10928,9 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vMulLong _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAba _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vShiftSat _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHIntLane _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpScalarHRecpx _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vScalarSqdmulh _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13509,6 +13539,37 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     vSatShiftLane isUnsigned isRounding bits x y)
                     (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd r }
+              | .vFpScalarHIntLane isUnsigned isToFloat rd rn =>
+                  if isToFloat then
+                    let raw := (s.fp.getH rn).toUInt64 &&& 0xFFFF
+                    let v : Int :=
+                      if isUnsigned then (raw.toNat : Int)
+                      else laneSignedN raw 16
+                    let f := Float.toFloat32 (Float.ofInt v)
+                    let bits := ((f32ToFp16Bits (bitsFloat32 f)).toUInt64) &&&
+                      0xFFFF
+                    .running { next with
+                      fp := s.fp.setV rd { lo := bits, hi := 0 } }
+                  else
+                    let res := fp16ToInt16Trunc isUnsigned
+                      (s.fp.getH rn).toUInt64
+                    .running { next with
+                      fp := s.fp.setV rd { lo := res &&& 0xFFFF, hi := 0 } }
+              | .vFpScalarHRecpx rd rn =>
+                  let res := frecpxBits 16 (s.fp.getH rn).toUInt64
+                  .running { next with
+                    fp := s.fp.setV rd { lo := res &&& 0xFFFF, hi := 0 } }
+              | .vScalarSqdmulh rounding bits hd sn sm =>
+                  let b := bits.toNat
+                  let a := (s.fp.getV sn).lo &&& laneMaskN b
+                  let c := (s.fp.getV sm).lo &&& laneMaskN b
+                  let prod := 2 * laneSignedN a b * laneSignedN c b
+                  let half : Int := (2 : Int) ^ (b - 1)
+                  let denom : Int := (2 : Int) ^ b
+                  let qv := (prod + (if rounding then half else 0)) / denom
+                  let val := satSignedBits qv b &&& laneMaskN b
+                  .running { next with
+                    fp := s.fp.setV hd { lo := val, hi := 0 } }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=

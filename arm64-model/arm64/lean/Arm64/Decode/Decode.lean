@@ -2163,6 +2163,25 @@ def decode? (w : UInt32) : Option Instr :=
     else
       some (.vFp (.misc (.smeZtOp (.vFpRecpSD isSqrt true q scalar
         (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x5E79D800
+      || (w &&& 0xFFFFFC00) = 0x7E79D800
+      || (w &&& 0xFFFFFC00) = 0x5EF9B800
+      || (w &&& 0xFFFFFC00) = 0x7EF9B800 then
+    let key := w &&& 0xFFFFFC00
+    let isU := key == 0x7E79D800 || key == 0x7EF9B800
+    let toFloat := key == 0x5E79D800 || key == 0x7E79D800
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHIntLane isU toFloat
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x5EF9F800 then
+    some (.vFp (.misc (.smeZtOp (.vFpScalarHRecpx
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xDFE0FC00) = 0x5E60B400
+      || (w &&& 0xDFE0FC00) = 0x5EA0B400 then
+    let key := w &&& 0xDFE0FC00
+    let bits : UInt32 := if key == 0x5E60B400 then 16 else 32
+    let rounding := ((w >>> 29) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.vScalarSqdmulh rounding bits
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xDF7F8C00) = 0x5E798800 then
     let isU := ((w >>> 29) &&& 1) != 0
     let isCeil := ((w >>> 23) &&& 1) != 0
