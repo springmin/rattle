@@ -2847,6 +2847,152 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           nextFileId := nextFileId + 1
                           proc := { proc with fds := fds' }
                           st := s'.setReg (x 0) fd
+            else if nr == Linux.sysOpenat2 then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let howPtr := s'.getReg (x 2)
+              let howSize := s'.getReg (x 3)
+              if howPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if howSize < 24 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if howSize > 24 then
+                st := s'.setReg (x 0) (errnoValue e2big)
+              else
+                let flags := s'.mem.read64 howPtr
+                let mode := s'.mem.read64 (howPtr + 8)
+                let resolve := s'.mem.read64 (howPtr + 16)
+                if !openatFlagsValid flags then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if mode != 0 && (flags &&& oCreat) == 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if (resolve &&& ~~~Linux.resolveSupportedFlagsMask) != 0 ||
+                    ((resolve &&& Linux.resolveBeneath) != 0 &&
+                      (resolve &&& Linux.resolveInRoot) != 0) then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if pathPtr == 0 then
+                  st := s'.setReg (x 0) (errnoValue efault)
+                else
+                  match readCStringMem s'.mem pathPtr with
+                  | none => st := s'.setReg (x 0) (errnoValue efault)
+                  | some raw =>
+                      if (resolve &&& Linux.resolveBeneath) != 0 &&
+                          raw.startsWith "/" then
+                        st := s'.setReg (x 0) (errnoValue exdev)
+                      else
+                        let rawAbsInRoot :=
+                          (resolve &&& Linux.resolveInRoot) != 0 &&
+                            raw.startsWith "/"
+                        let baseRes : Except UInt64 String :=
+                          if !rawAbsInRoot &&
+                              (raw.startsWith "/" || dirfd == Linux.atFdcwd) then
+                            .ok proc.cwd
+                          else if dirfd == Linux.atFdcwd then
+                            .ok proc.cwd
+                          else
+                            match proc.fds.lookup dirfd with
+                            | none => .error Linux.ebadf
+                            | some entry =>
+                                match entry.kind with
+                                | .file fileId =>
+                                    match openFileLookup? openFiles fileId with
+                                    | none => .error Linux.ebadf
+                                    | some desc =>
+                                        if desc.isDir then .ok desc.path
+                                        else .error Linux.enotdir
+                                | _ => .error Linux.enotdir
+                        match baseRes with
+                        | .error e => st := s'.setReg (x 0) (errnoValue e)
+                        | .ok base =>
+                            let raw' :=
+                              if (resolve &&& Linux.resolveInRoot) != 0 &&
+                                  raw.startsWith "/" then
+                                normalizePath raw
+                              else raw
+                            let noFollow := stripTrailingSlash
+                              (resolvePathWithCwd base raw')
+                            let resolved := resolvePathR base symlinks raw'
+                            if (resolve &&& Linux.resolveBeneath) != 0 &&
+                                !(base == "" || noFollow == base ||
+                                  noFollow.startsWith (base ++ "/")) then
+                              st := s'.setReg (x 0) (errnoValue exdev)
+                            else if (resolve &&& Linux.resolveNoSymlinks) != 0 &&
+                                resolved != noFollow then
+                              st := s'.setReg (x 0) (errnoValue eloop)
+                            else
+                              do
+                                let access := flags &&& oAccmode
+                                let readable := access == oRdonly || access == oRdwr
+                                let writable := access == oWronly || access == oRdwr
+                                let required : UInt32 :=
+                                  if access == oRdonly then permRead
+                                  else if access == oWronly then permWrite
+                                  else if access == oRdwr then permRead ||| permWrite
+                                  else 0
+                                let cloexec := (flags &&& oCloexec) != 0
+                                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                                if dirExistsR dirs resolved then
+                                  if access != oRdonly then
+                                    st := s'.setReg (x 0) (errnoValue eisdir)
+                                  else if !procPermAllowsR proc (fsModeOf fsModes resolved true) permRead then
+                                    st := s'.setReg (x 0) (errnoValue eacces)
+                                  else
+                                    match proc.fds.alloc limit (.file nextFileId) cloexec with
+                                    | none => st := s'.setReg (x 0) (errnoValue emfile)
+                                    | some (fd, fds1) =>
+                                        openFiles := openFiles.push (nextFileId,
+                                          { path := resolved, offset := 0, readable := true, writable := false, isDir := true, statusFlags := oRdonly ||| oDirectory })
+                                        nextFileId := nextFileId + 1
+                                        proc := { proc with fds := fds1 }
+                                        st := s'.setReg (x 0) fd
+                                else if (flags &&& oDirectory) != 0 then
+                                  if pathExistsForDir fsFiles dirs symlinks resolved then
+                                    st := s'.setReg (x 0) (errnoValue enotdir)
+                                  else
+                                    st := s'.setReg (x 0) (errnoValue enoent)
+                                else
+                                  do
+                                    let (fs1, contentOpt) ← ensureFsFile fsFiles resolved
+                                    match contentOpt with
+                                    | none =>
+                                        if (flags &&& oCreat) == 0 then
+                                          st := s'.setReg (x 0) (errnoValue enoent)
+                                        else
+                                          let parent := pathParent resolved
+                                          let parentPerms := if parent == "" || parent == "." then defaultDirPerm
+                                            else fsModeOf fsModes parent true
+                                          if !procPermAllowsR proc parentPerms (permWrite ||| permExec) then
+                                            st := s'.setReg (x 0) (errnoValue eacces)
+                                          else
+                                            let newPerm := (mode.toUInt32 &&& statPermMask) &&&
+                                              ~~~((proc.umask.toUInt32) &&& statPermMask)
+                                            match proc.fds.alloc limit (.file nextFileId) cloexec with
+                                            | none => st := s'.setReg (x 0) (errnoValue emfile)
+                                            | some (fd, fds1) =>
+                                                fsFiles := fs1.push (resolved, #[])
+                                                fsModes := fsModeSet fsModes resolved newPerm
+                                                openFiles := openFiles.push (nextFileId,
+                                                  { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) })
+                                                nextFileId := nextFileId + 1
+                                                proc := { proc with fds := fds1 }
+                                                st := s'.setReg (x 0) fd
+                                    | some _ =>
+                                        if !procPermAllowsR proc (fsModeOf fsModes resolved false) required then
+                                          st := s'.setReg (x 0) (errnoValue eacces)
+                                        else if (flags &&& oTrunc) != 0 && !writable then
+                                          st := s'.setReg (x 0) (errnoValue eacces)
+                                        else
+                                          match proc.fds.alloc limit (.file nextFileId) cloexec with
+                                          | none => st := s'.setReg (x 0) (errnoValue emfile)
+                                          | some (fd, fds1) =>
+                                              fsFiles :=
+                                                if (flags &&& oTrunc) != 0 then fsSet fs1 resolved #[]
+                                                else fs1
+                                              openFiles := openFiles.push (nextFileId,
+                                                { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) })
+                                              nextFileId := nextFileId + 1
+                                              proc := { proc with fds := fds1 }
+                                              st := s'.setReg (x 0) fd
             else if nr == Linux.sysOpenat then
               let dirfd := s'.getReg (x 0)
               let pathPtr := s'.getReg (x 1)

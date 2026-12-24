@@ -442,6 +442,28 @@ epipeErrno = 32
 -- Regular-file openat/lseek/fstatat and file-backed mmap constants.
 abbrev pub sysOpenat : ℕ
 sysOpenat = 56
+abbrev pub sysOpenat2 : ℕ
+sysOpenat2 = 437
+abbrev pub openHowSize : ℕ
+openHowSize = 24
+abbrev pub resolveNoXdev : ℕ
+resolveNoXdev = 1
+abbrev pub resolveNoMagiclinks : ℕ
+resolveNoMagiclinks = 2
+abbrev pub resolveNoSymlinks : ℕ
+resolveNoSymlinks = 4
+abbrev pub resolveBeneath : ℕ
+resolveBeneath = 8
+abbrev pub resolveInRoot : ℕ
+resolveInRoot = 16
+abbrev pub resolveCached : ℕ
+resolveCached = 32
+abbrev pub resolveSupportedFlagsMask : ℕ
+resolveSupportedFlagsMask = 63
+abbrev pub e2bigErrno : ℕ
+e2bigErrno = 7
+abbrev pub exdevErrno : ℕ
+exdevErrno = 18
 abbrev pub sysLseek : ℕ
 sysLseek = 62
 abbrev pub sysNewfstatat : ℕ

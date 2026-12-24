@@ -490,6 +490,12 @@ set +e; ( cd "$tmp" && "$runner" ./fchmodat2 ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fchmodat2 failed: exit=$rc" >&2; exit 1; }
 echo "ok fchmodat2: exit=$rc"
 
+# openat2: struct open_how validation, resolve flags and dirfd-relative opens
+build "$here/syscalls/openat2.S" "$tmp/openat2"
+set +e; ( cd "$tmp" && "$runner" ./openat2 ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "openat2 failed: exit=$rc" >&2; exit 1; }
+echo "ok openat2: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"
