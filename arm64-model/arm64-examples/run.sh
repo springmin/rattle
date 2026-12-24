@@ -220,6 +220,12 @@ set +e; "$runner" "$tmp/simd_pair_half"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_pair_half failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_pair_half: exit=$rc"
 
+# simd_addlv: AdvSIMD across-lane widening add long SADDLV/UADDLV
+build_arch armv8.3-a+fp16 "$here/vector/simd_addlv.S" "$tmp/simd_addlv"
+set +e; "$runner" "$tmp/simd_addlv"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_addlv failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_addlv: exit=$rc"
+
 # simd_mul_long: AdvSIMD widening multiply-accumulate/subtract
 build_arch armv8.3-a+fp16 "$here/vector/simd_mul_long.S" "$tmp/simd_mul_long"
 set +e; "$runner" "$tmp/simd_mul_long"; rc=$?; set -e

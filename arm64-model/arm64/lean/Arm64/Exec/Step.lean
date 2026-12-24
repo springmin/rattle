@@ -2146,6 +2146,23 @@ def reduceVecApply (fp : FpState) (kind : VReduceKind) (size : VecSize)
       fp.setV rd { lo := r &&& mask, hi := 0 }
 
 
+def vecAddLongReduceApply (unsigned : Bool) (size : VecSize)
+    (rd rn : Reg) (fp : FpState) : FpState :=
+  let srcBits := vecSizeBits size
+  let destBits := srcBits * 2
+  let lanes := (if vecSizeIsQ size then 128 else 64) / srcBits
+  let v := fp.getV rn
+  let srcMask := laneMaskN srcBits
+  let laneAt (i : Nat) : Int :=
+    let raw := vecLaneFlat v srcBits i &&& srcMask
+    if unsigned then (raw.toNat : Int) else laneSignedN raw srcBits
+  let rec go : Nat → Nat → Int → Int
+    | 0, _, acc => acc
+    | fuel + 1, i, acc => go fuel (i + 1) (acc + laneAt i)
+  let sum := go lanes 0 0
+  let res := signedLaneToBits sum destBits &&& laneMaskN destBits
+  fp.setV rd { lo := res, hi := 0 }
+
 def packLanesAux (bits : Nat) (f : Nat → UInt64) :
     Nat → Nat → UInt64 → UInt64
   | 0, _, acc => acc
@@ -10926,6 +10943,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vSubSize _ _ _ _ => true
   | .vMulSize _ _ _ _ => true
   | .vMinMax _ _ _ _ _ => true
+  | .vFp (.vAddLongReduce _ _ _ _) => true
   | .vFp (.vMinMaxP _ _ _ _ _) => true
   | .vFp (.vHAddSub _ _ _ _ _) => true
   | .vCmp _ _ _ _ _ => true
@@ -11903,6 +11921,9 @@ def execCore (s : State) (i : Instr) : Outcome :=
           let r := vecMap1 size (fun x => vecFpCmpLane size kind x 0)
             (s.fp.getV rn)
           .running { next with fp := s.fp.setV rd r }
+      | .vAddLongReduce unsigned size rd rn =>
+          let fp' := vecAddLongReduceApply unsigned size rd rn s.fp
+          .running { next with fp := fp' }
       | .vMinMaxP size op rd rn rm =>
           let bits := vecSizeBits size
           let f : UInt64 → UInt64 → UInt64 :=

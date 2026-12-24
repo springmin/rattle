@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5927 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5933 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (907 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -849,6 +849,9 @@ Implemented in `arm64/lean`:
   with signed/unsigned arithmetic halving, rounding add and floor-divided
   unsigned subtract semantics, encode/decode and
   Arm64Example/AdvSimdPairHalf.lean,
+  AdvSIMD across-lane widening add long SADDLV/UADDLV for 8B/16B, 4H/8H
+  and 4S with signed/unsigned lane sums, H/S/D scalar result and
+  upper-bit clearing, encode/decode and Arm64Example/AdvSimdAddLongReduce.lean,
   Scalar FP16 arithmetic: scalar H FADD/FSUB/FMUL/FDIV, FMAX/FMIN/
   FMAXNM/FMINNM, FABS/FNEG/FSQRT and FMADD/FMSUB/FNMADD/FNMSUB with
   FP16 bit-level NaN quieting/propagation, signed-zero handling,
@@ -1534,6 +1537,7 @@ Implemented in `arm64/lean`:
   `vector/simd_clz_addhn.S`, `vector/simd_mul_long.S`,
   `vector/simd_aba_shift.S`, `vector/fp_h_scalar_misc.S`,
   `vector/simd_shift_imm.S`, `vector/simd_pair_half.S`,
+  `vector/simd_addlv.S`,
   `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`,
   `vector/fp_scalar_h_round.S`, `vector/fp_scalar_h_int_round.S`,
   `vector/fp_scalar_h_fmove.S`,

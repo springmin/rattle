@@ -1514,6 +1514,7 @@ private def decodeReduce? (w : UInt32) : Option Instr :=
     | 2, true => some .s4
     | _, _ => none
   match size?, opcode with
+  | some vs, 0x0e => some (.vFp (.vAddLongReduce (u != 0) vs (regField w 0) (regField w 5)))
   | some vs, 0x6e => some (.vFp (.misc (.reduce .addv vs (regField w 0) (regField w 5))))
   | some vs, 0x2a => some (.vFp (.misc (.reduce (if u != 0 then .umaxv else .smaxv) vs (regField w 0) (regField w 5))))
   | some vs, 0x6a => some (.vFp (.misc (.reduce (if u != 0 then .uminv else .sminv) vs (regField w 0) (regField w 5))))

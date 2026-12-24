@@ -1051,6 +1051,7 @@ def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
         | .cvtInt _ _ _ _ => true
         | .cmp _ _ _ _ _ => true
         | .cmpZero _ _ _ _ => true
+        | .vAddLongReduce _ _ _ _ => true
         | .vMinMaxP _ _ _ _ _ => true
         | .vHAddSub _ _ _ _ _ => true
         | .dp2W _ _ _ _ => false

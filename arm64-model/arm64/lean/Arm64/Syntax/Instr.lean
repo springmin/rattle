@@ -1024,6 +1024,7 @@ inductive VecFpOp where
   | cvtInt (size : VecSize) (mode : FCvtIntSKind) (rd rn : Reg)
   | cmp (size : VecSize) (op : VecFpCmpKind) (rd rn rm : Reg)
   | cmpZero (size : VecSize) (op : VecFpCmpKind) (rd rn : Reg)
+  | vAddLongReduce (unsigned : Bool) (size : VecSize) (rd rn : Reg)
   | vMinMaxP (size : VecSize) (op : VMinMaxKind) (rd rn rm : Reg)
   | vHAddSub (kind : VHAddSubKind) (size : VecSize) (rd rn rm : Reg)
   | dp2W (kind : Dp2WKind) (rd rn rm : Reg)

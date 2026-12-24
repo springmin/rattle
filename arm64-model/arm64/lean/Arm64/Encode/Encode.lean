@@ -585,6 +585,17 @@ def encode (i : Instr) : UInt32 :=
           if base == 0 then 0
           else base ||| vecSizeQBit size ||| (rn.val.toUInt32 <<< 5)
             ||| rd.val.toUInt32
+      | .vAddLongReduce unsigned size rd rn =>
+          let base : UInt32 :=
+            if unsigned then 0x2E303800 else 0x0E303800
+          let sizeCode : UInt32 :=
+            match size with
+            | .b16 | .b8 => 0
+            | .h8 | .h4 => 1
+            | .s4 => 2
+            | _ => 3
+          base ||| vecSizeQBit size ||| (sizeCode <<< 22)
+            ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
       | .vMinMaxP size op rd rn rm =>
           let base : UInt32 :=
             match op with

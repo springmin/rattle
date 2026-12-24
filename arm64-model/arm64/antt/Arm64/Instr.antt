@@ -508,6 +508,7 @@ pub data Instr : Type 0 where
   vNarrowShift : ℕ → Bool → ℕ → ℕ → Reg → Reg → Instr
   vMinMaxP : VecSize → ℕ → Reg → Reg → Reg → Instr
   vHAddSub : ℕ → VecSize → Reg → Reg → Reg → Instr
+  vAddLongReduce : Bool → VecSize → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5355,3 +5356,9 @@ abbrev pub vHAddSubShsubBase : ℕ
 vHAddSubShsubBase = 0x0E202400
 abbrev pub vHAddSubUhsubBase : ℕ
 vHAddSubUhsubBase = 0x2E202400
+abbrev pub vAddLongReduceMask : ℕ
+vAddLongReduceMask = 0x9F3E0000
+abbrev pub vAddLongReduceSignedBase : ℕ
+vAddLongReduceSignedBase = 0x0E303800
+abbrev pub vAddLongReduceUnsignedBase : ℕ
+vAddLongReduceUnsignedBase = 0x2E303800
