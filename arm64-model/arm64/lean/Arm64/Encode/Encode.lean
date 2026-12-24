@@ -2929,6 +2929,21 @@ def encode (i : Instr) : UInt32 :=
                       | .usmmla => 0x4E80AC00
                     base ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFcadd rot270 bits q vd vn vm =>
+                  if (bits != 16 && bits != 32 && bits != 64) ||
+                      (bits == 64 && !q) ||
+                      vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let sizeBits : UInt32 :=
+                      if bits == 16 then ((1 : UInt32) <<< 22)
+                      else if bits == 32 then ((2 : UInt32) <<< 22)
+                      else ((3 : UInt32) <<< 22)
+                    (0x2E00E400 : UInt32) |||
+                      (if q then ((1 : UInt32) <<< 30) else 0) |||
+                      sizeBits |||
+                      (if rot270 then ((1 : UInt32) <<< 12) else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFcmla bits q rot vd vn vm =>
                   if (bits != 16 && bits != 32) || rot > 3 ||
                       vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0

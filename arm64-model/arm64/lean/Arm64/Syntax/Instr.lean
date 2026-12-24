@@ -557,6 +557,7 @@ inductive SmeZtOp where
   | vSqdmull (kind : VSqdmullKind) (isHigh : Bool) (srcBits : UInt32) (vd vn vm : Reg)
   | vFmlal (isSub isUpper q : Bool) (vd vn vm : Reg)
   | vMmla (kind : SveMmlaKind) (vd vn vm : Reg)
+  | vFcadd (rot270 : Bool) (bits : UInt32) (q : Bool) (vd vn vm : Reg)
   | vFcmla (bits : UInt32) (q : Bool) (rot : UInt32) (vd vn vm : Reg)
   | vBfDot (indexed q : Bool) (index : UInt32) (vd vn vm : Reg)
   | vBfMmla (vd vn vm : Reg)

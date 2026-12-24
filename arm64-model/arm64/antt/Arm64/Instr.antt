@@ -665,6 +665,7 @@ pub data Instr : Type 0 where
   vSqdmull : ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vFmlal : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   vMmla : ℕ → Reg → Reg → Reg → Instr
+  vFcadd : Bool → ℕ → Bool → Reg → Reg → Reg → Instr
   vFcmla : ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vBfDot : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vBfMmla : Reg → Reg → Reg → Instr
@@ -5374,3 +5375,13 @@ abbrev pub vUnaryRbitMask : ℕ
 vUnaryRbitMask = 0xBFFFFC00
 abbrev pub vUnaryRbitBase : ℕ
 vUnaryRbitBase = 0x2E605800
+abbrev pub vFcaddBase : ℕ
+vFcaddBase = 0x2E00E400
+abbrev pub vFcaddMask : ℕ
+vFcaddMask = 0xBF20EC00
+abbrev pub vFcaddQBit : ℕ
+vFcaddQBit = 30
+abbrev pub vFcaddSizeShift : ℕ
+vFcaddSizeShift = 22
+abbrev pub vFcaddRotBit : ℕ
+vFcaddRotBit = 12

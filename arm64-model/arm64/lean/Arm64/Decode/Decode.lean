@@ -2403,6 +2403,15 @@ def decode? (w : UInt32) : Option Instr :=
           let rot : UInt32 := (w >>> 13) &&& 3
           some (.vFp (.misc (.smeZtOp (.vFcmlaIdx bits q index rot
             (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBF20EC00) = 0x2E00E400 then
+    let sz := (w >>> 22) &&& 3
+    let q : Bool := ((w >>> 30) &&& 1) != 0
+    if sz == 0 || (sz == 3 && !q) then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let rot270 := ((w >>> 12) &&& 1) != 0
+      some (.vFp (.misc (.smeZtOp (.vFcadd rot270 bits q
+        (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xBF20E400) = 0x2E00C400 then
     let sz := (w >>> 22) &&& 3
     if sz != 1 && sz != 2 then none

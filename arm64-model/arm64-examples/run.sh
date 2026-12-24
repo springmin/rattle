@@ -118,6 +118,12 @@ set +e; "$runner" "$tmp/fcmla"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fcmla failed: exit=$rc" >&2; exit 1; }
 echo "ok fcmla: exit=$rc"
 
+# fcadd: AdvSIMD FCADD complex add rotations/sizes
+build_arch armv8.3-a+fp16 "$here/vector/fcadd.S" "$tmp/fcadd"
+set +e; "$runner" "$tmp/fcadd"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fcadd failed: exit=$rc" >&2; exit 1; }
+echo "ok fcadd: exit=$rc"
+
 # bf16: AdvSIMD BFDOT/BFMMLA/BFCVT/BFCVTN BF16 instructions
 build_arch armv8.2-a+bf16 "$here/vector/bf16.S" "$tmp/bf16"
 set +e; "$runner" "$tmp/bf16"; rc=$?; set -e

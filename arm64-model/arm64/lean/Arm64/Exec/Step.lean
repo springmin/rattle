@@ -4260,6 +4260,30 @@ def satSignedInt (v : Int) (bits : Nat) : Int :=
 def satSignedBits (v : Int) (bits : Nat) : UInt64 :=
   signedLaneToBits (satSignedInt v bits) bits &&& laneMaskN bits
 
+def vFcaddResult (bits : Nat) (q rot270 : Bool) (vn vm : VReg) : VReg :=
+  let lanes := (if q then 128 else 64) / bits
+  let pairs := lanes / 2
+  let size : VecSize :=
+    if bits == 16 then (if q then .h8 else .h4)
+    else if bits == 32 then (if q then .s4 else .s2)
+    else .d2
+  let rec go (fuel p idx : Nat) (acc : VReg) : VReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let a0 := vecLaneFlat vn bits idx
+        let a1 := vecLaneFlat vn bits (idx + 1)
+        let b0 := vecLaneFlat vm bits idx
+        let b1 := vecLaneFlat vm bits (idx + 1)
+        let (r0, r1) :=
+          if rot270 then
+            (vecFpBinLane size .fadd a0 b1, vecFpBinLane size .fsub a1 b0)
+          else
+            (vecFpBinLane size .fsub a0 b1, vecFpBinLane size .fadd a1 b0)
+        let acc := setVecLane (setVecLane acc bits idx r0) bits (idx + 1) r1
+        go f (p + 1) (idx + 2) acc
+  go pairs 0 0 {}
+
 def vFcmlaResult (bits : Nat) (q : Bool) (rot : Nat)
     (vd vn vm : VReg) : VReg :=
   let mask := laneMaskN bits
@@ -10891,6 +10915,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSqdmull _ _ _ _ _ _) => true
   | .smeZtOp (.vFmlal _ _ _ _ _ _) => true
   | .smeZtOp (.vMmla _ _ _ _) => true
+  | .smeZtOp (.vFcadd _ _ _ _ _ _) => true
   | .smeZtOp (.vFcmla _ _ _ _ _ _) => true
   | .smeZtOp (.vBfDot _ _ _ _ _ _) => true
   | .smeZtOp (.vBfMmla _ _ _) => true
@@ -10997,6 +11022,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSqdmull _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFmlal _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vMmla _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFcadd _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFcmla _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vBfDot _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vBfMmla _ _ _))) => true
@@ -13400,6 +13426,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vMmla kind vd vn vm =>
                   let out := vMmlaResult kind
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vFcadd rot270 bits q vd vn vm =>
+                  let out := vFcaddResult bits.toNat q rot270
+                    (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .vFcmla bits q rot vd vn vm =>
                   let out := vFcmlaResult bits.toNat q rot.toNat
