@@ -733,6 +733,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .statfs _ _ => (p, errnoValue enosys)
   | .fstatfs _ _ => (p, errnoValue enosys)
   | .fchmodat2 _ _ _ _ => (p, errnoValue enosys)
+  | .fallocate _ _ _ _ => (p, errnoValue enosys)
   | .schedSetparam _ _ => (p, errnoValue enosys)
   | .schedSetscheduler _ _ _ => (p, errnoValue enosys)
   | .schedGetscheduler _ => (p, p.schedPolicy)
@@ -4087,6 +4088,56 @@ def ProcessTable.ftruncateSyscall (t : ProcessTable) (pid fd length : UInt64) :
                           (t.fsSet desc.path content', 0)
             | _ => (t, errnoValue einval)
 
+def fallocateContent (content : List UInt8) (mode offset len : UInt64) :
+    List UInt8 :=
+  let start := offset.toNat
+  let endPos := (offset + len).toNat
+  let keepSize := (mode &&& fallocKeepSize) != 0
+  let isPunch := (mode &&& fallocPunchHole) != 0
+  let isZero := (mode &&& fallocZeroRange) != 0
+  let zeroed :=
+    if isPunch || isZero then
+      let oEnd := min endPos content.length
+      if start < oEnd then
+        writeListAt content start (List.replicate (oEnd - start) 0)
+      else content
+    else content
+  if !keepSize && endPos > zeroed.length then
+    zeroed ++ List.replicate (endPos - zeroed.length) 0
+  else zeroed
+
+def ProcessTable.fallocateSyscall (t : ProcessTable) (pid fd mode offset len : UInt64) :
+    ProcessTable × UInt64 :=
+  if (mode &&& ~~~fallocSupportedModesMask) != 0 then (t, errnoValue eopnotsupp)
+  else if (mode &&& fallocPunchHole) != 0 && (mode &&& fallocKeepSize) == 0 then
+    (t, errnoValue einval)
+  else if (mode &&& fallocPunchHole) != 0 && (mode &&& fallocZeroRange) != 0 then
+    (t, errnoValue einval)
+  else if len == 0 then (t, errnoValue einval)
+  else if offset > 0xFFFFFFFFFFFFFFFF - len then (t, errnoValue einval)
+  else if offset + len > 16_777_216 then (t, errnoValue enomem)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some desc =>
+                    if desc.isDir then (t, errnoValue ebadf)
+                    else if !desc.writable then (t, errnoValue ebadf)
+                    else
+                      match t.fsFind? desc.path with
+                      | none => (t, errnoValue ebadf)
+                      | some content =>
+                          (t.fsSet desc.path
+                            (fallocateContent content mode offset len), 0)
+            | _ => (t, errnoValue ebadf)
+
 def ProcessTable.fsyncSyscall (t : ProcessTable) (pid fd : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -4488,6 +4539,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .fcntl fd cmd arg => t.fcntlSyscall pid fd cmd arg
       | .truncate pathPtr length => t.truncateSyscall pid pathPtr length
       | .ftruncate fd length => t.ftruncateSyscall pid fd length
+      | .fallocate fd mode offset len =>
+          t.fallocateSyscall pid fd mode offset len
       | .fsync fd => t.fsyncSyscall pid fd
       | .fdatasync fd => t.fsyncSyscall pid fd
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset

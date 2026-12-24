@@ -552,6 +552,16 @@ abbrev pub sysTruncate : ℕ
 sysTruncate = 45
 abbrev pub sysFtruncate : ℕ
 sysFtruncate = 46
+abbrev pub sysFallocate : ℕ
+sysFallocate = 47
+abbrev pub fallocKeepSize : ℕ
+fallocKeepSize = 1
+abbrev pub fallocPunchHole : ℕ
+fallocPunchHole = 2
+abbrev pub fallocZeroRange : ℕ
+fallocZeroRange = 16
+abbrev pub fallocSupportedModesMask : ℕ
+fallocSupportedModesMask = 19
 abbrev pub sysFsync : ℕ
 sysFsync = 82
 abbrev pub sysFdatasync : ℕ

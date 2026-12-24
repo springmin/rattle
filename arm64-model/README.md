@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6027 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1045 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1055 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1540,6 +1540,10 @@ Implemented in `arm64/lean`:
   symlinks, `AT_EMPTY_PATH` on open descriptors, dirfd-relative path
   resolution, permission-mask mode truncation and ownership `EPERM`,
   tested in `Arm64Example/UserFchmodat2.lean`;
+  `fallocate(47)` mode-0 allocation/extension, `FALLOC_FL_KEEP_SIZE`,
+  `FALLOC_FL_PUNCH_HOLE` and `FALLOC_FL_ZERO_RANGE` content transformations,
+  writable-fd validation and unsupported-mode/range `EOPNOTSUPP`/`EINVAL`/
+  `ENOMEM` errors, tested in `Arm64Example/UserFallocate.lean`;
   per-process real/effective/saved/filesystem UID/GID credentials,
   `setresuid`/`getresuid`/`setreuid`/`setresgid`/`getresgid`/`setregid`,
   `setuid`/`setgid`/`setfsuid`/`setfsgid`, privilege checks and supplementary
@@ -1596,7 +1600,8 @@ Implemented in `arm64/lean`:
   (`arm64-examples/syscalls/user_sysreg.S`), prctl task-name/signal/dumpable
   options (`prctl.S`), scheduler priority/policy syscalls (`sched_priority.S`),
   fd-range close (`close_range.S`), filesystem stats (`statfs.S`),
-  anonymous memory files (`memfd.S`), Linux ABI extras, robust-list/rseq,
+  file allocation (`fallocate.S`), anonymous memory files (`memfd.S`),
+  Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
@@ -1872,6 +1877,12 @@ Implemented in `arm64/lean`:
   `EBADF`/`ENOTDIR`, ignored high mode bits, flag validation and non-root
   `EPERM`, validated by `Arm64Example/UserFchmodat2.lean` and
   `arm64-examples/syscalls/fchmodat2.S`
+- `arm64-run` `fallocate`: mode-0 zero-extending allocation, `KEEP_SIZE`
+  non-extending allocation, `PUNCH_HOLE|KEEP_SIZE` and `ZERO_RANGE` byte
+  zeroing/extension, size invariance for in-range allocation, writable-fd
+  `EBADF`, unsupported-mode `EOPNOTSUPP`, zero-length `EINVAL` and bounded
+  `ENOMEM`, validated by `Arm64Example/UserFallocate.lean` and
+  `arm64-examples/syscalls/fallocate.S`
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and

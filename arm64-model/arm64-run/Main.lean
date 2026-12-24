@@ -1128,6 +1128,25 @@ private def unmapRegions (regions : List MemRegion) (uStart uEnd : UInt64) : Lis
         [{ r with start := uEnd, size := rEnd - uEnd, fileOffset := r.fileOffset + (uEnd - rStart).toNat }]
        else []))
 
+private def fallocateArray (content : Array UInt8) (mode offset len : UInt64) :
+    Array UInt8 :=
+  let start := offset.toNat
+  let endPos := (offset + len).toNat
+  let keepSize := (mode &&& Linux.fallocKeepSize) != 0
+  let isPunch := (mode &&& Linux.fallocPunchHole) != 0
+  let isZero := (mode &&& Linux.fallocZeroRange) != 0
+  let zeroed :=
+    if isPunch || isZero then
+      let oEnd := min endPos content.size
+      if start < oEnd then
+        arrayWriteAt content start
+          (List.replicate (oEnd - start) (0 : UInt8)).toArray
+      else content
+    else content
+  if !keepSize && endPos > zeroed.size then
+    zeroed ++ (List.replicate (endPos - zeroed.size) (0 : UInt8)).toArray
+  else zeroed
+
 private def truncateArray (content : Array UInt8) (newLen : Nat) : Array UInt8 :=
   if newLen < content.size then content.extract 0 newLen
   else content ++ (List.replicate (newLen - content.size) (0 : UInt8)).toArray
@@ -3357,6 +3376,44 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                   fsFiles := fsSet fsFiles desc.path (truncateArray content length.toNat)
                                   st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysFallocate then
+              let fd := s'.getReg (x 0)
+              let mode := s'.getReg (x 1)
+              let offset := s'.getReg (x 2)
+              let len := s'.getReg (x 3)
+              if (mode &&& ~~~Linux.fallocSupportedModesMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue eopnotsupp)
+              else if (mode &&& Linux.fallocPunchHole) != 0 &&
+                  (mode &&& Linux.fallocKeepSize) == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (mode &&& Linux.fallocPunchHole) != 0 &&
+                  (mode &&& Linux.fallocZeroRange) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if len == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if offset > 0xFFFFFFFFFFFFFFFF - len then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if offset + len > 16_777_216 then
+                st := s'.setReg (x 0) (errnoValue enomem)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if desc.isDir || !desc.writable then
+                              st := s'.setReg (x 0) (errnoValue ebadf)
+                            else
+                              match fsFind? fsFiles desc.path with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some content =>
+                                  fsFiles := fsSet fsFiles desc.path
+                                    (fallocateArray content mode offset len)
+                                  st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysFsync || nr == Linux.sysFdatasync then
               let fd := s'.getReg (x 0)
               match proc.fds.lookup fd with

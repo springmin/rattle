@@ -508,6 +508,12 @@ set +e; ( cd "$tmp" && "$runner" ./file_meta ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "file_meta failed: exit=$rc" >&2; exit 1; }
 echo "ok file_meta: exit=$rc"
 
+# fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
+build "$here/syscalls/fallocate.S" "$tmp/fallocate"
+set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fallocate failed: exit=$rc" >&2; exit 1; }
+echo "ok fallocate: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

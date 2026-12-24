@@ -31,6 +31,7 @@ inductive Syscall where
   | fcntl (fd cmd arg : UInt64)
   | truncate (path length : UInt64)
   | ftruncate (fd length : UInt64)
+  | fallocate (fd mode offset len : UInt64)
   | fsync (fd : UInt64)
   | fdatasync (fd : UInt64)
   | read (fd buf count : UInt64)
@@ -175,6 +176,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 25 => .fcntl a0 a1 a2
   | 45 => .truncate a0 a1
   | 46 => .ftruncate a0 a1
+  | 47 => .fallocate a0 a1 a2 a3
   | 82 => .fsync a0
   | 83 => .fdatasync a0
   | 63 => .read a0 a1 a2

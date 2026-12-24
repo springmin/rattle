@@ -450,6 +450,13 @@ abbrev mfdAllowSealing : UInt64 := 2
 abbrev memfdSupportedFlagsMask : UInt64 := 3
 abbrev memfdNameMaxLen : Nat := 249
 
+/-- fallocate(47) syscall number, mode flags and accepted mask. -/
+abbrev sysFallocate : UInt64 := 47
+abbrev fallocKeepSize : UInt64 := 0x01
+abbrev fallocPunchHole : UInt64 := 0x02
+abbrev fallocZeroRange : UInt64 := 0x10
+abbrev fallocSupportedModesMask : UInt64 := 0x13
+
 /-- statfs/fstatfs syscall numbers, 120-byte AArch64 struct layout and values. -/
 abbrev sysStatfs : UInt64 := 43
 abbrev sysFstatfs : UInt64 := 44
