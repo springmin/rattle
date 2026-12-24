@@ -3324,6 +3324,88 @@ def writeSockaddrIn (mem : Memory) (addr : UInt64) (port : UInt32) : Memory :=
   let m := m.write32 (addr + 4) loopbackAddr
   fdZeroBytesAt m (addr + 8) 8
 
+def ProcessTable.sendtoSyscall (t : ProcessTable) (pid fd buf len flags addr addrlen : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := flags
+  let _ := addr
+  let _ := addrlen
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let countNat := min len.toNat 16_777_216
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .socket socketId =>
+              match t.socketFind? socketId with
+              | none => (t, errnoValue ebadf)
+              | some st =>
+                  if st.writeShutdown then (t, errnoValue epipe)
+                  else
+                    match st.peerId with
+                    | none => (t, errnoValue enotconn)
+                    | some peerId =>
+                        if !t.socketRefExists peerId then (t, errnoValue epipe)
+                        else
+                          match t.socketFind? peerId with
+                          | none => (t, errnoValue epipe)
+                          | some peerSt =>
+                              let data := fdReadBytesAt p.machine.cpu.mem buf countNat
+                              let peerSt' := { peerSt with recvQueue := peerSt.recvQueue ++ data }
+                              (t.socketSet peerId peerSt', UInt64.ofNat countNat)
+          | _ => (t, errnoValue ebadf)
+
+def ProcessTable.recvfromSyscall (t : ProcessTable) (pid fd buf len flags srcAddr srcAddrlen : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := flags
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let countNat := min len.toNat 16_777_216
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .socket socketId =>
+              match t.socketFind? socketId with
+              | none => (t, errnoValue ebadf)
+              | some st =>
+                  if srcAddr != 0 && srcAddrlen == 0 then (t, errnoValue efault)
+                  else if st.readShutdown then (t, 0)
+                  else
+                    match st.peerId with
+                    | none => (t, errnoValue enotconn)
+                    | some peerId =>
+                        if !t.socketRefExists peerId then (t, 0)
+                        else if st.recvQueue.isEmpty then (t, errnoValue eagain)
+                        else if countNat == 0 then (t, 0)
+                        else
+                          let n := min countNat st.recvQueue.length
+                          let data := st.recvQueue.take n
+                          let rest := st.recvQueue.drop n
+                          let mem0 := fdWriteBytesAt p.machine.cpu.mem buf data
+                          let peerPort := match t.socketFind? peerId with
+                            | some ps => ps.localPort
+                            | none => 0
+                          let mem1 :=
+                            if srcAddr != 0 && st.domain == afInet then
+                              writeSockaddrIn mem0 srcAddr peerPort
+                            else mem0
+                          let mem2 :=
+                            if srcAddr != 0 && srcAddrlen != 0 then
+                              mem1.write32 srcAddrlen
+                                (if st.domain == afInet then 16 else 0)
+                            else mem1
+                          let p' := { p with machine := { p.machine with
+                            cpu := { p.machine.cpu with mem := mem2 } } }
+                          let entries' := t.entries.map (fun e =>
+                            if e.1 == pid then (e.1, p') else e)
+                          let t1 := { t with entries := entries' }
+                          (t1.socketSet socketId { st with recvQueue := rest },
+                            UInt64.ofNat n)
+          | _ => (t, errnoValue ebadf)
+
 def ProcessTable.socketSyscall (t : ProcessTable) (pid domain typeArg protocol : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -4684,6 +4766,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .accept fd addr addrlen => t.accept4Syscall pid fd addr addrlen 0
       | .accept4 fd addr addrlen flags => t.accept4Syscall pid fd addr addrlen flags
       | .connect fd addr addrlen => t.connectSyscall pid fd addr addrlen
+      | .sendto fd buf len flags addr addrlen =>
+          t.sendtoSyscall pid fd buf len flags addr addrlen
+      | .recvfrom fd buf len flags addr addrlen =>
+          t.recvfromSyscall pid fd buf len flags addr addrlen
       | .getsockname fd addr addrlen => t.socknameSyscall pid fd addr addrlen false
       | .getpeername fd addr addrlen => t.socknameSyscall pid fd addr addrlen true
       | .setsockopt fd level optname optval optlen =>

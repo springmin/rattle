@@ -704,6 +704,10 @@ abbrev pub sysGetsockname : ℕ
 sysGetsockname = 204
 abbrev pub sysGetpeername : ℕ
 sysGetpeername = 205
+abbrev pub sysSendto : ℕ
+sysSendto = 206
+abbrev pub sysRecvfrom : ℕ
+sysRecvfrom = 207
 abbrev pub sysSetsockopt : ℕ
 sysSetsockopt = 208
 abbrev pub sysGetsockopt : ℕ

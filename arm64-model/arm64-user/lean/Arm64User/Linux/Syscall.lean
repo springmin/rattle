@@ -24,6 +24,8 @@ inductive Syscall where
   | accept (fd addr addrlen : UInt64)
   | accept4 (fd addr addrlen flags : UInt64)
   | connect (fd addr addrlen : UInt64)
+  | sendto (fd buf len flags addr addrlen : UInt64)
+  | recvfrom (fd buf len flags addr addrlen : UInt64)
   | getsockname (fd addr addrlen : UInt64)
   | getpeername (fd addr addrlen : UInt64)
   | setsockopt (fd level optname optval optlen : UInt64)
@@ -173,6 +175,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 202 => .accept a0 a1 a2
   | 242 => .accept4 a0 a1 a2 a3
   | 203 => .connect a0 a1 a2
+  | 206 => .sendto a0 a1 a2 a3 a4 a5
+  | 207 => .recvfrom a0 a1 a2 a3 a4 a5
   | 204 => .getsockname a0 a1 a2
   | 205 => .getpeername a0 a1 a2
   | 208 => .setsockopt a0 a1 a2 a3 a4

@@ -502,6 +502,12 @@ set +e; ( cd "$tmp" && "$runner" ./epoll_pwait2 ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "epoll_pwait2 failed: exit=$rc" >&2; exit 1; }
 echo "ok epoll_pwait2: exit=$rc"
 
+# sendto_recvfrom: stream socket sendto/recvfrom and source address reporting
+build "$here/syscalls/sendto_recvfrom.S" "$tmp/sendto_recvfrom"
+set +e; ( cd "$tmp" && "$runner" ./sendto_recvfrom ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sendto_recvfrom failed: exit=$rc" >&2; exit 1; }
+echo "ok sendto_recvfrom: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"
