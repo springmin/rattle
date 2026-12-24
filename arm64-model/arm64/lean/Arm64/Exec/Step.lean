@@ -14942,11 +14942,24 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let m : Nat := (laneMaskN bits).toNat
               let u : Nat := v.toNat <<< sh
               if u > m then laneMaskN bits else UInt64.ofNat u
+        | .sri | .sli => fun x => x
       let mapped := vecMap1 size f (s.fp.getV rn)
       let result :=
         match op with
         | .ssra | .usra | .srsra | .ursra =>
             vecMap2 size (fun acc x => acc + x) (s.fp.getV rd) mapped
+        | .sri =>
+            vecMap2 size (fun acc x =>
+              let m := laneMaskN bits
+              if sh >= bits then acc &&& m
+              else
+                let highMask := (m <<< UInt64.ofNat (bits - sh)) &&& m
+                (acc &&& highMask) ||| ((x >>> UInt64.ofNat sh) &&& (m ^^^ highMask))) (s.fp.getV rd) (s.fp.getV rn)
+        | .sli =>
+            vecMap2 size (fun acc x =>
+              let m := laneMaskN bits
+              let lowMask : UInt64 := if sh == 0 then 0 else ((1 : UInt64) <<< UInt64.ofNat sh) - 1
+              (acc &&& lowMask) ||| ((x <<< UInt64.ofNat sh) &&& (m ^^^ lowMask))) (s.fp.getV rd) (s.fp.getV rn)
         | _ => mapped
       .running { next with fp := s.fp.setV rd result }
   | .ubfm rd rn immr imms =>

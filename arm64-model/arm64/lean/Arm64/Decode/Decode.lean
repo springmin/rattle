@@ -1386,6 +1386,10 @@ private def decodeVecShift? (w : UInt32) : Option (VShiftKind × VecSize × UInt
               some (.uqshl, vs, UInt32.ofNat (imm7.toNat - esz))
             else if mask = 0x2F006400 then
               some (.sqshlu, vs, UInt32.ofNat (imm7.toNat - esz))
+            else if mask = 0x2F004400 then
+              some (.sri, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x2F005400 then
+              some (.sli, vs, UInt32.ofNat (imm7.toNat - esz))
             else none
           else none
 
@@ -6608,7 +6612,8 @@ def decode? (w : UInt32) : Option Instr :=
       || (w &&& 0x3F00FC00) = 0x0F003400 || (w &&& 0x3F00FC00) = 0x2F003400
       || (w &&& 0x3F00FC00) = 0x0F002400 || (w &&& 0x3F00FC00) = 0x2F002400
       || (w &&& 0x3F00FC00) = 0x0F007400 || (w &&& 0x3F00FC00) = 0x2F007400
-      || (w &&& 0x3F00FC00) = 0x2F006400 then
+      || (w &&& 0x3F00FC00) = 0x2F006400
+      || (w &&& 0x3F00FC00) = 0x2F004400 || (w &&& 0x3F00FC00) = 0x2F005400 then
     match decodeVecShift? w with
     | some (op, vs, sh) => some (.vShiftImm vs op sh (regField w 0) (regField w 5))
     | none => none

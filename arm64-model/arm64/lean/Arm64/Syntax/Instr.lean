@@ -60,7 +60,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive VShiftKind where
   | shl | sshr | ushr | ssra | usra | srsra | ursra
-  | srshr | urshr | sqshl | uqshl | sqshlu
+  | srshr | urshr | sqshl | uqshl | sqshlu | sri | sli
 deriving DecidableEq, Repr, Inhabited
 
 inductive VNarrowShiftKind where

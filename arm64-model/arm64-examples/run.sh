@@ -280,6 +280,12 @@ set +e; "$runner" "$tmp/simd_shift_imm"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_shift_imm failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_shift_imm: exit=$rc"
 
+# simd_shift_insert: AdvSIMD SRI/SLI vector shift-instructions
+build_arch armv8.3-a+fp16 "$here/vector/simd_shift_insert.S" "$tmp/simd_shift_insert"
+set +e; "$runner" "$tmp/simd_shift_insert"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_shift_insert failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_shift_insert: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

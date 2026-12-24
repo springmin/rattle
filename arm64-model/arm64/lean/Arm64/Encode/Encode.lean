@@ -5871,9 +5871,11 @@ def encode (i : Instr) : UInt32 :=
         | .sqshl => 0x0F007400
         | .uqshl => 0x2F007400
         | .sqshlu => 0x2F006400
+        | .sri => 0x2F004400
+        | .sli => 0x2F005400
       let imm7 : Nat :=
         match op with
-        | .shl | .sqshl | .uqshl | .sqshlu => bits + shift.toNat
+        | .shl | .sqshl | .uqshl | .sqshlu | .sli => bits + shift.toNat
         | _ => 2 * bits - shift.toNat
       base ||| vecSizeQBit size ||| (UInt32.ofNat (imm7 &&& 0x7F) <<< 16)
         ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32

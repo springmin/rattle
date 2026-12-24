@@ -5323,6 +5323,10 @@ abbrev pub vShiftImmUqshlBase : ℕ
 vShiftImmUqshlBase = 0x2F007400
 abbrev pub vShiftImmSqshluBase : ℕ
 vShiftImmSqshluBase = 0x2F006400
+abbrev pub vShiftImmSriBase : ℕ
+vShiftImmSriBase = 0x2F004400
+abbrev pub vShiftImmSliBase : ℕ
+vShiftImmSliBase = 0x2F005400
 abbrev pub vNarrowShiftMask : ℕ
 vNarrowShiftMask = 0x3F00FC00
 abbrev pub vNarrowShiftSqshrnBase : ℕ

@@ -30,6 +30,22 @@ def shiftImmEncodingSamples : List (Instr × UInt32) :=
   , (advNarrowShift .sqshrun true 8 3 (x 0) (x 1), 0x6F0D8420)
   , (advNarrowShift .sqrshrun false 8 3 (x 0) (x 1), 0x2F0D8C20)
   , (advNarrowShift .sqrshrun true 8 3 (x 0) (x 1), 0x6F0D8C20)
+  , (advShiftImm .b8 .sri 3 (x 0) (x 1), 0x2F0D4420)
+  , (advShiftImm .b16 .sri 3 (x 0) (x 1), 0x6F0D4420)
+  , (advShiftImm .h4 .sri 5 (x 0) (x 1), 0x2F1B4420)
+  , (advShiftImm .h8 .sri 5 (x 0) (x 1), 0x6F1B4420)
+  , (advShiftImm .s2 .sri 7 (x 0) (x 1), 0x2F394420)
+  , (advShiftImm .s4 .sri 7 (x 0) (x 1), 0x6F394420)
+  , (advShiftImm .d2 .sri 64 (x 0) (x 1), 0x6F404420)
+  , (advShiftImm .b8 .sli 3 (x 0) (x 1), 0x2F0B5420)
+  , (advShiftImm .b16 .sli 3 (x 0) (x 1), 0x6F0B5420)
+  , (advShiftImm .h4 .sli 5 (x 0) (x 1), 0x2F155420)
+  , (advShiftImm .h8 .sli 5 (x 0) (x 1), 0x6F155420)
+  , (advShiftImm .s2 .sli 7 (x 0) (x 1), 0x2F275420)
+  , (advShiftImm .s4 .sli 7 (x 0) (x 1), 0x6F275420)
+  , (advShiftImm .d2 .sli 63 (x 0) (x 1), 0x6F7F5420)
+  , (advShiftImm .b8 .sli 0 (x 0) (x 1), 0x2F085420)
+  , (advShiftImm .b8 .sri 8 (x 0) (x 1), 0x2F084420)
   ]
 
 theorem adv_shift_imm_encodings :
@@ -125,4 +141,23 @@ theorem adv_narrow_shift_execution :
     n7.getV (x 25) = { lo := 0x7FFFFFFF80000000, hi := 0 } ∧
     n8.getV (x 26) = { lo := 0xFFFFFFFFFFFFFFFF, hi := 0 } ∧
     n9.getV (x 27) = { lo := 0xFFFFFFFF00000000, hi := 0 } := by
+  native_decide
+
+theorem adv_shift_insert_execution :
+    let shiftInsertState : FpState := shiftImmFp [
+      (1, { lo := 0x55C040FF807F0100, hi := 0x08817EF00FFE02AA }),
+      (2, { lo := 0x80007FFF00010000, hi := 0x1234C0004000FFFF }) ]
+    (shiftImmRun shiftInsertState (advShiftImm .b8 .sri 3 (x 2) (x 1))).getV (x 2) = { lo := 0x8A1868FF100F0000, hi := 0x0000000000000000 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .b8 .sli 3 (x 2) (x 1))).getV (x 2) = { lo := 0xA80007FF00F90800, hi := 0x0000000000000000 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .b8 .sli 0 (x 2) (x 1))).getV (x 2) = { lo := 0x55C040FF807F0100, hi := 0x0000000000000000 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .b8 .sri 8 (x 2) (x 1))).getV (x 2) = { lo := 0x80007FFF00010000, hi := 0x0000000000000000 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .b16 .sri 3 (x 2) (x 1))).getV (x 2) = { lo := 0x8A1868FF100F0000, hi := 0x0130CF1E411FE0F5 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .b16 .sli 3 (x 2) (x 1))).getV (x 2) = { lo := 0xA80007FF00F90800, hi := 0x420CF08078F01757 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .h4 .sli 5 (x 2) (x 1))).getV (x 2) = { lo := 0xB8001FFF0FE12000, hi := 0x0000000000000000 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .h4 .sri 16 (x 2) (x 1))).getV (x 2) = { lo := 0x80007FFF00010000, hi := 0x0000000000000000 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .s2 .sri 7 (x 2) (x 1))).getV (x 2) = { lo := 0x80AB80810100FE02, hi := 0x0000000000000000 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .s4 .sli 31 (x 2) (x 1))).getV (x 2) = { lo := 0x80007FFF00010000, hi := 0x1234C0004000FFFF } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .d2 .sri 3 (x 2) (x 1))).getV (x 2) = { lo := 0x8AB8081FF00FE020, hi := 0x01102FDE01FFC055 } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .d2 .sli 63 (x 2) (x 1))).getV (x 2) = { lo := 0x00007FFF00010000, hi := 0x1234C0004000FFFF } ∧
+    (shiftImmRun shiftInsertState (advShiftImm .d2 .sri 64 (x 2) (x 1))).getV (x 2) = { lo := 0x80007FFF00010000, hi := 0x1234C0004000FFFF } := by
   native_decide
