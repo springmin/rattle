@@ -1663,6 +1663,23 @@ private def decodeVecSatNarrow? (w : UInt32) : Option Instr :=
         (regField w 0) (regField w 5)))))
   | none => none
 
+private def isVecSatUnaryKey (key : UInt32) : Bool :=
+  key == 0x0E207800 || key == 0x2E207800
+    || key == 0x0E203800 || key == 0x2E203800
+
+private def decodeVecSatUnary? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBF3FFC00
+  match vecSizeOf? (field w 30 1) (field w 22 2) with
+  | some vs =>
+      let kind : VSatUnaryKind :=
+        if key == 0x0E207800 then .sqabs
+        else if key == 0x2E207800 then .sqneg
+        else if key == 0x0E203800 then .suqadd
+        else .usqadd
+      some (.vFp (.misc (.smeZtOp (.vSatUnary kind vs
+        (regField w 0) (regField w 5)))))
+  | none => none
+
 private def decodeFpMem? (w : UInt32) : Option Instr :=
   let key := (w &&& 0xFFE00C00) &&& ~~~0x40000000
   let isDouble := (w &&& 0x40000000) != 0
@@ -6033,6 +6050,8 @@ def decode? (w : UInt32) : Option Instr :=
     | none => none
   else if isVecSatNarrowKey (w &&& 0xBF3FFC00) then
     decodeVecSatNarrow? w
+  else if isVecSatUnaryKey (w &&& 0xBF3FFC00) then
+    decodeVecSatUnary? w
   else if (w &&& 0xBF3FFC00) = 0x0E212800 then
     let high := ((w >>> 30) &&& (1 : UInt32)) != 0
     let sz := field w 22 2

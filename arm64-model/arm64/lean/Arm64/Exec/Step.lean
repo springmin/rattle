@@ -10721,6 +10721,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpHWiden _ _ _) => true
   | .smeZtOp (.vFpHNarrow _ _ _) => true
   | .smeZtOp (.vSatNarrow _ _ _ _ _) => true
+  | .smeZtOp (.vSatUnary _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10814,6 +10815,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpHWiden _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpHNarrow _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSatNarrow _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSatUnary _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13333,6 +13335,32 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let r : VReg :=
                     if high then { lo := (s.fp.getV vd).lo, hi := resHalf }
                     else { lo := resHalf, hi := 0 }
+                  .running { next with fp := s.fp.setV vd r }
+              | .vSatUnary kind size vd vn =>
+                  let bits := vecSizeBits size
+                  let r :=
+                    match kind with
+                    | .sqabs =>
+                        vecMap1 size (fun x =>
+                          let v := laneSignedN x bits
+                          sveClampSigned (if v < 0 then -v else v) bits)
+                          (s.fp.getV vn)
+                    | .sqneg =>
+                        vecMap1 size (fun x =>
+                          let v := laneSignedN x bits
+                          sveClampSigned (-v) bits) (s.fp.getV vn)
+                    | .suqadd =>
+                        vecMap2 size (fun x y =>
+                          let sa := laneSignedN x bits
+                          let ub : Int := (y.toNat : Int)
+                          sveClampSigned (sa + ub) bits)
+                          (s.fp.getV vd) (s.fp.getV vn)
+                    | .usqadd =>
+                        vecMap2 size (fun x y =>
+                          let ua : Int := (x.toNat : Int)
+                          let sb := laneSignedN y bits
+                          sveClampUnsigned (ua + sb) bits)
+                          (s.fp.getV vd) (s.fp.getV vn)
                   .running { next with fp := s.fp.setV vd r }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)

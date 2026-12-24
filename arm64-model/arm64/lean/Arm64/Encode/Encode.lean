@@ -3151,6 +3151,15 @@ def encode (i : Instr) : UInt32 :=
                   base ||| (if high then (0x40000000 : UInt32) else 0) |||
                     (sz <<< 22) ||| (vn.val.toUInt32 <<< 5) |||
                     vd.val.toUInt32
+              | .vSatUnary kind size vd vn =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .sqabs => 0x0E207800
+                    | .sqneg => 0x2E207800
+                    | .suqadd => 0x0E203800
+                    | .usqadd => 0x2E203800
+                  base ||| vecSizeQBit size ||| (vecSizeField size <<< 22) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFpPair op size vd vn vm =>
                   let base : UInt32 :=
                     match op, size with
