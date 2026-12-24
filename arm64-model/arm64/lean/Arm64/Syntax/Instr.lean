@@ -702,6 +702,9 @@ inductive SmeZtOp where
       (vd vn vm : Reg)
   | vMulLong (isUnsigned isSub isHigh : Bool) (srcBits : UInt32)
       (vd vn vm : Reg)
+  | vAba (isUnsigned : Bool) (size : VecSize) (vd vn vm : Reg)
+  | vShiftSat (isUnsigned isRounding : Bool) (size : VecSize)
+      (vd vn vm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

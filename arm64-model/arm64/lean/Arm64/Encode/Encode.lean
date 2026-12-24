@@ -3191,6 +3191,19 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (if isHigh then (0x40000000 : UInt32) else 0) |||
                       (sz <<< 22) ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vAba isUnsigned size vd vn vm =>
+                  (0x0E207C00 : UInt32) |||
+                    (if isUnsigned then (0x20000000 : UInt32) else 0) |||
+                    vecSizeQBit size ||| (vecSizeField size <<< 22) |||
+                    (vm.val.toUInt32 <<< 16) ||| (vn.val.toUInt32 <<< 5) |||
+                    vd.val.toUInt32
+              | .vShiftSat isUnsigned isRounding size vd vn vm =>
+                  let base : UInt32 :=
+                    if isRounding then 0x0E205C00 else 0x0E204C00
+                  base ||| (if isUnsigned then (0x20000000 : UInt32) else 0) |||
+                    vecSizeQBit size ||| (vecSizeField size <<< 22) |||
+                    (vm.val.toUInt32 <<< 16) ||| (vn.val.toUInt32 <<< 5) |||
+                    vd.val.toUInt32
               | .vFpPair op size vd vn vm =>
                   let base : UInt32 :=
                     match op, size with

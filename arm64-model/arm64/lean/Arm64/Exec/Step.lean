@@ -5970,6 +5970,51 @@ def sveClampUnsigned (v : Int) (bits : Nat) : UInt64 :=
   let c := if v < 0 then 0 else if v > maxV then maxV else v
   UInt64.ofNat c.toNat
 
+def vSatShiftLane (isUnsigned isRounding : Bool) (bits : Nat)
+    (x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let xm := x &&& mask
+  let sh := laneSignedN y bits
+  if sh >= 0 then
+    let n := sh.toNat
+    if isUnsigned then
+      if n >= bits then
+        if (xm &&& mask) == 0 then 0 else mask
+      else
+        let v : Nat := xm.toNat <<< n
+        if v > mask.toNat then mask else UInt64.ofNat v
+    else
+      let v := laneSignedN xm bits
+      if n >= bits then
+        if v > 0 then sveClampSigned ((2 : Int) ^ (bits - 1) - 1) bits
+        else if v < 0 then sveClampSigned (-((2 : Int) ^ (bits - 1))) bits
+        else 0
+      else
+        sveClampSigned (v * ((2 : Int) ^ n)) bits
+  else
+    let n := (-sh).toNat
+    if isRounding then
+      if n > bits then 0
+      else
+        let half : Nat := (1 : Nat) <<< (n - 1)
+        let denom : Nat := (1 : Nat) <<< n
+        if isUnsigned then
+          UInt64.ofNat ((xm.toNat + half) / denom) &&& mask
+        else
+          if n == bits then 0
+          else
+            let v := laneSignedN xm bits
+            signedLaneToBits (floorDivIntNat (v + (half : Int)) denom) bits &&&
+              mask
+    else
+      if n >= bits then
+        if isUnsigned then 0
+        else if ((xm >>> UInt64.ofNat (bits - 1)) &&& 1) != 0 then mask else 0
+      else if isUnsigned then
+        (xm >>> UInt64.ofNat n) &&& mask
+      else
+        asr64 (signExtendN xm bits) n &&& mask
+
 def sveSqshrunZ (round top : Bool) (bits vl : Nat) (zd zn : ZReg)
     (amount : UInt32) : ZReg :=
   let narrowBits := bits
@@ -10756,6 +10801,8 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vSatUnary _ _ _ _) => true
   | .smeZtOp (.vAddhn _ _ _ _ _ _ _) => true
   | .smeZtOp (.vMulLong _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vAba _ _ _ _ _) => true
+  | .smeZtOp (.vShiftSat _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10852,6 +10899,8 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vSatUnary _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAddhn _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vMulLong _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vAba _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vShiftSat _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13444,6 +13493,22 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let out := vMulLongResult isUnsigned isSub isHigh srcBits.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
+              | .vAba isUnsigned size vd vn vm =>
+                  let bits := vecSizeBits size
+                  let mask := laneMaskN bits
+                  let r := vecMap3 size (fun a n m =>
+                    let d :=
+                      if isUnsigned then absDiffUnsignedLane n m
+                      else absDiffSignedLane n m bits
+                    (a + d) &&& mask)
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd r }
+              | .vShiftSat isUnsigned isRounding size vd vn vm =>
+                  let bits := vecSizeBits size
+                  let r := vecMap2 size (fun x y =>
+                    vSatShiftLane isUnsigned isRounding bits x y)
+                    (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd r }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=

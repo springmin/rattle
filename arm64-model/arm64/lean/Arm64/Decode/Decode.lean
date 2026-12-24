@@ -6038,7 +6038,7 @@ def decode? (w : UInt32) : Option Instr :=
       | none => none
     else none
   else if (w &&& 0x9F20FC00) = 0x0E200C00 || (w &&& 0x9F20FC00) = 0x0E202C00
-      || (w &&& 0x9F20FC00) = 0x0E207400 then
+      || (w &&& 0x9F20FC00) = 0x0E207400 || (w &&& 0x9F20FC00) = 0x0E207C00 then
     let op := field w 11 5
     let isU := ((w >>> 29) &&& 1) != 0
     let sz := field w 22 2
@@ -6054,6 +6054,9 @@ def decode? (w : UInt32) : Option Instr :=
         else if op = 14 && sz != 3 then
           some (.vFp (.misc (.satBin vs (if isU then .uabd else .sabd)
             (regField w 0) (regField w 5) (regField w 16))))
+        else if op = 15 && sz != 3 then
+          some (.vFp (.misc (.smeZtOp (.vAba isU vs
+            (regField w 0) (regField w 5) (regField w 16)))))
         else none
   else if (w &&& 0xFFE0FC00) = 0x4E208400 then
     some (.vadd16b (regField w 0) (regField w 5) (regField w 16))
@@ -6106,6 +6109,17 @@ def decode? (w : UInt32) : Option Instr :=
       if sz == 0 then some 8 else if sz == 1 then some 16 else if sz == 2 then some 32 else none
     match bits? with
     | some bits => some (.vFp (.misc (.vxtn high bits (regField w 0) (regField w 5))))
+    | none => none
+  else if (w &&& 0x9F20FC00) = 0x0E204C00
+      || (w &&& 0x9F20FC00) = 0x0E205C00 then
+    let base := w &&& 0x9F20FC00
+    let size := field w 22 2
+    let isU := ((w >>> 29) &&& 1) != 0
+    let rounding := base == 0x0E205C00
+    match vecSizeOf? (field w 30 1) size with
+    | some vs =>
+        some (.vFp (.misc (.smeZtOp (.vShiftSat isU rounding vs
+          (regField w 0) (regField w 5) (regField w 16)))))
     | none => none
   else if (w &&& 0x9F20FC00) = 0x0E204400 then
     let q := ((w >>> 30) &&& (1 : UInt32)) != 0
