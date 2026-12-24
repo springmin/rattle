@@ -552,6 +552,37 @@ def iovecTotalBytes (mem : Memory) (iov : UInt64) (iovcnt : Nat) : Option UInt64
         else go (i + 1) (acc + len)
     go 0 0
 
+def gatherIovecBytesAt (mem : Memory) (iov : UInt64) (iovcnt : Nat) :
+    Option (List UInt8) :=
+  if iovcnt > iovMaxCount.toNat then none
+  else
+    let rec go (i : Nat) (acc : List UInt8) : Option (List UInt8) :=
+      if i >= iovcnt then some acc
+      else
+        let base := mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
+        let len := (mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
+        if len > 16_777_216 || acc.length + len > 16_777_216 then none
+        else go (i + 1) (acc ++ fdReadBytesAt mem base len)
+    go 0 []
+
+def scatterIovecBytesAt (mem : Memory) (iov : UInt64) (iovcnt : Nat)
+    (data : List UInt8) : Option (Memory × Nat) :=
+  if iovcnt > iovMaxCount.toNat then none
+  else Id.run do
+    let mut m := mem
+    let mut rest := data
+    let mut written := 0
+    for i in [:iovcnt] do
+      if !rest.isEmpty then
+        let base := mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
+        let len := (mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
+        let n := min len rest.length
+        let chunk := rest.take n
+        m := fdWriteBytesAt m base chunk
+        rest := rest.drop n
+        written := written + n
+    return some (m, written)
+
 def getrandomLimit : Nat := 1_048_576
 
 /-- Read a NUL-terminated path string from modeled memory. -/
@@ -3406,6 +3437,111 @@ def ProcessTable.recvfromSyscall (t : ProcessTable) (pid fd buf len flags srcAdd
                             UInt64.ofNat n)
           | _ => (t, errnoValue ebadf)
 
+def ProcessTable.sendmsgSyscall (t : ProcessTable) (pid fd msgPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := flags
+  if msgPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let iov := mem.read64 (msgPtr + UInt64.ofNat msghdrIovOffset)
+        let iovlen := (mem.read64 (msgPtr + UInt64.ofNat msghdrIovlenOffset)).toNat
+        match gatherIovecBytesAt mem iov iovlen with
+        | none => (t, errnoValue einval)
+        | some data =>
+            match p.fds.lookup fd with
+            | none => (t, errnoValue ebadf)
+            | some entry =>
+                match entry.kind with
+                | .socket socketId =>
+                    match t.socketFind? socketId with
+                    | none => (t, errnoValue ebadf)
+                    | some st =>
+                        if st.writeShutdown then (t, errnoValue epipe)
+                        else
+                          match st.peerId with
+                          | none => (t, errnoValue enotconn)
+                          | some peerId =>
+                              if !t.socketRefExists peerId then (t, errnoValue epipe)
+                              else
+                                match t.socketFind? peerId with
+                                | none => (t, errnoValue epipe)
+                                | some peerSt =>
+                                    let peerSt' := { peerSt with
+                                      recvQueue := peerSt.recvQueue ++ data }
+                                    (t.socketSet peerId peerSt',
+                                      UInt64.ofNat data.length)
+                | _ => (t, errnoValue ebadf)
+
+def ProcessTable.recvmsgSyscall (t : ProcessTable) (pid fd msgPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := flags
+  if msgPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let destName := mem.read64 (msgPtr + UInt64.ofNat msghdrNameOffset)
+        let nameCap := mem.read32 (msgPtr + UInt64.ofNat msghdrNamelenOffset)
+        let iov := mem.read64 (msgPtr + UInt64.ofNat msghdrIovOffset)
+        let iovlen := (mem.read64 (msgPtr + UInt64.ofNat msghdrIovlenOffset)).toNat
+        match iovecTotalBytes mem iov iovlen with
+        | none => (t, errnoValue einval)
+        | some totalU64 =>
+            if totalU64 > 16_777_216 then (t, errnoValue einval)
+            else
+              match p.fds.lookup fd with
+              | none => (t, errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .socket socketId =>
+                      match t.socketFind? socketId with
+                      | none => (t, errnoValue ebadf)
+                      | some st =>
+                          if st.readShutdown then (t, 0)
+                          else
+                            match st.peerId with
+                            | none => (t, errnoValue enotconn)
+                            | some peerId =>
+                                if !t.socketRefExists peerId then (t, 0)
+                                else if st.recvQueue.isEmpty then (t, errnoValue eagain)
+                                else if totalU64.toNat == 0 then (t, 0)
+                                else
+                                  let n := min totalU64.toNat st.recvQueue.length
+                                  let chunk := st.recvQueue.take n
+                                  match scatterIovecBytesAt mem iov iovlen chunk with
+                                  | none => (t, errnoValue einval)
+                                  | some (mem1, got) =>
+                                      let peerPort := match t.socketFind? peerId with
+                                        | some ps => ps.localPort
+                                        | none => 0
+                                      let mem2 :=
+                                        if destName != 0 && st.domain == afInet &&
+                                            nameCap >= 16 then
+                                          writeSockaddrIn mem1 destName peerPort
+                                        else mem1
+                                      let mem3 :=
+                                        if destName != 0 then
+                                          (mem2.write32 (msgPtr + UInt64.ofNat msghdrNamelenOffset)
+                                            (if st.domain == afInet then (16 : UInt32) else 0)).write32
+                                            (msgPtr + UInt64.ofNat msghdrFlagsOffset) 0
+                                        else mem2.write32
+                                          (msgPtr + UInt64.ofNat msghdrFlagsOffset) 0
+                                      let mem4 := mem3.write64
+                                        (msgPtr + UInt64.ofNat msghdrControllenOffset) 0
+                                      let p' := { p with machine := { p.machine with
+                                        cpu := { p.machine.cpu with mem := mem4 } } }
+                                      let entries' := t.entries.map (fun e =>
+                                        if e.1 == pid then (e.1, p') else e)
+                                      let t1 := { t with entries := entries' }
+                                      (t1.socketSet socketId { st with
+                                        recvQueue := st.recvQueue.drop n },
+                                        UInt64.ofNat got)
+                  | _ => (t, errnoValue ebadf)
+
 def ProcessTable.socketSyscall (t : ProcessTable) (pid domain typeArg protocol : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -4770,6 +4906,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.sendtoSyscall pid fd buf len flags addr addrlen
       | .recvfrom fd buf len flags addr addrlen =>
           t.recvfromSyscall pid fd buf len flags addr addrlen
+      | .sendmsg fd msg flags => t.sendmsgSyscall pid fd msg flags
+      | .recvmsg fd msg flags => t.recvmsgSyscall pid fd msg flags
       | .getsockname fd addr addrlen => t.socknameSyscall pid fd addr addrlen false
       | .getpeername fd addr addrlen => t.socknameSyscall pid fd addr addrlen true
       | .setsockopt fd level optname optval optlen =>

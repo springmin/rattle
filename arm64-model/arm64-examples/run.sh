@@ -508,6 +508,12 @@ set +e; ( cd "$tmp" && "$runner" ./sendto_recvfrom ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sendto_recvfrom failed: exit=$rc" >&2; exit 1; }
 echo "ok sendto_recvfrom: exit=$rc"
 
+# sendmsg_recvmsg: msghdr/iovec scatter-gather socket transfers
+build "$here/syscalls/sendmsg_recvmsg.S" "$tmp/sendmsg_recvmsg"
+set +e; ( cd "$tmp" && "$runner" ./sendmsg_recvmsg ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sendmsg_recvmsg failed: exit=$rc" >&2; exit 1; }
+echo "ok sendmsg_recvmsg: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"

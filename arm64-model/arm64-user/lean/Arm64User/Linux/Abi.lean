@@ -17,6 +17,8 @@ abbrev sysAccept : UInt64 := 202
 abbrev sysConnect : UInt64 := 203
 abbrev sysSendto : UInt64 := 206
 abbrev sysRecvfrom : UInt64 := 207
+abbrev sysSendmsg : UInt64 := 211
+abbrev sysRecvmsg : UInt64 := 212
 abbrev sysGetsockname : UInt64 := 204
 abbrev sysGetpeername : UInt64 := 205
 abbrev sysSetsockopt : UInt64 := 208
@@ -255,6 +257,16 @@ def openatFlagsValid (flags : UInt64) : Bool :=
 /-- iovec ABI layout and maximum vector count. -/
 abbrev iovMaxCount : UInt64 := 1024
 abbrev iovSizeBytes : Nat := 16
+
+/-- AArch64 Linux struct msghdr layout. -/
+abbrev msghdrSize : Nat := 56
+abbrev msghdrNameOffset : Nat := 0
+abbrev msghdrNamelenOffset : Nat := 8
+abbrev msghdrIovOffset : Nat := 16
+abbrev msghdrIovlenOffset : Nat := 24
+abbrev msghdrControlOffset : Nat := 32
+abbrev msghdrControllenOffset : Nat := 40
+abbrev msghdrFlagsOffset : Nat := 48
 
 /-- getrandom flags and deterministic model byte stream. -/
 abbrev grndNonblock : UInt64 := 1

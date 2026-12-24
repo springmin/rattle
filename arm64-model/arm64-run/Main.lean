@@ -4267,6 +4267,103 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     { stSock with recvQueue := rest }
                                   st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem2 }
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysSendmsg then
+              let fd := s'.getReg (x 0)
+              let msgPtr := s'.getReg (x 1)
+              let _ := s'.getReg (x 2)
+              if msgPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let iov := s'.mem.read64 (msgPtr + UInt64.ofNat msghdrIovOffset)
+                let iovlen := (s'.mem.read64 (msgPtr + UInt64.ofNat msghdrIovlenOffset)).toNat
+                match parseIovecEntries s'.mem iov iovlen with
+                | none => st := s'.setReg (x 0) (errnoValue einval)
+                | some (entries, total) =>
+                    let data := (gatherIovecBytes s'.mem entries).toList
+                    match proc.fds.lookup fd with
+                    | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                    | some entry =>
+                        match entry.kind with
+                        | .socket socketId =>
+                            match socketLookup? sockets socketId with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some stSock =>
+                                if stSock.writeShutdown then
+                                  st := s'.setReg (x 0) (errnoValue epipe)
+                                else
+                                  match stSock.peerId with
+                                  | none => st := s'.setReg (x 0) (errnoValue enotconn)
+                                  | some peerId =>
+                                      if !socketRefExistsR processes peerId then
+                                        st := s'.setReg (x 0) (errnoValue epipe)
+                                      else
+                                        match socketLookup? sockets peerId with
+                                        | none => st := s'.setReg (x 0) (errnoValue epipe)
+                                        | some peerSt =>
+                                            sockets := socketSet sockets peerId
+                                              { peerSt with recvQueue := peerSt.recvQueue ++ data }
+                                            st := s'.setReg (x 0) (UInt64.ofNat total)
+                        | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysRecvmsg then
+              let fd := s'.getReg (x 0)
+              let msgPtr := s'.getReg (x 1)
+              let _ := s'.getReg (x 2)
+              if msgPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let destName := s'.mem.read64 (msgPtr + UInt64.ofNat msghdrNameOffset)
+                let nameCap := s'.mem.read32 (msgPtr + UInt64.ofNat msghdrNamelenOffset)
+                let iov := s'.mem.read64 (msgPtr + UInt64.ofNat msghdrIovOffset)
+                let iovlen := (s'.mem.read64 (msgPtr + UInt64.ofNat msghdrIovlenOffset)).toNat
+                match parseIovecEntries s'.mem iov iovlen with
+                | none => st := s'.setReg (x 0) (errnoValue einval)
+                | some (entries, total) =>
+                    match proc.fds.lookup fd with
+                    | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                    | some entry =>
+                        match entry.kind with
+                        | .socket socketId =>
+                            match socketLookup? sockets socketId with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some stSock =>
+                                if stSock.readShutdown then
+                                  st := s'.setReg (x 0) 0
+                                else
+                                  match stSock.peerId with
+                                  | none => st := s'.setReg (x 0) (errnoValue enotconn)
+                                  | some peerId =>
+                                      if !socketRefExistsR processes peerId then
+                                        st := s'.setReg (x 0) 0
+                                      else if stSock.recvQueue.isEmpty then
+                                        st := s'.setReg (x 0) (errnoValue eagain)
+                                      else if total == 0 then
+                                        st := s'.setReg (x 0) 0
+                                      else
+                                        let n := min total stSock.recvQueue.length
+                                        let data := (stSock.recvQueue.take n).toArray
+                                        let rest := stSock.recvQueue.drop n
+                                        let (mem1, got) := scatterPipeBytes s'.mem entries data
+                                        let peerPort := match socketLookup? sockets peerId with
+                                          | some ps => ps.localPort
+                                          | none => 0
+                                        let mem2 :=
+                                          if destName != 0 && stSock.domain == afInet &&
+                                              nameCap >= 16 then
+                                            writeSockaddrIn mem1 destName peerPort
+                                          else mem1
+                                        let mem3 :=
+                                          if destName != 0 then
+                                            (mem2.write32 (msgPtr + UInt64.ofNat msghdrNamelenOffset)
+                                              (if stSock.domain == afInet then (16 : UInt32) else 0)).write32
+                                              (msgPtr + UInt64.ofNat msghdrFlagsOffset) 0
+                                          else mem2.write32
+                                            (msgPtr + UInt64.ofNat msghdrFlagsOffset) 0
+                                        let mem4 := mem3.write64
+                                          (msgPtr + UInt64.ofNat msghdrControllenOffset) 0
+                                        sockets := socketSet sockets socketId
+                                          { stSock with recvQueue := rest }
+                                        st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem4 }
+                        | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysShutdown then
               let fd := s'.getReg (x 0)
               let how := s'.getReg (x 1)

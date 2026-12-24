@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6035 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1101 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1121 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1584,9 +1584,12 @@ Implemented in `arm64/lean`:
   `listen`/`connect`/`accept`/`accept4`/`getsockname`/`getpeername`/`setsockopt`/
   `getsockopt`/`shutdown`, `sendto(206)`/`recvfrom(207)` with AF_UNIX
   socketpair transfers, zero-length/queued-data behavior, AF_INET loopback
-  source-address reporting (`sockaddr_in`), `EFAULT`/`ENOTCONN`/`EBADF`/`EPIPE`
-  paths, loopback `sockaddr_in` parsing, socket queues and peer EOF/EPIPE
-  behavior, tested in `Arm64Example/UserSendRecv.lean` and
+  source-address reporting (`sockaddr_in`), `sendmsg(211)`/`recvmsg(212)`
+  56-byte `struct msghdr` and iovec gather/scatter, zero-iovec send,
+  source-name length output and `msghdr` flags/controllen updates,
+  `EFAULT`/`ENOTCONN`/`EBADF`/`EPIPE` paths, loopback `sockaddr_in` parsing,
+  socket queues and peer EOF/EPIPE behavior, tested in
+  `Arm64Example/UserSendRecv.lean`, `Arm64Example/UserSendMsg.lean` and
   `Arm64Example/UserSocket.lean`;
   `signalfd4` open/update mask, 128-byte `signalfd_siginfo` reads consuming
   pending signals, SIGKILL/SIGSTOP mask rejection, fcntl flags and epoll
@@ -1628,7 +1631,8 @@ Implemented in `arm64/lean`:
   file allocation (`fallocate.S`), mapping sync (`msync.S`),
   memory advice (`madvise.S`), extended open (`openat2.S`),
   timespec epoll wait (`epoll_pwait2.S`), socket send/recv
-  (`sendto_recvfrom.S`), anonymous memory files (`memfd.S`),
+  (`sendto_recvfrom.S`, `sendmsg_recvmsg.S`), anonymous memory files
+  (`memfd.S`),
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
@@ -1812,10 +1816,14 @@ Implemented in `arm64/lean`:
   bind/listen/connect/accept4 backlog queues, sockaddr_in helpers, socket
   read/write queues with peer close EOF/EPIPE, `sendto`/`recvfrom` transfers
   with AF_INET source `sockaddr_in` and AF_UNIX unnamed `addrlen=0`,
-  shutdown, socket options and getsockname/getpeername; validated by
-  `Arm64Example/UserSendRecv.lean`, `arm64-examples/syscalls/sendto_recvfrom.S`
-  and the compiled freestanding static AArch64 server/client program
-  `arm64-examples/c/socket_echo.c` (`c-socket-echo`)
+  `sendmsg`/`recvmsg` 56-byte `msghdr` + iovec gather/scatter with
+  `msg_namelen`/`msg_flags`/`msg_controllen` output updates, shutdown,
+  socket options and getsockname/getpeername; validated by
+  `Arm64Example/UserSendRecv.lean`, `Arm64Example/UserSendMsg.lean`,
+  `arm64-examples/syscalls/sendto_recvfrom.S`,
+  `arm64-examples/syscalls/sendmsg_recvmsg.S` and the compiled freestanding
+  static AArch64 server/client program `arm64-examples/c/socket_echo.c`
+  (`c-socket-echo`)
 - `arm64-run` Phase 7 server-level validation: a freestanding static
   AArch64 HTTP/1.1 server with two epoll-driven clients, accept4
   SOCK_NONBLOCK connections, F_GETFL nonblocking verification, partial

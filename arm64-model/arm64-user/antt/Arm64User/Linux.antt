@@ -272,6 +272,22 @@ abbrev pub iovMaxCount : ℕ
 iovMaxCount = 1024
 abbrev pub iovSizeBytes : ℕ
 iovSizeBytes = 16
+abbrev pub msghdrSize : ℕ
+msghdrSize = 56
+abbrev pub msghdrNameOffset : ℕ
+msghdrNameOffset = 0
+abbrev pub msghdrNamelenOffset : ℕ
+msghdrNamelenOffset = 8
+abbrev pub msghdrIovOffset : ℕ
+msghdrIovOffset = 16
+abbrev pub msghdrIovlenOffset : ℕ
+msghdrIovlenOffset = 24
+abbrev pub msghdrControlOffset : ℕ
+msghdrControlOffset = 32
+abbrev pub msghdrControllenOffset : ℕ
+msghdrControllenOffset = 40
+abbrev pub msghdrFlagsOffset : ℕ
+msghdrFlagsOffset = 48
 abbrev pub grndNonblockFlag : ℕ
 grndNonblockFlag = 1
 abbrev pub grndRandomFlag : ℕ
@@ -708,6 +724,10 @@ abbrev pub sysSendto : ℕ
 sysSendto = 206
 abbrev pub sysRecvfrom : ℕ
 sysRecvfrom = 207
+abbrev pub sysSendmsg : ℕ
+sysSendmsg = 211
+abbrev pub sysRecvmsg : ℕ
+sysRecvmsg = 212
 abbrev pub sysSetsockopt : ℕ
 sysSetsockopt = 208
 abbrev pub sysGetsockopt : ℕ
