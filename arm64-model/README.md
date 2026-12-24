@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6027 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6029 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1097 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -518,12 +518,14 @@ Implemented in `arm64/lean`:
   DC CIVAPS (SYS encoding 0xD5087F20) with active-low nDCCIVAPS bit 1
   trapping as a system-register trap, both gated by FGTEn2/non-host EL0/EL1
   with encode/decode and execution tests,
-  HCRX_EL2/HSTR_EL2/ZCR_EL1/CNTPOFF_EL2 behavioral slices: HCRX_EL2
+  HCRX_EL2/HSTR_EL2/ZCR_EL1/EL2/EL3/CNTPOFF_EL2 behavioral slices: HCRX_EL2
   implemented-bit write mask (0x5C0DFFF) and SCR_EL3.HXEn gating of
   IsHCRXEL2Enabled/effective HCRX bits, HCRX_EL2.TMEA virtual SError routing
   alternative to HCR_EL2.AMO, HSTR_EL2 mask (0x3FFFF) and coarse AArch32 CP15
-  CRn/CRm trap helper (excluding major 4/14), ZCR_EL1.LEN write mask and
-  effective non-streaming SVE VL selection for EL0/EL1 non-host execution,
+  CRn/CRm trap helper (excluding major 4/14), ZCR_EL1/EL2/EL3 MRS/MSR
+  encode/decode, LEN write masks, EL2/EL3 privilege traps, VHE ZCR_EL1-to-
+  ZCR_EL2 redirection and effective non-streaming SVE VL selection per
+  exception level (including VHE host EL0), tested in Arm64Example/ZcrEl23.lean,
   CNTPOFF_EL2 offset condition (CNTHCTL_EL2.ECV + SCR_EL3.ECVEn + !host-EL0),
   physical timer ISTATUS/pending with offset, counter/TVAL offset views and
   offset-aware TVAL writes with tick-time ISTATUS synchronization,

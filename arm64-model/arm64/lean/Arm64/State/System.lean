@@ -316,6 +316,9 @@ structure MachineState where
   sys : SystemRegs := {}
   timer : GenericTimer := {}
   vtimer : GenericTimer := {}
+  /-- ZCR_EL2/ZCR_EL3 SVE vector-length controls (LEN+1 units of 128 bits). -/
+  zcrEl2 : UInt64 := 0xF
+  zcrEl3 : UInt64 := 0xF
   gic : GicState := {}
   tlb : TlbState := {}
   idExt : IdExtRegs := {}
@@ -2081,6 +2084,7 @@ def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
     | .tcrEl1 => .tcrEl2
     | .mairEl1 => .mairEl2
     | .smcrEl1 => .smcrEl2
+    | .zcrEl1 => .zcrEl2
     | .vbarEl1 => .vbarEl2
     | .elrEl1 => .elrEl2
     | .spsrEl1 => .spsrEl2
@@ -2764,9 +2768,11 @@ def zcrLenField (v : UInt64) : Nat := (v &&& smcrLenMask).toNat
     non-host execution; EL2/EL3 and VHE host EL0 use their own regime. -/
 def effectiveNonStreamingVl (m : MachineState) : Nat :=
   let el := m.sys.currentEl
-  if (el == .el0 || el == .el1) && !(el == .el0 && elIsInHost m .el0) then
-    min m.cpu.sve.vl ((zcrLenField m.sys.zcrEl1 + 1) * 128)
-  else m.cpu.sve.vl
+  let zcr :=
+    if el == .el3 then m.zcrEl3
+    else if el == .el2 || (el == .el0 && elIsInHost m .el0) then m.zcrEl2
+    else m.sys.zcrEl1
+  min m.cpu.sve.vl ((zcrLenField zcr + 1) * 128)
 
 /-- IsFullA64Enabled: SMCR_EL1/EL2/EL3.FA64 availability per EL. -/
 def isFullA64Enabled (m : MachineState) : Bool :=
@@ -2888,7 +2894,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
-  | .sctlrEl2 | .sctlr2El2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2
+  | .sctlrEl2 | .sctlr2El2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2 | .zcrEl2
   | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
@@ -2904,7 +2910,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
-  | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3
+  | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3
   | .pirEl3 | .porEl3 => .el3
 
