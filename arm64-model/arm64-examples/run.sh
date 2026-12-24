@@ -154,6 +154,12 @@ set +e; "$runner" "$tmp/fp_recp_scalar"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_recp_scalar failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_recp_scalar: exit=$rc"
 
+# frecpe: scalar/vector FP16 FRECPE and FRSQRTE estimates
+build_arch armv8.3-a+fp16 "$here/vector/frecpe.S" "$tmp/frecpe"
+set +e; "$runner" "$tmp/frecpe"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "frecpe failed: exit=$rc" >&2; exit 1; }
+echo "ok frecpe: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

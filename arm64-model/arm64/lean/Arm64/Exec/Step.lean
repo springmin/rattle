@@ -947,6 +947,100 @@ def fp16ToIntRounded (mode : FCvtIntSKind) (is64 : Bool)
       let res := UInt64.ofInt v.toInt
       if is64 then res else res &&& 0xFFFFFFFF
 
+private def fp16RecipTableWords : List UInt64 :=
+[
+    0xF1F3F5F7F9FBFDFF, 0xE3E5E6E8EAECEEF0, 0xD5D7D8DADCDDDFE1, 0xC8C9CBCDCED0D2D3,
+    0xBCBDBFC0C2C3C5C6, 0xB0B1B3B4B6B7B9BA, 0xA5A6A7A9AAACADAE, 0x9A9C9D9E9FA1A2A3,
+    0x9091939495969899, 0x8788898A8B8D8E8F, 0x7E7F808182838486, 0x75767778797A7B7C,
+    0x6D6E6F7071727374, 0x65666768696A6B6C, 0x5D5E5F6061626364, 0x56575858595A5B5C,
+    0x4F50515152535455, 0x48494A4B4B4C4D4E, 0x4242434445464647, 0x3B3C3D3E3F3F4041,
+    0x3536373838393A3B, 0x3030313233333435, 0x2A2B2C2C2D2E2E2F, 0x252626272828292A,
+    0x2020212222232424, 0x1B1B1C1D1D1E1E1F, 0x1617171818191A1A, 0x1112121314141515,
+    0x0D0D0E0F0F101011, 0x09090A0A0B0B0C0C, 0x0405050606070708, 0x0001010202030304,
+  ]
+
+private def fp16RsqrtOddTableWords : List UInt64 :=
+[
+    0xF2F3F5F7F9FBFDFF, 0xE4E5E7E9EAECEEF0, 0xD7D8DADBDDDFE0E2, 0xCBCCCECFD1D2D4D5,
+    0xC0C1C2C4C5C6C8C9, 0xB5B7B8B9BABCBDBE, 0xACADAEAFB0B2B3B4, 0xA3A4A5A6A7A8A9AA,
+    0x9A9B9C9D9E9FA0A2, 0x9293949596979899, 0x8B8C8C8D8E8F9091, 0x838485868788898A,
+    0x7D7E7E7F80818283, 0x76777879797A7B7C, 0x7071727273747576, 0x6A6B6C6D6D6E6F6F,
+  ]
+
+private def fp16RsqrtEvenTableWords : List UInt64 :=
+[
+    0x6061636465676869, 0x5657585A5B5C5D5F, 0x4D4E4F5051525455, 0x44454647484A4B4C,
+    0x3C3D3E3F40414243, 0x35363738393A3B3C, 0x2E2F303132333334, 0x28292A2A2B2C2D2E,
+    0x2223232425262627, 0x1C1D1E1E1F202121, 0x171818191A1A1B1C, 0x1213131414151616,
+    0x0D0E0E0F10101111, 0x09090A0A0B0B0C0D, 0x0405050606070808, 0x0001010202030304,
+  ]
+
+private def fp16TableByte (words : List UInt64) (idx : Nat) : UInt64 :=
+  let w := words.getD (idx / 8) 0
+  (w >>> UInt64.ofNat ((idx % 8) * 8)) &&& 0xFF
+
+private def fp16HighBit (frac : UInt64) : Nat :=
+  if frac >= 512 then 9
+  else if frac >= 256 then 8
+  else if frac >= 128 then 7
+  else if frac >= 64 then 6
+  else if frac >= 32 then 5
+  else if frac >= 16 then 4
+  else if frac >= 8 then 3
+  else if frac >= 4 then 2
+  else if frac >= 2 then 1
+  else 0
+
+private def fp16NormalizeEstimate (exp frac : UInt64) : Int × UInt64 :=
+  if exp == 0 then
+    let k := fp16HighBit frac
+    (((k : Int) - 9), (frac <<< UInt64.ofNat (10 - k)) &&& 0x3FF)
+  else
+    ((exp.toNat : Int), frac)
+
+/-- FP16 FRECPE: exact ARM reciprocal estimate matching FRECPE Hd, Hn. -/
+def fp16RecipEstimate (x : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFF
+  let sign := x &&& 0x8000
+  let exp := (x >>> 10) &&& 0x1F
+  let frac := x &&& 0x3FF
+  if exp == 31 then
+    if frac == 0 then sign
+    else (x ||| 0x0200) &&& 0xFFFF
+  else if exp == 0 && frac == 0 then
+    sign ||| 0x7C00
+  else
+    let (ne, f) := fp16NormalizeEstimate exp frac
+    let fout := fp16TableByte fp16RecipTableWords ((f >>> 2).toNat) * 4
+    let oe := 29 - ne
+    if oe >= 31 then sign ||| 0x7C00
+    else if oe >= 1 then
+      sign ||| (oe.toNat.toUInt64 <<< 10) ||| fout
+    else if oe == 0 then sign ||| (512 + fout / 2)
+    else if oe == -1 then sign ||| (256 + fout / 4)
+    else sign
+
+/-- FP16 FRSQRTE: exact ARM reciprocal-square-root estimate. -/
+def fp16RsqrtEstimate (x : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFF
+  let sign := x &&& 0x8000
+  let exp := (x >>> 10) &&& 0x1F
+  let frac := x &&& 0x3FF
+  if exp == 31 then
+    if frac == 0 then
+      if sign != 0 then 0x7E00 else 0
+    else (x ||| 0x0200) &&& 0xFFFF
+  else if exp == 0 && frac == 0 then
+    if sign != 0 then 0xFC00 else 0x7C00
+  else if sign != 0 then 0x7E00
+  else
+    let (ne, f) := fp16NormalizeEstimate exp frac
+    let table :=
+      if ne % 2 == 0 then fp16RsqrtEvenTableWords else fp16RsqrtOddTableWords
+    let fout := fp16TableByte table ((f >>> 3).toNat) * 4
+    let oe := (44 - ne) / 2
+    (oe.toNat.toUInt64 <<< 10) ||| fout
+
 def fp16ToInt16Rounded (mode : FCvtIntSKind) (x : UInt64) : UInt64 :=
   let x := x &&& (0xFFFF : UInt64)
   let isUnsigned :=
@@ -10388,6 +10482,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpScalarHIntRound _ _ _) => true
   | .smeZtOp (.vFpScalarHFmovImm _ _) => true
   | .smeZtOp (.vFpScalarHFcsel _ _ _ _) => true
+  | .smeZtOp (.vFpRecpH _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10475,6 +10570,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpScalarHIntRound _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHFmovImm _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHFcsel _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpRecpH _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -12915,6 +13011,17 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .ldrLiteralSw rt imm19 =>
                   let addr := loadLiteralTarget s.pc imm19
                   .running (next.setReg rt (signExtend32 (s.mem.read32 addr).toUInt64))
+              | .vFpRecpH isSqrt q scalar vd vn =>
+                  let fn : UInt64 → UInt64 :=
+                    if isSqrt then fp16RsqrtEstimate else fp16RecipEstimate
+                  if scalar then
+                    let res := fn (s.fp.getH vn).toUInt64
+                    .running { next with
+                      fp := s.fp.setV vd { lo := res &&& 0xFFFF, hi := 0 } }
+                  else
+                    let size : VecSize := if q then .h8 else .h4
+                    let v := vecMap1 size fn (s.fp.getV vn)
+                    .running { next with fp := s.fp.setV vd v }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=

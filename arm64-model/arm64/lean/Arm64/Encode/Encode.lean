@@ -3003,6 +3003,11 @@ def encode (i : Instr) : UInt32 :=
               | .ldrLiteralSw rt imm19 =>
                   (0x98000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5)
                     ||| rt.val.toUInt32
+              | .vFpRecpH isSqrt q scalar vd vn =>
+                  (if isSqrt then (0x2EF9D800 : UInt32) else 0x0EF9D800) |||
+                    (if q then (0x40000000 : UInt32) else 0) |||
+                    (if scalar then (0x10000000 : UInt32) else 0) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFjcvtzs rd rn =>
                   if rd.val >= 32 || rn.val >= 32 then 0
                   else (0x1E7E0000 : UInt32) |||
