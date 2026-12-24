@@ -443,6 +443,13 @@ abbrev affinityActiveMask : UInt64 := 1
 abbrev affinityCpuId : UInt64 := 0
 abbrev affinityNodeId : UInt64 := 0
 
+/-- memfd_create(2) syscall number, flags and task-name limit. -/
+abbrev sysMemfdCreate : UInt64 := 279
+abbrev mfdCloexec : UInt64 := 1
+abbrev mfdAllowSealing : UInt64 := 2
+abbrev memfdSupportedFlagsMask : UInt64 := 3
+abbrev memfdNameMaxLen : Nat := 249
+
 /-- statfs/fstatfs syscall numbers, 120-byte AArch64 struct layout and values. -/
 abbrev sysStatfs : UInt64 := 43
 abbrev sysFstatfs : UInt64 := 44

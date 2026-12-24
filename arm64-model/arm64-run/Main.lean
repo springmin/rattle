@@ -2725,6 +2725,34 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         pipes := pipes.push (nextPipeId, #[])
                         nextPipeId := nextPipeId + 1
                         st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysMemfdCreate then
+              let namePtr := s'.getReg (x 0)
+              let flags := (s'.getReg (x 1)) &&& 0xFFFFFFFF
+              if namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if (flags &&& ~~~memfdSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match readCStringMem s'.mem namePtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some name =>
+                    if name.toUTF8.toList.length > memfdNameMaxLen then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      let cloexec := (flags &&& mfdCloexec) != 0
+                      let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                      match proc.fds.alloc limit (.file nextFileId) cloexec with
+                      | none => st := s'.setReg (x 0) (errnoValue emfile)
+                      | some (fd, fds') =>
+                          let path : String := "memfd:" ++ toString nextFileId ++ ":" ++ name
+                          fsFiles := fsFiles.push (path, #[])
+                          openFiles := openFiles.push (nextFileId,
+                            { path := path, offset := 0, readable := true,
+                              writable := true, isDir := false,
+                              statusFlags := oRdwr })
+                          nextFileId := nextFileId + 1
+                          proc := { proc with fds := fds' }
+                          st := s'.setReg (x 0) fd
             else if nr == Linux.sysOpenat then
               let dirfd := s'.getReg (x 0)
               let pathPtr := s'.getReg (x 1)

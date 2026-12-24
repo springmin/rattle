@@ -13,6 +13,7 @@ inductive Syscall where
   | ppoll (fds nfds timeout sigmask sigsetsize : UInt64)
   | pselect6 (nfds readfds writefds exceptfds timeout sigmask : UInt64)
   | statx (dirfd path flags mask statxbuf : UInt64)
+  | memfdCreate (name flags : UInt64)
   | statfs (path buf : UInt64)
   | fstatfs (fd buf : UInt64)
   | socket (domain type protocol : UInt64)
@@ -155,6 +156,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 73 => .ppoll a0 a1 a2 a3 a4
   | 72 => .pselect6 a0 a1 a2 a3 a4 a5
   | 291 => .statx a0 a1 a2 a3 a4
+  | 279 => .memfdCreate a0 a1
   | 43 => .statfs a0 a1
   | 44 => .fstatfs a0 a1
   | 198 => .socket a0 a1 a2

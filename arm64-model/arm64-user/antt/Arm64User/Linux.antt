@@ -359,6 +359,18 @@ closeRangeCloexec = 4
 abbrev pub closeRangeSupportedFlagsMask : ℕ
 closeRangeSupportedFlagsMask = 6
 
+-- memfd_create(2) syscall number, flags and name limit.
+abbrev pub sysMemfdCreate : ℕ
+sysMemfdCreate = 279
+abbrev pub mfdCloexec : ℕ
+mfdCloexec = 1
+abbrev pub mfdAllowSealing : ℕ
+mfdAllowSealing = 2
+abbrev pub memfdSupportedFlagsMask : ℕ
+memfdSupportedFlagsMask = 3
+abbrev pub memfdNameMaxLen : ℕ
+memfdNameMaxLen = 249
+
 -- statfs/fstatfs ABI constants.
 abbrev pub sysStatfs : ℕ
 sysStatfs = 43

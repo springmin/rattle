@@ -729,6 +729,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         else mem
       ({ p with machine := { p.machine with
           cpu := { p.machine.cpu with mem := mem } } }, 0)
+  | .memfdCreate _ _ => (p, errnoValue enosys)
   | .statfs _ _ => (p, errnoValue enosys)
   | .fstatfs _ _ => (p, errnoValue enosys)
   | .schedSetparam _ _ => (p, errnoValue enosys)
@@ -1845,6 +1846,36 @@ def ProcessTable.munmapSyscall (t : ProcessTable) (pid addr len : UInt64) :
         let p' := { p with fileMappings := mappings }
         let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
         ({ t with entries := entries', filesystem := fs }, 0)
+
+def ProcessTable.memfdCreateSyscall (t : ProcessTable) (pid namePtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let flags32 := flags &&& 0xFFFFFFFF
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if namePtr == 0 then (t, errnoValue efault)
+      else if (flags32 &&& ~~~memfdSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else
+        match readCStringAt p.machine.cpu.mem namePtr with
+        | none => (t, errnoValue efault)
+        | some name =>
+            if name.toUTF8.toList.length > memfdNameMaxLen then
+              (t, errnoValue einval)
+            else
+              let cloexec := (flags32 &&& mfdCloexec) != 0
+              match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
+              | none => (t, errnoValue emfile)
+              | some (fd, fds') =>
+                  let path : String := "memfd:" ++ toString t.nextFileId ++ ":" ++ name
+                  let desc : FileDesc :=
+                    { path := path, offset := 0, readable := true,
+                      writable := true, isDir := false,
+                      statusFlags := oRdwr }
+                  let p' := { p with fds := fds' }
+                  let entries' := t.entries.map (fun e =>
+                    if e.1 == pid then (e.1, p') else e)
+                  ({ t with entries := entries', filesystem := t.filesystem ++ [(path, [])], openFiles := t.openFiles.setEntry t.nextFileId desc, nextFileId := t.nextFileId + 1 }, fd)
 
 def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode : UInt64) :
     ProcessTable × UInt64 :=
@@ -4372,6 +4403,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.pselect6Syscall pid nfds readfds writefds exceptfds timeout sigmask
       | .statx dirfd pathPtr flags mask statxbuf =>
           t.statxSyscall pid dirfd pathPtr flags mask statxbuf
+      | .memfdCreate namePtr flags => t.memfdCreateSyscall pid namePtr flags
       | .statfs pathPtr buf => t.statfsSyscall pid pathPtr buf
       | .fstatfs fd buf => t.fstatfsSyscall pid fd buf
       | .socket domain typeArg protocol => t.socketSyscall pid domain typeArg protocol

@@ -413,6 +413,12 @@ set +e; "$runner" "$tmp/statfs"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "statfs failed: exit=$rc" >&2; exit 1; }
 echo "ok statfs: exit=$rc"
 
+# memfd: memfd_create anonymous in-memory file descriptor operations
+build "$here/syscalls/memfd.S" "$tmp/memfd"
+set +e; "$runner" "$tmp/memfd"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "memfd failed: exit=$rc" >&2; exit 1; }
+echo "ok memfd: exit=$rc"
+
 # linux_abi: getgid/getegid, set_tid_address/clear_child_tid, getrandom, writev/readv
 build "$here/syscalls/linux_abi.S" "$tmp/linux_abi"
 set +e
