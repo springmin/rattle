@@ -865,6 +865,24 @@ utsDomainnameOffset = 325
 abbrev pub utsStructSize : ℕ
 utsStructSize = 390
 
+-- CPU affinity, CPU-locality and scheduler-yield ABI constants.
+abbrev pub sysSchedSetaffinity : ℕ
+sysSchedSetaffinity = 122
+abbrev pub sysSchedGetaffinity : ℕ
+sysSchedGetaffinity = 123
+abbrev pub sysSchedYield : ℕ
+sysSchedYield = 124
+abbrev pub sysGetcpu : ℕ
+sysGetcpu = 168
+abbrev pub affinityMaskBytes : ℕ
+affinityMaskBytes = 8
+abbrev pub affinityActiveMask : ℕ
+affinityActiveMask = 1
+abbrev pub affinityCpuId : ℕ
+affinityCpuId = 0
+abbrev pub affinityNodeId : ℕ
+affinityNodeId = 0
+
 -- Process credential and supplementary-group constants.
 abbrev pub sysSetregid : ℕ
 sysSetregid = 143

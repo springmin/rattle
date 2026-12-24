@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5903 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (891 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (907 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1453,6 +1453,11 @@ Implemented in `arm64/lean`:
   full 390-byte Linux `new_utsname` population by `uname` (six NUL-padded
   65-byte fields with deterministic Linux/aarch64 identity strings, NULL
   `EFAULT` and zero padding), tested in `Arm64Example/UserUname.lean`;
+  per-process CPU affinity state with `sched_setaffinity`/`sched_getaffinity`
+  (raw 8-byte cpumask return, length/alignment validation, caller-memory mask
+  transfers, fork inheritance), `sched_yield`, and `getcpu` reporting
+  deterministic CPU/node 0 with NULL-pointer tolerance, tested in
+  `Arm64Example/UserAffinity.lean`;
   per-process real/effective/saved/filesystem UID/GID credentials,
   `setresuid`/`getresuid`/`setreuid`/`setresgid`/`getresgid`/`setregid`,
   `setuid`/`setgid`/`setfsuid`/`setfsgid`, privilege checks and supplementary
@@ -1533,11 +1538,12 @@ Implemented in `arm64/lean`:
   (`arm64-examples/crc/crc32.S`, `arm64-examples/sha3/sha3.S`) and TBL/TBX
   table lookup tests (`arm64-examples/vector/tbl.S`), plus the compiled freestanding C file/mmap and
   epoll/statx, socket, signalfd, timerfd, coherent clock, poll/select,
-  interval-timer, sigtimedwait, sigsuspend, rename, resource-info, uname and
-  credential programs (`c-file-shared`, `c-epoll-statx`, `c-socket-echo`,
-  `c-http-server`, `c-signalfd-signal`, `c-timerfd-timer`, `c-clock-time`, `c-poll-select`,
-  `c-itimer-signal`, `c-sigtimedwait-signal`, `c-sigsuspend-signal`,
-  `c-rename-path`, `c-resource-info`, `c-uname-info`, `c-cred-process`)
+  interval-timer, sigtimedwait, sigsuspend, rename, resource-info, uname,
+  CPU-affinity and credential programs (`c-file-shared`, `c-epoll-statx`,
+  `c-socket-echo`, `c-http-server`, `c-signalfd-signal`, `c-timerfd-timer`,
+  `c-clock-time`, `c-poll-select`, `c-itimer-signal`, `c-sigtimedwait-signal`,
+  `c-sigsuspend-signal`, `c-rename-path`, `c-resource-info`, `c-uname-info`,
+  `c-cpu-affinity`, `c-cred-process`)
 - Linux signal masks/delivery, signal frames written on the user stack and restored,
   handler dispatch/return and `rt_sigreturn`, vDSO page code emission/execution and
   `clock_gettime` fallback syscall, process fork, round-robin scheduler with quantum ticks
@@ -1715,6 +1721,13 @@ Implemented in `arm64/lean`:
   `EFAULT`, zero NUL padding and no writes outside the struct; validated by
   the compiled freestanding static AArch64 program `arm64-examples/c/uname_info.c`
   (`c-uname-info`)
+- `arm64-run` CPU affinity and locality: `sched_setaffinity`/`sched_getaffinity`
+  with raw 8-byte cpumask return, active CPU bit, first-word-only output,
+  length/alignment/`EFAULT`/`ESRCH`/empty-mask validation, plus `sched_yield`
+  and `getcpu`
+  deterministic CPU/node 0 writes with NULL-pointer skipping; validated by
+  the compiled freestanding static AArch64 program `arm64-examples/c/cpu_affinity.c`
+  (`c-cpu-affinity`)
 - `arm64-run` process credentials and groups: `getuid`/`geteuid`/`getgid`/
   `getegid`, `setuid`/`setgid`/`setreuid`/`setregid`/`setresuid`/`setresgid`/
   `getresuid`/`getresgid`, `setfsuid`/`setfsgid`, and

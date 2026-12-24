@@ -562,6 +562,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c uname-info failed: exit=$rc" >&2; exit 1; }
   echo "ok c-uname-info: exit=$rc"
 
+  # Realistic freestanding C static program: CPU affinity, yield and getcpu.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/cpu_affinity.c" -o "$tmp/cpu_affinity.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/cpu_affinity_start.S" -o "$tmp/cpu_affinity_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/cpu_affinity_start.o" "$tmp/cpu_affinity.o" -o "$tmp/cpu_affinity.elf"
+  set +e; ( cd "$tmp" && "$runner" ./cpu_affinity.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c cpu-affinity failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-cpu-affinity: exit=$rc"
+
   # Realistic freestanding C static program: process credentials + groups.
   clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/cred_process.c" -o "$tmp/cred_process.o"
   clang --target=aarch64-linux-gnu -c "$here/c/cred_process_start.S" -o "$tmp/cred_process_start.o"

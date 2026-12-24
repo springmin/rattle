@@ -695,6 +695,7 @@ private structure RunnerProcess where
   euid : UInt64 := 0
   suid : UInt64 := 0
   fsuid : UInt64 := 0
+  cpuAffinity : UInt64 := affinityActiveMask
   gid : UInt64 := 0
   egid : UInt64 := 0
   sgid : UInt64 := 0
@@ -3873,6 +3874,55 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               else
                 let mem := writeNewUtsname s'.mem buf
                 st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysSchedSetaffinity then
+              let pidArg := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let maskPtr := s'.getReg (x 2)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcess? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some target =>
+                  if len < UInt64.ofNat affinityMaskBytes then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if maskPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let mask := s'.mem.read64 maskPtr
+                    if (mask &&& affinityActiveMask) == 0 then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      if targetPid == t0.pid then
+                        proc := { proc with cpuAffinity := mask }
+                      else
+                        processes := updateProcess processes { target with cpuAffinity := mask }
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSchedGetaffinity then
+              let pidArg := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let maskPtr := s'.getReg (x 2)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcess? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some target =>
+                  if len < UInt64.ofNat affinityMaskBytes || len % UInt64.ofNat 8 != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if maskPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let affinity :=
+                      if targetPid == t0.pid then proc.cpuAffinity else target.cpuAffinity
+                    let mem := s'.mem.write64 maskPtr (affinity &&& affinityActiveMask)
+                    st := { (s'.setReg (x 0) (UInt64.ofNat affinityMaskBytes)) with mem := mem }
+            else if nr == Linux.sysSchedYield then
+              st := s'.setReg (x 0) 0
+            else if nr == Linux.sysGetcpu then
+              let cpuPtr := s'.getReg (x 0)
+              let nodePtr := s'.getReg (x 1)
+              let mem :=
+                if cpuPtr != 0 then s'.mem.write32 cpuPtr affinityCpuId.toUInt32 else s'.mem
+              let mem :=
+                if nodePtr != 0 then mem.write32 nodePtr affinityNodeId.toUInt32 else mem
+              st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then

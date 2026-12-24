@@ -88,6 +88,10 @@ inductive Syscall where
   | execve (path argv envp : UInt64)
   | getpid
   | getppid
+  | schedSetaffinity (pid len mask : UInt64)
+  | schedGetaffinity (pid len mask : UInt64)
+  | schedYield
+  | getcpu (cpu node cache : UInt64)
   | getuid
   | geteuid
   | getgid
@@ -213,6 +217,10 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 172 => .getpid
   | 178 => .gettid
   | 173 => .getppid
+  | 122 => .schedSetaffinity a0 a1 a2
+  | 123 => .schedGetaffinity a0 a1 a2
+  | 124 => .schedYield
+  | 168 => .getcpu a0 a1 a2
   | 174 => .getuid
   | 175 => .geteuid
   | 176 => .getgid

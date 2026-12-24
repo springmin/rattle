@@ -432,6 +432,16 @@ abbrev utsRelease : String := "6.18.0-arm64-model"
 abbrev utsVersion : String := "#1 SMP PREEMPT arm64-model"
 abbrev utsMachine : String := "aarch64"
 abbrev utsDomainname : String := "(none)"
+
+/-- CPU affinity, CPU-locality and scheduler-yield ABI constants. -/
+abbrev sysSchedSetaffinity : UInt64 := 122
+abbrev sysSchedGetaffinity : UInt64 := 123
+abbrev sysSchedYield : UInt64 := 124
+abbrev sysGetcpu : UInt64 := 168
+abbrev affinityMaskBytes : Nat := 8
+abbrev affinityActiveMask : UInt64 := 1
+abbrev affinityCpuId : UInt64 := 0
+abbrev affinityNodeId : UInt64 := 0
 def nsToTicks (ns : UInt64) : UInt64 :=
   (ns / nanosPerSec) * clockTck +
     ((ns % nanosPerSec) * clockTck) / nanosPerSec

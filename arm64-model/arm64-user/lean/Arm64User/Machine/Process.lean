@@ -102,6 +102,7 @@ structure Process where
   euid : UInt64 := 0
   suid : UInt64 := 0
   fsuid : UInt64 := 0
+  cpuAffinity : UInt64 := affinityActiveMask
   gid : UInt64 := 0
   egid : UInt64 := 0
   sgid : UInt64 := 0
@@ -666,6 +667,17 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         ({ p with machine := machine }, 0)
   | .getpid => (p, p.pid)
   | .gettid => (p, p.tid)
+  | .schedYield => (p, 0)
+  | .getcpu cpuPtr nodePtr _cache =>
+      let mem := p.machine.cpu.mem
+      let mem :=
+        if cpuPtr != 0 then mem.write32 cpuPtr (UInt32.ofNat affinityCpuId.toNat)
+        else mem
+      let mem :=
+        if nodePtr != 0 then mem.write32 nodePtr (UInt32.ofNat affinityNodeId.toNat)
+        else mem
+      ({ p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }, 0)
   | .clone _ _ _ _ _ => (p, errnoValue enosys)
   | .setpgid _ _ => (p, errnoValue enosys)
   | .getpgid _ => (p, p.pgid)
@@ -2324,6 +2336,46 @@ def ProcessTable.setgroupsSyscall (t : ProcessTable) (pid size listPtr : UInt64)
           (p.machine.cpu.mem.read32 (listPtr + UInt64.ofNat (i * 4))).toUInt64)
         (t.replaceProcess pid { p with groups := groups }, 0)
 
+def ProcessTable.schedSetaffinitySyscall (t : ProcessTable) (pid pidArg len maskPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some _ =>
+          if len < UInt64.ofNat affinityMaskBytes then (t, errnoValue einval)
+          else if maskPtr == 0 then (t, errnoValue efault)
+          else
+            let mask := caller.machine.cpu.mem.read64 maskPtr
+            if (mask &&& affinityActiveMask) == 0 then (t, errnoValue einval)
+            else
+              let entries' := t.entries.map (fun e =>
+                if e.1 == targetPid then (e.1, { e.2 with cpuAffinity := mask }) else e)
+              ({ t with entries := entries' }, 0)
+
+def ProcessTable.schedGetaffinitySyscall (t : ProcessTable) (pid pidArg len maskPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some target =>
+          if len < UInt64.ofNat affinityMaskBytes || len % UInt64.ofNat 8 != 0 then
+            (t, errnoValue einval)
+          else if maskPtr == 0 then (t, errnoValue efault)
+          else
+            let mask := target.cpuAffinity &&& affinityActiveMask
+            let mem := caller.machine.cpu.mem.write64 maskPtr mask
+            let caller' := { caller with machine := { caller.machine with
+              cpu := { caller.machine.cpu with mem := mem } } }
+            let entries' := t.entries.map (fun e =>
+              if e.1 == pid then (e.1, caller') else e)
+            ({ t with entries := entries' }, UInt64.ofNat affinityMaskBytes)
+
 def ProcessTable.umaskSyscall (t : ProcessTable) (pid mask : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -3974,6 +4026,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .getrusage who usage => t.getrusageSyscall pid who usage
       | .sysinfo info => t.sysinfoSyscall pid info
       | .times buf => t.timesSyscall pid buf
+      | .schedSetaffinity pidArg len maskPtr =>
+          t.schedSetaffinitySyscall pid pidArg len maskPtr
+      | .schedGetaffinity pidArg len maskPtr =>
+          t.schedGetaffinitySyscall pid pidArg len maskPtr
       | .rtSigsuspend maskPtr sigsetsize => t.rtSigsuspendSyscall pid maskPtr sigsetsize
       | .rtSigpending setPtr sigsetsize => t.rtSigpendingSyscall pid setPtr sigsetsize
       | .rtSigtimedwait setPtr infoPtr timeoutPtr sigsetsize =>
