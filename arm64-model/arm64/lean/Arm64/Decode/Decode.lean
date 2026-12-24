@@ -6107,6 +6107,9 @@ def decode? (w : UInt32) : Option Instr :=
       let isAcc := ((w &&& 0x9F3FFC00) = 0x0E206800)
       some (.vFp (.misc (.pairwiseLong isU isAcc srcBits isQ (regField w 0) (regField w 5))))
     else none
+  else if (w &&& 0xBFFFFC00) = 0x2E605800 then
+    let size := if ((w >>> 30) &&& 1) != 0 then .b16 else .b8
+    some (.vUnary size .rbit (regField w 0) (regField w 5))
   else if (w &&& 0xBFE0FC00) = 0x0E205800 then
     let size := if ((w >>> 30) &&& 1) != 0 then .b16 else .b8
     some (.vFp (.misc (.cnt size (regField w 0) (regField w 5))))

@@ -11884,6 +11884,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
         | .not => fun x => ~~~x
         | .neg => fun x => 0 - x
         | .abs => fun x => if laneSignedN x bits < 0 then 0 - x else x
+        | .rbit => fun x => rbit64 x >>> 56
       .running { next with fp := s.fp.setV rd (vecMap1 size f (s.fp.getV rn)) }
   | .vMovi size imm8 shift rd =>
       let imm := (imm8 &&& 0xFF).toUInt64

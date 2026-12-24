@@ -232,6 +232,12 @@ set +e; "$runner" "$tmp/simd_mod_imm"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_mod_imm failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_mod_imm: exit=$rc"
 
+# simd_rbit: AdvSIMD per-byte bit reverse RBIT 8B/16B
+build_arch armv8.3-a+fp16 "$here/vector/simd_rbit.S" "$tmp/simd_rbit"
+set +e; "$runner" "$tmp/simd_rbit"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_rbit failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_rbit: exit=$rc"
+
 # simd_mul_long: AdvSIMD widening multiply-accumulate/subtract
 build_arch armv8.3-a+fp16 "$here/vector/simd_mul_long.S" "$tmp/simd_mul_long"
 set +e; "$runner" "$tmp/simd_mul_long"; rc=$?; set -e

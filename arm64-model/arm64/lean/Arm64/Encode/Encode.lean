@@ -394,6 +394,7 @@ def encode (i : Instr) : UInt32 :=
         | .abs => 0x0E20B800
         | .neg => 0x2E20B800
         | .not => 0x2E205800
+        | .rbit => 0x2E605800
       base ||| vecSizeQBit size ||| (vecSizeField size <<< 22)
         ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
   | .vMovi size imm8 shift rd =>

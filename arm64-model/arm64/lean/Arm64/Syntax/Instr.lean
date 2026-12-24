@@ -68,7 +68,7 @@ inductive VNarrowShiftKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive VUnaryKind where
-  | not | neg | abs
+  | not | neg | abs | rbit
 deriving DecidableEq, Repr, Inhabited
 
 inductive VecFpBinKind where
