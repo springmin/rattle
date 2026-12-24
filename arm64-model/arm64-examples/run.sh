@@ -407,6 +407,12 @@ set +e; "$runner" "$tmp/close_range"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "close_range failed: exit=$rc" >&2; exit 1; }
 echo "ok close_range: exit=$rc"
 
+# statfs: statfs/fstatfs 120-byte AArch64 struct statfs and validation
+build "$here/syscalls/statfs.S" "$tmp/statfs"
+set +e; "$runner" "$tmp/statfs"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "statfs failed: exit=$rc" >&2; exit 1; }
+echo "ok statfs: exit=$rc"
+
 # linux_abi: getgid/getegid, set_tid_address/clear_child_tid, getrandom, writev/readv
 build "$here/syscalls/linux_abi.S" "$tmp/linux_abi"
 set +e

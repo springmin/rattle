@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6017 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (983 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1031 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1524,6 +1524,10 @@ Implemented in `arm64/lean`:
   `close_range(436)` with inclusive `u32`-truncated fd ranges, range closing,
   `CLOSE_RANGE_CLOEXEC` marking, `CLOSE_RANGE_UNSHARE` acceptance, upper-bit
   truncation and `EINVAL` validation, tested in `Arm64Example/UserCloseRange.lean`;
+  `statfs(43)`/`fstatfs(44)` 120-byte AArch64 `struct statfs` population with
+  deterministic filesystem values, zeroed fsid/spare fields, symlink-following
+  path validation, NULL `EFAULT`, empty/missing `ENOENT`, invalid-fd `EBADF`
+  and canary protection, tested in `Arm64Example/UserStatfs.lean`;
   per-process real/effective/saved/filesystem UID/GID credentials,
   `setresuid`/`getresuid`/`setreuid`/`setresgid`/`getresgid`/`setregid`,
   `setuid`/`setgid`/`setfsuid`/`setfsgid`, privilege checks and supplementary
@@ -1579,7 +1583,8 @@ Implemented in `arm64/lean`:
   (`arm64-examples/syscalls/syscalls.S`), user-mode system-register read/write
   (`arm64-examples/syscalls/user_sysreg.S`), prctl task-name/signal/dumpable
   options (`prctl.S`), scheduler priority/policy syscalls (`sched_priority.S`),
-  fd-range close (`close_range.S`), Linux ABI extras, robust-list/rseq,
+  fd-range close (`close_range.S`), filesystem stats (`statfs.S`),
+  Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
@@ -1687,6 +1692,10 @@ Implemented in `arm64/lean`:
   15-byte truncation), parent-death signal, dumpable flag and no-new-privs
   state with syscall-option/value/EFAULT validation, tested by
   `arm64-examples/syscalls/prctl.S`
+- `arm64-run` `statfs`/`fstatfs` deterministic 120-byte AArch64 `struct statfs`
+  writes with fsid and trailing spare zeroing, directory/file/symlink path
+  resolution, null-path/null-buffer EFAULT, missing/empty ENOENT and EBADF
+  descriptor validation, tested by `arm64-examples/syscalls/statfs.S`
 - `arm64-run` `close_range` inclusive fd-range close with `CLOSE_RANGE_CLOEXEC`
   marking, `CLOSE_RANGE_UNSHARE` acceptance, pipe-wake propagation, 32-bit
   argument truncation and flag/order validation, tested by

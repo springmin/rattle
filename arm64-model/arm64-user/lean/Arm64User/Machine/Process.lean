@@ -619,6 +619,21 @@ def readTaskCommFromUser (mem : Memory) (addr : UInt64) : List UInt8 :=
   let chars := go (taskCommSize - 1) 0 []
   chars ++ List.replicate (taskCommSize - chars.length) 0
 
+/-- Write the deterministic 120-byte Linux AArch64 `struct statfs`. -/
+def writeStatfsStruct (mem : Memory) (addr : UInt64) : Memory :=
+  let m := fdZeroBytesAt mem addr statfsStructSize
+  let m := m.write64 (addr + UInt64.ofNat statfsTypeOffset) statfsTypeVal
+  let m := m.write64 (addr + UInt64.ofNat statfsBsizeOffset) statfsBsize
+  let m := m.write64 (addr + UInt64.ofNat statfsBlocksOffset) statfsBlocks
+  let m := m.write64 (addr + UInt64.ofNat statfsBfreeOffset) statfsBfree
+  let m := m.write64 (addr + UInt64.ofNat statfsBavailOffset) statfsBavail
+  let m := m.write64 (addr + UInt64.ofNat statfsFilesOffset) statfsFiles
+  let m := m.write64 (addr + UInt64.ofNat statfsFfreeOffset) statfsFfree
+  let m := m.write64 (addr + UInt64.ofNat statfsFsidOffset) 0
+  let m := m.write64 (addr + UInt64.ofNat statfsNamelenOffset) statfsNamelen
+  let m := m.write64 (addr + UInt64.ofNat statfsFrsizeOffset) statfsFrsize
+  m.write64 (addr + UInt64.ofNat statfsFlagsOffset) statfsFlags
+
 /-- Write one NUL-padded `new_utsname` field into the zeroed 390-byte buffer. -/
 def writeUtsField (mem : Memory) (buf : UInt64) (offset : Nat) (s : String) : Memory :=
   let bytes := s.toUTF8.toList.take (utsFieldSize - 1)
@@ -714,6 +729,8 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         else mem
       ({ p with machine := { p.machine with
           cpu := { p.machine.cpu with mem := mem } } }, 0)
+  | .statfs _ _ => (p, errnoValue enosys)
+  | .fstatfs _ _ => (p, errnoValue enosys)
   | .schedSetparam _ _ => (p, errnoValue enosys)
   | .schedSetscheduler _ _ _ => (p, errnoValue enosys)
   | .schedGetscheduler _ => (p, p.schedPolicy)
@@ -1952,6 +1969,46 @@ def ProcessTable.fstatatSyscall (t : ProcessTable) (pid dirfd pathPtr statbuf fl
                   let entries' := t.entries.map (fun e =>
                     if e.1 == pid then (e.1, p') else e)
                   ({ t with entries := entries' }, 0)
+
+def ProcessTable.statfsSyscall (t : ProcessTable) (pid pathPtr buf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if pathPtr == 0 || buf == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            if raw == "" then (t, errnoValue enoent)
+            else
+              let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+              let resolved := resolvePathFollow p.cwd t.symlinks path
+              if t.isDirPath resolved || t.pathExists resolved then
+                let mem := writeStatfsStruct p.machine.cpu.mem buf
+                let p' := { p with machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem } } }
+                let entries' := t.entries.map (fun e =>
+                  if e.1 == pid then (e.1, p') else e)
+                ({ t with entries := entries' }, 0)
+              else (t, errnoValue enoent)
+
+def ProcessTable.fstatfsSyscall (t : ProcessTable) (pid fd buf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some _ =>
+          if buf == 0 then (t, errnoValue efault)
+          else
+            let mem := writeStatfsStruct p.machine.cpu.mem buf
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem } } }
+            let entries' := t.entries.map (fun e =>
+              if e.1 == pid then (e.1, p') else e)
+            ({ t with entries := entries' }, 0)
 
 def ProcessTable.lseekSyscall (t : ProcessTable) (pid fd offset whence : UInt64) :
     ProcessTable × UInt64 :=
@@ -4315,6 +4372,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.pselect6Syscall pid nfds readfds writefds exceptfds timeout sigmask
       | .statx dirfd pathPtr flags mask statxbuf =>
           t.statxSyscall pid dirfd pathPtr flags mask statxbuf
+      | .statfs pathPtr buf => t.statfsSyscall pid pathPtr buf
+      | .fstatfs fd buf => t.fstatfsSyscall pid fd buf
       | .socket domain typeArg protocol => t.socketSyscall pid domain typeArg protocol
       | .socketpair domain typeArg protocol svPtr =>
           t.socketpairSyscall pid domain typeArg protocol svPtr

@@ -443,6 +443,32 @@ abbrev affinityActiveMask : UInt64 := 1
 abbrev affinityCpuId : UInt64 := 0
 abbrev affinityNodeId : UInt64 := 0
 
+/-- statfs/fstatfs syscall numbers, 120-byte AArch64 struct layout and values. -/
+abbrev sysStatfs : UInt64 := 43
+abbrev sysFstatfs : UInt64 := 44
+abbrev statfsStructSize : Nat := 120
+abbrev statfsTypeOffset : Nat := 0
+abbrev statfsBsizeOffset : Nat := 8
+abbrev statfsBlocksOffset : Nat := 16
+abbrev statfsBfreeOffset : Nat := 24
+abbrev statfsBavailOffset : Nat := 32
+abbrev statfsFilesOffset : Nat := 40
+abbrev statfsFfreeOffset : Nat := 48
+abbrev statfsFsidOffset : Nat := 56
+abbrev statfsNamelenOffset : Nat := 64
+abbrev statfsFrsizeOffset : Nat := 72
+abbrev statfsFlagsOffset : Nat := 80
+abbrev statfsTypeVal : UInt64 := 0x01021994
+abbrev statfsBsize : UInt64 := 4096
+abbrev statfsBlocks : UInt64 := 4096
+abbrev statfsBfree : UInt64 := 2048
+abbrev statfsBavail : UInt64 := 2048
+abbrev statfsFiles : UInt64 := 1024
+abbrev statfsFfree : UInt64 := 512
+abbrev statfsNamelen : UInt64 := 255
+abbrev statfsFrsize : UInt64 := 4096
+abbrev statfsFlags : UInt64 := 0
+
 /-- close_range(2) syscall number and flag bits. -/
 abbrev sysCloseRange : UInt64 := 436
 abbrev closeRangeUnshare : UInt64 := 2

@@ -2617,6 +2617,35 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 st := s'.setReg (x 0) 0
             else if nr == Linux.sysMprotect then
               st := s'.setReg (x 0) 0
+            else if nr == Linux.sysStatfs then
+              let pathPtr := s'.getReg (x 0)
+              let buf := s'.getReg (x 1)
+              if pathPtr == 0 || buf == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    if raw == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let resolved := resolvePathR proc.cwd symlinks raw
+                      if dirExistsR dirs resolved || (fsFind? fsFiles resolved).isSome then
+                        let mem := writeStatfsStruct s'.mem buf
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
+                      else
+                        st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysFstatfs then
+              let fd := s'.getReg (x 0)
+              let buf := s'.getReg (x 1)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some _ =>
+                  if buf == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let mem := writeStatfsStruct s'.mem buf
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysClose then
               let fd := s'.getReg (x 0)
               match proc.fds.lookup fd with

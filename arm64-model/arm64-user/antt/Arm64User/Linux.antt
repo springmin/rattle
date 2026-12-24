@@ -358,6 +358,56 @@ abbrev pub closeRangeCloexec : ℕ
 closeRangeCloexec = 4
 abbrev pub closeRangeSupportedFlagsMask : ℕ
 closeRangeSupportedFlagsMask = 6
+
+-- statfs/fstatfs ABI constants.
+abbrev pub sysStatfs : ℕ
+sysStatfs = 43
+abbrev pub sysFstatfs : ℕ
+sysFstatfs = 44
+abbrev pub statfsStructSize : ℕ
+statfsStructSize = 120
+abbrev pub statfsTypeOffset : ℕ
+statfsTypeOffset = 0
+abbrev pub statfsBsizeOffset : ℕ
+statfsBsizeOffset = 8
+abbrev pub statfsBlocksOffset : ℕ
+statfsBlocksOffset = 16
+abbrev pub statfsBfreeOffset : ℕ
+statfsBfreeOffset = 24
+abbrev pub statfsBavailOffset : ℕ
+statfsBavailOffset = 32
+abbrev pub statfsFilesOffset : ℕ
+statfsFilesOffset = 40
+abbrev pub statfsFfreeOffset : ℕ
+statfsFfreeOffset = 48
+abbrev pub statfsFsidOffset : ℕ
+statfsFsidOffset = 56
+abbrev pub statfsNamelenOffset : ℕ
+statfsNamelenOffset = 64
+abbrev pub statfsFrsizeOffset : ℕ
+statfsFrsizeOffset = 72
+abbrev pub statfsFlagsOffset : ℕ
+statfsFlagsOffset = 80
+abbrev pub statfsTypeVal : ℕ
+statfsTypeVal = 16914836
+abbrev pub statfsBsize : ℕ
+statfsBsize = 4096
+abbrev pub statfsBlocks : ℕ
+statfsBlocks = 4096
+abbrev pub statfsBfree : ℕ
+statfsBfree = 2048
+abbrev pub statfsBavail : ℕ
+statfsBavail = 2048
+abbrev pub statfsFiles : ℕ
+statfsFiles = 1024
+abbrev pub statfsFfree : ℕ
+statfsFfree = 512
+abbrev pub statfsNamelen : ℕ
+statfsNamelen = 255
+abbrev pub statfsFrsize : ℕ
+statfsFrsize = 4096
+abbrev pub statfsFlags : ℕ
+statfsFlags = 0
 abbrev pub sysPipe2 : ℕ
 sysPipe2 = 59
 abbrev pub oCloexec : ℕ
