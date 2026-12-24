@@ -87,7 +87,9 @@ def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let m0 := syncPhysicalTimerStatus
     { mPmu with timer := timer', vtimer := vtimer' }
   let gic1 := if physicalTimerPending m0 then m0.gic.raiseIrq 30 else m0.gic
-  let m1 := { m0 with gic := gic1 }
+  let gic1h :=
+    if hypervisorPhysicalTimerPending m0 then gic1.raiseIrq 26 else gic1
+  let m1 := { m0 with gic := gic1h }
   if mPmu.virtGuestMode then
     deliverPendingPhysical m1
   else
@@ -95,7 +97,9 @@ def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
       if virtualTimerPending m1 && !virtualIrqRoutingEnabled m1 then
         m1.gic.raiseIrq 27
       else m1.gic
-    let m2 := { m1 with gic := gic2 }
+    let gic2h :=
+      if hypervisorVirtualTimerPending m1 then gic2.raiseIrq 28 else gic2
+    let m2 := { m1 with gic := gic2h }
     deliverPendingVirtualInterrupt (deliverPendingPhysical m2)
 
 /-- ESR_EL2 value for a TLBI instruction trapped by HCR_EL2.TTLB (EC=0x18). -/

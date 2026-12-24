@@ -291,6 +291,22 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .spsel => if m.sys.pstate.spSel then 1 else 0
   | .cntvoffEl2 => m.sys.cntvoffEl2
   | .cnthctlEl2 => m.sys.cnthctlEl2
+  | .cnthpCvalEl2 => m.hptimer.cntpCval
+  | .cnthpCtlEl2 =>
+      let ctl := m.hptimer.cntpCtl
+      if m.timer.cntpct >= m.hptimer.cntpCval then
+        ctl ||| GenericTimer.istatusBit
+      else ctl &&& ~~~GenericTimer.istatusBit
+  | .cnthpTvalEl2 =>
+      (m.hptimer.cntpCval - m.timer.cntpct) &&& 0xFFFFFFFF
+  | .cnthvCvalEl2 => m.hvtimer.cntpCval
+  | .cnthvCtlEl2 =>
+      let ctl := m.hvtimer.cntpCtl
+      if m.vtimer.cntpct >= m.hvtimer.cntpCval then
+        ctl ||| GenericTimer.istatusBit
+      else ctl &&& ~~~GenericTimer.istatusBit
+  | .cnthvTvalEl2 =>
+      (m.hvtimer.cntpCval - m.vtimer.cntpct) &&& 0xFFFFFFFF
   | .sctlrEl2 => m.sys.sctlrEl2
   | .sctlr2El2 => m.sys.fgt2.sctlr2El2
   | .ttbr0El2 => m.sys.ttbr0El2
@@ -779,6 +795,20 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .cnthctlEl2 =>
       syncPhysicalTimerStatus
         { m with sys := { m.sys with cnthctlEl2 := v &&& cnthctlEl2ValidMask } }
+  | .cnthpCvalEl2 =>
+      { m with hptimer := { m.hptimer with cntpCval := v } }
+  | .cnthpCtlEl2 =>
+      { m with hptimer := { m.hptimer with cntpCtl := v } }
+  | .cnthpTvalEl2 =>
+      { m with hptimer := { m.hptimer with
+          cntpCval := m.timer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) } }
+  | .cnthvCvalEl2 =>
+      { m with hvtimer := { m.hvtimer with cntpCval := v } }
+  | .cnthvCtlEl2 =>
+      { m with hvtimer := { m.hvtimer with cntpCtl := v } }
+  | .cnthvTvalEl2 =>
+      { m with hvtimer := { m.hvtimer with
+          cntpCval := m.vtimer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) } }
   | .sctlrEl2 => { m with sys := { m.sys with sctlrEl2 := v } }
   | .sctlr2El2 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with sctlr2El2 := v &&& sctlr2WritableMask } } }

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6029 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6035 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1097 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -123,7 +123,8 @@ Implemented in `arm64/lean`:
   immediate ADD/SUB with optional <<8 shift, plus byte/half exclusive and
   acquire/release atomics LDXRB/STXRB/LDAXRB/STLXRB/LDXRH/STXRH/LDAXRH/STLXRH/LDARB/STLRB/LDARH/STLRH,
   extended MRS/MSR system registers SP_EL0/SP_EL1/NZCV/DAIF/CurrentEL/SPSel,
-  CNTVOFF_EL2/CNTHCTL_EL2/SCTLR_EL2/TTBR0_EL2/TCR_EL2/MAIR_EL2/VPIDR_EL2,
+  CNTVOFF_EL2/CNTHCTL_EL2/CNTHP_CTL/TVAL/CVAL_EL2/CNTHV_CTL/TVAL/CVAL_EL2/
+  SCTLR_EL2/TTBR0_EL2/TCR_EL2/MAIR_EL2/VPIDR_EL2,
   EL3 SCR_EL3/VBAR_EL3/ELR_EL3/SPSR_EL3/ESR_EL3/FAR_EL3/SCTLR_EL3/TTBR0_EL3/TCR_EL3/MAIR_EL3,
   HVC #imm16 (EC=0x16 entering EL2), SMC #imm16 (EC=0x17 entering EL3), EL3-only system-register
   access traps from lower ELs with ESR_EL3 EC=0x18 ISS, EL2-only/EL1-only system-register
@@ -526,6 +527,10 @@ Implemented in `arm64/lean`:
   encode/decode, LEN write masks, EL2/EL3 privilege traps, VHE ZCR_EL1-to-
   ZCR_EL2 redirection and effective non-streaming SVE VL selection per
   exception level (including VHE host EL0), tested in Arm64Example/ZcrEl23.lean,
+  EL2 hypervisor timer registers CNTHP_CTL/TVAL/CVAL_EL2 and
+  CNTHV_CTL/TVAL/CVAL_EL2 with raw physical/virtual counter comparisons,
+  signed TVAL writes, ISTATUS synchronization, EL2 privilege traps and
+  PPI 26/28 pending raising on tick, tested in Arm64Example/CntHpCntHv.lean,
   CNTPOFF_EL2 offset condition (CNTHCTL_EL2.ECV + SCR_EL3.ECVEn + !host-EL0),
   physical timer ISTATUS/pending with offset, counter/TVAL offset views and
   offset-aware TVAL writes with tick-time ISTATUS synchronization,

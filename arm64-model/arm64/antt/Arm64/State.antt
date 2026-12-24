@@ -205,6 +205,12 @@ pub data SysRegId : Type 0 where
   spsel : SysRegId
   cntvoffEl2 : SysRegId
   cnthctlEl2 : SysRegId
+  cnthpCtlEl2 : SysRegId
+  cnthpTvalEl2 : SysRegId
+  cnthpCvalEl2 : SysRegId
+  cnthvCtlEl2 : SysRegId
+  cnthvTvalEl2 : SysRegId
+  cnthvCvalEl2 : SysRegId
   sctlrEl2 : SysRegId
   cpacrEl1 : SysRegId
   smcrEl1 : SysRegId
@@ -509,6 +515,12 @@ sysRegCode currentEl = 0xD5384240
 sysRegCode spsel = 0xD5384200
 sysRegCode cntvoffEl2 = 0xD53CE060
 sysRegCode cnthctlEl2 = 0xD53CE100
+sysRegCode cnthpCtlEl2 = 0xD53CE220
+sysRegCode cnthpTvalEl2 = 0xD53CE200
+sysRegCode cnthpCvalEl2 = 0xD53CE240
+sysRegCode cnthvCtlEl2 = 0xD53CE320
+sysRegCode cnthvTvalEl2 = 0xD53CE300
+sysRegCode cnthvCvalEl2 = 0xD53CE340
 sysRegCode sctlrEl2 = 0xD53C1000
 sysRegCode sctlr2El2 = 0xD53C1060
 sysRegCode cpacrEl1 = 0xD5381040

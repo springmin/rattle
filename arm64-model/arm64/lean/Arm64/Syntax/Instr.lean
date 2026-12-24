@@ -1122,7 +1122,10 @@ inductive SysRegId where
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
   | spEl0 | spEl1 | nzcv | daif | currentEl | spsel | tco
   | pan | uao | dit | ssbs | allint
-  | cntvoffEl2 | cnthctlEl2 | sctlrEl2 | ttbr0El2 | tcrEl2 | mairEl2 | vpidrEl2
+  | cntvoffEl2 | cnthctlEl2
+  | cnthpCtlEl2 | cnthpTvalEl2 | cnthpCvalEl2
+  | cnthvCtlEl2 | cnthvTvalEl2 | cnthvCvalEl2
+  | sctlrEl2 | ttbr0El2 | tcrEl2 | mairEl2 | vpidrEl2
   | ichHcrEl2 | ichVmcrEl2
   | ichVtrEl2 | ichMisrEl2 | ichEisrEl2 | ichElrsrEl2
   | ichAp0r0El2 | ichAp0r1El2 | ichAp0r2El2 | ichAp0r3El2
@@ -1386,6 +1389,12 @@ def SysRegId.code : SysRegId → UInt32
   | .spsel => 0xD5384200
   | .cntvoffEl2 => 0xD53CE060
   | .cnthctlEl2 => 0xD53CE100
+  | .cnthpCtlEl2 => 0xD53CE220
+  | .cnthpTvalEl2 => 0xD53CE200
+  | .cnthpCvalEl2 => 0xD53CE240
+  | .cnthvCtlEl2 => 0xD53CE320
+  | .cnthvTvalEl2 => 0xD53CE300
+  | .cnthvCvalEl2 => 0xD53CE340
   | .sctlrEl2 => 0xD53C1000
   | .sctlr2El2 => 0xD53C1060
   | .ttbr0El2 => 0xD53C2000
