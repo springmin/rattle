@@ -416,6 +416,22 @@ abbrev tmsUtimeOffset : Nat := 0
 abbrev tmsStimeOffset : Nat := 8
 abbrev tmsCutimeOffset : Nat := 16
 abbrev tmsCstimeOffset : Nat := 24
+
+/-- uname(2) `struct new_utsname` ABI constants (six NUL-padded 65-byte fields). -/
+abbrev utsFieldSize : Nat := 65
+abbrev utsSysnameOffset : Nat := 0
+abbrev utsNodenameOffset : Nat := 65
+abbrev utsReleaseOffset : Nat := 130
+abbrev utsVersionOffset : Nat := 195
+abbrev utsMachineOffset : Nat := 260
+abbrev utsDomainnameOffset : Nat := 325
+abbrev utsStructSize : Nat := 390
+abbrev utsSysname : String := "Linux"
+abbrev utsNodename : String := "arm64-model"
+abbrev utsRelease : String := "6.18.0-arm64-model"
+abbrev utsVersion : String := "#1 SMP PREEMPT arm64-model"
+abbrev utsMachine : String := "aarch64"
+abbrev utsDomainname : String := "(none)"
 def nsToTicks (ns : UInt64) : UInt64 :=
   (ns / nanosPerSec) * clockTck +
     ((ns % nanosPerSec) * clockTck) / nanosPerSec

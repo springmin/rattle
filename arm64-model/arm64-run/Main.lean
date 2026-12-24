@@ -3866,6 +3866,13 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       signalfds := signalfds.push (nextSignalFdId, sf)
                       nextSignalFdId := nextSignalFdId + 1
                       st := s'.setReg (x 0) newfd
+            else if nr == Linux.sysUname then
+              let buf := s'.getReg (x 0)
+              if buf == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem := writeNewUtsname s'.mem buf
+                st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then

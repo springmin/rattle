@@ -845,6 +845,26 @@ tmsCutimeOffset = 16
 abbrev pub tmsCstimeOffset : ℕ
 tmsCstimeOffset = 24
 
+-- uname/new_utsname ABI constants.
+abbrev pub sysUname : ℕ
+sysUname = 160
+abbrev pub utsFieldSize : ℕ
+utsFieldSize = 65
+abbrev pub utsSysnameOffset : ℕ
+utsSysnameOffset = 0
+abbrev pub utsNodenameOffset : ℕ
+utsNodenameOffset = 65
+abbrev pub utsReleaseOffset : ℕ
+utsReleaseOffset = 130
+abbrev pub utsVersionOffset : ℕ
+utsVersionOffset = 195
+abbrev pub utsMachineOffset : ℕ
+utsMachineOffset = 260
+abbrev pub utsDomainnameOffset : ℕ
+utsDomainnameOffset = 325
+abbrev pub utsStructSize : ℕ
+utsStructSize = 390
+
 -- Process credential and supplementary-group constants.
 abbrev pub sysSetregid : ℕ
 sysSetregid = 143

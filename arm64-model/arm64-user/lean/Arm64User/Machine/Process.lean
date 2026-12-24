@@ -599,6 +599,21 @@ def writeStatxStruct (mem : Memory) (addr : UInt64) (size : Nat)
   let m := m.write64 (addr + UInt64.ofNat stxSizeOffset) (UInt64.ofNat size)
   m.write64 (addr + UInt64.ofNat stxBlocksOffset) (UInt64.ofNat ((size + 511) / 512))
 
+/-- Write one NUL-padded `new_utsname` field into the zeroed 390-byte buffer. -/
+def writeUtsField (mem : Memory) (buf : UInt64) (offset : Nat) (s : String) : Memory :=
+  let bytes := s.toUTF8.toList.take (utsFieldSize - 1)
+  fdWriteBytesAt mem (buf + UInt64.ofNat offset) bytes
+
+/-- Populate a Linux `struct new_utsname` (six 65-byte NUL-padded fields). -/
+def writeNewUtsname (mem : Memory) (buf : UInt64) : Memory :=
+  let m := fdZeroBytesAt mem buf utsStructSize
+  let m := writeUtsField m buf utsSysnameOffset utsSysname
+  let m := writeUtsField m buf utsNodenameOffset utsNodename
+  let m := writeUtsField m buf utsReleaseOffset utsRelease
+  let m := writeUtsField m buf utsVersionOffset utsVersion
+  let m := writeUtsField m buf utsMachineOffset utsMachine
+  writeUtsField m buf utsDomainnameOffset utsDomainname
+
 def writeListAt (content : List UInt8) (off : Nat) (data : List UInt8) : List UInt8 :=
   let headPart := content.take off
   let padded := headPart ++ List.replicate (off - headPart.length) 0
@@ -643,11 +658,12 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .pipe2 _ _ => (p, errnoValue enosys)
   | .execve _ _ _ => (p, errnoValue enosys)
   | .uname buf =>
-      -- "arm" prefix; full `new_utsname` filling belongs to the Linux ABI phase.
-      let mem := p.machine.cpu.mem.write32 (buf + 2) (0x6D7261 : UInt32)
-      let cpu := { p.machine.cpu with mem := mem }
-      let machine := { p.machine with cpu := cpu }
-      ({ p with machine := machine }, 0)
+      if buf == 0 then (p, errnoValue efault)
+      else
+        let mem := writeNewUtsname p.machine.cpu.mem buf
+        let cpu := { p.machine.cpu with mem := mem }
+        let machine := { p.machine with cpu := cpu }
+        ({ p with machine := machine }, 0)
   | .getpid => (p, p.pid)
   | .gettid => (p, p.tid)
   | .clone _ _ _ _ _ => (p, errnoValue enosys)

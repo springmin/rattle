@@ -554,6 +554,14 @@ if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
   [ "$rc" -eq 0 ] || { echo "c resource-info failed: exit=$rc" >&2; exit 1; }
   echo "ok c-resource-info: exit=$rc"
 
+  # Realistic freestanding C static program: uname + new_utsname layout.
+  clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/uname_info.c" -o "$tmp/uname_info.o"
+  clang --target=aarch64-linux-gnu -c "$here/c/uname_info_start.S" -o "$tmp/uname_info_start.o"
+  ld.lld -m aarch64linux -T "$here/hello/arm64.ld" "$tmp/uname_info_start.o" "$tmp/uname_info.o" -o "$tmp/uname_info.elf"
+  set +e; ( cd "$tmp" && "$runner" ./uname_info.elf ); rc=$?; set -e
+  [ "$rc" -eq 0 ] || { echo "c uname-info failed: exit=$rc" >&2; exit 1; }
+  echo "ok c-uname-info: exit=$rc"
+
   # Realistic freestanding C static program: process credentials + groups.
   clang --target=aarch64-linux-gnu -O2 -fno-vectorize -fno-slp-vectorize -ffreestanding -fno-stack-protector -c "$here/c/cred_process.c" -o "$tmp/cred_process.o"
   clang --target=aarch64-linux-gnu -c "$here/c/cred_process_start.S" -o "$tmp/cred_process_start.o"
