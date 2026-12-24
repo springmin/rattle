@@ -208,6 +208,12 @@ set +e; "$runner" "$tmp/simd_sat_unary"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_sat_unary failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_sat_unary: exit=$rc"
 
+# simd_clz_addhn: AdvSIMD CLS/CLZ and halving narrow add/sub variants
+build_arch armv8.3-a+fp16 "$here/vector/simd_clz_addhn.S" "$tmp/simd_clz_addhn"
+set +e; "$runner" "$tmp/simd_clz_addhn"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_clz_addhn failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_clz_addhn: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

@@ -3158,7 +3158,22 @@ def encode (i : Instr) : UInt32 :=
                     | .sqneg => 0x2E207800
                     | .suqadd => 0x0E203800
                     | .usqadd => 0x2E203800
+                    | .cls => 0x0E204800
+                    | .clz => 0x2E204800
                   base ||| vecSizeQBit size ||| (vecSizeField size <<< 22) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vAddhn subtract round high destBits vd vn vm =>
+                  let base : UInt32 :=
+                    match subtract, round with
+                    | false, false => 0x0E204000
+                    | true, false => 0x0E206000
+                    | false, true => 0x2E204000
+                    | true, true => 0x2E206000
+                  let sz : UInt32 :=
+                    if destBits == 8 then 0
+                    else if destBits == 16 then 1 else 2
+                  base ||| (if high then (0x40000000 : UInt32) else 0) |||
+                    (sz <<< 22) ||| (vm.val.toUInt32 <<< 16) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFpPair op size vd vn vm =>
                   let base : UInt32 :=

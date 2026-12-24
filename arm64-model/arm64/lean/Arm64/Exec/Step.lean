@@ -171,6 +171,15 @@ def clz64 (x : UInt64) : UInt64 := clzAux x 64 0
 def clz32Val (x : UInt32) : UInt64 :=
   if x == 0 then 32 else clz64 (x.toUInt64 <<< 32)
 
+def clzLaneN (x : UInt64) (bits : Nat) : Nat :=
+  let rec go (fuel i : Nat) : Nat :=
+    match fuel with
+    | 0 => bits
+    | fuel + 1 =>
+        if ((x >>> UInt64.ofNat (bits - 1 - i)) &&& 1) != 0 then i
+        else go fuel (i + 1)
+  go bits 0
+
 def cls64Val (x : UInt64) : UInt64 :=
   let y := if (x >>> 63) != 0 then ~~~x else x
   if y == 0 then 63 else clz64 y - 1
@@ -10722,6 +10731,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpHNarrow _ _ _) => true
   | .smeZtOp (.vSatNarrow _ _ _ _ _) => true
   | .smeZtOp (.vSatUnary _ _ _ _) => true
+  | .smeZtOp (.vAddhn _ _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10816,6 +10826,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpHNarrow _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSatNarrow _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vSatUnary _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vAddhn _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13361,6 +13372,48 @@ def execCore (s : State) (i : Instr) : Outcome :=
                           let sb := laneSignedN y bits
                           sveClampUnsigned (ua + sb) bits)
                           (s.fp.getV vd) (s.fp.getV vn)
+                    | .clz =>
+                        vecMap1 size (fun x =>
+                          UInt64.ofNat (clzLaneN x bits)) (s.fp.getV vn)
+                    | .cls =>
+                        vecMap1 size (fun x =>
+                          let signSet := ((x >>> UInt64.ofNat (bits - 1)) &&& 1) != 0
+                          let y :=
+                            if signSet then (~~~x) &&& laneMaskN bits else x
+                          let n :=
+                            if y == 0 then bits - 1 else clzLaneN y bits - 1
+                          UInt64.ofNat n) (s.fp.getV vn)
+                  .running { next with fp := s.fp.setV vd r }
+              | .vAddhn subtract round high destBits vd vn vm =>
+                  let db := destBits.toNat
+                  let sb := db * 2
+                  let srcPerHalf := 64 / sb
+                  let lanes := 64 / db
+                  let srcN := s.fp.getV vn
+                  let srcM := s.fp.getV vm
+                  let wideMask := laneMaskN sb
+                  let narrowMask := laneMaskN db
+                  let roundAdd : UInt64 :=
+                    if round then (1 : UInt64) <<< UInt64.ofNat (db - 1) else 0
+                  let rec goAdd : Nat → Nat → UInt64 → UInt64
+                    | 0, _, acc => acc
+                    | fuel + 1, j, acc =>
+                        let halfIdx := j / srcPerHalf
+                        let laneInHalf := j % srcPerHalf
+                        let nh := if halfIdx == 0 then srcN.lo else srcN.hi
+                        let mh := if halfIdx == 0 then srcM.lo else srcM.hi
+                        let a := laneGetN nh sb laneInHalf
+                        let b := laneGetN mh sb laneInHalf
+                        let sum :=
+                          (if subtract then (a - b + roundAdd) &&& wideMask
+                           else (a + b + roundAdd) &&& wideMask)
+                        let narrow := (sum >>> UInt64.ofNat db) &&& narrowMask
+                        goAdd fuel (j + 1)
+                          (acc ||| (narrow <<< UInt64.ofNat (db * j)))
+                  let resHalf := goAdd lanes 0 0
+                  let r : VReg :=
+                    if high then { lo := (s.fp.getV vd).lo, hi := resHalf }
+                    else { lo := resHalf, hi := 0 }
                   .running { next with fp := s.fp.setV vd r }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)

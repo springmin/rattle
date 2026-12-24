@@ -497,6 +497,7 @@ pub data Instr : Type 0 where
   vFpHNarrow : Bool → Reg → Reg → Instr
   vSatNarrow : ℕ → Bool → ℕ → Reg → Reg → Instr
   vSatUnary : ℕ → VecSize → Reg → Reg → Instr
+  vAddhn : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5244,3 +5245,17 @@ abbrev pub vSatUnarySuqaddBase : ℕ
 vSatUnarySuqaddBase = 0x0E203800
 abbrev pub vSatUnaryUsqaddBase : ℕ
 vSatUnaryUsqaddBase = 0x2E203800
+abbrev pub vSatUnaryClsBase : ℕ
+vSatUnaryClsBase = 0x0E204800
+abbrev pub vSatUnaryClzBase : ℕ
+vSatUnaryClzBase = 0x2E204800
+abbrev pub vAddhnMask : ℕ
+vAddhnMask = 0xBF20FC00
+abbrev pub vAddhnBase : ℕ
+vAddhnBase = 0x0E204000
+abbrev pub vSubhnBase : ℕ
+vSubhnBase = 0x0E206000
+abbrev pub vRaddhnBase : ℕ
+vRaddhnBase = 0x2E204000
+abbrev pub vRsubhnBase : ℕ
+vRsubhnBase = 0x2E206000

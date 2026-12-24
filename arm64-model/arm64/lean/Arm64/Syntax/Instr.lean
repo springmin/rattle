@@ -43,7 +43,7 @@ inductive VSqxtnKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive VSatUnaryKind where
-  | sqabs | sqneg | suqadd | usqadd
+  | sqabs | sqneg | suqadd | usqadd | clz | cls
 deriving DecidableEq, Repr, Inhabited
 
 inductive VCmpKind where
@@ -698,6 +698,8 @@ inductive SmeZtOp where
   | vSatNarrow (kind : VSqxtnKind) (high : Bool) (destBits : UInt32)
       (vd vn : Reg)
   | vSatUnary (kind : VSatUnaryKind) (size : VecSize) (vd vn : Reg)
+  | vAddhn (subtract round high : Bool) (destBits : UInt32)
+      (vd vn vm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where
