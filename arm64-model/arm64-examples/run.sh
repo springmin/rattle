@@ -526,6 +526,12 @@ set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fallocate failed: exit=$rc" >&2; exit 1; }
 echo "ok fallocate: exit=$rc"
 
+# msync: shared file mapping writeback and msync validation
+build "$here/syscalls/msync.S" "$tmp/msync"
+set +e; ( cd "$tmp" && "$runner" ./msync ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "msync failed: exit=$rc" >&2; exit 1; }
+echo "ok msync: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

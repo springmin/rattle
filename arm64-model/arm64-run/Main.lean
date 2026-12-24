@@ -2711,6 +2711,20 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 st := s'.setReg (x 0) 0
             else if nr == Linux.sysMprotect then
               st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMsync then
+              let addr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if (addr &&& 0xFFF) != 0 ||
+                  (flags &&& ~~~Linux.msyncSupportedFlagsMask) != 0 ||
+                  ((flags &&& Linux.msAsync) != 0 &&
+                    (flags &&& Linux.msSync) != 0) then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let size := (len + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                let uEnd := addr + size
+                fsFiles := flushSharedRegions proc.mem proc.regions fsFiles addr uEnd
+                st := s'.setReg (x 0) 0
             else if nr == Linux.sysStatfs then
               let pathPtr := s'.getReg (x 0)
               let buf := s'.getReg (x 1)

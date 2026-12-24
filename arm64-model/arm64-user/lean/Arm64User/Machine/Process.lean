@@ -735,6 +735,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .fchmodat2 _ _ _ _ => (p, errnoValue enosys)
   | .fallocate _ _ _ _ => (p, errnoValue enosys)
   | .openat2 _ _ _ _ => (p, errnoValue enosys)
+  | .msync _ _ _ => (p, errnoValue enosys)
   | .schedSetparam _ _ => (p, errnoValue enosys)
   | .schedSetscheduler _ _ _ => (p, errnoValue enosys)
   | .schedGetscheduler _ => (p, p.schedPolicy)
@@ -1849,6 +1850,23 @@ def ProcessTable.munmapSyscall (t : ProcessTable) (pid addr len : UInt64) :
         let p' := { p with fileMappings := mappings }
         let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
         ({ t with entries := entries', filesystem := fs }, 0)
+
+def ProcessTable.msyncSyscall (t : ProcessTable) (pid addr len flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (addr &&& 0xFFF) != 0 ||
+          (flags &&& ~~~msyncSupportedFlagsMask) != 0 ||
+          ((flags &&& msAsync) != 0 && (flags &&& msSync) != 0) then
+        (t, errnoValue einval)
+      else
+        let size := pageAlignUp len
+        let uStart := addr
+        let uEnd := addr + size
+        let fs := p.fileMappings.foldl (fun fs m =>
+          writeMappingBack p.machine.cpu.mem fs m uStart uEnd) t.filesystem
+        ({ t with filesystem := fs }, 0)
 
 def ProcessTable.memfdCreateSyscall (t : ProcessTable) (pid namePtr flags : UInt64) :
     ProcessTable × UInt64 :=
@@ -4659,6 +4677,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .fdatasync fd => t.fsyncSyscall pid fd
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset
       | .munmap addr len => t.munmapSyscall pid addr len
+      | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .pipe2 fdsPtr flags => t.pipe2Syscall pid fdsPtr flags
       | .read fd buf count => t.readSyscall pid fd buf count
       | .write fd buf count => t.writeSyscall pid fd buf count

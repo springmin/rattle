@@ -28,6 +28,16 @@ abbrev pub sysBrk : ℕ
 sysBrk = 214
 abbrev pub sysMmap : ℕ
 sysMmap = 222
+abbrev pub sysMsync : ℕ
+sysMsync = 227
+abbrev pub msAsync : ℕ
+msAsync = 1
+abbrev pub msInvalidate : ℕ
+msInvalidate = 2
+abbrev pub msSync : ℕ
+msSync = 4
+abbrev pub msyncSupportedFlagsMask : ℕ
+msyncSupportedFlagsMask = 7
 abbrev pub sysClockGettime : ℕ
 sysClockGettime = 113
 abbrev pub sysRtSigaction : ℕ
