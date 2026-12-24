@@ -506,6 +506,8 @@ pub data Instr : Type 0 where
   vScalarSqdmulh : Bool → ℕ → Reg → Reg → Reg → Instr
   vShiftSatImm : ℕ → VecSize → ℕ → Reg → Reg → Instr
   vNarrowShift : ℕ → Bool → ℕ → ℕ → Reg → Reg → Instr
+  vMinMaxP : VecSize → ℕ → Reg → Reg → Reg → Instr
+  vHAddSub : ℕ → VecSize → Reg → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5329,3 +5331,27 @@ abbrev pub vNarrowShiftSqshrunBase : ℕ
 vNarrowShiftSqshrunBase = 0x2F008400
 abbrev pub vNarrowShiftSqrshrunBase : ℕ
 vNarrowShiftSqrshrunBase = 0x2F008C00
+abbrev pub vMinMaxPMask : ℕ
+vMinMaxPMask = 0x3F20FC00
+abbrev pub vMinMaxPSmaxBase : ℕ
+vMinMaxPSmaxBase = 0x0E20A400
+abbrev pub vMinMaxPSminBase : ℕ
+vMinMaxPSminBase = 0x0E20AC00
+abbrev pub vMinMaxPUmaxBase : ℕ
+vMinMaxPUmaxBase = 0x2E20A400
+abbrev pub vMinMaxPUminBase : ℕ
+vMinMaxPUminBase = 0x2E20AC00
+abbrev pub vHAddSubMask : ℕ
+vHAddSubMask = 0x3F20FC00
+abbrev pub vHAddSubShaddBase : ℕ
+vHAddSubShaddBase = 0x0E200400
+abbrev pub vHAddSubUhaddBase : ℕ
+vHAddSubUhaddBase = 0x2E200400
+abbrev pub vHAddSubSrhaddBase : ℕ
+vHAddSubSrhaddBase = 0x0E201400
+abbrev pub vHAddSubUrhaddBase : ℕ
+vHAddSubUrhaddBase = 0x2E201400
+abbrev pub vHAddSubShsubBase : ℕ
+vHAddSubShsubBase = 0x0E202400
+abbrev pub vHAddSubUhsubBase : ℕ
+vHAddSubUhsubBase = 0x2E202400

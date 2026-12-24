@@ -214,6 +214,12 @@ set +e; "$runner" "$tmp/simd_clz_addhn"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_clz_addhn failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_clz_addhn: exit=$rc"
 
+# simd_pair_half: AdvSIMD pairwise max/min and halving add/sub
+build_arch armv8.3-a+fp16 "$here/vector/simd_pair_half.S" "$tmp/simd_pair_half"
+set +e; "$runner" "$tmp/simd_pair_half"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_pair_half failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_pair_half: exit=$rc"
+
 # simd_mul_long: AdvSIMD widening multiply-accumulate/subtract
 build_arch armv8.3-a+fp16 "$here/vector/simd_mul_long.S" "$tmp/simd_mul_long"
 set +e; "$runner" "$tmp/simd_mul_long"; rc=$?; set -e

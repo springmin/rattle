@@ -5290,6 +5290,21 @@ def floorDivIntNat (v : Int) (d : Nat) : Int :=
   if v >= 0 then v / (d : Int)
   else -((-v + (d : Int) - 1) / (d : Int))
 
+def vHAddSubLane (kind : VHAddSubKind) (bits : Nat) (x y : UInt64) : UInt64 :=
+  let isUnsigned : Bool :=
+    kind == .uhadd || kind == .urhadd || kind == .uhsub
+  let isSub : Bool := kind == .shsub || kind == .uhsub
+  let rounding : Bool := kind == .srhadd || kind == .urhadd
+  let a : Int :=
+    if isUnsigned then ((x &&& laneMaskN bits).toNat : Int)
+    else laneSignedN x bits
+  let b : Int :=
+    if isUnsigned then ((y &&& laneMaskN bits).toNat : Int)
+    else laneSignedN y bits
+  let raw := if isSub then a - b else a + b
+  let adj := if rounding then raw + 1 else raw
+  signedLaneToBits (floorDivIntNat adj 2) bits &&& laneMaskN bits
+
 def sveRoundShiftZ (unsigned : Bool) (bits vl : Nat) (pred : PReg)
     (zd : ZReg) (amount : Nat) : ZReg :=
   let mask := laneMaskN bits
@@ -10911,6 +10926,8 @@ def instrNeedsFa64 : Instr → Bool
   | .vSubSize _ _ _ _ => true
   | .vMulSize _ _ _ _ => true
   | .vMinMax _ _ _ _ _ => true
+  | .vFp (.vMinMaxP _ _ _ _ _) => true
+  | .vFp (.vHAddSub _ _ _ _ _) => true
   | .vCmp _ _ _ _ _ => true
   | .vMla _ _ _ _ _ => true
   | .vUnary _ _ _ _ => true
@@ -11885,6 +11902,21 @@ def execCore (s : State) (i : Instr) : Outcome :=
       | .cmpZero size kind rd rn =>
           let r := vecMap1 size (fun x => vecFpCmpLane size kind x 0)
             (s.fp.getV rn)
+          .running { next with fp := s.fp.setV rd r }
+      | .vMinMaxP size op rd rn rm =>
+          let bits := vecSizeBits size
+          let f : UInt64 → UInt64 → UInt64 :=
+            match op with
+            | .smax => fun x y => if laneSignedN x bits >= laneSignedN y bits then x else y
+            | .smin => fun x y => if laneSignedN x bits <= laneSignedN y bits then x else y
+            | .umax => fun x y => if x >= y then x else y
+            | .umin => fun x y => if x <= y then x else y
+          let r := vecPairwise size f (s.fp.getV rn) (s.fp.getV rm)
+          .running { next with fp := s.fp.setV rd r }
+      | .vHAddSub kind size rd rn rm =>
+          let bits := vecSizeBits size
+          let r := vecMap2 size (vHAddSubLane kind bits)
+            (s.fp.getV rn) (s.fp.getV rm)
           .running { next with fp := s.fp.setV rd r }
       | .dp2W kind rd rn rm =>
           let a := (s.getReg rn).toUInt32

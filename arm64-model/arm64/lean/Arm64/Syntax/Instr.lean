@@ -34,6 +34,10 @@ inductive VMinMaxKind where
   | smax | smin | umax | umin
 deriving DecidableEq, Repr, Inhabited
 
+inductive VHAddSubKind where
+  | shadd | uhadd | srhadd | urhadd | shsub | uhsub
+deriving DecidableEq, Repr, Inhabited
+
 inductive VSatKind where
   | sqadd | uqadd | sqsub | uqsub | sabd | uabd
 deriving DecidableEq, Repr, Inhabited
@@ -1020,6 +1024,8 @@ inductive VecFpOp where
   | cvtInt (size : VecSize) (mode : FCvtIntSKind) (rd rn : Reg)
   | cmp (size : VecSize) (op : VecFpCmpKind) (rd rn rm : Reg)
   | cmpZero (size : VecSize) (op : VecFpCmpKind) (rd rn : Reg)
+  | vMinMaxP (size : VecSize) (op : VMinMaxKind) (rd rn rm : Reg)
+  | vHAddSub (kind : VHAddSubKind) (size : VecSize) (rd rn rm : Reg)
   | dp2W (kind : Dp2WKind) (rd rn rm : Reg)
   | crc32 (kind : Crc32Kind) (rd rn rm : Reg)
   | misc (op : MiscOp)

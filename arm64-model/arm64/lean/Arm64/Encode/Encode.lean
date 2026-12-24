@@ -585,6 +585,24 @@ def encode (i : Instr) : UInt32 :=
           if base == 0 then 0
           else base ||| vecSizeQBit size ||| (rn.val.toUInt32 <<< 5)
             ||| rd.val.toUInt32
+      | .vMinMaxP size op rd rn rm =>
+          let base : UInt32 :=
+            match op with
+            | .smax => 0x0E20A400
+            | .smin => 0x0E20AC00
+            | .umax => 0x2E20A400
+            | .umin => 0x2E20AC00
+          vec3SameEncode base size rd rn rm
+      | .vHAddSub kind size rd rn rm =>
+          let base : UInt32 :=
+            match kind with
+            | .shadd => 0x0E200400
+            | .uhadd => 0x2E200400
+            | .srhadd => 0x0E201400
+            | .urhadd => 0x2E201400
+            | .shsub => 0x0E202400
+            | .uhsub => 0x2E202400
+          vec3SameEncode base size rd rn rm
       | .dp2W kind rd rn rm =>
           let opcode : UInt32 :=
             match kind with

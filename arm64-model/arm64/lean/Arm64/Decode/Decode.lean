@@ -6449,6 +6449,46 @@ def decode? (w : UInt32) : Option Instr :=
     match vecSizeOf? (field w 30 1) (field w 22 2) with
     | some vs => some (.vMulSize vs (regField w 0) (regField w 5) (regField w 16))
     | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E20A400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vMinMaxP vs .smax (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E20AC00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vMinMaxP vs .smin (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E20A400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vMinMaxP vs .umax (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E20AC00 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vMinMaxP vs .umin (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E200400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vHAddSub .shadd vs (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E200400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vHAddSub .uhadd vs (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E201400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vHAddSub .srhadd vs (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E201400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vHAddSub .urhadd vs (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x0E202400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vHAddSub .shsub vs (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0x3F20FC00) = 0x2E202400 then
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs => some (.vFp (.vHAddSub .uhsub vs (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
   else if (w &&& 0x3F20FC00) = 0x0E206400 then
     match vecSizeOf? (field w 30 1) (field w 22 2) with
     | some vs => some (.vMinMax vs .smax (regField w 0) (regField w 5) (regField w 16))
