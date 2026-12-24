@@ -98,6 +98,11 @@ inductive Syscall where
   | mprotect (addr len prot : UInt64)
   | msync (addr len flags : UInt64)
   | madvise (addr len advice : UInt64)
+  | mlock (addr len : UInt64)
+  | munlock (addr len : UInt64)
+  | mlockall (flags : UInt64)
+  | munlockall
+  | mlock2 (addr len flags : UInt64)
   | uname (buf : UInt64)
   | execve (path argv envp : UInt64)
   | getpid
@@ -233,6 +238,11 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 226 => .mprotect a0 a1 a2
   | 227 => .msync a0 a1 a2
   | 233 => .madvise a0 a1 a2
+  | 228 => .mlock a0 a1
+  | 229 => .munlock a0 a1
+  | 230 => .mlockall a0
+  | 231 => .munlockall
+  | 284 => .mlock2 a0 a1 a2
   | 160 => .uname a0
   | 220 => .clone a0 a1 a2 a3 a4
   | 154 => .setpgid a0 a1

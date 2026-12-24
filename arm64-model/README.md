@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6035 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1121 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1141 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1509,6 +1509,10 @@ Implemented in `arm64/lean`:
   `MADV_DONTNEED`/`MADV_DONTNEED_LOCKED` page zeroing with adjacent-page and
   canary preservation, and non-destructive advice acceptance, tested in
   `Arm64Example/UserMadvise.lean`;
+  `mlock(228)`/`munlock(229)`/`mlockall(230)`/`munlockall(231)`/
+  `mlock2(284)` resident-memory semantics with `MLOCK_ONFAULT`, `MCL_CURRENT`/
+  `MCL_FUTURE`/`MCL_ONFAULT` flag validation and `EINVAL`/`ESRCH` paths,
+  tested in `Arm64Example/UserMlock.lean`;
   directory/path syscalls `mkdirat`,
   `unlinkat`, `symlinkat`, `readlinkat`, `getdents64` (linux_dirent64
   `d_type`/`d_reclen` encoding, directory offsets), directory/symlink
@@ -1629,7 +1633,8 @@ Implemented in `arm64/lean`:
   options (`prctl.S`), scheduler priority/policy syscalls (`sched_priority.S`),
   fd-range close (`close_range.S`), filesystem stats (`statfs.S`),
   file allocation (`fallocate.S`), mapping sync (`msync.S`),
-  memory advice (`madvise.S`), extended open (`openat2.S`),
+  memory advice (`madvise.S`), memory locking (`mlock.S`),
+  extended open (`openat2.S`),
   timespec epoll wait (`epoll_pwait2.S`), socket send/recv
   (`sendto_recvfrom.S`, `sendmsg_recvmsg.S`), anonymous memory files
   (`memfd.S`),
@@ -1785,6 +1790,12 @@ Implemented in `arm64/lean`:
   page span while preserving adjacent pages, non-destructive `MADV_NORMAL`/
   `MADV_FREE` and zero-length behavior, validated by
   `Arm64Example/UserMadvise.lean` and `arm64-examples/syscalls/madvise.S`
+- `arm64-run` memory locking syscalls: `mlock`/`munlock` aligned and
+  zero-length success (unaligned accepted per Linux), `mlock2` only
+  `MLOCK_ONFAULT(1)` allowed, `mlockall` requires a non-empty subset of
+  `MCL_CURRENT|MCL_FUTURE` with optional `MCL_ONFAULT(4)`, and `munlockall`,
+  validated by `Arm64Example/UserMlock.lean` and
+  `arm64-examples/syscalls/mlock.S`
 - `arm64-run` directory/path syscalls: `mkdirat`, `symlinkat`, `readlinkat`,
   `getdents64` with `linux_dirent64` entries and offsets, `unlinkat` file/symlink/
   directory removal and `EEXIST`/`EISDIR`/`ENOTDIR`/`ENOTEMPTY`/`EINVAL` errors,

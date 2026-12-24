@@ -32,6 +32,26 @@ abbrev pub sysMsync : ℕ
 sysMsync = 227
 abbrev pub sysMadvise : ℕ
 sysMadvise = 233
+abbrev pub sysMlock : ℕ
+sysMlock = 228
+abbrev pub sysMunlock : ℕ
+sysMunlock = 229
+abbrev pub sysMlockall : ℕ
+sysMlockall = 230
+abbrev pub sysMunlockall : ℕ
+sysMunlockall = 231
+abbrev pub sysMlock2 : ℕ
+sysMlock2 = 284
+abbrev pub mlockOnfault : ℕ
+mlockOnfault = 1
+abbrev pub mclCurrent : ℕ
+mclCurrent = 1
+abbrev pub mclFuture : ℕ
+mclFuture = 2
+abbrev pub mclOnfault : ℕ
+mclOnfault = 4
+abbrev pub mclSupportedFlagsMask : ℕ
+mclSupportedFlagsMask = 7
 abbrev pub madvDontneed : ℕ
 madvDontneed = 4
 abbrev pub madvFree : ℕ

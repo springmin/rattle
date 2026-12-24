@@ -2742,6 +2742,23 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 st := { (s'.setReg (x 0) 0) with mem := mem }
               else
                 st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMlock || nr == Linux.sysMunlock then
+              st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMlock2 then
+              let flags := s'.getReg (x 2)
+              if (flags &&& ~~~Linux.mlockOnfault) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMlockall then
+              let flags := s'.getReg (x 0)
+              if (flags &&& ~~~Linux.mclSupportedFlagsMask) != 0 ||
+                  (flags &&& (Linux.mclCurrent ||| Linux.mclFuture)) == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMunlockall then
+              st := s'.setReg (x 0) 0
             else if nr == Linux.sysStatfs then
               let pathPtr := s'.getReg (x 0)
               let buf := s'.getReg (x 1)

@@ -1922,6 +1922,42 @@ def ProcessTable.madviseSyscall (t : ProcessTable) (pid addr len advice : UInt64
         ({ t with entries := entries' }, 0)
       else (t, 0)
 
+def ProcessTable.mlockSyscall (t : ProcessTable) (pid _addr _len : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ => (t, 0)
+
+def ProcessTable.munlockSyscall (t : ProcessTable) (pid _addr _len : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ => (t, 0)
+
+def ProcessTable.mlockallSyscall (t : ProcessTable) (pid flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~mclSupportedFlagsMask) != 0 ||
+      (flags &&& (mclCurrent ||| mclFuture)) == 0 then
+    (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some _ => (t, 0)
+
+def ProcessTable.munlockallSyscall (t : ProcessTable) (pid : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ => (t, 0)
+
+def ProcessTable.mlock2Syscall (t : ProcessTable) (pid _addr _len flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~mlockOnfault) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some _ => (t, 0)
+
 def ProcessTable.memfdCreateSyscall (t : ProcessTable) (pid namePtr flags : UInt64) :
     ProcessTable × UInt64 :=
   let flags32 := flags &&& 0xFFFFFFFF
@@ -4926,6 +4962,11 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .munmap addr len => t.munmapSyscall pid addr len
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
+      | .mlock addr len => t.mlockSyscall pid addr len
+      | .munlock addr len => t.munlockSyscall pid addr len
+      | .mlockall flags => t.mlockallSyscall pid flags
+      | .munlockall => t.munlockallSyscall pid
+      | .mlock2 addr len flags => t.mlock2Syscall pid addr len flags
       | .pipe2 fdsPtr flags => t.pipe2Syscall pid fdsPtr flags
       | .read fd buf count => t.readSyscall pid fd buf count
       | .write fd buf count => t.writeSyscall pid fd buf count

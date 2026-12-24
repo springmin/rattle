@@ -550,6 +550,12 @@ set +e; ( cd "$tmp" && "$runner" ./madvise ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "madvise failed: exit=$rc" >&2; exit 1; }
 echo "ok madvise: exit=$rc"
 
+# mlock: mlock/munlock resident-memory no-op semantics
+build "$here/syscalls/mlock.S" "$tmp/mlock"
+set +e; ( cd "$tmp" && "$runner" ./mlock ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mlock failed: exit=$rc" >&2; exit 1; }
+echo "ok mlock: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 
