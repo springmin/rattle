@@ -1302,7 +1302,10 @@ def fpCompareHFlags (x y : UInt64) : Flags :=
 
 def vecFpFmaLane (size : VecSize) (addend x y : UInt64) : UInt64 :=
   match size with
-  | .h8 | .h4 => fmaBits 16 addend x y
+  | .h8 | .h4 =>
+      match fpProcessNaNs3? 16 addend x y with
+      | some n => n
+      | none => fmaBits 16 addend x y &&& 0xFFFF
   | .s4 | .s2 => fmaBits 32 addend x y
   | .d2 => fmaBits 64 addend x y
   | _ => 0
@@ -1830,8 +1833,11 @@ def vecFpUnaryLane (size : VecSize) (op : VecFpUnaryKind) (x : UInt64) : UInt64 
   | .h8, .fabs | .h4, .fabs => x &&& 0x7FFF
   | .h8, .fneg | .h4, .fneg => x ^^^ 0x8000
   | .h8, .fsqrt | .h4, .fsqrt =>
-      (f32ToFp16Bits (bitsFloat32 (Float32.sqrt
-        (float32Bits (fp16ToFloat32Bits x.toUInt32))))).toUInt64
+      match fpArithNaN? 16 x 0 with
+      | some n => n
+      | none =>
+          (f32ToFp16Bits (bitsFloat32 (Float32.sqrt
+            (float32Bits (fp16ToFloat32Bits x.toUInt32))))).toUInt64
   | _, _ => 0
 
 def vecFpCvtLane (size : VecSize) (op : VecFpCvtKind) (x : UInt64) : UInt64 :=

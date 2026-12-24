@@ -172,6 +172,12 @@ set +e; "$runner" "$tmp/fp_pair_reduce"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_pair_reduce failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_pair_reduce: exit=$rc"
 
+# fp_vector_h: AdvSIMD FP16 vector arithmetic, unary ops and FMA
+build_arch armv8.3-a+fp16 "$here/vector/fp_vector_h.S" "$tmp/fp_vector_h"
+set +e; "$runner" "$tmp/fp_vector_h"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_vector_h failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_vector_h: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

@@ -1503,6 +1503,50 @@ private def decodeFpPair? (w : UInt32) : Option Instr :=
       if q then some (.vFp (.misc (.faddp .d2 rd rn rm))) else none
   | _ => none
 
+private def isVecFpHBinKey (key : UInt32) : Bool :=
+  match key with
+  | 0x0E401400 | 0x0EC01400 | 0x2E401C00 | 0x2E403C00
+  | 0x0E403400 | 0x0EC03400 | 0x0E400400 | 0x0EC00400
+  | 0x0E400C00 | 0x0EC00C00 => true
+  | _ => false
+
+private def decodeVecFpHBin? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBFE0FC00
+  let q := ((w >>> 30) &&& 1) != 0
+  let size : VecSize := if q then .h8 else .h4
+  let rd := regField w 0
+  let rn := regField w 5
+  let rm := regField w 16
+  let mk (kind : VecFpBinKind) : Option Instr :=
+    some (.vFp (.bin size kind rd rn rm))
+  match key with
+  | 0x0E401400 => mk .fadd
+  | 0x0EC01400 => mk .fsub
+  | 0x2E401C00 => mk .fmul
+  | 0x2E403C00 => mk .fdiv
+  | 0x0E403400 => mk .fmax
+  | 0x0EC03400 => mk .fmin
+  | 0x0E400400 => mk .fmaxnm
+  | 0x0EC00400 => mk .fminnm
+  | 0x0E400C00 => some (.vFp (.mla size false rd rn rm))
+  | 0x0EC00C00 => some (.vFp (.mla size true rd rn rm))
+  | _ => none
+
+private def isVecFpHUnaryKey (key : UInt32) : Bool :=
+  key == 0x0EF8F800 || key == 0x2EF8F800 || key == 0x2EF9F800
+
+private def decodeVecFpHUnary? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBFFFFC00
+  let q := ((w >>> 30) &&& 1) != 0
+  let size : VecSize := if q then .h8 else .h4
+  let rd := regField w 0
+  let rn := regField w 5
+  let kind : VecFpUnaryKind :=
+    if key == 0x0EF8F800 then .fabs
+    else if key == 0x2EF8F800 then .fneg
+    else .fsqrt
+  some (.vFp (.unary size kind rd rn))
+
 private def decodeFpMem? (w : UInt32) : Option Instr :=
   let key := (w &&& 0xFFE00C00) &&& ~~~0x40000000
   let isDouble := (w &&& 0x40000000) != 0
@@ -5962,6 +6006,10 @@ def decode? (w : UInt32) : Option Instr :=
     | none => none
   else if isFpPairKey (w &&& 0xBFE0FC00) then
     decodeFpPair? w
+  else if isVecFpHBinKey (w &&& 0xBFE0FC00) then
+    decodeVecFpHBin? w
+  else if isVecFpHUnaryKey (w &&& 0xBFFFFC00) then
+    decodeVecFpHUnary? w
   else if (w &&& 0xBFE00400) = 0x2E000000 then
     let q := field w 30 1
     let idx := field w 11 4

@@ -409,26 +409,58 @@ def encode (i : Instr) : UInt32 :=
   | .vFp op =>
       match op with
       | .bin size kind rd rn rm =>
-          let base : UInt32 :=
-            match kind with
-            | .fadd => 0x0E20D400
-            | .fsub => 0x0EA0D400
-            | .fmul => 0x2E20DC00
-            | .fdiv => 0x2E20FC00
-            | .fmax => 0x0E20F400
-            | .fmin => 0x0EA0F400
-            | .fmaxnm => 0x0E20C400
-            | .fminnm => 0x0EA0C400
-          vecFp3SameEncode base size rd rn rm
+          match size with
+          | .h4 | .h8 =>
+              let base : UInt32 :=
+                match kind with
+                | .fadd => 0x0E401400
+                | .fsub => 0x0EC01400
+                | .fmul => 0x2E401C00
+                | .fdiv => 0x2E403C00
+                | .fmax => 0x0E403400
+                | .fmin => 0x0EC03400
+                | .fmaxnm => 0x0E400400
+                | .fminnm => 0x0EC00400
+              base ||| vecSizeQBit size ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | _ =>
+              let base : UInt32 :=
+                match kind with
+                | .fadd => 0x0E20D400
+                | .fsub => 0x0EA0D400
+                | .fmul => 0x2E20DC00
+                | .fdiv => 0x2E20FC00
+                | .fmax => 0x0E20F400
+                | .fmin => 0x0EA0F400
+                | .fmaxnm => 0x0E20C400
+                | .fminnm => 0x0EA0C400
+              vecFp3SameEncode base size rd rn rm
       | .unary size kind rd rn =>
-          let base : UInt32 :=
-            match kind with
-            | .fabs => 0x0EA0F800
-            | .fneg => 0x2EA0F800
-            | .fsqrt => 0x2EA1F800
-          vecFpUnaryEncode base size rd rn
+          match size with
+          | .h4 | .h8 =>
+              let base : UInt32 :=
+                match kind with
+                | .fabs => 0x0EF8F800
+                | .fneg => 0x2EF8F800
+                | .fsqrt => 0x2EF9F800
+              base ||| vecSizeQBit size ||| (rn.val.toUInt32 <<< 5)
+                ||| rd.val.toUInt32
+          | _ =>
+              let base : UInt32 :=
+                match kind with
+                | .fabs => 0x0EA0F800
+                | .fneg => 0x2EA0F800
+                | .fsqrt => 0x2EA1F800
+              vecFpUnaryEncode base size rd rn
       | .mla size sub rd rn rm =>
-          vecFp3SameEncode (if sub then (0x0EA0CC00 : UInt32) else (0x0E20CC00 : UInt32)) size rd rn rm
+          match size with
+          | .h4 | .h8 =>
+              let base : UInt32 :=
+                if sub then 0x0EC00C00 else 0x0E400C00
+              base ||| vecSizeQBit size ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | _ =>
+              vecFp3SameEncode (if sub then (0x0EA0CC00 : UInt32) else (0x0E20CC00 : UInt32)) size rd rn rm
       | .cvt size kind rd rn =>
           let base : UInt32 :=
             match kind with

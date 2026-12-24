@@ -5098,3 +5098,33 @@ abbrev pub vFpReduceHMaxnmBase : ℕ
 vFpReduceHMaxnmBase = 0x0E30C800
 abbrev pub vFpReduceHMinnmBase : ℕ
 vFpReduceHMinnmBase = 0x0EB0C800
+abbrev pub vFpVecHMask : ℕ
+vFpVecHMask = 0xBFE0FC00
+abbrev pub vFpVecHUnaryMask : ℕ
+vFpVecHUnaryMask = 0xBFFFFC00
+abbrev pub vFpVecHFaddBase : ℕ
+vFpVecHFaddBase = 0x0E401400
+abbrev pub vFpVecHFsubBase : ℕ
+vFpVecHFsubBase = 0x0EC01400
+abbrev pub vFpVecHFmulBase : ℕ
+vFpVecHFmulBase = 0x2E401C00
+abbrev pub vFpVecHFdivBase : ℕ
+vFpVecHFdivBase = 0x2E403C00
+abbrev pub vFpVecHFmaxBase : ℕ
+vFpVecHFmaxBase = 0x0E403400
+abbrev pub vFpVecHFminBase : ℕ
+vFpVecHFminBase = 0x0EC03400
+abbrev pub vFpVecHFmaxnmBase : ℕ
+vFpVecHFmaxnmBase = 0x0E400400
+abbrev pub vFpVecHFminnmBase : ℕ
+vFpVecHFminnmBase = 0x0EC00400
+abbrev pub vFpVecHFmlaBase : ℕ
+vFpVecHFmlaBase = 0x0E400C00
+abbrev pub vFpVecHFmlsBase : ℕ
+vFpVecHFmlsBase = 0x0EC00C00
+abbrev pub vFpVecHFabsBase : ℕ
+vFpVecHFabsBase = 0x0EF8F800
+abbrev pub vFpVecHFnegBase : ℕ
+vFpVecHFnegBase = 0x2EF8F800
+abbrev pub vFpVecHFsqrtBase : ℕ
+vFpVecHFsqrtBase = 0x2EF9F800
