@@ -909,6 +909,52 @@ prctlMaxSignal = 64
 abbrev pub prctlDefaultDumpable : ℕ
 prctlDefaultDumpable = 1
 
+-- Scheduler priority, policy and nice-range ABI constants.
+abbrev pub sysSchedSetparam : ℕ
+sysSchedSetparam = 118
+abbrev pub sysSchedSetscheduler : ℕ
+sysSchedSetscheduler = 119
+abbrev pub sysSchedGetscheduler : ℕ
+sysSchedGetscheduler = 120
+abbrev pub sysSchedGetparam : ℕ
+sysSchedGetparam = 121
+abbrev pub sysSchedGetPriorityMax : ℕ
+sysSchedGetPriorityMax = 125
+abbrev pub sysSchedGetPriorityMin : ℕ
+sysSchedGetPriorityMin = 126
+abbrev pub sysSchedRrGetInterval : ℕ
+sysSchedRrGetInterval = 127
+abbrev pub sysSetpriority : ℕ
+sysSetpriority = 140
+abbrev pub sysGetpriority : ℕ
+sysGetpriority = 141
+abbrev pub prioProcess : ℕ
+prioProcess = 0
+abbrev pub prioPgrp : ℕ
+prioPgrp = 1
+abbrev pub prioUser : ℕ
+prioUser = 2
+abbrev pub schedOther : ℕ
+schedOther = 0
+abbrev pub schedFifo : ℕ
+schedFifo = 1
+abbrev pub schedRr : ℕ
+schedRr = 2
+abbrev pub schedBatch : ℕ
+schedBatch = 3
+abbrev pub schedIdle : ℕ
+schedIdle = 5
+abbrev pub schedParamSize : ℕ
+schedParamSize = 4
+abbrev pub schedRtPriorityMin : ℕ
+schedRtPriorityMin = 1
+abbrev pub schedRtPriorityMax : ℕ
+schedRtPriorityMax = 99
+abbrev pub schedRrIntervalNs : ℕ
+schedRrIntervalNs = 100000000
+abbrev pub niceRawBase : ℕ
+niceRawBase = 20
+
 -- Process credential and supplementary-group constants.
 abbrev pub sysSetregid : ℕ
 sysSetregid = 143

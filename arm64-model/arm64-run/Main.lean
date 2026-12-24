@@ -700,6 +700,9 @@ private structure RunnerProcess where
   suid : UInt64 := 0
   fsuid : UInt64 := 0
   cpuAffinity : UInt64 := affinityActiveMask
+  nice : Int := 0
+  schedPolicy : UInt64 := schedOther
+  schedPriority : UInt64 := 0
   gid : UInt64 := 0
   egid : UInt64 := 0
   sgid : UInt64 := 0
@@ -3927,6 +3930,178 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               let mem :=
                 if nodePtr != 0 then mem.write32 nodePtr affinityNodeId.toUInt32 else mem
               st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysSchedGetscheduler then
+              let pidArg := s'.getReg (x 0)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcessIndex? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some ti =>
+                  let target := if targetPid == t0.pid then proc else processes[ti]!
+                  st := s'.setReg (x 0) target.schedPolicy
+            else if nr == Linux.sysSchedGetparam then
+              let pidArg := s'.getReg (x 0)
+              let paramPtr := s'.getReg (x 1)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcessIndex? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some ti =>
+                  if paramPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let target := if targetPid == t0.pid then proc else processes[ti]!
+                    let mem := s'.mem.write32 paramPtr target.schedPriority.toUInt32
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysSchedSetparam then
+              let pidArg := s'.getReg (x 0)
+              let paramPtr := s'.getReg (x 1)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcessIndex? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some ti =>
+                  let target := if targetPid == t0.pid then proc else processes[ti]!
+                  if paramPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let prio := (s'.mem.read32 paramPtr).toUInt64
+                    if !schedPolicyPriorityValid target.schedPolicy prio then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if proc.euid != 0 &&
+                        (schedPolicyRt target.schedPolicy ||
+                          (targetPid != t0.pid && target.uid != proc.uid &&
+                            target.euid != proc.euid)) then
+                      st := s'.setReg (x 0) (errnoValue eperm)
+                    else
+                      if targetPid == t0.pid then
+                        proc := { proc with schedPriority := prio }
+                      else
+                        processes := updateProcess processes { target with schedPriority := prio }
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSchedSetscheduler then
+              let pidArg := s'.getReg (x 0)
+              let policy := s'.getReg (x 1)
+              let paramPtr := s'.getReg (x 2)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcessIndex? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some ti =>
+                  let target := if targetPid == t0.pid then proc else processes[ti]!
+                  if !schedPolicyValid policy then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if paramPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let prio := (s'.mem.read32 paramPtr).toUInt64
+                    if !schedPolicyPriorityValid policy prio then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if proc.euid != 0 &&
+                        (schedPolicyRt policy ||
+                          (targetPid != t0.pid && target.uid != proc.uid &&
+                            target.euid != proc.euid)) then
+                      st := s'.setReg (x 0) (errnoValue eperm)
+                    else
+                      if targetPid == t0.pid then
+                        proc := { proc with schedPolicy := policy, schedPriority := prio }
+                      else
+                        processes := updateProcess processes
+                          { target with schedPolicy := policy, schedPriority := prio }
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSchedGetPriorityMax then
+              let policy := s'.getReg (x 0)
+              match schedPolicyPriorityMax? policy with
+              | some v => st := s'.setReg (x 0) v
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysSchedGetPriorityMin then
+              let policy := s'.getReg (x 0)
+              match schedPolicyPriorityMin? policy with
+              | some v => st := s'.setReg (x 0) v
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysSchedRrGetInterval then
+              let pidArg := s'.getReg (x 0)
+              let intervalPtr := s'.getReg (x 1)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcessIndex? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some ti =>
+                  if intervalPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let target := if targetPid == t0.pid then proc else processes[ti]!
+                    let nsec : UInt64 :=
+                      if target.schedPolicy == schedRr then schedRrIntervalNs else 0
+                    let mem := (s'.mem.write64 intervalPtr 0).write64 (intervalPtr + 8) nsec
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysGetpriority then
+              let which := s'.getReg (x 0)
+              let who := s'.getReg (x 1)
+              if which == prioProcess then
+                let targetPid := if who == 0 then t0.pid else who
+                match findProcessIndex? processes targetPid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some ti =>
+                    let target := if targetPid == t0.pid then proc else processes[ti]!
+                    st := s'.setReg (x 0) (niceRawValue target.nice)
+              else if which == prioPgrp || which == prioUser then
+                let key :=
+                  if which == prioPgrp then (if who == 0 then proc.pgid else who)
+                  else (if who == 0 then proc.uid else who)
+                let mut found := false
+                let mut minNice : Int := 0
+                for i in [:processes.size] do
+                  let q := processes[i]!
+                  let keyq := if which == prioPgrp then q.pgid else q.uid
+                  if keyq == key then
+                    if !found || q.nice < minNice then
+                      minNice := q.nice
+                    found := true
+                if !found then
+                  st := s'.setReg (x 0) (errnoValue esrch)
+                else
+                  st := s'.setReg (x 0) (niceRawValue minNice)
+              else
+                st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysSetpriority then
+              let which := s'.getReg (x 0)
+              let who := s'.getReg (x 1)
+              let prioArg := s'.getReg (x 2)
+              if which != prioProcess && which != prioPgrp && which != prioUser then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let newNice := clampNiceValue (int32OfUInt64 prioArg)
+                let mut found := false
+                let mut allowed := true
+                for i in [:processes.size] do
+                  let q := processes[i]!
+                  let isMatch :=
+                    if which == prioProcess then
+                      q.pid == (if who == 0 then t0.pid else who)
+                    else if which == prioPgrp then
+                      q.pgid == (if who == 0 then proc.pgid else who)
+                    else q.uid == (if who == 0 then proc.uid else who)
+                  if isMatch then
+                    found := true
+                    if proc.euid != 0 &&
+                        (newNice < q.nice ||
+                          (q.uid != proc.uid && q.euid != proc.euid)) then
+                      allowed := false
+                if !found then
+                  st := s'.setReg (x 0) (errnoValue esrch)
+                else if !allowed then
+                  st := s'.setReg (x 0) (errnoValue eacces)
+                else
+                  for i in [:processes.size] do
+                    let q := processes[i]!
+                    let isMatch :=
+                      if which == prioProcess then
+                        q.pid == (if who == 0 then t0.pid else who)
+                      else if which == prioPgrp then
+                        q.pgid == (if who == 0 then proc.pgid else who)
+                      else q.uid == (if who == 0 then proc.uid else who)
+                    if isMatch then
+                      if q.pid == t0.pid then
+                        proc := { proc with nice := newNice }
+                      else
+                        processes := processes.set! i { q with nice := newNice }
+                  st := s'.setReg (x 0) 0
             else if nr == Linux.sysPrctl then
               let option := s'.getReg (x 0)
               let arg2 := s'.getReg (x 1)

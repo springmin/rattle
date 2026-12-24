@@ -88,9 +88,18 @@ inductive Syscall where
   | execve (path argv envp : UInt64)
   | getpid
   | getppid
+  | schedSetparam (pid param : UInt64)
+  | schedSetscheduler (pid policy param : UInt64)
+  | schedGetscheduler (pid : UInt64)
+  | schedGetparam (pid param : UInt64)
   | schedSetaffinity (pid len mask : UInt64)
   | schedGetaffinity (pid len mask : UInt64)
   | schedYield
+  | schedGetPriorityMax (policy : UInt64)
+  | schedGetPriorityMin (policy : UInt64)
+  | schedRrGetInterval (pid interval : UInt64)
+  | setpriority (which who prio : UInt64)
+  | getpriority (which who : UInt64)
   | getcpu (cpu node cache : UInt64)
   | prctl (option arg2 arg3 arg4 arg5 : UInt64)
   | getuid
@@ -218,9 +227,18 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 172 => .getpid
   | 178 => .gettid
   | 173 => .getppid
+  | 118 => .schedSetparam a0 a1
+  | 119 => .schedSetscheduler a0 a1 a2
+  | 120 => .schedGetscheduler a0
+  | 121 => .schedGetparam a0 a1
   | 122 => .schedSetaffinity a0 a1 a2
   | 123 => .schedGetaffinity a0 a1 a2
   | 124 => .schedYield
+  | 125 => .schedGetPriorityMax a0
+  | 126 => .schedGetPriorityMin a0
+  | 127 => .schedRrGetInterval a0 a1
+  | 140 => .setpriority a0 a1 a2
+  | 141 => .getpriority a0 a1
   | 168 => .getcpu a0 a1 a2
   | 167 => .prctl a0 a1 a2 a3 a4
   | 174 => .getuid

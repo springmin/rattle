@@ -103,6 +103,9 @@ structure Process where
   suid : UInt64 := 0
   fsuid : UInt64 := 0
   cpuAffinity : UInt64 := affinityActiveMask
+  nice : Int := 0
+  schedPolicy : UInt64 := schedOther
+  schedPriority : UInt64 := 0
   pdeathsig : UInt64 := 0
   dumpable : UInt64 := prctlDefaultDumpable
   noNewPrivs : UInt64 := 0
@@ -694,6 +697,21 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         else mem
       ({ p with machine := { p.machine with
           cpu := { p.machine.cpu with mem := mem } } }, 0)
+  | .schedSetparam _ _ => (p, errnoValue enosys)
+  | .schedSetscheduler _ _ _ => (p, errnoValue enosys)
+  | .schedGetscheduler _ => (p, p.schedPolicy)
+  | .schedGetparam _ _ => (p, errnoValue enosys)
+  | .schedGetPriorityMax policy =>
+      match schedPolicyPriorityMax? policy with
+      | some v => (p, v)
+      | none => (p, errnoValue einval)
+  | .schedGetPriorityMin policy =>
+      match schedPolicyPriorityMin? policy with
+      | some v => (p, v)
+      | none => (p, errnoValue einval)
+  | .schedRrGetInterval _ _ => (p, errnoValue enosys)
+  | .setpriority _ _ _ => (p, errnoValue enosys)
+  | .getpriority _ _ => (p, errnoValue enosys)
   | .prctl option arg2 _arg3 _arg4 _arg5 =>
       if option == prSetPdeathsig then
         if arg2 > prctlMaxSignal then (p, errnoValue einval)
@@ -2420,6 +2438,153 @@ def ProcessTable.schedGetaffinitySyscall (t : ProcessTable) (pid pidArg len mask
               if e.1 == pid then (e.1, caller') else e)
             ({ t with entries := entries' }, UInt64.ofNat affinityMaskBytes)
 
+def ProcessTable.schedGetparamSyscall (t : ProcessTable) (pid pidArg paramPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some target =>
+          if paramPtr == 0 then (t, errnoValue einval)
+          else
+            let mem := caller.machine.cpu.mem.write32 paramPtr target.schedPriority.toUInt32
+            let caller' := { caller with machine := { caller.machine with
+              cpu := { caller.machine.cpu with mem := mem } } }
+            (t.replaceProcess pid caller', 0)
+
+def ProcessTable.schedSetparamSyscall (t : ProcessTable) (pid pidArg paramPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some target =>
+          if paramPtr == 0 then (t, errnoValue einval)
+          else
+            let prio := (caller.machine.cpu.mem.read32 paramPtr).toUInt64
+            if !schedPolicyPriorityValid target.schedPolicy prio then
+              (t, errnoValue einval)
+            else if caller.euid != 0 &&
+                (schedPolicyRt target.schedPolicy ||
+                  (targetPid != pid && target.uid != caller.uid &&
+                    target.euid != caller.euid)) then
+              (t, errnoValue eperm)
+            else
+              (t.replaceProcess targetPid { target with schedPriority := prio }, 0)
+
+def ProcessTable.schedGetschedulerSyscall (t : ProcessTable) (pid pidArg : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? targetPid with
+  | none => (t, errnoValue esrch)
+  | some target => (t, target.schedPolicy)
+
+def ProcessTable.schedSetschedulerSyscall (t : ProcessTable) (pid pidArg policy paramPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some target =>
+          if !schedPolicyValid policy then (t, errnoValue einval)
+          else if paramPtr == 0 then (t, errnoValue einval)
+          else
+            let prio := (caller.machine.cpu.mem.read32 paramPtr).toUInt64
+            if !schedPolicyPriorityValid policy prio then (t, errnoValue einval)
+            else if caller.euid != 0 &&
+                (schedPolicyRt policy ||
+                  (targetPid != pid && target.uid != caller.uid &&
+                    target.euid != caller.euid)) then
+              (t, errnoValue eperm)
+            else
+              (t.replaceProcess targetPid
+                { target with schedPolicy := policy, schedPriority := prio }, 0)
+
+def ProcessTable.schedRrGetIntervalSyscall (t : ProcessTable) (pid pidArg intervalPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some target =>
+          if intervalPtr == 0 then (t, errnoValue efault)
+          else
+            let nsec : UInt64 := if target.schedPolicy == schedRr then schedRrIntervalNs else 0
+            let mem := (caller.machine.cpu.mem.write64 intervalPtr 0)
+            let mem := mem.write64 (intervalPtr + 8) nsec
+            let caller' := { caller with machine := { caller.machine with
+              cpu := { caller.machine.cpu with mem := mem } } }
+            (t.replaceProcess pid caller', 0)
+
+def ProcessTable.getprioritySyscall (t : ProcessTable) (pid which who : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      if which == prioProcess then
+        let targetPid := if who == 0 then pid else who
+        match t.find? targetPid with
+        | none => (t, errnoValue esrch)
+        | some target => (t, niceRawValue target.nice)
+      else if which == prioPgrp then
+        let pgid := if who == 0 then caller.pgid else who
+        let ps := t.entries.filter (fun e => e.2.pgid == pgid)
+        match ps with
+        | [] => (t, errnoValue esrch)
+        | p0 :: rest =>
+            let minNice := rest.foldl (fun acc e =>
+              if e.2.nice < acc then e.2.nice else acc) p0.2.nice
+            (t, niceRawValue minNice)
+      else if which == prioUser then
+        let uid := if who == 0 then caller.uid else who
+        let ps := t.entries.filter (fun e => e.2.uid == uid)
+        match ps with
+        | [] => (t, errnoValue esrch)
+        | p0 :: rest =>
+            let minNice := rest.foldl (fun acc e =>
+              if e.2.nice < acc then e.2.nice else acc) p0.2.nice
+            (t, niceRawValue minNice)
+      else (t, errnoValue einval)
+
+def ProcessTable.setprioritySyscall (t : ProcessTable) (pid which who prio : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      if which != prioProcess && which != prioPgrp && which != prioUser then
+        (t, errnoValue einval)
+      else
+        let newNice := clampNiceValue (int32OfUInt64 prio)
+        let targetPid := if who == 0 then pid else who
+        let targetPgid := if who == 0 then caller.pgid else who
+        let targetUid := if who == 0 then caller.uid else who
+        let targetMatch : Process → Bool :=
+          if which == prioProcess then fun p => p.pid == targetPid
+          else if which == prioPgrp then fun p => p.pgid == targetPgid
+          else fun p => p.uid == targetUid
+        let anyMatch := t.entries.any (fun e => targetMatch e.2)
+        if !anyMatch then (t, errnoValue esrch)
+        else
+          let allowed := t.entries.all (fun e =>
+            if targetMatch e.2 then
+              caller.euid == 0 ||
+                (newNice >= e.2.nice &&
+                  (e.2.uid == caller.uid || e.2.euid == caller.euid))
+            else true)
+          if !allowed then (t, errnoValue eacces)
+          else
+            let entries' := t.entries.map (fun e =>
+              if targetMatch e.2 then (e.1, { e.2 with nice := newNice }) else e)
+            ({ t with entries := entries' }, 0)
+
 def ProcessTable.umaskSyscall (t : ProcessTable) (pid mask : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -4070,10 +4235,27 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .getrusage who usage => t.getrusageSyscall pid who usage
       | .sysinfo info => t.sysinfoSyscall pid info
       | .times buf => t.timesSyscall pid buf
+      | .schedSetparam pidArg paramPtr => t.schedSetparamSyscall pid pidArg paramPtr
+      | .schedSetscheduler pidArg policy paramPtr =>
+          t.schedSetschedulerSyscall pid pidArg policy paramPtr
+      | .schedGetscheduler pidArg => t.schedGetschedulerSyscall pid pidArg
+      | .schedGetparam pidArg paramPtr => t.schedGetparamSyscall pid pidArg paramPtr
       | .schedSetaffinity pidArg len maskPtr =>
           t.schedSetaffinitySyscall pid pidArg len maskPtr
       | .schedGetaffinity pidArg len maskPtr =>
           t.schedGetaffinitySyscall pid pidArg len maskPtr
+      | .schedGetPriorityMax policy =>
+          match schedPolicyPriorityMax? policy with
+          | some v => (t, v)
+          | none => (t, errnoValue einval)
+      | .schedGetPriorityMin policy =>
+          match schedPolicyPriorityMin? policy with
+          | some v => (t, v)
+          | none => (t, errnoValue einval)
+      | .schedRrGetInterval pidArg intervalPtr =>
+          t.schedRrGetIntervalSyscall pid pidArg intervalPtr
+      | .setpriority which who prio => t.setprioritySyscall pid which who prio
+      | .getpriority which who => t.getprioritySyscall pid which who
       | .rtSigsuspend maskPtr sigsetsize => t.rtSigsuspendSyscall pid maskPtr sigsetsize
       | .rtSigpending setPtr sigsetsize => t.rtSigpendingSyscall pid setPtr sigsetsize
       | .rtSigtimedwait setPtr infoPtr timeoutPtr sigsetsize =>

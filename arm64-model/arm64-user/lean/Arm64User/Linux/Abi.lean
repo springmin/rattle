@@ -458,6 +458,66 @@ abbrev prctlMaxSignal : UInt64 := 64
 abbrev prctlDefaultDumpable : UInt64 := 1
 abbrev prctlDefaultComm : String := "arm64-model"
 
+/-- Scheduler policy and priority syscall ABI constants. -/
+abbrev sysSchedSetparam : UInt64 := 118
+abbrev sysSchedSetscheduler : UInt64 := 119
+abbrev sysSchedGetscheduler : UInt64 := 120
+abbrev sysSchedGetparam : UInt64 := 121
+abbrev sysSchedGetPriorityMax : UInt64 := 125
+abbrev sysSchedGetPriorityMin : UInt64 := 126
+abbrev sysSchedRrGetInterval : UInt64 := 127
+abbrev sysSetpriority : UInt64 := 140
+abbrev sysGetpriority : UInt64 := 141
+abbrev prioProcess : UInt64 := 0
+abbrev prioPgrp : UInt64 := 1
+abbrev prioUser : UInt64 := 2
+abbrev schedOther : UInt64 := 0
+abbrev schedFifo : UInt64 := 1
+abbrev schedRr : UInt64 := 2
+abbrev schedBatch : UInt64 := 3
+abbrev schedIdle : UInt64 := 5
+abbrev schedParamSize : Nat := 4
+abbrev schedRtPriorityMin : UInt64 := 1
+abbrev schedRtPriorityMax : UInt64 := 99
+abbrev schedRrIntervalNs : UInt64 := 100000000
+abbrev niceMin : Int := -20
+abbrev niceMax : Int := 19
+abbrev niceRawBase : UInt64 := 20
+
+def schedPolicyValid (policy : UInt64) : Bool :=
+  policy == schedOther || policy == schedFifo || policy == schedRr ||
+    policy == schedBatch || policy == schedIdle
+
+def schedPolicyRt (policy : UInt64) : Bool :=
+  policy == schedFifo || policy == schedRr
+
+def schedPolicyPriorityMin? (policy : UInt64) : Option UInt64 :=
+  if schedPolicyRt policy then some schedRtPriorityMin
+  else if policy == schedOther || policy == schedBatch || policy == schedIdle then some 0
+  else none
+
+def schedPolicyPriorityMax? (policy : UInt64) : Option UInt64 :=
+  if schedPolicyRt policy then some schedRtPriorityMax
+  else if policy == schedOther || policy == schedBatch || policy == schedIdle then some 0
+  else none
+
+def schedPolicyPriorityValid (policy prio : UInt64) : Bool :=
+  match schedPolicyPriorityMin? policy, schedPolicyPriorityMax? policy with
+  | some lo, some hi => prio >= lo && prio <= hi
+  | _, _ => false
+
+/-- Signed 32-bit interpretation of a syscall priority argument. -/
+def int32OfUInt64 (v : UInt64) : Int :=
+  let lo := (v &&& 0xFFFFFFFF).toNat
+  if lo >= 0x80000000 then (lo : Int) - 4294967296 else (lo : Int)
+
+def clampNiceValue (v : Int) : Int :=
+  if v < niceMin then niceMin else if v > niceMax then niceMax else v
+
+def niceRawValue (nice : Int) : UInt64 :=
+  let raw : Int := (niceRawBase.toNat : Int) - nice
+  UInt64.ofNat raw.toNat
+
 /-- Encode a task name into a 16-byte NUL-padded Linux `comm` buffer. -/
 def taskCommEncoding (s : String) : List UInt8 :=
   let bytes := s.toUTF8.toList.take (taskCommSize - 1)

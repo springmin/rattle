@@ -365,6 +365,12 @@ set +e; "$runner" "$tmp/prctl"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "prctl failed: exit=$rc" >&2; exit 1; }
 echo "ok prctl: exit=$rc"
 
+# sched_priority: get/setpriority, sched_get/setparam, policy and RR interval
+build "$here/syscalls/sched_priority.S" "$tmp/sched_priority"
+set +e; "$runner" "$tmp/sched_priority"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sched_priority failed: exit=$rc" >&2; exit 1; }
+echo "ok sched_priority: exit=$rc"
+
 # linux_abi: getgid/getegid, set_tid_address/clear_child_tid, getrandom, writev/readv
 build "$here/syscalls/linux_abi.S" "$tmp/linux_abi"
 set +e
