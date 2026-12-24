@@ -304,6 +304,12 @@ set +e; "$runner" "$tmp/simd_narrow_shift"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_narrow_shift failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_narrow_shift: exit=$rc"
 
+# simd_rounding_shift: AdvSIMD rounding variable shifts SRSHL/URSHL
+build_arch armv8.3-a+fp16 "$here/vector/simd_rounding_shift.S" "$tmp/simd_rounding_shift"
+set +e; "$runner" "$tmp/simd_rounding_shift"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_rounding_shift failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_rounding_shift: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

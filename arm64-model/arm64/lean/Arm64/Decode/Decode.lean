@@ -6287,6 +6287,14 @@ def decode? (w : UInt32) : Option Instr :=
     match vecSizeOf? (if q then 1 else 0) size with
     | some vs => some (.vFp (.misc (.vShiftVec unsigned vs (regField w 0) (regField w 5) (regField w 16))))
     | none => none
+  else if (w &&& 0x9F20FC00) = 0x0E205400 then
+    let q := ((w >>> 30) &&& (1 : UInt32)) != 0
+    let size := field w 22 2
+    let unsigned := ((w >>> 29) &&& (1 : UInt32)) != 0
+    match vecSizeOf? (if q then 1 else 0) size with
+    | some vs => some (.vFp (.misc (.smeZtOp (.vShiftVecRound unsigned vs
+      (regField w 0) (regField w 5) (regField w 16)))))
+    | none => none
   else if (w &&& 0xFFE0FC00) = 0x4E000C00 then
     let imm5 := field w 16 5
     let bits? : Option UInt32 :=

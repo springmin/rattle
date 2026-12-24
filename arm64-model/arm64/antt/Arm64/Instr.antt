@@ -771,6 +771,7 @@ pub data Instr : Type 0 where
   byteMemIndexed : Bool → Bool → Bool → ℕ → ℕ → Reg → Reg → ℕ → Instr
   vdupGpr : ℕ → Reg → Reg → Instr
   vShiftVec : Bool → VecSize → Reg → Reg → Reg → Instr
+  vShiftVecRound : Bool → VecSize → Reg → Reg → Reg → Instr
   vxtn : Bool → ℕ → Reg → Reg → Instr
   vshll : Bool → ℕ → Reg → Reg → Instr
   vBitwiseQ0 : ℕ → Reg → Reg → Reg → Instr
@@ -2967,6 +2968,8 @@ abbrev pub vdupGprBase : ℕ
 vdupGprBase = 0x4E000C00
 abbrev pub vShiftVecBase : ℕ
 vShiftVecBase = 0x0E204400
+abbrev pub vShiftVecRoundBase : ℕ
+vShiftVecRoundBase = 0x0E205400
 abbrev pub vxtnBase : ℕ
 vxtnBase = 0x0E212800
 abbrev pub vshllBase : ℕ

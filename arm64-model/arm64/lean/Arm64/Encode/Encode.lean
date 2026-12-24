@@ -3292,6 +3292,18 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (if isHigh then (0x40000000 : UInt32) else 0) |||
                       (sz <<< 22) ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vShiftVecRound unsigned size rd rn rm =>
+                  let sizeField : UInt32 :=
+                    match size with
+                    | .b8 | .b16 => 0
+                    | .h4 | .h8 => 1
+                    | .s2 | .s4 => 2
+                    | .d2 => 3
+                  (0x0E205400 : UInt32)
+                    ||| (if unsigned then (0x20000000 : UInt32) else 0)
+                    ||| (if vecSizeIsQ size then (0x40000000 : UInt32) else 0)
+                    ||| (sizeField <<< 22) ||| (rm.val.toUInt32 <<< 16)
+                    ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .vAbsDiffLong isUnsigned accumulate high srcBits vd vn vm =>
                   if (srcBits != 8 && srcBits != 16 && srcBits != 32) ||
                       vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0

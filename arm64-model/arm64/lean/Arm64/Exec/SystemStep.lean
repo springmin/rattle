@@ -668,6 +668,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .vAddWide _ _ _ _ _ _ _ => checkFpEnabledTarget m
       | .vMulLong _ _ _ _ _ _ _ => checkFpEnabledTarget m
       | .vAbsDiffLong _ _ _ _ _ _ _ => checkFpEnabledTarget m
+      | .vShiftVecRound _ _ _ _ _ => checkFpEnabledTarget m
       | .vAba _ _ _ _ _ => checkFpEnabledTarget m
       | .vShiftSat _ _ _ _ _ _ => checkFpEnabledTarget m
       | .vFpScalarHIntLane _ _ _ _ => checkFpEnabledTarget m

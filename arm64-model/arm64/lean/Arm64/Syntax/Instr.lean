@@ -728,6 +728,7 @@ inductive SmeZtOp where
   | vScalarSqdmulh (rounding : Bool) (bits : UInt32) (hd sn sm : Reg)
   | vNarrowShift (kind : VNarrowShiftKind) (high : Bool)
       (destBits shift : UInt32) (vd vn : Reg)
+  | vShiftVecRound (unsigned : Bool) (size : VecSize) (rd rn rm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

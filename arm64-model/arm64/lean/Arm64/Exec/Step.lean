@@ -5427,6 +5427,32 @@ def floorDivIntNat (v : Int) (d : Nat) : Int :=
   if v >= 0 then v / (d : Int)
   else -((-v + (d : Int) - 1) / (d : Int))
 
+def vShiftVecRoundLane (unsigned : Bool) (bits : Nat) (x y : UInt64) : UInt64 :=
+  let sh := laneSignedN y bits
+  let mask := laneMaskN bits
+  if sh >= 0 then
+    if sh.toNat >= bits then 0 else lsl64 x sh.toNat &&& mask
+  else
+    let n := (-sh).toNat
+    if n >= bits then
+      if unsigned && n == bits then (x >>> UInt64.ofNat (bits - 1)) &&& 1
+      else 0
+    else
+      let roundAdd : Nat := (1 : Nat) <<< (n - 1)
+      let denom : Nat := (1 : Nat) <<< n
+      if unsigned then
+        let sum : Nat := (x &&& mask).toNat + roundAdd
+        UInt64.ofNat (sum / denom) &&& mask
+      else
+        let v := laneSignedN x bits
+        let r := floorDivIntNat (v + (roundAdd : Int)) denom
+        signedLaneToBits r bits &&& mask
+
+def vShiftVecRoundResult (unsigned : Bool) (size : VecSize)
+    (rn rm : VReg) : VReg :=
+  let bits := vecSizeBits size
+  vecMap2 size (vShiftVecRoundLane unsigned bits) rn rm
+
 def vHAddSubLane (kind : VHAddSubKind) (bits : Nat) (x y : UInt64) : UInt64 :=
   let isUnsigned : Bool :=
     kind == .uhadd || kind == .urhadd || kind == .uhsub
@@ -11030,6 +11056,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vAddWide _ _ _ _ _ _ _) => true
   | .smeZtOp (.vMulLong _ _ _ _ _ _ _) => true
   | .smeZtOp (.vAbsDiffLong _ _ _ _ _ _ _) => true
+  | .smeZtOp (.vShiftVecRound _ _ _ _ _) => true
   | .smeZtOp (.vAba _ _ _ _ _) => true
   | .smeZtOp (.vShiftSat _ _ _ _ _ _) => true
   | .smeZtOp (.vFpScalarHIntLane _ _ _ _) => true
@@ -11141,6 +11168,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vAddWide _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vMulLong _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAbsDiffLong _ _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vShiftVecRound _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAba _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vShiftSat _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHIntLane _ _ _ _))) => true
@@ -13801,6 +13829,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let out := vMulLongResult isUnsigned isSub isHigh srcBits.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
+              | .vShiftVecRound unsigned size rd rn rm =>
+                  let out := vShiftVecRoundResult unsigned size
+                    (s.fp.getV rn) (s.fp.getV rm)
+                  .running { next with fp := s.fp.setV rd out }
               | .vAbsDiffLong isUnsigned accumulate high srcBits vd vn vm =>
                   let out := vAbsDiffLongResult isUnsigned accumulate high srcBits.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
