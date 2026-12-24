@@ -310,6 +310,12 @@ set +e; "$runner" "$tmp/simd_rounding_shift"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_rounding_shift failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_rounding_shift: exit=$rc"
 
+# simd_int_by_elem: AdvSIMD integer indexed-element MUL/MLA/MLS
+build_arch armv8.3-a+fp16 "$here/vector/simd_int_by_elem.S" "$tmp/simd_int_by_elem"
+set +e; "$runner" "$tmp/simd_int_by_elem"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_int_by_elem failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_int_by_elem: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

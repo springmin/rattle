@@ -3292,6 +3292,34 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (if isHigh then (0x40000000 : UInt32) else 0) |||
                       (sz <<< 22) ||| (vm.val.toUInt32 <<< 16) |||
                       (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vIntByElem kind bits q index vd vn vm =>
+                  if (bits != 16 && bits != 32) || vd.val >= 32 ||
+                      vn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match kind with
+                      | .mul => 0x0F008000
+                      | .mla => 0x2F000000
+                      | .mls => 0x2F004000
+                    let sz : UInt32 := if bits == 16 then 1 else 2
+                    let qbit : UInt32 := if q then 0x40000000 else 0
+                    if bits == 16 then
+                      if index >= 8 || vm.val >= 16 then 0
+                      else
+                        base ||| qbit ||| (sz <<< 22) |||
+                        ((index &&& 1) <<< 20) |||
+                        (((index >>> 1) &&& 1) <<< 21) |||
+                        (((index >>> 2) &&& 1) <<< 11) |||
+                        (vm.val.toUInt32 <<< 16) |||
+                        (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+                    else
+                      if index >= 4 then 0
+                      else
+                        base ||| qbit ||| (sz <<< 22) |||
+                        ((index &&& 1) <<< 21) |||
+                        (((index >>> 1) &&& 1) <<< 11) |||
+                        (vm.val.toUInt32 <<< 16) |||
+                        (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vShiftVecRound unsigned size rd rn rm =>
                   let sizeField : UInt32 :=
                     match size with

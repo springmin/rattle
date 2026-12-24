@@ -4667,6 +4667,26 @@ def vMulLongResult (isUnsigned isSub isHigh : Bool) (srcBits : Nat)
         go f (i + 1) (setVecLane acc dstBits i val)
   go lanes 0 {}
 
+def vIntByElemResult (kind : VIntByElemKind) (bits : Nat) (q : Bool)
+    (index : Nat) (vd vn vm : VReg) : VReg :=
+  let lanes := (if q then 128 else 64) / bits
+  let mask := laneMaskN bits
+  let b := vecLaneFlat vm bits index &&& mask
+  let rec go (fuel i : Nat) (acc : VReg) : VReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let a := vecLaneFlat vn bits i &&& mask
+        let accBits := vecLaneFlat vd bits i &&& mask
+        let prod := (a * b) &&& mask
+        let val : UInt64 :=
+          match kind with
+          | .mul => prod
+          | .mla => (accBits + prod) &&& mask
+          | .mls => (accBits - prod) &&& mask
+        go f (i + 1) (setVecLane acc bits i val)
+  go lanes 0 {}
+
 def vAbsDiffLongResult (isUnsigned accumulate high : Bool) (srcBits : Nat)
     (vd vn vm : VReg) : VReg :=
   let dstBits := srcBits * 2
@@ -11057,6 +11077,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vMulLong _ _ _ _ _ _ _) => true
   | .smeZtOp (.vAbsDiffLong _ _ _ _ _ _ _) => true
   | .smeZtOp (.vShiftVecRound _ _ _ _ _) => true
+  | .smeZtOp (.vIntByElem _ _ _ _ _ _ _) => true
   | .smeZtOp (.vAba _ _ _ _ _) => true
   | .smeZtOp (.vShiftSat _ _ _ _ _ _) => true
   | .smeZtOp (.vFpScalarHIntLane _ _ _ _) => true
@@ -11169,6 +11190,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vMulLong _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAbsDiffLong _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vShiftVecRound _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vIntByElem _ _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vAba _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vShiftSat _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHIntLane _ _ _ _))) => true
@@ -13827,6 +13849,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with fp := s.fp.setV vd out }
               | .vMulLong isUnsigned isSub isHigh srcBits vd vn vm =>
                   let out := vMulLongResult isUnsigned isSub isHigh srcBits.toNat
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .vIntByElem kind bits q index vd vn vm =>
+                  let out := vIntByElemResult kind bits.toNat q index.toNat
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
                   .running { next with fp := s.fp.setV vd out }
               | .vShiftVecRound unsigned size rd rn rm =>

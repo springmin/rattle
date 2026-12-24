@@ -2145,6 +2145,35 @@ def decodeScalarH? (w : UInt32) : Option Instr :=
       (regField w 0) (regField w 5)))))
   else none
 
+/-- Decode AdvSIMD indexed-element MUL/MLA/MLS (integer 16/32-bit). -/
+def decodeIntByElem? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBF00F400
+  let kind? : Option VIntByElemKind :=
+    if key == 0x0F008000 then some .mul
+    else if key == 0x2F000000 then some .mla
+    else if key == 0x2F004000 then some .mls
+    else none
+  match kind? with
+  | none => none
+  | some kind =>
+      let sz := (w >>> 22) &&& 3
+      if sz != 1 && sz != 2 then none
+      else
+        let bits : UInt32 := if sz == 1 then 16 else 32
+        let q : Bool := ((w >>> 30) &&& 1) != 0
+        let b21 := (w >>> 21) &&& 1
+        let b20 := (w >>> 20) &&& 1
+        let b11 := (w >>> 11) &&& 1
+        if bits == 16 then
+          let vmN : Nat := ((w >>> 16) &&& 0xF).toNat
+          let index : UInt32 := b20 ||| (b21 <<< 1) ||| (b11 <<< 2)
+          some (.vFp (.misc (.smeZtOp (.vIntByElem kind bits q index
+            (regField w 0) (regField w 5) (x vmN)))))
+        else
+          let index : UInt32 := b21 ||| (b11 <<< 1)
+          some (.vFp (.misc (.smeZtOp (.vIntByElem kind bits q index
+            (regField w 0) (regField w 5) (regField w 16)))))
+
 /-- Decode AdvSIMD vector by-element FMLA/FMLS/FMUL/FMULX. -/
 def decodeFpByElem? (w : UInt32) (isFmulx : Bool) : Option Instr :=
   let sz := (w >>> 22) &&& 3
@@ -2382,6 +2411,10 @@ def decode? (w : UInt32) : Option Instr :=
     if !q then none
     else some (.vFp (.misc (.smeZtOp (.vFpRecpStep .frsqrts 64 q
       (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBF00F400) = 0x0F008000
+      || (w &&& 0xBF00F400) = 0x2F000000
+      || (w &&& 0xBF00F400) = 0x2F004000 then
+    decodeIntByElem? w
   else if (w &&& 0xFF003400) = 0x5F001000 then
     decodeFpByElemScalar? w false
   else if (w &&& 0xFF003400) = 0x7F001000 then

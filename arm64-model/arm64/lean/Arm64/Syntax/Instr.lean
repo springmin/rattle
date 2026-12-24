@@ -462,6 +462,10 @@ inductive GcsOp where
   | ss2 (rt : Reg)
 deriving DecidableEq, Repr, Inhabited
 
+inductive VIntByElemKind where
+  | mul | mla | mls
+deriving DecidableEq, Repr, Inhabited
+
 inductive VFpByElemKind where
   | fmla | fmls | fmul | fmulx
 deriving DecidableEq, Repr, Inhabited
@@ -729,6 +733,8 @@ inductive SmeZtOp where
   | vNarrowShift (kind : VNarrowShiftKind) (high : Bool)
       (destBits shift : UInt32) (vd vn : Reg)
   | vShiftVecRound (unsigned : Bool) (size : VecSize) (rd rn rm : Reg)
+  | vIntByElem (kind : VIntByElemKind) (bits : UInt32) (q : Bool)
+      (index : UInt32) (vd vn vm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where
