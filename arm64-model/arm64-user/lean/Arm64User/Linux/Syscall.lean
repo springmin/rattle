@@ -49,6 +49,7 @@ inductive Syscall where
   | fchdir (fd : UInt64)
   | fchmod (fd mode : UInt64)
   | fchmodat (dirfd path mode : UInt64)
+  | fchmodat2 (dirfd path mode flags : UInt64)
   | fstat (fd statbuf : UInt64)
   | faccessat (dirfd path mode : UInt64)
   | faccessat2 (dirfd path mode flags : UInt64)
@@ -192,6 +193,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 50 => .fchdir a0
   | 52 => .fchmod a0 a1
   | 53 => .fchmodat a0 a1 a2
+  | 452 => .fchmodat2 a0 a1 a2 a3
   | 80 => .fstat a0 a1
   | 48 => .faccessat a0 a1 a2
   | 439 => .faccessat2 a0 a1 a2 a3

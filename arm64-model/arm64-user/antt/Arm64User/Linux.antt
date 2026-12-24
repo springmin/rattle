@@ -1090,6 +1090,10 @@ abbrev pub sysFchmod : ℕ
 sysFchmod = 52
 abbrev pub sysFchmodat : ℕ
 sysFchmodat = 53
+abbrev pub sysFchmodat2 : ℕ
+sysFchmodat2 = 452
+abbrev pub fchmodat2SupportedFlagsMask : ℕ
+fchmodat2SupportedFlagsMask = 4352
 abbrev pub statPermMask : ℕ
 statPermMask = 4095
 abbrev pub statSIFReg : ℕ

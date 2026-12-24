@@ -2227,6 +2227,81 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     else
                       fsModes := fsModeSet fsModes resolved mode.toUInt32
                       st := s'.setReg (x 0) 0
+            else if nr == Linux.sysFchmodat2 then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let mode := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if (flags &&& ~~~Linux.fchmodat2SupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    if raw == "" then
+                      if (flags &&& Linux.atEmptyPath) == 0 then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        match proc.fds.lookup dirfd with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some entry =>
+                            match entry.kind with
+                            | .file fileId =>
+                                match openFileLookup? openFiles fileId with
+                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                | some desc =>
+                                    if !(dirExistsR dirs desc.path ||
+                                        pathExistsForDir fsFiles dirs symlinks desc.path) then
+                                      st := s'.setReg (x 0) (errnoValue enoent)
+                                    else if proc.fsuid != 0 then
+                                      st := s'.setReg (x 0) (errnoValue eperm)
+                                    else
+                                      fsModes := fsModeSet fsModes desc.path mode.toUInt32
+                                      st := s'.setReg (x 0) 0
+                            | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                    else
+                      let baseRes : Except UInt64 String :=
+                        if raw.startsWith "/" || dirfd == Linux.atFdcwd then
+                          .ok proc.cwd
+                        else
+                          match proc.fds.lookup dirfd with
+                          | none => .error Linux.ebadf
+                          | some entry =>
+                              match entry.kind with
+                              | .file fileId =>
+                                  match openFileLookup? openFiles fileId with
+                                  | none => .error Linux.ebadf
+                                  | some desc =>
+                                      if desc.isDir then .ok desc.path
+                                      else .error Linux.enotdir
+                              | _ => .error Linux.enotdir
+                      match baseRes with
+                      | .error e => st := s'.setReg (x 0) (errnoValue e)
+                      | .ok base =>
+                          if (flags &&& Linux.atSymlinkNofollow) != 0 then
+                            let path := stripTrailingSlash (resolvePathWithCwd base raw)
+                            if symlinks.any (fun e => e.1 == path) then
+                              st := s'.setReg (x 0) (errnoValue eopnotsupp)
+                            else if !(dirExistsR dirs path ||
+                                pathExistsForDir fsFiles dirs symlinks path) then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else if proc.fsuid != 0 then
+                              st := s'.setReg (x 0) (errnoValue eperm)
+                            else
+                              fsModes := fsModeSet fsModes path mode.toUInt32
+                              st := s'.setReg (x 0) 0
+                          else
+                            let resolved := resolvePathR base symlinks raw
+                            if !(dirExistsR dirs resolved ||
+                                pathExistsForDir fsFiles dirs symlinks resolved) then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else if proc.fsuid != 0 then
+                              st := s'.setReg (x 0) (errnoValue eperm)
+                            else
+                              fsModes := fsModeSet fsModes resolved mode.toUInt32
+                              st := s'.setReg (x 0) 0
             else if nr == Linux.sysFstat then
               let fd := s'.getReg (x 0)
               let statbuf := s'.getReg (x 1)

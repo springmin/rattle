@@ -484,6 +484,12 @@ set +e; ( cd "$tmp" && "$runner" ./file_perm ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "file_perm failed: exit=$rc" >&2; exit 1; }
 echo "ok file_perm: exit=$rc"
 
+# fchmodat2: flags, symlink nofollow/follow, AT_EMPTY_PATH and dirfd paths
+build "$here/syscalls/fchmodat2.S" "$tmp/fchmodat2"
+set +e; ( cd "$tmp" && "$runner" ./fchmodat2 ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fchmodat2 failed: exit=$rc" >&2; exit 1; }
+echo "ok fchmodat2: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"

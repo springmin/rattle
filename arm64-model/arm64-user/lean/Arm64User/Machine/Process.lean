@@ -732,6 +732,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .memfdCreate _ _ => (p, errnoValue enosys)
   | .statfs _ _ => (p, errnoValue enosys)
   | .fstatfs _ _ => (p, errnoValue enosys)
+  | .fchmodat2 _ _ _ _ => (p, errnoValue enosys)
   | .schedSetparam _ _ => (p, errnoValue enosys)
   | .schedSetscheduler _ _ _ => (p, errnoValue enosys)
   | .schedGetscheduler _ => (p, p.schedPolicy)
@@ -2796,6 +2797,18 @@ def ProcessTable.fchmodSyscall (t : ProcessTable) (pid fd mode : UInt64) :
                     else (t.setMode desc.path mode.toUInt32, 0)
             | _ => (t, errnoValue ebadf)
 
+def ProcessTable.dirfdBase (t : ProcessTable) (p : Process) (dirfd : UInt64) :
+    Except UInt64 String :=
+  match p.fds.lookup dirfd with
+  | none => .error ebadf
+  | some entry =>
+      match entry.kind with
+      | .file fileId =>
+          match t.openFiles.lookup fileId with
+          | none => .error ebadf
+          | some desc => if desc.isDir then .ok desc.path else .error enotdir
+      | _ => .error enotdir
+
 def ProcessTable.fchmodatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UInt64) :
     ProcessTable × UInt64 :=
   let _ := dirfd
@@ -2812,6 +2825,55 @@ def ProcessTable.fchmodatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UI
               (t, errnoValue enoent)
             else if p.fsuid != 0 then (t, errnoValue eperm)
             else (t.setMode resolved mode.toUInt32, 0)
+
+def ProcessTable.fchmodat2Syscall (t : ProcessTable) (pid dirfd pathPtr mode flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~fchmodat2SupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        if pathPtr == 0 then (t, errnoValue efault)
+        else
+          match readCStringAt p.machine.cpu.mem pathPtr with
+          | none => (t, errnoValue efault)
+          | some raw =>
+              if raw == "" then
+                if (flags &&& atEmptyPath) == 0 then (t, errnoValue enoent)
+                else
+                  match p.fds.lookup dirfd with
+                  | none => (t, errnoValue ebadf)
+                  | some entry =>
+                      match entry.kind with
+                      | .file fileId =>
+                          match t.openFiles.lookup fileId with
+                          | none => (t, errnoValue ebadf)
+                          | some desc =>
+                              if !(t.isDirPath desc.path || t.pathExists desc.path) then
+                                (t, errnoValue enoent)
+                              else if p.fsuid != 0 then (t, errnoValue eperm)
+                              else (t.setMode desc.path mode.toUInt32, 0)
+                      | _ => (t, errnoValue ebadf)
+              else
+                let baseRes : Except UInt64 String :=
+                  if raw.startsWith "/" || dirfd == atFdcwd then .ok p.cwd
+                  else t.dirfdBase p dirfd
+                match baseRes with
+                | .error e => (t, errnoValue e)
+                | .ok base =>
+                    if (flags &&& atSymlinkNofollow) != 0 then
+                      let path := stripTrailingSlash (resolvePathWithCwd base raw)
+                      if t.isSymlinkPath path then (t, errnoValue eopnotsupp)
+                      else if !(t.isDirPath path || t.pathExists path) then
+                        (t, errnoValue enoent)
+                      else if p.fsuid != 0 then (t, errnoValue eperm)
+                      else (t.setMode path mode.toUInt32, 0)
+                    else
+                      let resolved := resolvePathFollow base t.symlinks raw
+                      if !(t.isDirPath resolved || t.pathExists resolved) then
+                        (t, errnoValue enoent)
+                      else if p.fsuid != 0 then (t, errnoValue eperm)
+                      else (t.setMode resolved mode.toUInt32, 0)
 
 def ProcessTable.fstatSyscall (t : ProcessTable) (pid fd statbuf : UInt64) :
     ProcessTable × UInt64 :=
@@ -4377,6 +4439,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .fchdir fd => t.fchdirSyscall pid fd
       | .fchmod fd mode => t.fchmodSyscall pid fd mode
       | .fchmodat dirfd pathPtr mode => t.fchmodatSyscall pid dirfd pathPtr mode
+      | .fchmodat2 dirfd pathPtr mode flags =>
+          t.fchmodat2Syscall pid dirfd pathPtr mode flags
       | .fstat fd statbuf => t.fstatSyscall pid fd statbuf
       | .faccessat dirfd pathPtr mode => t.faccessatSyscall pid dirfd pathPtr mode
       | .faccessat2 dirfd pathPtr mode flags =>

@@ -651,9 +651,14 @@ abbrev faccessWok : UInt64 := 2
 abbrev faccessRok : UInt64 := 4
 abbrev faccessModeMask : UInt64 := 7
 
-/-- faccessat2 flags (AT_SYMLINK_NOFOLLOW / AT_EACCESS / AT_EMPTY_PATH). -/
+/-- faccessat2/fchmodat2 flags (AT_SYMLINK_NOFOLLOW / AT_EACCESS / AT_EMPTY_PATH). -/
 abbrev atEaccess : UInt64 := 0x200
 abbrev atEmptyPath : UInt64 := 0x1000
+
+/-- fchmodat2(452) syscall number and accepted flags. -/
+abbrev sysFchmodat2 : UInt64 := 452
+abbrev fchmodat2SupportedFlagsMask : UInt64 :=
+  atSymlinkNofollow ||| atEmptyPath
 
 /-- File mode constants: permission bits, S_IFMT types, defaults and access bits. -/
 abbrev statPermMask : UInt32 := 0xFFF

@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6027 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1041 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1045 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1536,6 +1536,10 @@ Implemented in `arm64/lean`:
   `MFD_CLOEXEC`/`MFD_ALLOW_SEALING`, unique internal paths, 249-byte name
   validation, read/write/lseek/ftruncate/fstat integration and
   `EFAULT`/`EINVAL` errors, tested in `Arm64Example/UserMemfd.lean`;
+  `fchmodat2(452)` with `AT_SYMLINK_NOFOLLOW` returning `EOPNOTSUPP` on
+  symlinks, `AT_EMPTY_PATH` on open descriptors, dirfd-relative path
+  resolution, permission-mask mode truncation and ownership `EPERM`,
+  tested in `Arm64Example/UserFchmodat2.lean`;
   per-process real/effective/saved/filesystem UID/GID credentials,
   `setresuid`/`getresuid`/`setreuid`/`setresgid`/`getresgid`/`setregid`,
   `setuid`/`setgid`/`setfsuid`/`setfsgid`, privilege checks and supplementary
@@ -1863,6 +1867,11 @@ Implemented in `arm64/lean`:
   mode updates with `EPERM`/`EINVAL`/`EBADF`/`ENOENT` validation; validated
   by `Arm64Example/UserPerm.lean` and
   `arm64-examples/syscalls/file_perm.S`
+- `arm64-run` `fchmodat2`: `AT_SYMLINK_NOFOLLOW` symlink `EOPNOTSUPP`,
+  `AT_EMPTY_PATH` open-file/open-directory updates, dirfd-relative paths with
+  `EBADF`/`ENOTDIR`, ignored high mode bits, flag validation and non-root
+  `EPERM`, validated by `Arm64Example/UserFchmodat2.lean` and
+  `arm64-examples/syscalls/fchmodat2.S`
 - Realistic static AArch64 C program end-to-end test
   (`arm64-examples/c/file_shared.c` with `file_shared_start.S`): creates and
   writes a modeled file, maps it `MAP_SHARED`, verifies mapped contents and
