@@ -491,6 +491,7 @@ pub data Instr : Type 0 where
   ldrLiteralFp : ℕ → Reg → ℕ → Instr
   ldrLiteralSw : Reg → ℕ → Instr
   vFpRecpH : Bool → Bool → Bool → Reg → Reg → Instr
+  vFpRecpSD : Bool → Bool → Bool → Bool → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5048,3 +5049,9 @@ abbrev pub vFpRecpHQBit : ℕ
 vFpRecpHQBit = 30
 abbrev pub vFpRecpHScalarBit : ℕ
 vFpRecpHScalarBit = 28
+abbrev pub vFpRecpSBase : ℕ
+vFpRecpSBase = 0x0EA1D800
+abbrev pub vFpRecpDBase : ℕ
+vFpRecpDBase = 0x0EE1D800
+abbrev pub vFpRecpSDMask : ℕ
+vFpRecpSDMask = 0x8FFFFC00

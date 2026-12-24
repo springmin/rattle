@@ -1041,6 +1041,91 @@ def fp16RsqrtEstimate (x : UInt64) : UInt64 :=
     let oe := (44 - ne) / 2
     (oe.toNat.toUInt64 <<< 10) ||| fout
 
+/-- FP32/FP64 FRECPE: exact ARM reciprocal estimate for an IEEE binary format. -/
+def fpRecipEstimateN (fracBits expBits bias : Nat) (x : UInt64) : UInt64 :=
+  let fracMask := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let expMask := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let signShift := fracBits + expBits
+  let signPart := ((x >>> UInt64.ofNat signShift) &&& 1) <<< UInt64.ofNat signShift
+  let exp := (x >>> UInt64.ofNat fracBits) &&& expMask
+  let frac := x &&& fracMask
+  let quietBit := (1 : UInt64) <<< UInt64.ofNat (fracBits - 1)
+  let infBits := expMask <<< UInt64.ofNat fracBits
+  if exp == expMask then
+    if frac == 0 then signPart
+    else signPart ||| (exp <<< UInt64.ofNat fracBits) ||| frac ||| quietBit
+  else if exp == 0 && frac == 0 then
+    signPart ||| infBits
+  else
+    let (ne, f) :=
+      if exp == 0 then
+        let k := Nat.log2 frac.toNat
+        let ne : Int := (k : Int) - ((fracBits - 1 : Nat) : Int)
+        let f := (frac <<< UInt64.ofNat (fracBits - k)) &&& fracMask
+        (ne, f)
+      else ((exp.toNat : Int), frac)
+    let idx := (f >>> UInt64.ofNat (fracBits - 8)).toNat
+    let fout := fp16TableByte fp16RecipTableWords idx <<<
+      UInt64.ofNat (fracBits - 8)
+    let oe := 2 * (bias : Int) - 1 - ne
+    if oe >= (expMask.toNat : Int) then
+      signPart ||| infBits
+    else if oe >= 1 then
+      signPart ||| (UInt64.ofNat oe.toNat <<< UInt64.ofNat fracBits) ||| fout
+    else if oe == 0 then
+      signPart ||| ((1 : UInt64) <<< UInt64.ofNat (fracBits - 1)) |||
+        (fout >>> 1)
+    else if oe == -1 then
+      signPart ||| ((1 : UInt64) <<< UInt64.ofNat (fracBits - 2)) |||
+        (fout >>> 2)
+    else signPart
+
+/-- FP32/FP64 FRSQRTE: exact ARM reciprocal-square-root estimate. -/
+def fpRsqrtEstimateN (fracBits expBits bias : Nat) (x : UInt64) : UInt64 :=
+  let fracMask := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let expMask := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let signShift := fracBits + expBits
+  let signPart := ((x >>> UInt64.ofNat signShift) &&& 1) <<< UInt64.ofNat signShift
+  let exp := (x >>> UInt64.ofNat fracBits) &&& expMask
+  let frac := x &&& fracMask
+  let quietBit := (1 : UInt64) <<< UInt64.ofNat (fracBits - 1)
+  let infBits := expMask <<< UInt64.ofNat fracBits
+  let defaultNaN := infBits ||| quietBit
+  if exp == expMask then
+    if frac == 0 then
+      if signPart != 0 then defaultNaN else 0
+    else signPart ||| (exp <<< UInt64.ofNat fracBits) ||| frac ||| quietBit
+  else if exp == 0 && frac == 0 then
+    signPart ||| infBits
+  else if signPart != 0 then
+    defaultNaN
+  else
+    let (ne, f) :=
+      if exp == 0 then
+        let k := Nat.log2 frac.toNat
+        let ne : Int := (k : Int) - ((fracBits - 1 : Nat) : Int)
+        let f := (frac <<< UInt64.ofNat (fracBits - k)) &&& fracMask
+        (ne, f)
+      else ((exp.toNat : Int), frac)
+    let table :=
+      if ne % 2 == 0 then fp16RsqrtEvenTableWords else fp16RsqrtOddTableWords
+    let idx := (f >>> UInt64.ofNat (fracBits - 7)).toNat
+    let fout := fp16TableByte table idx <<< UInt64.ofNat (fracBits - 8)
+    let oe := (3 * (bias : Int) - 1 - ne) / 2
+    (UInt64.ofNat oe.toNat <<< UInt64.ofNat fracBits) ||| fout
+
+def fp32RecipEstimate (x : UInt64) : UInt64 :=
+  fpRecipEstimateN 23 8 127 (x &&& 0xFFFFFFFF)
+
+def fp32RsqrtEstimate (x : UInt64) : UInt64 :=
+  fpRsqrtEstimateN 23 8 127 (x &&& 0xFFFFFFFF)
+
+def fp64RecipEstimate (x : UInt64) : UInt64 :=
+  fpRecipEstimateN 52 11 1023 x
+
+def fp64RsqrtEstimate (x : UInt64) : UInt64 :=
+  fpRsqrtEstimateN 52 11 1023 x
+
 def fp16ToInt16Rounded (mode : FCvtIntSKind) (x : UInt64) : UInt64 :=
   let x := x &&& (0xFFFF : UInt64)
   let isUnsigned :=
@@ -10483,6 +10568,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpScalarHFmovImm _ _) => true
   | .smeZtOp (.vFpScalarHFcsel _ _ _ _) => true
   | .smeZtOp (.vFpRecpH _ _ _ _ _) => true
+  | .smeZtOp (.vFpRecpSD _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10571,6 +10657,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpScalarHFmovImm _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHFcsel _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpH _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpRecpSD _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13020,6 +13107,24 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       fp := s.fp.setV vd { lo := res &&& 0xFFFF, hi := 0 } }
                   else
                     let size : VecSize := if q then .h8 else .h4
+                    let v := vecMap1 size fn (s.fp.getV vn)
+                    .running { next with fp := s.fp.setV vd v }
+              | .vFpRecpSD isSqrt sizeD q scalar vd vn =>
+                  let fn : UInt64 → UInt64 :=
+                    if sizeD then
+                      if isSqrt then fp64RsqrtEstimate else fp64RecipEstimate
+                    else
+                      if isSqrt then fp32RsqrtEstimate else fp32RecipEstimate
+                  if scalar then
+                    let res :=
+                      if sizeD then fn (s.fp.getD vn)
+                      else fn (s.fp.getS vn).toUInt64
+                    let mask : UInt64 := if sizeD then 0xFFFFFFFFFFFFFFFF else 0xFFFFFFFF
+                    .running { next with
+                      fp := s.fp.setV vd { lo := res &&& mask, hi := 0 } }
+                  else
+                    let size : VecSize :=
+                      if sizeD then .d2 else if q then .s4 else .s2
                     let v := vecMap1 size fn (s.fp.getV vn)
                     .running { next with fp := s.fp.setV vd v }
               | .vFjcvtzs rd rn =>

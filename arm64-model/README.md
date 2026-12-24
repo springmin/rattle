@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5629 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5635 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -778,10 +778,11 @@ Implemented in `arm64/lean`:
   with scalar destination upper-bit clearing, encode/decode, FP access
   checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFpRecpScalar.lean,
-  AdvSIMD FP16 reciprocal estimates: FRECPE and FRSQRTE for scalar H and
-  4H/8H vectors with exact ARM estimate tables (256-entry reciprocal and
-  odd/even square-root tables), subnormal normalization, overflow/infinity
-  and subnormal result encoding, NaN quieting/payload preservation, signed
+  AdvSIMD reciprocal estimates: FRECPE and FRSQRTE for scalar and vector
+  H/S/D forms (H scalar/4H/8H, S scalar/2S/4S, D scalar/2D) with exact ARM
+  estimate tables (256-entry reciprocal and odd/even square-root tables
+  shared across formats), subnormal normalization, overflow/infinity and
+  subnormal result encoding, NaN quieting/payload preservation, signed
   zero/infinity and negative-square-root default-NaN handling, encode/decode,
   FP access checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFpRecpEstimate.lean,
@@ -1454,7 +1455,8 @@ Implemented in `arm64/lean`:
   `vector/mmla.S`, `vector/fcmla.S`, `vector/bf16.S`,
   `vector/fcmla_idx.S`, `vector/fp_by_elem.S`,
   `vector/fp_by_elem_scalar.S`, `vector/fp_recp.S`,
-  `vector/fp_recp_scalar.S`, `vector/frecpe.S`, `vector/fp_scalar_h.S`,
+  `vector/fp_recp_scalar.S`, `vector/frecpe.S`, `vector/frecpe_sd.S`,
+  `vector/fp_scalar_h.S`,
   `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`,
   `vector/fp_scalar_h_round.S`, `vector/fp_scalar_h_int_round.S`,
   `vector/fp_scalar_h_fmove.S`,

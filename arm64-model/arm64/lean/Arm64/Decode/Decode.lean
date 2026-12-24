@@ -1907,6 +1907,22 @@ def decode? (w : UInt32) : Option Instr :=
     else
       some (.vFp (.misc (.smeZtOp (.vFpRecpH isSqrt q scalar
         (regField w 0) (regField w 5)))))
+  else if (w &&& 0x8FFFFC00) = 0x0EA1D800 then
+    let isSqrt := ((w >>> 29) &&& 1) != 0
+    let q := ((w >>> 30) &&& 1) != 0
+    let scalar := ((w >>> 28) &&& 1) != 0
+    if scalar && !q then none
+    else
+      some (.vFp (.misc (.smeZtOp (.vFpRecpSD isSqrt false q scalar
+        (regField w 0) (regField w 5)))))
+  else if (w &&& 0x8FFFFC00) = 0x0EE1D800 then
+    let isSqrt := ((w >>> 29) &&& 1) != 0
+    let q := ((w >>> 30) &&& 1) != 0
+    let scalar := ((w >>> 28) &&& 1) != 0
+    if !q then none
+    else
+      some (.vFp (.misc (.smeZtOp (.vFpRecpSD isSqrt true q scalar
+        (regField w 0) (regField w 5)))))
   else if (w &&& 0xDF7F8C00) = 0x5E798800 then
     let isU := ((w >>> 29) &&& 1) != 0
     let isCeil := ((w >>> 23) &&& 1) != 0

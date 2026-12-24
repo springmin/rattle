@@ -3008,6 +3008,14 @@ def encode (i : Instr) : UInt32 :=
                     (if q then (0x40000000 : UInt32) else 0) |||
                     (if scalar then (0x10000000 : UInt32) else 0) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFpRecpSD isSqrt sizeD q scalar vd vn =>
+                  let base : UInt32 :=
+                    if sizeD then 0x0EE1D800 else 0x0EA1D800
+                  base |||
+                    (if isSqrt then (0x20000000 : UInt32) else 0) |||
+                    (if q then (0x40000000 : UInt32) else 0) |||
+                    (if scalar then (0x10000000 : UInt32) else 0) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFjcvtzs rd rn =>
                   if rd.val >= 32 || rn.val >= 32 then 0
                   else (0x1E7E0000 : UInt32) |||
