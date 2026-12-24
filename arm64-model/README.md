@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5707 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5759 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -798,6 +798,12 @@ Implemented in `arm64/lean`:
   propagation/quieting, payload preservation, signed-zero max/min semantics,
   encode/decode, FP access checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFp16Vector.lean,
+  AdvSIMD FP16 vector compare/convert/round: 4H/8H FCMEQ/FCMGT/FCMGE/
+  FACGE/FACGT (plus FACGE for S/D), SCVTF/UCVTF/FCVTZS/FCVTZU,
+  FRINTN/P/M/Z/A/X/I and FCVTNS/NU/PS/PU/MS/MU/AS/AU with FP16
+  rounding, saturation and NaN handling, encode/decode, FP access checks
+  and FA64 streaming gating, and
+  Arm64Example/AdvSimdFp16ConvertCompare.lean,
   Scalar FP16 arithmetic: scalar H FADD/FSUB/FMUL/FDIV, FMAX/FMIN/
   FMAXNM/FMINNM, FABS/FNEG/FSQRT and FMADD/FMSUB/FNMADD/FNMSUB with
   FP16 bit-level NaN quieting/propagation, signed-zero handling,
@@ -1469,7 +1475,7 @@ Implemented in `arm64/lean`:
   `vector/fp_by_elem_scalar.S`, `vector/fp_recp.S`,
   `vector/fp_recp_scalar.S`, `vector/frecpe.S`, `vector/frecpe_sd.S`,
   `vector/fp_pair_reduce.S`, `vector/fp_scalar_h.S`,
-  `vector/fp_vector_h.S`,
+  `vector/fp_vector_h.S`, `vector/fp_h_convert_cmp.S`,
   `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`,
   `vector/fp_scalar_h_round.S`, `vector/fp_scalar_h_int_round.S`,
   `vector/fp_scalar_h_fmove.S`,

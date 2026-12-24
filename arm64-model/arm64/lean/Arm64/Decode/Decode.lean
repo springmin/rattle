@@ -1547,6 +1547,63 @@ private def decodeVecFpHUnary? (w : UInt32) : Option Instr :=
     else .fsqrt
   some (.vFp (.unary size kind rd rn))
 
+private def isVecFHCompareKey (key : UInt32) : Bool :=
+  match key with
+  | 0x0E402400 | 0x2EC02400 | 0x2E402400 | 0x2E402C00 | 0x2EC02C00 => true
+  | _ => false
+
+private def decodeVecFHCompare? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBFE0FC00
+  let q := ((w >>> 30) &&& 1) != 0
+  let size : VecSize := if q then .h8 else .h4
+  let rd := regField w 0
+  let rn := regField w 5
+  let rm := regField w 16
+  let op : VecFpCmpKind :=
+    if key == 0x0E402400 then .fcmeq
+    else if key == 0x2EC02400 then .fcmgt
+    else if key == 0x2E402400 then .fcmge
+    else if key == 0x2E402C00 then .facge
+    else .facgt
+  some (.vFp (.cmp size op rd rn rm))
+
+private def isVecFHUnaryCvtKey (key : UInt32) : Bool :=
+  match key with
+  | 0x0E79D800 | 0x2E79D800 | 0x0EF9B800 | 0x2EF9B800
+  | 0x0E798800 | 0x0EF98800 | 0x0E799800 | 0x0EF99800
+  | 0x2E798800 | 0x2E799800 | 0x2EF99800
+  | 0x0E79A800 | 0x2E79A800 | 0x0EF9A800 | 0x2EF9A800
+  | 0x0E79B800 | 0x2E79B800 | 0x0E79C800 | 0x2E79C800 => true
+  | _ => false
+
+private def decodeVecFHUnaryCvt? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBFFFFC00
+  let q := ((w >>> 30) &&& 1) != 0
+  let size : VecSize := if q then .h8 else .h4
+  let rd := regField w 0
+  let rn := regField w 5
+  match key with
+  | 0x0E79D800 => some (.vFp (.cvt size .scvtf rd rn))
+  | 0x2E79D800 => some (.vFp (.cvt size .ucvtf rd rn))
+  | 0x0EF9B800 => some (.vFp (.cvt size .fcvtzs rd rn))
+  | 0x2EF9B800 => some (.vFp (.cvt size .fcvtzu rd rn))
+  | 0x0E798800 => some (.vFp (.rint size .n rd rn))
+  | 0x0EF98800 => some (.vFp (.rint size .p rd rn))
+  | 0x0E799800 => some (.vFp (.rint size .m rd rn))
+  | 0x0EF99800 => some (.vFp (.rint size .z rd rn))
+  | 0x2E798800 => some (.vFp (.rint size .a rd rn))
+  | 0x2E799800 => some (.vFp (.rint size .x rd rn))
+  | 0x2EF99800 => some (.vFp (.rint size .i rd rn))
+  | 0x0E79A800 => some (.vFp (.cvtInt size .ns rd rn))
+  | 0x2E79A800 => some (.vFp (.cvtInt size .nu rd rn))
+  | 0x0EF9A800 => some (.vFp (.cvtInt size .ps rd rn))
+  | 0x2EF9A800 => some (.vFp (.cvtInt size .pu rd rn))
+  | 0x0E79B800 => some (.vFp (.cvtInt size .ms rd rn))
+  | 0x2E79B800 => some (.vFp (.cvtInt size .mu rd rn))
+  | 0x0E79C800 => some (.vFp (.cvtInt size .as rd rn))
+  | 0x2E79C800 => some (.vFp (.cvtInt size .au rd rn))
+  | _ => none
+
 private def decodeFpMem? (w : UInt32) : Option Instr :=
   let key := (w &&& 0xFFE00C00) &&& ~~~0x40000000
   let isDouble := (w &&& 0x40000000) != 0
@@ -6010,6 +6067,10 @@ def decode? (w : UInt32) : Option Instr :=
     decodeVecFpHBin? w
   else if isVecFpHUnaryKey (w &&& 0xBFFFFC00) then
     decodeVecFpHUnary? w
+  else if isVecFHCompareKey (w &&& 0xBFE0FC00) then
+    decodeVecFHCompare? w
+  else if isVecFHUnaryCvtKey (w &&& 0xBFFFFC00) then
+    decodeVecFHUnaryCvt? w
   else if (w &&& 0xBFE00400) = 0x2E000000 then
     let q := field w 30 1
     let idx := field w 11 4
@@ -6100,6 +6161,8 @@ def decode? (w : UInt32) : Option Instr :=
     vecFpCmpDecode w .fcmgt
   else if (w &&& 0xBFA0FC00) = 0x2E20E400 then
     vecFpCmpDecode w .fcmge
+  else if (w &&& 0xBFA0FC00) = 0x2E20EC00 then
+    vecFpCmpDecode w .facge
   else if (w &&& 0xBFA0FC00) = 0x2EA0EC00 then
     vecFpCmpDecode w .facgt
   else if (w &&& 0xBFA1FC00) = 0x0EA0F800 then

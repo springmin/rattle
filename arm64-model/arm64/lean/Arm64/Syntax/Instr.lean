@@ -63,7 +63,7 @@ inductive VecFpCvtKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive VecFpCmpKind where
-  | fcmeq | fcmgt | fcmge | facgt
+  | fcmeq | fcmgt | fcmge | facge | facgt
 deriving DecidableEq, Repr, Inhabited
 
 inductive VBitSelectKind where

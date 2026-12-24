@@ -1913,37 +1913,43 @@ def vecFpRintLane (size : VecSize) (mode : FRintSKind) (x : UInt64) : UInt64 :=
         | .i => fpRoundEven a
       bitsFloat v
   | .h8 | .h4 =>
-      let a := float32Bits (fp16ToFloat32Bits x.toUInt32)
-      let v : Float32 :=
-        match mode with
-        | .n => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
-        | .p => Float32.ceil a
-        | .m => Float32.floor a
-        | .z => if Float32.toFloat a >= 0.0 then Float32.floor a else Float32.ceil a
-        | .a => Float32.round a
-        | .x => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
-        | .i => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
-      (f32ToFp16Bits (bitsFloat32 v)).toUInt64
+      match fpArithNaN? 16 x 0 with
+      | some n => n
+      | none =>
+          let a := float32Bits (fp16ToFloat32Bits x.toUInt32)
+          let v : Float32 :=
+            match mode with
+            | .n => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+            | .p => Float32.ceil a
+            | .m => Float32.floor a
+            | .z => if Float32.toFloat a >= 0.0 then Float32.floor a else Float32.ceil a
+            | .a => Float32.round a
+            | .x => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+            | .i => Float.toFloat32 (fpRoundEven (Float32.toFloat a))
+          (f32ToFp16Bits (bitsFloat32 v)).toUInt64
   | _ => 0
 
 def vecFpCvtIntLane (size : VecSize) (mode : FCvtIntSKind) (x : UInt64) : UInt64 :=
-  let f : Float :=
-    match size with
-    | .s4 | .s2 => Float32.toFloat (float32Bits x.toUInt32)
-    | _ => floatBits x
-  let r : UInt64 :=
-    match mode with
-    | .ns => fpToSignedBits (fpRoundEven f)
-    | .nu => Float.toUInt64 (fpRoundEven f)
-    | .ps => fpToSignedBits (Float.ceil f)
-    | .pu => Float.toUInt64 (Float.ceil f)
-    | .ms => fpToSignedBits (Float.floor f)
-    | .mu => Float.toUInt64 (Float.floor f)
-    | .as => fpToSignedBits (Float.round f)
-    | .au => Float.toUInt64 (Float.round f)
   match size with
-  | .s4 | .s2 => r &&& 0xFFFFFFFF
-  | _ => r
+  | .h8 | .h4 => fp16ToInt16Rounded mode (x &&& 0xFFFF)
+  | _ =>
+      let f : Float :=
+        match size with
+        | .s4 | .s2 => Float32.toFloat (float32Bits x.toUInt32)
+        | _ => floatBits x
+      let r : UInt64 :=
+        match mode with
+        | .ns => fpToSignedBits (fpRoundEven f)
+        | .nu => Float.toUInt64 (fpRoundEven f)
+        | .ps => fpToSignedBits (Float.ceil f)
+        | .pu => Float.toUInt64 (Float.ceil f)
+        | .ms => fpToSignedBits (Float.floor f)
+        | .mu => Float.toUInt64 (Float.floor f)
+        | .as => fpToSignedBits (Float.round f)
+        | .au => Float.toUInt64 (Float.round f)
+      match size with
+      | .s4 | .s2 => r &&& 0xFFFFFFFF
+      | _ => r
 
 def vecFpCmpLane (size : VecSize) (op : VecFpCmpKind) (x y : UInt64) : UInt64 :=
   match size with
@@ -1956,6 +1962,7 @@ def vecFpCmpLane (size : VecSize) (op : VecFpCmpKind) (x y : UInt64) : UInt64 :=
         | .fcmeq => !nan && fx == fy
         | .fcmgt => !nan && fx > fy
         | .fcmge => !nan && fx >= fy
+        | .facge => !nan && Float.abs fx >= Float.abs fy
         | .facgt => !nan && Float.abs fx > Float.abs fy
       if cond then 0xFFFFFFFF else 0
   | .d2 =>
@@ -1967,8 +1974,23 @@ def vecFpCmpLane (size : VecSize) (op : VecFpCmpKind) (x y : UInt64) : UInt64 :=
         | .fcmeq => !nan && fx == fy
         | .fcmgt => !nan && fx > fy
         | .fcmge => !nan && fx >= fy
+        | .facge => !nan && Float.abs fx >= Float.abs fy
         | .facgt => !nan && Float.abs fx > Float.abs fy
       if cond then 0xFFFFFFFFFFFFFFFF else 0
+  | .h8 | .h4 =>
+      let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+      let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+      let nan := Float32.isNaN fx || Float32.isNaN fy
+      let fa := Float32.toFloat fx
+      let fb := Float32.toFloat fy
+      let cond :=
+        match op with
+        | .fcmeq => !nan && fa == fb
+        | .fcmgt => !nan && fa > fb
+        | .fcmge => !nan && fa >= fb
+        | .facge => !nan && Float.abs fa >= Float.abs fb
+        | .facgt => !nan && Float.abs fa > Float.abs fb
+      if cond then 0xFFFF else 0
   | _ => 0
 
 

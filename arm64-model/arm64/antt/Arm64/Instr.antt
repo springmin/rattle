@@ -5128,3 +5128,55 @@ abbrev pub vFpVecHFnegBase : ℕ
 vFpVecHFnegBase = 0x2EF8F800
 abbrev pub vFpVecHFsqrtBase : ℕ
 vFpVecHFsqrtBase = 0x2EF9F800
+abbrev pub vFpVecHCompareMask : ℕ
+vFpVecHCompareMask = 0xBFE0FC00
+abbrev pub vFpVecHCompareEqBase : ℕ
+vFpVecHCompareEqBase = 0x0E402400
+abbrev pub vFpVecHCompareGtBase : ℕ
+vFpVecHCompareGtBase = 0x2EC02400
+abbrev pub vFpVecHCompareGeBase : ℕ
+vFpVecHCompareGeBase = 0x2E402400
+abbrev pub vFpVecHAbsGeBase : ℕ
+vFpVecHAbsGeBase = 0x2E402C00
+abbrev pub vFpVecHAbsGtBase : ℕ
+vFpVecHAbsGtBase = 0x2EC02C00
+abbrev pub vFpVecFacgeSBase : ℕ
+vFpVecFacgeSBase = 0x2E20EC00
+abbrev pub vFpVecHCvtScvtfBase : ℕ
+vFpVecHCvtScvtfBase = 0x0E79D800
+abbrev pub vFpVecHCvtUcvtfBase : ℕ
+vFpVecHCvtUcvtfBase = 0x2E79D800
+abbrev pub vFpVecHCvtFcvtzsBase : ℕ
+vFpVecHCvtFcvtzsBase = 0x0EF9B800
+abbrev pub vFpVecHCvtFcvtzuBase : ℕ
+vFpVecHCvtFcvtzuBase = 0x2EF9B800
+abbrev pub vFpVecHRintNBase : ℕ
+vFpVecHRintNBase = 0x0E798800
+abbrev pub vFpVecHRintPBase : ℕ
+vFpVecHRintPBase = 0x0EF98800
+abbrev pub vFpVecHRintMBase : ℕ
+vFpVecHRintMBase = 0x0E799800
+abbrev pub vFpVecHRintZBase : ℕ
+vFpVecHRintZBase = 0x0EF99800
+abbrev pub vFpVecHRintABase : ℕ
+vFpVecHRintABase = 0x2E798800
+abbrev pub vFpVecHRintXBase : ℕ
+vFpVecHRintXBase = 0x2E799800
+abbrev pub vFpVecHRintIBase : ℕ
+vFpVecHRintIBase = 0x2EF99800
+abbrev pub vFpVecHCvtIntNsBase : ℕ
+vFpVecHCvtIntNsBase = 0x0E79A800
+abbrev pub vFpVecHCvtIntNuBase : ℕ
+vFpVecHCvtIntNuBase = 0x2E79A800
+abbrev pub vFpVecHCvtIntPsBase : ℕ
+vFpVecHCvtIntPsBase = 0x0EF9A800
+abbrev pub vFpVecHCvtIntPuBase : ℕ
+vFpVecHCvtIntPuBase = 0x2EF9A800
+abbrev pub vFpVecHCvtIntMsBase : ℕ
+vFpVecHCvtIntMsBase = 0x0E79B800
+abbrev pub vFpVecHCvtIntMuBase : ℕ
+vFpVecHCvtIntMuBase = 0x2E79B800
+abbrev pub vFpVecHCvtIntAsBase : ℕ
+vFpVecHCvtIntAsBase = 0x0E79C800
+abbrev pub vFpVecHCvtIntAuBase : ℕ
+vFpVecHCvtIntAuBase = 0x2E79C800
