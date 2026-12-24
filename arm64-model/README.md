@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6007 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6017 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (975 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -861,6 +861,10 @@ Implemented in `arm64/lean`:
   AdvSIMD integer indexed-element MUL/MLA/MLS for 4H/8H/2S/4S with full
   scalar-lane decoding, v0-v15/v16-v31 source register handling, upper-half
   zeroing for Q=0 and encode/decode, plus Arm64Example/AdvSimdIntByElem.lean,
+  AdvSIMD indexed-element SQDMULH/SQRDMULH/SQRDMLAH/SQRDMLSH for 4H/8H/2S/4S
+  with signed-doubling rounding, saturating signed results, accumulate/subtract
+  forms, full scalar-lane decoding and encode/decode, plus
+  Arm64Example/AdvSimdSqdmulhIdx.lean,
   AdvSIMD absolute-difference accumulate SABA/UABA and saturating
   variable vector shifts SQSHL/UQSHL/SQRSHL/UQRSHL across B/H/S/D with
   signed/unsigned saturation and rounding right-shift semantics,
@@ -1590,7 +1594,7 @@ Implemented in `arm64/lean`:
   `vector/simd_clz_addhn.S`, `vector/simd_mul_long.S`, `vector/simd_add_wide.S`,
   `vector/simd_absdiff_long.S`,
   `vector/simd_aba_shift.S`, `vector/fp_h_scalar_misc.S`,
-  `vector/simd_shift_imm.S`, `vector/simd_shift_insert.S`, `vector/simd_narrow_shift.S`, `vector/simd_rounding_shift.S`, `vector/simd_int_by_elem.S`, `vector/simd_pair_half.S`,
+  `vector/simd_shift_imm.S`, `vector/simd_shift_insert.S`, `vector/simd_narrow_shift.S`, `vector/simd_rounding_shift.S`, `vector/simd_int_by_elem.S`, `vector/simd_sqdmulh_idx.S`, `vector/simd_pair_half.S`,
   `vector/simd_addlv.S`, `vector/simd_mod_imm.S`, `vector/simd_rbit.S`,
   `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`,
   `vector/fp_scalar_h_round.S`, `vector/fp_scalar_h_int_round.S`,

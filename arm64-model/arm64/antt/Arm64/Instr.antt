@@ -666,6 +666,7 @@ pub data Instr : Type 0 where
   vTbl : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vDotProd : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vSqdmulh : ℕ → ℕ → Bool → Reg → Reg → Reg → Instr
+  vSqdmulhIdx : ℕ → ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vSqdmull : ℕ → Bool → ℕ → Reg → Reg → Reg → Instr
   vFmlal : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   vMmla : ℕ → Reg → Reg → Reg → Instr
@@ -4673,6 +4674,16 @@ abbrev pub vDotRnShift : ℕ
 vDotRnShift = 5
 abbrev pub vSqdmulhBase : ℕ
 vSqdmulhBase = 0x0E20B400
+abbrev pub vSqdmulhIdxMask : ℕ
+vSqdmulhIdxMask = 0xBF00F400
+abbrev pub vSqdmulhIdxBase : ℕ
+vSqdmulhIdxBase = 0x0F00C000
+abbrev pub vSqrdmulhIdxBase : ℕ
+vSqrdmulhIdxBase = 0x0F00D000
+abbrev pub vSqrdmlahIdxBase : ℕ
+vSqrdmlahIdxBase = 0x2F00D000
+abbrev pub vSqrdmlshIdxBase : ℕ
+vSqrdmlshIdxBase = 0x2F00F000
 abbrev pub vSqrdmulhBase : ℕ
 vSqrdmulhBase = 0x2E20B400
 abbrev pub vSqrdmlahBase : ℕ
