@@ -586,6 +586,11 @@ def encode (i : Instr) : UInt32 :=
           if base == 0 then 0
           else base ||| vecSizeQBit size ||| (rn.val.toUInt32 <<< 5)
             ||| rd.val.toUInt32
+      | .vFcvtXN high scalar rd rn =>
+          let base : UInt32 :=
+            if scalar then 0x7E616800
+            else if high then 0x6E616800 else 0x2E616800
+          base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
       | .vModImm kind size imm8 shift rd =>
           let imm := imm8 &&& 0xFF
           let base : UInt32 :=

@@ -10984,6 +10984,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vSubSize _ _ _ _ => true
   | .vMulSize _ _ _ _ => true
   | .vMinMax _ _ _ _ _ => true
+  | .vFp (.vFcvtXN _ _ _ _) => true
   | .vFp (.vModImm _ _ _ _ _) => true
   | .vFp (.vAddLongReduce _ _ _ _) => true
   | .vFp (.vMinMaxP _ _ _ _ _) => true
@@ -11965,6 +11966,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
           let r := vecMap1 size (fun x => vecFpCmpLane size kind x 0)
             (s.fp.getV rn)
           .running { next with fp := s.fp.setV rd r }
+      | .vFcvtXN high scalar rd rn =>
+          let src := s.fp.getV rn
+          if scalar then
+            let c := (f64ToF32RoundOddBits src.lo).toUInt64
+            .running { next with fp := s.fp.setV rd { lo := c, hi := 0 } }
+          else
+            let c0 := (f64ToF32RoundOddBits (vecLaneFlat src 64 0)).toUInt64
+            let c1 := (f64ToF32RoundOddBits (vecLaneFlat src 64 1)).toUInt64
+            let packed := c0 ||| (c1 <<< 32)
+            let r := if high then { s.fp.getV rd with hi := packed }
+                     else { lo := packed, hi := 0 }
+            .running { next with fp := s.fp.setV rd r }
       | .vModImm kind size imm8 shift rd =>
           let fill := vModImmPattern (kind == .mvniMsl) size imm8 shift
           let old := s.fp.getV rd

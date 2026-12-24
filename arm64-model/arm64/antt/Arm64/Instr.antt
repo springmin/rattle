@@ -510,6 +510,7 @@ pub data Instr : Type 0 where
   vHAddSub : ℕ → VecSize → Reg → Reg → Reg → Instr
   vAddLongReduce : Bool → VecSize → Reg → Reg → Instr
   vModImm : ℕ → VecSize → ℕ → ℕ → Reg → Instr
+  vFcvtXN : Bool → Bool → Reg → Reg → Instr
   vUnary : VecSize → ℕ → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5385,3 +5386,11 @@ abbrev pub vFcaddSizeShift : ℕ
 vFcaddSizeShift = 22
 abbrev pub vFcaddRotBit : ℕ
 vFcaddRotBit = 12
+abbrev pub vFcvtXNVectorMask : ℕ
+vFcvtXNVectorMask = 0xBFFFFC00
+abbrev pub vFcvtXNVectorBase : ℕ
+vFcvtXNVectorBase = 0x2E616800
+abbrev pub vFcvtXNScalarMask : ℕ
+vFcvtXNScalarMask = 0xFFFFFC00
+abbrev pub vFcvtXNScalarBase : ℕ
+vFcvtXNScalarBase = 0x7E616800

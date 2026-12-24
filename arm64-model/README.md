@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5953 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5961 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (907 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -747,6 +747,11 @@ Implemented in `arm64/lean`:
   per-pair real/imag add/sub and Q=0 upper-half zeroing, encode/decode,
   FP access checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFcadd.lean,
+  AdvSIMD FCVTXN/FCVTXN2 and scalar FCVTXN: FP64-to-FP32 round-to-odd
+  narrowing with NaN canonicalization, subnormal/overflow and odd-bit
+  rounding, scalar/2S upper-bit clearing and FCVTXN2 low-half preservation,
+  encode/decode, FP access checks and FA64 streaming gating, and
+  Arm64Example/AdvSimdFcvtxn.lean,
   AdvSIMD FCMLA complex multiply-accumulate: 2S/4S and 4H/8H vector
   forms with #0/#90/#180/#270 rotations, fused FP16/FP32 lanes and
   2S/4H upper-half zeroing, encode/decode, FP access checks and FA64
@@ -1536,7 +1541,7 @@ Implemented in `arm64/lean`:
   `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
-  `vector/mmla.S`, `vector/fcmla.S`, `vector/fcadd.S`, `vector/bf16.S`,
+  `vector/mmla.S`, `vector/fcmla.S`, `vector/fcadd.S`, `vector/fcvtxn.S`, `vector/bf16.S`,
   `vector/fcmla_idx.S`, `vector/fp_by_elem.S`,
   `vector/fp_by_elem_scalar.S`, `vector/fp_recp.S`,
   `vector/fp_recp_scalar.S`, `vector/frecpe.S`, `vector/frecpe_sd.S`,

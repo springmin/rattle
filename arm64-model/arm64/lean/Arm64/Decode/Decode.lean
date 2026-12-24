@@ -6290,6 +6290,11 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.fcvtl false (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x4E617800 then
     some (.vFp (.misc (.fcvtl true (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x7E616800 then
+    some (.vFp (.vFcvtXN false true (regField w 0) (regField w 5)))
+  else if (w &&& 0xBFFFFC00) = 0x2E616800 then
+    let high := ((w >>> 30) &&& 1) != 0
+    some (.vFp (.vFcvtXN high false (regField w 0) (regField w 5)))
   else if (w &&& 0xFFFFFC00) = 0x0E616800 then
     some (.vFp (.misc (.fcvtn false (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x4E616800 then
