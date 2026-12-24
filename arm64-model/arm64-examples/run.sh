@@ -496,6 +496,12 @@ set +e; ( cd "$tmp" && "$runner" ./openat2 ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "openat2 failed: exit=$rc" >&2; exit 1; }
 echo "ok openat2: exit=$rc"
 
+# epoll_pwait2: timespec timeout, nanosecond virtual-time and timerfd readiness
+build "$here/syscalls/epoll_pwait2.S" "$tmp/epoll_pwait2"
+set +e; ( cd "$tmp" && "$runner" ./epoll_pwait2 ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "epoll_pwait2 failed: exit=$rc" >&2; exit 1; }
+echo "ok epoll_pwait2: exit=$rc"
+
 # shebang: interpreter argv/envp rewriting, nested error paths and execve path
 build "$here/syscalls/shebang_interp.S" "$tmp/shebang_interp"
 build "$here/syscalls/shebang_main.S" "$tmp/shebang_main"

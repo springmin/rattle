@@ -3716,6 +3716,70 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             let (mem, count) := writeEpollEventsR s'.mem eventsPtr 0 maxN selected
                             st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysEpollPwait2 then
+              let epfd := s'.getReg (x 0)
+              let eventsPtr := s'.getReg (x 1)
+              let maxevents := s'.getReg (x 2)
+              let timeoutPtr := s'.getReg (x 3)
+              let sigmask := s'.getReg (x 4)
+              let sigsetsize := s'.getReg (x 5)
+              if maxevents == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if eventsPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if sigmask != 0 && sigsetsize != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let timeoutRes : Option (Option UInt64) :=
+                  if timeoutPtr == 0 then some none
+                  else
+                    match timespecNsR (s'.mem.read64 timeoutPtr)
+                        (s'.mem.read64 (timeoutPtr + 8)) with
+                    | some ns => some (some ns)
+                    | none => none
+                match timeoutRes with
+                | none => st := s'.setReg (x 0) (errnoValue einval)
+                | some timeoutOpt =>
+                    match proc.fds.lookup epfd with
+                    | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                    | some epEntry =>
+                        match epEntry.kind with
+                        | .epoll epollId =>
+                            match epollLookup? epolls epollId with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some epState =>
+                                let computeReady (now : UInt64) :=
+                                  epState.interests.filterMap (fun (i : EpollInterest) =>
+                                    match proc.fds.lookup i.targetFd with
+                                    | none => none
+                                    | some targetEntry =>
+                                        let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) timerfds now openFiles targetEntry
+                                        let reported := (i.events &&& readyMask) ||| (readyMask &&& (epollErr ||| epollHup))
+                                        if reported == 0 then none else some (i, reported))
+                                let mut ready := computeReady virtualNs
+                                if ready.isEmpty then
+                                  if timeoutOpt == some 0 then
+                                    pure ()
+                                  else
+                                    let targetOpt : Option UInt64 :=
+                                      match timeoutOpt with
+                                      | none =>
+                                          earliestTimerDeadlineForR proc timerfds virtualNs
+                                      | some ns =>
+                                          let sum := virtualNs + ns
+                                          some (if sum < virtualNs then 0xFFFFFFFFFFFFFFFF else sum)
+                                    match targetOpt with
+                                    | some target =>
+                                        let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                                        proc := pAdv
+                                        virtualNs := vAdv
+                                        ready := computeReady virtualNs
+                                    | none => pure ()
+                                let maxN := min maxevents.toNat 4096
+                                let selected := ready.take maxN
+                                let (mem, count) := writeEpollEventsR s'.mem eventsPtr 0 maxN selected
+                                st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
+                        | _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysPpoll then
               let fdsPtr := s'.getReg (x 0)
               let nfds := s'.getReg (x 1)

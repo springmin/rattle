@@ -3961,6 +3961,57 @@ def ProcessTable.epollPwaitSyscall (t : ProcessTable) (pid epfd eventsPtr maxeve
                       completeEpollReady tAdv pid pAdv eventsPtr maxevents ready1
           | _ => (t, errnoValue einval)
 
+def ProcessTable.epollPwait2Syscall (t : ProcessTable) (pid epfd eventsPtr maxevents
+    timeoutPtr sigmask sigsetsize : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let mem := p.machine.cpu.mem
+      if maxevents == 0 then (t, errnoValue einval)
+      else if eventsPtr == 0 then (t, errnoValue efault)
+      else if sigmask != 0 && sigsetsize != 8 then (t, errnoValue einval)
+      else
+        let timeoutRes : Option (Option UInt64) :=
+          if timeoutPtr == 0 then some none
+          else
+            match timespecToNs (mem.read64 timeoutPtr)
+                (mem.read64 (timeoutPtr + 8)) with
+            | some ns => some (some ns)
+            | none => none
+        match timeoutRes with
+        | none => (t, errnoValue einval)
+        | some timeoutOpt =>
+            match p.fds.lookup epfd with
+            | none => (t, errnoValue ebadf)
+            | some epEntry =>
+                match epEntry.kind with
+                | .epoll epollId =>
+                    match t.epolls.find? (fun e => e.1 == epollId) with
+                    | none => (t, errnoValue ebadf)
+                    | some (_, epState) =>
+                        let ready0 := epollReadyList t p epState
+                        if !ready0.isEmpty then
+                          completeEpollReady t pid p eventsPtr maxevents ready0
+                        else if timeoutOpt == some 0 then (t, 0)
+                        else
+                          let targetNow :=
+                            match timeoutOpt with
+                            | none =>
+                                match earliestTimerDeadlineFor t p t.virtualNs with
+                                | some d => d
+                                | none => t.virtualNs
+                            | some ns =>
+                                let sum := t.virtualNs + ns
+                                if sum < t.virtualNs then 0xFFFFFFFFFFFFFFFF else sum
+                          let tAdv := t.advanceVirtualTime targetNow
+                          let pAdv := match tAdv.find? pid with
+                            | some pp => pp
+                            | none => p
+                          let ready1 := epollReadyList tAdv pAdv epState
+                          completeEpollReady tAdv pid pAdv eventsPtr maxevents ready1
+                | _ => (t, errnoValue einval)
+
 def ProcessTable.statxSyscall (t : ProcessTable) (pid dirfd pathPtr flags mask statxbuf : UInt64) :
     ProcessTable × UInt64 :=
   let _ := dirfd
@@ -4573,6 +4624,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .epollCtl epfd op fd event => t.epollCtlSyscall pid epfd op fd event
       | .epollPwait epfd events maxevents timeout sigmask sigsetsize =>
           t.epollPwaitSyscall pid epfd events maxevents timeout sigmask sigsetsize
+      | .epollPwait2 epfd events maxevents timeout sigmask sigsetsize =>
+          t.epollPwait2Syscall pid epfd events maxevents timeout sigmask sigsetsize
       | .ppoll fds nfds timeout sigmask sigsetsize =>
           t.ppollSyscall pid fds nfds timeout sigmask sigsetsize
       | .pselect6 nfds readfds writefds exceptfds timeout sigmask =>

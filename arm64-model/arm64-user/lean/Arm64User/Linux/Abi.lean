@@ -7,6 +7,7 @@ abbrev sysEventfd2 : UInt64 := 19
 abbrev sysEpollCreate1 : UInt64 := 20
 abbrev sysEpollCtl : UInt64 := 21
 abbrev sysEpollPwait : UInt64 := 22
+abbrev sysEpollPwait2 : UInt64 := 441
 abbrev sysStatx : UInt64 := 291
 abbrev sysSocket : UInt64 := 198
 abbrev sysSocketpair : UInt64 := 199

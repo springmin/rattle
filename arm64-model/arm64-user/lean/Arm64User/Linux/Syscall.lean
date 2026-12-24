@@ -10,6 +10,7 @@ inductive Syscall where
   | epollCreate1 (flags : UInt64)
   | epollCtl (epfd op fd event : UInt64)
   | epollPwait (epfd events maxevents timeout sigmask sigsetsize : UInt64)
+  | epollPwait2 (epfd events maxevents timeout sigmask sigsetsize : UInt64)
   | ppoll (fds nfds timeout sigmask sigsetsize : UInt64)
   | pselect6 (nfds readfds writefds exceptfds timeout sigmask : UInt64)
   | statx (dirfd path flags mask statxbuf : UInt64)
@@ -156,6 +157,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 20 => .epollCreate1 a0
   | 21 => .epollCtl a0 a1 a2 a3
   | 22 => .epollPwait a0 a1 a2 a3 a4 a5
+  | 441 => .epollPwait2 a0 a1 a2 a3 a4 a5
   | 73 => .ppoll a0 a1 a2 a3 a4
   | 72 => .pselect6 a0 a1 a2 a3 a4 a5
   | 291 => .statx a0 a1 a2 a3 a4

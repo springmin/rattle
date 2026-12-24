@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6027 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1077 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1079 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1562,7 +1562,10 @@ Implemented in `arm64/lean`:
   append-write/truncate/read-only/error semantics, tested in
   `Arm64Example/UserFileMeta.lean`; `eventfd2` counters/semaphore/nonblocking,
   `epoll_create1`/`epoll_ctl`/`epoll_pwait` interest registration and readiness,
-  and `statx` 256-byte metadata (regular/dir/symlink/no-follow), tested in
+  `epoll_pwait2(441)` timespec timeout validation (`EINVAL` on bad nsec),
+  nanosecond virtual-time advancement, timerfd readiness and `EFAULT`/`EBADF`
+  validation, tested in `Arm64Example/UserEpollPwait2.lean`, and `statx`
+  256-byte metadata (regular/dir/symlink/no-follow), tested in
   `Arm64Example/UserEpoll.lean`; stream sockets `socket`/`socketpair`/`bind`/
   `listen`/`connect`/`accept`/`accept4`/`getsockname`/`getpeername`/`setsockopt`/
   `getsockopt`/`shutdown`, loopback `sockaddr_in` parsing, socket queues and
@@ -1605,7 +1608,8 @@ Implemented in `arm64/lean`:
   options (`prctl.S`), scheduler priority/policy syscalls (`sched_priority.S`),
   fd-range close (`close_range.S`), filesystem stats (`statfs.S`),
   file allocation (`fallocate.S`), extended open (`openat2.S`),
-  anonymous memory files (`memfd.S`), Linux ABI extras, robust-list/rseq,
+  timespec epoll wait (`epoll_pwait2.S`), anonymous memory files (`memfd.S`),
+  Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
@@ -1768,6 +1772,12 @@ Implemented in `arm64/lean`:
   event packing, and `statx` regular/directory/symlink metadata; validated by
   the compiled freestanding static AArch64 C event-loop program
   `arm64-examples/c/epoll_statx.c` (`c-epoll-statx`)
+- `arm64-run` `epoll_pwait2`: 16-byte timespec timeout parsing with invalid
+  nsec `EINVAL`, finite/zero/NULL timeout behavior, nanosecond virtual-time
+  advancement to timerfd expiry, event delivery, `maxevents == 0`/NULL events/
+  sigmask-size diagnostics and non-epoll-fd rejection, validated by
+  `Arm64Example/UserEpollPwait2.lean` and
+  `arm64-examples/syscalls/epoll_pwait2.S`
 - `arm64-run` stream socket subsystem: AF_INET loopback and AF_UNIX socketpairs,
   bind/listen/connect/accept4 backlog queues, sockaddr_in helpers, socket
   read/write queues with peer close EOF/EPIPE, shutdown, socket options and

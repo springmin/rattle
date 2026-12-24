@@ -616,6 +616,8 @@ abbrev pub sysEpollCtl : ℕ
 sysEpollCtl = 21
 abbrev pub sysEpollPwait : ℕ
 sysEpollPwait = 22
+abbrev pub sysEpollPwait2 : ℕ
+sysEpollPwait2 = 441
 abbrev pub sysStatx : ℕ
 sysStatx = 291
 abbrev pub efdSemaphore : ℕ
