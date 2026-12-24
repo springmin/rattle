@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5895 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5903 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -62,9 +62,11 @@ Implemented in `arm64/lean`:
   models with MIDR implementer/part signatures, feature lists (SVE/SVE2,
   crypto, atomics, dotprod, BF16, I8MM, PAuth, MTE, GCS, LSE128, MOPS, FPMR),
   computed ID_AA64PFR0/ISAR0/MMFR0 values, cache-line/SVE-VL limits,
-  MIDR_EL1 system-register encode/decode/read, `Chip.applyToSystem` and
-  `arm64-run --cpu` profile selection; tested by `Arm64Example/ChipProfile.lean`
-  and `arm64-examples/chip/chip_id.S`
+  MIDR_EL1 system-register encode/decode/read, extended read-only ID
+  registers ID_AA64PFR1/DFR0/ISAR1/ISAR2/MMFR1/MMFR2/ZFR0/SMFR0 with
+  feature-derived profile values, `Chip.applyToSystem`/`applyToMachine` and
+  `arm64-run --cpu` profile selection; tested by `Arm64Example/ChipProfile.lean`,
+  `Arm64Example/IdExtRegs.lean` and `arm64-examples/chip/chip_id.S`
 - MMU model (`Arm64/State/Mmu.lean`): 4 KiB/16 KiB/64 KiB granule stage-1 TTBR0 walks,
   table/block/page descriptors, AF/validity/permission faults, attribute decoding and checked
   translation tests (`Arm64Example/MmuGranules.lean` covers 16K/64K and AP/UXN permissions)

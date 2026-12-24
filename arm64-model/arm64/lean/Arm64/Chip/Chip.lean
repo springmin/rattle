@@ -149,6 +149,38 @@ def Chip.idAa64Isar0El1 (c : Chip) : UInt64 :=
 def Chip.idAa64Mmfr0El1 (c : Chip) : UInt64 :=
   c.parange ||| ((2 : UInt64) <<< 4)
 
+def Chip.idExtRegs (c : Chip) : IdExtRegs :=
+  let bit (cond : Bool) (shift : Nat) : UInt64 :=
+    if cond then (1 : UInt64) <<< UInt64.ofNat shift else 0
+  let feats := c.features
+  let has (f : ChipFeature) : Bool := feats.contains f
+  let pfr1 := bit (has .mte) 8 ||| bit (has .gcs) 36 ||| bit (has .sme) 24
+  let isar1 := bit (has .fp16) 12 |||
+    (if has .pauth then
+      bit true 4 ||| bit true 8 ||| bit true 24 else 0) |||
+    bit (has .atomics) 20 ||| bit (has .bf16) 40 |||
+    bit (has .i8mm) 52
+  let isar2 := (if has .pauth then bit true 4 ||| bit true 8 else 0) |||
+    bit (has .mops) 12
+  let zfr0 :=
+    if !has .sve then 0
+    else
+      let ver : UInt64 := if has .sve2 then 2 else 1
+      ver ||| bit (has .aes) 4 ||| bit (has .sha3) 8 |||
+        bit (has .sha256) 12 ||| bit (has .sm4) 16 |||
+        (if has .sve2 then bit true 20 else 0) |||
+        bit (has .bf16) 32 ||| bit (has .i8mm) 52
+  let smfr0 : UInt64 :=
+    if has .sme then 0x80F100FD00000000 else 0
+  { idAa64Pfr1El1 := pfr1
+    idAa64Dfr0El1 := 0x6
+    idAa64Isar1El1 := isar1
+    idAa64Isar2El1 := isar2
+    idAa64Mmfr1El1 := 0x11112
+    idAa64Mmfr2El1 := 0x11102111111
+    idAa64Zfr0El1 := zfr0
+    idAa64Smfr0El1 := smfr0 }
+
 /-- Implementation cache line size in bytes. -/
 def Chip.cacheLineBytes : Chip → Nat
   | .fujitsuA64fx => 256
@@ -171,6 +203,10 @@ def Chip.applyToSystem (c : Chip) (sys : SystemRegs) : SystemRegs :=
       revidrEl1 := 0
       aidrEl1 := 0 }
 
+/-- Apply a chip profile to a machine state (system registers plus ID extensions). -/
+def Chip.applyToMachine (c : Chip) (m : MachineState) : MachineState :=
+  { m with sys := c.applyToSystem m.sys, idExt := c.idExtRegs }
+
 /-- Read a chip-identifying system register from a profile. -/
 def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
   match id with
@@ -178,6 +214,14 @@ def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
   | .idAa64Pfr0El1 => some c.idAa64Pfr0El1
   | .idAa64Mmfr0El1 => some c.idAa64Mmfr0El1
   | .idAa64Isar0El1 => some c.idAa64Isar0El1
+  | .idAa64Pfr1El1 => some c.idExtRegs.idAa64Pfr1El1
+  | .idAa64Dfr0El1 => some c.idExtRegs.idAa64Dfr0El1
+  | .idAa64Isar1El1 => some c.idExtRegs.idAa64Isar1El1
+  | .idAa64Isar2El1 => some c.idExtRegs.idAa64Isar2El1
+  | .idAa64Mmfr1El1 => some c.idExtRegs.idAa64Mmfr1El1
+  | .idAa64Mmfr2El1 => some c.idExtRegs.idAa64Mmfr2El1
+  | .idAa64Zfr0El1 => some c.idExtRegs.idAa64Zfr0El1
+  | .idAa64Smfr0El1 => some c.idExtRegs.idAa64Smfr0El1
   | .revidrEl1 => some 0
   | .aidrEl1 => some 0
   | .smidrEl1 => some 0

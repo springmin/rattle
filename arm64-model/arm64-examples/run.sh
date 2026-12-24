@@ -24,7 +24,7 @@ build() {
 }
 
 # chip_id: MIDR/ID register profile values for default and --cpu profiles
-build "$here/chip/chip_id.S" "$tmp/chip_id"
+build_arch armv9-a+sve+sme "$here/chip/chip_id.S" "$tmp/chip_id"
 set +e; "$runner" "$tmp/chip_id"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "chip_id default failed: exit=$rc" >&2; exit 1; }
 echo "ok chip_id: exit=$rc"

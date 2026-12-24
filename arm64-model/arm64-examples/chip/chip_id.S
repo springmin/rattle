@@ -21,36 +21,79 @@ _start:
     b fail
 
 check_n2:
-    mrs x1, id_aa64pfr0_el1
-    movz x2, #0x1111
-    movk x2, #0x0111, lsl #16
-    movk x2, #0x0001, lsl #32
+    mrs x1, id_aa64pfr1_el1
+    movz x2, #256
+    movk x2, #16, lsl #32
     cmp x1, x2
     b.ne fail
-    mrs x1, id_aa64mmfr0_el1
-    cmp x1, #0x26
-    b.ne fail
-    mrs x1, id_aa64isar0_el1
-    movz x2, #0x1110
-    movk x2, #0x1011, lsl #16
-    movk x2, #0x0111, lsl #32
+    mrs x1, id_aa64dfr0_el1
+    movz x2, #6
     cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64isar1_el1
+    movz x2, #4368
+    movk x2, #272, lsl #16
+    movk x2, #256, lsl #32
+    movk x2, #16, lsl #48
+    cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64isar2_el1
+    movz x2, #4368
+    cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64mmfr1_el1
+    movz x2, #4370
+    movk x2, #1, lsl #16
+    cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64mmfr2_el1
+    movz x2, #4369
+    movk x2, #529, lsl #16
+    movk x2, #273, lsl #32
+    cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64zfr0_el1
+    movz x2, #4370
+    movk x2, #17, lsl #16
+    movk x2, #1, lsl #32
+    movk x2, #16, lsl #48
+    cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64smfr0_el1
+    cmp x1, #0
     b.ne fail
     b done
 
 check_a53:
-    mrs x1, id_aa64pfr0_el1
-    movz x2, #0x1111
-    movk x2, #0x0111, lsl #16
+    mrs x1, id_aa64pfr1_el1
+    cmp x1, #0
+    b.ne fail
+    mrs x1, id_aa64dfr0_el1
+    movz x2, #6
     cmp x1, x2
     b.ne fail
-    mrs x1, id_aa64mmfr0_el1
-    cmp x1, #0x25
+    mrs x1, id_aa64isar1_el1
+    cmp x1, #0
     b.ne fail
-    mrs x1, id_aa64isar0_el1
-    movz x2, #0x1110
-    movk x2, #0x0001, lsl #16
+    mrs x1, id_aa64isar2_el1
+    cmp x1, #0
+    b.ne fail
+    mrs x1, id_aa64mmfr1_el1
+    movz x2, #4370
+    movk x2, #1, lsl #16
     cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64mmfr2_el1
+    movz x2, #4369
+    movk x2, #529, lsl #16
+    movk x2, #273, lsl #32
+    cmp x1, x2
+    b.ne fail
+    mrs x1, id_aa64zfr0_el1
+    cmp x1, #0
+    b.ne fail
+    mrs x1, id_aa64smfr0_el1
+    cmp x1, #0
     b.ne fail
     b done
 

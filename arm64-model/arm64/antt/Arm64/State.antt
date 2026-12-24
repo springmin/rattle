@@ -252,6 +252,14 @@ pub data SysRegId : Type 0 where
   idAa64Pfr0El1 : SysRegId
   idAa64Mmfr0El1 : SysRegId
   idAa64Isar0El1 : SysRegId
+  idAa64Pfr1El1 : SysRegId
+  idAa64Dfr0El1 : SysRegId
+  idAa64Isar1El1 : SysRegId
+  idAa64Isar2El1 : SysRegId
+  idAa64Mmfr1El1 : SysRegId
+  idAa64Mmfr2El1 : SysRegId
+  idAa64Zfr0El1 : SysRegId
+  idAa64Smfr0El1 : SysRegId
   revidrEl1 : SysRegId
   aidrEl1 : SysRegId
   smidrEl1 : SysRegId
@@ -331,6 +339,14 @@ sysRegCode midrEl1 = 0xD5380000
 sysRegCode idAa64Pfr0El1 = 0xD5380400
 sysRegCode idAa64Mmfr0El1 = 0xD5380700
 sysRegCode idAa64Isar0El1 = 0xD5380600
+sysRegCode idAa64Pfr1El1 = 0xD5380420
+sysRegCode idAa64Dfr0El1 = 0xD5380500
+sysRegCode idAa64Isar1El1 = 0xD5380620
+sysRegCode idAa64Isar2El1 = 0xD5380640
+sysRegCode idAa64Mmfr1El1 = 0xD5380720
+sysRegCode idAa64Mmfr2El1 = 0xD5380740
+sysRegCode idAa64Zfr0El1 = 0xD5380480
+sysRegCode idAa64Smfr0El1 = 0xD53804A0
 sysRegCode revidrEl1 = 0xD53800C0
 sysRegCode aidrEl1 = 0xD53900E0
 sysRegCode smidrEl1 = 0xD53900C0
