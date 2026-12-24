@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5635 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5677 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -786,6 +786,13 @@ Implemented in `arm64/lean`:
   zero/infinity and negative-square-root default-NaN handling, encode/decode,
   FP access checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFpRecpEstimate.lean,
+  AdvSIMD FP pairwise and across-lane reductions: FADDP (H),
+  FMAXP/FMINP/FMAXNMP/FMINNMP for H/S/D, and FMAXV/FMINV/FMAXNMV/
+  FMINNMV for H/S across-lane reductions, with signaling/quiet NaN
+  propagation and quieting, payload preservation, signed-zero max/min
+  semantics, balanced pairwise reduction trees, encode/decode, FP access
+  checks and FA64 streaming gating, and
+  Arm64Example/AdvSimdFpPairReduce.lean,
   Scalar FP16 arithmetic: scalar H FADD/FSUB/FMUL/FDIV, FMAX/FMIN/
   FMAXNM/FMINNM, FABS/FNEG/FSQRT and FMADD/FMSUB/FNMADD/FNMSUB with
   FP16 bit-level NaN quieting/propagation, signed-zero handling,
@@ -1456,7 +1463,7 @@ Implemented in `arm64/lean`:
   `vector/fcmla_idx.S`, `vector/fp_by_elem.S`,
   `vector/fp_by_elem_scalar.S`, `vector/fp_recp.S`,
   `vector/fp_recp_scalar.S`, `vector/frecpe.S`, `vector/frecpe_sd.S`,
-  `vector/fp_scalar_h.S`,
+  `vector/fp_pair_reduce.S`, `vector/fp_scalar_h.S`,
   `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`,
   `vector/fp_scalar_h_round.S`, `vector/fp_scalar_h_int_round.S`,
   `vector/fp_scalar_h_fmove.S`,

@@ -1466,6 +1466,43 @@ private def decodeReduce? (w : UInt32) : Option Instr :=
   | _, _ => none
 
 
+private def isFpPairKey (key : UInt32) : Bool :=
+  match key with
+  | 0x2E401400 | 0x2E403400 | 0x2EC03400 | 0x2E400400 | 0x2EC00400
+  | 0x2E20F400 | 0x2EA0F400 | 0x2E20C400 | 0x2EA0C400
+  | 0x2E60F400 | 0x2EE0F400 | 0x2E60C400 | 0x2EE0C400
+  | 0x2E20D400 | 0x2E60D400 => true
+  | _ => false
+
+private def decodeFpPair? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBFE0FC00
+  let q := ((w >>> 30) &&& 1) != 0
+  let rd := regField w 0
+  let rn := regField w 5
+  let rm := regField w 16
+  let mk (op : VecFpBinKind) (size : VecSize) : Option Instr :=
+    some (.vFp (.misc (.smeZtOp (.vFpPair op size rd rn rm))))
+  match key with
+  | 0x2E401400 =>
+      some (.vFp (.misc (.faddp (if q then .h8 else .h4) rd rn rm)))
+  | 0x2E403400 => mk .fmax (if q then .h8 else .h4)
+  | 0x2EC03400 => mk .fmin (if q then .h8 else .h4)
+  | 0x2E400400 => mk .fmaxnm (if q then .h8 else .h4)
+  | 0x2EC00400 => mk .fminnm (if q then .h8 else .h4)
+  | 0x2E20F400 => mk .fmax (if q then .s4 else .s2)
+  | 0x2EA0F400 => mk .fmin (if q then .s4 else .s2)
+  | 0x2E20C400 => mk .fmaxnm (if q then .s4 else .s2)
+  | 0x2EA0C400 => mk .fminnm (if q then .s4 else .s2)
+  | 0x2E60F400 => if q then mk .fmax .d2 else none
+  | 0x2EE0F400 => if q then mk .fmin .d2 else none
+  | 0x2E60C400 => if q then mk .fmaxnm .d2 else none
+  | 0x2EE0C400 => if q then mk .fminnm .d2 else none
+  | 0x2E20D400 =>
+      some (.vFp (.misc (.faddp (if q then .s4 else .s2) rd rn rm)))
+  | 0x2E60D400 =>
+      if q then some (.vFp (.misc (.faddp .d2 rd rn rm))) else none
+  | _ => none
+
 private def decodeFpMem? (w : UInt32) : Option Instr :=
   let key := (w &&& 0xFFE00C00) &&& ~~~0x40000000
   let isDouble := (w &&& 0x40000000) != 0
@@ -5923,10 +5960,8 @@ def decode? (w : UInt32) : Option Instr :=
     match vecSizeOf? (field w 30 1) (field w 22 2) with
     | some vs => some (.vFp (.misc (.addp vs (regField w 0) (regField w 5) (regField w 16))))
     | none => none
-  else if (w &&& 0xBFA0FC00) = 0x2E20D400 then
-    match vecFpSizeOf? (field w 30 1) (field w 22 1) with
-    | some vs => some (.vFp (.misc (.faddp vs (regField w 0) (regField w 5) (regField w 16))))
-    | none => none
+  else if isFpPairKey (w &&& 0xBFE0FC00) then
+    decodeFpPair? w
   else if (w &&& 0xBFE00400) = 0x2E000000 then
     let q := field w 30 1
     let idx := field w 11 4
@@ -5957,6 +5992,22 @@ def decode? (w : UInt32) : Option Instr :=
       || (w &&& 0xBFE00C00) = 0xBC400400 || (w &&& 0xBFE00C00) = 0xBC000400
       || (w &&& 0xBFE00C00) = 0xBC400C00 || (w &&& 0xBFE00C00) = 0xBC000C00 then
     decodeFpMem? w
+  else if (w &&& 0xBFFFFC00) = 0x0E30F800 then
+    let q := field w 30 1
+    some (.vFp (.misc (.reduce .fmaxv (if q != 0 then .h8 else .h4)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xBFFFFC00) = 0x0EB0F800 then
+    let q := field w 30 1
+    some (.vFp (.misc (.reduce .fminv (if q != 0 then .h8 else .h4)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xBFFFFC00) = 0x0E30C800 then
+    let q := field w 30 1
+    some (.vFp (.misc (.reduce .fmaxnmv (if q != 0 then .h8 else .h4)
+      (regField w 0) (regField w 5))))
+  else if (w &&& 0xBFFFFC00) = 0x0EB0C800 then
+    let q := field w 30 1
+    some (.vFp (.misc (.reduce .fminnmv (if q != 0 then .h8 else .h4)
+      (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x6E30F800 then
     some (.vFp (.misc (.reduce .fmaxv .s4 (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x6EB0F800 then

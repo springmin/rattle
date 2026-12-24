@@ -492,6 +492,7 @@ pub data Instr : Type 0 where
   ldrLiteralSw : Reg → ℕ → Instr
   vFpRecpH : Bool → Bool → Bool → Reg → Reg → Instr
   vFpRecpSD : Bool → Bool → Bool → Bool → Reg → Reg → Instr
+  vFpPair : VecFpBinKind → VecSize → Reg → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5055,3 +5056,45 @@ abbrev pub vFpRecpDBase : ℕ
 vFpRecpDBase = 0x0EE1D800
 abbrev pub vFpRecpSDMask : ℕ
 vFpRecpSDMask = 0x8FFFFC00
+abbrev pub vFpPairMask : ℕ
+vFpPairMask = 0xBFE0FC00
+abbrev pub vFpPairFaddpHBase : ℕ
+vFpPairFaddpHBase = 0x2E401400
+abbrev pub vFpPairFmaxHBase : ℕ
+vFpPairFmaxHBase = 0x2E403400
+abbrev pub vFpPairFminHBase : ℕ
+vFpPairFminHBase = 0x2EC03400
+abbrev pub vFpPairFmaxnmHBase : ℕ
+vFpPairFmaxnmHBase = 0x2E400400
+abbrev pub vFpPairFminnmHBase : ℕ
+vFpPairFminnmHBase = 0x2EC00400
+abbrev pub vFpPairFaddpSBase : ℕ
+vFpPairFaddpSBase = 0x2E20D400
+abbrev pub vFpPairFmaxSBase : ℕ
+vFpPairFmaxSBase = 0x2E20F400
+abbrev pub vFpPairFminSBase : ℕ
+vFpPairFminSBase = 0x2EA0F400
+abbrev pub vFpPairFmaxnmSBase : ℕ
+vFpPairFmaxnmSBase = 0x2E20C400
+abbrev pub vFpPairFminnmSBase : ℕ
+vFpPairFminnmSBase = 0x2EA0C400
+abbrev pub vFpPairFaddpDBase : ℕ
+vFpPairFaddpDBase = 0x2E60D400
+abbrev pub vFpPairFmaxDBase : ℕ
+vFpPairFmaxDBase = 0x2E60F400
+abbrev pub vFpPairFminDBase : ℕ
+vFpPairFminDBase = 0x2EE0F400
+abbrev pub vFpPairFmaxnmDBase : ℕ
+vFpPairFmaxnmDBase = 0x2E60C400
+abbrev pub vFpPairFminnmDBase : ℕ
+vFpPairFminnmDBase = 0x2EE0C400
+abbrev pub vFpReduceHMask : ℕ
+vFpReduceHMask = 0xBFFFFC00
+abbrev pub vFpReduceHMaxBase : ℕ
+vFpReduceHMaxBase = 0x0E30F800
+abbrev pub vFpReduceHMinBase : ℕ
+vFpReduceHMinBase = 0x0EB0F800
+abbrev pub vFpReduceHMaxnmBase : ℕ
+vFpReduceHMaxnmBase = 0x0E30C800
+abbrev pub vFpReduceHMinnmBase : ℕ
+vFpReduceHMinnmBase = 0x0EB0C800

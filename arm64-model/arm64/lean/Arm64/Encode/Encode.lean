@@ -3016,6 +3016,26 @@ def encode (i : Instr) : UInt32 :=
                     (if q then (0x40000000 : UInt32) else 0) |||
                     (if scalar then (0x10000000 : UInt32) else 0) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFpPair op size vd vn vm =>
+                  let base : UInt32 :=
+                    match op, size with
+                    | .fmax, .h4 | .fmax, .h8 => 0x2E403400
+                    | .fmin, .h4 | .fmin, .h8 => 0x2EC03400
+                    | .fmaxnm, .h4 | .fmaxnm, .h8 => 0x2E400400
+                    | .fminnm, .h4 | .fminnm, .h8 => 0x2EC00400
+                    | .fmax, .s2 | .fmax, .s4 => 0x2E20F400
+                    | .fmin, .s2 | .fmin, .s4 => 0x2EA0F400
+                    | .fmaxnm, .s2 | .fmaxnm, .s4 => 0x2E20C400
+                    | .fminnm, .s2 | .fminnm, .s4 => 0x2EA0C400
+                    | .fmax, .d2 => 0x2E60F400
+                    | .fmin, .d2 => 0x2EE0F400
+                    | .fmaxnm, .d2 => 0x2E60C400
+                    | .fminnm, .d2 => 0x2EE0C400
+                    | _, _ => 0
+                  if base == 0 then 0
+                  else base ||| vecSizeQBit size |||
+                    (vm.val.toUInt32 <<< 16) ||| (vn.val.toUInt32 <<< 5) |||
+                    vd.val.toUInt32
               | .vFjcvtzs rd rn =>
                   if rd.val >= 32 || rn.val >= 32 then 0
                   else (0x1E7E0000 : UInt32) |||
@@ -5358,7 +5378,13 @@ def encode (i : Instr) : UInt32 :=
           | .addp size rd rn rm =>
               vec3SameEncode (0x0E20BC00 : UInt32) size rd rn rm
           | .faddp size rd rn rm =>
-              vecFp3SameEncode (0x2E20D400 : UInt32) size rd rn rm
+              let base : UInt32 :=
+                match size with
+                | .h4 | .h8 => 0x2E401400
+                | .d2 => 0x2E60D400
+                | _ => 0x2E20D400
+              base ||| vecSizeQBit size ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
           | .ext size index rd rn rm =>
               let base : UInt32 := if size = .b16 then 0x6E000000 else 0x2E000000
               base ||| ((index &&& 0xF) <<< 11) ||| (rm.val.toUInt32 <<< 16)
@@ -5488,13 +5514,19 @@ def encode (i : Instr) : UInt32 :=
               match kind with
               | .fmaxv | .fminv | .fmaxnmv | .fminnmv =>
                   let base : UInt32 :=
-                    match kind with
-                    | .fmaxv => 0x6E30F800
-                    | .fminv => 0x6EB0F800
-                    | .fmaxnmv => 0x6E30C800
-                    | .fminnmv => 0x6EB0C800
-                    | _ => 0
-                  base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+                    match kind, size with
+                    | .fmaxv, .h4 | .fmaxv, .h8 => 0x0E30F800
+                    | .fminv, .h4 | .fminv, .h8 => 0x0EB0F800
+                    | .fmaxnmv, .h4 | .fmaxnmv, .h8 => 0x0E30C800
+                    | .fminnmv, .h4 | .fminnmv, .h8 => 0x0EB0C800
+                    | .fmaxv, .s4 => 0x6E30F800
+                    | .fminv, .s4 => 0x6EB0F800
+                    | .fmaxnmv, .s4 => 0x6E30C800
+                    | .fminnmv, .s4 => 0x6EB0C800
+                    | _, _ => 0
+                  if base == 0 then 0
+                  else base ||| (if size = .h8 then (0x40000000 : UInt32) else 0) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | _ =>
                   let base : UInt32 :=
                     match kind with

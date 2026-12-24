@@ -387,85 +387,193 @@ def fp16ToFloat32Bits (x : UInt32) : UInt32 :=
     sign ||| (e32 <<< 23) ||| (frac <<< 13)
 
 
+private def fpMaxMinNumeric (bits : Nat) (op : VecFpBinKind)
+    (x y : UInt64) : UInt64 :=
+  let fullMask :=
+    if bits >= 64 then 0xFFFFFFFFFFFFFFFF
+    else ((1 : UInt64) <<< UInt64.ofNat bits) - 1
+  let x := x &&& fullMask
+  let y := y &&& fullMask
+  let signBit := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+  let magMask := signBit - 1
+  let xZero := (x &&& magMask) == 0
+  let yZero := (y &&& magMask) == 0
+  let isMax := op == .fmax || op == .fmaxnm
+  if xZero && yZero then
+    let xNeg := (x &&& signBit) != 0
+    let yNeg := (y &&& signBit) != 0
+    if isMax then
+      if xNeg && yNeg then signBit else 0
+    else
+      if xNeg || yNeg then signBit else 0
+  else if bits == 16 then
+    let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+    let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+    let r : Float32 :=
+      if isMax then
+        Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
+      else
+        Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
+    (f32ToFp16Bits (bitsFloat32 r)).toUInt64
+  else if bits == 32 then
+    let fx := float32Bits x.toUInt32
+    let fy := float32Bits y.toUInt32
+    let r : Float32 :=
+      if isMax then
+        Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
+      else
+        Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
+    (bitsFloat32 r).toUInt64
+  else
+    let fx := floatBits x
+    let fy := floatBits y
+    let r : Float := if isMax then max fx fy else min fx fy
+    bitsFloat r
+
+private def fpArithNaN? (bits : Nat) (x y : UInt64) : Option UInt64 :=
+  let fracBits := if bits == 16 then 10 else if bits == 32 then 23 else 52
+  let expBits := if bits == 16 then 5 else if bits == 32 then 8 else 11
+  let fullMask :=
+    if bits >= 64 then 0xFFFFFFFFFFFFFFFF
+    else ((1 : UInt64) <<< UInt64.ofNat bits) - 1
+  let x := x &&& fullMask
+  let y := y &&& fullMask
+  let expMask := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let fracMask := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let isNaN (v : UInt64) : Bool :=
+    ((v >>> UInt64.ofNat fracBits) &&& expMask) == expMask &&
+      (v &&& fracMask) != 0
+  let isSNaN (v : UInt64) : Bool :=
+    isNaN v && (((v >>> UInt64.ofNat (fracBits - 1)) &&& 1) == 0)
+  let quietBit := (1 : UInt64) <<< UInt64.ofNat (fracBits - 1)
+  if isSNaN x then some ((x ||| quietBit) &&& fullMask)
+  else if isSNaN y then some ((y ||| quietBit) &&& fullMask)
+  else if isNaN x then some x
+  else if isNaN y then some y
+  else none
+
+private def fpMaxMinLane (bits : Nat) (op : VecFpBinKind)
+    (x y : UInt64) : UInt64 :=
+  let fracBits := if bits == 16 then 10 else if bits == 32 then 23 else 52
+  let expBits := if bits == 16 then 5 else if bits == 32 then 8 else 11
+  let fullMask :=
+    if bits >= 64 then 0xFFFFFFFFFFFFFFFF
+    else ((1 : UInt64) <<< UInt64.ofNat bits) - 1
+  let x := x &&& fullMask
+  let y := y &&& fullMask
+  let expMask := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let fracMask := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let expOf (v : UInt64) : UInt64 :=
+    (v >>> UInt64.ofNat fracBits) &&& expMask
+  let fracOf (v : UInt64) : UInt64 := v &&& fracMask
+  let isNaN (v : UInt64) : Bool := expOf v == expMask && fracOf v != 0
+  let isSNaN (v : UInt64) : Bool :=
+    isNaN v && (((v >>> UInt64.ofNat (fracBits - 1)) &&& 1) == 0)
+  let quietBit := (1 : UInt64) <<< UInt64.ofNat (fracBits - 1)
+  let quiet (v : UInt64) : UInt64 := (v ||| quietBit) &&& fullMask
+  if isSNaN x then quiet x
+  else if isSNaN y then quiet y
+  else if op == .fmax || op == .fmin then
+    if isNaN x then quiet x
+    else if isNaN y then quiet y
+    else fpMaxMinNumeric bits op x y
+  else
+    if isNaN x then
+      if isNaN y then quiet x else y
+    else if isNaN y then x
+    else fpMaxMinNumeric bits op x y
+
 def vecFpBinLane (size : VecSize) (op : VecFpBinKind) (x y : UInt64) : UInt64 :=
   match size with
   | .s4 | .s2 =>
-      let fx := float32Bits (x.toUInt32)
-      let fy := float32Bits (y.toUInt32)
-      let r : Float32 :=
-        match op with
-        | .fadd => fx + fy
-        | .fsub => fx - fy
-        | .fmul => fx * fy
-        | .fdiv => fx / fy
-        | .fmax =>
-            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
-            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
-        | .fmin =>
-            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
-            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
-        | .fmaxnm =>
-            if Float32.isNaN fx then
-              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
-            else if Float32.isNaN fy then fx
-            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
-        | .fminnm =>
-            if Float32.isNaN fx then
-              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
-            else if Float32.isNaN fy then fx
-            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
-      (bitsFloat32 r).toUInt64
+      match op with
+      | .fadd =>
+          let fx := float32Bits x.toUInt32
+          let fy := float32Bits y.toUInt32
+          (bitsFloat32 (fx + fy)).toUInt64
+      | .fsub =>
+          let fx := float32Bits x.toUInt32
+          let fy := float32Bits y.toUInt32
+          (bitsFloat32 (fx - fy)).toUInt64
+      | .fmul =>
+          let fx := float32Bits x.toUInt32
+          let fy := float32Bits y.toUInt32
+          (bitsFloat32 (fx * fy)).toUInt64
+      | .fdiv =>
+          let fx := float32Bits x.toUInt32
+          let fy := float32Bits y.toUInt32
+          (bitsFloat32 (fx / fy)).toUInt64
+      | .fmax | .fmin | .fmaxnm | .fminnm =>
+          fpMaxMinLane 32 op x y
   | .d2 =>
-      let fx := floatBits x
-      let fy := floatBits y
-      let r : Float :=
-        match op with
-        | .fadd => fx + fy
-        | .fsub => fx - fy
-        | .fmul => fx * fy
-        | .fdiv => fx / fy
-        | .fmax =>
-            if Float.isNaN fx || Float.isNaN fy then floatBits 0x7FF8000000000000
-            else max fx fy
-        | .fmin =>
-            if Float.isNaN fx || Float.isNaN fy then floatBits 0x7FF8000000000000
-            else min fx fy
-        | .fmaxnm =>
-            if Float.isNaN fx then
-              if Float.isNaN fy then floatBits 0x7FF8000000000000 else fy
-            else if Float.isNaN fy then fx else max fx fy
-        | .fminnm =>
-            if Float.isNaN fx then
-              if Float.isNaN fy then floatBits 0x7FF8000000000000 else fy
-            else if Float.isNaN fy then fx else min fx fy
-      bitsFloat r
+      match op with
+      | .fadd =>
+          let fx := floatBits x
+          let fy := floatBits y
+          bitsFloat (fx + fy)
+      | .fsub =>
+          let fx := floatBits x
+          let fy := floatBits y
+          bitsFloat (fx - fy)
+      | .fmul =>
+          let fx := floatBits x
+          let fy := floatBits y
+          bitsFloat (fx * fy)
+      | .fdiv =>
+          let fx := floatBits x
+          let fy := floatBits y
+          bitsFloat (fx / fy)
+      | .fmax | .fmin | .fmaxnm | .fminnm =>
+          fpMaxMinLane 64 op x y
   | .h8 | .h4 =>
-      let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
-      let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
-      let r : Float32 :=
-        match op with
-        | .fadd => fx + fy
-        | .fsub => fx - fy
-        | .fmul => fx * fy
-        | .fdiv => fx / fy
-        | .fmax =>
-            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
-            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
-        | .fmin =>
-            if Float32.isNaN fx || Float32.isNaN fy then float32Bits 0x7FC00000
-            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
-        | .fmaxnm =>
-            if Float32.isNaN fx then
-              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
-            else if Float32.isNaN fy then fx
-            else Float.toFloat32 (max (Float32.toFloat fx) (Float32.toFloat fy))
-        | .fminnm =>
-            if Float32.isNaN fx then
-              if Float32.isNaN fy then float32Bits 0x7FC00000 else fy
-            else if Float32.isNaN fy then fx
-            else Float.toFloat32 (min (Float32.toFloat fx) (Float32.toFloat fy))
-      (f32ToFp16Bits (bitsFloat32 r)).toUInt64
+      match op with
+      | .fadd =>
+          match fpArithNaN? 16 x y with
+          | some n => n
+          | none =>
+              let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+              let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+              (f32ToFp16Bits (bitsFloat32 (fx + fy))).toUInt64
+      | .fsub =>
+          match fpArithNaN? 16 x y with
+          | some n => n
+          | none =>
+              let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+              let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+              (f32ToFp16Bits (bitsFloat32 (fx - fy))).toUInt64
+      | .fmul =>
+          match fpArithNaN? 16 x y with
+          | some n => n
+          | none =>
+              let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+              let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+              (f32ToFp16Bits (bitsFloat32 (fx * fy))).toUInt64
+      | .fdiv =>
+          match fpArithNaN? 16 x y with
+          | some n => n
+          | none =>
+              let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
+              let fy := float32Bits (fp16ToFloat32Bits y.toUInt32)
+              (f32ToFp16Bits (bitsFloat32 (fx / fy))).toUInt64
+      | .fmax | .fmin | .fmaxnm | .fminnm =>
+          fpMaxMinLane 16 op x y
   | _ => 0
+
+private def fpTreePair (xs : List UInt64) (f : UInt64 → UInt64 → UInt64) : List UInt64 :=
+  match xs with
+  | [] => []
+  | [x] => [x]
+  | x :: y :: rest => f x y :: fpTreePair rest f
+
+private def fpTreeReduceAux (xs : List UInt64) (f : UInt64 → UInt64 → UInt64)
+    (fuel : Nat) : UInt64 :=
+  match fuel with
+  | 0 => xs.headD 0
+  | fuel + 1 =>
+      match xs with
+      | [] => 0
+      | [x] => x
+      | _ => fpTreeReduceAux (fpTreePair xs f) f fuel
 
 structure FmaParts where
   cls : Nat
@@ -1951,18 +2059,15 @@ def reduceVecApply (fp : FpState) (kind : VReduceKind) (size : VecSize)
       let r := reduceVec v bits lanes (fun acc x => if x < acc then x else acc)
       fp.setV rd { lo := r &&& mask, hi := 0 }
   | .fmaxv | .fminv | .fmaxnmv | .fminnmv =>
-      let b0 := vecLaneFlat v 32 0
-      let isMax := kind = .fmaxv || kind = .fmaxnmv
-      let r := reduceVecAux v 32 (fun accBits x =>
-        let fa := Float32.toFloat (float32Bits accBits.toUInt32)
-        let fx := Float32.toFloat (float32Bits x.toUInt32)
-        let na := Float32.isNaN (float32Bits accBits.toUInt32)
-        let nx := Float32.isNaN (float32Bits x.toUInt32)
-        let vres :=
-          if isMax then (if na then fx else if nx then fa else max fa fx)
-          else (if na then fx else if nx then fa else min fa fx)
-        (bitsFloat32 (Float.toFloat32 vres)).toUInt64) (lanes - 1) 1 b0
-      fp.setV rd { lo := r &&& 0xFFFFFFFF, hi := 0 }
+      let op : VecFpBinKind :=
+        match kind with
+        | .fmaxv => .fmax
+        | .fminv => .fmin
+        | .fmaxnmv => .fmaxnm
+        | _ => .fminnm
+      let xs := (List.range lanes).map (fun i => vecLaneFlat v bits i)
+      let r := fpTreeReduceAux xs (fun a b => vecFpBinLane size op a b) lanes
+      fp.setV rd { lo := r &&& mask, hi := 0 }
 
 
 def packLanesAux (bits : Nat) (f : Nat → UInt64) :
@@ -10569,6 +10674,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpScalarHFcsel _ _ _ _) => true
   | .smeZtOp (.vFpRecpH _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpSD _ _ _ _ _ _) => true
+  | .smeZtOp (.vFpPair _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10658,6 +10764,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpScalarHFcsel _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpH _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpSD _ _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpPair _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13127,6 +13234,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       if sizeD then .d2 else if q then .s4 else .s2
                     let v := vecMap1 size fn (s.fp.getV vn)
                     .running { next with fp := s.fp.setV vd v }
+              | .vFpPair op size vd vn vm =>
+                  let r := vecPairwise size (fun a b => vecFpBinLane size op a b)
+                    (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd r }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=
