@@ -30,6 +30,14 @@ abbrev pub sysMmap : ℕ
 sysMmap = 222
 abbrev pub sysMsync : ℕ
 sysMsync = 227
+abbrev pub sysMadvise : ℕ
+sysMadvise = 233
+abbrev pub madvDontneed : ℕ
+madvDontneed = 4
+abbrev pub madvFree : ℕ
+madvFree = 8
+abbrev pub madvDontneedLocked : ℕ
+madvDontneedLocked = 24
 abbrev pub msAsync : ℕ
 msAsync = 1
 abbrev pub msInvalidate : ℕ

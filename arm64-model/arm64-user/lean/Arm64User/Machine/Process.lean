@@ -736,6 +736,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .fallocate _ _ _ _ => (p, errnoValue enosys)
   | .openat2 _ _ _ _ => (p, errnoValue enosys)
   | .msync _ _ _ => (p, errnoValue enosys)
+  | .madvise _ _ _ => (p, errnoValue enosys)
   | .schedSetparam _ _ => (p, errnoValue enosys)
   | .schedSetscheduler _ _ _ => (p, errnoValue enosys)
   | .schedGetscheduler _ => (p, p.schedPolicy)
@@ -1867,6 +1868,28 @@ def ProcessTable.msyncSyscall (t : ProcessTable) (pid addr len flags : UInt64) :
         let fs := p.fileMappings.foldl (fun fs m =>
           writeMappingBack p.machine.cpu.mem fs m uStart uEnd) t.filesystem
         ({ t with filesystem := fs }, 0)
+
+def ProcessTable.madviseSyscall (t : ProcessTable) (pid addr len advice : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (addr &&& 0xFFF) != 0 || !madviseAdviceValid advice then
+        (t, errnoValue einval)
+      else if len > 16_777_216 then (t, errnoValue enomem)
+      else if advice == madvDontneed || advice == madvDontneedLocked then
+        let size := pageAlignUp len
+        let n := size.toNat
+        let mem :=
+          if n == 0 then p.machine.cpu.mem
+          else (List.range n).foldl (fun m i =>
+            m.write8 (addr + UInt64.ofNat i) 0) p.machine.cpu.mem
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let entries' := t.entries.map (fun e =>
+          if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries' }, 0)
+      else (t, 0)
 
 def ProcessTable.memfdCreateSyscall (t : ProcessTable) (pid namePtr flags : UInt64) :
     ProcessTable × UInt64 :=
@@ -4678,6 +4701,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset
       | .munmap addr len => t.munmapSyscall pid addr len
       | .msync addr len flags => t.msyncSyscall pid addr len flags
+      | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .pipe2 fdsPtr flags => t.pipe2Syscall pid fdsPtr flags
       | .read fd buf count => t.readSyscall pid fd buf count
       | .write fd buf count => t.writeSyscall pid fd buf count

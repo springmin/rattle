@@ -532,6 +532,12 @@ set +e; ( cd "$tmp" && "$runner" ./msync ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "msync failed: exit=$rc" >&2; exit 1; }
 echo "ok msync: exit=$rc"
 
+# madvise: page/advice validation and DONTNEED page zeroing
+build "$here/syscalls/madvise.S" "$tmp/madvise"
+set +e; ( cd "$tmp" && "$runner" ./madvise ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "madvise failed: exit=$rc" >&2; exit 1; }
+echo "ok madvise: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

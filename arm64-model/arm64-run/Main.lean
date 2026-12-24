@@ -2725,6 +2725,23 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 let uEnd := addr + size
                 fsFiles := flushSharedRegions proc.mem proc.regions fsFiles addr uEnd
                 st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMadvise then
+              let addr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let advice := s'.getReg (x 2)
+              if (addr &&& 0xFFF) != 0 || !Linux.madviseAdviceValid advice then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if len > 16_777_216 then
+                st := s'.setReg (x 0) (errnoValue enomem)
+              else if advice == Linux.madvDontneed ||
+                  advice == Linux.madvDontneedLocked then
+                let size := (len + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                let mut mem := s'.mem
+                for i in [:size.toNat] do
+                  mem := mem.write8 (addr + UInt64.ofNat i) 0
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+              else
+                st := s'.setReg (x 0) 0
             else if nr == Linux.sysStatfs then
               let pathPtr := s'.getReg (x 0)
               let buf := s'.getReg (x 1)

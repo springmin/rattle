@@ -83,6 +83,12 @@ abbrev sysExecve : UInt64 := 221
 abbrev sysMmap : UInt64 := 222
 abbrev sysMprotect : UInt64 := 226
 abbrev sysMsync : UInt64 := 227
+abbrev sysMadvise : UInt64 := 233
+abbrev madvDontneed : UInt64 := 4
+abbrev madvFree : UInt64 := 8
+abbrev madvDontneedLocked : UInt64 := 24
+def madviseAdviceValid (advice : UInt64) : Bool :=
+  advice <= 24 && advice != 5 && advice != 6 && advice != 7 && advice != 9
 abbrev msAsync : UInt64 := 1
 abbrev msInvalidate : UInt64 := 2
 abbrev msSync : UInt64 := 4
