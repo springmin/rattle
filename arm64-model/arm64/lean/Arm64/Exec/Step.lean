@@ -358,6 +358,15 @@ def f32ToFp16Bits (x : UInt32) : UInt32 :=
       if q >= 0x400 then sign ||| 0x0400
       else sign ||| UInt32.ofNat q
 
+def f32ToFp16BitsNaN (x : UInt32) : UInt32 :=
+  let sign : UInt32 := (x >>> 16) &&& (0x8000 : UInt32)
+  let exp32 : UInt32 := (x >>> 23) &&& (0xFF : UInt32)
+  let frac32 : UInt32 := x &&& (0x7FFFFF : UInt32)
+  if exp32 == (0xFF : UInt32) && frac32 != (0 : UInt32) then
+    let payload : UInt32 := (frac32 >>> 13) &&& (0x1FF : UInt32)
+    sign ||| (0x7E00 : UInt32) ||| payload
+  else f32ToFp16Bits x
+
 def fp16ToFloat32Bits (x : UInt32) : UInt32 :=
   let sign := (x &&& 0x8000) <<< 16
   let exp := (x >>> 10) &&& 0x1F
@@ -10703,6 +10712,8 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpRecpH _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpSD _ _ _ _ _ _) => true
   | .smeZtOp (.vFpPair _ _ _ _ _) => true
+  | .smeZtOp (.vFpHWiden _ _ _) => true
+  | .smeZtOp (.vFpHNarrow _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10793,6 +10804,8 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpRecpH _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpSD _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpPair _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpHWiden _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vFpHNarrow _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13265,6 +13278,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vFpPair op size vd vn vm =>
                   let r := vecPairwise size (fun a b => vecFpBinLane size op a b)
                     (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd r }
+              | .vFpHWiden isHigh vd vn =>
+                  let src := s.fp.getV vn
+                  let r := vecFromLanes .s4 (fun i =>
+                    let h := vecLaneFlat src 16 (if isHigh then 4 + i else i)
+                    (fp16ToF32BitsNaN h.toUInt32).toUInt64)
+                  .running { next with fp := s.fp.setV vd r }
+              | .vFpHNarrow isHigh vd vn =>
+                  let src := s.fp.getV vn
+                  let conv := vecFromLanes .h4 (fun i =>
+                    let sb := vecLaneFlat src 32 i
+                    (f32ToFp16BitsNaN sb.toUInt32).toUInt64)
+                  let r :=
+                    if isHigh then { s.fp.getV vd with hi := conv.lo } else conv
                   .running { next with fp := s.fp.setV vd r }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)

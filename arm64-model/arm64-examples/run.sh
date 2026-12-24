@@ -184,6 +184,12 @@ set +e; "$runner" "$tmp/fp_h_convert_cmp"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_h_convert_cmp failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_h_convert_cmp: exit=$rc"
 
+# fp_h_widen_narrow: AdvSIMD FP16<->FP32 FCVTL/FCVTL2 and FCVTN/FCVTN2
+build_arch armv8.3-a+fp16 "$here/vector/fp_h_widen_narrow.S" "$tmp/fp_h_widen_narrow"
+set +e; "$runner" "$tmp/fp_h_widen_narrow"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_h_widen_narrow failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_h_widen_narrow: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

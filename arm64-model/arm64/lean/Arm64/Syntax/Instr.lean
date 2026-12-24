@@ -685,6 +685,8 @@ inductive SmeZtOp where
   | vFpRecpH (isSqrt q scalar : Bool) (vd vn : Reg)
   | vFpRecpSD (isSqrt sizeD q scalar : Bool) (vd vn : Reg)
   | vFpPair (op : VecFpBinKind) (size : VecSize) (vd vn vm : Reg)
+  | vFpHWiden (isHigh : Bool) (vd vn : Reg)
+  | vFpHNarrow (isHigh : Bool) (vd vn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

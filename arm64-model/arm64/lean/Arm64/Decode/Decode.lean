@@ -6033,6 +6033,18 @@ def decode? (w : UInt32) : Option Instr :=
       || (w &&& 0x3F20FC00) = 0x0E003800 || (w &&& 0x3F20FC00) = 0x0E007800
       || (w &&& 0x3F20FC00) = 0x0E002800 || (w &&& 0x3F20FC00) = 0x0E006800 then
     decodePerm? w
+  else if (w &&& 0xFFFFFC00) = 0x0E217800 then
+    some (.vFp (.misc (.smeZtOp (.vFpHWiden false
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x4E217800 then
+    some (.vFp (.misc (.smeZtOp (.vFpHWiden true
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x0E216800 then
+    some (.vFp (.misc (.smeZtOp (.vFpHNarrow false
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFFFFC00) = 0x4E216800 then
+    some (.vFp (.misc (.smeZtOp (.vFpHNarrow true
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFFFFC00) = 0x0E617800 then
     some (.vFp (.misc (.fcvtl false (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x4E617800 then

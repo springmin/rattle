@@ -3101,6 +3101,12 @@ def encode (i : Instr) : UInt32 :=
                     (if q then (0x40000000 : UInt32) else 0) |||
                     (if scalar then (0x10000000 : UInt32) else 0) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFpHWiden isHigh vd vn =>
+                  (if isHigh then (0x4E217800 : UInt32) else 0x0E217800) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vFpHNarrow isHigh vd vn =>
+                  (if isHigh then (0x4E216800 : UInt32) else 0x0E216800) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFpPair op size vd vn vm =>
                   let base : UInt32 :=
                     match op, size with
