@@ -656,6 +656,23 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .close fd =>
       if (p.fds.lookup fd).isSome then ({ p with fds := p.fds.remove fd }, 0)
       else (p, errnoValue ebadf)
+  | .closeRange first last flags =>
+      let first32 := first &&& 0xFFFFFFFF
+      let last32 := last &&& 0xFFFFFFFF
+      let flags32 := flags &&& 0xFFFFFFFF
+      if (flags32 &&& ~~~closeRangeSupportedFlagsMask) != 0 then
+        (p, errnoValue einval)
+      else if first32 > last32 then
+        (p, errnoValue einval)
+      else
+        let inRange := fun fd => fd >= first32 && fd <= last32
+        if (flags32 &&& closeRangeCloexec) != 0 then
+          let fds' := p.fds.map (fun e =>
+            if inRange e.1 then (e.1, { e.2 with cloexec := true }) else e)
+          ({ p with fds := fds' }, 0)
+        else
+          let fds' := p.fds.filter (fun e => !(inRange e.1))
+          ({ p with fds := fds' }, 0)
   | .dup oldfd =>
       match p.fds.lookup oldfd with
       | none => (p, errnoValue ebadf)

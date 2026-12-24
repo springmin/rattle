@@ -443,6 +443,12 @@ abbrev affinityActiveMask : UInt64 := 1
 abbrev affinityCpuId : UInt64 := 0
 abbrev affinityNodeId : UInt64 := 0
 
+/-- close_range(2) syscall number and flag bits. -/
+abbrev sysCloseRange : UInt64 := 436
+abbrev closeRangeUnshare : UInt64 := 2
+abbrev closeRangeCloexec : UInt64 := 4
+abbrev closeRangeSupportedFlagsMask : UInt64 := 6
+
 /-- prctl(2) option numbers, task-command size and validated limits. -/
 abbrev sysPrctl : UInt64 := 167
 abbrev prSetPdeathsig : UInt64 := 1

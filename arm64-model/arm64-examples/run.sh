@@ -401,6 +401,12 @@ set +e; "$runner" "$tmp/sched_priority"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sched_priority failed: exit=$rc" >&2; exit 1; }
 echo "ok sched_priority: exit=$rc"
 
+# close_range: close_range range close, CLOEXEC/UNSHARE and validation
+build "$here/syscalls/close_range.S" "$tmp/close_range"
+set +e; "$runner" "$tmp/close_range"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "close_range failed: exit=$rc" >&2; exit 1; }
+echo "ok close_range: exit=$rc"
+
 # linux_abi: getgid/getegid, set_tid_address/clear_child_tid, getrandom, writev/readv
 build "$here/syscalls/linux_abi.S" "$tmp/linux_abi"
 set +e

@@ -35,6 +35,7 @@ inductive Syscall where
   | writev (fd iov iovcnt : UInt64)
   | readv (fd iov iovcnt : UInt64)
   | close (fd : UInt64)
+  | closeRange (first last flags : UInt64)
   | dup (oldfd : UInt64)
   | dup3 (oldfd newfd flags : UInt64)
   | pipe2 (fds flags : UInt64)
@@ -174,6 +175,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 65 => .readv a0 a1 a2
   | 66 => .writev a0 a1 a2
   | 57 => .close a0
+  | 436 => .closeRange a0 a1 a2
   | 23 => .dup a0
   | 24 => .dup3 a0 a1 a2
   | 59 => .pipe2 a0 a1

@@ -350,6 +350,14 @@ abbrev pub sysDup3 : ℕ
 sysDup3 = 24
 abbrev pub sysClose : ℕ
 sysClose = 57
+abbrev pub sysCloseRange : ℕ
+sysCloseRange = 436
+abbrev pub closeRangeUnshare : ℕ
+closeRangeUnshare = 2
+abbrev pub closeRangeCloexec : ℕ
+closeRangeCloexec = 4
+abbrev pub closeRangeSupportedFlagsMask : ℕ
+closeRangeSupportedFlagsMask = 6
 abbrev pub sysPipe2 : ℕ
 sysPipe2 = 59
 abbrev pub oCloexec : ℕ

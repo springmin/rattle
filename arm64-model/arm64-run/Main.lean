@@ -2627,6 +2627,27 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | .pipeRead _ | .pipeWrite _ => wakePipes := true
                   | _ => pure ()
                   st := s'.setReg (x 0) 0
+            else if nr == Linux.sysCloseRange then
+              let first := (s'.getReg (x 0)) &&& 0xFFFFFFFF
+              let last := (s'.getReg (x 1)) &&& 0xFFFFFFFF
+              let flags := (s'.getReg (x 2)) &&& 0xFFFFFFFF
+              if (flags &&& ~~~closeRangeSupportedFlagsMask) != 0 ||
+                  first > last then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let inRange := fun fd => fd >= first && fd <= last
+                if (flags &&& closeRangeCloexec) != 0 then
+                  proc := { proc with fds := proc.fds.map (fun e =>
+                    if inRange e.1 then (e.1, { e.2 with cloexec := true }) else e) }
+                else
+                  let closedPipe := proc.fds.any (fun e =>
+                    inRange e.1 &&
+                      match e.2.kind with
+                      | .pipeRead _ | .pipeWrite _ => true
+                      | _ => false)
+                  proc := { proc with fds := proc.fds.filter (fun e => !(inRange e.1)) }
+                  if closedPipe then wakePipes := true
+                st := s'.setReg (x 0) 0
             else if nr == Linux.sysDup then
               let oldfd := s'.getReg (x 0)
               match proc.fds.lookup oldfd with
