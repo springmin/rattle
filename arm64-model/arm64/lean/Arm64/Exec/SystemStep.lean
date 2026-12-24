@@ -1040,6 +1040,7 @@ def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
         | .rint _ _ _ _ => true
         | .cvtInt _ _ _ _ => true
         | .cmp _ _ _ _ _ => true
+        | .cmpZero _ _ _ _ => true
         | .dp2W _ _ _ _ => false
         | .crc32 _ _ _ _ => false
         | .misc op => miscNeedsFa64 op

@@ -1973,6 +1973,8 @@ def vecFpCmpLane (size : VecSize) (op : VecFpCmpKind) (x y : UInt64) : UInt64 :=
         | .fcmge => !nan && fx >= fy
         | .facge => !nan && Float.abs fx >= Float.abs fy
         | .facgt => !nan && Float.abs fx > Float.abs fy
+        | .fcmle => !nan && fx <= fy
+        | .fcmlt => !nan && fx < fy
       if cond then 0xFFFFFFFF else 0
   | .d2 =>
       let fx := floatBits x
@@ -1985,6 +1987,8 @@ def vecFpCmpLane (size : VecSize) (op : VecFpCmpKind) (x y : UInt64) : UInt64 :=
         | .fcmge => !nan && fx >= fy
         | .facge => !nan && Float.abs fx >= Float.abs fy
         | .facgt => !nan && Float.abs fx > Float.abs fy
+        | .fcmle => !nan && fx <= fy
+        | .fcmlt => !nan && fx < fy
       if cond then 0xFFFFFFFFFFFFFFFF else 0
   | .h8 | .h4 =>
       let fx := float32Bits (fp16ToFloat32Bits x.toUInt32)
@@ -1999,6 +2003,8 @@ def vecFpCmpLane (size : VecSize) (op : VecFpCmpKind) (x y : UInt64) : UInt64 :=
         | .fcmge => !nan && fa >= fb
         | .facge => !nan && Float.abs fa >= Float.abs fb
         | .facgt => !nan && Float.abs fa > Float.abs fb
+        | .fcmle => !nan && fa <= fb
+        | .fcmlt => !nan && fa < fb
       if cond then 0xFFFF else 0
   | _ => 0
 
@@ -11708,6 +11714,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
           .running { next with fp := s.fp.setV rd r }
       | .cmp size kind rd rn rm =>
           let r := vecMap2 size (vecFpCmpLane size kind) (s.fp.getV rn) (s.fp.getV rm)
+          .running { next with fp := s.fp.setV rd r }
+      | .cmpZero size kind rd rn =>
+          let r := vecMap1 size (fun x => vecFpCmpLane size kind x 0)
+            (s.fp.getV rn)
           .running { next with fp := s.fp.setV rd r }
       | .dp2W kind rd rn rm =>
           let a := (s.getReg rn).toUInt32

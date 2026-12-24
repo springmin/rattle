@@ -1604,6 +1604,43 @@ private def decodeVecFHUnaryCvt? (w : UInt32) : Option Instr :=
   | 0x2E79C800 => some (.vFp (.cvtInt size .au rd rn))
   | _ => none
 
+private def isVecFpCmpZeroKey (key : UInt32) : Bool :=
+  match key with
+  | 0x0EF8D800 | 0x0EF8C800 | 0x2EF8C800 | 0x2EF8D800 | 0x0EF8E800
+  | 0x0EA0D800 | 0x0EA0C800 | 0x2EA0C800 | 0x2EA0D800 | 0x0EA0E800
+  | 0x0EE0D800 | 0x0EE0C800 | 0x2EE0C800 | 0x2EE0D800 | 0x0EE0E800 => true
+  | _ => false
+
+private def decodeVecFpCmpZero? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBFFFFC00
+  let q := ((w >>> 30) &&& 1) != 0
+  let rd := regField w 0
+  let rn := regField w 5
+  let opOf (eq gt ge le lt : UInt32) : VecFpCmpKind :=
+    if key == eq then .fcmeq
+    else if key == gt then .fcmgt
+    else if key == ge then .fcmge
+    else if key == le then .fcmle
+    else if key == lt then .fcmlt
+    else .fcmeq
+  if key == 0x0EF8D800 || key == 0x0EF8C800 || key == 0x2EF8C800
+      || key == 0x2EF8D800 || key == 0x0EF8E800 then
+    let size : VecSize := if q then .h8 else .h4
+    some (.vFp (.cmpZero size
+      (opOf 0x0EF8D800 0x0EF8C800 0x2EF8C800 0x2EF8D800 0x0EF8E800)
+      rd rn))
+  else if key == 0x0EA0D800 || key == 0x0EA0C800 || key == 0x2EA0C800
+      || key == 0x2EA0D800 || key == 0x0EA0E800 then
+    let size : VecSize := if q then .s4 else .s2
+    some (.vFp (.cmpZero size
+      (opOf 0x0EA0D800 0x0EA0C800 0x2EA0C800 0x2EA0D800 0x0EA0E800)
+      rd rn))
+  else if q then
+    some (.vFp (.cmpZero .d2
+      (opOf 0x0EE0D800 0x0EE0C800 0x2EE0C800 0x2EE0D800 0x0EE0E800)
+      rd rn))
+  else none
+
 private def decodeFpMem? (w : UInt32) : Option Instr :=
   let key := (w &&& 0xFFE00C00) &&& ~~~0x40000000
   let isDouble := (w &&& 0x40000000) != 0
@@ -6083,6 +6120,8 @@ def decode? (w : UInt32) : Option Instr :=
     decodeVecFHCompare? w
   else if isVecFHUnaryCvtKey (w &&& 0xBFFFFC00) then
     decodeVecFHUnaryCvt? w
+  else if isVecFpCmpZeroKey (w &&& 0xBFFFFC00) then
+    decodeVecFpCmpZero? w
   else if (w &&& 0xBFE00400) = 0x2E000000 then
     let q := field w 30 1
     let idx := field w 11 4

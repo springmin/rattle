@@ -533,26 +533,58 @@ def encode (i : Instr) : UInt32 :=
                 | .au => 0x2E21C800
               vecFpUnaryEncode base size rd rn
       | .cmp size kind rd rn rm =>
+          let (kind', rn', rm') : VecFpCmpKind × Reg × Reg :=
+            match kind with
+            | .fcmle => (.fcmge, rm, rn)
+            | .fcmlt => (.fcmgt, rm, rn)
+            | _ => (kind, rn, rm)
           match size with
           | .h4 | .h8 =>
               let base : UInt32 :=
-                match kind with
+                match kind' with
                 | .fcmeq => 0x0E402400
                 | .fcmgt => 0x2EC02400
                 | .fcmge => 0x2E402400
                 | .facge => 0x2E402C00
                 | .facgt => 0x2EC02C00
-              base ||| vecSizeQBit size ||| (rm.val.toUInt32 <<< 16)
-                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+                | _ => 0
+              if base == 0 then 0
+              else base ||| vecSizeQBit size |||
+                (rm'.val.toUInt32 <<< 16) ||| (rn'.val.toUInt32 <<< 5) |||
+                rd.val.toUInt32
           | _ =>
               let base : UInt32 :=
-                match kind with
+                match kind' with
                 | .fcmeq => 0x0E20E400
                 | .fcmgt => 0x2EA0E400
                 | .fcmge => 0x2E20E400
                 | .facge => 0x2E20EC00
                 | .facgt => 0x2EA0EC00
-              vecFp3SameEncode base size rd rn rm
+                | _ => 0
+              if base == 0 then 0
+              else vecFp3SameEncode base size rd rn' rm'
+      | .cmpZero size kind rd rn =>
+          let base : UInt32 :=
+            match kind, size with
+            | .fcmeq, .h4 | .fcmeq, .h8 => 0x0EF8D800
+            | .fcmgt, .h4 | .fcmgt, .h8 => 0x0EF8C800
+            | .fcmge, .h4 | .fcmge, .h8 => 0x2EF8C800
+            | .fcmle, .h4 | .fcmle, .h8 => 0x2EF8D800
+            | .fcmlt, .h4 | .fcmlt, .h8 => 0x0EF8E800
+            | .fcmeq, .s2 | .fcmeq, .s4 => 0x0EA0D800
+            | .fcmgt, .s2 | .fcmgt, .s4 => 0x0EA0C800
+            | .fcmge, .s2 | .fcmge, .s4 => 0x2EA0C800
+            | .fcmle, .s2 | .fcmle, .s4 => 0x2EA0D800
+            | .fcmlt, .s2 | .fcmlt, .s4 => 0x0EA0E800
+            | .fcmeq, .d2 => 0x0EE0D800
+            | .fcmgt, .d2 => 0x0EE0C800
+            | .fcmge, .d2 => 0x2EE0C800
+            | .fcmle, .d2 => 0x2EE0D800
+            | .fcmlt, .d2 => 0x0EE0E800
+            | _, _ => 0
+          if base == 0 then 0
+          else base ||| vecSizeQBit size ||| (rn.val.toUInt32 <<< 5)
+            ||| rd.val.toUInt32
       | .dp2W kind rd rn rm =>
           let opcode : UInt32 :=
             match kind with

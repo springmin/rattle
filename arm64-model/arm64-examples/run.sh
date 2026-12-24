@@ -190,6 +190,12 @@ set +e; "$runner" "$tmp/fp_h_widen_narrow"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_h_widen_narrow failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_h_widen_narrow: exit=$rc"
 
+# fp_cmp_zero: AdvSIMD FP compare-with-zero FCMEQ/FCMGT/FCMGE/FCMLE/FCMLT
+build_arch armv8.3-a+fp16 "$here/vector/fp_cmp_zero.S" "$tmp/fp_cmp_zero"
+set +e; "$runner" "$tmp/fp_cmp_zero"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_cmp_zero failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_cmp_zero: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e

@@ -5192,3 +5192,35 @@ abbrev pub vFpHNarrowBase : ℕ
 vFpHNarrowBase = 0x0E216800
 abbrev pub vFpHNarrowHighBase : ℕ
 vFpHNarrowHighBase = 0x4E216800
+abbrev pub vFpCmpZeroMask : ℕ
+vFpCmpZeroMask = 0xBFFFFC00
+abbrev pub vFpCmpZeroHEqBase : ℕ
+vFpCmpZeroHEqBase = 0x0EF8D800
+abbrev pub vFpCmpZeroHGtBase : ℕ
+vFpCmpZeroHGtBase = 0x0EF8C800
+abbrev pub vFpCmpZeroHGeBase : ℕ
+vFpCmpZeroHGeBase = 0x2EF8C800
+abbrev pub vFpCmpZeroHLeBase : ℕ
+vFpCmpZeroHLeBase = 0x2EF8D800
+abbrev pub vFpCmpZeroHLtBase : ℕ
+vFpCmpZeroHLtBase = 0x0EF8E800
+abbrev pub vFpCmpZeroSEqBase : ℕ
+vFpCmpZeroSEqBase = 0x0EA0D800
+abbrev pub vFpCmpZeroSGtBase : ℕ
+vFpCmpZeroSGtBase = 0x0EA0C800
+abbrev pub vFpCmpZeroSGeBase : ℕ
+vFpCmpZeroSGeBase = 0x2EA0C800
+abbrev pub vFpCmpZeroSLeBase : ℕ
+vFpCmpZeroSLeBase = 0x2EA0D800
+abbrev pub vFpCmpZeroSLtBase : ℕ
+vFpCmpZeroSLtBase = 0x0EA0E800
+abbrev pub vFpCmpZeroDEqBase : ℕ
+vFpCmpZeroDEqBase = 0x0EE0D800
+abbrev pub vFpCmpZeroDGtBase : ℕ
+vFpCmpZeroDGtBase = 0x0EE0C800
+abbrev pub vFpCmpZeroDGeBase : ℕ
+vFpCmpZeroDGeBase = 0x2EE0C800
+abbrev pub vFpCmpZeroDLeBase : ℕ
+vFpCmpZeroDLeBase = 0x2EE0D800
+abbrev pub vFpCmpZeroDLtBase : ℕ
+vFpCmpZeroDLtBase = 0x0EE0E800

@@ -63,7 +63,7 @@ inductive VecFpCvtKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive VecFpCmpKind where
-  | fcmeq | fcmgt | fcmge | facge | facgt
+  | fcmeq | fcmgt | fcmge | facge | facgt | fcmle | fcmlt
 deriving DecidableEq, Repr, Inhabited
 
 inductive VBitSelectKind where
@@ -991,6 +991,7 @@ inductive VecFpOp where
   | rint (size : VecSize) (mode : FRintSKind) (rd rn : Reg)
   | cvtInt (size : VecSize) (mode : FCvtIntSKind) (rd rn : Reg)
   | cmp (size : VecSize) (op : VecFpCmpKind) (rd rn rm : Reg)
+  | cmpZero (size : VecSize) (op : VecFpCmpKind) (rd rn : Reg)
   | dp2W (kind : Dp2WKind) (rd rn rm : Reg)
   | crc32 (kind : Crc32Kind) (rd rn rm : Reg)
   | misc (op : MiscOp)
