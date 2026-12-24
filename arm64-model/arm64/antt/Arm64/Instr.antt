@@ -504,6 +504,8 @@ pub data Instr : Type 0 where
   vFpScalarHIntLane : Bool → Bool → Reg → Reg → Instr
   vFpScalarHRecpx : Reg → Reg → Instr
   vScalarSqdmulh : Bool → ℕ → Reg → Reg → Reg → Instr
+  vShiftSatImm : ℕ → VecSize → ℕ → Reg → Reg → Instr
+  vNarrowShift : ℕ → Bool → ℕ → ℕ → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5303,3 +5305,27 @@ abbrev pub vScalarSqdmulhHBase : ℕ
 vScalarSqdmulhHBase = 0x5E60B400
 abbrev pub vScalarSqdmulhSBase : ℕ
 vScalarSqdmulhSBase = 0x5EA0B400
+abbrev pub vShiftImmSrshrBase : ℕ
+vShiftImmSrshrBase = 0x0F002400
+abbrev pub vShiftImmUrshrBase : ℕ
+vShiftImmUrshrBase = 0x2F002400
+abbrev pub vShiftImmSqshlBase : ℕ
+vShiftImmSqshlBase = 0x0F007400
+abbrev pub vShiftImmUqshlBase : ℕ
+vShiftImmUqshlBase = 0x2F007400
+abbrev pub vShiftImmSqshluBase : ℕ
+vShiftImmSqshluBase = 0x2F006400
+abbrev pub vNarrowShiftMask : ℕ
+vNarrowShiftMask = 0x3F00FC00
+abbrev pub vNarrowShiftSqshrnBase : ℕ
+vNarrowShiftSqshrnBase = 0x0F009400
+abbrev pub vNarrowShiftUqshrnBase : ℕ
+vNarrowShiftUqshrnBase = 0x2F009400
+abbrev pub vNarrowShiftSqrshrnBase : ℕ
+vNarrowShiftSqrshrnBase = 0x0F009C00
+abbrev pub vNarrowShiftUqrshrnBase : ℕ
+vNarrowShiftUqrshrnBase = 0x2F009C00
+abbrev pub vNarrowShiftSqshrunBase : ℕ
+vNarrowShiftSqshrunBase = 0x2F008400
+abbrev pub vNarrowShiftSqrshrunBase : ℕ
+vNarrowShiftSqrshrunBase = 0x2F008C00

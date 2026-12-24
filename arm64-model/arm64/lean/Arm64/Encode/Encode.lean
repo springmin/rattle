@@ -3227,6 +3227,20 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (if rounding then (0x20000000 : UInt32) else 0) |||
                       (sm.val.toUInt32 <<< 16) ||| (sn.val.toUInt32 <<< 5) |||
                       hd.val.toUInt32
+              | .vNarrowShift kind high destBits shift vd vn =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .sqshrn => 0x0F009400
+                    | .uqshrn => 0x2F009400
+                    | .sqrshrn => 0x0F009C00
+                    | .uqrshrn => 0x2F009C00
+                    | .sqshrun => 0x2F008400
+                    | .sqrshrun => 0x2F008C00
+                  let esz := destBits.toNat
+                  let imm7 := 2 * esz - shift.toNat
+                  base ||| (if high then (0x40000000 : UInt32) else 0) |||
+                    (UInt32.ofNat (imm7 &&& 0x7F) <<< 16) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFpPair op size vd vn vm =>
                   let base : UInt32 :=
                     match op, size with
@@ -5767,9 +5781,14 @@ def encode (i : Instr) : UInt32 :=
         | .usra => 0x2F001400
         | .srsra => 0x0F003400
         | .ursra => 0x2F003400
+        | .srshr => 0x0F002400
+        | .urshr => 0x2F002400
+        | .sqshl => 0x0F007400
+        | .uqshl => 0x2F007400
+        | .sqshlu => 0x2F006400
       let imm7 : Nat :=
         match op with
-        | .shl => bits + shift.toNat
+        | .shl | .sqshl | .uqshl | .sqshlu => bits + shift.toNat
         | _ => 2 * bits - shift.toNat
       base ||| vecSizeQBit size ||| (UInt32.ofNat (imm7 &&& 0x7F) <<< 16)
         ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32

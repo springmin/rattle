@@ -52,6 +52,11 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive VShiftKind where
   | shl | sshr | ushr | ssra | usra | srsra | ursra
+  | srshr | urshr | sqshl | uqshl | sqshlu
+deriving DecidableEq, Repr, Inhabited
+
+inductive VNarrowShiftKind where
+  | sqshrn | uqshrn | sqrshrn | uqrshrn | sqshrun | sqrshrun
 deriving DecidableEq, Repr, Inhabited
 
 inductive VUnaryKind where
@@ -708,6 +713,8 @@ inductive SmeZtOp where
   | vFpScalarHIntLane (isUnsigned isToFloat : Bool) (rd rn : Reg)
   | vFpScalarHRecpx (rd rn : Reg)
   | vScalarSqdmulh (rounding : Bool) (bits : UInt32) (hd sn sm : Reg)
+  | vNarrowShift (kind : VNarrowShiftKind) (high : Bool)
+      (destBits shift : UInt32) (vd vn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

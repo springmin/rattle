@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5871 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5895 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (873 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -837,6 +837,11 @@ Implemented in `arm64/lean`:
   Scalar FP16 remaining instructions: SCVTF/UCVTF H,H,
   FCVTZS/FCVTZU H,H with truncation/saturation, FRECPX H,
   SQDMULH/SQRDMULH H/S, plus Arm64Example/AdvSimdScalarHMisc.lean,
+  AdvSIMD immediate saturating/rounding shifts: SQSHL/UQSHL/SQSHLU
+  immediate, SRSHR/URSHR (with corrected rounding-carry propagation in
+  SRSRA/URSRA) and narrowing shifts SQSHRN/UQSHRN/SQRSHRN/UQRSHRN/
+  SQSHRUN/SQRSHRUN with low/high variants across B/H/S/D, plus
+  Arm64Example/AdvSimdShiftImm.lean,
   Scalar FP16 arithmetic: scalar H FADD/FSUB/FMUL/FDIV, FMAX/FMIN/
   FMAXNM/FMINNM, FABS/FNEG/FSQRT and FMADD/FMSUB/FNMADD/FNMSUB with
   FP16 bit-level NaN quieting/propagation, signed-zero handling,
@@ -1513,6 +1518,7 @@ Implemented in `arm64/lean`:
   `vector/fp_sat_narrow.S`, `vector/simd_sat_unary.S`,
   `vector/simd_clz_addhn.S`, `vector/simd_mul_long.S`,
   `vector/simd_aba_shift.S`, `vector/fp_h_scalar_misc.S`,
+  `vector/simd_shift_imm.S`,
   `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`,
   `vector/fp_scalar_h_round.S`, `vector/fp_scalar_h_int_round.S`,
   `vector/fp_scalar_h_fmove.S`,

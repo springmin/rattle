@@ -6039,6 +6039,52 @@ def vSatShiftLane (isUnsigned isRounding : Bool) (bits : Nat)
       else
         asr64 (signExtendN xm bits) n &&& mask
 
+def vNarrowShiftResult (kind : VNarrowShiftKind) (high : Bool)
+    (destBits shift : Nat) (vd vn : VReg) : VReg :=
+  let db := destBits
+  let sb := db * 2
+  let srcPerHalf := 64 / sb
+  let lanes := 64 / db
+  let src := vn
+  let roundAdd : Nat := if shift == 0 then 0 else (1 : Nat) <<< (shift - 1)
+  let denom : Nat := (1 : Nat) <<< shift
+  let narrowMask := laneMaskN db
+  let rec goN : Nat → Nat → UInt64 → UInt64
+    | 0, _, acc => acc
+    | fuel + 1, j, acc =>
+        let halfIdx := j / srcPerHalf
+        let laneInHalf := j % srcPerHalf
+        let srcHalf := if halfIdx == 0 then src.lo else src.hi
+        let raw := laneGetN srcHalf sb laneInHalf
+        let srcU := raw.toNat
+        let srcS := laneSignedN raw sb
+        let v : UInt64 :=
+          match kind with
+          | .sqshrn =>
+              let s := floorDivIntNat srcS denom
+              sveClampSigned s db
+          | .uqshrn =>
+              let u := srcU >>> shift
+              let uMask : Nat := narrowMask.toNat
+              UInt64.ofNat (if u > uMask then uMask else u)
+          | .sqrshrn =>
+              let s := floorDivIntNat (srcS + (roundAdd : Int)) denom
+              sveClampSigned s db
+          | .uqrshrn =>
+              let u := (srcU + roundAdd) / denom
+              let uMask : Nat := narrowMask.toNat
+              UInt64.ofNat (if u > uMask then uMask else u)
+          | .sqshrun =>
+              let s := floorDivIntNat srcS denom
+              sveClampUnsigned s db
+          | .sqrshrun =>
+              let s := floorDivIntNat (srcS + (roundAdd : Int)) denom
+              sveClampUnsigned s db
+        goN fuel (j + 1)
+          (acc ||| ((v &&& narrowMask) <<< UInt64.ofNat (db * j)))
+  let resHalf := goN lanes 0 0
+  if high then { lo := vd.lo, hi := resHalf } else { lo := resHalf, hi := 0 }
+
 def sveSqshrunZ (round top : Bool) (bits vl : Nat) (zd zn : ZReg)
     (amount : UInt32) : ZReg :=
   let narrowBits := bits
@@ -10830,6 +10876,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpScalarHIntLane _ _ _ _) => true
   | .smeZtOp (.vFpScalarHRecpx _ _) => true
   | .smeZtOp (.vScalarSqdmulh _ _ _ _ _) => true
+  | .smeZtOp (.vNarrowShift _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10931,6 +10978,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpScalarHIntLane _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpScalarHRecpx _ _))) => true
   | .vFp (.misc (.smeZtOp (.vScalarSqdmulh _ _ _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vNarrowShift _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13570,6 +13618,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let val := satSignedBits qv b &&& laneMaskN b
                   .running { next with
                     fp := s.fp.setV hd { lo := val, hi := 0 } }
+              | .vNarrowShift kind high destBits shift vd vn =>
+                  let out := vNarrowShiftResult kind high destBits.toNat shift.toNat
+                    (s.fp.getV vd) (s.fp.getV vn)
+                  .running { next with fp := s.fp.setV vd out }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)
                   let flags : Flags :=
@@ -14697,12 +14749,28 @@ def execCore (s : State) (i : Instr) : Outcome :=
         | .sshr => fun x => asr64 (signExtendN x bits) sh
         | .ssra => fun x => asr64 (signExtendN x bits) sh
         | .usra => fun x => x >>> UInt64.ofNat sh
-        | .srsra => fun x =>
-            let rounded := (x + rounding) &&& laneMaskN bits
-            asr64 (signExtendN rounded bits) sh
-        | .ursra => fun x =>
-            let rounded := (x + rounding) &&& laneMaskN bits
-            rounded >>> UInt64.ofNat sh
+        | .srsra | .srshr => fun x =>
+            let v := laneSignedN x bits
+            let denom : Nat := (1 : Nat) <<< sh
+            let r := floorDivIntNat (v + (rounding.toNat : Int)) denom
+            signedLaneToBits r bits &&& laneMaskN bits
+        | .ursra | .urshr => fun x =>
+            let denom : Nat := (1 : Nat) <<< sh
+            let r : Nat := (x.toNat + rounding.toNat) / denom
+            UInt64.ofNat r &&& laneMaskN bits
+        | .sqshl => fun x =>
+            sveClampSigned (laneSignedN x bits * ((2 : Int) ^ sh)) bits
+        | .uqshl => fun x =>
+            let v : Nat := x.toNat <<< sh
+            let m : Nat := (laneMaskN bits).toNat
+            if v > m then laneMaskN bits else UInt64.ofNat v
+        | .sqshlu => fun x =>
+            let v := laneSignedN x bits
+            if v < 0 then 0
+            else
+              let m : Nat := (laneMaskN bits).toNat
+              let u : Nat := v.toNat <<< sh
+              if u > m then laneMaskN bits else UInt64.ofNat u
       let mapped := vecMap1 size f (s.fp.getV rn)
       let result :=
         match op with

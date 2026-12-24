@@ -1368,7 +1368,53 @@ private def decodeVecShift? (w : UInt32) : Option (VShiftKind × VecSize × UInt
               some (.srsra, vs, UInt32.ofNat (2 * esz - imm7.toNat))
             else if mask = 0x2F003400 then
               some (.ursra, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x0F002400 then
+              some (.srshr, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x2F002400 then
+              some (.urshr, vs, UInt32.ofNat (2 * esz - imm7.toNat))
+            else if mask = 0x0F007400 then
+              some (.sqshl, vs, UInt32.ofNat (imm7.toNat - esz))
+            else if mask = 0x2F007400 then
+              some (.uqshl, vs, UInt32.ofNat (imm7.toNat - esz))
+            else if mask = 0x2F006400 then
+              some (.sqshlu, vs, UInt32.ofNat (imm7.toNat - esz))
             else none
+          else none
+
+private def isVecNarrowShiftKey (key : UInt32) : Bool :=
+  key == 0x0F009400 || key == 0x2F009400
+    || key == 0x0F009C00 || key == 0x2F009C00
+    || key == 0x2F008400 || key == 0x2F008C00
+
+private def decodeVecNarrowShift? (w : UInt32) : Option Instr :=
+  let q := field w 30 1
+  let imm7 := field w 16 7
+  let immh := field w 19 4
+  let sizeAndEsize : Option (UInt32 × Nat) :=
+    if (immh &&& 8) != 0 then none
+    else if (immh &&& 4) != 0 then some (2, 32)
+    else if (immh &&& 2) != 0 then some (1, 16)
+    else if (immh &&& 1) != 0 then some (0, 8)
+    else none
+  match sizeAndEsize with
+  | none => none
+  | some (sc, esz) =>
+      match vecSizeOf? q sc with
+      | none => none
+      | some _ =>
+          if imm7.toNat >= esz && imm7.toNat < 2 * esz then
+            let key := w &&& 0x3F00FC00
+            let kind : VNarrowShiftKind :=
+              if key == 0x0F009400 then .sqshrn
+              else if key == 0x2F009400 then .uqshrn
+              else if key == 0x0F009C00 then .sqrshrn
+              else if key == 0x2F009C00 then .uqrshrn
+              else if key == 0x2F008400 then .sqshrun
+              else .sqrshrun
+            let destBits : UInt32 := if esz == 8 then 8 else if esz == 16 then 16 else 32
+            let shift : UInt32 := UInt32.ofNat (2 * esz - imm7.toNat)
+            some (.vFp (.misc (.smeZtOp (.vNarrowShift kind (q != 0)
+              destBits shift (regField w 0) (regField w 5)))))
           else none
 
 private def decodeMovi? (w : UInt32) : Option (VecSize × UInt32 × UInt32) :=
@@ -6459,9 +6505,14 @@ def decode? (w : UInt32) : Option Instr :=
     match decodeMovi? w with
     | some (vs, imm8, shift) => some (.vMovi vs imm8 shift (regField w 0))
     | none => none
+  else if isVecNarrowShiftKey (w &&& 0x3F00FC00) then
+    decodeVecNarrowShift? w
   else if (w &&& 0x3F00FC00) = 0x0F005400 || (w &&& 0x3F00FC00) = 0x0F000400 || (w &&& 0x3F00FC00) = 0x2F000400
       || (w &&& 0x3F00FC00) = 0x0F001400 || (w &&& 0x3F00FC00) = 0x2F001400
-      || (w &&& 0x3F00FC00) = 0x0F003400 || (w &&& 0x3F00FC00) = 0x2F003400 then
+      || (w &&& 0x3F00FC00) = 0x0F003400 || (w &&& 0x3F00FC00) = 0x2F003400
+      || (w &&& 0x3F00FC00) = 0x0F002400 || (w &&& 0x3F00FC00) = 0x2F002400
+      || (w &&& 0x3F00FC00) = 0x0F007400 || (w &&& 0x3F00FC00) = 0x2F007400
+      || (w &&& 0x3F00FC00) = 0x2F006400 then
     match decodeVecShift? w with
     | some (op, vs, sh) => some (.vShiftImm vs op sh (regField w 0) (regField w 5))
     | none => none

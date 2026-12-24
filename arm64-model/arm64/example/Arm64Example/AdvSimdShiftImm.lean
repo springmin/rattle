@@ -1,0 +1,128 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Arm64
+
+open Arm64
+
+/-! AdvSIMD immediate saturating shifts, rounding right shifts and
+    narrowing shift instructions. -/
+
+def advShiftImm (size : VecSize) (op : VShiftKind) (shift : UInt32)
+    (rd rn : Reg) : Instr :=
+  .vShiftImm size op shift rd rn
+
+def advNarrowShift (kind : VNarrowShiftKind) (high : Bool)
+    (destBits shift : UInt32) (vd vn : Reg) : Instr :=
+  .vFp (.misc (.smeZtOp (.vNarrowShift kind high destBits shift vd vn)))
+
+def shiftImmEncodingSamples : List (Instr × UInt32) :=
+  [ (advShiftImm .h4 .sqshl 3 (x 0) (x 1), 0x0F137420)
+  , (advShiftImm .h8 .sqshl 3 (x 0) (x 1), 0x4F137420)
+  , (advShiftImm .s4 .uqshl 3 (x 0) (x 1), 0x6F237420)
+  , (advShiftImm .h4 .sqshlu 3 (x 0) (x 1), 0x2F136420)
+  , (advShiftImm .h4 .srshr 3 (x 0) (x 1), 0x0F1D2420)
+  , (advShiftImm .s4 .urshr 3 (x 0) (x 1), 0x6F3D2420)
+  , (advNarrowShift .sqshrn false 8 3 (x 0) (x 1), 0x0F0D9420)
+  , (advNarrowShift .sqshrn true 8 3 (x 0) (x 1), 0x4F0D9420)
+  , (advNarrowShift .uqshrn false 8 3 (x 0) (x 1), 0x2F0D9420)
+  , (advNarrowShift .sqrshrn false 8 3 (x 0) (x 1), 0x0F0D9C20)
+  , (advNarrowShift .uqrshrn false 16 5 (x 0) (x 1), 0x2F1B9C20)
+  , (advNarrowShift .sqshrun false 8 3 (x 0) (x 1), 0x2F0D8420)
+  , (advNarrowShift .sqshrun true 8 3 (x 0) (x 1), 0x6F0D8420)
+  , (advNarrowShift .sqrshrun false 8 3 (x 0) (x 1), 0x2F0D8C20)
+  , (advNarrowShift .sqrshrun true 8 3 (x 0) (x 1), 0x6F0D8C20)
+  ]
+
+theorem adv_shift_imm_encodings :
+    shiftImmEncodingSamples.all (fun p =>
+      decide (encode p.1 = p.2) && decide (decode? p.2 = some p.1)) = true := by
+  native_decide
+
+def shiftImmFp (xs : List (Nat × VReg)) : FpState :=
+  { regs := { v := fun i =>
+      match xs.find? (fun q => q.1 == i.val) with
+      | some q => q.2
+      | none => {} } }
+
+def shiftImmRun (fp : FpState) (instr : Instr) : FpState :=
+  let s0 : State := { pc := 0x1000, fp := fp }
+  match exec s0 instr with
+  | .running s' => s'.fp
+  | _ => {}
+
+def shiftImmState : FpState :=
+  shiftImmFp [
+    (1, { lo := 0x55C040FF807F0100, hi := 0x08817EF00FFE02AA }),
+    (2, { lo := 0x80007FFF00010000, hi := 0x1234C0004000FFFF }),
+    (3, { lo := 0x0000000100000000, hi := 0x800000007FFFFFFF }),
+    (4, { lo := 0x8000000000000000, hi := 0x7FFFFFFFFFFFFFFF }),
+    (8, { lo := 0xAAAAAAAAAAAAAAAA, hi := 0 })
+  ]
+
+theorem adv_shift_imm_execution :
+    let s1 := shiftImmRun shiftImmState
+      (advShiftImm .b8 .sqshl 3 (x 20) (x 1))
+    let s2 := shiftImmRun shiftImmState
+      (advShiftImm .b8 .uqshl 3 (x 21) (x 1))
+    let s3 := shiftImmRun shiftImmState
+      (advShiftImm .b8 .sqshlu 3 (x 22) (x 1))
+    let s4 := shiftImmRun shiftImmState
+      (advShiftImm .b8 .srshr 3 (x 23) (x 1))
+    let s5 := shiftImmRun shiftImmState
+      (advShiftImm .b8 .urshr 3 (x 24) (x 1))
+    let s6 := shiftImmRun shiftImmState
+      (advShiftImm .b8 .srshr 8 (x 25) (x 1))
+    let s7 := shiftImmRun shiftImmState
+      (advShiftImm .b8 .urshr 8 (x 26) (x 1))
+    let s8 := shiftImmRun shiftImmState
+      (advShiftImm .b16 .sqshl 3 (x 27) (x 1))
+    let s9 := shiftImmRun shiftImmState
+      (advShiftImm .h4 .sqshl 3 (x 28) (x 2))
+    let s10 := shiftImmRun shiftImmState
+      (advShiftImm .h4 .sqshlu 3 (x 29) (x 2))
+    let s11 := shiftImmRun shiftImmState
+      (advShiftImm .d2 .srshr 3 (x 30) (x 4))
+    let s12 := shiftImmRun shiftImmState
+      (advShiftImm .d2 .urshr 3 (x 31) (x 4))
+    s1.getV (x 20) = { lo := 0x7F807FF8807F0800, hi := 0 } ∧
+    s2.getV (x 21) = { lo := 0xFFFFFFFFFFFF0800, hi := 0 } ∧
+    s3.getV (x 22) = { lo := 0xFF00FF0000FF0800, hi := 0 } ∧
+    s4.getV (x 23) = { lo := 0x0BF80800F0100000, hi := 0 } ∧
+    s5.getV (x 24) = { lo := 0x0B18082010100000, hi := 0 } ∧
+    s6.getV (x 25) = { lo := 0, hi := 0 } ∧
+    s7.getV (x 26) = { lo := 0x0001000101000000, hi := 0 } ∧
+    s8.getV (x 27) = { lo := 0x7F807FF8807F0800, hi := 0x40807F8078F01080 } ∧
+    s9.getV (x 28) = { lo := 0x80007FFF00080000, hi := 0 } ∧
+    s10.getV (x 29) = { lo := 0x0000FFFF00080000, hi := 0 } ∧
+    s11.getV (x 30) = { lo := 0xF000000000000000, hi := 0x1000000000000000 } ∧
+    s12.getV (x 31) = { lo := 0x1000000000000000, hi := 0x1000000000000000 } := by
+  native_decide
+
+theorem adv_narrow_shift_execution :
+    let n1 := shiftImmRun shiftImmState
+      (advNarrowShift .sqshrn false 8 3 (x 20) (x 2))
+    let n2 := shiftImmRun shiftImmState
+      (advNarrowShift .sqshrn true 8 3 (x 8) (x 2))
+    let n3 := shiftImmRun shiftImmState
+      (advNarrowShift .uqrshrn false 8 3 (x 21) (x 2))
+    let n4 := shiftImmRun shiftImmState
+      (advNarrowShift .sqrshrun false 8 3 (x 22) (x 2))
+    let n5 := shiftImmRun shiftImmState
+      (advNarrowShift .sqshrn false 16 3 (x 23) (x 3))
+    let n6 := shiftImmRun shiftImmState
+      (advNarrowShift .sqrshrun false 16 3 (x 24) (x 3))
+    let n7 := shiftImmRun shiftImmState
+      (advNarrowShift .sqshrn false 32 3 (x 25) (x 4))
+    let n8 := shiftImmRun shiftImmState
+      (advNarrowShift .uqrshrn false 32 3 (x 26) (x 4))
+    let n9 := shiftImmRun shiftImmState
+      (advNarrowShift .sqrshrun false 32 3 (x 27) (x 4))
+    n1.getV (x 20) = { lo := 0x7F807FFF807F0000, hi := 0 } ∧
+    n2.getV (x 8) = { lo := 0xAAAAAAAAAAAAAAAA, hi := 0x7F807FFF807F0000 } ∧
+    n3.getV (x 21) = { lo := 0xFFFFFFFFFFFF0000, hi := 0 } ∧
+    n4.getV (x 22) = { lo := 0xFF00FF0000FF0000, hi := 0 } ∧
+    n5.getV (x 23) = { lo := 0x80007FFF00000000, hi := 0 } ∧
+    n6.getV (x 24) = { lo := 0x0000FFFF00000000, hi := 0 } ∧
+    n7.getV (x 25) = { lo := 0x7FFFFFFF80000000, hi := 0 } ∧
+    n8.getV (x 26) = { lo := 0xFFFFFFFFFFFFFFFF, hi := 0 } ∧
+    n9.getV (x 27) = { lo := 0xFFFFFFFF00000000, hi := 0 } := by
+  native_decide

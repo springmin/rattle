@@ -232,6 +232,12 @@ set +e; "$runner" "$tmp/fp_h_scalar_misc"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_h_scalar_misc failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_h_scalar_misc: exit=$rc"
 
+# simd_shift_imm: AdvSIMD immediate saturating/rounding and narrow shifts
+build_arch armv8.3-a+fp16 "$here/vector/simd_shift_imm.S" "$tmp/simd_shift_imm"
+set +e; "$runner" "$tmp/simd_shift_imm"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_shift_imm failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_shift_imm: exit=$rc"
+
 # fp_scalar_h: scalar FP16 arithmetic, unary and FMA instruction group
 build_arch armv8.3-a+fp16 "$here/vector/fp_scalar_h.S" "$tmp/fp_scalar_h"
 set +e; "$runner" "$tmp/fp_scalar_h"; rc=$?; set -e
