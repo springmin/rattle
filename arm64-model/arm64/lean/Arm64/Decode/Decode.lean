@@ -2454,6 +2454,25 @@ def decode? (w : UInt32) : Option Instr :=
     let q : Bool := ((w >>> 30) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.vFmlal true true q
       (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBF20FC00) = 0x0E201000
+      || (w &&& 0xBF20FC00) = 0x2E201000
+      || (w &&& 0xBF20FC00) = 0x0E203000
+      || (w &&& 0xBF20FC00) = 0x2E203000 then
+    let key := w &&& 0xBF20FC00
+    let sz := (w >>> 22) &&& 3
+    let srcBits? : Option UInt32 :=
+      if sz == 0 then some 8
+      else if sz == 1 then some 16
+      else if sz == 2 then some 32
+      else none
+    let isUnsigned := key == 0x2E201000 || key == 0x2E203000
+    let subtract := key == 0x0E203000 || key == 0x2E203000
+    let isHigh := ((w >>> 30) &&& 1) != 0
+    match srcBits? with
+    | some srcBits =>
+        some (.vFp (.misc (.smeZtOp (.vAddWide isUnsigned subtract isHigh
+          srcBits (regField w 0) (regField w 5) (regField w 16)))))
+    | none => none
   else if (w &&& 0xBF20FC00) = 0x0E208000
       || (w &&& 0xBF20FC00) = 0x2E208000
       || (w &&& 0xBF20FC00) = 0x0E20A000
@@ -6203,10 +6222,6 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vsub2d (regField w 0) (regField w 5) (regField w 16))
   else if (w &&& 0xFFFFFC00) = 0x5EF1B800 then
     some (.addpD (regField w 0) (regField w 5))
-  else if (w &&& 0xFFE0FC00) = 0x0EA01000 then
-    some (.saddw2d (regField w 0) (regField w 5) (regField w 16))
-  else if (w &&& 0xFFE0FC00) = 0x4EA01000 then
-    some (.saddw2dHigh (regField w 0) (regField w 5) (regField w 16))
   else if (w &&& 0xFFFFFC00) = 0x4E010C00 then
     some (.vdup16b (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x4E040C00 then

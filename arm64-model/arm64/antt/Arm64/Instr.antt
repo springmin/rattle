@@ -498,6 +498,7 @@ pub data Instr : Type 0 where
   vSatNarrow : ℕ → Bool → ℕ → Reg → Reg → Instr
   vSatUnary : ℕ → VecSize → Reg → Reg → Instr
   vAddhn : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  vAddWide : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vMulLong : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vAba : Bool → VecSize → Reg → Reg → Reg → Instr
   vShiftSat : Bool → Bool → VecSize → Reg → Reg → Reg → Instr
@@ -5275,6 +5276,16 @@ abbrev pub vRaddhnBase : ℕ
 vRaddhnBase = 0x2E204000
 abbrev pub vRsubhnBase : ℕ
 vRsubhnBase = 0x2E206000
+abbrev pub vAddWideMask : ℕ
+vAddWideMask = 0xBF20FC00
+abbrev pub vAddWideSaddwBase : ℕ
+vAddWideSaddwBase = 0x0E201000
+abbrev pub vAddWideUaddwBase : ℕ
+vAddWideUaddwBase = 0x2E201000
+abbrev pub vAddWideSsubwBase : ℕ
+vAddWideSsubwBase = 0x0E203000
+abbrev pub vAddWideUsubwBase : ℕ
+vAddWideUsubwBase = 0x2E203000
 abbrev pub vMulLongMask : ℕ
 vMulLongMask = 0xBF20FC00
 abbrev pub vMulLongSmlalBase : ℕ

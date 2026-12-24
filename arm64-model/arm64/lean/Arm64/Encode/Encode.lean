@@ -3260,6 +3260,22 @@ def encode (i : Instr) : UInt32 :=
                   base ||| (if high then (0x40000000 : UInt32) else 0) |||
                     (sz <<< 22) ||| (vm.val.toUInt32 <<< 16) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vAddWide isUnsigned subtract high srcBits vd vn vm =>
+                  if (srcBits != 8 && srcBits != 16 && srcBits != 32) ||
+                      vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match isUnsigned, subtract with
+                      | false, false => 0x0E201000
+                      | true, false => 0x2E201000
+                      | false, true => 0x0E203000
+                      | true, true => 0x2E203000
+                    let sz : UInt32 :=
+                      if srcBits == 8 then 0
+                      else if srcBits == 16 then 1 else 2
+                    base ||| (if high then (0x40000000 : UInt32) else 0) |||
+                      (sz <<< 22) ||| (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vMulLong isUnsigned isSub isHigh srcBits vd vn vm =>
                   if (srcBits != 8 && srcBits != 16 && srcBits != 32) ||
                       vd.val >= 32 || vn.val >= 32 || vm.val >= 32 then 0

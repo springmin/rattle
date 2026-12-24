@@ -714,6 +714,8 @@ inductive SmeZtOp where
   | vSatUnary (kind : VSatUnaryKind) (size : VecSize) (vd vn : Reg)
   | vAddhn (subtract round high : Bool) (destBits : UInt32)
       (vd vn vm : Reg)
+  | vAddWide (isUnsigned subtract high : Bool) (srcBits : UInt32)
+      (vd vn vm : Reg)
   | vMulLong (isUnsigned isSub isHigh : Bool) (srcBits : UInt32)
       (vd vn vm : Reg)
   | vAba (isUnsigned : Bool) (size : VecSize) (vd vn vm : Reg)

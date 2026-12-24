@@ -262,6 +262,12 @@ set +e; "$runner" "$tmp/simd_mul_long"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_mul_long failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_mul_long: exit=$rc"
 
+# simd_add_wide: AdvSIMD widening add/subtract SADDW/UADDW/SSUBW/USUBW
+build_arch armv8.3-a+fp16 "$here/vector/simd_add_wide.S" "$tmp/simd_add_wide"
+set +e; "$runner" "$tmp/simd_add_wide"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_add_wide failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_add_wide: exit=$rc"
+
 # simd_aba_shift: AdvSIMD SABA/UABA and saturating variable vector shifts
 build_arch armv8.3-a+fp16 "$here/vector/simd_aba_shift.S" "$tmp/simd_aba_shift"
 set +e; "$runner" "$tmp/simd_aba_shift"; rc=$?; set -e
