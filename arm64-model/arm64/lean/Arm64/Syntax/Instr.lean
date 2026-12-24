@@ -1125,6 +1125,8 @@ inductive SysRegId where
   | cntvoffEl2 | cnthctlEl2
   | cnthpCtlEl2 | cnthpTvalEl2 | cnthpCvalEl2
   | cnthvCtlEl2 | cnthvTvalEl2 | cnthvCvalEl2
+  | cnthpsCtlEl2 | cnthpsTvalEl2 | cnthpsCvalEl2
+  | cnthvsCtlEl2 | cnthvsTvalEl2 | cnthvsCvalEl2
   | sctlrEl2 | ttbr0El2 | tcrEl2 | mairEl2 | vpidrEl2
   | ichHcrEl2 | ichVmcrEl2
   | ichVtrEl2 | ichMisrEl2 | ichEisrEl2 | ichElrsrEl2
@@ -1395,6 +1397,12 @@ def SysRegId.code : SysRegId → UInt32
   | .cnthvCtlEl2 => 0xD53CE320
   | .cnthvTvalEl2 => 0xD53CE300
   | .cnthvCvalEl2 => 0xD53CE340
+  | .cnthpsCtlEl2 => 0xD53CE520
+  | .cnthpsTvalEl2 => 0xD53CE500
+  | .cnthpsCvalEl2 => 0xD53CE540
+  | .cnthvsCtlEl2 => 0xD53CE420
+  | .cnthvsTvalEl2 => 0xD53CE400
+  | .cnthvsCvalEl2 => 0xD53CE440
   | .sctlrEl2 => 0xD53C1000
   | .sctlr2El2 => 0xD53C1060
   | .ttbr0El2 => 0xD53C2000

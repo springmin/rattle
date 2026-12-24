@@ -322,6 +322,9 @@ structure MachineState where
   /-- Hypervisor EL2 physical/virtual timers (CNTHP/CNTHV). -/
   hptimer : GenericTimer := {}
   hvtimer : GenericTimer := {}
+  /-- Secure EL2 hypervisor timers (CNTHPS/CNTHVS). -/
+  hpsTimer : GenericTimer := {}
+  hvsTimer : GenericTimer := {}
   gic : GicState := {}
   tlb : TlbState := {}
   idExt : IdExtRegs := {}
@@ -1099,6 +1102,16 @@ def hypervisorPhysicalTimerPending (m : MachineState) : Bool :=
 def hypervisorVirtualTimerPending (m : MachineState) : Bool :=
   m.hvtimer.enabled && !m.hvtimer.masked &&
     m.vtimer.cntpct >= m.hvtimer.cntpCval
+
+/-- Secure EL2 hypervisor physical timer: raw physical counter vs CNTHPS_CVAL_EL2. -/
+def hypervisorSecurePhysicalTimerPending (m : MachineState) : Bool :=
+  m.hpsTimer.enabled && !m.hpsTimer.masked &&
+    m.timer.cntpct >= m.hpsTimer.cntpCval
+
+/-- Secure EL2 hypervisor virtual timer: virtual counter vs CNTHVS_CVAL_EL2. -/
+def hypervisorSecureVirtualTimerPending (m : MachineState) : Bool :=
+  m.hvsTimer.enabled && !m.hvsTimer.masked &&
+    m.vtimer.cntpct >= m.hvsTimer.cntpCval
 
 /-- Effective physical EL1 timer interrupt request after CNTPOFF_EL2 and
     CNTHCTL masking. -/
@@ -2911,6 +2924,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
   | .cnthpCtlEl2 | .cnthpTvalEl2 | .cnthpCvalEl2
   | .cnthvCtlEl2 | .cnthvTvalEl2 | .cnthvCvalEl2
+  | .cnthpsCtlEl2 | .cnthpsTvalEl2 | .cnthpsCvalEl2
+  | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
