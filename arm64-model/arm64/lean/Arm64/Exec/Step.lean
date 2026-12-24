@@ -10720,6 +10720,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFpPair _ _ _ _ _) => true
   | .smeZtOp (.vFpHWiden _ _ _) => true
   | .smeZtOp (.vFpHNarrow _ _ _) => true
+  | .smeZtOp (.vSatNarrow _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpStep _ _ _ _ _ _) => true
   | .smeZtOp (.vFpRecpScalar _ _ _ _ _) => true
   | .smeZtOp (.vFabd _ _ _ _ _) => true
@@ -10812,6 +10813,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vFp (.misc (.smeZtOp (.vFpPair _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpHWiden _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpHNarrow _ _ _))) => true
+  | .vFp (.misc (.smeZtOp (.vSatNarrow _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpStep _ _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFpRecpScalar _ _ _ _ _))) => true
   | .vFp (.misc (.smeZtOp (.vFabd _ _ _ _ _))) => true
@@ -13302,6 +13304,35 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     (f32ToFp16BitsNaN sb.toUInt32).toUInt64)
                   let r :=
                     if isHigh then { s.fp.getV vd with hi := conv.lo } else conv
+                  .running { next with fp := s.fp.setV vd r }
+              | .vSatNarrow kind high destBits vd vn =>
+                  let db := destBits.toNat
+                  let sb := db * 2
+                  let srcPerHalf := 64 / sb
+                  let lanes := 64 / db
+                  let src := s.fp.getV vn
+                  let rec goSat : Nat → Nat → UInt64 → UInt64
+                    | 0, _, acc => acc
+                    | fuel + 1, j, acc =>
+                        let halfIdx := j / srcPerHalf
+                        let laneInHalf := j % srcPerHalf
+                        let srcHalf := if halfIdx == 0 then src.lo else src.hi
+                        let raw := laneGetN srcHalf sb laneInHalf
+                        let srcVal : Int :=
+                          match kind with
+                          | .uqxtn => (raw.toNat : Int)
+                          | .sqxtn | .sqxtun => laneSignedN raw sb
+                        let v : UInt64 :=
+                          match kind with
+                          | .sqxtun | .uqxtn => sveClampUnsigned srcVal db
+                          | .sqxtn => sveClampSigned srcVal db
+                        goSat fuel (j + 1)
+                          (acc ||| ((v &&& laneMaskN db) <<<
+                            UInt64.ofNat (db * j)))
+                  let resHalf := goSat lanes 0 0
+                  let r : VReg :=
+                    if high then { lo := (s.fp.getV vd).lo, hi := resHalf }
+                    else { lo := resHalf, hi := 0 }
                   .running { next with fp := s.fp.setV vd r }
               | .vFjcvtzs rd rn =>
                   let (res, exact) := fp64Fjcvtzs (s.fp.getD rn)

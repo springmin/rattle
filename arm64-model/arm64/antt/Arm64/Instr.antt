@@ -495,6 +495,7 @@ pub data Instr : Type 0 where
   vFpPair : VecFpBinKind → VecSize → Reg → Reg → Reg → Instr
   vFpHWiden : Bool → Reg → Reg → Instr
   vFpHNarrow : Bool → Reg → Reg → Instr
+  vSatNarrow : ℕ → Bool → ℕ → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
   sveFpCvt : VecFpCvtKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5224,3 +5225,11 @@ abbrev pub vFpCmpZeroDLeBase : ℕ
 vFpCmpZeroDLeBase = 0x2EE0D800
 abbrev pub vFpCmpZeroDLtBase : ℕ
 vFpCmpZeroDLtBase = 0x0EE0E800
+abbrev pub vSatNarrowMask : ℕ
+vSatNarrowMask = 0xBF3FFC00
+abbrev pub vSatNarrowSqxtnBase : ℕ
+vSatNarrowSqxtnBase = 0x0E214800
+abbrev pub vSatNarrowUqxtnBase : ℕ
+vSatNarrowUqxtnBase = 0x2E214800
+abbrev pub vSatNarrowSqxtunBase : ℕ
+vSatNarrowSqxtunBase = 0x2E212800

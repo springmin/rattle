@@ -1641,6 +1641,28 @@ private def decodeVecFpCmpZero? (w : UInt32) : Option Instr :=
       rd rn))
   else none
 
+private def isVecSatNarrowKey (key : UInt32) : Bool :=
+  key == 0x0E214800 || key == 0x2E214800 || key == 0x2E212800
+
+private def decodeVecSatNarrow? (w : UInt32) : Option Instr :=
+  let key := w &&& 0xBF3FFC00
+  let high := ((w >>> 30) &&& 1) != 0
+  let sz := field w 22 2
+  let bits? : Option UInt32 :=
+    if sz == 0 then some 8
+    else if sz == 1 then some 16
+    else if sz == 2 then some 32
+    else none
+  let kind : VSqxtnKind :=
+    if key == 0x0E214800 then .sqxtn
+    else if key == 0x2E214800 then .uqxtn
+    else .sqxtun
+  match bits? with
+  | some bits =>
+      some (.vFp (.misc (.smeZtOp (.vSatNarrow kind high bits
+        (regField w 0) (regField w 5)))))
+  | none => none
+
 private def decodeFpMem? (w : UInt32) : Option Instr :=
   let key := (w &&& 0xFFE00C00) &&& ~~~0x40000000
   let isDouble := (w &&& 0x40000000) != 0
@@ -6009,6 +6031,8 @@ def decode? (w : UInt32) : Option Instr :=
     | some srcBits =>
         some (.vFp (.misc (.vshll high srcBits (regField w 0) (regField w 5))))
     | none => none
+  else if isVecSatNarrowKey (w &&& 0xBF3FFC00) then
+    decodeVecSatNarrow? w
   else if (w &&& 0xBF3FFC00) = 0x0E212800 then
     let high := ((w >>> 30) &&& (1 : UInt32)) != 0
     let sz := field w 22 2

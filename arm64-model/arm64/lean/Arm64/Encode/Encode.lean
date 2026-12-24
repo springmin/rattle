@@ -3139,6 +3139,18 @@ def encode (i : Instr) : UInt32 :=
               | .vFpHNarrow isHigh vd vn =>
                   (if isHigh then (0x4E216800 : UInt32) else 0x0E216800) |||
                     (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+              | .vSatNarrow kind high destBits vd vn =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .sqxtn => 0x0E214800
+                    | .uqxtn => 0x2E214800
+                    | .sqxtun => 0x2E212800
+                  let sz : UInt32 :=
+                    if destBits == 8 then 0
+                    else if destBits == 16 then 1 else 2
+                  base ||| (if high then (0x40000000 : UInt32) else 0) |||
+                    (sz <<< 22) ||| (vn.val.toUInt32 <<< 5) |||
+                    vd.val.toUInt32
               | .vFpPair op size vd vn vm =>
                   let base : UInt32 :=
                     match op, size with
