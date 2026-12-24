@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5973 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5977 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (907 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -859,7 +859,9 @@ Implemented in `arm64/lean`:
   SQSHRUN/SQRSHRUN with low/high variants across B/H/S/D, plus
   shift-right-insert SRI and shift-left-insert SLI across 8B/16B/4H/8H/
   2S/4S/2D preserving the destination bits outside the inserted field and
-  zeroing the upper half for Q=0, and Arm64Example/AdvSimdShiftImm.lean,
+  zeroing the upper half for Q=0, non-saturating narrowing right shifts
+  SHRN/RSHRN and high-half SHRN2/RSHRN2 for B<-H, H<-S and S<-D with
+  truncating and round-half-up semantics, and Arm64Example/AdvSimdShiftImm.lean,
   AdvSIMD pairwise min/max SMAXP/SMINP/UMAXP/UMINP and halving
   add/sub SHADD/UHADD/SRHADD/URHADD/SHSUB/UHSUB across 8B/16B/4H/8H/2S/4S
   with signed/unsigned arithmetic halving, rounding add and floor-divided
@@ -1558,7 +1560,7 @@ Implemented in `arm64/lean`:
   `vector/fp_sat_narrow.S`, `vector/simd_sat_unary.S`,
   `vector/simd_clz_addhn.S`, `vector/simd_mul_long.S`,
   `vector/simd_aba_shift.S`, `vector/fp_h_scalar_misc.S`,
-  `vector/simd_shift_imm.S`, `vector/simd_shift_insert.S`, `vector/simd_pair_half.S`,
+  `vector/simd_shift_imm.S`, `vector/simd_shift_insert.S`, `vector/simd_narrow_shift.S`, `vector/simd_pair_half.S`,
   `vector/simd_addlv.S`, `vector/simd_mod_imm.S`, `vector/simd_rbit.S`,
   `vector/fp_scalar_h2.S`, `vector/fp_scalar_h_int.S`,
   `vector/fp_scalar_h_round.S`, `vector/fp_scalar_h_int_round.S`,

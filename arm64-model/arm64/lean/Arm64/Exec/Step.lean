@@ -6185,6 +6185,10 @@ def vNarrowShiftResult (kind : VNarrowShiftKind) (high : Bool)
           | .sqrshrun =>
               let s := floorDivIntNat (srcS + (roundAdd : Int)) denom
               sveClampUnsigned s db
+          | .shrn =>
+              UInt64.ofNat (srcU >>> shift) &&& narrowMask
+          | .rshrn =>
+              UInt64.ofNat ((srcU + roundAdd) / denom) &&& narrowMask
         goN fuel (j + 1)
           (acc ||| ((v &&& narrowMask) <<< UInt64.ofNat (db * j)))
   let resHalf := goN lanes 0 0

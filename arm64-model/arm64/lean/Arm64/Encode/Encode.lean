@@ -3321,6 +3321,8 @@ def encode (i : Instr) : UInt32 :=
                     | .uqrshrn => 0x2F009C00
                     | .sqshrun => 0x2F008400
                     | .sqrshrun => 0x2F008C00
+                    | .shrn => 0x0F008400
+                    | .rshrn => 0x0F008C00
                   let esz := destBits.toNat
                   let imm7 := 2 * esz - shift.toNat
                   base ||| (if high then (0x40000000 : UInt32) else 0) |||

@@ -64,7 +64,7 @@ inductive VShiftKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive VNarrowShiftKind where
-  | sqshrn | uqshrn | sqrshrn | uqrshrn | sqshrun | sqrshrun
+  | sqshrn | uqshrn | sqrshrn | uqrshrn | sqshrun | sqrshrun | shrn | rshrn
 deriving DecidableEq, Repr, Inhabited
 
 inductive VUnaryKind where

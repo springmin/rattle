@@ -30,6 +30,18 @@ def shiftImmEncodingSamples : List (Instr × UInt32) :=
   , (advNarrowShift .sqshrun true 8 3 (x 0) (x 1), 0x6F0D8420)
   , (advNarrowShift .sqrshrun false 8 3 (x 0) (x 1), 0x2F0D8C20)
   , (advNarrowShift .sqrshrun true 8 3 (x 0) (x 1), 0x6F0D8C20)
+  , (advNarrowShift .shrn false 8 1 (x 0) (x 1), 0x0F0F8420)
+  , (advNarrowShift .shrn true 8 1 (x 0) (x 1), 0x4F0F8420)
+  , (advNarrowShift .rshrn false 8 1 (x 0) (x 1), 0x0F0F8C20)
+  , (advNarrowShift .rshrn true 8 1 (x 0) (x 1), 0x4F0F8C20)
+  , (advNarrowShift .shrn false 8 8 (x 0) (x 1), 0x0F088420)
+  , (advNarrowShift .rshrn false 8 8 (x 0) (x 1), 0x0F088C20)
+  , (advNarrowShift .shrn false 16 5 (x 0) (x 1), 0x0F1B8420)
+  , (advNarrowShift .rshrn false 16 5 (x 0) (x 1), 0x0F1B8C20)
+  , (advNarrowShift .shrn false 32 7 (x 0) (x 1), 0x0F398420)
+  , (advNarrowShift .rshrn false 32 7 (x 0) (x 1), 0x0F398C20)
+  , (advNarrowShift .shrn false 32 32 (x 0) (x 1), 0x0F208420)
+  , (advNarrowShift .rshrn false 32 32 (x 0) (x 1), 0x0F208C20)
   , (advShiftImm .b8 .sri 3 (x 0) (x 1), 0x2F0D4420)
   , (advShiftImm .b16 .sri 3 (x 0) (x 1), 0x6F0D4420)
   , (advShiftImm .h4 .sri 5 (x 0) (x 1), 0x2F1B4420)
@@ -160,4 +172,31 @@ theorem adv_shift_insert_execution :
     (shiftImmRun shiftInsertState (advShiftImm .d2 .sri 3 (x 2) (x 1))).getV (x 2) = { lo := 0x8AB8081FF00FE020, hi := 0x01102FDE01FFC055 } ∧
     (shiftImmRun shiftInsertState (advShiftImm .d2 .sli 63 (x 2) (x 1))).getV (x 2) = { lo := 0x00007FFF00010000, hi := 0x1234C0004000FFFF } ∧
     (shiftImmRun shiftInsertState (advShiftImm .d2 .sri 64 (x 2) (x 1))).getV (x 2) = { lo := 0x80007FFF00010000, hi := 0x1234C0004000FFFF } := by
+  native_decide
+
+theorem adv_narrow_shift_non_saturating_execution :
+    let s1 := shiftImmRun shiftImmState (advNarrowShift .shrn false 8 1 (x 20) (x 1))
+    let s2 := shiftImmRun shiftImmState (advNarrowShift .shrn true 8 1 (x 8) (x 1))
+    let s3 := shiftImmRun shiftImmState (advNarrowShift .rshrn false 8 1 (x 20) (x 1))
+    let s4 := shiftImmRun shiftImmState (advNarrowShift .rshrn true 8 1 (x 8) (x 1))
+    let s5 := shiftImmRun shiftImmState (advNarrowShift .shrn false 8 8 (x 20) (x 1))
+    let s6 := shiftImmRun shiftImmState (advNarrowShift .rshrn false 8 8 (x 20) (x 1))
+    let s7 := shiftImmRun shiftImmState (advNarrowShift .shrn false 16 5 (x 20) (x 2))
+    let s8 := shiftImmRun shiftImmState (advNarrowShift .rshrn false 16 5 (x 20) (x 2))
+    let s9 := shiftImmRun shiftImmState (advNarrowShift .shrn false 32 7 (x 20) (x 2))
+    let s10 := shiftImmRun shiftImmState (advNarrowShift .rshrn false 32 7 (x 20) (x 2))
+    let s11 := shiftImmRun shiftImmState (advNarrowShift .shrn false 32 32 (x 20) (x 2))
+    let s12 := shiftImmRun shiftImmState (advNarrowShift .rshrn false 32 32 (x 20) (x 2))
+    s1.getV (x 20) = { lo := 0x4078FF55E07F3F80, hi := 0x0000000000000000 } ∧
+    s2.getV (x 8) = { lo := 0xAAAAAAAAAAAAAAAA, hi := 0x4078FF55E07F3F80 } ∧
+    s3.getV (x 20) = { lo := 0x4178FF55E0804080, hi := 0x0000000000000000 } ∧
+    s4.getV (x 8) = { lo := 0xAAAAAAAAAAAAAAAA, hi := 0x4178FF55E0804080 } ∧
+    s5.getV (x 20) = { lo := 0x087E0F0255408001, hi := 0x0000000000000000 } ∧
+    s6.getV (x 20) = { lo := 0x097F100356418001, hi := 0x0000000000000000 } ∧
+    s7.getV (x 20) = { lo := 0xA60007FF03FF0800, hi := 0x0000000000000000 } ∧
+    s8.getV (x 20) = { lo := 0xA600080004000800, hi := 0x0000000000000000 } ∧
+    s9.getV (x 20) = { lo := 0x008001FFFE000200, hi := 0x0000000000000000 } ∧
+    s10.getV (x 20) = { lo := 0x00800200FE000200, hi := 0x0000000000000000 } ∧
+    s11.getV (x 20) = { lo := 0x1234C00080007FFF, hi := 0x0000000000000000 } ∧
+    s12.getV (x 20) = { lo := 0x1234C00080007FFF, hi := 0x0000000000000000 } := by
   native_decide

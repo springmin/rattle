@@ -1396,6 +1396,7 @@ private def decodeVecShift? (w : UInt32) : Option (VShiftKind × VecSize × UInt
 private def isVecNarrowShiftKey (key : UInt32) : Bool :=
   key == 0x0F009400 || key == 0x2F009400
     || key == 0x0F009C00 || key == 0x2F009C00
+    || key == 0x0F008400 || key == 0x0F008C00
     || key == 0x2F008400 || key == 0x2F008C00
 
 private def decodeVecNarrowShift? (w : UInt32) : Option Instr :=
@@ -1422,7 +1423,9 @@ private def decodeVecNarrowShift? (w : UInt32) : Option Instr :=
               else if key == 0x0F009C00 then .sqrshrn
               else if key == 0x2F009C00 then .uqrshrn
               else if key == 0x2F008400 then .sqshrun
-              else .sqrshrun
+              else if key == 0x2F008C00 then .sqrshrun
+              else if key == 0x0F008400 then .shrn
+              else .rshrn
             let destBits : UInt32 := if esz == 8 then 8 else if esz == 16 then 16 else 32
             let shift : UInt32 := UInt32.ofNat (2 * esz - imm7.toNat)
             some (.vFp (.misc (.smeZtOp (.vNarrowShift kind (q != 0)

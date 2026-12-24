@@ -5341,6 +5341,10 @@ abbrev pub vNarrowShiftSqshrunBase : ℕ
 vNarrowShiftSqshrunBase = 0x2F008400
 abbrev pub vNarrowShiftSqrshrunBase : ℕ
 vNarrowShiftSqrshrunBase = 0x2F008C00
+abbrev pub vNarrowShiftShrnBase : ℕ
+vNarrowShiftShrnBase = 0x0F008400
+abbrev pub vNarrowShiftRshrnBase : ℕ
+vNarrowShiftRshrnBase = 0x0F008C00
 abbrev pub vMinMaxPMask : ℕ
 vMinMaxPMask = 0x3F20FC00
 abbrev pub vMinMaxPSmaxBase : ℕ
