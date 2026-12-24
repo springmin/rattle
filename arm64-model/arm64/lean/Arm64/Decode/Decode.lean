@@ -5890,6 +5890,24 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.fmovGprToH false (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x9EE70000 then
     some (.vFp (.misc (.fmovGprToH true (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFBE7C00) = 0x1E284000 then
+    let isDouble := ((w >>> 22) &&& 1) != 0
+    let wide := ((w >>> 16) &&& 1) != 0
+    let roundingX := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.vFrintWide wide roundingX true
+      (if isDouble then .d2 else .s2) (regField w 0) (regField w 5)))
+  else if (w &&& 0x9FBFEC00) = 0x0E21E800 then
+    let isDouble := ((w >>> 22) &&& 1) != 0
+    let q := ((w >>> 30) &&& 1) != 0
+    if isDouble && !q then none
+    else
+      let wide := ((w >>> 12) &&& 1) != 0
+      let roundingX := ((w >>> 29) &&& 1) != 0
+      let size : VecSize :=
+        if isDouble then .d2
+        else if q then .s4 else .s2
+      some (.vFp (.vFrintWide wide roundingX false size
+        (regField w 0) (regField w 5)))
   else if (w &&& 0xFFFFFC00) = 0x1E244000 then
     some (.frintS .n (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x1E24C000 then

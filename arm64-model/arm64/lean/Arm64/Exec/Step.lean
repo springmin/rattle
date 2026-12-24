@@ -2146,6 +2146,39 @@ def reduceVecApply (fp : FpState) (kind : VReduceKind) (size : VecSize)
       fp.setV rd { lo := r &&& mask, hi := 0 }
 
 
+def frintWideBits (bits : Nat) (wide roundingX : Bool) (x : UInt64) : UInt64 :=
+  let f : Float :=
+    if bits == 32 then Float32.toFloat (float32Bits x.toUInt32) else floatBits x
+  let minBits : UInt64 :=
+    if bits == 32 then
+      (if wide then 0xDF000000 else 0xCF000000)
+    else if wide then 0xC3E0000000000000 else 0xC1E0000000000000
+  let minF : Float :=
+    if wide then floatBits 0xC3E0000000000000 else floatBits 0xC1E0000000000000
+  let maxF : Float :=
+    if wide then floatBits 0x43E0000000000000 else floatBits 0x41E0000000000000
+  if Float.isNaN f || Float.isInf f then minBits &&& laneMaskN bits
+  else
+    let r := if roundingX then fpRoundEven f else fpTruncZero f
+    if r >= minF && r < maxF then
+      let out : UInt64 :=
+        if bits == 32 then (Float32.toBits (Float.toFloat32 r)).toUInt64
+        else bitsFloat r
+      out &&& laneMaskN bits
+    else minBits &&& laneMaskN bits
+
+def vFrintWideResult (wide roundingX : Bool) (size : VecSize) (vn : VReg) : VReg :=
+  let bits := vecSizeBits size
+  let lanes := (if vecSizeIsQ size then 128 else 64) / bits
+  let rec go (fuel i : Nat) (acc : VReg) : VReg :=
+    match fuel with
+    | 0 => acc
+    | f + 1 =>
+        let x := vecLaneFlat vn bits i
+        let y := frintWideBits bits wide roundingX x
+        go f (i + 1) (setVecLane acc bits i y)
+  go lanes 0 {}
+
 def vModImmPattern (msl : Bool) (size : VecSize) (imm8 shift : UInt32) : VReg :=
   let imm := (imm8 &&& 0xFF).toUInt64
   let sh := (shift &&& 0x1F).toNat
@@ -10984,6 +11017,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vSubSize _ _ _ _ => true
   | .vMulSize _ _ _ _ => true
   | .vMinMax _ _ _ _ _ => true
+  | .vFp (.vFrintWide _ _ _ _ _ _) => true
   | .vFp (.vFcvtXN _ _ _ _) => true
   | .vFp (.vModImm _ _ _ _ _) => true
   | .vFp (.vAddLongReduce _ _ _ _) => true
@@ -11966,6 +12000,15 @@ def execCore (s : State) (i : Instr) : Outcome :=
           let r := vecMap1 size (fun x => vecFpCmpLane size kind x 0)
             (s.fp.getV rn)
           .running { next with fp := s.fp.setV rd r }
+      | .vFrintWide wide roundingX scalar size rd rn =>
+          if scalar then
+            let bits := vecSizeBits size
+            let y := frintWideBits bits wide roundingX
+              (vecLaneFlat (s.fp.getV rn) bits 0)
+            .running { next with fp := s.fp.setV rd { lo := y, hi := 0 } }
+          else
+            let out := vFrintWideResult wide roundingX size (s.fp.getV rn)
+            .running { next with fp := s.fp.setV rd out }
       | .vFcvtXN high scalar rd rn =>
           let src := s.fp.getV rn
           if scalar then

@@ -130,6 +130,12 @@ set +e; "$runner" "$tmp/fcvtxn"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fcvtxn failed: exit=$rc" >&2; exit 1; }
 echo "ok fcvtxn: exit=$rc"
 
+# frint_wide: FRINT32Z/FRINT32X/FRINT64Z/FRINT64X scalar and vector
+build_arch armv8.5-a "$here/vector/frint_wide.S" "$tmp/frint_wide"
+set +e; "$runner" "$tmp/frint_wide"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "frint_wide failed: exit=$rc" >&2; exit 1; }
+echo "ok frint_wide: exit=$rc"
+
 # bf16: AdvSIMD BFDOT/BFMMLA/BFCVT/BFCVTN BF16 instructions
 build_arch armv8.2-a+bf16 "$here/vector/bf16.S" "$tmp/bf16"
 set +e; "$runner" "$tmp/bf16"; rc=$?; set -e

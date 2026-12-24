@@ -511,6 +511,7 @@ pub data Instr : Type 0 where
   vAddLongReduce : Bool → VecSize → Reg → Reg → Instr
   vModImm : ℕ → VecSize → ℕ → ℕ → Reg → Instr
   vFcvtXN : Bool → Bool → Reg → Reg → Instr
+  vFrintWide : Bool → Bool → Bool → VecSize → Reg → Reg → Instr
   vUnary : VecSize → ℕ → Reg → Reg → Instr
   sveFaultLoad : Bool → Bool → ℕ → ℕ → ℕ → Reg → Reg → Bool → Reg → ℕ → Instr
   sveFpRint : FRintSKind → VecSize → ℕ → Reg → Reg → Instr
@@ -5394,3 +5395,11 @@ abbrev pub vFcvtXNScalarMask : ℕ
 vFcvtXNScalarMask = 0xFFFFFC00
 abbrev pub vFcvtXNScalarBase : ℕ
 vFcvtXNScalarBase = 0x7E616800
+abbrev pub vFrintWideScalarMask : ℕ
+vFrintWideScalarMask = 0xFFBE7C00
+abbrev pub vFrintWideScalarBase : ℕ
+vFrintWideScalarBase = 0x1E284000
+abbrev pub vFrintWideVectorMask : ℕ
+vFrintWideVectorMask = 0x9FBFEC00
+abbrev pub vFrintWideVectorBase : ℕ
+vFrintWideVectorBase = 0x0E21E800

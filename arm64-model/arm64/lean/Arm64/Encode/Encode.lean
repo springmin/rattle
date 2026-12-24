@@ -586,6 +586,22 @@ def encode (i : Instr) : UInt32 :=
           if base == 0 then 0
           else base ||| vecSizeQBit size ||| (rn.val.toUInt32 <<< 5)
             ||| rd.val.toUInt32
+      | .vFrintWide wide roundingX scalar size rd rn =>
+          if scalar then
+            let isD := size == .d2
+            (0x1E284000 : UInt32) |||
+              (if isD then ((1 : UInt32) <<< 22) else 0) |||
+              (if wide then ((1 : UInt32) <<< 16) else 0) |||
+              (if roundingX then ((1 : UInt32) <<< 15) else 0) |||
+              (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          else
+            let isD := size == .d2
+            (0x0E21E800 : UInt32) |||
+              (if vecSizeIsQ size then ((1 : UInt32) <<< 30) else 0) |||
+              (if roundingX then ((1 : UInt32) <<< 29) else 0) |||
+              (if isD then ((1 : UInt32) <<< 22) else 0) |||
+              (if wide then ((1 : UInt32) <<< 12) else 0) |||
+              (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
       | .vFcvtXN high scalar rd rn =>
           let base : UInt32 :=
             if scalar then 0x7E616800
