@@ -442,6 +442,27 @@ abbrev affinityMaskBytes : Nat := 8
 abbrev affinityActiveMask : UInt64 := 1
 abbrev affinityCpuId : UInt64 := 0
 abbrev affinityNodeId : UInt64 := 0
+
+/-- prctl(2) option numbers, task-command size and validated limits. -/
+abbrev sysPrctl : UInt64 := 167
+abbrev prSetPdeathsig : UInt64 := 1
+abbrev prGetPdeathsig : UInt64 := 2
+abbrev prGetDumpable : UInt64 := 3
+abbrev prSetDumpable : UInt64 := 4
+abbrev prSetName : UInt64 := 15
+abbrev prGetName : UInt64 := 16
+abbrev prSetNoNewPrivs : UInt64 := 38
+abbrev prGetNoNewPrivs : UInt64 := 39
+abbrev taskCommSize : Nat := 16
+abbrev prctlMaxSignal : UInt64 := 64
+abbrev prctlDefaultDumpable : UInt64 := 1
+abbrev prctlDefaultComm : String := "arm64-model"
+
+/-- Encode a task name into a 16-byte NUL-padded Linux `comm` buffer. -/
+def taskCommEncoding (s : String) : List UInt8 :=
+  let bytes := s.toUTF8.toList.take (taskCommSize - 1)
+  bytes ++ List.replicate (taskCommSize - bytes.length) 0
+
 def nsToTicks (ns : UInt64) : UInt64 :=
   (ns / nanosPerSec) * clockTck +
     ((ns % nanosPerSec) * clockTck) / nanosPerSec

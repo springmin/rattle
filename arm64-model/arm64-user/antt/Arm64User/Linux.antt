@@ -883,6 +883,32 @@ affinityCpuId = 0
 abbrev pub affinityNodeId : ℕ
 affinityNodeId = 0
 
+-- prctl(2) option numbers, task-name size and validation limits.
+abbrev pub sysPrctl : ℕ
+sysPrctl = 167
+abbrev pub prSetPdeathsig : ℕ
+prSetPdeathsig = 1
+abbrev pub prGetPdeathsig : ℕ
+prGetPdeathsig = 2
+abbrev pub prGetDumpable : ℕ
+prGetDumpable = 3
+abbrev pub prSetDumpable : ℕ
+prSetDumpable = 4
+abbrev pub prSetName : ℕ
+prSetName = 15
+abbrev pub prGetName : ℕ
+prGetName = 16
+abbrev pub prSetNoNewPrivs : ℕ
+prSetNoNewPrivs = 38
+abbrev pub prGetNoNewPrivs : ℕ
+prGetNoNewPrivs = 39
+abbrev pub taskCommSize : ℕ
+taskCommSize = 16
+abbrev pub prctlMaxSignal : ℕ
+prctlMaxSignal = 64
+abbrev pub prctlDefaultDumpable : ℕ
+prctlDefaultDumpable = 1
+
 -- Process credential and supplementary-group constants.
 abbrev pub sysSetregid : ℕ
 sysSetregid = 143

@@ -103,6 +103,10 @@ structure Process where
   suid : UInt64 := 0
   fsuid : UInt64 := 0
   cpuAffinity : UInt64 := affinityActiveMask
+  pdeathsig : UInt64 := 0
+  dumpable : UInt64 := prctlDefaultDumpable
+  noNewPrivs : UInt64 := 0
+  comm : List UInt8 := taskCommEncoding prctlDefaultComm
   gid : UInt64 := 0
   egid : UInt64 := 0
   sgid : UInt64 := 0
@@ -600,6 +604,18 @@ def writeStatxStruct (mem : Memory) (addr : UInt64) (size : Nat)
   let m := m.write64 (addr + UInt64.ofNat stxSizeOffset) (UInt64.ofNat size)
   m.write64 (addr + UInt64.ofNat stxBlocksOffset) (UInt64.ofNat ((size + 511) / 512))
 
+/-- Read a NUL-terminated task name from user memory, truncating to 15 bytes
+    and NUL-padding to the 16-byte Linux `comm` buffer. -/
+def readTaskCommFromUser (mem : Memory) (addr : UInt64) : List UInt8 :=
+  let rec go (fuel i : Nat) (acc : List UInt8) : List UInt8 :=
+    match fuel with
+    | 0 => acc
+    | fuel + 1 =>
+        let b := mem.read8 (addr + UInt64.ofNat i)
+        if b == 0 then acc else go fuel (i + 1) (acc ++ [b])
+  let chars := go (taskCommSize - 1) 0 []
+  chars ++ List.replicate (taskCommSize - chars.length) 0
+
 /-- Write one NUL-padded `new_utsname` field into the zeroed 390-byte buffer. -/
 def writeUtsField (mem : Memory) (buf : UInt64) (offset : Nat) (s : String) : Memory :=
   let bytes := s.toUTF8.toList.take (utsFieldSize - 1)
@@ -678,6 +694,34 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         else mem
       ({ p with machine := { p.machine with
           cpu := { p.machine.cpu with mem := mem } } }, 0)
+  | .prctl option arg2 _arg3 _arg4 _arg5 =>
+      if option == prSetPdeathsig then
+        if arg2 > prctlMaxSignal then (p, errnoValue einval)
+        else ({ p with pdeathsig := arg2 }, 0)
+      else if option == prGetPdeathsig then
+        if arg2 == 0 then (p, errnoValue efault)
+        else
+          let mem := p.machine.cpu.mem.write32 arg2 p.pdeathsig.toUInt32
+          ({ p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem } } }, 0)
+      else if option == prGetDumpable then (p, p.dumpable)
+      else if option == prSetDumpable then
+        if arg2 > 1 then (p, errnoValue einval)
+        else ({ p with dumpable := arg2 }, 0)
+      else if option == prSetName then
+        if arg2 == 0 then (p, errnoValue efault)
+        else ({ p with comm := readTaskCommFromUser p.machine.cpu.mem arg2 }, 0)
+      else if option == prGetName then
+        if arg2 == 0 then (p, errnoValue efault)
+        else
+          let mem := fdWriteBytesAt p.machine.cpu.mem arg2 p.comm
+          ({ p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem } } }, 0)
+      else if option == prSetNoNewPrivs then
+        if arg2 != 1 then (p, errnoValue einval)
+        else ({ p with noNewPrivs := 1 }, 0)
+      else if option == prGetNoNewPrivs then (p, p.noNewPrivs)
+      else (p, errnoValue einval)
   | .clone _ _ _ _ _ => (p, errnoValue enosys)
   | .setpgid _ _ => (p, errnoValue enosys)
   | .getpgid _ => (p, p.pgid)

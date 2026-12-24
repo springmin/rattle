@@ -661,6 +661,10 @@ private structure RunnerThread where
   rseqLen : UInt64 := 0
   rseqSig : UInt64 := 0
   tpidrEl0 : UInt64 := 0
+  pdeathsig : UInt64 := 0
+  dumpable : UInt64 := prctlDefaultDumpable
+  noNewPrivs : UInt64 := 0
+  comm : List UInt8 := taskCommEncoding prctlDefaultComm
   waitingFutex : Option (UInt64 × UInt64) := none
   waitingWait4 : Option Wait4Request := none
   waitingWaitid : Option WaitidRequest := none
@@ -3923,6 +3927,53 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               let mem :=
                 if nodePtr != 0 then mem.write32 nodePtr affinityNodeId.toUInt32 else mem
               st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysPrctl then
+              let option := s'.getReg (x 0)
+              let arg2 := s'.getReg (x 1)
+              let cur := threads[idx]!
+              if option == prSetPdeathsig then
+                if arg2 > prctlMaxSignal then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  threads := threads.set! idx { cur with pdeathsig := arg2 }
+                  st := s'.setReg (x 0) 0
+              else if option == prGetPdeathsig then
+                if arg2 == 0 then
+                  st := s'.setReg (x 0) (errnoValue efault)
+                else
+                  let mem := s'.mem.write32 arg2 cur.pdeathsig.toUInt32
+                  st := { (s'.setReg (x 0) 0) with mem := mem }
+              else if option == prGetDumpable then
+                st := s'.setReg (x 0) cur.dumpable
+              else if option == prSetDumpable then
+                if arg2 > 1 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  threads := threads.set! idx { cur with dumpable := arg2 }
+                  st := s'.setReg (x 0) 0
+              else if option == prSetName then
+                if arg2 == 0 then
+                  st := s'.setReg (x 0) (errnoValue efault)
+                else
+                  let comm := readTaskCommFromUser s'.mem arg2
+                  threads := threads.set! idx { cur with comm := comm }
+                  st := s'.setReg (x 0) 0
+              else if option == prGetName then
+                if arg2 == 0 then
+                  st := s'.setReg (x 0) (errnoValue efault)
+                else
+                  let mem := fdWriteBytesAt s'.mem arg2 cur.comm
+                  st := { (s'.setReg (x 0) 0) with mem := mem }
+              else if option == prSetNoNewPrivs then
+                if arg2 != 1 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  threads := threads.set! idx { cur with noNewPrivs := 1 }
+                  st := s'.setReg (x 0) 0
+              else if option == prGetNoNewPrivs then
+                st := s'.setReg (x 0) cur.noNewPrivs
+              else
+                st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysGetpid then
               st := s'.setReg (x 0) t0.pid
             else if nr == Linux.sysGetppid then
@@ -4216,7 +4267,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   signals := childSignals
                   sigMeta := []
                   sigQueue := []
-                  tpidrEl0 := childTpidr }
+                  tpidrEl0 := childTpidr
+                  comm := t0.comm }
                 proc := { proc with mem := mem }
                 processes := propagateVm processes proc
                 threads := threads.push childThread
@@ -4232,7 +4284,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   signals := childSignals
                   sigMeta := []
                   sigQueue := []
-                  tpidrEl0 := childTpidr }
+                  tpidrEl0 := childTpidr
+                  comm := t0.comm }
                 let sharesVm := (flags &&& cloneVm) != 0
                 let childVmId := if sharesVm then proc.vmId else newId
                 let childProc : RunnerProcess := {

@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (5977 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (907 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (931 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1490,6 +1490,11 @@ Implemented in `arm64/lean`:
   transfers, fork inheritance), `sched_yield`, and `getcpu` reporting
   deterministic CPU/node 0 with NULL-pointer tolerance, tested in
   `Arm64Example/UserAffinity.lean`;
+  `prctl(167)` options `PR_SET/GET_NAME` (16-byte NUL-padded task command
+  with 15-byte truncation and NULL `EFAULT`), `PR_SET/GET_PDEATHSIG`
+  (signal-range validation and int output), `PR_SET/GET_DUMPABLE` (0/1
+  validation), and `PR_SET/GET_NO_NEW_PRIVS` (one-way enable and value
+  validation), tested in `Arm64Example/UserPrctl.lean`;
   per-process real/effective/saved/filesystem UID/GID credentials,
   `setresuid`/`getresuid`/`setreuid`/`setresgid`/`getresgid`/`setregid`,
   `setuid`/`setgid`/`setfsuid`/`setfsgid`, privilege checks and supplementary
@@ -1543,7 +1548,8 @@ Implemented in `arm64/lean`:
   lanes, FMAD and FP compare/select (`c-realprog-sve-O2`, `c-realprog-sve-O3`)
 - Additional ELF loader tests (`arm64-examples/elf/elf_tests.py`), syscall smoke test
   (`arm64-examples/syscalls/syscalls.S`), user-mode system-register read/write
-  (`arm64-examples/syscalls/user_sysreg.S`), Linux ABI extras, robust-list/rseq,
+  (`arm64-examples/syscalls/user_sysreg.S`), prctl task-name/signal/dumpable
+  options (`prctl.S`), Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
@@ -1646,6 +1652,10 @@ Implemented in `arm64/lean`:
   `get_robust_list`, `rseq`) with cross-thread lookup, non-inherited clone state and
   validation of lengths, alignment, unregister target and busy re-registration, tested by
   `arm64-examples/syscalls/robust_rseq.S`
+- `arm64-run` `prctl` per-thread task name (16-byte NUL-padded buffer,
+  15-byte truncation), parent-death signal, dumpable flag and no-new-privs
+  state with syscall-option/value/EFAULT validation, tested by
+  `arm64-examples/syscalls/prctl.S`
 - `arm64-run` `prlimit64` resource-limit get/set for the caller or another process,
   per-process limits inherited by fork/clone, rlimit64 struct reads/writes in caller
   memory, validation of resource IDs and `cur <= max`, tested by

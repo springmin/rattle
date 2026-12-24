@@ -359,6 +359,12 @@ set +e; "$runner" "$tmp/user_sysreg"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "user_sysreg failed: exit=$rc" >&2; exit 1; }
 echo "ok user_sysreg: exit=$rc"
 
+# prctl: PR_SET/GET_NAME, PDEATHSIG, DUMPABLE option/value validation
+build "$here/syscalls/prctl.S" "$tmp/prctl"
+set +e; "$runner" "$tmp/prctl"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "prctl failed: exit=$rc" >&2; exit 1; }
+echo "ok prctl: exit=$rc"
+
 # linux_abi: getgid/getegid, set_tid_address/clear_child_tid, getrandom, writev/readv
 build "$here/syscalls/linux_abi.S" "$tmp/linux_abi"
 set +e
