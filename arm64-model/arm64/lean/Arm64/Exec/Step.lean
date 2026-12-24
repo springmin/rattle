@@ -2146,6 +2146,22 @@ def reduceVecApply (fp : FpState) (kind : VReduceKind) (size : VecSize)
       fp.setV rd { lo := r &&& mask, hi := 0 }
 
 
+def vModImmPattern (msl : Bool) (size : VecSize) (imm8 shift : UInt32) : VReg :=
+  let imm := (imm8 &&& 0xFF).toUInt64
+  let sh := (shift &&& 0x1F).toNat
+  match size with
+  | .h8 | .h4 =>
+      let h := (imm <<< UInt64.ofNat sh) &&& 0xFFFF
+      let x := h ||| (h <<< 16) ||| (h <<< 32) ||| (h <<< 48)
+      { lo := x, hi := if vecSizeIsQ size then x else 0 }
+  | .s4 | .s2 =>
+      let lowOnes : UInt64 :=
+        if msl then ((1 : UInt64) <<< UInt64.ofNat sh) - 1 else 0
+      let w := ((imm <<< UInt64.ofNat sh) ||| lowOnes) &&& 0xFFFFFFFF
+      let x := repWord2 w
+      { lo := x, hi := if vecSizeIsQ size then x else 0 }
+  | _ => {}
+
 def vecAddLongReduceApply (unsigned : Bool) (size : VecSize)
     (rd rn : Reg) (fp : FpState) : FpState :=
   let srcBits := vecSizeBits size
@@ -10943,6 +10959,7 @@ def instrNeedsFa64 : Instr → Bool
   | .vSubSize _ _ _ _ => true
   | .vMulSize _ _ _ _ => true
   | .vMinMax _ _ _ _ _ => true
+  | .vFp (.vModImm _ _ _ _ _) => true
   | .vFp (.vAddLongReduce _ _ _ _) => true
   | .vFp (.vMinMaxP _ _ _ _ _) => true
   | .vFp (.vHAddSub _ _ _ _ _) => true
@@ -11920,6 +11937,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
       | .cmpZero size kind rd rn =>
           let r := vecMap1 size (fun x => vecFpCmpLane size kind x 0)
             (s.fp.getV rn)
+          .running { next with fp := s.fp.setV rd r }
+      | .vModImm kind size imm8 shift rd =>
+          let fill := vModImmPattern (kind == .mvniMsl) size imm8 shift
+          let old := s.fp.getV rd
+          let q := vecSizeIsQ size
+          let r : VReg :=
+            match kind with
+            | .mvni | .mvniMsl =>
+                { lo := ~~~fill.lo, hi := if q then ~~~fill.hi else 0 }
+            | .orr =>
+                { lo := old.lo ||| fill.lo, hi := if q then old.hi ||| fill.hi else 0 }
+            | .bic =>
+                { lo := old.lo &&& ~~~fill.lo,
+                  hi := if q then old.hi &&& ~~~fill.hi else 0 }
           .running { next with fp := s.fp.setV rd r }
       | .vAddLongReduce unsigned size rd rn =>
           let fp' := vecAddLongReduceApply unsigned size rd rn s.fp

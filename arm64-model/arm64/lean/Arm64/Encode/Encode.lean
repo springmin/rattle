@@ -585,6 +585,25 @@ def encode (i : Instr) : UInt32 :=
           if base == 0 then 0
           else base ||| vecSizeQBit size ||| (rn.val.toUInt32 <<< 5)
             ||| rd.val.toUInt32
+      | .vModImm kind size imm8 shift rd =>
+          let imm := imm8 &&& 0xFF
+          let base : UInt32 :=
+            match kind with
+            | .mvni | .mvniMsl | .bic => 0x2F000400
+            | .orr => 0x0F000400
+          let cmode : UInt32 :=
+            match kind, size with
+            | .mvni, .s4 | .mvni, .s2 => (shift / 4) &&& 0xF
+            | .mvni, .h8 | .mvni, .h4 => 8 + (((shift / 4) &&& 0x2))
+            | .mvniMsl, _ => if shift == 8 then 0xC else 0xD
+            | .orr, .s4 | .orr, .s2 | .bic, .s4 | .bic, .s2 =>
+                1 + ((shift / 4) &&& 0xF)
+            | .orr, .h8 | .orr, .h4 | .bic, .h8 | .bic, .h4 =>
+                9 + (((shift / 4) &&& 0x2))
+            | _, _ => 0
+          base ||| vecSizeQBit size ||| ((imm &&& 0xE0) <<< 11)
+            ||| ((imm &&& 0x1F) <<< 5) ||| (cmode <<< 12)
+            ||| rd.val.toUInt32
       | .vAddLongReduce unsigned size rd rn =>
           let base : UInt32 :=
             if unsigned then 0x2E303800 else 0x0E303800

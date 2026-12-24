@@ -1425,24 +1425,38 @@ private def decodeVecNarrowShift? (w : UInt32) : Option Instr :=
               destBits shift (regField w 0) (regField w 5)))))
           else none
 
-private def decodeMovi? (w : UInt32) : Option (VecSize × UInt32 × UInt32) :=
+private def decodeModImm? (w : UInt32) : Option Instr :=
   let q := field w 30 1
   let op := field w 29 1
   let imm8 := (field w 16 3 <<< 5) ||| field w 5 5
   let cmode := field w 12 4
+  let rd := regField w 0
+  let s32 : VecSize := if q != 0 then .s4 else .s2
+  let h16 : VecSize := if q != 0 then .h8 else .h4
   if cmode = 0 || cmode = 2 || cmode = 4 || cmode = 6 then
-    if op == 0 then
-      some ((if q != 0 then .s4 else .s2), imm8, cmode * 4)
-    else none
+    let shift := cmode * 4
+    if op == 0 then some (.vMovi s32 imm8 shift rd)
+    else some (.vFp (.vModImm .mvni s32 imm8 shift rd))
   else if cmode = 8 || cmode = 10 then
-    if op == 0 then
-      some ((if q != 0 then .h8 else .h4), imm8, (cmode - 8) * 4)
-    else none
+    let shift := (cmode - 8) * 4
+    if op == 0 then some (.vMovi h16 imm8 shift rd)
+    else some (.vFp (.vModImm .mvni h16 imm8 shift rd))
   else if cmode = 14 then
     if op != 0 then
-      if q != 0 then some (.d2, imm8, 0) else none
+      if q != 0 then some (.vMovi .d2 imm8 0 rd) else none
     else
-      some ((if q != 0 then .b16 else .b8), imm8, 0)
+      some (.vMovi (if q != 0 then .b16 else .b8) imm8 0 rd)
+  else if cmode = 1 || cmode = 3 || cmode = 5 || cmode = 7 then
+    let shift := (cmode - 1) * 4
+    let kind : VModImmKind := if op == 0 then .orr else .bic
+    some (.vFp (.vModImm kind s32 imm8 shift rd))
+  else if cmode = 9 || cmode = 11 then
+    let shift := (cmode - 9) * 4
+    let kind : VModImmKind := if op == 0 then .orr else .bic
+    some (.vFp (.vModImm kind h16 imm8 shift rd))
+  else if (cmode = 12 || cmode = 13) && op != 0 then
+    let shift : UInt32 := if cmode = 12 then 8 else 16
+    some (.vFp (.vModImm .mvniMsl s32 imm8 shift rd))
   else none
 
 
@@ -6212,7 +6226,7 @@ def decode? (w : UInt32) : Option Instr :=
     | none => none
   else if (w &&& 0xFFFFFC00) = 0x4F00E400 then
     some (.vzero16b (regField w 0))
-  else if (w &&& 0xFFFFFC00) = 0x6F00E400 then
+  else if (w &&& 0xFFFFFFE0) = 0x6F00E400 then
     some (.vzero2d (regField w 0))
   else if (w &&& 0xFFE0FC00) = 0x4E201C00 then
     some (.vand16b (regField w 0) (regField w 5) (regField w 16))
@@ -6551,9 +6565,7 @@ def decode? (w : UInt32) : Option Instr :=
     | some vs => some (.vUnary vs .not (regField w 0) (regField w 5))
     | none => none
   else if (w &&& 0x9FF80C00) = 0x0F000400 then
-    match decodeMovi? w with
-    | some (vs, imm8, shift) => some (.vMovi vs imm8 shift (regField w 0))
-    | none => none
+    decodeModImm? w
   else if isVecNarrowShiftKey (w &&& 0x3F00FC00) then
     decodeVecNarrowShift? w
   else if (w &&& 0x3F00FC00) = 0x0F005400 || (w &&& 0x3F00FC00) = 0x0F000400 || (w &&& 0x3F00FC00) = 0x2F000400

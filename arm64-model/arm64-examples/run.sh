@@ -226,6 +226,12 @@ set +e; "$runner" "$tmp/simd_addlv"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "simd_addlv failed: exit=$rc" >&2; exit 1; }
 echo "ok simd_addlv: exit=$rc"
 
+# simd_mod_imm: AdvSIMD MVNI, ORR/BIC immediate and MOVI regression
+build_arch armv8.3-a+fp16 "$here/vector/simd_mod_imm.S" "$tmp/simd_mod_imm"
+set +e; "$runner" "$tmp/simd_mod_imm"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "simd_mod_imm failed: exit=$rc" >&2; exit 1; }
+echo "ok simd_mod_imm: exit=$rc"
+
 # simd_mul_long: AdvSIMD widening multiply-accumulate/subtract
 build_arch armv8.3-a+fp16 "$here/vector/simd_mul_long.S" "$tmp/simd_mul_long"
 set +e; "$runner" "$tmp/simd_mul_long"; rc=$?; set -e
