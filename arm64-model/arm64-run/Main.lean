@@ -3581,6 +3581,58 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | _ => st := s'.setReg (x 0) 0
                   else
                     st := s'.setReg (x 0) (errnoValue enotty)
+            else if nr == Linux.sysReadahead then
+              let fd := s'.getReg (x 0)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if desc.readable then
+                            st := s'.setReg (x 0) 0
+                          else
+                            st := s'.setReg (x 0) (errnoValue ebadf)
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysFadvise64 then
+              let fd := s'.getReg (x 0)
+              let len := s'.getReg (x 2)
+              let advice := s'.getReg (x 3)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  if advice > fadvNoreuse then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if len >= 0x8000000000000000 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some _ => st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue espipe)
+            else if nr == Linux.sysSyncFileRange then
+              let fd := s'.getReg (x 0)
+              let offset := s'.getReg (x 1)
+              let nbytes := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  if (flags &&& ~~~syncFileRangeSupportedFlagsMask) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if offset >= 0x8000000000000000 || nbytes >= 0x8000000000000000 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some _ => st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue espipe)
             else if nr == Linux.sysFcntl then
               let fd := s'.getReg (x 0)
               let cmd := s'.getReg (x 1)

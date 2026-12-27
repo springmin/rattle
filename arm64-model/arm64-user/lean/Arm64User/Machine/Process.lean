@@ -2430,6 +2430,59 @@ def ProcessTable.pwritevSyscall (t : ProcessTable) (pid fd iov iovcnt offset : U
                                 UInt64.ofNat data.length)
               | _ => (t, errnoValue espipe)
 
+def ProcessTable.readaheadSyscall (t : ProcessTable) (pid fd _offset count : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := count
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc => if desc.readable then (t, 0) else (t, errnoValue ebadf)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.fadvise64Syscall (t : ProcessTable) (pid fd _offset len advice : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          if advice > fadvNoreuse then (t, errnoValue einval)
+          else if isError len then (t, errnoValue einval)
+          else
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some _ => (t, 0)
+            | _ => (t, errnoValue espipe)
+
+def ProcessTable.syncFileRangeSyscall (t : ProcessTable) (pid fd offset nbytes flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          if (flags &&& ~~~syncFileRangeSupportedFlagsMask) != 0 then
+            (t, errnoValue einval)
+          else if isError offset || isError nbytes then (t, errnoValue einval)
+          else
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some _ => (t, 0)
+            | _ => (t, errnoValue espipe)
+
 def ProcessTable.mmapSyscall (t : ProcessTable) (pid addr len prot flags fd offset : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -5386,6 +5439,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .pwrite64 fd buf count offset => t.pwrite64Syscall pid fd buf count offset
       | .preadv fd iov iovcnt offset => t.preadvSyscall pid fd iov iovcnt offset
       | .pwritev fd iov iovcnt offset => t.pwritevSyscall pid fd iov iovcnt offset
+      | .syncFileRange fd offset nbytes flags =>
+          t.syncFileRangeSyscall pid fd offset nbytes flags
+      | .readahead fd offset count => t.readaheadSyscall pid fd offset count
+      | .fadvise64 fd offset len advice => t.fadvise64Syscall pid fd offset len advice
       | .eventfd2 initval flags => t.eventfd2Syscall pid initval flags
       | .epollCreate1 flags => t.epollCreate1Syscall pid flags
       | .epollCtl epfd op fd event => t.epollCtlSyscall pid epfd op fd event

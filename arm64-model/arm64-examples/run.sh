@@ -556,6 +556,12 @@ set +e; ( cd "$tmp" && "$runner" ./membarrier ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "membarrier failed: exit=$rc" >&2; exit 1; }
 echo "ok membarrier: exit=$rc"
 
+# file_advice: readahead/fadvise64/sync_file_range validation
+build "$here/syscalls/file_advice.S" "$tmp/file_advice"
+set +e; ( cd "$tmp" && "$runner" ./file_advice ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "file_advice failed: exit=$rc" >&2; exit 1; }
+echo "ok file_advice: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

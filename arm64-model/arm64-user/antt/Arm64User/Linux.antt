@@ -708,6 +708,32 @@ abbrev pub ioctlFionbio : ℕ
 ioctlFionbio = 21537
 abbrev pub enottyErrno : ℕ
 enottyErrno = 25
+abbrev pub sysSyncFileRange : ℕ
+sysSyncFileRange = 84
+abbrev pub syncFileRangeWaitBefore : ℕ
+syncFileRangeWaitBefore = 1
+abbrev pub syncFileRangeWrite : ℕ
+syncFileRangeWrite = 2
+abbrev pub syncFileRangeWaitAfter : ℕ
+syncFileRangeWaitAfter = 4
+abbrev pub syncFileRangeSupportedFlagsMask : ℕ
+syncFileRangeSupportedFlagsMask = 7
+abbrev pub sysReadahead : ℕ
+sysReadahead = 213
+abbrev pub sysFadvise64 : ℕ
+sysFadvise64 = 223
+abbrev pub fadvNormal : ℕ
+fadvNormal = 0
+abbrev pub fadvRandom : ℕ
+fadvRandom = 1
+abbrev pub fadvSequential : ℕ
+fadvSequential = 2
+abbrev pub fadvWillneed : ℕ
+fadvWillneed = 3
+abbrev pub fadvDontneed : ℕ
+fadvDontneed = 4
+abbrev pub fadvNoreuse : ℕ
+fadvNoreuse = 5
 
 -- eventfd2, epoll and statx ABI constants.
 abbrev pub sysEventfd2 : ℕ
