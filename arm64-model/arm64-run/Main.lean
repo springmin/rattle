@@ -694,6 +694,8 @@ private structure RunnerProcess where
   cwd : String := ""
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
+  posixTimers : List (UInt64 × PosixTimerState) := []
+  nextPosixTimerId : UInt64 := 1
   umask : UInt64 := umaskDefault
   uid : UInt64 := 0
   euid : UInt64 := 0
@@ -762,13 +764,50 @@ private def tickItimersR (target : UInt64) (pending : UInt64) :
       let pending'' := if fired then pending' ||| sigBit (itimerSignal which) else pending'
       ((which, st') :: rest', pending'')
 
+private def tickPosixTimerStateR (target : UInt64) (st : PosixTimerState) :
+    PosixTimerState × Bool :=
+  let now := clockNowNs st.clockId target
+  match st.nextExpiry with
+  | none => (st, false)
+  | some d =>
+      if now < d then (st, false)
+      else if st.intervalNs == 0 then
+        ({ st with nextExpiry := none }, true)
+      else
+        let count := (now - d) / st.intervalNs + 1
+        let prod := count * st.intervalNs
+        let next? : Option UInt64 :=
+          if count != 0 && prod / count != st.intervalNs then none
+          else
+            let nd := d + prod
+            if nd < d then none else some nd
+        ({ st with nextExpiry := next?, overrun := st.overrun + (count - 1) }, true)
+
+private def tickPosixTimersR (target : UInt64) (pending : UInt64) :
+    List (UInt64 × PosixTimerState) → List (UInt64 × PosixTimerState) × UInt64
+  | [] => ([], pending)
+  | (id, st) :: rest =>
+      let (st', fired) := tickPosixTimerStateR target st
+      let (rest', pending') := tickPosixTimersR target pending rest
+      let pending'' :=
+        if fired && st'.notify != sigevNone && st'.signo > 0 && st'.signo < 64 then
+          pending' ||| sigBit st'.signo
+        else pending'
+      ((id, st') :: rest', pending'')
+
+private def posixTimerRemainingR (st : PosixTimerState) (now : UInt64) : UInt64 :=
+  match st.nextExpiry with
+  | some d => if d > now then d - now else 0
+  | none => 0
+
 /-- Advance runner virtual time and fire due process interval timers into the
     process-directed pending signal set. -/
 private def advanceRunnerVirtual (proc : RunnerProcess) (now target : UInt64) :
     RunnerProcess × UInt64 :=
   let target := if target < now then now else target
   let (its, fired) := tickItimersR target 0 proc.itimers
-  ({ proc with itimers := its, groupPending := proc.groupPending ||| fired }, target)
+  let (pts, ptFired) := tickPosixTimersR target 0 proc.posixTimers
+  ({ proc with itimers := its, posixTimers := pts, groupPending := proc.groupPending ||| fired ||| ptFired }, target)
 
 private def consumeTimedWaitR (proc : RunnerProcess) (signals : SignalState)
     (mem : Memory) (setMask infoPtr : UInt64) :
@@ -3755,6 +3794,101 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         | none => st := s'.setReg (x 0) (errnoValue ebadf)
                         | some _ => st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue espipe)
+            else if nr == Linux.sysSync then
+              st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSyncfs then
+              let fd := s'.getReg (x 0)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some _ => st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSendfile then
+              let outFd := s'.getReg (x 0)
+              let inFd := s'.getReg (x 1)
+              let offsetPtr := s'.getReg (x 2)
+              let count := min (s'.getReg (x 3)).toNat 16_777_216
+              match proc.fds.lookup outFd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some outEntry =>
+                  match proc.fds.lookup inFd with
+                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | some inEntry =>
+                      match inEntry.kind with
+                      | .file inFileId =>
+                          match openFileLookup? openFiles inFileId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some inDesc =>
+                              if !inDesc.readable then
+                                st := s'.setReg (x 0) (errnoValue ebadf)
+                              else
+                                let explicitOffset := offsetPtr != 0
+                                let offsetVal :=
+                                  if explicitOffset then s'.mem.read64 offsetPtr
+                                  else UInt64.ofNat inDesc.offset
+                                if explicitOffset && offsetVal >= 0x8000000000000000 then
+                                  st := s'.setReg (x 0) (errnoValue einval)
+                                else
+                                  do
+                                    fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles inDesc.path
+                                    match fsFind? fsFiles inDesc.path with
+                                    | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                    | some content =>
+                                      let inOff := offsetVal.toNat
+                                      let n := if inOff >= content.size then 0
+                                        else min count (content.size - inOff)
+                                      let chunk := content.extract inOff (inOff + n)
+                                      let newInOff := inOff + n
+                                      match outEntry.kind with
+                                      | .file outFileId =>
+                                          match openFileLookup? openFiles outFileId with
+                                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                          | some outDesc =>
+                                              if !outDesc.writable then
+                                                st := s'.setReg (x 0) (errnoValue ebadf)
+                                              else
+                                                match fsFind? fsFiles outDesc.path with
+                                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                                | some outContent =>
+                                                    let writeOffset :=
+                                                      if (outDesc.statusFlags &&& oAppend) != 0 then outContent.size
+                                                      else outDesc.offset
+                                                    fsFiles := fsSet fsFiles outDesc.path
+                                                      (arrayWriteAt outContent writeOffset chunk)
+                                                    openFiles := openFileSet openFiles outFileId
+                                                      { outDesc with offset := writeOffset + n }
+                                                    if explicitOffset then
+                                                      let mem := s'.mem.write64 offsetPtr (UInt64.ofNat newInOff)
+                                                      st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
+                                                    else
+                                                      openFiles := openFileSet openFiles inFileId
+                                                        { inDesc with offset := newInOff }
+                                                      st := s'.setReg (x 0) (UInt64.ofNat n)
+                                      | .socket socketId =>
+                                          match socketLookup? sockets socketId with
+                                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                          | some stSock =>
+                                              if stSock.writeShutdown then
+                                                st := s'.setReg (x 0) (errnoValue epipe)
+                                              else
+                                                match stSock.peerId with
+                                                | none => st := s'.setReg (x 0) (errnoValue enotconn)
+                                                | some peerId =>
+                                                    if !socketRefExistsR processes peerId then
+                                                      st := s'.setReg (x 0) (errnoValue epipe)
+                                                    else
+                                                      match socketLookup? sockets peerId with
+                                                      | none => st := s'.setReg (x 0) (errnoValue epipe)
+                                                      | some peerSt =>
+                                                          sockets := socketSet sockets peerId
+                                                            { peerSt with recvQueue := peerSt.recvQueue ++ chunk.toList }
+                                                          if explicitOffset then
+                                                            let mem := s'.mem.write64 offsetPtr (UInt64.ofNat newInOff)
+                                                            st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
+                                                          else
+                                                            openFiles := openFileSet openFiles inFileId
+                                                              { inDesc with offset := newInOff }
+                                                            st := s'.setReg (x 0) (UInt64.ofNat n)
+                                      | _ => st := s'.setReg (x 0) (errnoValue einval)
+                      | _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysFcntl then
               let fd := s'.getReg (x 0)
               let cmd := s'.getReg (x 1)
@@ -4914,6 +5048,100 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               (timerfdRemainingR stT (clockNowNs stT.clockId virtualNs))
                             st := { (s'.setReg (x 0) 0) with mem := mem }
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysTimerCreate then
+              let clockid := s'.getReg (x 0)
+              let sevp := s'.getReg (x 1)
+              let timeridPtr := s'.getReg (x 2)
+              if !clockIdSupported clockid then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if timeridPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let (notify, signo, value) :=
+                  if sevp == 0 then
+                    (Linux.sigevSignal, (UInt64.ofNat sigAlrm), (0 : UInt64))
+                  else
+                    let v := s'.mem.read64 (sevp + UInt64.ofNat Linux.sigeventValueOffset)
+                    let sg := s'.mem.read32 (sevp + UInt64.ofNat Linux.sigeventSignoOffset)
+                    let nt := s'.mem.read32 (sevp + UInt64.ofNat Linux.sigeventNotifyOffset)
+                    (nt.toUInt64, sg.toUInt64, v)
+                let notifyOk := notify == Linux.sigevSignal || notify == Linux.sigevNone ||
+                  notify == Linux.sigevThreadId
+                if !notifyOk then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if notify != Linux.sigevNone && (signo == 0 || signo >= 64) then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let timerId := proc.nextPosixTimerId
+                  let stT : PosixTimerState :=
+                    { clockId := clockid, notify := notify, signo := signo.toNat, value := value }
+                  let mem := s'.mem.write32 timeridPtr timerId.toUInt32
+                  proc := { proc with
+                    posixTimers := proc.posixTimers ++ [(timerId, stT)],
+                    nextPosixTimerId := timerId + 1 }
+                  st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysTimerSettime then
+              let timerid := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let newPtr := s'.getReg (x 2)
+              let oldPtr := s'.getReg (x 3)
+              match proc.posixTimers.find? (fun e => e.1 == timerid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some (_, stT) =>
+                  if (flags &&& ~~~timerAbstime) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if newPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let intSec := s'.mem.read64 newPtr
+                    let intNsec := s'.mem.read64 (newPtr + 8)
+                    let valSec := s'.mem.read64 (newPtr + 16)
+                    let valNsec := s'.mem.read64 (newPtr + 24)
+                    match timespecNsR intSec intNsec, timespecNsR valSec valNsec with
+                    | some intervalNs, some valueNs =>
+                        let nowClock := clockNowNs stT.clockId virtualNs
+                        let oldRem := posixTimerRemainingR stT nowClock
+                        let mem2 := if oldPtr != 0 then
+                            writeItimerspecR s'.mem oldPtr stT.intervalNs oldRem
+                          else s'.mem
+                        let next? : Option UInt64 :=
+                          if valueNs == 0 then none
+                          else if (flags &&& timerAbstime) != 0 then some valueNs
+                          else
+                            let d := nowClock + valueNs
+                            some (if d < nowClock then 0xFFFFFFFFFFFFFFFF else d)
+                        let stT' :=
+                          { stT with intervalNs := intervalNs, nextExpiry := next?, overrun := 0 }
+                        proc := { proc with posixTimers := proc.posixTimers.map (fun e =>
+                          if e.1 == timerid then (e.1, stT') else e) }
+                        st := { (s'.setReg (x 0) 0) with mem := mem2 }
+                    | _, _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysTimerGettime then
+              let timerid := s'.getReg (x 0)
+              let currPtr := s'.getReg (x 1)
+              match proc.posixTimers.find? (fun e => e.1 == timerid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some (_, stT) =>
+                  if currPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let nowClock := clockNowNs stT.clockId virtualNs
+                    let rem := posixTimerRemainingR stT nowClock
+                    let mem := writeItimerspecR s'.mem currPtr stT.intervalNs rem
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysTimerGetoverrun then
+              let timerid := s'.getReg (x 0)
+              match proc.posixTimers.find? (fun e => e.1 == timerid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some (_, stT) => st := s'.setReg (x 0) stT.overrun
+            else if nr == Linux.sysTimerDelete then
+              let timerid := s'.getReg (x 0)
+              if (proc.posixTimers.find? (fun e => e.1 == timerid)).isNone then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                proc := { proc with
+                  posixTimers := proc.posixTimers.filter (fun e => e.1 != timerid) }
+                st := s'.setReg (x 0) 0
             else if nr == Linux.sysSignalfd4 then
               let fdArg := s'.getReg (x 0)
               let maskPtr := s'.getReg (x 1)
@@ -5683,6 +5911,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     groupMeta := []
                     groupQueue := []
                     itimers := defaultItimers
+                    posixTimers := []
+                    nextPosixTimerId := 1
                     exitCode := none }
                 proc := { proc with mem := mem }
                 processes := propagateVm processes proc

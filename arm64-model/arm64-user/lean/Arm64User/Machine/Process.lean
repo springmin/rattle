@@ -99,6 +99,8 @@ structure Process where
   cwd : String := ""
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
+  posixTimers : List (UInt64 × PosixTimerState) := []
+  nextPosixTimerId : UInt64 := 1
   umask : UInt64 := umaskDefault
   uid : UInt64 := 0
   euid : UInt64 := 0
@@ -501,6 +503,37 @@ private def tickItimers (target : UInt64) (pending : SigSet) :
       let pending'' := if fired then pending' ||| sigBit (itimerSignal which) else pending'
       ((which, st') :: rest', pending'')
 
+private def tickPosixTimerState (target : UInt64) (st : PosixTimerState) :
+    PosixTimerState × Bool :=
+  let now := clockNowNs st.clockId target
+  match st.nextExpiry with
+  | none => (st, false)
+  | some d =>
+      if now < d then (st, false)
+      else if st.intervalNs == 0 then
+        ({ st with nextExpiry := none }, true)
+      else
+        let count := (now - d) / st.intervalNs + 1
+        let prod := count * st.intervalNs
+        let next? : Option UInt64 :=
+          if count != 0 && prod / count != st.intervalNs then none
+          else
+            let nd := d + prod
+            if nd < d then none else some nd
+        ({ st with nextExpiry := next?, overrun := st.overrun + (count - 1) }, true)
+
+private def tickPosixTimers (target : UInt64) (pending : SigSet) :
+    List (UInt64 × PosixTimerState) → List (UInt64 × PosixTimerState) × SigSet
+  | [] => ([], pending)
+  | (id, st) :: rest =>
+      let (st', fired) := tickPosixTimerState target st
+      let (rest', pending') := tickPosixTimers target pending rest
+      let pending'' :=
+        if fired && st'.notify != sigevNone && st'.signo > 0 && st'.signo < 64 then
+          pending' ||| sigBit st'.signo
+        else pending'
+      ((id, st') :: rest', pending'')
+
 def pageAlignUp (n : UInt64) : UInt64 :=
   (n + 0xFFF) &&& ~~~(0xFFF : UInt64)
 
@@ -763,6 +796,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .getpid => (p, p.pid)
   | .gettid => (p, p.tid)
   | .schedYield => (p, 0)
+  | .sync => (p, 0)
   | .getcpu cpuPtr nodePtr _cache =>
       let mem := p.machine.cpu.mem
       let mem :=
@@ -1048,8 +1082,10 @@ def ProcessTable.advanceVirtualTime (t : ProcessTable) (target : UInt64) : Proce
   let target := if target < t.virtualNs then t.virtualNs else target
   let entries' := t.entries.map (fun e =>
     let (its, fired) := tickItimers target 0 e.2.itimers
-    let p1 := { e.2 with itimers := its }
-    let p' := { p1 with signals := { p1.signals with pending := p1.signals.pending ||| fired } }
+    let (pts, ptFired) := tickPosixTimers target 0 e.2.posixTimers
+    let p1 := { e.2 with itimers := its, posixTimers := pts }
+    let p' := { p1 with signals :=
+      { p1.signals with pending := p1.signals.pending ||| fired ||| ptFired } }
     (e.1, p'))
   { t with entries := entries', virtualNs := target }
 
@@ -1117,6 +1153,7 @@ def ProcessTable.cloneThread (t : ProcessTable) (pid flags childStack parentTid 
         let child : Process :=
           { p' with pid := tid, tid := tid, vmId := childVm, threads := [], parentPid := pid,
                     mainExited := false, mainExitCode := 0,
+                    posixTimers := [], nextPosixTimerId := 1,
                     exitCode := none, machine := childMachine }
         let entries' :=
           (t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)) ++ [(tid, child)]
@@ -2506,6 +2543,13 @@ def ProcessTable.syncFileRangeSyscall (t : ProcessTable) (pid fd offset nbytes f
                 | some _ => (t, 0)
             | _ => (t, errnoValue espipe)
 
+def ProcessTable.syncfsSyscall (t : ProcessTable) (pid fd : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (p.fds.lookup fd).isSome then (t, 0) else (t, errnoValue ebadf)
+
 def ProcessTable.mmapSyscall (t : ProcessTable) (pid addr len prot flags fd offset : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -2695,6 +2739,122 @@ def ProcessTable.timerfdGettimeSyscall (t : ProcessTable) (pid fd currPtr : UInt
                     let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
                     ({ t with entries := entries' }, 0)
           | _ => (t, errnoValue ebadf)
+
+private def posixTimerRemaining (st : PosixTimerState) (now : UInt64) : UInt64 :=
+  match st.nextExpiry with
+  | some d => if d > now then d - now else 0
+  | none => 0
+
+def ProcessTable.timerCreateSyscall (t : ProcessTable) (pid clockid sevp timeridPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if !clockIdSupported clockid then (t, errnoValue einval)
+      else if timeridPtr == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem
+        let (notify, signo, value) :=
+          if sevp == 0 then (sigevSignal, sigAlrm, (0 : UInt64))
+          else
+            let v := mem.read64 (sevp + UInt64.ofNat sigeventValueOffset)
+            let sg := mem.read32 (sevp + UInt64.ofNat sigeventSignoOffset)
+            let nt := mem.read32 (sevp + UInt64.ofNat sigeventNotifyOffset)
+            (nt.toUInt64, sg.toNat, v)
+        let notifyOk := notify == sigevSignal || notify == sigevNone ||
+          notify == sigevThreadId
+        if !notifyOk then (t, errnoValue einval)
+        else if notify != sigevNone && (signo == 0 || signo >= 64) then
+          (t, errnoValue einval)
+        else
+          let timerId := p.nextPosixTimerId
+          let st : PosixTimerState :=
+            { clockId := clockid, notify := notify, signo := signo, value := value }
+          let mem' := mem.write32 timeridPtr timerId.toUInt32
+          let p' := { p with
+            posixTimers := p.posixTimers ++ [(timerId, st)],
+            nextPosixTimerId := timerId + 1,
+            machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem' } } }
+          let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+          ({ t with entries := entries' }, 0)
+
+def ProcessTable.timerSettimeSyscall (t : ProcessTable) (pid timerid flags newPtr oldPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.posixTimers.find? (fun e => e.1 == timerid) with
+      | none => (t, errnoValue einval)
+      | some (_, st) =>
+          if (flags &&& ~~~timerAbstime) != 0 then (t, errnoValue einval)
+          else if newPtr == 0 then (t, errnoValue efault)
+          else
+            let mem := p.machine.cpu.mem
+            let intSec := mem.read64 newPtr
+            let intNsec := mem.read64 (newPtr + 8)
+            let valSec := mem.read64 (newPtr + 16)
+            let valNsec := mem.read64 (newPtr + 24)
+            match timespecToNs intSec intNsec, timespecToNs valSec valNsec with
+            | some intervalNs, some valueNs =>
+                let nowClock := clockNowNs st.clockId t.virtualNs
+                let oldRem := posixTimerRemaining st nowClock
+                let mem2 := if oldPtr != 0 then
+                    writeItimerspec mem oldPtr st.intervalNs oldRem
+                  else mem
+                let next? : Option UInt64 :=
+                  if valueNs == 0 then none
+                  else if (flags &&& timerAbstime) != 0 then some valueNs
+                  else
+                    let d := nowClock + valueNs
+                    some (if d < nowClock then 0xFFFFFFFFFFFFFFFF else d)
+                let st' := { st with intervalNs := intervalNs, nextExpiry := next?, overrun := 0 }
+                let pts' := p.posixTimers.map (fun e =>
+                  if e.1 == timerid then (e.1, st') else e)
+                let p' := { p with posixTimers := pts', machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem2 } } }
+                let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+                ({ t with entries := entries' }, 0)
+            | _, _ => (t, errnoValue einval)
+
+def ProcessTable.timerGettimeSyscall (t : ProcessTable) (pid timerid currPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.posixTimers.find? (fun e => e.1 == timerid) with
+      | none => (t, errnoValue einval)
+      | some (_, st) =>
+          if currPtr == 0 then (t, errnoValue efault)
+          else
+            let nowClock := clockNowNs st.clockId t.virtualNs
+            let rem := posixTimerRemaining st nowClock
+            let mem := writeItimerspec p.machine.cpu.mem currPtr st.intervalNs rem
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem } } }
+            let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+            ({ t with entries := entries' }, 0)
+
+def ProcessTable.timerGetoverrunSyscall (t : ProcessTable) (pid timerid : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.posixTimers.find? (fun e => e.1 == timerid) with
+      | none => (t, errnoValue einval)
+      | some (_, st) => (t, st.overrun)
+
+def ProcessTable.timerDeleteSyscall (t : ProcessTable) (pid timerid : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (p.posixTimers.find? (fun e => e.1 == timerid)).isNone then
+        (t, errnoValue einval)
+      else
+        let p' := { p with posixTimers := p.posixTimers.filter (fun e => e.1 != timerid) }
+        let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries' }, 0)
 
 def ProcessTable.gettimeofdaySyscall (t : ProcessTable) (pid tv tz : UInt64) :
     ProcessTable × UInt64 :=
@@ -4363,6 +4523,104 @@ def ProcessTable.shutdownSyscall (t : ProcessTable) (pid fd how : UInt64) :
                     (t.socketSet socketId st', 0)
           | _ => (t, errnoValue ebadf)
 
+def ProcessTable.sendfileSyscall (t : ProcessTable) (pid outFd inFd offsetPtr count : UInt64) :
+    ProcessTable × UInt64 :=
+  let countNat := min count.toNat 16_777_216
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup outFd, p.fds.lookup inFd with
+      | none, _ => (t, errnoValue ebadf)
+      | _, none => (t, errnoValue ebadf)
+      | some outEntry, some inEntry =>
+          match inEntry.kind with
+          | .file inFileId =>
+              match t.openFiles.lookup inFileId with
+              | none => (t, errnoValue ebadf)
+              | some inDesc =>
+                  if !inDesc.readable then (t, errnoValue ebadf)
+                  else
+                    let explicitOffset := offsetPtr != 0
+                    let offsetVal :=
+                      if explicitOffset then p.machine.cpu.mem.read64 offsetPtr
+                      else UInt64.ofNat inDesc.offset
+                    if explicitOffset && isError offsetVal then (t, errnoValue einval)
+                    else
+                      let inOff := offsetVal.toNat
+                      let tSynced :=
+                        { t with filesystem := flushSharedMappingsPath p inDesc.path t.filesystem }
+                      match tSynced.fsFind? inDesc.path with
+                      | none => (t, errnoValue ebadf)
+                      | some content =>
+                          let n := if inOff >= content.length then 0
+                            else min countNat (content.length - inOff)
+                          let chunk := (content.drop inOff).take n
+                          let newInOff := inOff + n
+                          match outEntry.kind with
+                          | .file outFileId =>
+                              match tSynced.openFiles.lookup outFileId with
+                              | none => (tSynced, errnoValue ebadf)
+                              | some outDesc =>
+                                  if !outDesc.writable then (tSynced, errnoValue ebadf)
+                                  else
+                                    match tSynced.fsFind? outDesc.path with
+                                    | none => (tSynced, errnoValue ebadf)
+                                    | some outContent =>
+                                        let writeOffset :=
+                                          if (outDesc.statusFlags &&& oAppend) != 0 then outContent.length
+                                          else outDesc.offset
+                                        let outContent' := writeListAt outContent writeOffset chunk
+                                        let fs' := tSynced.fsSet outDesc.path outContent'
+                                        let ofs1 := fs'.openFiles.setEntry outFileId
+                                          { outDesc with offset := writeOffset + n }
+                                        let ofs2 :=
+                                          if explicitOffset then ofs1
+                                          else ofs1.setEntry inFileId { inDesc with offset := newInOff }
+                                        let mem :=
+                                          if explicitOffset then
+                                            p.machine.cpu.mem.write64 offsetPtr (UInt64.ofNat newInOff)
+                                          else p.machine.cpu.mem
+                                        let p' := { p with machine := { p.machine with
+                                          cpu := { p.machine.cpu with mem := mem } } }
+                                        let entries' := fs'.entries.map (fun e =>
+                                          if e.1 == pid then (e.1, p') else e)
+                                        ({ fs' with entries := entries', openFiles := ofs2 },
+                                          UInt64.ofNat n)
+                          | .socket socketId =>
+                              match tSynced.socketFind? socketId with
+                              | none => (tSynced, errnoValue ebadf)
+                              | some st =>
+                                  if st.writeShutdown then (tSynced, errnoValue epipe)
+                                  else
+                                    match st.peerId with
+                                    | none => (tSynced, errnoValue enotconn)
+                                    | some peerId =>
+                                        if !tSynced.socketRefExists peerId then
+                                          (tSynced, errnoValue epipe)
+                                        else
+                                          match tSynced.socketFind? peerId with
+                                          | none => (tSynced, errnoValue epipe)
+                                          | some peerSt =>
+                                              let t1 := tSynced.socketSet peerId
+                                                { peerSt with recvQueue := peerSt.recvQueue ++ chunk }
+                                              let ofs' :=
+                                                if explicitOffset then t1.openFiles
+                                                else t1.openFiles.setEntry inFileId
+                                                  { inDesc with offset := newInOff }
+                                              let mem :=
+                                                if explicitOffset then
+                                                  p.machine.cpu.mem.write64 offsetPtr
+                                                    (UInt64.ofNat newInOff)
+                                                else p.machine.cpu.mem
+                                              let p' := { p with machine := { p.machine with
+                                                cpu := { p.machine.cpu with mem := mem } } }
+                                              let entries' := t1.entries.map (fun e =>
+                                                if e.1 == pid then (e.1, p') else e)
+                                              ({ t1 with entries := entries', openFiles := ofs' },
+                                                UInt64.ofNat n)
+                          | _ => (tSynced, errnoValue einval)
+          | _ => (t, errnoValue einval)
+
 def ProcessTable.eventfdFind? (t : ProcessTable) (eventId : UInt64) : Option EventFdState :=
   (t.eventfds.find? (fun e => e.1 == eventId)).map (·.2)
 
@@ -5511,6 +5769,14 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .signalfd4 fd maskPtr sizemask flags =>
           t.signalfd4Syscall pid fd maskPtr sizemask flags
       | .timerfdCreate clockid flags => t.timerfdCreateSyscall pid clockid flags
+      | .timerCreate clockid sevp timerid =>
+          t.timerCreateSyscall pid clockid sevp timerid
+      | .timerSettime timerid flags newValue oldValue =>
+          t.timerSettimeSyscall pid timerid flags newValue oldValue
+      | .timerGettime timerid currValue =>
+          t.timerGettimeSyscall pid timerid currValue
+      | .timerGetoverrun timerid => t.timerGetoverrunSyscall pid timerid
+      | .timerDelete timerid => t.timerDeleteSyscall pid timerid
       | .timerfdSettime fd flags newValue oldValue =>
           t.timerfdSettimeSyscall pid fd flags newValue oldValue
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
@@ -5601,6 +5867,9 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .pwrite64 fd buf count offset => t.pwrite64Syscall pid fd buf count offset
       | .preadv fd iov iovcnt offset => t.preadvSyscall pid fd iov iovcnt offset
       | .pwritev fd iov iovcnt offset => t.pwritevSyscall pid fd iov iovcnt offset
+      | .sendfile outFd inFd offsetPtr count =>
+          t.sendfileSyscall pid outFd inFd offsetPtr count
+      | .syncfs fd => t.syncfsSyscall pid fd
       | .syncFileRange fd offset nbytes flags =>
           t.syncFileRangeSyscall pid fd offset nbytes flags
       | .readahead fd offset count => t.readaheadSyscall pid fd offset count

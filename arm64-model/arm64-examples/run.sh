@@ -580,6 +580,18 @@ set +e; "$runner" "$tmp/utsname"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "utsname failed: exit=$rc" >&2; exit 1; }
 echo "ok utsname: exit=$rc"
 
+# sendfile_sync: sendfile file/socket copy, explicit offsets, sync/syncfs
+build "$here/syscalls/sendfile_sync.S" "$tmp/sendfile_sync"
+set +e; ( cd "$tmp" && "$runner" ./sendfile_sync ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sendfile_sync failed: exit=$rc" >&2; exit 1; }
+echo "ok sendfile_sync: exit=$rc"
+
+# posix_timer: timer_create/settime/gettime/getoverrun/delete lifecycle
+build "$here/syscalls/posix_timer.S" "$tmp/posix_timer"
+set +e; "$runner" "$tmp/posix_timer"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "posix_timer failed: exit=$rc" >&2; exit 1; }
+echo "ok posix_timer: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

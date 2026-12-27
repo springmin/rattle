@@ -50,6 +50,9 @@ inductive Syscall where
   | pwrite64 (fd buf count offset : UInt64)
   | preadv (fd iov iovcnt offset : UInt64)
   | pwritev (fd iov iovcnt offset : UInt64)
+  | sendfile (outFd inFd offsetPtr count : UInt64)
+  | sync
+  | syncfs (fd : UInt64)
   | syncFileRange (fd offset nbytes flags : UInt64)
   | readahead (fd offset count : UInt64)
   | fadvise64 (fd offset len advice : UInt64)
@@ -171,6 +174,11 @@ inductive Syscall where
   | timerfdCreate (clockid flags : UInt64)
   | timerfdSettime (fd flags newValue oldValue : UInt64)
   | timerfdGettime (fd currValue : UInt64)
+  | timerCreate (clockid sevp timerid : UInt64)
+  | timerSettime (timerid flags newValue oldValue : UInt64)
+  | timerGettime (timerid currValue : UInt64)
+  | timerGetoverrun (timerid : UInt64)
+  | timerDelete (timerid : UInt64)
   | prlimit64 (pid resource newLimit oldLimit : UInt64)
   | unknown (nr : UInt64) (arg0 arg1 arg2 : UInt64)
 deriving DecidableEq, Repr, Inhabited
@@ -228,6 +236,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 68 => .pwrite64 a0 a1 a2 a3
   | 69 => .preadv a0 a1 a2 a3
   | 70 => .pwritev a0 a1 a2 a3
+  | 71 => .sendfile a0 a1 a2 a3
+  | 81 => .sync
+  | 267 => .syncfs a0
   | 84 => .syncFileRange a0 a1 a2 a3
   | 213 => .readahead a0 a1 a2
   | 223 => .fadvise64 a0 a1 a2 a3
@@ -349,6 +360,11 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 85 => .timerfdCreate a0 a1
   | 86 => .timerfdSettime a0 a1 a2 a3
   | 87 => .timerfdGettime a0 a1
+  | 107 => .timerCreate a0 a1 a2
+  | 108 => .timerGettime a0 a1
+  | 109 => .timerGetoverrun a0
+  | 110 => .timerSettime a0 a1 a2 a3
+  | 111 => .timerDelete a0
   | 261 => .prlimit64 a0 a1 a2 a3
   | _ => .unknown nr a0 a1 a2
 

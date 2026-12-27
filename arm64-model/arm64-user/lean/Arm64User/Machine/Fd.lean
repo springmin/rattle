@@ -94,6 +94,17 @@ structure TimerFdState where
   expirations : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- A modeled POSIX timer (timer_create/timer_settime/timer_gettime). -/
+structure PosixTimerState where
+  clockId : UInt64 := 1
+  notify : UInt64 := 0
+  signo : Nat := 0
+  value : UInt64 := 0
+  intervalNs : UInt64 := 0
+  nextExpiry : Option UInt64 := none
+  overrun : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- A modeled Linux signalfd open description. -/
 structure SignalFdState where
   mask : UInt64 := 0

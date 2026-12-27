@@ -14,6 +14,12 @@ abbrev pub sysPreadv : ℕ
 sysPreadv = 69
 abbrev pub sysPwritev : ℕ
 sysPwritev = 70
+abbrev pub sysSendfile : ℕ
+sysSendfile = 71
+abbrev pub sysSync : ℕ
+sysSync = 81
+abbrev pub sysSyncfs : ℕ
+sysSyncfs = 267
 abbrev pub sysExit : ℕ
 sysExit = 93
 abbrev pub sysExitGroup : ℕ
@@ -948,6 +954,34 @@ abbrev pub itimerspecValueOffset : ℕ
 itimerspecValueOffset = 16
 abbrev pub nanosPerSec : ℕ
 nanosPerSec = 1000000000
+abbrev pub sysTimerCreate : ℕ
+sysTimerCreate = 107
+abbrev pub sysTimerGettime : ℕ
+sysTimerGettime = 108
+abbrev pub sysTimerGetoverrun : ℕ
+sysTimerGetoverrun = 109
+abbrev pub sysTimerSettime : ℕ
+sysTimerSettime = 110
+abbrev pub sysTimerDelete : ℕ
+sysTimerDelete = 111
+abbrev pub sigeventSize : ℕ
+sigeventSize = 64
+abbrev pub sigeventValueOffset : ℕ
+sigeventValueOffset = 0
+abbrev pub sigeventSignoOffset : ℕ
+sigeventSignoOffset = 8
+abbrev pub sigeventNotifyOffset : ℕ
+sigeventNotifyOffset = 12
+abbrev pub sigeventThreadIdOffset : ℕ
+sigeventThreadIdOffset = 16
+abbrev pub sigevSignal : ℕ
+sigevSignal = 0
+abbrev pub sigevNone : ℕ
+sigevNone = 1
+abbrev pub sigevThread : ℕ
+sigevThread = 2
+abbrev pub sigevThreadId : ℕ
+sigevThreadId = 4
 
 -- clock_gettime/clock_getres/clock_nanosleep virtual-time ABI constants.
 abbrev pub sysClockGetres : ℕ

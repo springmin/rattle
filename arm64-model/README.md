@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1267 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1301 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1608,7 +1608,10 @@ Implemented in `arm64/lean`:
   `readahead(213)`/`fadvise64(223)`/`sync_file_range(84)` advisory file I/O
   validation across regular-file access modes, advice/flags masks, signed
   offset/length checks and non-seekable descriptor errors, tested in
-  `Arm64Example/UserFileAdvice.lean`;
+  `Arm64Example/UserFileAdvice.lean`; `sendfile(71)` file-to-file and
+  file-to-socket copying with implicit/explicit offset updates and access-mode
+  validation, plus `sync(81)`/`syncfs(267)`, tested in
+  `Arm64Example/UserSendfile.lean`;
   `eventfd2` counters/semaphore/nonblocking,
   `epoll_create1`/`epoll_ctl`/`epoll_pwait` interest registration and readiness,
   `epoll_pwait2(441)` timespec timeout validation (`EINVAL` on bad nsec),
@@ -1649,6 +1652,11 @@ Implemented in `arm64/lean`:
   relative/periodic expiry, old-value reporting, disarm and signal raising
   integrated with virtual time advances from nanosleep, epoll/ppoll/pselect,
   clock_nanosleep and timerfd reads), tested in `Arm64Example/UserItimer.lean`;
+  POSIX timers `timer_create(107)`/`timer_settime(110)`/`timer_gettime(108)`/
+  `timer_getoverrun(109)`/`timer_delete(111)` with 64-byte `sigevent`
+  parsing, timer-id allocation, relative/absolute/periodic virtual-time expiry,
+  `SIGEV_NONE`/signal pending delivery, overrun accounting and validation,
+  tested in `Arm64Example/UserPosixTimers.lean`;
   `rt_sigpending` blocked-pending queries and `rt_sigtimedwait` immediate/
   filtered consumption, timeout-zero `EAGAIN`, bounded timed waits that advance
   virtual time to fire interval timers, and NULL-timeout waits advancing to the
@@ -1687,7 +1695,8 @@ Implemented in `arm64/lean`:
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
-  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `utsname.S`, `cwd_faccessat.S`,
+  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
+  `posix_timer.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
@@ -1872,9 +1881,10 @@ Implemented in `arm64/lean`:
   `preadv`/`pwritev` gather/scatter positioned I/O preserving the shared offset
   with zero-filled extension and `ESPIPE` on non-files, plus `ioctl`
   FIOCLEX/FIONCLEX/FIONREAD/FIONBIO common descriptor requests,
-  `readahead`/`fadvise64`/`sync_file_range` advisory validation, tested by
+  `readahead`/`fadvise64`/`sync_file_range` advisory validation,
+  `sendfile` file-to-file/socket copying and `sync`/`syncfs`, tested by
   `arm64-examples/syscalls/file_meta.S`, `pread_pwrite.S`,
-  `preadv_pwritev.S`, `ioctl.S` and `file_advice.S`
+  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S` and `sendfile_sync.S`
 - `arm64-run` event notification and statx: `eventfd2`, `epoll_create1`,
   `epoll_ctl` (ADD/DEL/MOD, dispatch to eventfd/pipe/file readiness), `epoll_pwait`
   event packing, and `statx` regular/directory/symlink metadata; validated by
@@ -1940,6 +1950,14 @@ Implemented in `arm64/lean`:
   (nanosleep, clock_nanosleep, epoll/ppoll/pselect timeouts and blocking timerfd
   reads); validated by the compiled freestanding static AArch64 program
   `arm64-examples/c/itimer_signal.c` (`c-itimer-signal`)
+- `arm64-run` POSIX timers: `timer_create` with 64-byte `sigevent`
+  (`SIGEV_NONE`/`SIGEV_SIGNAL`/`SIGEV_THREAD_ID`), 32-bit timer-id output,
+  `timer_settime` relative/absolute/periodic scheduling and old-value output,
+  `timer_gettime` remaining-time output, `timer_getoverrun`,
+  `timer_delete`, virtual-time expiry into group pending signals and
+  null/flags/clock/signal validation, validated by
+  `Arm64Example/UserPosixTimers.lean` and
+  `arm64-examples/syscalls/posix_timer.S`
 - `arm64-run` `rt_sigpending`/`rt_sigtimedwait`: blocked-pending bitmask output,
   selected-signal consumption with 128-byte siginfo write, timeout-zero
   `EAGAIN`, set filtering leaving unrelated pending signals intact, bounded
