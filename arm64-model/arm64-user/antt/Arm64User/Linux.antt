@@ -1116,6 +1116,12 @@ tmsCstimeOffset = 24
 -- uname/new_utsname ABI constants.
 abbrev pub sysUname : ℕ
 sysUname = 160
+abbrev pub sysSethostname : ℕ
+sysSethostname = 161
+abbrev pub sysSetdomainname : ℕ
+sysSetdomainname = 162
+abbrev pub utsHostnameMaxLen : ℕ
+utsHostnameMaxLen = 64
 abbrev pub utsFieldSize : ℕ
 utsFieldSize = 65
 abbrev pub utsSysnameOffset : ℕ

@@ -677,15 +677,21 @@ def writeUtsField (mem : Memory) (buf : UInt64) (offset : Nat) (s : String) : Me
   let bytes := s.toUTF8.toList.take (utsFieldSize - 1)
   fdWriteBytesAt mem (buf + UInt64.ofNat offset) bytes
 
-/-- Populate a Linux `struct new_utsname` (six 65-byte NUL-padded fields). -/
-def writeNewUtsname (mem : Memory) (buf : UInt64) : Memory :=
+/-- Populate a Linux `struct new_utsname` with caller-supplied nodename and
+    domainname fields. -/
+def writeNewUtsnameWith (mem : Memory) (buf : UInt64) (nodename domainname : String) :
+    Memory :=
   let m := fdZeroBytesAt mem buf utsStructSize
   let m := writeUtsField m buf utsSysnameOffset utsSysname
-  let m := writeUtsField m buf utsNodenameOffset utsNodename
+  let m := writeUtsField m buf utsNodenameOffset nodename
   let m := writeUtsField m buf utsReleaseOffset utsRelease
   let m := writeUtsField m buf utsVersionOffset utsVersion
   let m := writeUtsField m buf utsMachineOffset utsMachine
-  writeUtsField m buf utsDomainnameOffset utsDomainname
+  writeUtsField m buf utsDomainnameOffset domainname
+
+/-- Populate a Linux `struct new_utsname` (six 65-byte NUL-padded fields). -/
+def writeNewUtsname (mem : Memory) (buf : UInt64) : Memory :=
+  writeNewUtsnameWith mem buf utsNodename utsDomainname
 
 def writeListAt (content : List UInt8) (off : Nat) (data : List UInt8) : List UInt8 :=
   let headPart := content.take off
@@ -1013,6 +1019,8 @@ structure ProcessTable where
   timerfds : List (UInt64 × TimerFdState) := []
   nextTimerFdId : UInt64 := 1
   virtualNs : UInt64 := 0
+  nodename : String := utsNodename
+  domainname : String := utsDomainname
   filesystem : List (String × List UInt8) := []
   openFiles : FileDescTable := []
   nextFileId : UInt64 := 1
@@ -3527,6 +3535,47 @@ def ProcessTable.sysinfoSyscall (t : ProcessTable) (pid infoPtr : UInt64) :
         let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
         ({ t with entries := entries' }, 0)
 
+def ProcessTable.unameSyscall (t : ProcessTable) (pid buf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if buf == 0 then (t, errnoValue efault)
+      else
+        let mem := writeNewUtsnameWith p.machine.cpu.mem buf t.nodename t.domainname
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries' }, 0)
+
+def ProcessTable.setHostnameSyscall (t : ProcessTable) (pid ptr len : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if len > UInt64.ofNat utsHostnameMaxLen then (t, errnoValue einval)
+      else if len != 0 && ptr == 0 then (t, errnoValue efault)
+      else
+        let bytes := (List.range len.toNat).map (fun i =>
+          p.machine.cpu.mem.read8 (ptr + UInt64.ofNat i))
+        let name := String.fromUTF8! (ByteArray.mk bytes.toArray)
+        ({ t with nodename := name }, 0)
+
+def ProcessTable.setDomainnameSyscall (t : ProcessTable) (pid ptr len : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if len > UInt64.ofNat utsHostnameMaxLen then (t, errnoValue einval)
+      else if len != 0 && ptr == 0 then (t, errnoValue efault)
+      else
+        let bytes := (List.range len.toNat).map (fun i =>
+          p.machine.cpu.mem.read8 (ptr + UInt64.ofNat i))
+        let name := String.fromUTF8! (ByteArray.mk bytes.toArray)
+        ({ t with domainname := name }, 0)
+
 def ProcessTable.rtSigqueueinfoSyscall (t : ProcessTable) (pid pidArg signo uinfo : UInt64) :
     ProcessTable × UInt64 :=
   if signo >= 64 then (t, errnoValue einval)
@@ -5672,6 +5721,9 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
                   if e.1 == pid then (e.1, caller') else e)
                 ({ t with entries := entries' }, 0)
       | .kill targetPid signo => t.killSignal pid targetPid signo
+      | .uname buf => t.unameSyscall pid buf
+      | .sethostname ptr len => t.setHostnameSyscall pid ptr len
+      | .setdomainname ptr len => t.setDomainnameSyscall pid ptr len
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | _ =>

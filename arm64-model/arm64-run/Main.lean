@@ -1801,6 +1801,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut timerfds : Array (UInt64 × TimerFdState) := #[]
   let mut nextTimerFdId : UInt64 := 1
   let mut virtualNs : UInt64 := 0
+  let mut utsNodename : String := Linux.utsNodename
+  let mut utsDomainname : String := Linux.utsDomainname
   let mut sigsuspends : Array (UInt64 × UInt64 × Bool) := #[]
   let mut current : Nat := 0
   let mut nextTid : UInt64 := 2
@@ -4956,8 +4958,34 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               if buf == 0 then
                 st := s'.setReg (x 0) (errnoValue efault)
               else
-                let mem := writeNewUtsname s'.mem buf
+                let mem := writeNewUtsnameWith s'.mem buf utsNodename utsDomainname
                 st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysSethostname then
+              let namePtr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if len > UInt64.ofNat Linux.utsHostnameMaxLen then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if len != 0 && namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let bytes := readMemBytes s'.mem namePtr len.toNat
+                utsNodename := String.fromUTF8! (ByteArray.mk bytes)
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSetdomainname then
+              let namePtr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if len > UInt64.ofNat Linux.utsHostnameMaxLen then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if len != 0 && namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let bytes := readMemBytes s'.mem namePtr len.toNat
+                utsDomainname := String.fromUTF8! (ByteArray.mk bytes)
+                st := s'.setReg (x 0) 0
             else if nr == Linux.sysSchedSetaffinity then
               let pidArg := s'.getReg (x 0)
               let len := s'.getReg (x 1)

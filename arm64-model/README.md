@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1261 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1267 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1534,7 +1534,10 @@ Implemented in `arm64/lean`:
   memory/process reporting, tested in `Arm64Example/UserResource.lean`;
   full 390-byte Linux `new_utsname` population by `uname` (six NUL-padded
   65-byte fields with deterministic Linux/aarch64 identity strings, NULL
-  `EFAULT` and zero padding), tested in `Arm64Example/UserUname.lean`;
+  `EFAULT` and zero padding), plus dynamic `sethostname(161)`/
+  `setdomainname(162)` root-only updates observed through `uname`, 64-byte
+  length limits and null-pointer/non-root `EFAULT`/`EPERM` validation, tested
+  in `Arm64Example/UserUname.lean` and `Arm64Example/UserUtsname.lean`;
   per-process CPU affinity state with `sched_setaffinity`/`sched_getaffinity`
   (raw 8-byte cpumask return, length/alignment validation, caller-memory mask
   transfers, fork inheritance), `sched_yield`, and `getcpu` reporting
@@ -1684,7 +1687,7 @@ Implemented in `arm64/lean`:
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
-  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `cwd_faccessat.S`,
+  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
@@ -1964,9 +1967,11 @@ Implemented in `arm64/lean`:
 - `arm64-run` `uname`: full 390-byte Linux `new_utsname` write with 65-byte
   `sysname`/`nodename`/`release`/`version`/`machine`/`domainname` fields,
   deterministic `Linux`/`arm64-model`/`aarch64` identity, NULL-pointer
-  `EFAULT`, zero NUL padding and no writes outside the struct; validated by
-  the compiled freestanding static AArch64 program `arm64-examples/c/uname_info.c`
-  (`c-uname-info`)
+  `EFAULT`, zero NUL padding and no writes outside the struct, plus dynamic
+  `sethostname`/`setdomainname` updates with root-only `EPERM` enforcement and
+  length/null-pointer validation; validated by
+  `arm64-examples/c/uname_info.c` (`c-uname-info`),
+  `Arm64Example/UserUtsname.lean` and `arm64-examples/syscalls/utsname.S`
 - `arm64-run` CPU affinity and locality: `sched_setaffinity`/`sched_getaffinity`
   with raw 8-byte cpumask return, active CPU bit, first-word-only output,
   length/alignment/`EFAULT`/`ESRCH`/empty-mask validation, plus `sched_yield`

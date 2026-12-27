@@ -115,6 +115,8 @@ inductive Syscall where
   | munlockall
   | mlock2 (addr len flags : UInt64)
   | uname (buf : UInt64)
+  | sethostname (ptr len : UInt64)
+  | setdomainname (ptr len : UInt64)
   | execve (path argv envp : UInt64)
   | getpid
   | getppid
@@ -273,6 +275,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 231 => .munlockall
   | 284 => .mlock2 a0 a1 a2
   | 160 => .uname a0
+  | 161 => .sethostname a0 a1
+  | 162 => .setdomainname a0 a1
   | 220 => .clone a0 a1 a2 a3 a4
   | 154 => .setpgid a0 a1
   | 155 => .getpgid a0

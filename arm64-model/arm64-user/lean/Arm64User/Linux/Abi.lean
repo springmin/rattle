@@ -519,6 +519,9 @@ abbrev utsRelease : String := "6.18.0-arm64-model"
 abbrev utsVersion : String := "#1 SMP PREEMPT arm64-model"
 abbrev utsMachine : String := "aarch64"
 abbrev utsDomainname : String := "(none)"
+abbrev sysSethostname : UInt64 := 161
+abbrev sysSetdomainname : UInt64 := 162
+abbrev utsHostnameMaxLen : Nat := 64
 
 /-- CPU affinity, CPU-locality and scheduler-yield ABI constants. -/
 abbrev sysSchedSetaffinity : UInt64 := 122

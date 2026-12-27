@@ -574,6 +574,12 @@ set +e; "$runner" "$tmp/memfd_seals"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "memfd_seals failed: exit=$rc" >&2; exit 1; }
 echo "ok memfd_seals: exit=$rc"
 
+# utsname: sethostname/setdomainname privilege checks and uname stability
+build "$here/syscalls/utsname.S" "$tmp/utsname"
+set +e; "$runner" "$tmp/utsname"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "utsname failed: exit=$rc" >&2; exit 1; }
+echo "ok utsname: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e
