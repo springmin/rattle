@@ -592,6 +592,66 @@ abbrev pub statfsFlags : ℕ
 statfsFlags = 0
 abbrev pub sysPipe2 : ℕ
 sysPipe2 = 59
+abbrev pub sysInotifyInit1 : ℕ
+sysInotifyInit1 = 26
+abbrev pub sysInotifyAddWatch : ℕ
+sysInotifyAddWatch = 27
+abbrev pub sysInotifyRmWatch : ℕ
+sysInotifyRmWatch = 28
+abbrev pub inNonblock : ℕ
+inNonblock = 2048
+abbrev pub inCloexec : ℕ
+inCloexec = 524288
+abbrev pub inAccess : ℕ
+inAccess = 1
+abbrev pub inModify : ℕ
+inModify = 2
+abbrev pub inAttrib : ℕ
+inAttrib = 4
+abbrev pub inCloseWrite : ℕ
+inCloseWrite = 8
+abbrev pub inCloseNowrite : ℕ
+inCloseNowrite = 16
+abbrev pub inOpen : ℕ
+inOpen = 32
+abbrev pub inMovedFrom : ℕ
+inMovedFrom = 64
+abbrev pub inMovedTo : ℕ
+inMovedTo = 128
+abbrev pub inCreate : ℕ
+inCreate = 256
+abbrev pub inDelete : ℕ
+inDelete = 512
+abbrev pub inDeleteSelf : ℕ
+inDeleteSelf = 1024
+abbrev pub inMoveSelf : ℕ
+inMoveSelf = 2048
+abbrev pub inUnmount : ℕ
+inUnmount = 8192
+abbrev pub inQOverflow : ℕ
+inQOverflow = 16384
+abbrev pub inIgnored : ℕ
+inIgnored = 32768
+abbrev pub inOnlydir : ℕ
+inOnlydir = 16777216
+abbrev pub inDontFollow : ℕ
+inDontFollow = 33554432
+abbrev pub inExclUnlink : ℕ
+inExclUnlink = 67108864
+abbrev pub inMaskCreate : ℕ
+inMaskCreate = 268435456
+abbrev pub inMaskAdd : ℕ
+inMaskAdd = 536870912
+abbrev pub inIsdir : ℕ
+inIsdir = 1073741824
+abbrev pub inOneshot : ℕ
+inOneshot = 2147483648
+abbrev pub inotifyMaskSupported : ℕ
+inotifyMaskSupported = 4144033791
+abbrev pub inotifyEventHeaderSize : ℕ
+inotifyEventHeaderSize = 16
+abbrev pub inotifyNameAlign : ℕ
+inotifyNameAlign = 16
 abbrev pub oCloexec : ℕ
 oCloexec = 524288
 abbrev pub oNonblock : ℕ

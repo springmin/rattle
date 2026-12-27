@@ -1497,6 +1497,116 @@ private def timerfdSet (tfds : Array (UInt64 × TimerFdState)) (timerId : UInt64
       if out[i]!.1 == timerId then out := out.set! i (timerId, state)
     return out
 
+private def inotifyLookup? (ins : Array (UInt64 × InotifyState))
+    (inotifyId : UInt64) : Option InotifyState :=
+  Id.run do
+    for e in ins do
+      if e.1 == inotifyId then return some e.2
+    return none
+
+private def inotifySet (ins : Array (UInt64 × InotifyState))
+    (inotifyId : UInt64) (state : InotifyState) : Array (UInt64 × InotifyState) :=
+  Id.run do
+    let mut out := ins
+    for i in [:out.size] do
+      if out[i]!.1 == inotifyId then out := out.set! i (inotifyId, state)
+    return out
+
+private def inotifyDeliverRawR (ins : Array (UInt64 × InotifyState))
+    (watchPath : String) (mask cookie : UInt32) (name : String) :
+    Array (UInt64 × InotifyState) :=
+  ins.map (fun (e : UInt64 × InotifyState) =>
+    match e.2.watches.find? (fun (w : InotifyWatch) =>
+      w.path == watchPath && (w.mask &&& mask) != 0) with
+    | none => e
+    | some w =>
+        let ev : InotifyEvent :=
+          { wd := w.wd, mask := mask, cookie := cookie, name := name }
+        (e.1, { e.2 with events := e.2.events ++ [ev] }))
+
+private def inotifyNotifyPathOnlyR (ins : Array (UInt64 × InotifyState))
+    (path : String) (mask : UInt32) : Array (UInt64 × InotifyState) :=
+  inotifyDeliverRawR ins path mask 0 ""
+
+private def inotifyNotifyObjectR (ins : Array (UInt64 × InotifyState))
+    (path : String) (mask : UInt32) : Array (UInt64 × InotifyState) :=
+  let ins1 := inotifyDeliverRawR ins path mask 0 ""
+  if path == "" then ins1
+  else
+    let parent := pathParent path
+    let name := pathBaseName path
+    let ins2 := inotifyDeliverRawR ins1 parent mask 0 name
+    if parent == "" then inotifyDeliverRawR ins2 "." mask 0 name else ins2
+
+private def inotifyNotifyChildR (ins : Array (UInt64 × InotifyState))
+    (childPath : String) (mask cookie : UInt32) : Array (UInt64 × InotifyState) :=
+  if childPath == "" then ins
+  else
+    let parent := pathParent childPath
+    let name := pathBaseName childPath
+    let ins1 := inotifyDeliverRawR ins parent mask cookie name
+    if parent == "" then inotifyDeliverRawR ins1 "." mask cookie name else ins1
+
+private def inotifyNotifyDeleteR (ins : Array (UInt64 × InotifyState))
+    (path : String) (isDir : Bool) : Array (UInt64 × InotifyState) :=
+  let ins1 := inotifyNotifyPathOnlyR ins path inAttrib
+  let ins2 := ins1.map (fun (e : UInt64 × InotifyState) =>
+    let matched := e.2.watches.filter (fun (w : InotifyWatch) => w.path == path)
+    if matched.isEmpty then e
+    else
+      let selfEvents := matched.map (fun (w : InotifyWatch) =>
+        ({ wd := w.wd, mask := inDeleteSelf, cookie := 0, name := "" } : InotifyEvent))
+      let ignoredEvents := matched.map (fun (w : InotifyWatch) =>
+        ({ wd := w.wd, mask := inIgnored, cookie := 0, name := "" } : InotifyEvent))
+      let remaining := e.2.watches.filter (fun (w : InotifyWatch) => w.path != path)
+      let st' := { e.2 with watches := remaining, events := e.2.events ++ selfEvents ++ ignoredEvents }
+      (e.1, st'))
+  inotifyNotifyChildR ins2 path (inDelete ||| (if isDir then inIsdir else 0)) 0
+
+private def inotifyRenameNotifyR (ins : Array (UInt64 × InotifyState))
+    (oldPath newPath : String) (isDir : Bool) (cookie : UInt32) :
+    Array (UInt64 × InotifyState) :=
+  let isdirBit := if isDir then inIsdir else 0
+  let ins1 := inotifyNotifyChildR ins oldPath (inMovedFrom ||| isdirBit) cookie
+  inotifyNotifyChildR ins1 newPath (inMovedTo ||| isdirBit) cookie
+
+private def inotifyRemapWatchesR (ins : Array (UInt64 × InotifyState))
+    (f : String → String) : Array (UInt64 × InotifyState) :=
+  ins.map (fun (e : UInt64 × InotifyState) =>
+    (e.1, { e.2 with watches := e.2.watches.map (fun (w : InotifyWatch) => { w with path := f w.path }) }))
+
+private def inotifyNameFieldR (name : String) : List UInt8 :=
+  let raw := name.toUTF8.toList
+  if raw.isEmpty then []
+  else
+    let withNull := raw ++ [(0 : UInt8)]
+    let padded := ((withNull.length + inotifyNameAlign - 1) / inotifyNameAlign) * inotifyNameAlign
+    withNull ++ List.replicate (padded - withNull.length) (0 : UInt8)
+
+private def inotifyEventSizeR (ev : InotifyEvent) : Nat :=
+  inotifyEventHeaderSize + (inotifyNameFieldR ev.name).length
+
+private def writeInotifyEventR (mem : Memory) (addr : UInt64)
+    (ev : InotifyEvent) : Memory :=
+  let nf := inotifyNameFieldR ev.name
+  let m := mem.write32 addr ev.wd
+  let m := m.write32 (addr + 4) ev.mask
+  let m := m.write32 (addr + 8) ev.cookie
+  let m := m.write32 (addr + 12) (UInt32.ofNat nf.length)
+  fdWriteBytesAt m (addr + UInt64.ofNat inotifyEventHeaderSize) nf
+
+private def packInotifyEventsR (mem : Memory) (buf : UInt64) (avail : Nat) :
+    List InotifyEvent → Memory × List InotifyEvent × Nat
+  | [] => (mem, [], 0)
+  | ev :: rest =>
+      let sz := inotifyEventSizeR ev
+      if sz > avail then (mem, ev :: rest, 0)
+      else
+        let mem1 := writeInotifyEventR mem buf ev
+        let (mem2, rem, bytes) :=
+          packInotifyEventsR mem1 (buf + UInt64.ofNat sz) (avail - sz) rest
+        (mem2, rem, sz + bytes)
+
 private def timespecNsR (sec nsec : UInt64) : Option UInt64 :=
   if nsec >= nanosPerSec then none
   else if sec > (0xFFFFFFFFFFFFFFFF - nsec) / nanosPerSec then none
@@ -1588,6 +1698,7 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       | none => 0
       | some d =>
           (if d.readable then epollIn else 0) ||| (if d.writable then epollOut else 0)
+  | .inotify _ => 0
   | .socket socketId =>
       match socketLookup? socks socketId with
       | none => 0
@@ -1959,6 +2070,10 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut nextSignalFdId : UInt64 := 1
   let mut timerfds : Array (UInt64 × TimerFdState) := #[]
   let mut nextTimerFdId : UInt64 := 1
+  let mut inotifies : Array (UInt64 × InotifyState) := #[]
+  let mut nextInotifyId : UInt64 := 1
+  let mut nextWatchDesc : UInt32 := 1
+  let mut nextInotifyCookie : UInt32 := 1
   let mut virtualNs : UInt64 := 0
   let mut realtimeBaseNs : UInt64 := Linux.clockRealtimeBaseNs
   let mut utsNodename : String := Linux.utsNodename
@@ -2484,6 +2599,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               st := s'.setReg (x 0) (errnoValue eperm)
                             else
                               fsModes := fsModeSet fsModes desc.path mode.toUInt32
+                              inotifies := inotifyNotifyObjectR inotifies desc.path inAttrib
                               st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysFchmodat then
@@ -2505,6 +2621,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       st := s'.setReg (x 0) (errnoValue eperm)
                     else
                       fsModes := fsModeSet fsModes resolved mode.toUInt32
+                      inotifies := inotifyNotifyObjectR inotifies resolved inAttrib
                       st := s'.setReg (x 0) 0
             else if nr == Linux.sysFchmodat2 then
               let dirfd := s'.getReg (x 0)
@@ -2538,6 +2655,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                       st := s'.setReg (x 0) (errnoValue eperm)
                                     else
                                       fsModes := fsModeSet fsModes desc.path mode.toUInt32
+                                      inotifies := inotifyNotifyObjectR inotifies desc.path inAttrib
                                       st := s'.setReg (x 0) 0
                             | _ => st := s'.setReg (x 0) (errnoValue ebadf)
                     else
@@ -2570,6 +2688,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               st := s'.setReg (x 0) (errnoValue eperm)
                             else
                               fsModes := fsModeSet fsModes path mode.toUInt32
+                              inotifies := inotifyNotifyObjectR inotifies path inAttrib
                               st := s'.setReg (x 0) 0
                           else
                             let resolved := resolvePathR base symlinks raw
@@ -2580,6 +2699,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               st := s'.setReg (x 0) (errnoValue eperm)
                             else
                               fsModes := fsModeSet fsModes resolved mode.toUInt32
+                              inotifies := inotifyNotifyObjectR inotifies resolved inAttrib
                               st := s'.setReg (x 0) 0
             else if nr == Linux.sysFchown then
               let fd := s'.getReg (x 0)
@@ -2874,6 +2994,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                   st := s'.setReg (x 0) (errnoValue eperm)
                                 else
                                   fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset data)
+                                  inotifies := inotifyNotifyObjectR inotifies desc.path inModify
                                   openFiles := openFileSet openFiles fileId
                                     { desc with offset := writeOffset + data.size }
                                   st := s'.setReg (x 0) (UInt64.ofNat count)
@@ -2899,6 +3020,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       st := s'.setReg (x 0) (errnoValue einval)
                   | .timerfd _ =>
                       st := s'.setReg (x 0) (errnoValue einval)
+                  | .inotify _ =>
+                      st := s'.setReg (x 0) (errnoValue ebadf)
                   | .socket socketId =>
                       match socketLookup? sockets socketId with
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)
@@ -2969,7 +3092,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
                       | .stdin | .pipeRead _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
-                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ | .timerfd _ =>
+                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ | .timerfd _ | .inotify _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .pipeWrite pipeId =>
                           if !pipeHasReader processes pipeId then
@@ -3003,7 +3126,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
                       | .stdout | .stderr | .pipeWrite _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
-                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ | .timerfd _ =>
+                      | .eventfd _ | .epoll _ | .socket _ | .signalfd _ | .timerfd _ | .inotify _ =>
                           st := s'.setReg (x 0) (errnoValue ebadf)
                       | .file fileId =>
                           match openFileLookup? openFiles fileId with
@@ -3224,6 +3347,14 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               match proc.fds.lookup fd with
               | none => st := s'.setReg (x 0) (errnoValue ebadf)
               | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => pure ()
+                      | some desc =>
+                          let mask := if desc.writable then inCloseWrite else inCloseNowrite
+                          inotifies := inotifyNotifyObjectR inotifies desc.path mask
+                  | _ => pure ()
                   proc := { proc with fds := proc.fds.remove fd }
                   match entry.kind with
                   | .pipeRead _ | .pipeWrite _ => wakePipes := true
@@ -3298,6 +3429,102 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         pipes := pipes.push (nextPipeId, #[])
                         nextPipeId := nextPipeId + 1
                         st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysInotifyInit1 then
+              let flags := s'.getReg (x 0)
+              if (flags &&& ~~~(inNonblock ||| inCloexec)) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                let cloexec := (flags &&& inCloexec) != 0
+                match proc.fds.alloc limit (.inotify nextInotifyId) cloexec with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (fd, fds1) =>
+                    let stI : InotifyState := { nonblock := (flags &&& inNonblock) != 0 }
+                    proc := { proc with fds := fds1 }
+                    inotifies := inotifies.push (nextInotifyId, stI)
+                    nextInotifyId := nextInotifyId + 1
+                    st := s'.setReg (x 0) fd
+            else if nr == Linux.sysInotifyAddWatch then
+              let fd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let maskArg := s'.getReg (x 2)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .inotify inotifyId =>
+                      let mask32 := maskArg.toUInt32
+                      if (mask32 &&& ~~~inotifyMaskSupported) != 0 then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else if pathPtr == 0 then
+                        st := s'.setReg (x 0) (errnoValue efault)
+                      else
+                        match readCStringMem s'.mem pathPtr with
+                        | none => st := s'.setReg (x 0) (errnoValue efault)
+                        | some raw =>
+                            if raw == "" then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else
+                              let resolved :=
+                                if (mask32 &&& inDontFollow) != 0 then
+                                  stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                                else resolvePathR proc.cwd symlinks raw
+                              if !(dirExistsR dirs resolved ||
+                                  pathExistsForDir fsFiles dirs symlinks resolved) then
+                                st := s'.setReg (x 0) (errnoValue enoent)
+                              else if (mask32 &&& inOnlydir) != 0 &&
+                                  !dirExistsR dirs resolved then
+                                st := s'.setReg (x 0) (errnoValue enotdir)
+                              else
+                                match inotifyLookup? inotifies inotifyId with
+                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                | some stI =>
+                                    match stI.watches.find? (fun (w : InotifyWatch) =>
+                                        w.path == resolved) with
+                                    | some old =>
+                                        if (mask32 &&& inMaskCreate) != 0 then
+                                          st := s'.setReg (x 0) (errnoValue eexist)
+                                        else
+                                          let newMask :=
+                                            if (mask32 &&& inMaskAdd) != 0 then
+                                              old.mask ||| mask32
+                                            else mask32
+                                          let watches' := stI.watches.map (fun (w : InotifyWatch) =>
+                                            if w.wd == old.wd then { w with mask := newMask } else w)
+                                          inotifies := inotifySet inotifies inotifyId
+                                            { stI with watches := watches' }
+                                          st := s'.setReg (x 0) old.wd.toUInt64
+                                    | none =>
+                                        let wd := nextWatchDesc
+                                        let watch : InotifyWatch :=
+                                          { wd := wd, path := resolved, mask := mask32 }
+                                        inotifies := inotifySet inotifies inotifyId
+                                          { stI with watches := stI.watches ++ [watch] }
+                                        nextWatchDesc := wd + 1
+                                        st := s'.setReg (x 0) wd.toUInt64
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysInotifyRmWatch then
+              let fd := s'.getReg (x 0)
+              let wdArg := s'.getReg (x 1)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .inotify inotifyId =>
+                      match inotifyLookup? inotifies inotifyId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some stI =>
+                          let wd32 := wdArg.toUInt32
+                          match stI.watches.find? (fun (w : InotifyWatch) => w.wd == wd32) with
+                          | none => st := s'.setReg (x 0) (errnoValue einval)
+                          | some _ =>
+                              let watches' := stI.watches.filter (fun (w : InotifyWatch) => w.wd != wd32)
+                              let ev : InotifyEvent :=
+                                { wd := wd32, mask := inIgnored, cookie := 0, name := "" }
+                              inotifies := inotifySet inotifies inotifyId
+                                { stI with watches := watches', events := stI.events ++ [ev] }
+                              st := s'.setReg (x 0) 0
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysMemfdCreate then
               let namePtr := s'.getReg (x 0)
               let flags := (s'.getReg (x 1)) &&& 0xFFFFFFFF
@@ -3506,6 +3733,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           match proc.fds.alloc limit (.file nextFileId) cloexec with
                           | none => st := s'.setReg (x 0) (errnoValue emfile)
                           | some (fd, fds1) =>
+                              inotifies := inotifyNotifyObjectR inotifies resolved inOpen
                               openFiles := openFiles.push (nextFileId,
                                 { path := resolved, offset := 0, readable := true, writable := false, isDir := true, statusFlags := oRdonly ||| oDirectory })
                               nextFileId := nextFileId + 1
@@ -3535,6 +3763,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                   | some (fd, fds1) =>
                                       fsFiles := fs1.push (resolved, #[])
                                       fsModes := fsModeSet fsModes resolved newPerm
+                                      inotifies := inotifyNotifyChildR inotifies resolved inCreate 0
+                                      inotifies := inotifyNotifyObjectR inotifies resolved inOpen
                                       openFiles := openFiles.push (nextFileId,
                                         { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) })
                                       nextFileId := nextFileId + 1
@@ -3552,6 +3782,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     fsFiles :=
                                       if (flags &&& oTrunc) != 0 then fsSet fs1 resolved #[]
                                       else fs1
+                                    inotifies := inotifyNotifyObjectR inotifies resolved inOpen
                                     openFiles := openFiles.push (nextFileId,
                                       { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) })
                                     nextFileId := nextFileId + 1
@@ -3582,6 +3813,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           ~~~((proc.umask.toUInt32) &&& statPermMask)
                         dirs := dirs.push path
                         fsModes := fsModeSet fsModes path newPerm
+                        inotifies := inotifyNotifyChildR inotifies path (inCreate ||| inIsdir) 0
                         st := s'.setReg (x 0) 0
             else if nr == Linux.sysRenameat || nr == Linux.sysRenameat2 then
               let olddirfd := s'.getReg (x 0)
@@ -3633,6 +3865,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                       st := s'.setReg (x 0) (errnoValue einval)
                                     else
                                       let remap := renameExchangeRemapPathR oldPath newPath
+                                      inotifies := inotifyRenameNotifyR inotifies oldPath newPath (oldKind == .dir) nextInotifyCookie
+                                      nextInotifyCookie := nextInotifyCookie + 1
+                                      inotifies := inotifyRemapWatchesR inotifies remap
                                       fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
                                       dirs := dirs.map remap
                                       symlinks := symlinks.map (fun e => (remap e.1, e.2))
@@ -3657,6 +3892,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     fsXattrs := fsXattrs.filter (fun e => e.1 != newPath)
                                     fsOwners := fsOwners.filter (fun e => e.1 != newPath)
                                     let remap := renameRemapPathR oldPath newPath
+                                    inotifies := inotifyRenameNotifyR inotifies oldPath newPath (oldKind == .dir) nextInotifyCookie
+                                    nextInotifyCookie := nextInotifyCookie + 1
+                                    inotifies := inotifyRemapWatchesR inotifies remap
                                     fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
                                     dirs := dirs.map remap
                                     symlinks := symlinks.map (fun e => (remap e.1, e.2))
@@ -3671,6 +3909,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     st := s'.setReg (x 0) (errnoValue enoent)
                                   else
                                     let remap := renameRemapPathR oldPath newPath
+                                    inotifies := inotifyRenameNotifyR inotifies oldPath newPath (oldKind == .dir) nextInotifyCookie
+                                    nextInotifyCookie := nextInotifyCookie + 1
+                                    inotifies := inotifyRemapWatchesR inotifies remap
                                     fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
                                     dirs := dirs.map remap
                                     symlinks := symlinks.map (fun e => (remap e.1, e.2))
@@ -3707,6 +3948,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         if nonempty then
                           st := s'.setReg (x 0) (errnoValue enotempty)
                         else
+                          inotifies := inotifyNotifyDeleteR inotifies path true
                           dirs := dirs.filter (fun d => d != path)
                           fsModes := fsModes.filter (fun e => e.1 != path)
                           fsXattrs := fsXattrs.filter (fun e => e.1 != path)
@@ -3716,6 +3958,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       if flags == atRemoveDir then
                         st := s'.setReg (x 0) (errnoValue enotdir)
                       else
+                        inotifies := inotifyNotifyDeleteR inotifies path false
                         symlinks := symlinks.filter (fun e => e.1 != path)
                         fsModes := fsModes.filter (fun e => e.1 != path)
                         fsXattrs := fsXattrs.filter (fun e => e.1 != path)
@@ -3725,6 +3968,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       if flags == atRemoveDir then
                         st := s'.setReg (x 0) (errnoValue enotdir)
                       else
+                        inotifies := inotifyNotifyDeleteR inotifies path false
                         fsFiles := fsFiles.filter (fun e => e.1 != path)
                         fsModes := fsModes.filter (fun e => e.1 != path)
                         fsXattrs := fsXattrs.filter (fun e => e.1 != path)
@@ -4595,6 +4839,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | .timerfd timerId =>
                           let nb := match timerfdLookup? timerfds timerId with
                             | some stT => if stT.nonblock then oNonblock else 0
+                            | none => 0
+                          oRdonly ||| nb
+                      | .inotify inotifyId =>
+                          let nb := match inotifyLookup? inotifies inotifyId with
+                            | some stI => if stI.nonblock then oNonblock else 0
                             | none => 0
                           oRdonly ||| nb
                     st := s'.setReg (x 0) flags
@@ -7200,6 +7449,21 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
                   | .stdout | .stderr | .pipeWrite _ =>
                       st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .inotify inotifyId =>
+                      match inotifyLookup? inotifies inotifyId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some stI =>
+                          match stI.events with
+                          | [] => st := s'.setReg (x 0) (errnoValue eagain)
+                          | ev :: _ =>
+                              if count < inotifyEventSizeR ev then
+                                st := s'.setReg (x 0) (errnoValue einval)
+                              else
+                                let (mem', rem, bytes) :=
+                                  packInotifyEventsR s'.mem buf count stI.events
+                                inotifies := inotifySet inotifies inotifyId
+                                  { stI with events := rem }
+                                st := { (s'.setReg (x 0) (UInt64.ofNat bytes)) with mem := mem' }
                   | .eventfd eventId =>
                       match eventFdLookup? eventfds eventId with
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)

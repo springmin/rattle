@@ -20,6 +20,7 @@ inductive FdKind where
   | socket (socketId : UInt64)
   | signalfd (signalFdId : UInt64)
   | timerfd (timerId : UInt64)
+  | inotify (inotifyId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
@@ -129,6 +130,28 @@ deriving DecidableEq, Repr, Inhabited
 /-- Data buffered in a modeled Linux pipe. -/
 structure PipeState where
   buffer : List UInt8 := []
+deriving DecidableEq, Repr, Inhabited
+
+/-- One inotify watch descriptor attached to an inotify instance. -/
+structure InotifyWatch where
+  wd : UInt32 := 0
+  path : String := ""
+  mask : UInt32 := 0
+deriving DecidableEq, Repr, Inhabited
+
+/-- One queued inotify event (packed into the 16-byte header + name on read). -/
+structure InotifyEvent where
+  wd : UInt32 := 0
+  mask : UInt32 := 0
+  cookie : UInt32 := 0
+  name : String := ""
+deriving DecidableEq, Repr, Inhabited
+
+/-- A modeled Linux inotify instance. -/
+structure InotifyState where
+  nonblock : Bool := false
+  watches : List InotifyWatch := []
+  events : List InotifyEvent := []
 deriving DecidableEq, Repr, Inhabited
 
 /-- An open regular-file description (shared by dup/fork file descriptors). -/

@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1361 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1421 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1620,7 +1620,12 @@ Implemented in `arm64/lean`:
   pipe/file transfer semantics with user iovec scatter/gather, source/output
   offset-pointer updates, flags/access-mode/dir validation, `ESPIPE`/`EAGAIN`/
   `EPIPE`/EOF handling and file seal checks, tested in
-  `Arm64Example/UserSplice.lean`; extended attributes
+  `Arm64Example/UserSplice.lean`; `inotify_init1(26)`/`inotify_add_watch(27)`/
+  `inotify_rm_watch(28)` watch masks/validation, 16-byte header + aligned name
+  event packing and read consumption, create/modify/close-write/attrib/move/
+  delete directory events, direct file-watch modify/attrib/delete-self/ignored
+  lifecycle, `IN_IGNORED`, nonblocking `EAGAIN` and too-small-buffer `EINVAL`,
+  tested in `Arm64Example/UserInotify.lean`; extended attributes
   `setxattr`/`lsetxattr`/`fsetxattr`, `getxattr`/`lgetxattr`/`fgetxattr`,
   `listxattr`/`llistxattr`/`flistxattr` and
   `removexattr`/`lremovexattr`/`fremovexattr` with size-query semantics,
@@ -1715,7 +1720,7 @@ Implemented in `arm64/lean`:
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`, `splice.S`,
-  `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
+  `inotify.S`, `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
@@ -1910,6 +1915,13 @@ Implemented in `arm64/lean`:
   tested by `arm64-examples/syscalls/file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
   `splice.S` and `xattr.S`
+- `arm64-run` `inotify_init1`/`inotify_add_watch`/`inotify_rm_watch` plus
+  `read` event packing: watch masks and flag/onlydir/mask-create/mask-add
+  validation, create/modify/close-write/attrib/move cookie/delete directory
+  events, file-watch name-less modify/attrib and delete-self/ignored cleanup,
+  `IN_IGNORED` on `rm_watch`, small-buffer `EINVAL` and nonblocking `EAGAIN`,
+  validated by `Arm64Example/UserInotify.lean` and
+  `arm64-examples/syscalls/inotify.S`
 - `arm64-run` event notification and statx: `eventfd2`, `epoll_create1`,
   `epoll_ctl` (ADD/DEL/MOD, dispatch to eventfd/pipe/file readiness), `epoll_pwait`
   event packing, and `statx` regular/directory/symlink metadata; validated by

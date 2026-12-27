@@ -180,6 +180,9 @@ inductive Syscall where
   | getrusage (who usage : UInt64)
   | sysinfo (info : UInt64)
   | times (buf : UInt64)
+  | inotifyInit1 (flags : UInt64)
+  | inotifyAddWatch (fd path mask : UInt64)
+  | inotifyRmWatch (fd wd : UInt64)
   | clockSettime (clockid ts : UInt64)
   | settimeofday (tv tz : UInt64)
   | clockGettime (clockid ts : UInt64)
@@ -386,6 +389,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 165 => .getrusage a0 a1
   | 179 => .sysinfo a0
   | 153 => .times a0
+  | 26 => .inotifyInit1 a0
+  | 27 => .inotifyAddWatch a0 a1 a2
+  | 28 => .inotifyRmWatch a0 a1
   | 112 => .clockSettime a0 a1
   | 113 => .clockGettime a0 a1
   | 114 => .clockGetres a0 a1

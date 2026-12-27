@@ -1055,6 +1055,10 @@ structure ProcessTable where
   nextSignalFdId : UInt64 := 1
   timerfds : List (UInt64 × TimerFdState) := []
   nextTimerFdId : UInt64 := 1
+  inotifies : List (UInt64 × InotifyState) := []
+  nextInotifyId : UInt64 := 1
+  nextWatchDesc : UInt32 := 1
+  nextInotifyCookie : UInt32 := 1
   virtualNs : UInt64 := 0
   realtimeBaseNs : UInt64 := clockRealtimeBaseNs
   nodename : String := utsNodename
@@ -1081,6 +1085,72 @@ def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × 
 
 def ProcessTable.find? (t : ProcessTable) (pid : UInt64) : Option Process :=
   (t.entries.find? (fun e => e.1 == pid)).map (·.2)
+
+def ProcessTable.inotifyFind? (t : ProcessTable) (inotifyId : UInt64) : Option InotifyState :=
+  (t.inotifies.find? (fun e => e.1 == inotifyId)).map (·.2)
+
+def ProcessTable.inotifySet (t : ProcessTable) (inotifyId : UInt64)
+    (state : InotifyState) : ProcessTable :=
+  { t with inotifies := t.inotifies.map (fun e =>
+      if e.1 == inotifyId then (e.1, state) else e) }
+
+def ProcessTable.inotifyDeliverRaw (t : ProcessTable) (watchPath : String)
+    (mask cookie : UInt32) (name : String) : ProcessTable :=
+  { t with inotifies := t.inotifies.map (fun e =>
+      match e.2.watches.find? (fun w => w.path == watchPath && (w.mask &&& mask) != 0) with
+      | none => e
+      | some w =>
+          let ev : InotifyEvent :=
+            { wd := w.wd, mask := mask, cookie := cookie, name := name }
+          (e.1, { e.2 with events := e.2.events ++ [ev] })) }
+
+def ProcessTable.inotifyNotifyPathOnly (t : ProcessTable) (path : String)
+    (mask : UInt32) : ProcessTable :=
+  t.inotifyDeliverRaw path mask 0 ""
+
+def ProcessTable.inotifyNotifyObject (t : ProcessTable) (path : String)
+    (mask : UInt32) : ProcessTable :=
+  let t1 := t.inotifyDeliverRaw path mask 0 ""
+  if path == "" then t1
+  else
+    let parent := pathParent path
+    let name := pathBaseName path
+    let t2 := t1.inotifyDeliverRaw parent mask 0 name
+    if parent == "" then t2.inotifyDeliverRaw "." mask 0 name else t2
+
+def ProcessTable.inotifyNotifyChild (t : ProcessTable) (childPath : String)
+    (mask cookie : UInt32) : ProcessTable :=
+  if childPath == "" then t
+  else
+    let parent := pathParent childPath
+    let name := pathBaseName childPath
+    let t1 := t.inotifyDeliverRaw parent mask cookie name
+    if parent == "" then t1.inotifyDeliverRaw "." mask cookie name else t1
+
+def ProcessTable.inotifyNotifyDelete (t : ProcessTable) (path : String)
+    (isDir : Bool) : ProcessTable :=
+  let t1 := t.inotifyNotifyPathOnly path inAttrib
+  let inotifies' := t1.inotifies.map (fun (e : UInt64 × InotifyState) =>
+    let matched := e.2.watches.filter (fun (w : InotifyWatch) => w.path == path)
+    if matched.isEmpty then e
+    else
+      let selfEvents := matched.map (fun (w : InotifyWatch) =>
+        ({ wd := w.wd, mask := inDeleteSelf, cookie := 0, name := "" } : InotifyEvent))
+      let ignoredEvents := matched.map (fun (w : InotifyWatch) =>
+        ({ wd := w.wd, mask := inIgnored, cookie := 0, name := "" } : InotifyEvent))
+      let remaining := e.2.watches.filter (fun (w : InotifyWatch) => w.path != path)
+      let st' := { e.2 with watches := remaining, events := e.2.events ++ selfEvents ++ ignoredEvents }
+      (e.1, st'))
+  let t2 := { t1 with inotifies := inotifies' }
+  t2.inotifyNotifyChild path (inDelete ||| (if isDir then inIsdir else 0)) 0
+
+def ProcessTable.renameNotify (t : ProcessTable) (oldPath newPath : String)
+    (isDir : Bool) : ProcessTable :=
+  let cookie := t.nextInotifyCookie
+  let isdirBit := if isDir then inIsdir else 0
+  let t1 := t.inotifyNotifyChild oldPath (inMovedFrom ||| isdirBit) cookie
+  let t2 := t1.inotifyNotifyChild newPath (inMovedTo ||| isdirBit) cookie
+  { t2 with nextInotifyCookie := cookie + 1 }
 
 /-- Advance virtual time to `target` (never backwards) and fire every due
     process interval timer, raising its POSIX signal. -/
@@ -1687,6 +1757,8 @@ private def ProcessTable.applyPathRemap (t : ProcessTable) (f : String → Strin
     (e.1, { p with fileMappings := mappings }))
   let openFiles' := t.openFiles.map (fun e =>
     (e.1, { e.2 with path := f e.2.path }))
+  let inotifies' := t.inotifies.map (fun e =>
+    (e.1, { e.2 with watches := e.2.watches.map (fun w => { w with path := f w.path }) }))
   { t with
       filesystem := t.filesystem.map (fun e => (f e.1, e.2)),
       directories := t.directories.map f,
@@ -1694,6 +1766,7 @@ private def ProcessTable.applyPathRemap (t : ProcessTable) (f : String → Strin
       modes := t.modes.map (fun e => (f e.1, e.2)),
       xattrs := t.xattrs.map (fun e => (f e.1, e.2)),
       owners := t.owners.map (fun e => (f e.1, e.2.1, e.2.2)),
+      inotifies := inotifies',
       openFiles := openFiles',
       entries := entries' }
 
@@ -1991,7 +2064,8 @@ def ProcessTable.renameatSyscall (t : ProcessTable) (pid olddirfd oldPathPtr
                             (t, errnoValue einval)
                           else
                             let remap := renameExchangeRemapPath oldPath newPath
-                            (t.applyPathRemap remap, 0)
+                            let tE := t.renameNotify oldPath newPath (oldKind == .dir)
+                            (tE.applyPathRemap remap, 0)
                         else if oldKind == .dir && newKind != .dir then
                           (t, errnoValue enotdir)
                         else if oldKind != .dir && newKind == .dir then
@@ -2000,10 +2074,13 @@ def ProcessTable.renameatSyscall (t : ProcessTable) (pid olddirfd oldPathPtr
                           (t, errnoValue enotempty)
                         else
                           let t1 := t.removePathExact newPath
+                          let t1 := t1.renameNotify oldPath newPath (oldKind == .dir)
                           (t1.applyPathRemap (renameRemapPath oldPath newPath), 0)
                     | none =>
                         if (flags &&& renameExchange) != 0 then (t, errnoValue enoent)
-                        else (t.applyPathRemap (renameRemapPath oldPath newPath), 0)
+                        else
+                          let t1 := t.renameNotify oldPath newPath (oldKind == .dir)
+                          (t1.applyPathRemap (renameRemapPath oldPath newPath), 0)
 
 def ProcessTable.dirEntries (t : ProcessTable) (dirPath : String) : List (String × UInt8) :=
   let p := stripTrailingSlash dirPath
@@ -2051,6 +2128,7 @@ def ProcessTable.mkdiratSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UIn
               let perms := (mode.toUInt32 &&& statPermMask) &&&
                 ~~~((p.umask.toUInt32) &&& statPermMask)
               let t1 := t.setMode path perms
+              let t1 := t1.inotifyNotifyChild path (inCreate ||| inIsdir) 0
               ({ t1 with directories := t1.directories ++ [path] }, 0)
 
 def ProcessTable.unlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr flags : UInt64) :
@@ -2075,19 +2153,23 @@ def ProcessTable.unlinkatSyscall (t : ProcessTable) (pid dirfd pathPtr flags : U
                   t.directories.any (fun d => d != path && d.startsWith dirPrefix) ||
                   t.symlinks.any (fun e => e.1.startsWith dirPrefix)
                 if nonempty then (t, errnoValue enotempty)
-                else ({ t with
-                  directories := t.directories.filter (fun d => d != path),
-                  modes := t.modes.filter (fun e => e.1 != path) }, 0)
+                else
+                  let t1 := t.inotifyNotifyDelete path true
+                  ({ t1 with
+                    directories := t1.directories.filter (fun d => d != path),
+                    modes := t1.modes.filter (fun e => e.1 != path) }, 0)
             else if t.isSymlinkPath path then
               if flags == atRemoveDir then (t, errnoValue enotdir)
               else
-                ({ t with symlinks := t.symlinks.filter (fun e => e.1 != path),
-                          modes := t.modes.filter (fun e => e.1 != path) }, 0)
+                let t1 := t.inotifyNotifyDelete path false
+                ({ t1 with symlinks := t1.symlinks.filter (fun e => e.1 != path),
+                           modes := t1.modes.filter (fun e => e.1 != path) }, 0)
             else if (t.fsFind? path).isSome then
               if flags == atRemoveDir then (t, errnoValue enotdir)
               else
-                ({ t with filesystem := t.filesystem.filter (fun e => e.1 != path),
-                          modes := t.modes.filter (fun e => e.1 != path) }, 0)
+                let t1 := t.inotifyNotifyDelete path false
+                ({ t1 with filesystem := t1.filesystem.filter (fun e => e.1 != path),
+                           modes := t1.modes.filter (fun e => e.1 != path) }, 0)
             else (t, errnoValue enoent)
 
 def ProcessTable.symlinkatSyscall (t : ProcessTable) (pid targetPtr newdirfd linkPtr : UInt64) :
@@ -2370,10 +2452,11 @@ def ProcessTable.openResolvedSyscall (t : ProcessTable) (pid : UInt64)
       | some (fd, fds') =>
           let desc : FileDesc :=
             { path := resolved, offset := 0, readable := true, writable := false, isDir := true, statusFlags := oRdonly ||| oDirectory }
+          let t1 := t.inotifyNotifyObject resolved inOpen
           let p' := { p with fds := fds' }
-          let entries' := t.entries.map (fun e =>
+          let entries' := t1.entries.map (fun e =>
             if e.1 == pid then (e.1, p') else e)
-          ({ t with entries := entries', openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
+          ({ t1 with entries := entries', openFiles := t1.openFiles ++ [(t1.nextFileId, desc)], nextFileId := t1.nextFileId + 1 }, fd)
   else if (flags &&& oDirectory) != 0 then
     if t.pathExists resolved then (t, errnoValue enotdir)
     else (t, errnoValue enoent)
@@ -2389,13 +2472,15 @@ def ProcessTable.openResolvedSyscall (t : ProcessTable) (pid : UInt64)
             let newPerm := (mode.toUInt32 &&& statPermMask) &&&
               ~~~((p.umask.toUInt32) &&& statPermMask)
             let t1 := t.setMode resolved newPerm
+            let t1 := t1.inotifyNotifyChild resolved inCreate 0
+            let t1 := t1.inotifyNotifyObject resolved inOpen
             match p.fds.alloc p.fdLimit (.file t.nextFileId) cloexec with
             | none => (t, errnoValue emfile)
             | some (fd, fds') =>
                 let desc : FileDesc :=
                   { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) }
                 let p' := { p with fds := fds' }
-                let entries' := t.entries.map (fun e =>
+                let entries' := t1.entries.map (fun e =>
                   if e.1 == pid then (e.1, p') else e)
                 ({ t1 with entries := entries', filesystem := t1.filesystem ++ [(resolved, [])], openFiles := t1.openFiles ++ [(t1.nextFileId, desc)], nextFileId := t1.nextFileId + 1 }, fd)
     | some _ =>
@@ -2408,13 +2493,16 @@ def ProcessTable.openResolvedSyscall (t : ProcessTable) (pid : UInt64)
           | some (fd, fds') =>
               let desc : FileDesc :=
                 { path := resolved, offset := 0, readable := readable, writable := writable, statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) }
+              let tOpen := t.inotifyNotifyObject resolved inOpen
+              let tOpen := if (flags &&& oTrunc) != 0 then
+                tOpen.inotifyNotifyObject resolved inModify else tOpen
               let p' := { p with fds := fds' }
-              let entries' := t.entries.map (fun e =>
+              let entries' := tOpen.entries.map (fun e =>
                 if e.1 == pid then (e.1, p') else e)
               let fs' := if (flags &&& oTrunc) != 0 then
-                (t.filesystem.filter (fun e => e.1 != resolved)) ++ [(resolved, [])]
-                else t.filesystem
-              ({ t with entries := entries', filesystem := fs', openFiles := t.openFiles ++ [(t.nextFileId, desc)], nextFileId := t.nextFileId + 1 }, fd)
+                (tOpen.filesystem.filter (fun e => e.1 != resolved)) ++ [(resolved, [])]
+                else tOpen.filesystem
+              ({ tOpen with entries := entries', filesystem := fs', openFiles := tOpen.openFiles ++ [(tOpen.nextFileId, desc)], nextFileId := tOpen.nextFileId + 1 }, fd)
 
 def ProcessTable.openatSyscall (t : ProcessTable) (pid dirfd pathPtr flags mode : UInt64) :
     ProcessTable × UInt64 :=
@@ -2672,7 +2760,7 @@ def ProcessTable.pwrite64Syscall (t : ProcessTable) (pid fd buf count offset : U
                             (t, errnoValue eperm)
                           else
                             let content' := writeListAt content writeOffset data
-                            let t1 := t.fsSet desc.path content'
+                            let t1 := (t.fsSet desc.path content').inotifyNotifyObject desc.path inModify
                             ({ t1 with openFiles := t1.openFiles.setEntry fileId desc },
                               UInt64.ofNat countNat)
           | _ => (t, errnoValue espipe)
@@ -2754,7 +2842,7 @@ def ProcessTable.pwritevSyscall (t : ProcessTable) (pid fd iov iovcnt offset : U
                                 (t, errnoValue eperm)
                               else
                                 let content' := writeListAt content writeOffset data
-                                let t1 := t.fsSet desc.path content'
+                                let t1 := (t.fsSet desc.path content').inotifyNotifyObject desc.path inModify
                                 ({ t1 with openFiles := t1.openFiles.setEntry fileId desc },
                                   UInt64.ofNat data.length)
               | _ => (t, errnoValue espipe)
@@ -3799,7 +3887,7 @@ def ProcessTable.fchmodSyscall (t : ProcessTable) (pid fd mode : UInt64) :
                 | none => (t, errnoValue ebadf)
                 | some desc =>
                     if p.fsuid != 0 then (t, errnoValue eperm)
-                    else (t.setMode desc.path mode.toUInt32, 0)
+                    else ((t.setMode desc.path mode.toUInt32).inotifyNotifyObject desc.path inAttrib, 0)
             | _ => (t, errnoValue ebadf)
 
 def ProcessTable.fchmodatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UInt64) :
@@ -3817,7 +3905,7 @@ def ProcessTable.fchmodatSyscall (t : ProcessTable) (pid dirfd pathPtr mode : UI
             if !(t.isDirPath resolved || t.pathExists resolved) then
               (t, errnoValue enoent)
             else if p.fsuid != 0 then (t, errnoValue eperm)
-            else (t.setMode resolved mode.toUInt32, 0)
+            else ((t.setMode resolved mode.toUInt32).inotifyNotifyObject resolved inAttrib, 0)
 
 def ProcessTable.fchmodat2Syscall (t : ProcessTable) (pid dirfd pathPtr mode flags : UInt64) :
     ProcessTable × UInt64 :=
@@ -3845,7 +3933,7 @@ def ProcessTable.fchmodat2Syscall (t : ProcessTable) (pid dirfd pathPtr mode fla
                               if !(t.isDirPath desc.path || t.pathExists desc.path) then
                                 (t, errnoValue enoent)
                               else if p.fsuid != 0 then (t, errnoValue eperm)
-                              else (t.setMode desc.path mode.toUInt32, 0)
+                              else ((t.setMode desc.path mode.toUInt32).inotifyNotifyObject desc.path inAttrib, 0)
                       | _ => (t, errnoValue ebadf)
               else
                 let baseRes : Except UInt64 String :=
@@ -3860,13 +3948,13 @@ def ProcessTable.fchmodat2Syscall (t : ProcessTable) (pid dirfd pathPtr mode fla
                       else if !(t.isDirPath path || t.pathExists path) then
                         (t, errnoValue enoent)
                       else if p.fsuid != 0 then (t, errnoValue eperm)
-                      else (t.setMode path mode.toUInt32, 0)
+                      else ((t.setMode path mode.toUInt32).inotifyNotifyObject path inAttrib, 0)
                     else
                       let resolved := resolvePathFollow base t.symlinks raw
                       if !(t.isDirPath resolved || t.pathExists resolved) then
                         (t, errnoValue enoent)
                       else if p.fsuid != 0 then (t, errnoValue eperm)
-                      else (t.setMode resolved mode.toUInt32, 0)
+                      else ((t.setMode resolved mode.toUInt32).inotifyNotifyObject resolved inAttrib, 0)
 
 private def chownUidValue (oldId v : UInt64) : UInt64 :=
   if v.toUInt32 == 0xFFFFFFFF then oldId else v.toUInt32.toUInt64
@@ -3885,8 +3973,8 @@ private def ProcessTable.applyChownPath (t : ProcessTable) (p : Process) (path :
     else if newGid != oldGid &&
         !(p.fsgid == newGid || p.groups.contains newGid) then
       (t, errnoValue eperm)
-    else (t.setOwner path newUid newGid, 0)
-  else (t.setOwner path newUid newGid, 0)
+    else ((t.setOwner path newUid newGid).inotifyNotifyObject path inAttrib, 0)
+  else ((t.setOwner path newUid newGid).inotifyNotifyObject path inAttrib, 0)
 
 def ProcessTable.fchownSyscall (t : ProcessTable) (pid fd owner group : UInt64) :
     ProcessTable × UInt64 :=
@@ -5153,6 +5241,10 @@ private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : 
       | none => 0
       | some d =>
           (if d.readable then epollIn else 0) ||| (if d.writable then epollOut else 0)
+  | .inotify inotifyId =>
+      match t.inotifyFind? inotifyId with
+      | some st => if st.events.isEmpty then 0 else epollIn
+      | none => 0
   | .socket socketId =>
       match t.socketFind? socketId with
       | none => 0
@@ -5590,6 +5682,11 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                       | some stT => if stT.nonblock then oNonblock else 0
                       | none => 0
                     oRdonly ||| nb
+                | .inotify inotifyId =>
+                    let nb := match t.inotifyFind? inotifyId with
+                      | some stI => if stI.nonblock then oNonblock else 0
+                      | none => 0
+                    oRdonly ||| nb
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -5774,7 +5871,7 @@ def ProcessTable.truncateSyscall (t : ProcessTable) (pid pathPtr length : UInt64
                     let content' := truncateList content length.toNat
                     let fs' := (t.filesystem.filter (fun e => e.1 != resolved)) ++
                       [(resolved, content')]
-                    ({ t with filesystem := fs' }, 0)
+                    ({ (t.inotifyNotifyObject resolved inModify) with filesystem := fs' }, 0)
 
 def ProcessTable.ftruncateSyscall (t : ProcessTable) (pid fd length : UInt64) :
     ProcessTable × UInt64 :=
@@ -5805,7 +5902,7 @@ def ProcessTable.ftruncateSyscall (t : ProcessTable) (pid fd length : UInt64) :
                             (t, errnoValue eperm)
                           else
                             let content' := truncateList content newLen
-                            (t.fsSet desc.path content', 0)
+                            ((t.fsSet desc.path content').inotifyNotifyObject desc.path inModify, 0)
             | _ => (t, errnoValue einval)
 
 def fallocateContent (content : List UInt8) (mode offset len : UInt64) :
@@ -6190,6 +6287,155 @@ def ProcessTable.teeSyscall (t : ProcessTable) (pid fdIn fdOut len flags : UInt6
                           (t1, UInt64.ofNat n)
               | _, _ => (t, errnoValue ebadf)
 
+def ProcessTable.inotifyInit1Syscall (t : ProcessTable) (pid flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~(inNonblock ||| inCloexec)) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let cloexec := (flags &&& inCloexec) != 0
+        let nonblock := (flags &&& inNonblock) != 0
+        match p.fds.alloc p.fdLimit (.inotify t.nextInotifyId) cloexec with
+        | none => (t, errnoValue emfile)
+        | some (fd, fds') =>
+            let p' := { p with fds := fds' }
+            let entries' := t.entries.map (fun e =>
+              if e.1 == pid then (e.1, p') else e)
+            let inotifies' := t.inotifies ++ [(t.nextInotifyId, { nonblock := nonblock })]
+            ({ t with entries := entries', inotifies := inotifies', nextInotifyId := t.nextInotifyId + 1 }, fd)
+
+def ProcessTable.inotifyAddWatchSyscall (t : ProcessTable) (pid fd pathPtr maskArg : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .inotify inotifyId =>
+              let mask32 := maskArg.toUInt32
+              if (mask32 &&& ~~~inotifyMaskSupported) != 0 then (t, errnoValue einval)
+              else if pathPtr == 0 then (t, errnoValue efault)
+              else
+                match readCStringAt p.machine.cpu.mem pathPtr with
+                | none => (t, errnoValue efault)
+                | some raw =>
+                    if raw == "" then (t, errnoValue enoent)
+                    else
+                      let resolved :=
+                        if (mask32 &&& inDontFollow) != 0 then
+                          stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+                        else resolvePathFollow p.cwd t.symlinks raw
+                      if !(t.isDirPath resolved || t.pathExists resolved || t.isSymlinkPath resolved) then
+                        (t, errnoValue enoent)
+                      else if (mask32 &&& inOnlydir) != 0 && !t.isDirPath resolved then
+                        (t, errnoValue enotdir)
+                      else
+                        match t.inotifyFind? inotifyId with
+                        | none => (t, errnoValue ebadf)
+                        | some st =>
+                            match st.watches.find? (fun w => w.path == resolved) with
+                            | some old =>
+                                if (mask32 &&& inMaskCreate) != 0 then
+                                  (t, errnoValue eexist)
+                                else
+                                  let newMask :=
+                                    if (mask32 &&& inMaskAdd) != 0 then
+                                      old.mask ||| mask32
+                                    else mask32
+                                  let watches' := st.watches.map (fun w =>
+                                    if w.wd == old.wd then { w with mask := newMask } else w)
+                                  (t.inotifySet inotifyId { st with watches := watches' },
+                                    old.wd.toUInt64)
+                            | none =>
+                                let wd := t.nextWatchDesc
+                                let watch : InotifyWatch :=
+                                  { wd := wd, path := resolved, mask := mask32 }
+                                let st' := { st with watches := st.watches ++ [watch] }
+                                let t1 := t.inotifySet inotifyId st'
+                                ({ t1 with nextWatchDesc := wd + 1 }, wd.toUInt64)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.inotifyRmWatchSyscall (t : ProcessTable) (pid fd wd : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .inotify inotifyId =>
+              match t.inotifyFind? inotifyId with
+              | none => (t, errnoValue ebadf)
+              | some st =>
+                  let wd32 := wd.toUInt32
+                  match st.watches.find? (fun w => w.wd == wd32) with
+                  | none => (t, errnoValue einval)
+                  | some _ =>
+                      let watches' := st.watches.filter (fun w => w.wd != wd32)
+                      let ev : InotifyEvent :=
+                        { wd := wd32, mask := inIgnored, cookie := 0, name := "" }
+                      let st' := { st with watches := watches',
+                                             events := st.events ++ [ev] }
+                      (t.inotifySet inotifyId st', 0)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.closeSyscall (t : ProcessTable) (pid fd : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          let t0 :=
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => t
+                | some desc =>
+                    if desc.writable then t.inotifyNotifyObject desc.path inCloseWrite
+                    else t.inotifyNotifyObject desc.path inCloseNowrite
+            | _ => t
+          let p' := { p with fds := p.fds.remove fd }
+          let entries' := t0.entries.map (fun e =>
+            if e.1 == pid then (e.1, p') else e)
+          ({ t0 with entries := entries' }, 0)
+
+private def inotifyNameField (name : String) : List UInt8 :=
+  let raw := name.toUTF8.toList
+  if raw.isEmpty then []
+  else
+    let withNull := raw ++ [(0 : UInt8)]
+    let padded := ((withNull.length + inotifyNameAlign - 1) / inotifyNameAlign) * inotifyNameAlign
+    withNull ++ List.replicate (padded - withNull.length) (0 : UInt8)
+
+private def inotifyEventSize (ev : InotifyEvent) : Nat :=
+  inotifyEventHeaderSize + (inotifyNameField ev.name).length
+
+private def writeInotifyEvent (mem : Memory) (addr : UInt64) (ev : InotifyEvent) : Memory :=
+  let nf := inotifyNameField ev.name
+  let m := mem.write32 addr ev.wd
+  let m := m.write32 (addr + 4) ev.mask
+  let m := m.write32 (addr + 8) ev.cookie
+  let m := m.write32 (addr + 12) (UInt32.ofNat nf.length)
+  fdWriteBytesAt m (addr + UInt64.ofNat inotifyEventHeaderSize) nf
+
+private def packInotifyEvents (mem : Memory) (buf : UInt64) (avail : Nat) :
+    List InotifyEvent → Memory × List InotifyEvent × Nat
+  | [] => (mem, [], 0)
+  | ev :: rest =>
+      let sz := inotifyEventSize ev
+      if sz > avail then (mem, ev :: rest, 0)
+      else
+        let mem1 := writeInotifyEvent mem buf ev
+        let (mem2, rem, bytes) :=
+          packInotifyEvents mem1 (buf + UInt64.ofNat sz) (avail - sz) rest
+        (mem2, rem, sz + bytes)
+
 private def lowestSignalIn (x : UInt64) : Option Nat :=
   let rec go (i : Nat) : Option Nat :=
     if i >= 64 then none
@@ -6342,6 +6588,20 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                             if e.1 == pid then (e.1, p') else e)
                           let t1 := { t with entries := entries' }
                           (t1.socketSet socketId { st with recvQueue := rest }, UInt64.ofNat n)
+          | .inotify inotifyId =>
+              match t.inotifyFind? inotifyId with
+              | none => (t, errnoValue ebadf)
+              | some st =>
+                  match st.events with
+                  | [] => (t, errnoValue eagain)
+                  | ev :: _ =>
+                      if countNat < inotifyEventSize ev then (t, errnoValue einval)
+                      else
+                        let (mem', rem, bytes) :=
+                          packInotifyEvents p.machine.cpu.mem buf countNat st.events
+                        let t1 := t.inotifySet inotifyId { st with events := rem }
+                        let t2 := t1.setProcessMemory pid mem'
+                        (t2, UInt64.ofNat bytes)
           | .pipeRead pipeId =>
               if countNat == 0 then (t, 0)
               else
@@ -6398,7 +6658,7 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                         else
                           let content' := writeListAt content writeOffset data
                           let desc' := { desc with offset := writeOffset + data.length }
-                          let t1 := t.fsSet desc.path content'
+                          let t1 := (t.fsSet desc.path content').inotifyNotifyObject desc.path inModify
                           ({ t1 with openFiles := t1.openFiles.setEntry fileId desc' },
                             UInt64.ofNat countNat)
           | .eventfd eventId =>
@@ -6415,6 +6675,7 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
           | .epoll _ => (t, errnoValue ebadf)
           | .signalfd _ => (t, errnoValue einval)
           | .timerfd _ => (t, errnoValue einval)
+          | .inotify _ => (t, errnoValue ebadf)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -6721,6 +6982,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
                 let entries' := t.entries.map (fun e =>
                   if e.1 == pid then (e.1, caller') else e)
                 ({ t with entries := entries' }, 0)
+      | .inotifyInit1 flags => t.inotifyInit1Syscall pid flags
+      | .inotifyAddWatch fd pathPtr mask => t.inotifyAddWatchSyscall pid fd pathPtr mask
+      | .inotifyRmWatch fd wd => t.inotifyRmWatchSyscall pid fd wd
+      | .close fd => t.closeSyscall pid fd
       | .kill targetPid signo => t.killSignal pid targetPid signo
       | .uname buf => t.unameSyscall pid buf
       | .sethostname ptr len => t.setHostnameSyscall pid ptr len

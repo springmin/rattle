@@ -598,6 +598,12 @@ set +e; ( cd "$tmp" && "$runner" ./splice ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "splice failed: exit=$rc" >&2; exit 1; }
 echo "ok splice: exit=$rc"
 
+# inotify: init1/add_watch/rm_watch events, record layout and validation
+build "$here/syscalls/inotify.S" "$tmp/inotify"
+set +e; ( cd "$tmp" && "$runner" ./inotify ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "inotify failed: exit=$rc" >&2; exit 1; }
+echo "ok inotify: exit=$rc"
+
 # posix_timer: timer_create/settime/gettime/getoverrun/delete lifecycle
 build "$here/syscalls/posix_timer.S" "$tmp/posix_timer"
 set +e; "$runner" "$tmp/posix_timer"; rc=$?; set -e
