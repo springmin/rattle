@@ -2258,6 +2258,74 @@ def ProcessTable.lseekSyscall (t : ProcessTable) (pid fd offset whence : UInt64)
                         UInt64.ofNat newNat)
           | _ => (t, errnoValue espipe)
 
+def ProcessTable.pread64Syscall (t : ProcessTable) (pid fd buf count offset : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          let countNat := min count.toNat 16_777_216
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc =>
+                  if !desc.readable then (t, errnoValue ebadf)
+                  else if isError offset then (t, errnoValue einval)
+                  else
+                    let tSynced :=
+                      { t with filesystem := flushSharedMappingsPath p desc.path t.filesystem }
+                    match tSynced.fsFind? desc.path with
+                    | none => (t, errnoValue ebadf)
+                    | some content =>
+                        let off := offset.toNat
+                        if countNat == 0 then (tSynced, 0)
+                        else if off >= content.length then (tSynced, 0)
+                        else
+                          let n := min countNat (content.length - off)
+                          let data := (content.drop off).take n
+                          let mem := fdWriteBytesAt p.machine.cpu.mem buf data
+                          let p' := { p with machine := { p.machine with
+                            cpu := { p.machine.cpu with mem := mem } } }
+                          let entries' := tSynced.entries.map (fun e =>
+                            if e.1 == pid then (e.1, p') else e)
+                          ({ tSynced with entries := entries' }, UInt64.ofNat n)
+          | _ => (t, errnoValue espipe)
+
+def ProcessTable.pwrite64Syscall (t : ProcessTable) (pid fd buf count offset : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          let countNat := min count.toNat 16_777_216
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc =>
+                  if !desc.writable then (t, errnoValue ebadf)
+                  else if isError offset then (t, errnoValue einval)
+                  else
+                    match t.fsFind? desc.path with
+                    | none => (t, errnoValue ebadf)
+                    | some content =>
+                        if countNat == 0 then (t, 0)
+                        else
+                          let data := fdReadBytesAt p.machine.cpu.mem buf countNat
+                          let writeOffset :=
+                            if (desc.statusFlags &&& oAppend) != 0 then content.length
+                            else offset.toNat
+                          let content' := writeListAt content writeOffset data
+                          let t1 := t.fsSet desc.path content'
+                          ({ t1 with openFiles := t1.openFiles.setEntry fileId desc },
+                            UInt64.ofNat countNat)
+          | _ => (t, errnoValue espipe)
+
 def ProcessTable.mmapSyscall (t : ProcessTable) (pid addr len prot flags fd offset : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -5107,6 +5175,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .readlinkat dirfd pathPtr buf bufsiz => t.readlinkatSyscall pid dirfd pathPtr buf bufsiz
       | .fstatat dirfd pathPtr statbuf flags => t.fstatatSyscall pid dirfd pathPtr statbuf flags
       | .lseek fd offset whence => t.lseekSyscall pid fd offset whence
+      | .pread64 fd buf count offset => t.pread64Syscall pid fd buf count offset
+      | .pwrite64 fd buf count offset => t.pwrite64Syscall pid fd buf count offset
       | .eventfd2 initval flags => t.eventfd2Syscall pid initval flags
       | .epollCreate1 flags => t.epollCreate1Syscall pid flags
       | .epollCtl epfd op fd event => t.epollCtlSyscall pid epfd op fd event

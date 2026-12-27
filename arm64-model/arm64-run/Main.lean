@@ -2414,6 +2414,37 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           st := s'.setReg (x 0) (errnoValue eacces)
                       else
                         st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysPwrite64 then
+              let fd := s'.getReg (x 0)
+              let buf := s'.getReg (x 1)
+              let count := min (s'.getReg (x 2)).toNat 16_777_216
+              let offset := s'.getReg (x 3)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if !desc.writable then
+                            st := s'.setReg (x 0) (errnoValue ebadf)
+                          else if offset >= 0x8000000000000000 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            match fsFind? fsFiles desc.path with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some content =>
+                                if count == 0 then
+                                  st := s'.setReg (x 0) 0
+                                else
+                                  let data := readMemBytes s'.mem buf count
+                                  let writeOffset :=
+                                    if (desc.statusFlags &&& oAppend) != 0 then content.size
+                                    else offset.toNat
+                                  fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset data)
+                                  st := s'.setReg (x 0) (UInt64.ofNat count)
+                  | _ => st := s'.setReg (x 0) (errnoValue espipe)
             else if nr == Linux.sysWrite then
               let fd := s'.getReg (x 0)
               let buf := s'.getReg (x 1)
@@ -5691,6 +5722,40 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       if e.1 == which then (e.1, newSt) else e) }
                     st := { (s'.setReg (x 0) 0) with mem := mem }
                 | _, _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysPread64 then
+              let fd := s'.getReg (x 0)
+              let buf := s'.getReg (x 1)
+              let count := min (s'.getReg (x 2)).toNat 16_777_216
+              let offset := s'.getReg (x 3)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if !desc.readable then
+                            st := s'.setReg (x 0) (errnoValue ebadf)
+                          else if offset >= 0x8000000000000000 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            do
+                              fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles desc.path
+                              match fsFind? fsFiles desc.path with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some content =>
+                                let off := offset.toNat
+                                if count == 0 || off >= content.size then
+                                  st := s'.setReg (x 0) 0
+                                else
+                                  let n := min count (content.size - off)
+                                  let chunk := content.extract off (off + n)
+                                  let mut mem := s'.mem
+                                  for i in [:chunk.size] do
+                                    mem := mem.write8 (buf + UInt64.ofNat i) (chunk[i]!)
+                                  st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
+                  | _ => st := s'.setReg (x 0) (errnoValue espipe)
             else if nr == Linux.sysRead then
               let fd := s'.getReg (x 0)
               let buf := s'.getReg (x 1)

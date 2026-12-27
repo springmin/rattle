@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1161 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1165 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1585,9 +1585,12 @@ Implemented in `arm64/lean`:
   path-based `execvePath` with `ELOOP`/`ENOENT`/`ENOEXEC` and argv/envp stack
   setup, tested in `Arm64Example/UserShebang.lean`; `fcntl` (`F_DUPFD`,
   `F_DUPFD_CLOEXEC`, `F_GETFD`/`F_SETFD`, `F_GETFL`/`F_SETFL` with `O_APPEND`
-  and `O_NONBLOCK`), `truncate`/`ftruncate`, and `fsync`/`fdatasync` with
+  and `O_NONBLOCK`), `truncate`/`ftruncate`, `fsync`/`fdatasync`,
+  `pread64(67)`/`pwrite64(68)` offset-preserving file I/O with zero-filled
+  extension, access-mode/negative-offset checks and `ESPIPE` on non-files with
   append-write/truncate/read-only/error semantics, tested in
-  `Arm64Example/UserFileMeta.lean`; `eventfd2` counters/semaphore/nonblocking,
+  `Arm64Example/UserFileMeta.lean` and `Arm64Example/UserPreadWrite.lean`;
+  `eventfd2` counters/semaphore/nonblocking,
   `epoll_create1`/`epoll_ctl`/`epoll_pwait` interest registration and readiness,
   `epoll_pwait2(441)` timespec timeout validation (`EINVAL` on bad nsec),
   nanosecond virtual-time advancement, timerfd readiness and `EFAULT`/`EBADF`
@@ -1662,7 +1665,8 @@ Implemented in `arm64/lean`:
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `cwd_faccessat.S`,
+  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
+  `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
@@ -1836,8 +1840,10 @@ Implemented in `arm64/lean`:
 - `arm64-run` file metadata/descriptor controls: `fcntl` fd duplication with
   minimum-fd allocation and `FD_CLOEXEC`, `F_GETFL`/`F_SETFL` status flags and
   `O_APPEND` writes, `truncate`/`ftruncate` shrink/extend semantics,
-  `fsync`/`fdatasync` validation, tested by
-  `arm64-examples/syscalls/file_meta.S`
+  `fsync`/`fdatasync` validation, and `pread64`/`pwrite64` positioned file I/O
+  preserving the shared offset with zero-filled extension and `ESPIPE` on
+  non-files, tested by `arm64-examples/syscalls/file_meta.S` and
+  `arm64-examples/syscalls/pread_pwrite.S`
 - `arm64-run` event notification and statx: `eventfd2`, `epoll_create1`,
   `epoll_ctl` (ADD/DEL/MOD, dispatch to eventfd/pipe/file readiness), `epoll_pwait`
   event packing, and `statx` regular/directory/symlink metadata; validated by

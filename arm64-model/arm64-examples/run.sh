@@ -532,6 +532,12 @@ set +e; ( cd "$tmp" && "$runner" ./file_meta ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "file_meta failed: exit=$rc" >&2; exit 1; }
 echo "ok file_meta: exit=$rc"
 
+# pread_pwrite: positioned file I/O without changing the shared file offset
+build "$here/syscalls/pread_pwrite.S" "$tmp/pread_pwrite"
+set +e; ( cd "$tmp" && "$runner" ./pread_pwrite ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "pread_pwrite failed: exit=$rc" >&2; exit 1; }
+echo "ok pread_pwrite: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

@@ -6,6 +6,10 @@ abbrev pub sysRead : ℕ
 sysRead = 63
 abbrev pub sysWrite : ℕ
 sysWrite = 64
+abbrev pub sysPread64 : ℕ
+sysPread64 = 67
+abbrev pub sysPwrite64 : ℕ
+sysPwrite64 = 68
 abbrev pub sysExit : ℕ
 sysExit = 93
 abbrev pub sysExitGroup : ℕ
