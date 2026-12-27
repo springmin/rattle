@@ -562,6 +562,12 @@ set +e; ( cd "$tmp" && "$runner" ./file_advice ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "file_advice failed: exit=$rc" >&2; exit 1; }
 echo "ok file_advice: exit=$rc"
 
+# sendmmsg_recvmmsg: 64-byte mmsghdr vectors, msg_len and partial returns
+build "$here/syscalls/sendmmsg_recvmmsg.S" "$tmp/sendmmsg_recvmmsg"
+set +e; "$runner" "$tmp/sendmmsg_recvmmsg"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sendmmsg_recvmmsg failed: exit=$rc" >&2; exit 1; }
+echo "ok sendmmsg_recvmmsg: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

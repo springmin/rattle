@@ -1598,6 +1598,103 @@ private def performPipeRead (mem : Memory) (entries : Array (UInt64 × Nat))
         let (m, got) := scatterPipeBytes mem entries chunk
         return (m, pipeSet pipes pipeId rest, got)
 
+private def runnerSendmsgOnce (ps : Array RunnerProcess) (proc : RunnerProcess)
+    (mem : Memory) (socks : Array (UInt64 × SocketState)) (fd msgPtr : UInt64) :
+    Array (UInt64 × SocketState) × UInt64 :=
+  if msgPtr == 0 then
+    (socks, errnoValue efault)
+  else
+    let iov := mem.read64 (msgPtr + UInt64.ofNat msghdrIovOffset)
+    let iovlen := (mem.read64 (msgPtr + UInt64.ofNat msghdrIovlenOffset)).toNat
+    match parseIovecEntries mem iov iovlen with
+    | none => (socks, errnoValue einval)
+    | some (entries, total) =>
+        let data := (gatherIovecBytes mem entries).toList
+        match proc.fds.lookup fd with
+        | none => (socks, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .socket socketId =>
+                match socketLookup? socks socketId with
+                | none => (socks, errnoValue ebadf)
+                | some stSock =>
+                    if stSock.writeShutdown then
+                      (socks, errnoValue epipe)
+                    else
+                      match stSock.peerId with
+                      | none => (socks, errnoValue enotconn)
+                      | some peerId =>
+                          if !socketRefExistsR ps peerId then
+                            (socks, errnoValue epipe)
+                          else
+                            match socketLookup? socks peerId with
+                            | none => (socks, errnoValue epipe)
+                            | some peerSt =>
+                                let socks' := socketSet socks peerId
+                                  { peerSt with recvQueue := peerSt.recvQueue ++ data }
+                                (socks', UInt64.ofNat total)
+            | _ => (socks, errnoValue ebadf)
+
+private def runnerRecvmsgOnce (ps : Array RunnerProcess) (proc : RunnerProcess) (mem : Memory)
+    (socks : Array (UInt64 × SocketState)) (fd msgPtr : UInt64) :
+    Array (UInt64 × SocketState) × Memory × UInt64 :=
+  if msgPtr == 0 then
+    (socks, mem, errnoValue efault)
+  else
+    let destName := mem.read64 (msgPtr + UInt64.ofNat msghdrNameOffset)
+    let nameCap := mem.read32 (msgPtr + UInt64.ofNat msghdrNamelenOffset)
+    let iov := mem.read64 (msgPtr + UInt64.ofNat msghdrIovOffset)
+    let iovlen := (mem.read64 (msgPtr + UInt64.ofNat msghdrIovlenOffset)).toNat
+    match parseIovecEntries mem iov iovlen with
+    | none => (socks, mem, errnoValue einval)
+    | some (entries, total) =>
+        match proc.fds.lookup fd with
+        | none => (socks, mem, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .socket socketId =>
+                match socketLookup? socks socketId with
+                | none => (socks, mem, errnoValue ebadf)
+                | some stSock =>
+                    if stSock.readShutdown then
+                      (socks, mem, 0)
+                    else
+                      match stSock.peerId with
+                      | none => (socks, mem, errnoValue enotconn)
+                      | some peerId =>
+                          if !socketRefExistsR ps peerId then
+                            (socks, mem, 0)
+                          else if stSock.recvQueue.isEmpty then
+                            (socks, mem, errnoValue eagain)
+                          else if total == 0 then
+                            (socks, mem, 0)
+                          else
+                            let n := min total stSock.recvQueue.length
+                            let data := (stSock.recvQueue.take n).toArray
+                            let rest := stSock.recvQueue.drop n
+                            let (mem1, got) := scatterPipeBytes mem entries data
+                            let peerPort := match socketLookup? socks peerId with
+                              | some ps => ps.localPort
+                              | none => 0
+                            let mem2 :=
+                              if destName != 0 && stSock.domain == afInet &&
+                                  nameCap >= 16 then
+                                writeSockaddrIn mem1 destName peerPort
+                              else mem1
+                            let mem3 :=
+                              if destName != 0 then
+                                (mem2.write32 (msgPtr + UInt64.ofNat msghdrNamelenOffset)
+                                  (if stSock.domain == afInet then (16 : UInt32) else 0)).write32
+                                  (msgPtr + UInt64.ofNat msghdrFlagsOffset) 0
+                              else mem2.write32
+                                (msgPtr + UInt64.ofNat msghdrFlagsOffset) 0
+                            let mem4 := mem3.write64
+                              (msgPtr + UInt64.ofNat msghdrControllenOffset) 0
+                            let socks' := socketSet socks socketId
+                              { stSock with recvQueue := rest }
+                            (socks', mem4, UInt64.ofNat got)
+            | _ => (socks, mem, errnoValue ebadf)
+
 private def wakePipeReaders (ps0 : Array RunnerProcess) (ts0 : Array RunnerThread)
     (pipes0 : Array (UInt64 × Array UInt8)) :
     Array RunnerProcess × Array RunnerThread × Array (UInt64 × Array UInt8) :=
@@ -4586,6 +4683,67 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                           { stSock with recvQueue := rest }
                                         st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem4 }
                         | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysSendmmsg then
+              let fd := s'.getReg (x 0)
+              let msgvec := s'.getReg (x 1)
+              let vlen := min (s'.getReg (x 2)).toNat iovMaxCount.toNat
+              let _ := s'.getReg (x 3)
+              if vlen == 0 then
+                st := s'.setReg (x 0) 0
+              else
+                let mut i := 0
+                let mut count := 0
+                let mut mem := s'.mem
+                let mut curSocks := sockets
+                let mut done := false
+                let mut errRes : UInt64 := 0
+                while i < vlen && !done do
+                  let msgPtr := msgvec + UInt64.ofNat (i * Linux.mmsghdrSize)
+                  let (socks', res) := runnerSendmsgOnce processes proc mem curSocks fd msgPtr
+                  curSocks := socks'
+                  if res >= 0x8000000000000000 then
+                    if count == 0 then errRes := res
+                    done := true
+                  else
+                    mem := mem.write32 (msgPtr + UInt64.ofNat Linux.mmsghdrMsgLenOffset)
+                      res.toUInt32
+                    count := count + 1
+                    i := i + 1
+                sockets := curSocks
+                st := { (s'.setReg (x 0)
+                  (if errRes != 0 then errRes else UInt64.ofNat count)) with mem := mem }
+            else if nr == Linux.sysRecvmmsg then
+              let fd := s'.getReg (x 0)
+              let msgvec := s'.getReg (x 1)
+              let vlen := min (s'.getReg (x 2)).toNat iovMaxCount.toNat
+              let _ := s'.getReg (x 3)
+              let timeoutPtr := s'.getReg (x 4)
+              if timeoutPtr != 0 && s'.mem.read64 (timeoutPtr + 8) >= nanosPerSec then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if vlen == 0 then
+                st := s'.setReg (x 0) 0
+              else
+                let mut i := 0
+                let mut count := 0
+                let mut mem := s'.mem
+                let mut curSocks := sockets
+                let mut done := false
+                let mut errRes : UInt64 := 0
+                while i < vlen && !done do
+                  let msgPtr := msgvec + UInt64.ofNat (i * Linux.mmsghdrSize)
+                  let (socks', mem', res) := runnerRecvmsgOnce processes proc mem curSocks fd msgPtr
+                  curSocks := socks'
+                  if res >= 0x8000000000000000 then
+                    if count == 0 then errRes := res
+                    done := true
+                  else
+                    mem := mem'.write32 (msgPtr + UInt64.ofNat Linux.mmsghdrMsgLenOffset)
+                      res.toUInt32
+                    count := count + 1
+                    i := i + 1
+                sockets := curSocks
+                st := { (s'.setReg (x 0)
+                  (if errRes != 0 then errRes else UInt64.ofNat count)) with mem := mem }
             else if nr == Linux.sysShutdown then
               let fd := s'.getReg (x 0)
               let how := s'.getReg (x 1)

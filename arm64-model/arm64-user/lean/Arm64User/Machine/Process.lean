@@ -3972,6 +3972,57 @@ def ProcessTable.recvmsgSyscall (t : ProcessTable) (pid fd msgPtr flags : UInt64
                                         UInt64.ofNat got)
                   | _ => (t, errnoValue ebadf)
 
+private def ProcessTable.setProcessMemory (t : ProcessTable) (pid : UInt64)
+    (mem : Memory) : ProcessTable :=
+  match t.find? pid with
+  | none => t
+  | some p =>
+      let p' := { p with machine := { p.machine with
+        cpu := { p.machine.cpu with mem := mem } } }
+      { t with entries := t.entries.map (fun e =>
+          if e.1 == pid then (e.1, p') else e) }
+
+def ProcessTable.sendmmsgSyscall (t : ProcessTable) (pid fd msgvec vlen flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let count := min vlen.toNat iovMaxCount.toNat
+  let rec go (i doneCount : Nat) (t1 : ProcessTable) : ProcessTable × UInt64 :=
+    if i >= count then (t1, UInt64.ofNat doneCount)
+    else
+      let msgPtr := msgvec + UInt64.ofNat (i * mmsghdrSize)
+      let (t2, res) := t1.sendmsgSyscall pid fd msgPtr flags
+      if isError res then
+        if doneCount == 0 then (t2, res) else (t2, UInt64.ofNat doneCount)
+      else
+        let mem := match t2.find? pid with
+          | some p => p.machine.cpu.mem.write32
+              (msgPtr + UInt64.ofNat mmsghdrMsgLenOffset) res.toUInt32
+          | none => Memory.zero
+        go (i + 1) (doneCount + 1) (t2.setProcessMemory pid mem)
+  if count == 0 then (t, 0) else go 0 0 t
+
+def ProcessTable.recvmmsgSyscall (t : ProcessTable) (pid fd msgvec vlen flags timeoutPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let count := min vlen.toNat iovMaxCount.toNat
+  let timeoutBad := timeoutPtr != 0 &&
+    (match t.find? pid with
+     | some p => p.machine.cpu.mem.read64 (timeoutPtr + 8) >= nanosPerSec
+     | none => false)
+  let rec go (i doneCount : Nat) (t1 : ProcessTable) : ProcessTable × UInt64 :=
+    if i >= count then (t1, UInt64.ofNat doneCount)
+    else
+      let msgPtr := msgvec + UInt64.ofNat (i * mmsghdrSize)
+      let (t2, res) := t1.recvmsgSyscall pid fd msgPtr flags
+      if isError res then
+        if doneCount == 0 then (t2, res) else (t2, UInt64.ofNat doneCount)
+      else
+        let mem := match t2.find? pid with
+          | some p => p.machine.cpu.mem.write32
+              (msgPtr + UInt64.ofNat mmsghdrMsgLenOffset) res.toUInt32
+          | none => Memory.zero
+        go (i + 1) (doneCount + 1) (t2.setProcessMemory pid mem)
+  if timeoutBad then (t, errnoValue einval)
+  else if count == 0 then (t, 0) else go 0 0 t
+
 def ProcessTable.socketSyscall (t : ProcessTable) (pid domain typeArg protocol : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -5473,6 +5524,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.recvfromSyscall pid fd buf len flags addr addrlen
       | .sendmsg fd msg flags => t.sendmsgSyscall pid fd msg flags
       | .recvmsg fd msg flags => t.recvmsgSyscall pid fd msg flags
+      | .sendmmsg fd msgvec vlen flags =>
+          t.sendmmsgSyscall pid fd msgvec vlen flags
+      | .recvmmsg fd msgvec vlen flags timeout =>
+          t.recvmmsgSyscall pid fd msgvec vlen flags timeout
       | .getsockname fd addr addrlen => t.socknameSyscall pid fd addr addrlen false
       | .getpeername fd addr addrlen => t.socknameSyscall pid fd addr addrlen true
       | .setsockopt fd level optname optval optlen =>

@@ -316,6 +316,10 @@ abbrev pub msghdrControllenOffset : ℕ
 msghdrControllenOffset = 40
 abbrev pub msghdrFlagsOffset : ℕ
 msghdrFlagsOffset = 48
+abbrev pub mmsghdrSize : ℕ
+mmsghdrSize = 64
+abbrev pub mmsghdrMsgLenOffset : ℕ
+mmsghdrMsgLenOffset = 56
 abbrev pub grndNonblockFlag : ℕ
 grndNonblockFlag = 1
 abbrev pub grndRandomFlag : ℕ
@@ -822,6 +826,10 @@ abbrev pub sysSendmsg : ℕ
 sysSendmsg = 211
 abbrev pub sysRecvmsg : ℕ
 sysRecvmsg = 212
+abbrev pub sysSendmmsg : ℕ
+sysSendmmsg = 269
+abbrev pub sysRecvmmsg : ℕ
+sysRecvmmsg = 243
 abbrev pub sysSetsockopt : ℕ
 sysSetsockopt = 208
 abbrev pub sysGetsockopt : ℕ

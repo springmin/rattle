@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1235 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1243 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1615,10 +1615,12 @@ Implemented in `arm64/lean`:
   source-address reporting (`sockaddr_in`), `sendmsg(211)`/`recvmsg(212)`
   56-byte `struct msghdr` and iovec gather/scatter, zero-iovec send,
   source-name length output and `msghdr` flags/controllen updates,
-  `EFAULT`/`ENOTCONN`/`EBADF`/`EPIPE` paths, loopback `sockaddr_in` parsing,
-  socket queues and peer EOF/EPIPE behavior, tested in
-  `Arm64Example/UserSendRecv.lean`, `Arm64Example/UserSendMsg.lean` and
-  `Arm64Example/UserSocket.lean`;
+  `sendmmsg(269)`/`recvmmsg(243)` 64-byte `mmsghdr` vectors with `msg_len`
+  writes, multi-message gather/scatter, partial-prefix error returns,
+  timeout/zero-vlen validation, `EFAULT`/`ENOTCONN`/`EBADF`/`EPIPE` paths,
+  loopback `sockaddr_in` parsing, socket queues and peer EOF/EPIPE behavior,
+  tested in `Arm64Example/UserSendRecv.lean`, `Arm64Example/UserSendMsg.lean`,
+  `Arm64Example/UserSocket.lean` and `Arm64Example/UserMmsg.lean`;
   `signalfd4` open/update mask, 128-byte `signalfd_siginfo` reads consuming
   pending signals, SIGKILL/SIGSTOP mask rejection, fcntl flags and epoll
   readiness, tested in `Arm64Example/UserSignalfd.lean`; `timerfd_create`/
@@ -1672,7 +1674,7 @@ Implemented in `arm64/lean`:
   memory advice (`madvise.S`), memory locking (`mlock.S`),
   extended open (`openat2.S`),
   timespec epoll wait (`epoll_pwait2.S`), socket send/recv
-  (`sendto_recvfrom.S`, `sendmsg_recvmsg.S`), `gettimeofday.S`,
+  (`sendto_recvfrom.S`, `sendmsg_recvmsg.S`, `sendmmsg_recvmmsg.S`), `gettimeofday.S`,
   anonymous memory files (`memfd.S`),
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
@@ -1879,11 +1881,14 @@ Implemented in `arm64/lean`:
   read/write queues with peer close EOF/EPIPE, `sendto`/`recvfrom` transfers
   with AF_INET source `sockaddr_in` and AF_UNIX unnamed `addrlen=0`,
   `sendmsg`/`recvmsg` 56-byte `msghdr` + iovec gather/scatter with
-  `msg_namelen`/`msg_flags`/`msg_controllen` output updates, shutdown,
-  socket options and getsockname/getpeername; validated by
-  `Arm64Example/UserSendRecv.lean`, `Arm64Example/UserSendMsg.lean`,
-  `arm64-examples/syscalls/sendto_recvfrom.S`,
-  `arm64-examples/syscalls/sendmsg_recvmsg.S` and the compiled freestanding
+  `msg_namelen`/`msg_flags`/`msg_controllen` output updates,
+  `sendmmsg`/`recvmmsg` 64-byte `mmsghdr` vectors with `msg_len` updates,
+  partial-prefix returns, message-vector capping, zero-vlen and timeout
+  validation, shutdown, socket options and getsockname/getpeername; validated
+  by `Arm64Example/UserSendRecv.lean`, `Arm64Example/UserSendMsg.lean`,
+  `Arm64Example/UserMmsg.lean`, `arm64-examples/syscalls/sendto_recvfrom.S`,
+  `arm64-examples/syscalls/sendmsg_recvmsg.S`,
+  `arm64-examples/syscalls/sendmmsg_recvmmsg.S` and the compiled freestanding
   static AArch64 server/client program `arm64-examples/c/socket_echo.c`
   (`c-socket-echo`)
 - `arm64-run` Phase 7 server-level validation: a freestanding static
