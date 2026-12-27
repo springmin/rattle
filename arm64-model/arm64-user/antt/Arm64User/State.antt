@@ -1,0 +1,846 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Executable AArch64 Linux user-process state machine slice mirroring the
+-- Lean process table and syscall dispatcher for process, fd, memory and file
+-- operations. Theorems below relate decoded numbers, dispatcher results and
+-- state transitions.
+from Prim.Native.Nat use ℕ, zero, suc, one, min, max, ◌+◌, ◌-◌
+from std.Bool use Bool, true, false, cond, ◌||◌
+from std.Path use ◌≡◌, refl
+
+unfoldable pub natEq : (a b : ℕ) → Bool
+natEq zero zero = true
+natEq zero (suc _) = false
+natEq (suc _) zero = false
+natEq (suc a) (suc b) = natEq a b
+
+unfoldable pub errnoValue : (e : ℕ) → ℕ
+errnoValue e = 18446744073709551616 - e
+
+-- Word-addressed process memory.
+pub record Memory : Type 0 where
+  word : (address : ℕ) → ℕ
+
+unfoldable pub Memory-empty : Memory
+Memory-empty = record { word = λ _. zero }
+
+unfoldable pub Memory-read : (m : Memory) (address : ℕ) → ℕ
+Memory-read m address = m.word address
+
+unfoldable pub Memory-write : (m : Memory) (address value : ℕ) → Memory
+Memory-write m address value =
+  record m { word = λ x. cond (natEq x address) value (m.word x) }
+
+-- File descriptor kinds and tables.
+pub data FdKind : Type 0 where
+  closed : FdKind
+  stdin : FdKind
+  stdout : FdKind
+  stderr : FdKind
+  file : (fileId : ℕ) → FdKind
+  pipeRead : (pipeId : ℕ) → FdKind
+  pipeWrite : (pipeId : ℕ) → FdKind
+
+pub record FdEntry : Type 0 where
+  kind : FdKind
+  cloexec : Bool
+
+unfoldable pub FdEntry-closed : FdEntry
+FdEntry-closed = record { kind = closed; cloexec = false }
+
+pub record FdTable : Type 0 where
+  entry : (fd : ℕ) → FdEntry
+  limit : ℕ
+
+unfoldable pub FdTable-empty : (limit : ℕ) → FdTable
+FdTable-empty limit =
+  record { entry = λ _. FdEntry-closed; limit = limit }
+
+unfoldable pub FdTable-initial : FdTable
+FdTable-initial =
+  record {
+    entry = λ fd. cond (natEq fd zero)
+      (record { kind = stdin; cloexec = false })
+      (cond (natEq fd one)
+        (record { kind = stdout; cloexec = false })
+        (cond (natEq fd 2)
+          (record { kind = stderr; cloexec = false })
+          FdEntry-closed));
+    limit = 1024 }
+
+unfoldable pub FdTable-lookup : (fds : FdTable) (fd : ℕ) → FdEntry
+FdTable-lookup fds fd = fds.entry fd
+
+unfoldable pub FdTable-set : (fds : FdTable) (fd : ℕ) (e : FdEntry) → FdTable
+FdTable-set fds fd e =
+  record fds { entry = λ x. cond (natEq x fd) e (fds.entry x) }
+
+pub record OpenFile : Type 0 where
+  fileId : ℕ
+  size : ℕ
+  offset : ℕ
+  readable : Bool
+  writable : Bool
+
+unfoldable pub OpenFile-closed : OpenFile
+OpenFile-closed =
+  record { fileId = zero; size = zero; offset = zero; readable = false; writable = false }
+
+unfoldable pub OpenFile-default : (fileId : ℕ) → OpenFile
+OpenFile-default fileId =
+  record { fileId = fileId; size = zero; offset = zero; readable = true; writable = true }
+
+-- Open file descriptions and backing file data (word-addressed memory).
+
+-- Process state and the process table.
+pub record Process : Type 0 where
+  pid : ℕ
+  tid : ℕ
+  ppid : ℕ
+  pgid : ℕ
+  sid : ℕ
+  sp : ℕ
+  pc : ℕ
+  tls : ℕ
+  brk : ℕ
+  mmapNext : ℕ
+  exitCode : ℕ
+  exited : Bool
+  threads : ℕ
+  memory : Memory
+  fds : FdTable
+
+unfoldable pub Process-empty : Process
+Process-empty = record {
+  pid = zero;
+  tid = zero;
+  ppid = zero;
+  pgid = zero;
+  sid = zero;
+  sp = zero;
+  pc = zero;
+  tls = zero;
+  brk = zero;
+  mmapNext = zero;
+  exitCode = zero;
+  exited = false;
+  threads = one;
+  memory = Memory-empty;
+  fds = FdTable-initial }
+
+unfoldable pub Process-initial : Process
+Process-initial = record Process-empty {
+  pid = one;
+  tid = one;
+  pgid = one;
+  sid = one;
+  sp = 1048576;
+  pc = 4096;
+  brk = 268435456;
+  mmapNext = 536870912 }
+
+unfoldable pub Process-setMemory : (p : Process) (m : Memory) → Process
+Process-setMemory p m = record p { memory = m }
+
+unfoldable pub Process-setFds : (p : Process) (f : FdTable) → Process
+Process-setFds p f = record p { fds = f }
+
+unfoldable pub Process-setBrk : (p : Process) (value : ℕ) → Process
+Process-setBrk p value = record p { brk = value }
+
+unfoldable pub Process-setMmapNext : (p : Process) (value : ℕ) → Process
+Process-setMmapNext p value = record p { mmapNext = value }
+
+unfoldable pub Process-setExit : (p : Process) (code : ℕ) → Process
+Process-setExit p code = record p { exited = true; exitCode = code }
+
+unfoldable pub Process-cloneChild : (p : Process) (childPid : ℕ) → Process
+Process-cloneChild p childPid = record p {
+  pid = childPid;
+  tid = childPid;
+  ppid = p.pid;
+  threads = one;
+  exited = false;
+  exitCode = zero }
+
+pub record Table : Type 0 where
+  current : Process
+  processes : (pid : ℕ) → Process
+  nextPid : ℕ
+  nextTid : ℕ
+  nextFileId : ℕ
+  openFiles : (fileId : ℕ) → OpenFile
+  fileData : (fileId : ℕ) → Memory
+
+unfoldable pub Table-empty : Table
+Table-empty = record {
+  current = Process-empty;
+  processes = λ _. Process-empty;
+  nextPid = one;
+  nextTid = one;
+  nextFileId = one;
+  openFiles = λ _. OpenFile-closed;
+  fileData = λ _. Memory-empty }
+
+unfoldable pub Table-initial : Table
+Table-initial = record {
+  current = Process-initial;
+  processes = λ pid. cond (natEq pid one) Process-initial Process-empty;
+  nextPid = 2;
+  nextTid = 2;
+  nextFileId = one;
+  openFiles = λ _. OpenFile-closed;
+  fileData = λ _. Memory-empty }
+
+unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
+Table-putCurrent t p =
+  record t {
+    current = p;
+    processes = λ pid. cond (natEq pid p.pid) p (t.processes pid) }
+
+unfoldable pub Table-setOpenFile : (t : Table) (fileId : ℕ) (of : OpenFile) → Table
+Table-setOpenFile t fileId of =
+  record t {
+    openFiles = λ id. cond (natEq id fileId) of (t.openFiles id) }
+
+unfoldable pub Table-setFileData : (t : Table) (fileId : ℕ) (m : Memory) → Table
+Table-setFileData t fileId m =
+  record t {
+    fileData = λ id. cond (natEq id fileId) m (t.fileData id) }
+
+unfoldable pub Table-setFd : (t : Table) (fd : ℕ) (e : FdEntry) → Table
+Table-setFd t fd e =
+  Table-putCurrent t (Process-setFds t.current (FdTable-set t.current.fds fd e))
+
+unfoldable pub Table-addChild : (t : Table) (childPid : ℕ) → Table
+Table-addChild t childPid =
+  record t {
+    nextPid = max t.nextPid (childPid + one);
+    nextTid = t.nextTid + one;
+    processes = λ pid. cond (natEq pid childPid)
+      (Process-cloneChild t.current childPid) (t.processes pid) }
+
+-- Word-range copy used by file read/write paths.
+unfoldable pub Memory-copy : (src : Memory) (srcAddr : ℕ) (dst : Memory)
+    (dstAddr : ℕ) (count : ℕ) → Memory
+Memory-copy src srcAddr dst dstAddr zero = dst
+Memory-copy src srcAddr dst dstAddr (suc n) =
+  Memory-copy src (srcAddr + one)
+    (Memory-write dst dstAddr (Memory-read src srcAddr))
+    (dstAddr + one) n
+
+-- System calls represented by the model.
+pub data SyscallName : Type 0 where
+  read : SyscallName
+  write : SyscallName
+  close : SyscallName
+  getpid : SyscallName
+  getppid : SyscallName
+  gettid : SyscallName
+  brk : SyscallName
+  mmap : SyscallName
+  pread64 : SyscallName
+  pwrite64 : SyscallName
+  lseek : SyscallName
+  exit : SyscallName
+  exitGroup : SyscallName
+  clone : SyscallName
+  unknown : SyscallName
+
+
+pub record Call : Type 0 where
+  number : ℕ
+  a0 : ℕ
+  a1 : ℕ
+  a2 : ℕ
+  a3 : ℕ
+  a4 : ℕ
+  a5 : ℕ
+
+unfoldable pub Call-blank : Call
+Call-blank = record {
+  number = zero; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub decodeSyscall : (number : ℕ) → SyscallName
+decodeSyscall number =
+  cond (natEq number 57) close
+  (cond (natEq number 62) lseek
+  (cond (natEq number 63) read
+  (cond (natEq number 64) write
+  (cond (natEq number 67) pread64
+  (cond (natEq number 68) pwrite64
+  (cond (natEq number 93) exit
+  (cond (natEq number 94) exitGroup
+  (cond (natEq number 172) getpid
+  (cond (natEq number 173) getppid
+  (cond (natEq number 178) gettid
+  (cond (natEq number 214) brk
+  (cond (natEq number 220) clone
+  (cond (natEq number 222) mmap unknown)))))))))))))
+
+-- Dispatcher helpers per file-descriptor kind.
+unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
+Table-putCurrentAndFileRead t c fileId =
+  let of = t.openFiles fileId in
+  let n = min c.a2 (of.size - of.offset) in
+  let m = Memory-copy (t.fileData fileId) of.offset t.current.memory c.a1 n in
+  let of' = record of { offset = of.offset + n } in
+  let t1 = Table-setOpenFile t fileId of' in
+  let t2 = Table-putCurrent t1 (Process-setMemory t.current m) in
+  (t2, n)
+
+unfoldable pub SysRead-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
+SysRead-kind t c closed = (t, errnoValue 9)
+SysRead-kind t c stdin = (t, zero)
+SysRead-kind t c stdout = (t, errnoValue 9)
+SysRead-kind t c stderr = (t, errnoValue 9)
+SysRead-kind t c (pipeRead _) = (t, errnoValue 9)
+SysRead-kind t c (pipeWrite _) = (t, errnoValue 9)
+SysRead-kind t c (file fileId) =
+  cond (t.openFiles fileId).readable
+    (Table-putCurrentAndFileRead t c fileId)
+    (t, errnoValue 9)
+
+unfoldable pub SysRead : (t : Table) (c : Call) → Table × ℕ
+SysRead t c = SysRead-kind t c (FdTable-lookup t.current.fds c.a0).kind
+
+unfoldable pub Table-writeFile : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
+Table-writeFile t c fileId =
+  let of = t.openFiles fileId in
+  let m = Memory-copy t.current.memory c.a1 (t.fileData fileId) of.offset c.a2 in
+  let of' = record of {
+    offset = of.offset + c.a2;
+    size = max of.size (of.offset + c.a2) } in
+  let t1 = Table-setOpenFile t fileId of' in
+  let t2 = Table-setFileData t1 fileId m in
+  (t2, c.a2)
+
+unfoldable pub SysWrite-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
+SysWrite-kind t c closed = (t, errnoValue 9)
+SysWrite-kind t c stdin = (t, errnoValue 9)
+SysWrite-kind t c stdout = (t, c.a2)
+SysWrite-kind t c stderr = (t, c.a2)
+SysWrite-kind t c (pipeRead _) = (t, errnoValue 9)
+SysWrite-kind t c (pipeWrite _) = (t, errnoValue 9)
+SysWrite-kind t c (file fileId) =
+  cond (t.openFiles fileId).writable
+    (Table-writeFile t c fileId)
+    (t, errnoValue 9)
+
+unfoldable pub SysWrite : (t : Table) (c : Call) → Table × ℕ
+SysWrite t c = SysWrite-kind t c (FdTable-lookup t.current.fds c.a0).kind
+
+unfoldable pub Table-preadFile : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
+Table-preadFile t c fileId =
+  let of = t.openFiles fileId in
+  let n = min c.a2 (of.size - c.a3) in
+  let m = Memory-copy (t.fileData fileId) c.a3 t.current.memory c.a1 n in
+  (Table-putCurrent t (Process-setMemory t.current m), n)
+
+unfoldable pub SysPread-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
+SysPread-kind t c closed = (t, errnoValue 9)
+SysPread-kind t c stdin = (t, errnoValue 9)
+SysPread-kind t c stdout = (t, errnoValue 9)
+SysPread-kind t c stderr = (t, errnoValue 9)
+SysPread-kind t c (pipeRead _) = (t, errnoValue 9)
+SysPread-kind t c (pipeWrite _) = (t, errnoValue 9)
+SysPread-kind t c (file fileId) =
+  cond (t.openFiles fileId).readable
+    (Table-preadFile t c fileId)
+    (t, errnoValue 9)
+
+unfoldable pub SysPread : (t : Table) (c : Call) → Table × ℕ
+SysPread t c = SysPread-kind t c (FdTable-lookup t.current.fds c.a0).kind
+
+unfoldable pub Table-pwriteFile : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
+Table-pwriteFile t c fileId =
+  let of = t.openFiles fileId in
+  let m = Memory-copy t.current.memory c.a1 (t.fileData fileId) c.a3 c.a2 in
+  let of' = record of { size = max of.size (c.a3 + c.a2) } in
+  let t1 = Table-setFileData t fileId m in
+  let t2 = Table-setOpenFile t1 fileId of' in
+  (t2, c.a2)
+
+unfoldable pub SysPwrite-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
+SysPwrite-kind t c closed = (t, errnoValue 9)
+SysPwrite-kind t c stdin = (t, errnoValue 9)
+SysPwrite-kind t c stdout = (t, errnoValue 9)
+SysPwrite-kind t c stderr = (t, errnoValue 9)
+SysPwrite-kind t c (pipeRead _) = (t, errnoValue 9)
+SysPwrite-kind t c (pipeWrite _) = (t, errnoValue 9)
+SysPwrite-kind t c (file fileId) =
+  cond (t.openFiles fileId).writable
+    (Table-pwriteFile t c fileId)
+    (t, errnoValue 9)
+
+unfoldable pub SysPwrite : (t : Table) (c : Call) → Table × ℕ
+SysPwrite t c = SysPwrite-kind t c (FdTable-lookup t.current.fds c.a0).kind
+
+unfoldable pub Table-lseekFile : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
+Table-lseekFile t c fileId =
+  let of = t.openFiles fileId in
+  let newOff = cond (natEq c.a2 zero) c.a1
+    (cond (natEq c.a2 one) (of.offset + c.a1) (of.size + c.a1)) in
+  let of' = record of { offset = newOff } in
+  (Table-setOpenFile t fileId of', newOff)
+
+unfoldable pub SysLseek-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
+SysLseek-kind t c closed = (t, errnoValue 9)
+SysLseek-kind t c stdin = (t, errnoValue 9)
+SysLseek-kind t c stdout = (t, errnoValue 9)
+SysLseek-kind t c stderr = (t, errnoValue 9)
+SysLseek-kind t c (pipeRead _) = (t, errnoValue 9)
+SysLseek-kind t c (pipeWrite _) = (t, errnoValue 9)
+SysLseek-kind t c (file fileId) =
+  cond (natEq c.a2 zero || natEq c.a2 one || natEq c.a2 2)
+    (Table-lseekFile t c fileId)
+    (t, errnoValue 22)
+
+unfoldable pub SysLseek : (t : Table) (c : Call) → Table × ℕ
+SysLseek t c = SysLseek-kind t c (FdTable-lookup t.current.fds c.a0).kind
+
+unfoldable pub SysClose-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
+SysClose-kind t c closed = (t, errnoValue 9)
+SysClose-kind t c stdin = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c stdout = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c stderr = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (file _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (pipeRead _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (pipeWrite _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+
+unfoldable pub SysClose : (t : Table) (c : Call) → Table × ℕ
+SysClose t c = SysClose-kind t c (FdTable-lookup t.current.fds c.a0).kind
+
+unfoldable pub SysGetpid : (t : Table) (c : Call) → Table × ℕ
+SysGetpid t c = (t, t.current.pid)
+
+unfoldable pub SysGetppid : (t : Table) (c : Call) → Table × ℕ
+SysGetppid t c = (t, t.current.ppid)
+
+unfoldable pub SysGettid : (t : Table) (c : Call) → Table × ℕ
+SysGettid t c = (t, t.current.tid)
+
+unfoldable pub SysBrk : (t : Table) (c : Call) → Table × ℕ
+SysBrk t c =
+  cond (natEq c.a0 zero)
+    (t, t.current.brk)
+    (Table-putCurrent t (Process-setBrk t.current c.a0), c.a0)
+
+unfoldable pub SysMmap : (t : Table) (c : Call) → Table × ℕ
+SysMmap t c =
+  let base = cond (natEq c.a0 zero) t.current.mmapNext c.a0 in
+  (Table-putCurrent t (Process-setMmapNext t.current (base + c.a1)), base)
+
+unfoldable pub SysExit : (t : Table) (c : Call) → Table × ℕ
+SysExit t c =
+  (Table-putCurrent t (Process-setExit t.current c.a0), zero)
+
+unfoldable pub SysClone : (t : Table) (c : Call) → Table × ℕ
+SysClone t c = (Table-addChild t t.nextTid, t.nextTid)
+
+unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
+dispatch t c read = SysRead t c
+dispatch t c write = SysWrite t c
+dispatch t c close = SysClose t c
+dispatch t c getpid = SysGetpid t c
+dispatch t c getppid = SysGetppid t c
+dispatch t c gettid = SysGettid t c
+dispatch t c brk = SysBrk t c
+dispatch t c mmap = SysMmap t c
+dispatch t c pread64 = SysPread t c
+dispatch t c pwrite64 = SysPwrite t c
+dispatch t c lseek = SysLseek t c
+dispatch t c exit = SysExit t c
+dispatch t c exitGroup = SysExit t c
+dispatch t c clone = SysClone t c
+dispatch t c unknown = (t, errnoValue 38)
+
+unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
+runSyscall t c = dispatch t c (decodeSyscall c.number)
+
+-- A concrete table with fd 3 open on file 1 ("wdir/a.txt" analog):
+-- file 1 contains words 10,20,30,40 and process memory has words 99,98 at 8,9.
+unfoldable pub s0 : Memory
+s0 = Memory-write (Memory-write Memory-empty 8 99) 9 98
+
+unfoldable pub file1 : Memory
+file1 = Memory-write (Memory-write (Memory-write (Memory-write Memory-empty 0 10) 1 20) 2 30) 3 40
+
+unfoldable pub demoFds : FdTable
+demoFds = FdTable-set FdTable-initial 3
+  (record { kind = file 1; cloexec = false })
+
+unfoldable pub demoTable : Table
+demoTable = record Table-initial {
+  current = record Process-initial { memory = s0; fds = demoFds };
+  openFiles = λ id. cond (natEq id 1)
+    (record { fileId = 1; size = 4; offset = zero; readable = true; writable = true })
+    OpenFile-closed;
+  fileData = λ id. cond (natEq id 1) file1 Memory-empty;
+  nextFileId = 2 }
+
+-- Demo calls.
+unfoldable pub callGetpid : Call
+callGetpid = record { number = 172; a0 = zero; a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRead : Call
+callRead = record { number = 63; a0 = 3; a1 = zero; a2 = 2; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callWrite : Call
+callWrite = record { number = 64; a0 = 3; a1 = 8; a2 = 2; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callClose : Call
+callClose = record { number = 57; a0 = 3; a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPread : Call
+callPread = record { number = 67; a0 = 3; a1 = 4; a2 = 2; a3 = 1; a4 = zero; a5 = zero }
+
+unfoldable pub callPwrite : Call
+callPwrite = record { number = 68; a0 = 3; a1 = 8; a2 = 2; a3 = 1; a4 = zero; a5 = zero }
+
+unfoldable pub callLseek : Call
+callLseek = record { number = 62; a0 = 3; a1 = 3; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callBrk : Call
+callBrk = record { number = 214; a0 = 314572800; a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMmap : Call
+callMmap = record { number = 222; a0 = 671088640; a1 = 8192; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callExit : Call
+callExit = record { number = 93; a0 = 7; a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callClone : Call
+callClone = record { number = 220; a0 = zero; a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callUnknown : Call
+callUnknown = record { number = 999; a0 = zero; a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+-- ## Decoding and dispatcher theorems
+
+decode_read : decodeSyscall 63 ≡ read
+unfolding decodeSyscall natEq
+decode_read = refl
+
+decode_write : decodeSyscall 64 ≡ write
+unfolding decodeSyscall natEq
+decode_write = refl
+
+decode_close : decodeSyscall 57 ≡ close
+unfolding decodeSyscall natEq
+decode_close = refl
+
+decode_getpid : decodeSyscall 172 ≡ getpid
+unfolding decodeSyscall natEq
+decode_getpid = refl
+
+decode_pread64 : decodeSyscall 67 ≡ pread64
+unfolding decodeSyscall natEq
+decode_pread64 = refl
+
+decode_pwrite64 : decodeSyscall 68 ≡ pwrite64
+unfolding decodeSyscall natEq
+decode_pwrite64 = refl
+
+decode_clone : decodeSyscall 220 ≡ clone
+unfolding decodeSyscall natEq
+decode_clone = refl
+
+decode_unknown : decodeSyscall 999 ≡ unknown
+unfolding decodeSyscall natEq
+decode_unknown = refl
+
+dispatch_getpid : (t : Table) (c : Call) →
+    dispatch t c getpid ≡ (t, t.current.pid)
+unfolding dispatch SysGetpid
+dispatch_getpid t c = refl
+
+dispatch_getppid : (t : Table) (c : Call) →
+    dispatch t c getppid ≡ (t, t.current.ppid)
+unfolding dispatch SysGetppid
+dispatch_getppid t c = refl
+
+dispatch_gettid : (t : Table) (c : Call) →
+    dispatch t c gettid ≡ (t, t.current.tid)
+unfolding dispatch SysGettid
+dispatch_gettid t c = refl
+
+dispatch_unknown : (t : Table) (c : Call) →
+    dispatch t c unknown ≡ (t, errnoValue 38)
+unfolding dispatch errnoValue
+dispatch_unknown t c = refl
+
+close_kind_closed : (t : Table) (c : Call) →
+    SysClose-kind t c closed ≡ (t, errnoValue 9)
+unfolding SysClose-kind errnoValue
+close_kind_closed t c = refl
+
+close_kind_file : (t : Table) (c : Call) (fileId : ℕ) →
+    SysClose-kind t c (file fileId) ≡ (Table-setFd t c.a0 FdEntry-closed, zero)
+unfolding SysClose-kind
+close_kind_file t c fileId = refl
+
+run_getpid : (t : Table) →
+    runSyscall t callGetpid ≡ (t, t.current.pid)
+unfolding runSyscall decodeSyscall dispatch SysGetpid natEq callGetpid
+run_getpid t = refl
+
+run_unknown : (t : Table) →
+    runSyscall t callUnknown ≡ (t, errnoValue 38)
+unfolding runSyscall decodeSyscall dispatch errnoValue natEq callUnknown
+run_unknown t = refl
+
+run_exit_code : (t : Table) →
+    (runSyscall t callExit).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysExit natEq callExit
+run_exit_code t = refl
+
+run_exit_exited : (t : Table) →
+    ((runSyscall t callExit).0.current.exited) ≡ true
+unfolding runSyscall decodeSyscall dispatch SysExit Process-setExit Table-putCurrent natEq callExit
+run_exit_exited t = refl
+
+run_exit_code_value : (t : Table) →
+    ((runSyscall t callExit).0.current.exitCode) ≡ 7
+unfolding runSyscall decodeSyscall dispatch SysExit Process-setExit Table-putCurrent natEq callExit
+run_exit_code_value t = refl
+
+clone_returns_old_tid : (t : Table) (c : Call) →
+    (SysClone t c).1 ≡ t.nextTid
+unfolding SysClone
+clone_returns_old_tid t c = refl
+
+clone_increments_next_tid : (t : Table) (c : Call) →
+    (SysClone t c).0.nextTid ≡ t.nextTid + one
+unfolding SysClone Table-addChild
+clone_increments_next_tid t c = refl
+
+clone_increments_next_pid : (t : Table) (c : Call) (childPid : ℕ) →
+    (Table-addChild t childPid).nextPid ≡ max t.nextPid (childPid + one)
+unfolding Table-addChild
+clone_increments_next_pid t c childPid = refl
+
+natEq-self : (n : ℕ) → natEq n n ≡ true
+unfolding natEq
+natEq-self zero = refl
+natEq-self (suc n) = natEq-self n
+
+memory_write_read_same : (m : Memory) (address value : ℕ) →
+    Memory-read (Memory-write m address value) address ≡ value
+unfolding Memory-read Memory-write
+memory_write_read_same m address value = rw (natEq-self address)
+
+run_read_code : (runSyscall demoTable callRead).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysRead SysRead-kind Table-putCurrentAndFileRead
+  natEq demoTable callRead Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Table-setOpenFile Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed
+  s0 file1 demoFds
+run_read_code = refl
+
+run_read_word0 :
+    Memory-read ((runSyscall demoTable callRead).0.current.memory) zero ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysRead SysRead-kind Table-putCurrentAndFileRead
+  natEq demoTable callRead Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Table-setOpenFile Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_read_word0 = refl
+
+run_read_word1 :
+    Memory-read ((runSyscall demoTable callRead).0.current.memory) one ≡ 20
+unfolding runSyscall decodeSyscall dispatch SysRead SysRead-kind Table-putCurrentAndFileRead
+  natEq demoTable callRead Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Table-setOpenFile Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_read_word1 = refl
+
+run_read_word8_preserved :
+    Memory-read ((runSyscall demoTable callRead).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysRead SysRead-kind Table-putCurrentAndFileRead
+  natEq demoTable callRead Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Table-setOpenFile Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_read_word8_preserved = refl
+
+run_read_offset :
+    ((runSyscall demoTable callRead).0.openFiles one).offset ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysRead SysRead-kind Table-putCurrentAndFileRead
+  natEq demoTable callRead Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Table-setOpenFile Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_read_offset = refl
+
+run_read_size :
+    ((runSyscall demoTable callRead).0.openFiles one).size ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysRead SysRead-kind Table-putCurrentAndFileRead
+  natEq demoTable callRead Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Table-setOpenFile Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_read_size = refl
+
+run_write_code : (runSyscall demoTable callWrite).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysWrite SysWrite-kind Table-writeFile
+  natEq demoTable callWrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_write_code = refl
+
+run_write_file_word0 :
+    Memory-read ((runSyscall demoTable callWrite).0.fileData one) zero ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysWrite SysWrite-kind Table-writeFile
+  natEq demoTable callWrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_write_file_word0 = refl
+
+run_write_file_word2 :
+    Memory-read ((runSyscall demoTable callWrite).0.fileData one) 2 ≡ 30
+unfolding runSyscall decodeSyscall dispatch SysWrite SysWrite-kind Table-writeFile
+  natEq demoTable callWrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_write_file_word2 = refl
+
+run_write_offset :
+    ((runSyscall demoTable callWrite).0.openFiles one).offset ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysWrite SysWrite-kind Table-writeFile
+  natEq demoTable callWrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_write_offset = refl
+
+run_pread_code : (runSyscall demoTable callPread).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysPread SysPread-kind Table-preadFile
+  natEq demoTable callPread Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pread_code = refl
+
+run_pread_word4 :
+    Memory-read ((runSyscall demoTable callPread).0.current.memory) 4 ≡ 20
+unfolding runSyscall decodeSyscall dispatch SysPread SysPread-kind Table-preadFile
+  natEq demoTable callPread Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pread_word4 = refl
+
+run_pread_word5 :
+    Memory-read ((runSyscall demoTable callPread).0.current.memory) 5 ≡ 30
+unfolding runSyscall decodeSyscall dispatch SysPread SysPread-kind Table-preadFile
+  natEq demoTable callPread Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pread_word5 = refl
+
+run_pread_offset_unchanged :
+    ((runSyscall demoTable callPread).0.openFiles one).offset ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPread SysPread-kind Table-preadFile
+  natEq demoTable callPread Table-initial Process-initial Process-empty Table-putCurrent
+  Process-setMemory Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pread_offset_unchanged = refl
+
+run_pwrite_code : (runSyscall demoTable callPwrite).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysPwrite SysPwrite-kind Table-pwriteFile
+  natEq demoTable callPwrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pwrite_code = refl
+
+run_pwrite_file_word1 :
+    Memory-read ((runSyscall demoTable callPwrite).0.fileData one) one ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysPwrite SysPwrite-kind Table-pwriteFile
+  natEq demoTable callPwrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pwrite_file_word1 = refl
+
+run_pwrite_file_word2 :
+    Memory-read ((runSyscall demoTable callPwrite).0.fileData one) 2 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysPwrite SysPwrite-kind Table-pwriteFile
+  natEq demoTable callPwrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pwrite_file_word2 = refl
+
+run_pwrite_offset_unchanged :
+    ((runSyscall demoTable callPwrite).0.openFiles one).offset ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPwrite SysPwrite-kind Table-pwriteFile
+  natEq demoTable callPwrite Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile Table-setFileData Memory-copy Memory-read Memory-write
+  FdTable-lookup FdTable-set FdTable-initial FdEntry-closed OpenFile-closed s0 file1 demoFds
+run_pwrite_offset_unchanged = refl
+
+run_lseek_code : (runSyscall demoTable callLseek).1 ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysLseek SysLseek-kind Table-lseekFile
+  natEq demoTable callLseek Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile FdTable-lookup FdTable-set FdTable-initial FdEntry-closed
+  OpenFile-closed s0 file1 demoFds
+run_lseek_code = refl
+
+run_lseek_offset :
+    ((runSyscall demoTable callLseek).0.openFiles one).offset ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysLseek SysLseek-kind Table-lseekFile
+  natEq demoTable callLseek Table-initial Process-initial Process-empty Table-putCurrent
+  Table-setOpenFile FdTable-lookup FdTable-set FdTable-initial FdEntry-closed
+  OpenFile-closed s0 file1 demoFds
+run_lseek_offset = refl
+
+run_close_code : (runSyscall demoTable callClose).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysClose SysClose-kind natEq demoTable callClose
+  Table-initial Process-initial Process-empty Table-putCurrent Table-setFd Process-setFds
+  FdTable-set FdTable-initial FdTable-lookup FdEntry-closed
+  OpenFile-closed s0 file1 demoFds
+run_close_code = refl
+
+run_brk_code : (runSyscall demoTable callBrk).1 ≡ 314572800
+unfolding runSyscall decodeSyscall dispatch SysBrk natEq demoTable callBrk
+  Table-initial Process-initial Process-empty Table-putCurrent Process-setBrk
+  OpenFile-closed s0 file1 demoFds
+run_brk_code = refl
+
+run_brk_value :
+    ((runSyscall demoTable callBrk).0.current.brk) ≡ 314572800
+unfolding runSyscall decodeSyscall dispatch SysBrk natEq demoTable callBrk
+  Table-initial Process-initial Process-empty Table-putCurrent Process-setBrk
+  OpenFile-closed s0 file1 demoFds
+run_brk_value = refl
+
+run_mmap_code : (runSyscall demoTable callMmap).1 ≡ 671088640
+unfolding runSyscall decodeSyscall dispatch SysMmap natEq demoTable callMmap
+  Table-initial Process-initial Process-empty Table-putCurrent Process-setMmapNext
+  OpenFile-closed s0 file1 demoFds
+run_mmap_code = refl
+
+run_mmap_next :
+    ((runSyscall demoTable callMmap).0.current.mmapNext) ≡ 671096832
+unfolding runSyscall decodeSyscall dispatch SysMmap natEq demoTable callMmap
+  Table-initial Process-initial Process-empty Table-putCurrent Process-setMmapNext
+  OpenFile-closed s0 file1 demoFds
+run_mmap_next = refl
+
+run_clone_code : (runSyscall demoTable callClone).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysClone natEq demoTable callClone
+  Table-initial Process-initial Process-empty Table-addChild Process-cloneChild
+  OpenFile-closed s0 file1 demoFds
+run_clone_code = refl
+
+run_clone_next_tid : (runSyscall demoTable callClone).0.nextTid ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysClone natEq demoTable callClone
+  Table-initial Process-initial Process-empty Table-addChild Process-cloneChild
+  OpenFile-closed s0 file1 demoFds
+run_clone_next_tid = refl
+
+run_clone_child_pid :
+    ((runSyscall demoTable callClone).0.processes 2).pid ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysClone natEq demoTable callClone
+  Table-initial Process-initial Process-empty Table-addChild Process-cloneChild
+  OpenFile-closed s0 file1 demoFds
+run_clone_child_pid = refl
+
+run_clone_child_ppid :
+    ((runSyscall demoTable callClone).0.processes 2).ppid ≡ one
+unfolding runSyscall decodeSyscall dispatch SysClone natEq demoTable callClone
+  Table-initial Process-initial Process-empty Table-addChild Process-cloneChild
+  OpenFile-closed s0 file1 demoFds
+run_clone_child_ppid = refl
