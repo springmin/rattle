@@ -50,6 +50,22 @@ abbrev pub sysPwritev : ℕ
 sysPwritev = 70
 abbrev pub sysSendfile : ℕ
 sysSendfile = 71
+abbrev pub sysVmsplice : ℕ
+sysVmsplice = 75
+abbrev pub sysSplice : ℕ
+sysSplice = 76
+abbrev pub sysTee : ℕ
+sysTee = 77
+abbrev pub spliceFMove : ℕ
+spliceFMove = 1
+abbrev pub spliceFNonblock : ℕ
+spliceFNonblock = 2
+abbrev pub spliceFMore : ℕ
+spliceFMore = 4
+abbrev pub spliceFGift : ℕ
+spliceFGift = 8
+abbrev pub spliceSupportedFlagsMask : ℕ
+spliceSupportedFlagsMask = 15
 abbrev pub sysSync : ℕ
 sysSync = 81
 abbrev pub sysSyncfs : ℕ

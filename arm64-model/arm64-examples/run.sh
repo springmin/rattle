@@ -592,6 +592,12 @@ set +e; ( cd "$tmp" && "$runner" ./sendfile_sync ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sendfile_sync failed: exit=$rc" >&2; exit 1; }
 echo "ok sendfile_sync: exit=$rc"
 
+# splice: vmsplice/splice/tee pipe/file transfers, offsets, flags and EOF/EAGAIN
+build "$here/syscalls/splice.S" "$tmp/splice"
+set +e; ( cd "$tmp" && "$runner" ./splice ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "splice failed: exit=$rc" >&2; exit 1; }
+echo "ok splice: exit=$rc"
+
 # posix_timer: timer_create/settime/gettime/getoverrun/delete lifecycle
 build "$here/syscalls/posix_timer.S" "$tmp/posix_timer"
 set +e; "$runner" "$tmp/posix_timer"; rc=$?; set -e

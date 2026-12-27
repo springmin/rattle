@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1345 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1361 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1616,7 +1616,11 @@ Implemented in `arm64/lean`:
   `Arm64Example/UserFileAdvice.lean`; `sendfile(71)` file-to-file and
   file-to-socket copying with implicit/explicit offset updates and access-mode
   validation, plus `sync(81)`/`syncfs(267)`, tested in
-  `Arm64Example/UserSendfile.lean`; extended attributes
+  `Arm64Example/UserSendfile.lean`; `vmsplice(75)`/`splice(76)`/`tee(77)`
+  pipe/file transfer semantics with user iovec scatter/gather, source/output
+  offset-pointer updates, flags/access-mode/dir validation, `ESPIPE`/`EAGAIN`/
+  `EPIPE`/EOF handling and file seal checks, tested in
+  `Arm64Example/UserSplice.lean`; extended attributes
   `setxattr`/`lsetxattr`/`fsetxattr`, `getxattr`/`lgetxattr`/`fgetxattr`,
   `listxattr`/`llistxattr`/`flistxattr` and
   `removexattr`/`lremovexattr`/`fremovexattr` with size-query semantics,
@@ -1710,7 +1714,7 @@ Implemented in `arm64/lean`:
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
-  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
+  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`, `splice.S`,
   `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
@@ -1897,12 +1901,15 @@ Implemented in `arm64/lean`:
   with zero-filled extension and `ESPIPE` on non-files, plus `ioctl`
   FIOCLEX/FIONCLEX/FIONREAD/FIONBIO common descriptor requests,
   `readahead`/`fadvise64`/`sync_file_range` advisory validation,
-  `sendfile` file-to-file/socket copying, `sync`/`syncfs`, and extended
+  `sendfile` file-to-file/socket copying, `vmsplice`/`splice`/`tee`
+  pipe-and-file zero-copy style transfers with iovec handling, explicit
+  offset pointers, flag/mode validation and EOF/EAGAIN semantics,
+  `sync`/`syncfs`, and extended
   attributes (`setxattr`/`getxattr`/`listxattr`/`removexattr` and l*/f*
   variants with flag/size-query semantics and rename/unlink path updates),
   tested by `arm64-examples/syscalls/file_meta.S`, `pread_pwrite.S`,
-  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S` and
-  `xattr.S`
+  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
+  `splice.S` and `xattr.S`
 - `arm64-run` event notification and statx: `eventfd2`, `epoll_create1`,
   `epoll_ctl` (ADD/DEL/MOD, dispatch to eventfd/pipe/file readiness), `epoll_pwait`
   event packing, and `statx` regular/directory/symlink metadata; validated by

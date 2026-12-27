@@ -4108,6 +4108,282 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                                             st := s'.setReg (x 0) (UInt64.ofNat n)
                                       | _ => st := s'.setReg (x 0) (errnoValue einval)
                       | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysVmsplice then
+              let fd := s'.getReg (x 0)
+              let iov := s'.getReg (x 1)
+              let iovcnt := (s'.getReg (x 2)).toNat
+              let flags := s'.getReg (x 3)
+              if (flags &&& ~~~Linux.spliceSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .pipeWrite pipeId =>
+                        match parseIovecEntries s'.mem iov iovcnt with
+                        | none => st := s'.setReg (x 0) (errnoValue einval)
+                        | some (entries, total) =>
+                            if total == 0 then
+                              st := s'.setReg (x 0) 0
+                            else if !pipeHasReader processes pipeId then
+                              st := s'.setReg (x 0) (errnoValue epipe)
+                            else
+                              match pipeLookup? pipes pipeId with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some bufPipe =>
+                                  let data := gatherIovecBytes s'.mem entries
+                                  pipes := pipeSet pipes pipeId (bufPipe ++ data)
+                                  st := s'.setReg (x 0) (UInt64.ofNat total)
+                    | .pipeRead pipeId =>
+                        match parseIovecEntries s'.mem iov iovcnt with
+                        | none => st := s'.setReg (x 0) (errnoValue einval)
+                        | some (entries, total) =>
+                            if total == 0 then
+                              st := s'.setReg (x 0) 0
+                            else
+                              match pipeLookup? pipes pipeId with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some bufPipe =>
+                                  if bufPipe.size == 0 then
+                                    if pipeHasWriter processes pipeId then
+                                      st := s'.setReg (x 0) (errnoValue eagain)
+                                    else
+                                      st := s'.setReg (x 0) 0
+                                  else
+                                    let n := min total bufPipe.size
+                                    let chunk := bufPipe.extract 0 n
+                                    let rest := bufPipe.extract n bufPipe.size
+                                    let (mem', got) := scatterPipeBytes s'.mem entries chunk
+                                    pipes := pipeSet pipes pipeId rest
+                                    st := { (s'.setReg (x 0) (UInt64.ofNat got)) with mem := mem' }
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysTee then
+              let fdIn := s'.getReg (x 0)
+              let fdOut := s'.getReg (x 1)
+              let len := min (s'.getReg (x 2)).toNat 16_777_216
+              let flags := s'.getReg (x 3)
+              if (flags &&& ~~~Linux.spliceSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fdIn, proc.fds.lookup fdOut with
+                | none, _ | _, none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some inEntry, some outEntry =>
+                    let inIsPipe := match inEntry.kind with
+                      | .pipeRead _ | .pipeWrite _ => true
+                      | _ => false
+                    let outIsPipe := match outEntry.kind with
+                      | .pipeRead _ | .pipeWrite _ => true
+                      | _ => false
+                    if !inIsPipe || !outIsPipe then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      match inEntry.kind, outEntry.kind with
+                      | .pipeRead inId, .pipeWrite outId =>
+                          if len == 0 then
+                            st := s'.setReg (x 0) 0
+                          else if !pipeHasReader processes outId then
+                            st := s'.setReg (x 0) (errnoValue epipe)
+                          else
+                            match pipeLookup? pipes inId, pipeLookup? pipes outId with
+                            | none, _ | _, none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some inBuf, some outBuf =>
+                                if inBuf.size == 0 then
+                                  if pipeHasWriter processes inId then
+                                    st := s'.setReg (x 0) (errnoValue eagain)
+                                  else
+                                    st := s'.setReg (x 0) 0
+                                else
+                                  let n := min len inBuf.size
+                                  let chunk := inBuf.extract 0 n
+                                  pipes := pipeSet pipes outId (outBuf ++ chunk)
+                                  st := s'.setReg (x 0) (UInt64.ofNat n)
+                      | _, _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysSplice then
+              let fdIn := s'.getReg (x 0)
+              let offIn := s'.getReg (x 1)
+              let fdOut := s'.getReg (x 2)
+              let offOut := s'.getReg (x 3)
+              let len := min (s'.getReg (x 4)).toNat 16_777_216
+              let flags := s'.getReg (x 5)
+              match proc.fds.lookup fdIn, proc.fds.lookup fdOut with
+              | none, _ | _, none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some inEntry, some outEntry =>
+                  let inIsPipe := match inEntry.kind with
+                    | .pipeRead _ | .pipeWrite _ => true
+                    | _ => false
+                  let outIsPipe := match outEntry.kind with
+                    | .pipeRead _ | .pipeWrite _ => true
+                    | _ => false
+                  let inputOk := match inEntry.kind with
+                    | .pipeRead _ => true
+                    | .file fileId => match openFileLookup? openFiles fileId with
+                        | some desc => desc.readable
+                        | none => false
+                    | _ => false
+                  let outputOk := match outEntry.kind with
+                    | .pipeWrite _ => true
+                    | .file fileId => match openFileLookup? openFiles fileId with
+                        | some desc => desc.writable
+                        | none => false
+                    | .socket socketId => (socketLookup? sockets socketId).isSome
+                    | _ => false
+                  if len == 0 then
+                    st := s'.setReg (x 0) 0
+                  else if (flags &&& ~~~Linux.spliceSupportedFlagsMask) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if !inIsPipe && !outIsPipe then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if !inputOk || !outputOk then
+                    st := s'.setReg (x 0) (errnoValue ebadf)
+                  else
+                    let inExplicit := offIn != 0
+                    let outExplicit := offOut != 0
+                    let inOffsetVal := if inExplicit then s'.mem.read64 offIn else 0
+                    let outOffsetVal := if outExplicit then s'.mem.read64 offOut else 0
+                    if (inIsPipe && inExplicit) || (outIsPipe && outExplicit) then
+                      st := s'.setReg (x 0) (errnoValue espipe)
+                    else if (match outEntry.kind with | .socket _ => outExplicit | _ => false) then
+                      st := s'.setReg (x 0) (errnoValue espipe)
+                    else if inExplicit && !inIsPipe && inOffsetVal >= 0x8000000000000000 then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if outExplicit && !outIsPipe &&
+                        (match outEntry.kind with | .file _ => true | _ => false) &&
+                        outOffsetVal >= 0x8000000000000000 then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      match inEntry.kind, outEntry.kind with
+                      | .pipeRead inId, .pipeWrite outId =>
+                          if !pipeHasReader processes outId then
+                            st := s'.setReg (x 0) (errnoValue epipe)
+                          else
+                            match pipeLookup? pipes inId, pipeLookup? pipes outId with
+                            | none, _ | _, none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some inBuf, some outBuf =>
+                                if inBuf.size == 0 then
+                                  if pipeHasWriter processes inId then
+                                    st := s'.setReg (x 0) (errnoValue eagain)
+                                  else
+                                    st := s'.setReg (x 0) 0
+                                else
+                                  let n := min len inBuf.size
+                                  let chunk := inBuf.extract 0 n
+                                  let rest := inBuf.extract n inBuf.size
+                                  if inId == outId then
+                                    st := s'.setReg (x 0) (UInt64.ofNat n)
+                                  else
+                                    pipes := pipeSet pipes inId rest
+                                    pipes := pipeSet pipes outId (outBuf ++ chunk)
+                                    st := s'.setReg (x 0) (UInt64.ofNat n)
+                      | .file inFileId, .pipeWrite outId =>
+                          if !pipeHasReader processes outId then
+                            st := s'.setReg (x 0) (errnoValue epipe)
+                          else
+                            match openFileLookup? openFiles inFileId with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some inDesc =>
+                                if !inDesc.readable then
+                                  st := s'.setReg (x 0) (errnoValue ebadf)
+                                else
+                                  match pipeLookup? pipes outId with
+                                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                  | some outBuf =>
+                                      do
+                                        fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles inDesc.path
+                                        match fsFind? fsFiles inDesc.path with
+                                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                        | some content =>
+                                            let inOff := if inExplicit then inOffsetVal.toNat else inDesc.offset
+                                            let n := if inOff >= content.size then 0
+                                              else min len (content.size - inOff)
+                                            let chunk := content.extract inOff (inOff + n)
+                                            let newInOff := inOff + n
+                                            pipes := pipeSet pipes outId (outBuf ++ chunk)
+                                            if inExplicit then
+                                              let mem := s'.mem.write64 offIn (UInt64.ofNat newInOff)
+                                              st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
+                                            else
+                                              openFiles := openFileSet openFiles inFileId
+                                                { inDesc with offset := newInOff }
+                                              st := s'.setReg (x 0) (UInt64.ofNat n)
+                      | .pipeRead inId, .file outFileId =>
+                          match openFileLookup? openFiles outFileId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some outDesc =>
+                              if !outDesc.writable then
+                                st := s'.setReg (x 0) (errnoValue ebadf)
+                              else
+                                match pipeLookup? pipes inId with
+                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                | some inBuf =>
+                                    if inBuf.size == 0 then
+                                      if pipeHasWriter processes inId then
+                                        st := s'.setReg (x 0) (errnoValue eagain)
+                                      else
+                                        st := s'.setReg (x 0) 0
+                                    else
+                                      do
+                                        fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles outDesc.path
+                                        match fsFind? fsFiles outDesc.path with
+                                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                        | some outContent =>
+                                            let n := min len inBuf.size
+                                            let chunk := inBuf.extract 0 n
+                                            let rest := inBuf.extract n inBuf.size
+                                            let outOff :=
+                                              if outExplicit then outOffsetVal.toNat
+                                              else if (outDesc.statusFlags &&& oAppend) != 0 then outContent.size
+                                              else outDesc.offset
+                                            if (outDesc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                              st := s'.setReg (x 0) (errnoValue eperm)
+                                            else if outOff + n > outContent.size &&
+                                                (outDesc.seals &&& fSealGrow) != 0 then
+                                              st := s'.setReg (x 0) (errnoValue eperm)
+                                            else
+                                              let newOutOff := outOff + n
+                                              fsFiles := fsSet fsFiles outDesc.path
+                                                (arrayWriteAt outContent outOff chunk)
+                                              pipes := pipeSet pipes inId rest
+                                              if outExplicit then
+                                                let mem := s'.mem.write64 offOut (UInt64.ofNat newOutOff)
+                                                st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem }
+                                              else
+                                                openFiles := openFileSet openFiles outFileId
+                                                  { outDesc with offset := newOutOff }
+                                                st := s'.setReg (x 0) (UInt64.ofNat n)
+                      | .pipeRead inId, .socket socketId =>
+                          match socketLookup? sockets socketId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some stSock =>
+                              if stSock.writeShutdown then
+                                st := s'.setReg (x 0) (errnoValue epipe)
+                              else
+                                match stSock.peerId with
+                                | none => st := s'.setReg (x 0) (errnoValue enotconn)
+                                | some peerId =>
+                                    if !socketRefExistsR processes peerId then
+                                      st := s'.setReg (x 0) (errnoValue epipe)
+                                    else
+                                      match socketLookup? sockets peerId with
+                                      | none => st := s'.setReg (x 0) (errnoValue epipe)
+                                      | some peerSt =>
+                                          match pipeLookup? pipes inId with
+                                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                          | some inBuf =>
+                                              if inBuf.size == 0 then
+                                                if pipeHasWriter processes inId then
+                                                  st := s'.setReg (x 0) (errnoValue eagain)
+                                                else
+                                                  st := s'.setReg (x 0) 0
+                                              else
+                                                let n := min len inBuf.size
+                                                let chunk := inBuf.extract 0 n
+                                                let rest := inBuf.extract n inBuf.size
+                                                pipes := pipeSet pipes inId rest
+                                                sockets := socketSet sockets peerId
+                                                  { peerSt with recvQueue := peerSt.recvQueue ++ chunk.toList }
+                                                st := s'.setReg (x 0) (UInt64.ofNat n)
+                      | _, _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysSetxattr || nr == Linux.sysLsetxattr then
               let pathPtr := s'.getReg (x 0)
               let namePtr := s'.getReg (x 1)

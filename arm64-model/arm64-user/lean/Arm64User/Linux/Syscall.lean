@@ -82,6 +82,9 @@ inductive Syscall where
   | fchmod (fd mode : UInt64)
   | fchown (fd owner group : UInt64)
   | fchownat (dirfd path owner group flags : UInt64)
+  | vmsplice (fd iov iovcnt flags : UInt64)
+  | splice (fdIn offIn fdOut offOut len flags : UInt64)
+  | tee (fdIn fdOut len flags : UInt64)
   | fchmodat (dirfd path mode : UInt64)
   | fchmodat2 (dirfd path mode flags : UInt64)
   | fstat (fd statbuf : UInt64)
@@ -227,6 +230,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 441 => .epollPwait2 a0 a1 a2 a3 a4 a5
   | 73 => .ppoll a0 a1 a2 a3 a4
   | 72 => .pselect6 a0 a1 a2 a3 a4 a5
+  | 75 => .vmsplice a0 a1 a2 a3
+  | 76 => .splice a0 a1 a2 a3 a4 a5
+  | 77 => .tee a0 a1 a2 a3
   | 291 => .statx a0 a1 a2 a3 a4
   | 279 => .memfdCreate a0 a1
   | 43 => .statfs a0 a1

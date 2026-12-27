@@ -5906,6 +5906,290 @@ def ProcessTable.pipe2Syscall (t : ProcessTable) (pid fdsPtr flags : UInt64) :
                   if e.1 == pid then (e.1, p') else e)
                 ({ t with entries := entries', pipes := t.pipes ++ [(t.nextPipeId, { buffer := [] })], nextPipeId := t.nextPipeId + 1 }, 0)
 
+private def fdKindIsPipe : FdKind → Bool
+  | .pipeRead _ => true
+  | .pipeWrite _ => true
+  | _ => false
+
+def ProcessTable.vmspliceSyscall (t : ProcessTable) (pid fd iov iovcnt flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~spliceSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .pipeWrite pipeId =>
+                match gatherIovecBytesAt p.machine.cpu.mem iov iovcnt.toNat with
+                | none => (t, errnoValue einval)
+                | some data =>
+                    if data.isEmpty then (t, 0)
+                    else if !t.pipeHasReadRef pipeId then (t, errnoValue epipe)
+                    else
+                      match t.pipeFind? pipeId with
+                      | none => (t, errnoValue ebadf)
+                      | some pipe =>
+                          (t.pipeSet pipeId { buffer := pipe.buffer ++ data },
+                            UInt64.ofNat data.length)
+            | .pipeRead pipeId =>
+                match iovecTotalBytes p.machine.cpu.mem iov iovcnt.toNat with
+                | none => (t, errnoValue einval)
+                | some totalU =>
+                    if totalU > 16_777_216 then (t, errnoValue einval)
+                    else if totalU == 0 then (t, 0)
+                    else
+                      match t.pipeFind? pipeId with
+                      | none => (t, errnoValue ebadf)
+                      | some pipe =>
+                          if pipe.buffer.isEmpty then
+                            if t.pipeHasWriteRef pipeId then (t, errnoValue eagain)
+                            else (t, 0)
+                          else
+                            let n := min totalU.toNat pipe.buffer.length
+                            let data := pipe.buffer.take n
+                            let rest := pipe.buffer.drop n
+                            match scatterIovecBytesAt p.machine.cpu.mem
+                                iov iovcnt.toNat data with
+                            | none => (t, errnoValue einval)
+                            | some (mem', got) =>
+                                let t1 := t.pipeSet pipeId { buffer := rest }
+                                (t1.setProcessMemory pid mem', UInt64.ofNat got)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.spliceSyscall (t : ProcessTable) (pid fdIn offIn fdOut offOut len flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fdIn, p.fds.lookup fdOut with
+      | none, _ => (t, errnoValue ebadf)
+      | _, none => (t, errnoValue ebadf)
+      | some inEntry, some outEntry =>
+          let lenNat := min len.toNat 16_777_216
+          if lenNat == 0 then (t, 0)
+          else if (flags &&& ~~~spliceSupportedFlagsMask) != 0 then
+            (t, errnoValue einval)
+          else
+            let inIsPipe := fdKindIsPipe inEntry.kind
+            let outIsPipe := fdKindIsPipe outEntry.kind
+            if !inIsPipe && !outIsPipe then (t, errnoValue einval)
+            else
+              let inputOk : Bool :=
+                match inEntry.kind with
+                | .pipeRead _ => true
+                | .file fileId => match t.openFiles.lookup fileId with
+                    | some desc => desc.readable
+                    | none => false
+                | _ => false
+              let outputOk : Bool :=
+                match outEntry.kind with
+                | .pipeWrite _ => true
+                | .file fileId => match t.openFiles.lookup fileId with
+                    | some desc => desc.writable
+                    | none => false
+                | .socket socketId => (t.sockets.find? (fun e => e.1 == socketId)).isSome
+                | _ => false
+              if !inputOk || !outputOk then (t, errnoValue ebadf)
+              else
+                let inExplicit := offIn != 0
+                let outExplicit := offOut != 0
+                let inOffsetVal :=
+                  if inExplicit then p.machine.cpu.mem.read64 offIn else 0
+                let outOffsetVal :=
+                  if outExplicit then p.machine.cpu.mem.read64 offOut else 0
+                if (inIsPipe && inExplicit) || (outIsPipe && outExplicit) then
+                  (t, errnoValue espipe)
+                else if
+                    (match outEntry.kind with
+                     | .socket _ => outExplicit
+                     | _ => false) then
+                  (t, errnoValue espipe)
+                else if inExplicit && !inIsPipe && isError inOffsetVal then
+                  (t, errnoValue einval)
+                else if outExplicit && !outIsPipe &&
+                    (match outEntry.kind with | .file _ => true | _ => false) &&
+                    isError outOffsetVal then
+                  (t, errnoValue einval)
+                else
+                  match inEntry.kind, outEntry.kind with
+                  | .pipeRead inPipeId, .pipeWrite outPipeId =>
+                      if !t.pipeHasReadRef outPipeId then (t, errnoValue epipe)
+                      else
+                        match t.pipeFind? inPipeId, t.pipeFind? outPipeId with
+                        | none, _ | _, none => (t, errnoValue ebadf)
+                        | some inPipe, some outPipe =>
+                            if inPipe.buffer.isEmpty then
+                              if t.pipeHasWriteRef inPipeId then (t, errnoValue eagain)
+                              else (t, 0)
+                            else
+                              let n := min lenNat inPipe.buffer.length
+                              let chunk := inPipe.buffer.take n
+                              let rest := inPipe.buffer.drop n
+                              if inPipeId == outPipeId then
+                                (t, UInt64.ofNat n)
+                              else
+                                let t1 := t.pipeSet inPipeId { buffer := rest }
+                                let t2 := t1.pipeSet outPipeId
+                                  { buffer := outPipe.buffer ++ chunk }
+                                (t2, UInt64.ofNat n)
+                  | .file inFileId, .pipeWrite outPipeId =>
+                      if !t.pipeHasReadRef outPipeId then (t, errnoValue epipe)
+                      else
+                        match t.openFiles.lookup inFileId with
+                        | none => (t, errnoValue ebadf)
+                        | some inDesc =>
+                            if !inDesc.readable then (t, errnoValue ebadf)
+                            else
+                              match t.pipeFind? outPipeId with
+                              | none => (t, errnoValue ebadf)
+                              | some outPipe =>
+                                  let tSynced := { t with filesystem :=
+                                    flushSharedMappingsPath p inDesc.path t.filesystem }
+                                  match tSynced.fsFind? inDesc.path with
+                                  | none => (tSynced, errnoValue ebadf)
+                                  | some content =>
+                                      let inOff :=
+                                        if inExplicit then inOffsetVal.toNat
+                                        else inDesc.offset
+                                      let n :=
+                                        if inOff >= content.length then 0
+                                        else min lenNat (content.length - inOff)
+                                      let chunk := (content.drop inOff).take n
+                                      let newInOff := inOff + n
+                                      let t1 := tSynced.pipeSet outPipeId
+                                        { buffer := outPipe.buffer ++ chunk }
+                                      let t2 :=
+                                        if inExplicit then t1
+                                        else
+                                          let ofs := t1.openFiles.setEntry inFileId
+                                            { inDesc with offset := newInOff }
+                                          { t1 with openFiles := ofs }
+                                      let t3 :=
+                                        if inExplicit then
+                                          t2.setProcessMemory pid
+                                            (p.machine.cpu.mem.write64 offIn
+                                              (UInt64.ofNat newInOff))
+                                        else t2
+                                      (t3, UInt64.ofNat n)
+                  | .pipeRead inPipeId, .file outFileId =>
+                      match t.openFiles.lookup outFileId with
+                      | none => (t, errnoValue ebadf)
+                      | some outDesc =>
+                          if !outDesc.writable then (t, errnoValue ebadf)
+                          else
+                            match t.pipeFind? inPipeId with
+                            | none => (t, errnoValue ebadf)
+                            | some inPipe =>
+                                if inPipe.buffer.isEmpty then
+                                  if t.pipeHasWriteRef inPipeId then (t, errnoValue eagain)
+                                  else (t, 0)
+                                else
+                                  let tSynced := { t with filesystem :=
+                                    flushSharedMappingsPath p outDesc.path t.filesystem }
+                                  match tSynced.fsFind? outDesc.path with
+                                  | none => (tSynced, errnoValue ebadf)
+                                  | some outContent =>
+                                      let n := min lenNat inPipe.buffer.length
+                                      let chunk := inPipe.buffer.take n
+                                      let rest := inPipe.buffer.drop n
+                                      let outOff :=
+                                        if outExplicit then outOffsetVal.toNat
+                                        else if (outDesc.statusFlags &&& oAppend) != 0 then
+                                          outContent.length
+                                        else outDesc.offset
+                                      if (outDesc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                        (tSynced, errnoValue eperm)
+                                      else if outOff + n > outContent.length &&
+                                          (outDesc.seals &&& fSealGrow) != 0 then
+                                        (tSynced, errnoValue eperm)
+                                      else
+                                        let outContent' := writeListAt outContent outOff chunk
+                                        let newOutOff := outOff + n
+                                        let t1 := tSynced.fsSet outDesc.path outContent'
+                                        let t2 :=
+                                          if outExplicit then t1
+                                          else
+                                            let ofs := t1.openFiles.setEntry outFileId
+                                              { outDesc with offset := newOutOff }
+                                            { t1 with openFiles := ofs }
+                                        let t3 := t2.pipeSet inPipeId { buffer := rest }
+                                        let t4 :=
+                                          if outExplicit then
+                                            t3.setProcessMemory pid
+                                              (p.machine.cpu.mem.write64 offOut
+                                                (UInt64.ofNat newOutOff))
+                                          else t3
+                                        (t4, UInt64.ofNat n)
+                  | .pipeRead inPipeId, .socket socketId =>
+                      match t.socketFind? socketId with
+                      | none => (t, errnoValue ebadf)
+                      | some st =>
+                          if st.writeShutdown then (t, errnoValue epipe)
+                          else
+                            match st.peerId with
+                            | none => (t, errnoValue enotconn)
+                            | some peerId =>
+                                if !t.socketRefExists peerId then (t, errnoValue epipe)
+                                else
+                                  match t.socketFind? peerId with
+                                  | none => (t, errnoValue epipe)
+                                  | some peerSt =>
+                                      match t.pipeFind? inPipeId with
+                                      | none => (t, errnoValue ebadf)
+                                      | some inPipe =>
+                                          if inPipe.buffer.isEmpty then
+                                            if t.pipeHasWriteRef inPipeId then
+                                              (t, errnoValue eagain)
+                                            else (t, 0)
+                                          else
+                                            let n := min lenNat inPipe.buffer.length
+                                            let chunk := inPipe.buffer.take n
+                                            let rest := inPipe.buffer.drop n
+                                            let t1 := t.pipeSet inPipeId { buffer := rest }
+                                            let t2 := t1.socketSet peerId
+                                              { peerSt with recvQueue := peerSt.recvQueue ++ chunk }
+                                            (t2, UInt64.ofNat n)
+                  | _, _ => (t, errnoValue einval)
+
+def ProcessTable.teeSyscall (t : ProcessTable) (pid fdIn fdOut len flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~spliceSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fdIn, p.fds.lookup fdOut with
+        | none, _ => (t, errnoValue ebadf)
+        | _, none => (t, errnoValue ebadf)
+        | some inEntry, some outEntry =>
+            if !fdKindIsPipe inEntry.kind || !fdKindIsPipe outEntry.kind then
+              (t, errnoValue einval)
+            else
+              match inEntry.kind, outEntry.kind with
+              | .pipeRead inPipeId, .pipeWrite outPipeId =>
+                  let lenNat := min len.toNat 16_777_216
+                  if lenNat == 0 then (t, 0)
+                  else if !t.pipeHasReadRef outPipeId then (t, errnoValue epipe)
+                  else
+                    match t.pipeFind? inPipeId, t.pipeFind? outPipeId with
+                    | none, _ | _, none => (t, errnoValue ebadf)
+                    | some inPipe, some outPipe =>
+                        if inPipe.buffer.isEmpty then
+                          if t.pipeHasWriteRef inPipeId then (t, errnoValue eagain)
+                          else (t, 0)
+                        else
+                          let n := min lenNat inPipe.buffer.length
+                          let chunk := inPipe.buffer.take n
+                          let t1 :=
+                            if inPipeId == outPipeId then
+                              t.pipeSet inPipeId { buffer := inPipe.buffer ++ chunk }
+                            else t.pipeSet outPipeId { buffer := outPipe.buffer ++ chunk }
+                          (t1, UInt64.ofNat n)
+              | _, _ => (t, errnoValue ebadf)
+
 private def lowestSignalIn (x : UInt64) : Option Nat :=
   let rec go (i : Nat) : Option Nat :=
     if i >= 64 then none
@@ -6289,6 +6573,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .pwritev fd iov iovcnt offset => t.pwritevSyscall pid fd iov iovcnt offset
       | .sendfile outFd inFd offsetPtr count =>
           t.sendfileSyscall pid outFd inFd offsetPtr count
+      | .vmsplice fd iov iovcnt flags => t.vmspliceSyscall pid fd iov iovcnt flags
+      | .splice fdIn offIn fdOut offOut len flags =>
+          t.spliceSyscall pid fdIn offIn fdOut offOut len flags
+      | .tee fdIn fdOut len flags => t.teeSyscall pid fdIn fdOut len flags
       | .syncfs fd => t.syncfsSyscall pid fd
       | .syncFileRange fd offset nbytes flags =>
           t.syncFileRangeSyscall pid fd offset nbytes flags
