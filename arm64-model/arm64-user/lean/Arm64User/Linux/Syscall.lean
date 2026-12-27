@@ -142,6 +142,9 @@ inductive Syscall where
   | execve (path argv envp : UInt64)
   | execveat (dirfd path argv envp flags : UInt64)
   | clone3 (argsPtr size : UInt64)
+  | pidfdOpen (targetPid flags : UInt64)
+  | pidfdGetfd (pidfd targetFd flags : UInt64)
+  | pidfdSendSignal (pidfd signo info flags : UInt64)
   | getpid
   | getppid
   | schedSetparam (pid param : UInt64)
@@ -357,6 +360,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 221 => .execve a0 a1 a2
   | 281 => .execveat a0 a1 a2 a3 a4
   | 435 => .clone3 a0 a1
+  | 434 => .pidfdOpen a0 a1
+  | 438 => .pidfdGetfd a0 a1 a2
+  | 424 => .pidfdSendSignal a0 a1 a2 a3
   | 172 => .getpid
   | 178 => .gettid
   | 173 => .getppid

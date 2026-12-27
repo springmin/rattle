@@ -2480,6 +2480,12 @@ set +e; ( cd "$tmp" && "$runner" ./execveat ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "execveat failed: exit=$rc" >&2; exit 1; }
 echo "ok execveat: exit=$rc"
 
+# pidfd: open/send_signal/getfd validation, CLOEXEC and EBADF/EINVAL/ESRCH
+build "$here/syscalls/pidfd.S" "$tmp/pidfd"
+set +e; ( cd "$tmp" && "$runner" ./pidfd ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "pidfd failed: exit=$rc" >&2; exit 1; }
+echo "ok pidfd: exit=$rc"
+
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"
 out=$("$runner" "$tmp/literal" 2>&1 || true)

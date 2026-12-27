@@ -178,6 +178,12 @@ abbrev pub clone3SupportedFlagsMask : ℕ
 clone3SupportedFlagsMask = 20516608
 abbrev pub execveatSupportedFlagsMask : ℕ
 execveatSupportedFlagsMask = 4352
+abbrev pub sysPidfdSendSignal : ℕ
+sysPidfdSendSignal = 424
+abbrev pub sysPidfdOpen : ℕ
+sysPidfdOpen = 434
+abbrev pub sysPidfdGetfd : ℕ
+sysPidfdGetfd = 438
 
 -- Linux signal numbers used by the Arm64User model.
 abbrev pub sigHup : ℕ

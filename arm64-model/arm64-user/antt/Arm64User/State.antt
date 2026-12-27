@@ -87,6 +87,7 @@ pub data FdKind : Type 0 where
   pipeRead : (pipeId : ℕ) → FdKind
   pipeWrite : (pipeId : ℕ) → FdKind
   inotify : (inotifyId : ℕ) → FdKind
+  pidfd : (targetPid : ℕ) → FdKind
 
 pub record FdEntry : Type 0 where
   kind : FdKind
@@ -170,6 +171,19 @@ pub record InotifyState : Type 0 where
 unfoldable pub InotifyState-empty : InotifyState
 InotifyState-empty = record { nonblock = false; watches = noWatch; events = noEvent }
 
+-- Pending signal list attached to a process.
+pub data SignalList : Type 0 where
+  noSignal : SignalList
+  signalHere : (signo : ℕ) → SignalList → SignalList
+
+unfoldable pub SignalList-count : (s : SignalList) → ℕ
+SignalList-count noSignal = zero
+SignalList-count (signalHere _ rest) = suc (SignalList-count rest)
+
+unfoldable pub SignalList-head : (s : SignalList) → ℕ
+SignalList-head noSignal = zero
+SignalList-head (signalHere signo _) = signo
+
 -- Process state and the process table.
 pub record Process : Type 0 where
   pid : ℕ
@@ -187,6 +201,7 @@ pub record Process : Type 0 where
   threads : ℕ
   memory : Memory
   fds : FdTable
+  pendingSignals : SignalList
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -204,7 +219,8 @@ Process-empty = record {
   exited = false;
   threads = one;
   memory = Memory-empty;
-  fds = FdTable-initial }
+  fds = FdTable-initial;
+  pendingSignals = noSignal }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -231,6 +247,10 @@ Process-setMmapNext p value = record p { mmapNext = value }
 
 unfoldable pub Process-setExit : (p : Process) (code : ℕ) → Process
 Process-setExit p code = record p { exited = true; exitCode = code }
+
+unfoldable pub Process-raiseSignal : (p : Process) (signo : ℕ) → Process
+Process-raiseSignal p signo =
+  record p { pendingSignals = signalHere signo p.pendingSignals }
 
 unfoldable pub Process-cloneChild : (p : Process) (childPid : ℕ) → Process
 Process-cloneChild p childPid = record p {
@@ -294,6 +314,16 @@ Table-putCurrent t p =
     current = p;
     processes = λ pid. cond (natEq pid p.pid) p (t.processes pid) }
 
+unfoldable pub Table-setProcess : (t : Table) (pid : ℕ) (p : Process) → Table
+Table-setProcess t pid p =
+  record t {
+    current = cond (natEq t.current.pid pid) p t.current;
+    processes = λ x. cond (natEq x pid) p (t.processes x) }
+
+unfoldable pub Table-processExists : (t : Table) (pid : ℕ) → Bool
+Table-processExists t pid =
+  cond (natEq pid zero) false (natEq (t.processes pid).pid pid)
+
 unfoldable pub Table-setOpenFile : (t : Table) (fileId : ℕ) (of : OpenFile) → Table
 Table-setOpenFile t fileId of =
   record t {
@@ -348,6 +378,9 @@ pub data SyscallName : Type 0 where
   inotifyInit1 : SyscallName
   inotifyAddWatch : SyscallName
   inotifyRmWatch : SyscallName
+  pidfdOpen : SyscallName
+  pidfdSendSignal : SyscallName
+  pidfdGetfd : SyscallName
   unknown : SyscallName
 
 
@@ -387,7 +420,10 @@ decodeSyscall number =
   (cond (natEq number 435) clone3
   (cond (natEq number 26) inotifyInit1
   (cond (natEq number 27) inotifyAddWatch
-  (cond (natEq number 28) inotifyRmWatch unknown))))))))))))))))))))
+  (cond (natEq number 28) inotifyRmWatch
+  (cond (natEq number 424) pidfdSendSignal
+  (cond (natEq number 434) pidfdOpen
+  (cond (natEq number 438) pidfdGetfd unknown)))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -487,6 +523,7 @@ SysRead-kind t c stderr = (t, errnoValue 9)
 SysRead-kind t c (pipeRead _) = (t, errnoValue 9)
 SysRead-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysRead-kind t c (inotify inotifyId) = SysInotifyRead t c inotifyId
+SysRead-kind t c (pidfd _) = (t, errnoValue 22)
 SysRead-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-putCurrentAndFileRead t c fileId)
@@ -515,6 +552,7 @@ SysWrite-kind t c stderr = (t, c.a2)
 SysWrite-kind t c (pipeRead _) = (t, errnoValue 9)
 SysWrite-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysWrite-kind t c (inotify _) = (t, errnoValue 9)
+SysWrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysWrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-writeFile t c fileId)
@@ -538,6 +576,7 @@ SysPread-kind t c stderr = (t, errnoValue 9)
 SysPread-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPread-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPread-kind t c (inotify _) = (t, errnoValue 9)
+SysPread-kind t c (pidfd _) = (t, errnoValue 9)
 SysPread-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadFile t c fileId)
@@ -563,6 +602,7 @@ SysPwrite-kind t c stderr = (t, errnoValue 9)
 SysPwrite-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPwrite-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPwrite-kind t c (inotify _) = (t, errnoValue 9)
+SysPwrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwriteFile t c fileId)
@@ -587,6 +627,7 @@ SysLseek-kind t c stderr = (t, errnoValue 9)
 SysLseek-kind t c (pipeRead _) = (t, errnoValue 9)
 SysLseek-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysLseek-kind t c (inotify _) = (t, errnoValue 9)
+SysLseek-kind t c (pidfd _) = (t, errnoValue 9)
 SysLseek-kind t c (file fileId) =
   cond (natEq c.a2 zero || natEq c.a2 one || natEq c.a2 2)
     (Table-lseekFile t c fileId)
@@ -604,6 +645,7 @@ SysClose-kind t c (file _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (pipeRead _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (pipeWrite _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (inotify _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (pidfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 
 unfoldable pub SysClose : (t : Table) (c : Call) → Table × ℕ
 SysClose t c = SysClose-kind t c (FdTable-lookup t.current.fds c.a0).kind
@@ -644,6 +686,7 @@ FdKind-tag (file _) = one
 FdKind-tag (pipeRead _) = 5
 FdKind-tag (pipeWrite _) = 6
 FdKind-tag (inotify _) = 7
+FdKind-tag (pidfd _) = 8
 
 unfoldable pub FdKind-fileId : (k : FdKind) → ℕ
 FdKind-fileId (file fileId) = fileId
@@ -652,6 +695,10 @@ FdKind-fileId _ = zero
 unfoldable pub FdKind-inotifyId : (k : FdKind) → ℕ
 FdKind-inotifyId (inotify inotifyId) = inotifyId
 FdKind-inotifyId _ = zero
+
+unfoldable pub FdKind-pidfdTarget : (k : FdKind) → ℕ
+FdKind-pidfdTarget (pidfd targetPid) = targetPid
+FdKind-pidfdTarget _ = zero
 
 unfoldable pub FdTable-lowestFreeFrom : (fds : FdTable) (fuel fd : ℕ) → ℕ
 FdTable-lowestFreeFrom fds zero fd = zero
@@ -691,6 +738,7 @@ SysPreadv2-kind t c stderr = (t, errnoValue 9)
 SysPreadv2-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPreadv2-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPreadv2-kind t c (inotify _) = (t, errnoValue 9)
+SysPreadv2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadv2File t c fileId)
@@ -725,6 +773,7 @@ SysPwritev2-kind t c stderr = (t, errnoValue 9)
 SysPwritev2-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPwritev2-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPwritev2-kind t c (inotify _) = (t, errnoValue 9)
+SysPwritev2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwritev2File t c fileId)
@@ -833,6 +882,7 @@ SysExecveat-empty t c stderr = (t, errnoValue 13)
 SysExecveat-empty t c (pipeRead _) = (t, errnoValue 13)
 SysExecveat-empty t c (pipeWrite _) = (t, errnoValue 13)
 SysExecveat-empty t c (inotify _) = (t, errnoValue 13)
+SysExecveat-empty t c (pidfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (file fileId) =
   cond (t.openFiles fileId).isDir
     (t, errnoValue 13)
@@ -938,6 +988,54 @@ SysInotifyRmWatch t c =
          (t, errnoValue 22))
       (t, errnoValue 22))
 
+unfoldable pub SysPidfdOpen : (t : Table) (c : Call) → Table × ℕ
+SysPidfdOpen t c =
+  cond (natEq c.a1 zero)
+    (cond (natEq c.a0 zero) (t, errnoValue 22)
+      (cond (Table-processExists t c.a0)
+        (let fds = t.current.fds in
+         let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+         let entry : FdEntry = record { kind = pidfd c.a0; cloexec = true } in
+         let fds' = FdTable-set fds fd entry in
+         (Table-putCurrent t (Process-setFds t.current fds'), fd))
+        (t, errnoValue 3)))
+    (t, errnoValue 22)
+
+unfoldable pub SysPidfdSendSignal : (t : Table) (c : Call) → Table × ℕ
+SysPidfdSendSignal t c =
+  cond (natLe c.a1 63)
+    (cond (natEq c.a3 zero)
+      (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a0).kind) 8)
+        (cond (Table-processExists t (FdKind-pidfdTarget (FdTable-lookup t.current.fds c.a0).kind))
+          (cond (natEq c.a1 zero)
+            (t, zero)
+            (let targetPid = FdKind-pidfdTarget (FdTable-lookup t.current.fds c.a0).kind in
+             let target = t.processes targetPid in
+             (Table-setProcess t targetPid (Process-raiseSignal target c.a1), zero)))
+          (t, errnoValue 3))
+        (t, errnoValue 9))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysPidfdGetfd : (t : Table) (c : Call) → Table × ℕ
+SysPidfdGetfd t c =
+  cond (natEq c.a2 zero)
+    (let e = FdTable-lookup t.current.fds c.a0 in
+     cond (natEq (FdKind-tag e.kind) 8)
+       (let targetPid = FdKind-pidfdTarget e.kind in
+        cond (Table-processExists t targetPid)
+          (let target = t.processes targetPid in
+           let te = FdTable-lookup target.fds c.a1 in
+           cond (natEq (FdKind-tag te.kind) zero) (t, errnoValue 9)
+             (let fds = t.current.fds in
+              let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+              let entry : FdEntry = record { kind = te.kind; cloexec = true } in
+              let fds' = FdTable-set fds fd entry in
+              (Table-putCurrent t (Process-setFds t.current fds'), fd)))
+          (t, errnoValue 3))
+       (t, errnoValue 9))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -960,6 +1058,9 @@ dispatch t c execveat = SysExecveat t c
 dispatch t c inotifyInit1 = SysInotifyInit1 t c
 dispatch t c inotifyAddWatch = SysInotifyAddWatch t c
 dispatch t c inotifyRmWatch = SysInotifyRmWatch t c
+dispatch t c pidfdOpen = SysPidfdOpen t c
+dispatch t c pidfdSendSignal = SysPidfdSendSignal t c
+dispatch t c pidfdGetfd = SysPidfdGetfd t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -1142,6 +1243,79 @@ afterInotifyAdd = (runSyscall afterInotifyInit callInotifyAddWatch).0
 
 unfoldable pub afterInotifyWrite : Table
 afterInotifyWrite = (runSyscall afterInotifyAdd callWrite).0
+
+unfoldable pub callPidfdOpen : Call
+callPidfdOpen = record { number = 434; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdOpenBadFlags : Call
+callPidfdOpenBadFlags = record { number = 434; a0 = one; a1 = one; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdOpenPidZero : Call
+callPidfdOpenPidZero = record { number = 434; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdOpenMissing : Call
+callPidfdOpenMissing = record { number = 434; a0 = 99; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterPidfdOpen : Table
+afterPidfdOpen = (runSyscall demoTable callPidfdOpen).0
+
+unfoldable pub callPidfdSendSignal : Call
+callPidfdSendSignal = record { number = 424; a0 = 4; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdSendSignalZero : Call
+callPidfdSendSignalZero = record { number = 424; a0 = 4; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdSendSignalBadFlags : Call
+callPidfdSendSignalBadFlags = record { number = 424; a0 = 4; a1 = 9; a2 = zero;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdSendSignalBadSigno : Call
+callPidfdSendSignalBadSigno = record { number = 424; a0 = 4; a1 = 64; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdSendSignalBadFd : Call
+callPidfdSendSignalBadFd = record { number = 424; a0 = 3; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdGetfd : Call
+callPidfdGetfd = record { number = 438; a0 = 4; a1 = 3; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdGetfdBadFlags : Call
+callPidfdGetfdBadFlags = record { number = 438; a0 = 4; a1 = 3; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdGetfdBadFd : Call
+callPidfdGetfdBadFd = record { number = 438; a0 = 3; a1 = 3; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdGetfdBadTargetFd : Call
+callPidfdGetfdBadTargetFd = record { number = 438; a0 = 4; a1 = 99; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdClose : Call
+callPidfdClose = record { number = 57; a0 = 4; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub demoBadPidfdTable : Table
+demoBadPidfdTable = record afterPidfdOpen {
+  current = Process-setFds afterPidfdOpen.current
+    (FdTable-set afterPidfdOpen.current.fds 4
+      (record { kind = pidfd 99; cloexec = true })) }
+
+unfoldable pub callPidfdSendSignalMissing : Call
+callPidfdSendSignalMissing = record { number = 424; a0 = 4; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPidfdGetfdMissing : Call
+callPidfdGetfdMissing = record { number = 438; a0 = 4; a1 = 3; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -1934,3 +2108,252 @@ unfolding runSyscall decodeSyscall dispatch SysInotifyInit1 SysInotifyAddWatch
   callInotifyAddWatch callInotifyRmWatch Table-initial Process-initial
   Process-empty Process-setFds OpenFile-closed s0 file1 demoFds
 run_inotify_rm_event_count = refl
+
+-- ## pidfd_open, pidfd_send_signal and pidfd_getfd theorems
+
+decode_pidfd_open : decodeSyscall 434 ≡ pidfdOpen
+unfolding decodeSyscall natEq
+decode_pidfd_open = refl
+
+decode_pidfd_send_signal : decodeSyscall 424 ≡ pidfdSendSignal
+unfolding decodeSyscall natEq
+decode_pidfd_send_signal = refl
+
+decode_pidfd_getfd : decodeSyscall 438 ≡ pidfdGetfd
+unfolding decodeSyscall natEq
+decode_pidfd_getfd = refl
+
+run_pidfd_open_code : (runSyscall demoTable callPidfdOpen).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysPidfdOpen Table-processExists
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set FdKind-tag natEq
+  natLe demoTable callPidfdOpen Table-initial Process-initial Process-empty s0 file1
+  demoFds FdEntry-closed OpenFile-closed FdTable-initial
+run_pidfd_open_code = refl
+
+run_pidfd_open_tag :
+    FdKind-tag (((runSyscall demoTable callPidfdOpen).0.current.fds).entry 4).kind ≡ 8
+unfolding runSyscall decodeSyscall dispatch SysPidfdOpen Table-processExists
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set FdKind-tag natEq
+  natLe demoTable callPidfdOpen Table-initial Process-initial Process-empty s0 file1
+  demoFds FdEntry-closed OpenFile-closed FdTable-initial
+run_pidfd_open_tag = refl
+
+run_pidfd_open_target :
+    FdKind-pidfdTarget (((runSyscall demoTable callPidfdOpen).0.current.fds).entry 4).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPidfdOpen Table-processExists
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set FdKind-tag
+  FdKind-pidfdTarget natEq natLe demoTable callPidfdOpen Table-initial Process-initial
+  Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed FdTable-initial
+run_pidfd_open_target = refl
+
+run_pidfd_open_cloexec :
+    (((runSyscall demoTable callPidfdOpen).0.current.fds).entry 4).cloexec ≡ true
+unfolding runSyscall decodeSyscall dispatch SysPidfdOpen Table-processExists
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set FdKind-tag natEq
+  natLe demoTable callPidfdOpen Table-initial Process-initial Process-empty s0 file1
+  demoFds FdEntry-closed OpenFile-closed FdTable-initial
+run_pidfd_open_cloexec = refl
+
+run_pidfd_open_bad_flags :
+    (runSyscall demoTable callPidfdOpenBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPidfdOpen errnoValue natEq demoTable
+  callPidfdOpenBadFlags Table-initial Process-initial Process-empty s0 file1 demoFds
+  FdEntry-closed OpenFile-closed FdTable-initial
+run_pidfd_open_bad_flags = refl
+
+run_pidfd_open_pid_zero :
+    (runSyscall demoTable callPidfdOpenPidZero).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPidfdOpen errnoValue natEq demoTable
+  callPidfdOpenPidZero Table-initial Process-initial Process-empty s0 file1 demoFds
+  FdEntry-closed OpenFile-closed FdTable-initial
+run_pidfd_open_pid_zero = refl
+
+run_pidfd_open_missing :
+    (runSyscall demoTable callPidfdOpenMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysPidfdOpen Table-processExists errnoValue
+  natEq demoTable callPidfdOpenMissing Table-initial Process-initial Process-empty s0
+  file1 demoFds FdEntry-closed OpenFile-closed FdTable-initial
+run_pidfd_open_missing = refl
+
+run_pidfd_send_signal_code : (runSyscall afterPidfdOpen callPidfdSendSignal).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal Table-setProcess
+  Process-raiseSignal Table-processExists FdKind-tag FdKind-pidfdTarget FdTable-lookup
+  natEq natLe afterPidfdOpen callPidfdOpen callPidfdSendSignal demoTable Table-initial
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set Process-initial
+  Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed SysPidfdOpen
+  FdTable-initial
+run_pidfd_send_signal_code = refl
+
+run_pidfd_send_signal_pending :
+    SignalList-count ((runSyscall afterPidfdOpen callPidfdSendSignal).0.current.pendingSignals) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal Table-setProcess
+  Process-raiseSignal Table-processExists FdKind-tag FdKind-pidfdTarget FdTable-lookup
+  natEq natLe SignalList-count afterPidfdOpen callPidfdOpen callPidfdSendSignal demoTable
+  Table-initial Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set
+  Process-initial Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed
+  SysPidfdOpen FdTable-initial
+run_pidfd_send_signal_pending = refl
+
+run_pidfd_send_signal_head :
+    SignalList-head ((runSyscall afterPidfdOpen callPidfdSendSignal).0.current.pendingSignals) ≡ 9
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal Table-setProcess
+  Process-raiseSignal Table-processExists FdKind-tag FdKind-pidfdTarget FdTable-lookup
+  natEq natLe SignalList-head afterPidfdOpen callPidfdOpen callPidfdSendSignal demoTable
+  Table-initial Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set
+  Process-initial Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed
+  SysPidfdOpen FdTable-initial
+run_pidfd_send_signal_head = refl
+
+run_pidfd_send_signal_zero_code : (runSyscall afterPidfdOpen callPidfdSendSignalZero).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal Table-setProcess
+  Process-raiseSignal Table-processExists FdKind-tag FdKind-pidfdTarget FdTable-lookup
+  natEq natLe afterPidfdOpen callPidfdOpen callPidfdSendSignalZero demoTable Table-initial
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set Process-initial
+  Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed SysPidfdOpen
+  FdTable-initial
+run_pidfd_send_signal_zero_code = refl
+
+run_pidfd_send_signal_zero_pending :
+    SignalList-count ((runSyscall afterPidfdOpen callPidfdSendSignalZero).0.current.pendingSignals) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal Table-setProcess
+  Process-raiseSignal Table-processExists FdKind-tag FdKind-pidfdTarget FdTable-lookup
+  natEq natLe SignalList-count afterPidfdOpen callPidfdOpen callPidfdSendSignalZero
+  demoTable Table-initial Table-putCurrent Process-setFds FdTable-lowestFreeFrom
+  FdTable-set Process-initial Process-empty s0 file1 demoFds FdEntry-closed
+  OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_send_signal_zero_pending = refl
+
+run_pidfd_send_signal_bad_flags :
+    (runSyscall afterPidfdOpen callPidfdSendSignalBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal errnoValue natEq natLe
+  afterPidfdOpen callPidfdOpen callPidfdSendSignalBadFlags demoTable Table-initial
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set FdKind-tag
+  Process-initial Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed
+  SysPidfdOpen FdTable-initial
+run_pidfd_send_signal_bad_flags = refl
+
+run_pidfd_send_signal_bad_signo :
+    (runSyscall afterPidfdOpen callPidfdSendSignalBadSigno).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal errnoValue natEq natLe
+  afterPidfdOpen callPidfdOpen callPidfdSendSignalBadSigno demoTable Table-initial
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set FdKind-tag
+  Process-initial Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed
+  SysPidfdOpen FdTable-initial
+run_pidfd_send_signal_bad_signo = refl
+
+run_pidfd_send_signal_bad_fd :
+    (runSyscall afterPidfdOpen callPidfdSendSignalBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal Table-processExists
+  FdKind-tag FdKind-pidfdTarget FdTable-lookup errnoValue natEq natLe afterPidfdOpen
+  callPidfdOpen callPidfdSendSignalBadFd demoTable Table-initial Table-putCurrent
+  Process-setFds FdTable-lowestFreeFrom FdTable-set Process-initial Process-empty s0 file1
+  demoFds FdEntry-closed OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_send_signal_bad_fd = refl
+
+run_pidfd_send_signal_missing :
+    (runSyscall demoBadPidfdTable callPidfdSendSignalMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysPidfdSendSignal Table-processExists
+  FdKind-tag FdKind-pidfdTarget FdTable-lookup errnoValue natEq natLe demoBadPidfdTable
+  afterPidfdOpen callPidfdOpen callPidfdSendSignalMissing demoTable Table-initial
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set Process-initial
+  Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed SysPidfdOpen
+  FdTable-initial
+run_pidfd_send_signal_missing = refl
+
+run_pidfd_getfd_code : (runSyscall afterPidfdOpen callPidfdGetfd).1 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists
+  Table-putCurrent Process-setFds FdTable-lookup FdTable-lowestFreeFrom FdTable-set
+  FdKind-tag FdKind-pidfdTarget natEq natLe afterPidfdOpen callPidfdOpen callPidfdGetfd
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds FdEntry-closed
+  OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_getfd_code = refl
+
+run_pidfd_getfd_tag :
+    FdKind-tag (((runSyscall afterPidfdOpen callPidfdGetfd).0.current.fds).entry 5).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists
+  Table-putCurrent Process-setFds FdTable-lookup FdTable-lowestFreeFrom FdTable-set
+  FdKind-tag FdKind-pidfdTarget natEq natLe afterPidfdOpen callPidfdOpen callPidfdGetfd
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds FdEntry-closed
+  OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_getfd_tag = refl
+
+run_pidfd_getfd_file_id :
+    FdKind-fileId (((runSyscall afterPidfdOpen callPidfdGetfd).0.current.fds).entry 5).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists
+  Table-putCurrent Process-setFds FdTable-lookup FdTable-lowestFreeFrom FdTable-set
+  FdKind-tag FdKind-fileId FdKind-pidfdTarget natEq natLe afterPidfdOpen callPidfdOpen
+  callPidfdGetfd demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  FdEntry-closed OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_getfd_file_id = refl
+
+run_pidfd_getfd_cloexec :
+    (((runSyscall afterPidfdOpen callPidfdGetfd).0.current.fds).entry 5).cloexec ≡ true
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists
+  Table-putCurrent Process-setFds FdTable-lookup FdTable-lowestFreeFrom FdTable-set
+  FdKind-tag FdKind-pidfdTarget natEq natLe afterPidfdOpen callPidfdOpen callPidfdGetfd
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds FdEntry-closed
+  OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_getfd_cloexec = refl
+
+run_pidfd_getfd_source_preserved :
+    FdKind-tag (((runSyscall afterPidfdOpen callPidfdGetfd).0.current.fds).entry 3).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists
+  Table-putCurrent Process-setFds FdTable-lookup FdTable-lowestFreeFrom FdTable-set
+  FdKind-tag FdKind-pidfdTarget natEq natLe afterPidfdOpen callPidfdOpen callPidfdGetfd
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds FdEntry-closed
+  OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_getfd_source_preserved = refl
+
+run_pidfd_getfd_bad_flags :
+    (runSyscall afterPidfdOpen callPidfdGetfdBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd errnoValue natEq
+  afterPidfdOpen callPidfdOpen callPidfdGetfdBadFlags demoTable Table-initial
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set FdKind-tag
+  Process-initial Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed
+  SysPidfdOpen FdTable-initial
+run_pidfd_getfd_bad_flags = refl
+
+run_pidfd_getfd_bad_fd :
+    (runSyscall afterPidfdOpen callPidfdGetfdBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists FdKind-tag
+  FdKind-pidfdTarget FdTable-lookup errnoValue natEq natLe afterPidfdOpen callPidfdOpen
+  callPidfdGetfdBadFd demoTable Table-initial Table-putCurrent Process-setFds
+  FdTable-lowestFreeFrom FdTable-set Process-initial Process-empty s0 file1 demoFds
+  FdEntry-closed OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_getfd_bad_fd = refl
+
+run_pidfd_getfd_bad_target_fd :
+    (runSyscall afterPidfdOpen callPidfdGetfdBadTargetFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists FdKind-tag
+  FdKind-pidfdTarget FdTable-lookup errnoValue natEq natLe afterPidfdOpen callPidfdOpen
+  callPidfdGetfdBadTargetFd demoTable Table-initial Table-putCurrent Process-setFds
+  FdTable-lowestFreeFrom FdTable-set Process-initial Process-empty s0 file1 demoFds
+  FdEntry-closed OpenFile-closed SysPidfdOpen FdTable-initial
+run_pidfd_getfd_bad_target_fd = refl
+
+run_pidfd_getfd_missing :
+    (runSyscall demoBadPidfdTable callPidfdGetfdMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysPidfdGetfd Table-processExists FdKind-tag
+  FdKind-pidfdTarget FdTable-lookup errnoValue natEq natLe demoBadPidfdTable
+  afterPidfdOpen callPidfdOpen callPidfdGetfdMissing demoTable Table-initial
+  Table-putCurrent Process-setFds FdTable-lowestFreeFrom FdTable-set Process-initial
+  Process-empty s0 file1 demoFds FdEntry-closed OpenFile-closed SysPidfdOpen
+  FdTable-initial
+run_pidfd_getfd_missing = refl
+
+run_pidfd_close_code : (runSyscall afterPidfdOpen callPidfdClose).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysClose SysClose-kind Table-setFd
+  Table-putCurrent Process-setFds FdTable-lookup FdTable-set FdKind-tag FdEntry-closed
+  natEq afterPidfdOpen callPidfdOpen callPidfdClose demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds OpenFile-closed SysPidfdOpen
+  FdTable-initial Table-processExists FdTable-lowestFreeFrom
+run_pidfd_close_code = refl
+
+run_pidfd_close_tag :
+    FdKind-tag (((runSyscall afterPidfdOpen callPidfdClose).0.current.fds).entry 4).kind ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysClose SysClose-kind Table-setFd
+  Table-putCurrent Process-setFds FdTable-lookup FdTable-set FdKind-tag FdEntry-closed
+  natEq afterPidfdOpen callPidfdOpen callPidfdClose demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds OpenFile-closed SysPidfdOpen
+  FdTable-initial Table-processExists FdTable-lowestFreeFrom
+run_pidfd_close_tag = refl

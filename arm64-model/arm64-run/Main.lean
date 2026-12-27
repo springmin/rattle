@@ -1749,6 +1749,10 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       | some d =>
           (if d.readable then epollIn else 0) ||| (if d.writable then epollOut else 0)
   | .inotify _ => 0
+  | .pidfd targetPid =>
+      match findProcess? ps targetPid with
+      | some target => if target.exitCode.isSome then epollIn else 0
+      | none => epollIn
   | .socket socketId =>
       match socketLookup? socks socketId with
       | none => 0
@@ -3068,6 +3072,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               | none => st := s'.setReg (x 0) (errnoValue ebadf)
               | some entry =>
                   match entry.kind with
+                  | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdout =>
                       writeFd 1 (ByteArray.mk (readMemBytes s'.mem buf count))
                       st := s'.setReg (x 0) (UInt64.ofNat count)
@@ -3170,6 +3175,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | none => st := s'.setReg (x 0) (errnoValue ebadf)
                   | some entry =>
                       match entry.kind with
+                      | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdout =>
                           writeFd 1 (ByteArray.mk bytes)
                           st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
@@ -3218,6 +3224,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | none => st := s'.setReg (x 0) (errnoValue ebadf)
                   | some entry =>
                       match entry.kind with
+                      | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdin =>
                           do
                             let inp ← IO.getStdin
@@ -3628,6 +3635,82 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 { stI with watches := watches', events := stI.events ++ [ev] }
                               st := s'.setReg (x 0) 0
                   | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysPidfdOpen then
+              let targetPid := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if flags != 0 || targetPid == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match findProcess? processes targetPid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some _ =>
+                    let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                    match proc.fds.alloc limit (.pidfd targetPid) true with
+                    | none => st := s'.setReg (x 0) (errnoValue emfile)
+                    | some (fd, fds1) =>
+                        proc := { proc with fds := fds1 }
+                        st := s'.setReg (x 0) fd
+            else if nr == Linux.sysPidfdGetfd then
+              let pidfd := s'.getReg (x 0)
+              let targetFd := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup pidfd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .pidfd targetPid =>
+                        match findProcess? processes targetPid with
+                        | none => st := s'.setReg (x 0) (errnoValue esrch)
+                        | some target =>
+                            match target.fds.lookup targetFd with
+                            | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                            | some targetEntry =>
+                                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                                match proc.fds.alloc limit targetEntry.kind true with
+                                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                                | some (newFd, fds1) =>
+                                    proc := { proc with fds := fds1 }
+                                    st := s'.setReg (x 0) newFd
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysPidfdSendSignal then
+              let pidfd := s'.getReg (x 0)
+              let signo := s'.getReg (x 1)
+              let uinfo := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if signo >= 64 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup pidfd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .pidfd targetPid =>
+                        match findProcess? processes targetPid with
+                        | none => st := s'.setReg (x 0) (errnoValue esrch)
+                        | some target =>
+                            if signo == 0 then
+                              st := s'.setReg (x 0) 0
+                            else
+                              let signoNat := signo.toNat
+                              let payload := if uinfo == 0 then [] else readSigInfoPayload s'.mem uinfo
+                              let info : SigInfo := { payload := payload }
+                              let pending := target.groupPending ||| sigBit signoNat
+                              let target' :=
+                                if isRunnerRtSigno signoNat then
+                                  { target with groupPending := pending,
+                                                groupQueue := enqueueSigInfo target.groupQueue signoNat info }
+                                else
+                                  { target with groupPending := pending,
+                                                groupMeta := installSigInfo target.groupMeta signoNat info }
+                              if targetPid == t0.pid then proc := target'
+                              else processes := updateProcess processes target'
+                              st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysMemfdCreate then
               let namePtr := s'.getReg (x 0)
               let flags := (s'.getReg (x 1)) &&& 0xFFFFFFFF
@@ -4949,6 +5032,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             | some stI => if stI.nonblock then oNonblock else 0
                             | none => 0
                           oRdonly ||| nb
+                      | .pidfd _ => oRdonly
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
                     match entry.kind with
@@ -7683,6 +7767,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               | none => st := s'.setReg (x 0) (errnoValue ebadf)
               | some entry =>
                   match entry.kind with
+                  | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdin =>
                       do
                         let inp ← IO.getStdin

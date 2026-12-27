@@ -5470,6 +5470,10 @@ private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : 
       match t.inotifyFind? inotifyId with
       | some st => if st.events.isEmpty then 0 else epollIn
       | none => 0
+  | .pidfd targetPid =>
+      match t.find? targetPid with
+      | some target => if target.exitCode.isSome then epollIn else 0
+      | none => epollIn
   | .socket socketId =>
       match t.socketFind? socketId with
       | none => 0
@@ -5912,6 +5916,7 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                       | some stI => if stI.nonblock then oNonblock else 0
                       | none => 0
                     oRdonly ||| nb
+                | .pidfd _ => oRdonly
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -6813,6 +6818,7 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                             if e.1 == pid then (e.1, p') else e)
                           let t1 := { t with entries := entries' }
                           (t1.socketSet socketId { st with recvQueue := rest }, UInt64.ofNat n)
+          | .pidfd _ => (t, errnoValue ebadf)
           | .inotify inotifyId =>
               match t.inotifyFind? inotifyId with
               | none => (t, errnoValue ebadf)
@@ -6901,6 +6907,7 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
           | .signalfd _ => (t, errnoValue einval)
           | .timerfd _ => (t, errnoValue einval)
           | .inotify _ => (t, errnoValue ebadf)
+          | .pidfd _ => (t, errnoValue ebadf)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -6929,6 +6936,72 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                     (t', UInt64.ofNat countNat)
 
 /-- Process-table level Linux syscall dispatcher adding clone/futex/gettid/wait4. -/
+def ProcessTable.pidfdOpenSyscall (t : ProcessTable) (pid targetPid flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if targetPid == 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match t.find? targetPid with
+        | none => (t, errnoValue esrch)
+        | some _ =>
+            match p.fds.alloc p.fdLimit (.pidfd targetPid) true with
+            | none => (t, errnoValue emfile)
+            | some (fd, fds') =>
+                let p' := { p with fds := fds' }
+                let entries' := t.entries.map (fun e =>
+                  if e.1 == pid then (e.1, p') else e)
+                ({ t with entries := entries' }, fd)
+
+def ProcessTable.pidfdSendSignalSyscall (t : ProcessTable) (pid pidfd signo infoPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if signo >= 64 then (t, errnoValue einval)
+  else if flags != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup pidfd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .pidfd targetPid =>
+                match t.find? targetPid with
+                | none => (t, errnoValue esrch)
+                | some _ =>
+                    if signo == 0 then (t, 0)
+                    else if infoPtr == 0 then t.killSignal pid targetPid signo
+                    else t.rtSigqueueinfoSyscall pid targetPid signo infoPtr
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.pidfdGetfdSyscall (t : ProcessTable) (pid pidfd targetFd flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some caller =>
+        match caller.fds.lookup pidfd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .pidfd targetPid =>
+                match t.find? targetPid with
+                | none => (t, errnoValue esrch)
+                | some target =>
+                    match target.fds.lookup targetFd with
+                    | none => (t, errnoValue ebadf)
+                    | some targetEntry =>
+                        match caller.fds.alloc caller.fdLimit targetEntry.kind true with
+                        | none => (t, errnoValue emfile)
+                        | some (newFd, fds') =>
+                            let caller' := { caller with fds := fds' }
+                            let t1 := t.replaceProcess pid caller'
+                            (t1, newFd)
+            | _ => (t, errnoValue ebadf)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -6940,6 +7013,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           | some (t', r) => (t', r)
           | none => (t, errnoValue esrch)
       | .clone3 argsPtr size => t.clone3Syscall pid argsPtr size
+      | .pidfdOpen targetPid flags => t.pidfdOpenSyscall pid targetPid flags
+      | .pidfdGetfd pidfd targetFd flags => t.pidfdGetfdSyscall pid pidfd targetFd flags
+      | .pidfdSendSignal pidfd signo infoPtr flags =>
+          t.pidfdSendSignalSyscall pid pidfd signo infoPtr flags
       | .execve pathPtr argvPtr envpPtr => t.execveSyscall pid pathPtr argvPtr envpPtr
       | .execveat dirfd pathPtr argvPtr envpPtr flags =>
           t.execveatSyscall pid dirfd pathPtr argvPtr envpPtr flags
