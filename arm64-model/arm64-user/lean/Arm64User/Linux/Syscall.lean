@@ -45,6 +45,8 @@ inductive Syscall where
   | readv (fd iov iovcnt : UInt64)
   | pread64 (fd buf count offset : UInt64)
   | pwrite64 (fd buf count offset : UInt64)
+  | preadv (fd iov iovcnt offset : UInt64)
+  | pwritev (fd iov iovcnt offset : UInt64)
   | close (fd : UInt64)
   | closeRange (first last flags : UInt64)
   | dup (oldfd : UInt64)
@@ -212,6 +214,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 66 => .writev a0 a1 a2
   | 67 => .pread64 a0 a1 a2 a3
   | 68 => .pwrite64 a0 a1 a2 a3
+  | 69 => .preadv a0 a1 a2 a3
+  | 70 => .pwritev a0 a1 a2 a3
   | 57 => .close a0
   | 436 => .closeRange a0 a1 a2
   | 23 => .dup a0

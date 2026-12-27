@@ -538,6 +538,12 @@ set +e; ( cd "$tmp" && "$runner" ./pread_pwrite ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "pread_pwrite failed: exit=$rc" >&2; exit 1; }
 echo "ok pread_pwrite: exit=$rc"
 
+# preadv_pwritev: positioned iovec gather/scatter file I/O preserving offset
+build "$here/syscalls/preadv_pwritev.S" "$tmp/preadv_pwritev"
+set +e; ( cd "$tmp" && "$runner" ./preadv_pwritev ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "preadv_pwritev failed: exit=$rc" >&2; exit 1; }
+echo "ok preadv_pwritev: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

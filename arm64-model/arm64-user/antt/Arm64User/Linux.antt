@@ -10,6 +10,10 @@ abbrev pub sysPread64 : ℕ
 sysPread64 = 67
 abbrev pub sysPwrite64 : ℕ
 sysPwrite64 = 68
+abbrev pub sysPreadv : ℕ
+sysPreadv = 69
+abbrev pub sysPwritev : ℕ
+sysPwritev = 70
 abbrev pub sysExit : ℕ
 sysExit = 93
 abbrev pub sysExitGroup : ℕ
