@@ -128,6 +128,8 @@ inductive Syscall where
   | getgid
   | getegid
   | kill (pid signo : UInt64)
+  | tkill (tid signo : UInt64)
+  | tgkill (tgid tid signo : UInt64)
   | rtSigaction (signo act oldact : UInt64)
   | sigaltstack (ss oldss : UInt64)
   | rtSigqueueinfo (pid signo uinfo : UInt64)
@@ -291,6 +293,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 176 => .getgid
   | 177 => .getegid
   | 129 => .kill a0 a1
+  | 130 => .tkill a0 a1
+  | 131 => .tgkill a0 a1 a2
   | 132 => .sigaltstack a0 a1
   | 134 => .rtSigaction a0 a1 a2
   | 135 => .rtSigprocmask a0 a1 a2

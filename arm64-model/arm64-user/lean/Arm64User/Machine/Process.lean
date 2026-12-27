@@ -20,6 +20,7 @@ structure Thread where
   sp : UInt64 := 0
   tls : UInt64 := 0
   clearChildTid : Option UInt64 := none
+  signals : SignalState := {}
 deriving DecidableEq, Repr, Inhabited
 
 /-- A Linux signal action stored for each signal number. -/
@@ -1093,7 +1094,7 @@ def ProcessTable.findThread? (t : ProcessTable) (tid : UInt64) : Option (UInt64 
   | some (pid, p) =>
       if p.tid == tid then
         some (pid, { tid := p.tid, pc := p.machine.cpu.pc, sp := p.machine.cpu.sp,
-                     tls := 0, clearChildTid := none })
+                     tls := 0, clearChildTid := none, signals := p.signals })
       else (p.threads.find? (fun th => th.tid == tid)).map (fun th => (pid, th))
 
 /-- Validate the futex word and enqueue a waiter. -/
@@ -2536,14 +2537,15 @@ def ProcessTable.setitimerSyscall (t : ProcessTable) (pid which newPtr oldPtr : 
               ({ t with entries := entries' }, 0)
           | _, _ => (t, errnoValue einval)
 
-private def writeSigtimedwaitInfo (mem : Memory) (addr : UInt64) (signo : Nat)
-    (payload : List UInt8) : Memory :=
+private def writeSigtimedwaitInfo (mem : Memory) (addr : UInt64)
+    (entry : QueuedSignal) : Memory :=
   let m := clearSiginfo mem addr
-  let m := if payload.length == siginfoSize then
+  let m := if entry.payload.length == siginfoSize then
       (List.range siginfoSize).foldl (fun m i =>
-        m.write8 (addr + UInt64.ofNat i) (payload.getD i 0)) m
-    else m
-  m.write32 (addr + UInt64.ofNat siginfoSignoOffset) (UInt32.ofNat signo)
+        m.write8 (addr + UInt64.ofNat i) (entry.payload.getD i 0)) m
+    else
+      m.write32 (addr + UInt64.ofNat siginfoCodeOffset) entry.code.toUInt32
+  m.write32 (addr + UInt64.ofNat siginfoSignoOffset) (UInt32.ofNat entry.signo)
 
 private def ProcessTable.consumeSigtimedwait (t : ProcessTable) (pid setMask infoPtr : UInt64) :
     Option (ProcessTable × UInt64) :=
@@ -2558,12 +2560,12 @@ private def ProcessTable.consumeSigtimedwait (t : ProcessTable) (pid setMask inf
         | none => none
         | some signo =>
             let (entry?, sigs') := p.signals.takeQueued signo
-            let payload := match entry? with
-              | some e => e.payload
-              | none => []
+            let entry := match entry? with
+              | some e => e
+              | none => { signo := signo }
             let mem :=
               if infoPtr != 0 then
-                writeSigtimedwaitInfo p.machine.cpu.mem infoPtr signo payload
+                writeSigtimedwaitInfo p.machine.cpu.mem infoPtr entry
               else p.machine.cpu.mem
             let p' := { p with
               signals := sigs',
@@ -3320,6 +3322,42 @@ def ProcessTable.rtTgsigqueueinfoSyscall (t : ProcessTable) (pid tgid tid signo 
                   let payload := readSiginfoBytes caller.machine.cpu.mem uinfo
                   (t.replaceProcess ownerPid
                     { target with signals := target.signals.raiseQueued signo.toNat payload }, 0)
+
+/-- Raise a thread-directed signal (tkill/tgkill) with SI_TKILL metadata. -/
+def ProcessTable.raiseThreadSignal (t : ProcessTable) (tid signo : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.findThread? tid with
+  | none => (t, errnoValue esrch)
+  | some (ownerPid, _) =>
+      match t.find? ownerPid with
+      | none => (t, errnoValue esrch)
+      | some p =>
+          if p.tid == tid then
+            (t.replaceProcess ownerPid
+              { p with signals := p.signals.raiseInfo signo.toNat siTkillCode }, 0)
+          else
+            let threads' := p.threads.map (fun th =>
+              if th.tid == tid then
+                { th with signals := th.signals.raiseInfo signo.toNat siTkillCode }
+              else th)
+            (t.replaceProcess ownerPid { p with threads := threads' }, 0)
+
+def ProcessTable.tkillSyscall (t : ProcessTable) (tid signo : UInt64) :
+    ProcessTable × UInt64 :=
+  if signo >= 64 then (t, errnoValue einval)
+  else if signo == 0 then (t, 0)
+  else t.raiseThreadSignal tid signo
+
+def ProcessTable.tgkillSyscall (t : ProcessTable) (tgid tid signo : UInt64) :
+    ProcessTable × UInt64 :=
+  if signo >= 64 then (t, errnoValue einval)
+  else if signo == 0 then (t, 0)
+  else
+    match t.findThread? tid with
+    | none => (t, errnoValue esrch)
+    | some (ownerPid, _) =>
+        if tgid != 0 && tgid != ownerPid then (t, errnoValue esrch)
+        else t.raiseThreadSignal tid signo
 
 def ProcessTable.rtSigsuspendSyscall (t : ProcessTable) (pid maskPtr sigsetsize : UInt64) :
     ProcessTable × UInt64 :=
@@ -4720,18 +4758,26 @@ private def lowestSignalIn (x : UInt64) : Option Nat :=
   go 1
 
 private def writeSignalfdInfo (mem : Memory) (addr signo pid : UInt64)
-    (payload : List UInt8) : Memory :=
+    (entry? : Option QueuedSignal) : Memory :=
   let m0 := clearSiginfo mem addr
-  if payload.length == siginfoSize then
-    let m := (List.range siginfoSize).foldl (fun m i =>
-      m.write8 (addr + UInt64.ofNat i) (payload.getD i 0)) m0
-    m.write32 (addr + UInt64.ofNat ssiSignoOffset) (UInt32.ofNat signo.toNat)
-  else
-    let m := m0.write32 (addr + UInt64.ofNat ssiSignoOffset) (UInt32.ofNat signo.toNat)
-    let m := m.write32 (addr + UInt64.ofNat ssiErrnoOffset) 0
-    let m := m.write32 (addr + UInt64.ofNat ssiCodeOffset) 0
-    let m := m.write32 (addr + UInt64.ofNat ssiPidOffset) pid.toUInt32
-    m.write32 (addr + UInt64.ofNat ssiUidOffset) 0
+  match entry? with
+  | some e =>
+      if e.payload.length == siginfoSize then
+        let m := (List.range siginfoSize).foldl (fun m i =>
+          m.write8 (addr + UInt64.ofNat i) (e.payload.getD i 0)) m0
+        m.write32 (addr + UInt64.ofNat ssiSignoOffset) (UInt32.ofNat signo.toNat)
+      else
+        let m := m0.write32 (addr + UInt64.ofNat ssiSignoOffset) (UInt32.ofNat signo.toNat)
+        let m := m.write32 (addr + UInt64.ofNat ssiErrnoOffset) 0
+        let m := m.write32 (addr + UInt64.ofNat ssiCodeOffset) e.code.toUInt32
+        let m := m.write32 (addr + UInt64.ofNat ssiPidOffset) pid.toUInt32
+        m.write32 (addr + UInt64.ofNat ssiUidOffset) 0
+  | none =>
+      let m := m0.write32 (addr + UInt64.ofNat ssiSignoOffset) (UInt32.ofNat signo.toNat)
+      let m := m.write32 (addr + UInt64.ofNat ssiErrnoOffset) 0
+      let m := m.write32 (addr + UInt64.ofNat ssiCodeOffset) 0
+      let m := m.write32 (addr + UInt64.ofNat ssiPidOffset) pid.toUInt32
+      m.write32 (addr + UInt64.ofNat ssiUidOffset) 0
 
 def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
     ProcessTable × UInt64 :=
@@ -4796,10 +4842,7 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                       | none => (t, errnoValue eagain)
                       | some signo =>
                           let (entry?, sigs') := p.signals.takeQueued signo
-                          let payload := match entry? with
-                            | some e => e.payload
-                            | none => []
-                          let mem := writeSignalfdInfo p.machine.cpu.mem buf signo.toUInt64 p.pid payload
+                          let mem := writeSignalfdInfo p.machine.cpu.mem buf signo.toUInt64 p.pid entry?
                           let p' := { p with signals := sigs', machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
                           let entries' := t.entries.map (fun e =>
                             if e.1 == pid then (e.1, p') else e)
@@ -5175,6 +5218,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
                   if e.1 == pid then (e.1, caller') else e)
                 ({ t with entries := entries' }, 0)
       | .kill targetPid signo => t.killSignal pid targetPid signo
+      | .tkill tid signo => t.tkillSyscall tid signo
+      | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | _ =>
           let (p', r) := p.applySyscall sys
           let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)

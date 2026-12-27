@@ -121,16 +121,26 @@ def SignalState.nextDeliverable? (s : SignalState) : Option Nat :=
   else if (due &&& sigBit sigStop) != 0 then some sigStop
   else findSignal 63 due
 
-/-- Raise `signo` with 128-byte siginfo payload: real-time signals append to a
+/-- Raise a signal with siginfo metadata: real-time signals append to a
     per-signal FIFO, standard signals replace the pending metadata entry. -/
-def SignalState.raiseQueued (s : SignalState) (signo : Nat) (payload : List UInt8) :
-    SignalState :=
-  let s1 := s.raise signo
-  let entry : QueuedSignal := { signo := signo, payload := payload }
-  if isRealtimeSigno signo then
+def SignalState.raiseEntry (s : SignalState) (entry : QueuedSignal) : SignalState :=
+  let s1 := s.raise entry.signo
+  if isRealtimeSigno entry.signo then
     { s1 with queue := s.queue.raise entry }
   else
-    { s1 with queue := { entries := entry :: s.queue.entries.filter (fun e => e.signo != signo) } }
+    { s1 with queue :=
+      { entries := entry :: s.queue.entries.filter (fun e => e.signo != entry.signo) } }
+
+/-- Raise `signo` with a raw 128-byte siginfo payload. -/
+def SignalState.raiseQueued (s : SignalState) (signo : Nat) (payload : List UInt8) :
+    SignalState :=
+  s.raiseEntry { signo := signo, payload := payload }
+
+/-- Raise `signo` with `si_code` metadata (e.g. SI_TKILL for thread-directed
+    signals) and no full user payload copy. -/
+def SignalState.raiseInfo (s : SignalState) (signo : Nat) (code : Int32)
+    (value : UInt64 := 0) : SignalState :=
+  s.raiseEntry { signo := signo, code := code, value := value }
 
 /-- Consume one pending instance of `signo`, returning its queued metadata and
     retaining the pending bit while additional real-time instances remain. -/

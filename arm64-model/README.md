@@ -1633,6 +1633,10 @@ Implemented in `arm64/lean`:
   queueing, real-time per-signal FIFO pending-bit retention, standard-signal
   coalescing, lowest-signal priority and sigtimedwait payload output, tested in
   `Arm64Example/UserSigqueue.lean`;
+  `tkill(130)`/`tgkill(131)` thread-directed signal targeting, `SI_TKILL`
+  metadata propagation through `rt_sigtimedwait` and `signalfd`, per-thread
+  pending state, real-time queue retention and tid/tgid/signo validation,
+  tested in `Arm64Example/UserThreadSignals.lean`;
   `rt_sigsuspend` temporary mask replacement (excluding SIGKILL/SIGSTOP),
   immediate pending-signal handler frame capture, saved old-mask restoration
   through `rt_sigreturn` and `EINTR` return semantics, tested in
