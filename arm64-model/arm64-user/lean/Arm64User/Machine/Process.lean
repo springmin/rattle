@@ -95,6 +95,7 @@ structure Process where
   rseqArea : UInt64 := 0
   rseqLen : UInt64 := 0
   rseqSig : UInt64 := 0
+  membarrierRegs : UInt64 := 0
   cwd : String := ""
   rlimits : List (UInt64 × Rlimit) := defaultRlimits
   itimers : ItimerTable := defaultItimers
@@ -301,6 +302,7 @@ def Process.execve (p : Process) (image : Arm64User.Elf.Image)
       handlers := p.handlers.filter (fun e => e.2.handler == sigIgn),
       fds := p.fds.filter (fun e => !e.2.cloexec),
       altStack := {},
+      membarrierRegs := 0,
       mainExited := false,
       mainExitCode := 0,
       exitCode := none }
@@ -851,6 +853,32 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         if p.rseqArea == 0 || area != p.rseqArea || len != p.rseqLen then
           (p, errnoValue einval)
         else ({ p with rseqArea := 0, rseqLen := 0, rseqSig := 0 }, 0)
+      else (p, errnoValue einval)
+  | .membarrier cmd flags =>
+      let flagsOk := flags == 0 ||
+        (cmd == membarrierCmdPrivateExpeditedRseq && flags == membarrierCmdFlagCpu)
+      if !flagsOk then (p, errnoValue einval)
+      else if cmd == membarrierCmdQuery then (p, membarrierQueryMask)
+      else if cmd == membarrierCmdGlobal || cmd == membarrierCmdGlobalExpedited then
+        (p, 0)
+      else if cmd == membarrierCmdRegisterGlobalExpedited ||
+          cmd == membarrierCmdRegisterPrivateExpedited ||
+          cmd == membarrierCmdRegisterPrivateExpeditedSyncCore ||
+          cmd == membarrierCmdRegisterPrivateExpeditedRseq then
+        ({ p with membarrierRegs := p.membarrierRegs ||| cmd }, 0)
+      else if cmd == membarrierCmdGetRegistrations then (p, p.membarrierRegs)
+      else if cmd == membarrierCmdPrivateExpedited then
+        if (p.membarrierRegs &&& membarrierCmdRegisterPrivateExpedited) != 0 then
+          (p, 0)
+        else (p, errnoValue eperm)
+      else if cmd == membarrierCmdPrivateExpeditedSyncCore then
+        if (p.membarrierRegs &&& membarrierCmdRegisterPrivateExpeditedSyncCore) != 0 then
+          (p, 0)
+        else (p, errnoValue eperm)
+      else if cmd == membarrierCmdPrivateExpeditedRseq then
+        if (p.membarrierRegs &&& membarrierCmdRegisterPrivateExpeditedRseq) != 0 then
+          (p, 0)
+        else (p, errnoValue eperm)
       else (p, errnoValue einval)
   | .getrandom buf count flags =>
       if !getrandomValidFlags flags then (p, errnoValue einval)

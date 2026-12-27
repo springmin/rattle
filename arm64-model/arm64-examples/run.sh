@@ -550,6 +550,12 @@ set +e; ( cd "$tmp" && "$runner" ./ioctl ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "ioctl failed: exit=$rc" >&2; exit 1; }
 echo "ok ioctl: exit=$rc"
 
+# membarrier: query/registration/private expedited flags and validation
+build "$here/syscalls/membarrier.S" "$tmp/membarrier"
+set +e; ( cd "$tmp" && "$runner" ./membarrier ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "membarrier failed: exit=$rc" >&2; exit 1; }
+echo "ok membarrier: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

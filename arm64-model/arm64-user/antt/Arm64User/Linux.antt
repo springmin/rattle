@@ -382,6 +382,34 @@ abbrev pub rseqFlagUnregister : ℕ
 rseqFlagUnregister = 1
 abbrev pub rseqSig : ℕ
 rseqSig = 0x53053053
+abbrev pub sysMembarrier : ℕ
+sysMembarrier = 283
+abbrev pub membarrierCmdQuery : ℕ
+membarrierCmdQuery = 0
+abbrev pub membarrierCmdGlobal : ℕ
+membarrierCmdGlobal = 1
+abbrev pub membarrierCmdGlobalExpedited : ℕ
+membarrierCmdGlobalExpedited = 2
+abbrev pub membarrierCmdRegisterGlobalExpedited : ℕ
+membarrierCmdRegisterGlobalExpedited = 4
+abbrev pub membarrierCmdPrivateExpedited : ℕ
+membarrierCmdPrivateExpedited = 8
+abbrev pub membarrierCmdRegisterPrivateExpedited : ℕ
+membarrierCmdRegisterPrivateExpedited = 16
+abbrev pub membarrierCmdPrivateExpeditedSyncCore : ℕ
+membarrierCmdPrivateExpeditedSyncCore = 32
+abbrev pub membarrierCmdRegisterPrivateExpeditedSyncCore : ℕ
+membarrierCmdRegisterPrivateExpeditedSyncCore = 64
+abbrev pub membarrierCmdPrivateExpeditedRseq : ℕ
+membarrierCmdPrivateExpeditedRseq = 128
+abbrev pub membarrierCmdRegisterPrivateExpeditedRseq : ℕ
+membarrierCmdRegisterPrivateExpeditedRseq = 256
+abbrev pub membarrierCmdGetRegistrations : ℕ
+membarrierCmdGetRegistrations = 512
+abbrev pub membarrierCmdFlagCpu : ℕ
+membarrierCmdFlagCpu = 1
+abbrev pub membarrierQueryMask : ℕ
+membarrierQueryMask = 1023
 abbrev pub ebusyErrno : ℕ
 ebusyErrno = 16
 

@@ -708,6 +708,7 @@ private structure RunnerProcess where
   sgid : UInt64 := 0
   fsgid : UInt64 := 0
   groups : List UInt64 := []
+  membarrierRegs : UInt64 := 0
   fds : FdTable := defaultFdTable
   exitCode : Option UInt32 := none
 deriving Inhabited
@@ -5275,6 +5276,44 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   st := s'.setReg (x 0) 0
               else
                 st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysMembarrier then
+              let cmd := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let flagsOk := flags == 0 ||
+                (cmd == Linux.membarrierCmdPrivateExpeditedRseq &&
+                 flags == Linux.membarrierCmdFlagCpu)
+              if !flagsOk then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if cmd == Linux.membarrierCmdQuery then
+                st := s'.setReg (x 0) Linux.membarrierQueryMask
+              else if cmd == Linux.membarrierCmdGlobal ||
+                  cmd == Linux.membarrierCmdGlobalExpedited then
+                st := s'.setReg (x 0) 0
+              else if cmd == Linux.membarrierCmdRegisterGlobalExpedited ||
+                  cmd == Linux.membarrierCmdRegisterPrivateExpedited ||
+                  cmd == Linux.membarrierCmdRegisterPrivateExpeditedSyncCore ||
+                  cmd == Linux.membarrierCmdRegisterPrivateExpeditedRseq then
+                proc := { proc with membarrierRegs := proc.membarrierRegs ||| cmd }
+                st := s'.setReg (x 0) 0
+              else if cmd == Linux.membarrierCmdGetRegistrations then
+                st := s'.setReg (x 0) proc.membarrierRegs
+              else if cmd == Linux.membarrierCmdPrivateExpedited then
+                if (proc.membarrierRegs &&& Linux.membarrierCmdRegisterPrivateExpedited) != 0 then
+                  st := s'.setReg (x 0) 0
+                else
+                  st := s'.setReg (x 0) (errnoValue eperm)
+              else if cmd == Linux.membarrierCmdPrivateExpeditedSyncCore then
+                if (proc.membarrierRegs &&& Linux.membarrierCmdRegisterPrivateExpeditedSyncCore) != 0 then
+                  st := s'.setReg (x 0) 0
+                else
+                  st := s'.setReg (x 0) (errnoValue eperm)
+              else if cmd == Linux.membarrierCmdPrivateExpeditedRseq then
+                if (proc.membarrierRegs &&& Linux.membarrierCmdRegisterPrivateExpeditedRseq) != 0 then
+                  st := s'.setReg (x 0) 0
+                else
+                  st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysClone then
               let flags := s'.getReg (x 0)
               let childStack := s'.getReg (x 1)
@@ -6188,6 +6227,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             mmapNext := 0x20000000,
                             handlers := proc.handlers.filter (fun e => e.2.handler == sigIgn),
                             fds := proc.fds.filter (fun e => !e.2.cloexec),
+                            membarrierRegs := 0,
                             exitCode := none }
                           wakePipes := true
                           threads := threads.map (fun t =>

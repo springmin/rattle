@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1181 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1209 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1495,7 +1495,11 @@ Implemented in `arm64/lean`:
   rusage zeroing, tested in `Arm64Example/UserWaitid.lean`; `set_robust_list`/
   `get_robust_list` robust-list head/length registration and `rseq` register/unregister
   with length/alignment/flag validation and EBUSY handling, tested in
-  `Arm64Example/UserRseq.lean`; `prlimit64` resource limits with deterministic
+  `Arm64Example/UserRseq.lean`; `membarrier(283)` command query mask,
+  global/expedited barriers, registration bitmask persistence and
+  GET_REGISTRATIONS, private expedited EPERM checks, flags validation and
+  execve registration reset, tested in `Arm64Example/UserMembarrier.lean`;
+  `prlimit64` resource limits with deterministic
   RLIMIT_NOFILE/RLIMIT_STACK/unlimited defaults, get/set 16-byte `rlimit64`
   structs, `cur <= max` validation and cross-process target limits with caller
   buffers, tested in `Arm64Example/UserPrlimit.lean`; per-process file-descriptor
@@ -1668,7 +1672,7 @@ Implemented in `arm64/lean`:
   anonymous memory files (`memfd.S`),
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
-  `robust_rseq.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
+  `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `ioctl.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`,
@@ -1771,6 +1775,10 @@ Implemented in `arm64/lean`:
   `get_robust_list`, `rseq`) with cross-thread lookup, non-inherited clone state and
   validation of lengths, alignment, unregister target and busy re-registration, tested by
   `arm64-examples/syscalls/robust_rseq.S`
+- `arm64-run` `membarrier`: query mask, global/global-expedited barriers,
+  per-process registration bitmask and `GET_REGISTRATIONS`, private expedited
+  command EPERM gating, CPU-flag rseq command and invalid flags/command
+  validation, tested by `arm64-examples/syscalls/membarrier.S`
 - `arm64-run` `prctl` per-thread task name (16-byte NUL-padded buffer,
   15-byte truncation), parent-death signal, dumpable flag and no-new-privs
   state with syscall-option/value/EFAULT validation, tested by

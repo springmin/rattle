@@ -196,6 +196,20 @@ abbrev robustListHeadSize : UInt64 := 24
 abbrev rseqAreaSize : UInt64 := 32
 abbrev rseqFlagUnregister : UInt64 := 1
 abbrev rseqSig : UInt64 := 0x53053053
+abbrev sysMembarrier : UInt64 := 283
+abbrev membarrierCmdQuery : UInt64 := 0
+abbrev membarrierCmdGlobal : UInt64 := 1
+abbrev membarrierCmdGlobalExpedited : UInt64 := 2
+abbrev membarrierCmdRegisterGlobalExpedited : UInt64 := 4
+abbrev membarrierCmdPrivateExpedited : UInt64 := 8
+abbrev membarrierCmdRegisterPrivateExpedited : UInt64 := 16
+abbrev membarrierCmdPrivateExpeditedSyncCore : UInt64 := 32
+abbrev membarrierCmdRegisterPrivateExpeditedSyncCore : UInt64 := 64
+abbrev membarrierCmdPrivateExpeditedRseq : UInt64 := 128
+abbrev membarrierCmdRegisterPrivateExpeditedRseq : UInt64 := 256
+abbrev membarrierCmdGetRegistrations : UInt64 := 512
+abbrev membarrierCmdFlagCpu : UInt64 := 1
+abbrev membarrierQueryMask : UInt64 := 0x3FF
 
 /-- File-descriptor / pipe2 / dup3 ABI constants. -/
 abbrev oCloexec : UInt64 := 0x80000

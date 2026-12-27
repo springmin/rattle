@@ -96,6 +96,7 @@ inductive Syscall where
   | setRobustList (head len : UInt64)
   | getRobustList (pid head len : UInt64)
   | rseq (area len flags sig : UInt64)
+  | membarrier (cmd flags : UInt64)
   | getrandom (buf count flags : UInt64)
   | brk (addr : UInt64)
   | mmap (addr len prot flags fd offset : UInt64)
@@ -248,6 +249,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 99 => .setRobustList a0 a1
   | 100 => .getRobustList a0 a1 a2
   | 293 => .rseq a0 a1 a2 a3
+  | 283 => .membarrier a0 a1
   | 278 => .getrandom a0 a1 a2
   | 214 => .brk a0
   | 222 => .mmap a0 a1 a2 a3 a4 a5
