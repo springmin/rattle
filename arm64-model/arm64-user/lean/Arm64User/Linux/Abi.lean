@@ -396,6 +396,7 @@ abbrev clockRealtimeBaseNs : UInt64 := 1700000000000000123
 abbrev clockResolutionNs : UInt64 := 1
 
 /-- nanosleep/getitimer/setitimer ABI constants and itimerval/timeval layout. -/
+abbrev sysGettimeofday : UInt64 := 169
 abbrev sysNanosleep : UInt64 := 101
 abbrev sysGetitimer : UInt64 := 102
 abbrev sysSetitimer : UInt64 := 103

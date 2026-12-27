@@ -2443,6 +2443,22 @@ def ProcessTable.timerfdGettimeSyscall (t : ProcessTable) (pid fd currPtr : UInt
                     ({ t with entries := entries' }, 0)
           | _ => (t, errnoValue ebadf)
 
+def ProcessTable.gettimeofdaySyscall (t : ProcessTable) (pid tv tz : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      let now := clockNowNs clockRealtime t.virtualNs
+      let sec := now / nanosPerSec
+      let usec := (now % nanosPerSec) / 1000
+      let mem := p.machine.cpu.mem
+      let mem := if tv != 0 then (mem.write64 tv sec).write64 (tv + 8) usec else mem
+      let mem := if tz != 0 then mem.write64 tz 0 else mem
+      let p' := { p with machine := { p.machine with
+        cpu := { p.machine.cpu with mem := mem } } }
+      let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+      ({ t with entries := entries' }, 0)
+
 def ProcessTable.nanosleepSyscall (t : ProcessTable) (pid req rem : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -4841,6 +4857,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.timerfdSettimeSyscall pid fd flags newValue oldValue
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
       | .nanosleep req rem => t.nanosleepSyscall pid req rem
+      | .gettimeofday tv tz => t.gettimeofdaySyscall pid tv tz
       | .getitimer which curr => t.getitimerSyscall pid which curr
       | .setregid rgid egid => t.setRegidSyscall pid rgid egid
       | .setgid gid => t.setGidSyscall pid gid

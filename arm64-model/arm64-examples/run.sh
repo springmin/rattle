@@ -556,6 +556,12 @@ set +e; ( cd "$tmp" && "$runner" ./mlock ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mlock failed: exit=$rc" >&2; exit 1; }
 echo "ok mlock: exit=$rc"
 
+# gettimeofday: deterministic timeval/tz output and NULL pointer combinations
+build "$here/syscalls/gettimeofday.S" "$tmp/gettimeofday"
+set +e; ( cd "$tmp" && "$runner" ./gettimeofday ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "gettimeofday failed: exit=$rc" >&2; exit 1; }
+echo "ok gettimeofday: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

@@ -133,6 +133,7 @@ inductive Syscall where
   | rtSigpending (set sigsetsize : UInt64)
   | rtSigtimedwait (set info timeout sigsetsize : UInt64)
   | rtSigreturn
+  | gettimeofday (tv tz : UInt64)
   | nanosleep (req rem : UInt64)
   | getitimer (which curr : UInt64)
   | setitimer (which newValue oldValue : UInt64)
@@ -292,6 +293,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 137 => .rtSigtimedwait a0 a1 a2 a3
   | 139 => .rtSigreturn
   | 101 => .nanosleep a0 a1
+  | 169 => .gettimeofday a0 a1
   | 102 => .getitimer a0 a1
   | 103 => .setitimer a0 a1 a2
   | 166 => .umask a0

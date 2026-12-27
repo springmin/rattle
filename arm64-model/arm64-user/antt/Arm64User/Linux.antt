@@ -892,6 +892,8 @@ abbrev pub sigVtalrm : ℕ
 sigVtalrm = 26
 abbrev pub sigProf : ℕ
 sigProf = 27
+abbrev pub sysGettimeofday : ℕ
+sysGettimeofday = 169
 abbrev pub sysNanosleep : ℕ
 sysNanosleep = 101
 abbrev pub sysGetitimer : ℕ

@@ -5441,6 +5441,18 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               | none => pure ()
               threadSignals := { threadSignals with blocked := finalBlocked }
               st := stRestored
+            else if nr == Linux.sysGettimeofday then
+              let tv := s'.getReg (x 0)
+              let tz := s'.getReg (x 1)
+              let now := clockNowNs clockRealtime virtualNs
+              let sec := now / nanosPerSec
+              let usec := (now % nanosPerSec) / 1000
+              let mem :=
+                if tv != 0 then
+                  (s'.mem.write64 tv sec).write64 (tv + 8) usec
+                else s'.mem
+              let mem := if tz != 0 then mem.write64 tz 0 else mem
+              st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysClockGettime then
               let clockid := s'.getReg (x 0)
               let ts := s'.getReg (x 1)
