@@ -2543,8 +2543,14 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                       let writeOffset :=
                                         if (desc.statusFlags &&& oAppend) != 0 then content.size
                                         else offset.toNat
-                                      fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset bytes)
-                                      st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
+                                      if (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                        st := s'.setReg (x 0) (errnoValue eperm)
+                                      else if writeOffset + bytes.size > content.size &&
+                                          (desc.seals &&& fSealGrow) != 0 then
+                                        st := s'.setReg (x 0) (errnoValue eperm)
+                                      else
+                                        fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset bytes)
+                                        st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
                       | _ => st := s'.setReg (x 0) (errnoValue espipe)
             else if nr == Linux.sysPwrite64 then
               let fd := s'.getReg (x 0)
@@ -2574,8 +2580,14 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                   let writeOffset :=
                                     if (desc.statusFlags &&& oAppend) != 0 then content.size
                                     else offset.toNat
-                                  fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset data)
-                                  st := s'.setReg (x 0) (UInt64.ofNat count)
+                                  if (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue eperm)
+                                  else if writeOffset + data.size > content.size &&
+                                      (desc.seals &&& fSealGrow) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue eperm)
+                                  else
+                                    fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset data)
+                                    st := s'.setReg (x 0) (UInt64.ofNat count)
                   | _ => st := s'.setReg (x 0) (errnoValue espipe)
             else if nr == Linux.sysWrite then
               let fd := s'.getReg (x 0)
@@ -2605,10 +2617,18 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 let writeOffset :=
                                   if (desc.statusFlags &&& oAppend) != 0 then content.size
                                   else desc.offset
-                                fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset data)
-                                openFiles := openFileSet openFiles fileId
-                                  { desc with offset := writeOffset + data.size }
-                                st := s'.setReg (x 0) (UInt64.ofNat count)
+                                if data.size != 0 &&
+                                    (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                  st := s'.setReg (x 0) (errnoValue eperm)
+                                else if data.size != 0 &&
+                                    writeOffset + data.size > content.size &&
+                                    (desc.seals &&& fSealGrow) != 0 then
+                                  st := s'.setReg (x 0) (errnoValue eperm)
+                                else
+                                  fsFiles := fsSet fsFiles desc.path (arrayWriteAt content writeOffset data)
+                                  openFiles := openFileSet openFiles fileId
+                                    { desc with offset := writeOffset + data.size }
+                                  st := s'.setReg (x 0) (UInt64.ofNat count)
                   | .eventfd eventId =>
                       match eventFdLookup? eventfds eventId with
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)
@@ -3051,10 +3071,13 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | some (fd, fds') =>
                           let path : String := "memfd:" ++ toString nextFileId ++ ":" ++ name
                           fsFiles := fsFiles.push (path, #[])
+                          let allowSealing := (flags &&& mfdAllowSealing) != 0
                           openFiles := openFiles.push (nextFileId,
                             { path := path, offset := 0, readable := true,
                               writable := true, isDir := false,
-                              statusFlags := oRdwr })
+                              statusFlags := oRdwr, memfd := true,
+                              allowSealing := allowSealing,
+                              seals := if allowSealing then 0 else fSealSeal })
                           nextFileId := nextFileId + 1
                           proc := { proc with fds := fds' }
                           st := s'.setReg (x 0) fd
@@ -3819,6 +3842,34 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               { stT with nonblock := (arg &&& oNonblock) != 0 }
                             st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
+                  else if cmd == fAddSeals then
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if !desc.memfd then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if (arg &&& ~~~fSealSupportedMask) != 0 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if (desc.seals &&& fSealSeal) != 0 then
+                              st := s'.setReg (x 0) (errnoValue eperm)
+                            else
+                              let seals' := desc.seals ||| arg
+                              openFiles := openFileSet openFiles fileId { desc with seals := seals' }
+                              st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue einval)
+                  else if cmd == fGetSeals then
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if desc.memfd then
+                              st := s'.setReg (x 0) desc.seals
+                            else
+                              st := s'.setReg (x 0) (errnoValue einval)
+                    | _ => st := s'.setReg (x 0) (errnoValue einval)
                   else
                     st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysTruncate then
@@ -3869,8 +3920,14 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               match fsFind? fsFiles desc.path with
                               | none => st := s'.setReg (x 0) (errnoValue ebadf)
                               | some content =>
-                                  fsFiles := fsSet fsFiles desc.path (truncateArray content length.toNat)
-                                  st := s'.setReg (x 0) 0
+                                  let newLen := length.toNat
+                                  if newLen < content.size && (desc.seals &&& fSealShrink) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue eperm)
+                                  else if newLen > content.size && (desc.seals &&& fSealGrow) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue eperm)
+                                  else
+                                    fsFiles := fsSet fsFiles desc.path (truncateArray content newLen)
+                                    st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysFallocate then
               let fd := s'.getReg (x 0)
@@ -3906,9 +3963,19 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               match fsFind? fsFiles desc.path with
                               | none => st := s'.setReg (x 0) (errnoValue ebadf)
                               | some content =>
-                                  fsFiles := fsSet fsFiles desc.path
-                                    (fallocateArray content mode offset len)
-                                  st := s'.setReg (x 0) 0
+                                  let endPos := (offset + len).toNat
+                                  let writesContent :=
+                                    (mode &&& (Linux.fallocPunchHole ||| Linux.fallocZeroRange)) != 0
+                                  if desc.memfd && writesContent &&
+                                      (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue eperm)
+                                  else if endPos > content.size &&
+                                      (desc.seals &&& fSealGrow) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue eperm)
+                                  else
+                                    fsFiles := fsSet fsFiles desc.path
+                                      (fallocateArray content mode offset len)
+                                    st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysFsync || nr == Linux.sysFdatasync then
               let fd := s'.getReg (x 0)

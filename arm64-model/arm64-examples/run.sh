@@ -568,6 +568,12 @@ set +e; "$runner" "$tmp/sendmmsg_recvmmsg"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sendmmsg_recvmmsg failed: exit=$rc" >&2; exit 1; }
 echo "ok sendmmsg_recvmmsg: exit=$rc"
 
+# memfd_seals: F_ADD_SEALS/F_GET_SEALS and shrink/grow/write enforcement
+build "$here/syscalls/memfd_seals.S" "$tmp/memfd_seals"
+set +e; "$runner" "$tmp/memfd_seals"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "memfd_seals failed: exit=$rc" >&2; exit 1; }
+echo "ok memfd_seals: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

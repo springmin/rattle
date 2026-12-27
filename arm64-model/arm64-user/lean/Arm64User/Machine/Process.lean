@@ -2012,10 +2012,13 @@ def ProcessTable.memfdCreateSyscall (t : ProcessTable) (pid namePtr flags : UInt
               | none => (t, errnoValue emfile)
               | some (fd, fds') =>
                   let path : String := "memfd:" ++ toString t.nextFileId ++ ":" ++ name
+                  let allowSealing := (flags32 &&& mfdAllowSealing) != 0
                   let desc : FileDesc :=
                     { path := path, offset := 0, readable := true,
                       writable := true, isDir := false,
-                      statusFlags := oRdwr }
+                      statusFlags := oRdwr, memfd := true,
+                      allowSealing := allowSealing,
+                      seals := if allowSealing then 0 else fSealSeal }
                   let p' := { p with fds := fds' }
                   let entries' := t.entries.map (fun e =>
                     if e.1 == pid then (e.1, p') else e)
@@ -2348,10 +2351,16 @@ def ProcessTable.pwrite64Syscall (t : ProcessTable) (pid fd buf count offset : U
                           let writeOffset :=
                             if (desc.statusFlags &&& oAppend) != 0 then content.length
                             else offset.toNat
-                          let content' := writeListAt content writeOffset data
-                          let t1 := t.fsSet desc.path content'
-                          ({ t1 with openFiles := t1.openFiles.setEntry fileId desc },
-                            UInt64.ofNat countNat)
+                          if (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                            (t, errnoValue eperm)
+                          else if writeOffset + data.length > content.length &&
+                              (desc.seals &&& fSealGrow) != 0 then
+                            (t, errnoValue eperm)
+                          else
+                            let content' := writeListAt content writeOffset data
+                            let t1 := t.fsSet desc.path content'
+                            ({ t1 with openFiles := t1.openFiles.setEntry fileId desc },
+                              UInt64.ofNat countNat)
           | _ => (t, errnoValue espipe)
 
 def ProcessTable.preadvSyscall (t : ProcessTable) (pid fd iov iovcnt offset : UInt64) :
@@ -2424,10 +2433,16 @@ def ProcessTable.pwritevSyscall (t : ProcessTable) (pid fd iov iovcnt offset : U
                               let writeOffset :=
                                 if (desc.statusFlags &&& oAppend) != 0 then content.length
                                 else offset.toNat
-                              let content' := writeListAt content writeOffset data
-                              let t1 := t.fsSet desc.path content'
-                              ({ t1 with openFiles := t1.openFiles.setEntry fileId desc },
-                                UInt64.ofNat data.length)
+                              if (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                (t, errnoValue eperm)
+                              else if writeOffset + data.length > content.length &&
+                                  (desc.seals &&& fSealGrow) != 0 then
+                                (t, errnoValue eperm)
+                              else
+                                let content' := writeListAt content writeOffset data
+                                let t1 := t.fsSet desc.path content'
+                                ({ t1 with openFiles := t1.openFiles.setEntry fileId desc },
+                                  UInt64.ofNat data.length)
               | _ => (t, errnoValue espipe)
 
 def ProcessTable.readaheadSyscall (t : ProcessTable) (pid fd _offset count : UInt64) :
@@ -4885,6 +4900,30 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                   | some stT =>
                       (t.timerfdSet timerId { stT with nonblock := (arg &&& oNonblock) != 0 }, 0)
               | _ => (t, errnoValue einval)
+          | 1033 =>
+              match entry.kind with
+              | .file fileId =>
+                  match t.openFiles.lookup fileId with
+                  | none => (t, errnoValue ebadf)
+                  | some desc =>
+                      if !desc.memfd then (t, errnoValue einval)
+                      else if (arg &&& ~~~fSealSupportedMask) != 0 then
+                        (t, errnoValue einval)
+                      else if (desc.seals &&& fSealSeal) != 0 then
+                        (t, errnoValue eperm)
+                      else
+                        let seals' := desc.seals ||| arg
+                        let ofs' := t.openFiles.setEntry fileId { desc with seals := seals' }
+                        ({ t with openFiles := ofs' }, 0)
+              | _ => (t, errnoValue einval)
+          | 1034 =>
+              match entry.kind with
+              | .file fileId =>
+                  match t.openFiles.lookup fileId with
+                  | none => (t, errnoValue ebadf)
+                  | some desc =>
+                      if desc.memfd then (t, desc.seals) else (t, errnoValue einval)
+              | _ => (t, errnoValue einval)
           | _ => (t, errnoValue einval)
 
 def ProcessTable.ioctlSyscall (t : ProcessTable) (pid fd request arg : UInt64) :
@@ -5037,8 +5076,14 @@ def ProcessTable.ftruncateSyscall (t : ProcessTable) (pid fd length : UInt64) :
                       match t.fsFind? desc.path with
                       | none => (t, errnoValue ebadf)
                       | some content =>
-                          let content' := truncateList content length.toNat
-                          (t.fsSet desc.path content', 0)
+                          let newLen := length.toNat
+                          if newLen < content.length && (desc.seals &&& fSealShrink) != 0 then
+                            (t, errnoValue eperm)
+                          else if newLen > content.length && (desc.seals &&& fSealGrow) != 0 then
+                            (t, errnoValue eperm)
+                          else
+                            let content' := truncateList content newLen
+                            (t.fsSet desc.path content', 0)
             | _ => (t, errnoValue einval)
 
 def fallocateContent (content : List UInt8) (mode offset len : UInt64) :
@@ -5087,8 +5132,18 @@ def ProcessTable.fallocateSyscall (t : ProcessTable) (pid fd mode offset len : U
                       match t.fsFind? desc.path with
                       | none => (t, errnoValue ebadf)
                       | some content =>
-                          (t.fsSet desc.path
-                            (fallocateContent content mode offset len), 0)
+                          let endPos := (offset + len).toNat
+                          let writesContent :=
+                            (mode &&& (fallocPunchHole ||| fallocZeroRange)) != 0
+                          if desc.memfd && writesContent &&
+                              (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                            (t, errnoValue eperm)
+                          else if endPos > content.length &&
+                              (desc.seals &&& fSealGrow) != 0 then
+                            (t, errnoValue eperm)
+                          else
+                            (t.fsSet desc.path
+                              (fallocateContent content mode offset len), 0)
             | _ => (t, errnoValue ebadf)
 
 def ProcessTable.fsyncSyscall (t : ProcessTable) (pid fd : UInt64) :
@@ -5328,11 +5383,18 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                         let writeOffset :=
                           if (desc.statusFlags &&& oAppend) != 0 then content.length
                           else desc.offset
-                        let content' := writeListAt content writeOffset data
-                        let desc' := { desc with offset := writeOffset + data.length }
-                        let t1 := t.fsSet desc.path content'
-                        ({ t1 with openFiles := t1.openFiles.setEntry fileId desc' },
-                          UInt64.ofNat countNat)
+                        if !data.isEmpty &&
+                            (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                          (t, errnoValue eperm)
+                        else if !data.isEmpty && writeOffset + data.length > content.length &&
+                            (desc.seals &&& fSealGrow) != 0 then
+                          (t, errnoValue eperm)
+                        else
+                          let content' := writeListAt content writeOffset data
+                          let desc' := { desc with offset := writeOffset + data.length }
+                          let t1 := t.fsSet desc.path content'
+                          ({ t1 with openFiles := t1.openFiles.setEntry fileId desc' },
+                            UInt64.ofNat countNat)
           | .eventfd eventId =>
               match t.eventfdFind? eventId with
               | none => (t, errnoValue ebadf)

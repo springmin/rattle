@@ -128,6 +128,9 @@ structure FileDesc where
   writable : Bool := false
   isDir : Bool := false
   statusFlags : UInt64 := 0
+  memfd : Bool := false
+  allowSealing : Bool := false
+  seals : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A file-backed mmap region recorded for munmap/read coherence and MAP_SHARED

@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1243 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1261 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1565,8 +1565,12 @@ Implemented in `arm64/lean`:
   and canary protection, tested in `Arm64Example/UserStatfs.lean`;
   `memfd_create(279)` anonymous in-memory file descriptors with
   `MFD_CLOEXEC`/`MFD_ALLOW_SEALING`, unique internal paths, 249-byte name
-  validation, read/write/lseek/ftruncate/fstat integration and
-  `EFAULT`/`EINVAL` errors, tested in `Arm64Example/UserMemfd.lean`;
+  validation, read/write/lseek/ftruncate/fstat integration,
+  `F_ADD_SEALS`/`F_GET_SEALS` sealing with implicit `F_SEAL_SEAL` on
+  non-sealable memfds, invalid-bit/non-memfd validation and grow/shrink/write
+  enforcement across write/pwrite/pwritev/ftruncate, and `EFAULT`/`EINVAL`
+  errors, tested in `Arm64Example/UserMemfd.lean` and
+  `Arm64Example/UserMemfdSeals.lean`;
   `fchmodat2(452)` with `AT_SYMLINK_NOFOLLOW` returning `EOPNOTSUPP` on
   symlinks, `AT_EMPTY_PATH` on open descriptors, dirfd-relative path
   resolution, permission-mask mode truncation and ownership `EPERM`,
@@ -1675,7 +1679,7 @@ Implemented in `arm64/lean`:
   extended open (`openat2.S`),
   timespec epoll wait (`epoll_pwait2.S`), socket send/recv
   (`sendto_recvfrom.S`, `sendmsg_recvmsg.S`, `sendmmsg_recvmmsg.S`), `gettimeofday.S`,
-  anonymous memory files (`memfd.S`),
+  anonymous memory files (`memfd.S`), memfd sealing (`memfd_seals.S`),
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
@@ -1792,7 +1796,10 @@ Implemented in `arm64/lean`:
 - `arm64-run` `memfd_create` anonymous in-memory files with `MFD_CLOEXEC` /
   `MFD_ALLOW_SEALING`, per-fd offset read/write, `lseek`, `ftruncate`, `fstat`
   size reporting, empty/249-byte/250-byte name and null-name/flags validation,
-  tested by `arm64-examples/syscalls/memfd.S`
+  `fcntl` `F_ADD_SEALS`/`F_GET_SEALS` with implicit `F_SEAL_SEAL`, invalid-bit
+  and non-memfd validation, grow/shrink ftruncate/write checks and
+  write/future-write seal enforcement, tested by
+  `arm64-examples/syscalls/memfd.S` and `memfd_seals.S`
 - `arm64-run` `statfs`/`fstatfs` deterministic 120-byte AArch64 `struct statfs`
   writes with fsid and trailing spare zeroing, directory/file/symlink path
   resolution, null-path/null-buffer EFAULT, missing/empty ENOENT and EBADF

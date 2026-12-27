@@ -536,6 +536,15 @@ abbrev mfdCloexec : UInt64 := 1
 abbrev mfdAllowSealing : UInt64 := 2
 abbrev memfdSupportedFlagsMask : UInt64 := 3
 abbrev memfdNameMaxLen : Nat := 249
+abbrev fAddSeals : UInt64 := 1033
+abbrev fGetSeals : UInt64 := 1034
+abbrev fSealSeal : UInt64 := 1
+abbrev fSealShrink : UInt64 := 2
+abbrev fSealGrow : UInt64 := 4
+abbrev fSealWrite : UInt64 := 8
+abbrev fSealFutureWrite : UInt64 := 0x10
+abbrev fSealExec : UInt64 := 0x20
+abbrev fSealSupportedMask : UInt64 := 0x3F
 
 /-- fallocate(47) syscall number, mode flags and accepted mask. -/
 abbrev sysFallocate : UInt64 := 47

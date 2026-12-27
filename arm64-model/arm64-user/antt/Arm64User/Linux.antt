@@ -464,6 +464,24 @@ abbrev pub memfdSupportedFlagsMask : ℕ
 memfdSupportedFlagsMask = 3
 abbrev pub memfdNameMaxLen : ℕ
 memfdNameMaxLen = 249
+abbrev pub fAddSeals : ℕ
+fAddSeals = 1033
+abbrev pub fGetSeals : ℕ
+fGetSeals = 1034
+abbrev pub fSealSeal : ℕ
+fSealSeal = 1
+abbrev pub fSealShrink : ℕ
+fSealShrink = 2
+abbrev pub fSealGrow : ℕ
+fSealGrow = 4
+abbrev pub fSealWrite : ℕ
+fSealWrite = 8
+abbrev pub fSealFutureWrite : ℕ
+fSealFutureWrite = 16
+abbrev pub fSealExec : ℕ
+fSealExec = 32
+abbrev pub fSealSupportedMask : ℕ
+fSealSupportedMask = 63
 
 -- statfs/fstatfs ABI constants.
 abbrev pub sysStatfs : ℕ
