@@ -1120,6 +1120,24 @@ abbrev pub schedRtPriorityMax : ℕ
 schedRtPriorityMax = 99
 abbrev pub schedRrIntervalNs : ℕ
 schedRrIntervalNs = 100000000
+abbrev pub sysSchedSetattr : ℕ
+sysSchedSetattr = 274
+abbrev pub sysSchedGetattr : ℕ
+sysSchedGetattr = 275
+abbrev pub schedAttrSize : ℕ
+schedAttrSize = 56
+abbrev pub schedAttrPolicyOffset : ℕ
+schedAttrPolicyOffset = 4
+abbrev pub schedAttrFlagsOffset : ℕ
+schedAttrFlagsOffset = 8
+abbrev pub schedAttrNiceOffset : ℕ
+schedAttrNiceOffset = 16
+abbrev pub schedAttrPriorityOffset : ℕ
+schedAttrPriorityOffset = 20
+abbrev pub schedAttrUtilMinOffset : ℕ
+schedAttrUtilMinOffset = 48
+abbrev pub schedAttrUtilMaxOffset : ℕ
+schedAttrUtilMaxOffset = 52
 abbrev pub niceRawBase : ℕ
 niceRawBase = 20
 

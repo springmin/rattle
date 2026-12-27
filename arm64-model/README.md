@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1143 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1161 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1548,6 +1548,10 @@ Implemented in `arm64/lean`:
   (`SCHED_OTHER`/`FIFO`/`RR`/`BATCH`/`IDLE` policy and priority validation),
   `sched_get_priority_max`/`min`, and `sched_rr_get_interval` (0 for non-RR,
   100 ms for RR timespec), tested in `Arm64Example/UserSchedPriority.lean`;
+  `sched_setattr(274)`/`sched_getattr(275)` with 56-byte `sched_attr`,
+  size/flag/policy/priority validation, nice clamping, getattr size trimming
+  (48/56/64), root and unprivileged permission checks, tested in
+  `Arm64Example/UserSchedAttr.lean`;
   `close_range(436)` with inclusive `u32`-truncated fd ranges, range closing,
   `CLOSE_RANGE_CLOEXEC` marking, `CLOSE_RANGE_UNSHARE` acceptance, upper-bit
   truncation and `EINVAL` validation, tested in `Arm64Example/UserCloseRange.lean`;
@@ -1638,7 +1642,8 @@ Implemented in `arm64/lean`:
 - Additional ELF loader tests (`arm64-examples/elf/elf_tests.py`), syscall smoke test
   (`arm64-examples/syscalls/syscalls.S`), user-mode system-register read/write
   (`arm64-examples/syscalls/user_sysreg.S`), prctl task-name/signal/dumpable
-  options (`prctl.S`), scheduler priority/policy syscalls (`sched_priority.S`),
+  options (`prctl.S`), scheduler priority/policy syscalls (`sched_priority.S`,
+  `sched_attr.S`),
   fd-range close (`close_range.S`), filesystem stats (`statfs.S`),
   file allocation (`fallocate.S`), mapping sync (`msync.S`),
   memory advice (`madvise.S`), memory locking (`mlock.S`),
@@ -1772,6 +1777,11 @@ Implemented in `arm64/lean`:
   `sched_setscheduler` policy/priority validation, `sched_get_priority_max`/
   `min` and `sched_rr_get_interval`, tested by
   `arm64-examples/syscalls/sched_priority.S`
+- `arm64-run` `sched_setattr`/`sched_getattr`: 56-byte `sched_attr` layout,
+  nice clamping, policy/priority/flags validation, size<48 `E2BIG` on set,
+  size trimming on get (48/56/64) and NULL/size errors, validated by
+  `Arm64Example/UserSchedAttr.lean` and
+  `arm64-examples/syscalls/sched_attr.S`
 - `arm64-run` `prlimit64` resource-limit get/set for the caller or another process,
   per-process limits inherited by fork/clone, rlimit64 struct reads/writes in caller
   memory, validation of resource IDs and `cur <= max`, tested by

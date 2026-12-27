@@ -562,6 +562,12 @@ set +e; ( cd "$tmp" && "$runner" ./gettimeofday ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "gettimeofday failed: exit=$rc" >&2; exit 1; }
 echo "ok gettimeofday: exit=$rc"
 
+# sched_attr: sched_setattr/sched_getattr layout, nice and validation
+build "$here/syscalls/sched_attr.S" "$tmp/sched_attr"
+set +e; ( cd "$tmp" && "$runner" ./sched_attr ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sched_attr failed: exit=$rc" >&2; exit 1; }
+echo "ok sched_attr: exit=$rc"
+
 # ELF loader positive and negative tests
 python3 "$here/elf/elf_tests.py" "$runner"
 

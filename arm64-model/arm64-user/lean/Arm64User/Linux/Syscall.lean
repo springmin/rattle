@@ -117,6 +117,8 @@ inductive Syscall where
   | schedGetPriorityMax (policy : UInt64)
   | schedGetPriorityMin (policy : UInt64)
   | schedRrGetInterval (pid interval : UInt64)
+  | schedSetattr (pid attr flags : UInt64)
+  | schedGetattr (pid attr size flags : UInt64)
   | setpriority (which who prio : UInt64)
   | getpriority (which who : UInt64)
   | getcpu (cpu node cache : UInt64)
@@ -276,6 +278,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 125 => .schedGetPriorityMax a0
   | 126 => .schedGetPriorityMin a0
   | 127 => .schedRrGetInterval a0 a1
+  | 274 => .schedSetattr a0 a1 a2
+  | 275 => .schedGetattr a0 a1 a2 a3
   | 140 => .setpriority a0 a1 a2
   | 141 => .getpriority a0 a1
   | 168 => .getcpu a0 a1 a2

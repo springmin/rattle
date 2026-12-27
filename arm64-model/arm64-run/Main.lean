@@ -4652,6 +4652,73 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         processes := updateProcess processes
                           { target with schedPolicy := policy, schedPriority := prio }
                       st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSchedSetattr then
+              let pidArg := s'.getReg (x 0)
+              let attrPtr := s'.getReg (x 1)
+              let flagsArg := s'.getReg (x 2)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcessIndex? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some ti =>
+                  let target := if targetPid == t0.pid then proc else processes[ti]!
+                  if attrPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let size := s'.mem.read32 attrPtr
+                    if size < 48 then
+                      st := s'.setReg (x 0) (errnoValue e2big)
+                    else
+                      let flags := s'.mem.read64 (attrPtr + UInt64.ofNat schedAttrFlagsOffset)
+                      let policy := (s'.mem.read32
+                        (attrPtr + UInt64.ofNat schedAttrPolicyOffset)).toUInt64
+                      let nice := int32OfUInt64
+                        ((s'.mem.read32 (attrPtr + UInt64.ofNat schedAttrNiceOffset)).toUInt64)
+                      let prio := (s'.mem.read32
+                        (attrPtr + UInt64.ofNat schedAttrPriorityOffset)).toUInt64
+                      if flagsArg != 0 || flags != 0 || !schedPolicyValid policy ||
+                          !schedPolicyPriorityValid policy prio then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else if proc.euid != 0 &&
+                          (schedPolicyRt policy ||
+                            (targetPid != t0.pid && target.uid != proc.uid &&
+                              target.euid != proc.euid)) then
+                        st := s'.setReg (x 0) (errnoValue eperm)
+                      else
+                        let target' := { target with schedPolicy := policy, schedPriority := prio, nice := clampNiceValue nice }
+                        if targetPid == t0.pid then proc := target'
+                        else processes := updateProcess processes target'
+                        st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSchedGetattr then
+              let pidArg := s'.getReg (x 0)
+              let attrPtr := s'.getReg (x 1)
+              let sizeArg := s'.getReg (x 2)
+              let targetPid := if pidArg == 0 then t0.pid else pidArg
+              match findProcessIndex? processes targetPid with
+              | none => st := s'.setReg (x 0) (errnoValue esrch)
+              | some ti =>
+                  let target := if targetPid == t0.pid then proc else processes[ti]!
+                  if attrPtr == 0 || sizeArg < 48 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let attrSizeU : UInt64 := UInt64.ofNat schedAttrSize
+                    let actualSize : UInt64 :=
+                      if sizeArg > attrSizeU then attrSizeU else sizeArg
+                    let mut mem := s'.mem
+                    for i in [:6] do
+                      mem := mem.write64 (attrPtr + UInt64.ofNat (i * 8)) 0
+                    if sizeArg >= attrSizeU then
+                      mem := mem.write64 (attrPtr + UInt64.ofNat 48) 0
+                    mem := mem.write32 attrPtr actualSize.toUInt32
+                    mem := mem.write32
+                      (attrPtr + UInt64.ofNat schedAttrPolicyOffset)
+                      target.schedPolicy.toUInt32
+                    mem := mem.write32
+                      (attrPtr + UInt64.ofNat schedAttrNiceOffset)
+                      (int32Bits target.nice)
+                    mem := mem.write32
+                      (attrPtr + UInt64.ofNat schedAttrPriorityOffset)
+                      target.schedPriority.toUInt32
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysSchedGetPriorityMax then
               let policy := s'.getReg (x 0)
               match schedPolicyPriorityMax? policy with

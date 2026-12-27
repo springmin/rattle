@@ -2808,6 +2808,71 @@ def ProcessTable.schedSetschedulerSyscall (t : ProcessTable) (pid pidArg policy 
               (t.replaceProcess targetPid
                 { target with schedPolicy := policy, schedPriority := prio }, 0)
 
+def ProcessTable.schedSetattrSyscall (t : ProcessTable) (pid pidArg attrPtr flagsArg : UInt64) :
+    ProcessTable × UInt64 :=
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some target =>
+          if attrPtr == 0 then (t, errnoValue einval)
+          else
+            let mem := caller.machine.cpu.mem
+            let size := caller.machine.cpu.mem.read32 attrPtr
+            if size < 48 then (t, errnoValue e2big)
+            else
+              let flags := mem.read64 (attrPtr + UInt64.ofNat schedAttrFlagsOffset)
+              let policy := (mem.read32
+                (attrPtr + UInt64.ofNat schedAttrPolicyOffset)).toUInt64
+              let nice := int32OfUInt64
+                ((mem.read32 (attrPtr + UInt64.ofNat schedAttrNiceOffset)).toUInt64)
+              let prio := (mem.read32
+                (attrPtr + UInt64.ofNat schedAttrPriorityOffset)).toUInt64
+              if flagsArg != 0 || flags != 0 || !schedPolicyValid policy ||
+                  !schedPolicyPriorityValid policy prio then
+                (t, errnoValue einval)
+              else if caller.euid != 0 &&
+                  (schedPolicyRt policy ||
+                    (targetPid != pid && target.uid != caller.uid &&
+                      target.euid != caller.euid)) then
+                (t, errnoValue eperm)
+              else
+                (t.replaceProcess targetPid { target with schedPolicy := policy, schedPriority := prio, nice := clampNiceValue nice }, 0)
+
+def ProcessTable.schedGetattrSyscall (t : ProcessTable) (pid pidArg attrPtr sizeArg flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := flags
+  let targetPid := if pidArg == 0 then pid else pidArg
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      match t.find? targetPid with
+      | none => (t, errnoValue esrch)
+      | some target =>
+          if attrPtr == 0 || sizeArg < 48 then (t, errnoValue einval)
+          else
+            let attrSizeU : UInt64 := UInt64.ofNat schedAttrSize
+            let actualSize : UInt64 := if sizeArg > attrSizeU then attrSizeU else sizeArg
+            let mem0 := caller.machine.cpu.mem
+            let mem0 := (List.range 6).foldl (fun m i =>
+              m.write64 (attrPtr + UInt64.ofNat (i * 8)) 0) mem0
+            let mem0 := if sizeArg >= attrSizeU then
+                mem0.write64 (attrPtr + UInt64.ofNat 48) 0
+              else mem0
+            let mem := mem0.write32 attrPtr actualSize.toUInt32
+            let mem := mem.write32
+              (attrPtr + UInt64.ofNat schedAttrPolicyOffset) target.schedPolicy.toUInt32
+            let mem := mem.write32
+              (attrPtr + UInt64.ofNat schedAttrNiceOffset) (int32Bits target.nice)
+            let mem := mem.write32
+              (attrPtr + UInt64.ofNat schedAttrPriorityOffset)
+              target.schedPriority.toUInt32
+            let caller' := { caller with machine := { caller.machine with
+              cpu := { caller.machine.cpu with mem := mem } } }
+            (t.replaceProcess pid caller', 0)
+
 def ProcessTable.schedRrGetIntervalSyscall (t : ProcessTable) (pid pidArg intervalPtr : UInt64) :
     ProcessTable × UInt64 :=
   let targetPid := if pidArg == 0 then pid else pidArg
@@ -4894,6 +4959,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           | none => (t, errnoValue einval)
       | .schedRrGetInterval pidArg intervalPtr =>
           t.schedRrGetIntervalSyscall pid pidArg intervalPtr
+      | .schedSetattr pidArg attrPtr flags =>
+          t.schedSetattrSyscall pid pidArg attrPtr flags
+      | .schedGetattr pidArg attrPtr size flags =>
+          t.schedGetattrSyscall pid pidArg attrPtr size flags
       | .setpriority which who prio => t.setprioritySyscall pid which who prio
       | .getpriority which who => t.getprioritySyscall pid which who
       | .rtSigsuspend maskPtr sigsetsize => t.rtSigsuspendSyscall pid maskPtr sigsetsize

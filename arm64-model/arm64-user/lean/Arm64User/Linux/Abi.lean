@@ -574,6 +574,15 @@ abbrev schedParamSize : Nat := 4
 abbrev schedRtPriorityMin : UInt64 := 1
 abbrev schedRtPriorityMax : UInt64 := 99
 abbrev schedRrIntervalNs : UInt64 := 100000000
+abbrev sysSchedSetattr : UInt64 := 274
+abbrev sysSchedGetattr : UInt64 := 275
+abbrev schedAttrSize : Nat := 56
+abbrev schedAttrPolicyOffset : Nat := 4
+abbrev schedAttrFlagsOffset : Nat := 8
+abbrev schedAttrNiceOffset : Nat := 16
+abbrev schedAttrPriorityOffset : Nat := 20
+abbrev schedAttrUtilMinOffset : Nat := 48
+abbrev schedAttrUtilMaxOffset : Nat := 52
 abbrev niceMin : Int := -20
 abbrev niceMax : Int := 19
 abbrev niceRawBase : UInt64 := 20
@@ -604,6 +613,9 @@ def schedPolicyPriorityValid (policy prio : UInt64) : Bool :=
 def int32OfUInt64 (v : UInt64) : Int :=
   let lo := (v &&& 0xFFFFFFFF).toNat
   if lo >= 0x80000000 then (lo : Int) - 4294967296 else (lo : Int)
+
+def int32Bits (i : Int) : UInt32 :=
+  UInt32.ofNat (((i + 4294967296).toNat) % 4294967296)
 
 def clampNiceValue (v : Int) : Int :=
   if v < niceMin then niceMin else if v > niceMax then niceMax else v
