@@ -3,7 +3,7 @@
 -- Lean process table and syscall dispatcher for process, fd, memory and file
 -- operations. Theorems below relate decoded numbers, dispatcher results and
 -- state transitions.
-from Prim.Native.Nat use ℕ, zero, suc, one, min, max, bit_and, bit_or, ◌%◌, ◌*◌, ◌+◌, ◌-◌
+from Prim.Native.Nat use ℕ, zero, suc, one, min, max, bit_and, bit_or, ◌%◌, ◌/◌, ◌*◌, ◌+◌, ◌-◌
 from std.Bool use Bool, true, false, cond, ◌||◌
 from std.Path use ◌≡◌, refl
 from native.Bool use eqb, leb, eqb-eq-true_iff
@@ -63,6 +63,24 @@ abbrev pub oCloexec : ℕ
 oCloexec = 524288
 abbrev pub pipe2SupportedFlagsMask : ℕ
 pipe2SupportedFlagsMask = 524288
+abbrev pub tfdCloexec : ℕ
+tfdCloexec = 524288
+abbrev pub tfdNonblock : ℕ
+tfdNonblock = 2048
+abbrev pub tfdFlagsMask : ℕ
+tfdFlagsMask = 526336
+abbrev pub clockRealtime : ℕ
+clockRealtime = 0
+abbrev pub clockMonotonic : ℕ
+clockMonotonic = 1
+abbrev pub clockBoottime : ℕ
+clockBoottime = 7
+abbrev pub clockRealtimeBaseNs : ℕ
+clockRealtimeBaseNs = 1700000000000000123
+abbrev pub timerAbstime : ℕ
+timerAbstime = 1
+abbrev pub nanosPerSec : ℕ
+nanosPerSec = 1000000000
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -92,6 +110,7 @@ pub data FdKind : Type 0 where
   pipeWrite : (pipeId : ℕ) → FdKind
   inotify : (inotifyId : ℕ) → FdKind
   pidfd : (targetPid : ℕ) → FdKind
+  timerfd : (timerId : ℕ) → FdKind
 
 pub record FdEntry : Type 0 where
   kind : FdKind
@@ -152,6 +171,20 @@ pub record PipeState : Type 0 where
 
 unfoldable pub PipeState-empty : PipeState
 PipeState-empty = record { buf = Memory-empty; size = zero }
+
+-- Timerfd state with linked virtual time and monotonic deadline.
+pub record TimerFdState : Type 0 where
+  clockId : ℕ
+  nonblock : Bool
+  intervalNs : ℕ
+  deadline : ℕ
+  armed : Bool
+  expirations : ℕ
+
+unfoldable pub TimerFdState-empty : TimerFdState
+TimerFdState-empty = record {
+  clockId = clockMonotonic; nonblock = false; intervalNs = zero;
+  deadline = zero; armed = false; expirations = zero }
 
 -- Open file descriptions and backing file data (word-addressed memory).
 
@@ -289,6 +322,9 @@ pub record Table : Type 0 where
   nextInotifyCookie : ℕ
   pipes : (pipeId : ℕ) → PipeState
   nextPipeId : ℕ
+  timerfds : (timerId : ℕ) → TimerFdState
+  nextTimerfdId : ℕ
+  virtualNs : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -306,7 +342,10 @@ Table-empty = record {
   nextWatchDesc = one;
   nextInotifyCookie = one;
   pipes = λ _. PipeState-empty;
-  nextPipeId = one }
+  nextPipeId = one;
+  timerfds = λ _. TimerFdState-empty;
+  nextTimerfdId = one;
+  virtualNs = zero }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -324,7 +363,10 @@ Table-initial = record {
   nextWatchDesc = one;
   nextInotifyCookie = one;
   pipes = λ _. PipeState-empty;
-  nextPipeId = one }
+  nextPipeId = one;
+  timerfds = λ _. TimerFdState-empty;
+  nextTimerfdId = one;
+  virtualNs = zero }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -369,6 +411,11 @@ unfoldable pub Table-setPipe : (t : Table) (pipeId : ℕ) (ps : PipeState) → T
 Table-setPipe t pipeId ps =
   record t {
     pipes = λ id. cond (natEq id pipeId) ps (t.pipes id) }
+
+unfoldable pub Table-setTimerfd : (t : Table) (timerId : ℕ) (ts : TimerFdState) → Table
+Table-setTimerfd t timerId ts =
+  record t {
+    timerfds = λ id. cond (natEq id timerId) ts (t.timerfds id) }
 
 unfoldable pub Table-setFd : (t : Table) (fd : ℕ) (e : FdEntry) → Table
 Table-setFd t fd e =
@@ -421,6 +468,9 @@ pub data SyscallName : Type 0 where
   kill : SyscallName
   tkill : SyscallName
   tgkill : SyscallName
+  timerfdCreate : SyscallName
+  timerfdSettime : SyscallName
+  timerfdGettime : SyscallName
   unknown : SyscallName
 
 
@@ -467,7 +517,10 @@ decodeSyscall number =
   (cond (natEq number 59) pipe2
   (cond (natEq number 129) kill
   (cond (natEq number 130) tkill
-  (cond (natEq number 131) tgkill unknown)))))))))))))))))))))))))))
+  (cond (natEq number 131) tgkill
+  (cond (natEq number 85) timerfdCreate
+  (cond (natEq number 86) timerfdSettime
+  (cond (natEq number 87) timerfdGettime unknown))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -566,6 +619,10 @@ FdKind-pipeReadId _ = zero
 unfoldable pub FdKind-pipeWriteId : (k : FdKind) → ℕ
 FdKind-pipeWriteId (pipeWrite pipeId) = pipeId
 FdKind-pipeWriteId _ = zero
+
+unfoldable pub FdKind-timerfdId : (k : FdKind) → ℕ
+FdKind-timerfdId (timerfd timerId) = timerId
+FdKind-timerfdId _ = zero
 unfoldable pub FdTable-hasReadRef : (fds : FdTable) (pipeId fuel fd : ℕ) → Bool
 FdTable-hasReadRef fds pipeId zero fd = false
 FdTable-hasReadRef fds pipeId (suc k) fd =
@@ -577,6 +634,65 @@ FdTable-hasWriteRef fds pipeId zero fd = false
 FdTable-hasWriteRef fds pipeId (suc k) fd =
   cond (natEq (FdKind-pipeWriteId (fds.entry fd).kind) pipeId) true
     (FdTable-hasWriteRef fds pipeId k (fd + one))
+
+unfoldable pub Table-clockNow : (t : Table) (clockId : ℕ) → ℕ
+Table-clockNow t clockId =
+  cond (natEq clockId clockRealtime)
+    (cond (natLe t.virtualNs (18446744073709551615 - clockRealtimeBaseNs))
+      (clockRealtimeBaseNs + t.virtualNs)
+      18446744073709551615)
+    t.virtualNs
+
+unfoldable pub Timerfd-remaining : (st : TimerFdState) (now : ℕ) → ℕ
+Timerfd-remaining st now =
+  cond st.armed
+    (cond (natLe now st.deadline) (st.deadline - now) zero)
+    zero
+
+unfoldable pub Timerfd-advance : (st : TimerFdState) (now fuel : ℕ) → TimerFdState
+Timerfd-advance st now zero = st
+Timerfd-advance st now (suc k) =
+  cond st.armed
+    (cond (natLe st.deadline now)
+      (let fired = record st {
+        expirations = st.expirations + one;
+        armed = cond (natEq st.intervalNs zero) false true;
+        deadline = cond (natEq st.intervalNs zero) st.deadline
+          (st.deadline + st.intervalNs) } in
+       Timerfd-advance fired now k)
+      st)
+    st
+
+unfoldable pub SysTimerfdRead : (t : Table) (c : Call) (timerId : ℕ) → Table × ℕ
+SysTimerfdRead t c timerId =
+  cond (natLe 8 c.a2)
+    (let st0 = t.timerfds timerId in
+     let now = Table-clockNow t st0.clockId in
+     let ticked = Timerfd-advance st0 now 1024 in
+     cond (natEq ticked.expirations zero)
+       (cond ticked.armed
+         (cond st0.nonblock
+           (Table-setTimerfd t timerId (record ticked { expirations = zero }),
+             errnoValue 11)
+           (cond (natLe now ticked.deadline)
+             (let delta = ticked.deadline - now in
+              let newVirtual = t.virtualNs + delta in
+              let ticked2 = Timerfd-advance ticked ticked.deadline 1024 in
+              let value = cond (natEq ticked2.expirations zero) one ticked2.expirations in
+              let m = Memory-write t.current.memory c.a1 value in
+              let st' = record ticked2 { expirations = zero } in
+              let t1 = record t { virtualNs = newVirtual } in
+              let t2 = Table-setTimerfd t1 timerId st' in
+              (Table-putCurrent t2 (Process-setMemory t.current m), 8))
+             (Table-setTimerfd t timerId (record ticked { expirations = zero }),
+               errnoValue 11)))
+         (Table-setTimerfd t timerId (record ticked { expirations = zero }),
+           errnoValue 11))
+       (let m = Memory-write t.current.memory c.a1 ticked.expirations in
+        let st' = record ticked { expirations = zero } in
+        let t1 = Table-setTimerfd t timerId st' in
+        (Table-putCurrent t1 (Process-setMemory t.current m), 8)))
+    (t, errnoValue 22)
 
 unfoldable pub SysPipeRead : (t : Table) (c : Call) (pipeId : ℕ) → Table × ℕ
 SysPipeRead t c pipeId =
@@ -610,6 +726,7 @@ SysRead-kind t c (pipeRead pipeId) = SysPipeRead t c pipeId
 SysRead-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysRead-kind t c (inotify inotifyId) = SysInotifyRead t c inotifyId
 SysRead-kind t c (pidfd _) = (t, errnoValue 22)
+SysRead-kind t c (timerfd timerId) = SysTimerfdRead t c timerId
 SysRead-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-putCurrentAndFileRead t c fileId)
@@ -639,6 +756,7 @@ SysWrite-kind t c (pipeRead _) = (t, errnoValue 9)
 SysWrite-kind t c (pipeWrite pipeId) = SysPipeWrite t c pipeId
 SysWrite-kind t c (inotify _) = (t, errnoValue 9)
 SysWrite-kind t c (pidfd _) = (t, errnoValue 9)
+SysWrite-kind t c (timerfd _) = (t, errnoValue 22)
 SysWrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-writeFile t c fileId)
@@ -663,6 +781,7 @@ SysPread-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPread-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPread-kind t c (inotify _) = (t, errnoValue 9)
 SysPread-kind t c (pidfd _) = (t, errnoValue 9)
+SysPread-kind t c (timerfd _) = (t, errnoValue 9)
 SysPread-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadFile t c fileId)
@@ -689,6 +808,7 @@ SysPwrite-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPwrite-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPwrite-kind t c (inotify _) = (t, errnoValue 9)
 SysPwrite-kind t c (pidfd _) = (t, errnoValue 9)
+SysPwrite-kind t c (timerfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwriteFile t c fileId)
@@ -714,6 +834,7 @@ SysLseek-kind t c (pipeRead _) = (t, errnoValue 9)
 SysLseek-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysLseek-kind t c (inotify _) = (t, errnoValue 9)
 SysLseek-kind t c (pidfd _) = (t, errnoValue 9)
+SysLseek-kind t c (timerfd _) = (t, errnoValue 9)
 SysLseek-kind t c (file fileId) =
   cond (natEq c.a2 zero || natEq c.a2 one || natEq c.a2 2)
     (Table-lseekFile t c fileId)
@@ -732,6 +853,7 @@ SysClose-kind t c (pipeRead _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (pipeWrite _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (inotify _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (pidfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (timerfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 
 unfoldable pub SysClose : (t : Table) (c : Call) → Table × ℕ
 SysClose t c = SysClose-kind t c (FdTable-lookup t.current.fds c.a0).kind
@@ -773,6 +895,7 @@ FdKind-tag (pipeRead _) = 5
 FdKind-tag (pipeWrite _) = 6
 FdKind-tag (inotify _) = 7
 FdKind-tag (pidfd _) = 8
+FdKind-tag (timerfd _) = 9
 
 unfoldable pub FdKind-fileId : (k : FdKind) → ℕ
 FdKind-fileId (file fileId) = fileId
@@ -827,6 +950,7 @@ SysPreadv2-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPreadv2-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPreadv2-kind t c (inotify _) = (t, errnoValue 9)
 SysPreadv2-kind t c (pidfd _) = (t, errnoValue 9)
+SysPreadv2-kind t c (timerfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadv2File t c fileId)
@@ -862,6 +986,7 @@ SysPwritev2-kind t c (pipeRead _) = (t, errnoValue 9)
 SysPwritev2-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPwritev2-kind t c (inotify _) = (t, errnoValue 9)
 SysPwritev2-kind t c (pidfd _) = (t, errnoValue 9)
+SysPwritev2-kind t c (timerfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwritev2File t c fileId)
@@ -971,6 +1096,7 @@ SysExecveat-empty t c (pipeRead _) = (t, errnoValue 13)
 SysExecveat-empty t c (pipeWrite _) = (t, errnoValue 13)
 SysExecveat-empty t c (inotify _) = (t, errnoValue 13)
 SysExecveat-empty t c (pidfd _) = (t, errnoValue 13)
+SysExecveat-empty t c (timerfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (file fileId) =
   cond (t.openFiles fileId).isDir
     (t, errnoValue 13)
@@ -1175,6 +1301,89 @@ SysTgkill t c =
              (t, errnoValue 3)))))
     (t, errnoValue 22)
 
+unfoldable pub SysTimerfdCreate : (t : Table) (c : Call) → Table × ℕ
+SysTimerfdCreate t c =
+  cond (cond (natEq c.a0 clockRealtime) true
+        (cond (natEq c.a0 clockMonotonic) true
+          (natEq c.a0 clockBoottime)))
+    (cond (natEq (bit_and c.a1 tfdFlagsMask) c.a1)
+      (let fds = t.current.fds in
+       let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+       let cloexec = natEq (bit_and c.a1 tfdCloexec) tfdCloexec in
+       let nonblock = natEq (bit_and c.a1 tfdNonblock) tfdNonblock in
+       let entry : FdEntry =
+         record { kind = timerfd t.nextTimerfdId; cloexec = cloexec } in
+       let fds' = FdTable-set fds fd entry in
+       let st : TimerFdState = record TimerFdState-empty {
+         clockId = c.a0; nonblock = nonblock } in
+       let t1 = record (Table-setTimerfd t t.nextTimerfdId st) {
+         nextTimerfdId = t.nextTimerfdId + one } in
+       (Table-putCurrent t1 (Process-setFds t.current fds'), fd))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysTimerfdSettime : (t : Table) (c : Call) → Table × ℕ
+SysTimerfdSettime t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 9)
+    (let id = FdKind-timerfdId e.kind in
+     let st = t.timerfds id in
+     cond (natEq (bit_and c.a1 timerAbstime) c.a1)
+       (cond (natEq c.a2 zero) (t, errnoValue 14)
+         (let mem = t.current.memory in
+          let intSec = Memory-read mem c.a2 in
+          let intNsec = Memory-read mem (c.a2 + one) in
+          let valSec = Memory-read mem (c.a2 + 2) in
+          let valNsec = Memory-read mem (c.a2 + 3) in
+          cond (natLe intNsec 999999999)
+            (cond (natLe valNsec 999999999)
+              (let intervalNs = intSec * nanosPerSec + intNsec in
+               let valueNs = valSec * nanosPerSec + valNsec in
+               let now = Table-clockNow t st.clockId in
+               let oldRem = Timerfd-remaining st now in
+               let oldMem =
+                 Memory-write
+                  (Memory-write
+                   (Memory-write
+                    (Memory-write mem c.a3 (st.intervalNs / nanosPerSec))
+                    (c.a3 + one) (st.intervalNs % nanosPerSec))
+                   (c.a3 + 2) (oldRem / nanosPerSec))
+                  (c.a3 + 3) (oldRem % nanosPerSec) in
+               let mem2 = cond (natEq c.a3 zero) mem oldMem in
+               let st' = cond (natEq valueNs zero)
+                 (record st { intervalNs = intervalNs; armed = false; expirations = zero })
+                 (let deadline = cond (natEq (bit_and c.a1 timerAbstime) timerAbstime)
+                    valueNs (now + valueNs) in
+                  record st { intervalNs = intervalNs; deadline = deadline;
+                    armed = true; expirations = zero }) in
+               let t1 = Table-putCurrent t (Process-setMemory t.current mem2) in
+               (Table-setTimerfd t1 id st', zero))
+              (t, errnoValue 22))
+            (t, errnoValue 22)))
+       (t, errnoValue 22))
+    (t, errnoValue 9)
+
+unfoldable pub SysTimerfdGettime : (t : Table) (c : Call) → Table × ℕ
+SysTimerfdGettime t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 9)
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (let id = FdKind-timerfdId e.kind in
+       let st = t.timerfds id in
+       let now = Table-clockNow t st.clockId in
+       let rem = Timerfd-remaining st now in
+       let mem = t.current.memory in
+       let mem2 =
+         Memory-write
+          (Memory-write
+           (Memory-write
+            (Memory-write mem c.a1 (st.intervalNs / nanosPerSec))
+            (c.a1 + one) (st.intervalNs % nanosPerSec))
+           (c.a1 + 2) (rem / nanosPerSec))
+          (c.a1 + 3) (rem % nanosPerSec) in
+       (Table-putCurrent t (Process-setMemory t.current mem2), zero)))
+    (t, errnoValue 9)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1204,6 +1413,9 @@ dispatch t c pipe2 = SysPipe2 t c
 dispatch t c kill = SysKill t c
 dispatch t c tkill = SysTkill t c
 dispatch t c tgkill = SysTgkill t c
+dispatch t c timerfdCreate = SysTimerfdCreate t c
+dispatch t c timerfdSettime = SysTimerfdSettime t c
+dispatch t c timerfdGettime = SysTimerfdGettime t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -1591,6 +1803,90 @@ callTkillChild = record { number = 130; a0 = 2; a1 = 9; a2 = zero;
 unfoldable pub callTgkillChild : Call
 callTgkillChild = record { number = 131; a0 = 2; a1 = 2; a2 = 9;
   a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdCreateMonotonic : Call
+callTimerfdCreateMonotonic = record { number = 85; a0 = 1; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdCreateFlags : Call
+callTimerfdCreateFlags = record { number = 85; a0 = 1; a1 = 526336; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdCreateBadClock : Call
+callTimerfdCreateBadClock = record { number = 85; a0 = 2; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdCreateBadFlags : Call
+callTimerfdCreateBadFlags = record { number = 85; a0 = 1; a1 = 1; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterTimerfdCreate : Table
+afterTimerfdCreate = (runSyscall demoTable callTimerfdCreateMonotonic).0
+
+unfoldable pub afterTimerfdCreateFlags : Table
+afterTimerfdCreateFlags = (runSyscall demoTable callTimerfdCreateFlags).0
+
+unfoldable pub timerMem : Memory
+timerMem = Memory-write (Memory-write (Memory-write (Memory-write
+  (Memory-write s0 200 one) 201 zero) 202 one) 203 zero) 300 zero
+
+unfoldable pub demoTimerTable : Table
+demoTimerTable = record afterTimerfdCreate {
+  current = record afterTimerfdCreate.current { memory = timerMem } }
+
+unfoldable pub demoTimerNonblockTable : Table
+demoTimerNonblockTable = record afterTimerfdCreateFlags {
+  current = record afterTimerfdCreateFlags.current { memory = timerMem } }
+
+unfoldable pub callTimerfdSettime : Call
+callTimerfdSettime = record { number = 86; a0 = 4; a1 = zero; a2 = 200;
+  a3 = 220; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdSettimeBadFlags : Call
+callTimerfdSettimeBadFlags = record { number = 86; a0 = 4; a1 = 2; a2 = 200;
+  a3 = 220; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdSettimeNull : Call
+callTimerfdSettimeNull = record { number = 86; a0 = 4; a1 = zero; a2 = zero;
+  a3 = 220; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdSettimeBadFd : Call
+callTimerfdSettimeBadFd = record { number = 86; a0 = 3; a1 = zero; a2 = 200;
+  a3 = 220; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdGettime : Call
+callTimerfdGettime = record { number = 87; a0 = 4; a1 = 240; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdGettimeNull : Call
+callTimerfdGettimeNull = record { number = 87; a0 = 4; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdGettimeBadFd : Call
+callTimerfdGettimeBadFd = record { number = 87; a0 = 3; a1 = 240; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdRead : Call
+callTimerfdRead = record { number = 63; a0 = 4; a1 = 300; a2 = 8;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTimerfdReadSmall : Call
+callTimerfdReadSmall = record { number = 63; a0 = 4; a1 = 300; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterTimerSet : Table
+afterTimerSet = (runSyscall demoTimerTable callTimerfdSettime).0
+
+unfoldable pub afterTimerSetBN : Table
+afterTimerSetBN = (runSyscall demoTimerNonblockTable callTimerfdSettime).0
+
+unfoldable pub afterTimerRead : Table
+afterTimerRead = (runSyscall afterTimerSet callTimerfdRead).0
+
+unfoldable pub demoTimerBadNsecTable : Table
+demoTimerBadNsecTable = record demoTimerTable {
+  current = record demoTimerTable.current {
+    memory = Memory-write timerMem 201 1000000000 } }
 
 -- ## Decoding and dispatcher theorems
 
@@ -3410,3 +3706,572 @@ unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-pro
   SysClone3 SysClone3-valid
   callTgkillChild
 run_tgkill_child_head = refl
+
+-- ## timerfd create, settime, gettime and read state transition theorems
+
+decode_timerfd_create : decodeSyscall 85 ≡ timerfdCreate
+unfolding decodeSyscall natEq
+decode_timerfd_create = refl
+
+decode_timerfd_settime : decodeSyscall 86 ≡ timerfdSettime
+unfolding decodeSyscall natEq
+decode_timerfd_settime = refl
+
+decode_timerfd_gettime : decodeSyscall 87 ≡ timerfdGettime
+unfolding decodeSyscall natEq
+decode_timerfd_gettime = refl
+
+run_timerfd_create_code : (runSyscall demoTable callTimerfdCreateMonotonic).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_code = refl
+
+run_timerfd_create_tag : FdKind-tag (((runSyscall demoTable callTimerfdCreateMonotonic).0.current.fds).entry 4).kind ≡ 9
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_tag = refl
+
+run_timerfd_create_id : FdKind-timerfdId (((runSyscall demoTable callTimerfdCreateMonotonic).0.current.fds).entry 4).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_id = refl
+
+run_timerfd_create_clock : ((runSyscall demoTable callTimerfdCreateMonotonic).0.timerfds one).clockId ≡ clockMonotonic
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_clock = refl
+
+run_timerfd_create_next_id : (runSyscall demoTable callTimerfdCreateMonotonic).0.nextTimerfdId ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_next_id = refl
+
+run_timerfd_create_cloexec : (((runSyscall demoTable callTimerfdCreateFlags).0.current.fds).entry 4).cloexec ≡ true
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_cloexec = refl
+
+run_timerfd_create_nonblock : ((runSyscall demoTable callTimerfdCreateFlags).0.timerfds one).nonblock ≡ true
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_nonblock = refl
+
+run_timerfd_create_bad_clock : (runSyscall demoTable callTimerfdCreateBadClock).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_bad_clock = refl
+
+run_timerfd_create_bad_flags : (runSyscall demoTable callTimerfdCreateBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_create_bad_flags = refl
+
+run_timerfd_settime_code : (runSyscall demoTimerTable callTimerfdSettime).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_code = refl
+
+run_timerfd_settime_interval : ((runSyscall demoTimerTable callTimerfdSettime).0.timerfds one).intervalNs ≡ 1000000000
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_interval = refl
+
+run_timerfd_settime_deadline : ((runSyscall demoTimerTable callTimerfdSettime).0.timerfds one).deadline ≡ 1000000000
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_deadline = refl
+
+run_timerfd_settime_armed : ((runSyscall demoTimerTable callTimerfdSettime).0.timerfds one).armed ≡ true
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_armed = refl
+
+run_timerfd_settime_expirations : ((runSyscall demoTimerTable callTimerfdSettime).0.timerfds one).expirations ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_expirations = refl
+
+run_timerfd_settime_bad_fd : (runSyscall demoTimerTable callTimerfdSettimeBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_bad_fd = refl
+
+run_timerfd_settime_bad_flags : (runSyscall demoTimerTable callTimerfdSettimeBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_bad_flags = refl
+
+run_timerfd_settime_null : (runSyscall demoTimerTable callTimerfdSettimeNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_null = refl
+
+run_timerfd_settime_bad_nsec : (runSyscall demoTimerBadNsecTable callTimerfdSettime).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_settime_bad_nsec = refl
+
+run_timerfd_gettime_code : (runSyscall afterTimerSet callTimerfdGettime).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_code = refl
+
+run_timerfd_gettime_interval_sec : Memory-read ((runSyscall afterTimerSet callTimerfdGettime).0.current.memory) 240 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_interval_sec = refl
+
+run_timerfd_gettime_interval_nsec : Memory-read ((runSyscall afterTimerSet callTimerfdGettime).0.current.memory) 241 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_interval_nsec = refl
+
+run_timerfd_gettime_value_sec : Memory-read ((runSyscall afterTimerSet callTimerfdGettime).0.current.memory) 242 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_value_sec = refl
+
+run_timerfd_gettime_value_nsec : Memory-read ((runSyscall afterTimerSet callTimerfdGettime).0.current.memory) 243 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_value_nsec = refl
+
+run_timerfd_gettime_null : (runSyscall afterTimerSet callTimerfdGettimeNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_null = refl
+
+run_timerfd_gettime_bad_fd : (runSyscall afterTimerSet callTimerfdGettimeBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_bad_fd = refl
+
+run_timerfd_read_code : (runSyscall afterTimerSet callTimerfdRead).1 ≡ 8
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_code = refl
+
+run_timerfd_read_value : Memory-read ((runSyscall afterTimerSet callTimerfdRead).0.current.memory) 300 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_value = refl
+
+run_timerfd_read_virtual_ns : (runSyscall afterTimerSet callTimerfdRead).0.virtualNs ≡ 1000000000
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_virtual_ns = refl
+
+run_timerfd_read_deadline : ((runSyscall afterTimerSet callTimerfdRead).0.timerfds one).deadline ≡ 2000000000
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_deadline = refl
+
+run_timerfd_read_armed : ((runSyscall afterTimerSet callTimerfdRead).0.timerfds one).armed ≡ true
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_armed = refl
+
+run_timerfd_read_expirations : ((runSyscall afterTimerSet callTimerfdRead).0.timerfds one).expirations ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_expirations = refl
+
+run_timerfd_read_small : (runSyscall afterTimerSet callTimerfdReadSmall).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_small = refl
+
+run_timerfd_read_nonblock_eagain : (runSyscall afterTimerSetBN callTimerfdRead).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_nonblock_eagain = refl
+
+run_timerfd_read_nonblock_virtual_ns : (runSyscall afterTimerSetBN callTimerfdRead).0.virtualNs ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_nonblock_virtual_ns = refl
+
+run_timerfd_read_nonblock_deadline : ((runSyscall afterTimerSetBN callTimerfdRead).0.timerfds one).deadline ≡ 1000000000
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_read_nonblock_deadline = refl
+
+run_timerfd_gettime_after_read_code : (runSyscall afterTimerRead callTimerfdGettime).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_after_read_code = refl
+
+run_timerfd_gettime_after_read_value_sec : Memory-read ((runSyscall afterTimerRead callTimerfdGettime).0.current.memory) 242 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime SysTimerfdGettime
+  SysTimerfdRead SysRead SysRead-kind Table-clockNow Table-setTimerfd Table-putCurrent
+  Process-setFds Process-setMemory FdTable-lowestFreeFrom FdTable-set FdTable-lookup
+  FdTable-initial FdEntry-closed FdKind-tag FdKind-timerfdId TimerFdState-empty
+  Timerfd-remaining Timerfd-advance natEq natLe errnoValue Memory-read Memory-write
+  demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callTimerfdCreateMonotonic callTimerfdCreateFlags callTimerfdCreateBadClock
+  callTimerfdCreateBadFlags afterTimerfdCreate afterTimerfdCreateFlags timerMem
+  demoTimerTable demoTimerNonblockTable callTimerfdSettime callTimerfdSettimeBadFlags
+  callTimerfdSettimeNull callTimerfdSettimeBadFd callTimerfdGettime
+  callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
+  afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
+run_timerfd_gettime_after_read_value_sec = refl
