@@ -59,6 +59,10 @@ abbrev pub inMaskAdd : ℕ
 inMaskAdd = 536870912
 abbrev pub inMaskCreate : ℕ
 inMaskCreate = 268435456
+abbrev pub oCloexec : ℕ
+oCloexec = 524288
+abbrev pub pipe2SupportedFlagsMask : ℕ
+pipe2SupportedFlagsMask = 524288
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -140,6 +144,14 @@ unfoldable pub OpenFile-default : (fileId : ℕ) → OpenFile
 OpenFile-default fileId =
   record { fileId = fileId; size = zero; offset = zero; readable = true;
     writable = true; isDir = false }
+
+-- Pipe state: buffered words and logical size.
+pub record PipeState : Type 0 where
+  buf : Memory
+  size : ℕ
+
+unfoldable pub PipeState-empty : PipeState
+PipeState-empty = record { buf = Memory-empty; size = zero }
 
 -- Open file descriptions and backing file data (word-addressed memory).
 
@@ -275,6 +287,8 @@ pub record Table : Type 0 where
   nextInotifyId : ℕ
   nextWatchDesc : ℕ
   nextInotifyCookie : ℕ
+  pipes : (pipeId : ℕ) → PipeState
+  nextPipeId : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -290,7 +304,9 @@ Table-empty = record {
   inotifies = λ _. InotifyState-empty;
   nextInotifyId = one;
   nextWatchDesc = one;
-  nextInotifyCookie = one }
+  nextInotifyCookie = one;
+  pipes = λ _. PipeState-empty;
+  nextPipeId = one }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -306,7 +322,9 @@ Table-initial = record {
   inotifies = λ _. InotifyState-empty;
   nextInotifyId = one;
   nextWatchDesc = one;
-  nextInotifyCookie = one }
+  nextInotifyCookie = one;
+  pipes = λ _. PipeState-empty;
+  nextPipeId = one }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -333,6 +351,11 @@ unfoldable pub Table-setFileData : (t : Table) (fileId : ℕ) (m : Memory) → T
 Table-setFileData t fileId m =
   record t {
     fileData = λ id. cond (natEq id fileId) m (t.fileData id) }
+
+unfoldable pub Table-setPipe : (t : Table) (pipeId : ℕ) (ps : PipeState) → Table
+Table-setPipe t pipeId ps =
+  record t {
+    pipes = λ id. cond (natEq id pipeId) ps (t.pipes id) }
 
 unfoldable pub Table-setFd : (t : Table) (fd : ℕ) (e : FdEntry) → Table
 Table-setFd t fd e =
@@ -381,6 +404,7 @@ pub data SyscallName : Type 0 where
   pidfdOpen : SyscallName
   pidfdSendSignal : SyscallName
   pidfdGetfd : SyscallName
+  pipe2 : SyscallName
   unknown : SyscallName
 
 
@@ -423,7 +447,8 @@ decodeSyscall number =
   (cond (natEq number 28) inotifyRmWatch
   (cond (natEq number 424) pidfdSendSignal
   (cond (natEq number 434) pidfdOpen
-  (cond (natEq number 438) pidfdGetfd unknown)))))))))))))))))))))))
+  (cond (natEq number 438) pidfdGetfd
+  (cond (natEq number 59) pipe2 unknown))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -515,12 +540,54 @@ SysInotifyRead t c inotifyId =
        let ins' : (x : ℕ) → InotifyState = λ x. cond (natEq x inotifyId) st' (t.inotifies x) in
        (record t { inotifies = ins' }, bytes)))
 
+unfoldable pub FdKind-pipeReadId : (k : FdKind) → ℕ
+FdKind-pipeReadId (pipeRead pipeId) = pipeId
+FdKind-pipeReadId _ = zero
+
+unfoldable pub FdKind-pipeWriteId : (k : FdKind) → ℕ
+FdKind-pipeWriteId (pipeWrite pipeId) = pipeId
+FdKind-pipeWriteId _ = zero
+unfoldable pub FdTable-hasReadRef : (fds : FdTable) (pipeId fuel fd : ℕ) → Bool
+FdTable-hasReadRef fds pipeId zero fd = false
+FdTable-hasReadRef fds pipeId (suc k) fd =
+  cond (natEq (FdKind-pipeReadId (fds.entry fd).kind) pipeId) true
+    (FdTable-hasReadRef fds pipeId k (fd + one))
+
+unfoldable pub FdTable-hasWriteRef : (fds : FdTable) (pipeId fuel fd : ℕ) → Bool
+FdTable-hasWriteRef fds pipeId zero fd = false
+FdTable-hasWriteRef fds pipeId (suc k) fd =
+  cond (natEq (FdKind-pipeWriteId (fds.entry fd).kind) pipeId) true
+    (FdTable-hasWriteRef fds pipeId k (fd + one))
+
+unfoldable pub SysPipeRead : (t : Table) (c : Call) (pipeId : ℕ) → Table × ℕ
+SysPipeRead t c pipeId =
+  let pipe = t.pipes pipeId in
+  cond (natEq pipe.size zero)
+    (cond (FdTable-hasWriteRef t.current.fds pipeId t.current.fds.limit zero)
+      (t, errnoValue 11) (t, zero))
+    (cond (natEq c.a2 zero) (t, zero)
+      (let n = min c.a2 pipe.size in
+       let m = Memory-copy pipe.buf zero t.current.memory c.a1 n in
+       let rest = Memory-copy pipe.buf n Memory-empty zero (pipe.size - n) in
+       let ps' = record pipe { buf = rest; size = pipe.size - n } in
+       let t1 = Table-setPipe t pipeId ps' in
+       (Table-putCurrent t1 (Process-setMemory t.current m), n)))
+
+unfoldable pub SysPipeWrite : (t : Table) (c : Call) (pipeId : ℕ) → Table × ℕ
+SysPipeWrite t c pipeId =
+  let pipe = t.pipes pipeId in
+  cond (FdTable-hasReadRef t.current.fds pipeId t.current.fds.limit zero)
+    (cond (natEq c.a2 zero) (t, zero)
+      (let m = Memory-copy t.current.memory c.a1 pipe.buf pipe.size c.a2 in
+       (Table-setPipe t pipeId (record pipe { buf = m; size = pipe.size + c.a2 }), c.a2)))
+    (t, errnoValue 32)
+
 unfoldable pub SysRead-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
 SysRead-kind t c closed = (t, errnoValue 9)
 SysRead-kind t c stdin = (t, zero)
 SysRead-kind t c stdout = (t, errnoValue 9)
 SysRead-kind t c stderr = (t, errnoValue 9)
-SysRead-kind t c (pipeRead _) = (t, errnoValue 9)
+SysRead-kind t c (pipeRead pipeId) = SysPipeRead t c pipeId
 SysRead-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysRead-kind t c (inotify inotifyId) = SysInotifyRead t c inotifyId
 SysRead-kind t c (pidfd _) = (t, errnoValue 22)
@@ -550,7 +617,7 @@ SysWrite-kind t c stdin = (t, errnoValue 9)
 SysWrite-kind t c stdout = (t, c.a2)
 SysWrite-kind t c stderr = (t, c.a2)
 SysWrite-kind t c (pipeRead _) = (t, errnoValue 9)
-SysWrite-kind t c (pipeWrite _) = (t, errnoValue 9)
+SysWrite-kind t c (pipeWrite pipeId) = SysPipeWrite t c pipeId
 SysWrite-kind t c (inotify _) = (t, errnoValue 9)
 SysWrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysWrite-kind t c (file fileId) =
@@ -700,11 +767,13 @@ unfoldable pub FdKind-pidfdTarget : (k : FdKind) → ℕ
 FdKind-pidfdTarget (pidfd targetPid) = targetPid
 FdKind-pidfdTarget _ = zero
 
+
 unfoldable pub FdTable-lowestFreeFrom : (fds : FdTable) (fuel fd : ℕ) → ℕ
 FdTable-lowestFreeFrom fds zero fd = zero
 FdTable-lowestFreeFrom fds (suc k) fd =
   cond (natEq (FdKind-tag (fds.entry fd).kind) zero) fd
     (FdTable-lowestFreeFrom fds k (fd + one))
+
 
 -- preadv2 / pwritev2 with RWF_* flags and -1 current-offset semantics.
 unfoldable pub rwfFlagsValid : (flags : ℕ) → Bool
@@ -1036,6 +1105,27 @@ SysPidfdGetfd t c =
        (t, errnoValue 9))
     (t, errnoValue 22)
 
+unfoldable pub SysPipe2 : (t : Table) (c : Call) → Table × ℕ
+SysPipe2 t c =
+  cond (natEq (bit_and c.a1 pipe2SupportedFlagsMask) c.a1)
+    (let fds = t.current.fds in
+     let rd = FdTable-lowestFreeFrom fds fds.limit zero in
+     let cloexec = natEq (bit_and c.a1 oCloexec) oCloexec in
+     let rdEntry : FdEntry = record { kind = pipeRead t.nextPipeId; cloexec = cloexec } in
+     let fds1 = FdTable-set fds rd rdEntry in
+     let wr = FdTable-lowestFreeFrom fds1 fds1.limit zero in
+     let wrEntry : FdEntry = record { kind = pipeWrite t.nextPipeId; cloexec = cloexec } in
+     let fds2 = FdTable-set fds1 wr wrEntry in
+     let p = Process-setFds t.current fds2 in
+     let m = Memory-write (Memory-write t.current.memory c.a0 rd) (c.a0 + one) wr in
+     let p' = Process-setMemory p m in
+     let ps = PipeState-empty in
+     let pipes' : (x : ℕ) → PipeState =
+       λ x. cond (natEq x t.nextPipeId) ps (t.pipes x) in
+     let t1 = record t { pipes = pipes'; nextPipeId = t.nextPipeId + one } in
+     (Table-putCurrent t1 p', zero))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1061,6 +1151,7 @@ dispatch t c inotifyRmWatch = SysInotifyRmWatch t c
 dispatch t c pidfdOpen = SysPidfdOpen t c
 dispatch t c pidfdSendSignal = SysPidfdSendSignal t c
 dispatch t c pidfdGetfd = SysPidfdGetfd t c
+dispatch t c pipe2 = SysPipe2 t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -1316,6 +1407,67 @@ callPidfdSendSignalMissing = record { number = 424; a0 = 4; a1 = 9; a2 = zero;
 unfoldable pub callPidfdGetfdMissing : Call
 callPidfdGetfdMissing = record { number = 438; a0 = 4; a1 = 3; a2 = zero;
   a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipe2 : Call
+callPipe2 = record { number = 59; a0 = 64; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipe2Cloexec : Call
+callPipe2Cloexec = record { number = 59; a0 = 64; a1 = oCloexec; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipe2BadFlags : Call
+callPipe2BadFlags = record { number = 59; a0 = 64; a1 = one; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterPipe2 : Table
+afterPipe2 = (runSyscall demoTable callPipe2).0
+
+unfoldable pub afterPipe2Cloexec : Table
+afterPipe2Cloexec = (runSyscall demoTable callPipe2Cloexec).0
+
+unfoldable pub callPipeWrite : Call
+callPipeWrite = record { number = 64; a0 = 5; a1 = 8; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipeRead : Call
+callPipeRead = record { number = 63; a0 = 4; a1 = 100; a2 = 10;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipeReadOne : Call
+callPipeReadOne = record { number = 63; a0 = 4; a1 = 100; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipeWriteWrongEnd : Call
+callPipeWriteWrongEnd = record { number = 64; a0 = 4; a1 = 8; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipeReadWrongEnd : Call
+callPipeReadWrongEnd = record { number = 63; a0 = 5; a1 = 100; a2 = 10;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipeCloseWrite : Call
+callPipeCloseWrite = record { number = 57; a0 = 5; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPipeCloseRead : Call
+callPipeCloseRead = record { number = 57; a0 = 4; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterPipe2Write : Table
+afterPipe2Write = (runSyscall afterPipe2 callPipeWrite).0
+
+unfoldable pub afterPipe2WriteRead : Table
+afterPipe2WriteRead = (runSyscall afterPipe2Write callPipeRead).0
+
+unfoldable pub afterPipe2WriteReadOne : Table
+afterPipe2WriteReadOne = (runSyscall afterPipe2Write callPipeReadOne).0
+
+unfoldable pub afterPipe2WriteCloseWrite : Table
+afterPipe2WriteCloseWrite = (runSyscall afterPipe2 callPipeCloseWrite).0
+
+unfoldable pub afterPipe2CloseRead : Table
+afterPipe2CloseRead = (runSyscall afterPipe2 callPipeCloseRead).0
 
 -- ## Decoding and dispatcher theorems
 
@@ -2357,3 +2509,441 @@ unfolding runSyscall decodeSyscall dispatch SysClose SysClose-kind Table-setFd
   Process-initial Process-empty s0 file1 demoFds OpenFile-closed SysPidfdOpen
   FdTable-initial Table-processExists FdTable-lowestFreeFrom
 run_pidfd_close_tag = refl
+
+-- ## pipe2, pipe write and pipe read state transition theorems
+
+decode_pipe2 : decodeSyscall 59 ≡ pipe2
+unfolding decodeSyscall natEq
+decode_pipe2 = refl
+
+run_pipe2_code : (runSyscall demoTable callPipe2).1 ≡ zero
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_code = refl
+
+run_pipe2_rd_ptr : Memory-read ((runSyscall demoTable callPipe2).0.current.memory) 64 ≡ 4
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_rd_ptr = refl
+
+run_pipe2_wr_ptr : Memory-read ((runSyscall demoTable callPipe2).0.current.memory) 65 ≡ 5
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_wr_ptr = refl
+
+run_pipe2_read_tag : FdKind-tag (((runSyscall demoTable callPipe2).0.current.fds).entry 4).kind ≡ 5
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_read_tag = refl
+
+run_pipe2_write_tag : FdKind-tag (((runSyscall demoTable callPipe2).0.current.fds).entry 5).kind ≡ 6
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_write_tag = refl
+
+run_pipe2_next_pipe_id : (runSyscall demoTable callPipe2).0.nextPipeId ≡ 2
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_next_pipe_id = refl
+
+run_pipe2_pipe_empty : ((runSyscall demoTable callPipe2).0.pipes one).size ≡ zero
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_pipe_empty = refl
+
+run_pipe2_cloexec_read : (((runSyscall demoTable callPipe2Cloexec).0.current.fds).entry 4).cloexec ≡ true
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_cloexec_read = refl
+
+run_pipe2_cloexec_write : (((runSyscall demoTable callPipe2Cloexec).0.current.fds).entry 5).cloexec ≡ true
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_cloexec_write = refl
+
+run_pipe2_bad_flags : (runSyscall demoTable callPipe2BadFlags).1 ≡ errnoValue 22
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe2_bad_flags = refl
+
+run_pipe_write_code : (runSyscall afterPipe2 callPipeWrite).1 ≡ 2
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_write_code = refl
+
+run_pipe_write_size : ((runSyscall afterPipe2 callPipeWrite).0.pipes one).size ≡ 2
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_write_size = refl
+
+run_pipe_write_buf0 : Memory-read ((runSyscall afterPipe2 callPipeWrite).0.pipes one).buf zero ≡ 99
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_write_buf0 = refl
+
+run_pipe_write_buf1 : Memory-read ((runSyscall afterPipe2 callPipeWrite).0.pipes one).buf one ≡ 98
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_write_buf1 = refl
+
+run_pipe_read_code : (runSyscall afterPipe2Write callPipeRead).1 ≡ 2
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_code = refl
+
+run_pipe_read_word100 : Memory-read ((runSyscall afterPipe2Write callPipeRead).0.current.memory) 100 ≡ 99
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_word100 = refl
+
+run_pipe_read_word101 : Memory-read ((runSyscall afterPipe2Write callPipeRead).0.current.memory) 101 ≡ 98
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_word101 = refl
+
+run_pipe_read_size_zero : ((runSyscall afterPipe2Write callPipeRead).0.pipes one).size ≡ zero
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_size_zero = refl
+
+run_pipe_read_one_code : (runSyscall afterPipe2Write callPipeReadOne).1 ≡ one
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_one_code = refl
+
+run_pipe_read_one_buf0 : Memory-read ((runSyscall afterPipe2Write callPipeReadOne).0.pipes one).buf zero ≡ 98
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_one_buf0 = refl
+
+run_pipe_read_one_size : ((runSyscall afterPipe2Write callPipeReadOne).0.pipes one).size ≡ one
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_one_size = refl
+
+run_pipe_read_one_word100 : Memory-read ((runSyscall afterPipe2Write callPipeReadOne).0.current.memory) 100 ≡ 99
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_one_word100 = refl
+
+run_pipe_read_empty_eagain : (runSyscall afterPipe2 callPipeRead).1 ≡ errnoValue 11
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_empty_eagain = refl
+
+run_pipe_read_eof : (runSyscall afterPipe2WriteCloseWrite callPipeRead).1 ≡ zero
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_eof = refl
+
+run_pipe_write_epipe : (runSyscall afterPipe2CloseRead callPipeWrite).1 ≡ errnoValue 32
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_write_epipe = refl
+
+run_pipe_write_wrong_end : (runSyscall afterPipe2 callPipeWriteWrongEnd).1 ≡ errnoValue 9
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_write_wrong_end = refl
+
+run_pipe_read_wrong_end : (runSyscall afterPipe2 callPipeReadWrongEnd).1 ≡ errnoValue 9
+unfolding
+  runSyscall decodeSyscall dispatch SysPipe2 FdTable-lowestFreeFrom FdTable-set
+ FdKind-tag FdKind-pipeReadId FdKind-pipeWriteId FdKind-fileId FdKind-inotifyId
+ FdTable-hasReadRef FdTable-hasWriteRef SysRead SysRead-kind SysWrite SysWrite-kind
+ SysPipeRead SysPipeWrite SysClose SysClose-kind Table-putCurrent Table-setPipe
+ Table-setFd Process-setFds Process-setMemory FdTable-lookup FdTable-initial
+ FdEntry-closed OpenFile-closed PipeState-empty natEq natLe errnoValue
+ Memory-copy Memory-write Memory-read demoTable Table-initial Process-initial
+ Process-empty s0 file1 demoFds callPipe2 callPipe2Cloexec callPipe2BadFlags
+ callPipeWrite callPipeRead callPipeReadOne callPipeWriteWrongEnd callPipeReadWrongEnd
+ callPipeCloseWrite callPipeCloseRead afterPipe2 afterPipe2Cloexec afterPipe2Write
+ afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
+ afterPipe2CloseRead
+run_pipe_read_wrong_end = refl
