@@ -140,6 +140,8 @@ inductive Syscall where
   | sethostname (ptr len : UInt64)
   | setdomainname (ptr len : UInt64)
   | execve (path argv envp : UInt64)
+  | execveat (dirfd path argv envp flags : UInt64)
+  | clone3 (argsPtr size : UInt64)
   | getpid
   | getppid
   | schedSetparam (pid param : UInt64)
@@ -353,6 +355,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 158 => .getgroups a0 a1
   | 159 => .setgroups a0 a1
   | 221 => .execve a0 a1 a2
+  | 281 => .execveat a0 a1 a2 a3 a4
+  | 435 => .clone3 a0 a1
   | 172 => .getpid
   | 178 => .gettid
   | 173 => .getppid

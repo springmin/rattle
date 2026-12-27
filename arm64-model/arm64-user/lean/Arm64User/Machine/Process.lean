@@ -635,6 +635,20 @@ def readCStringAt (mem : Memory) (addr : UInt64) : Option String :=
       else go (i + 1) (acc ++ [b])
   go 0 []
 
+private def readStringVectorAt (mem : Memory) (vecPtr : UInt64) : List String :=
+  if vecPtr == 0 then []
+  else
+    let rec go (i : Nat) (acc : List String) : List String :=
+      if i >= 128 then acc
+      else
+        let ptr := mem.read64 (vecPtr + UInt64.ofNat (i * 8))
+        if ptr == 0 then acc
+        else
+          match readCStringAt mem ptr with
+          | none => acc
+          | some s => go (i + 1) (acc ++ [s])
+    go 0 []
+
 def signedUInt64ToInt (v : UInt64) : Int :=
   if isError v then -(Int.ofNat (errnoOf v).toNat) else Int.ofNat v.toNat
 
@@ -1236,6 +1250,39 @@ def ProcessTable.cloneThread (t : ProcessTable) (pid flags childStack parentTid 
         let nextPid := if t.nextPid <= tid then tid + 1 else t.nextPid
         some ({ t with nextPid := nextPid, nextTid := tid + 1, entries := entries' }, tid)
 
+def ProcessTable.clone3Syscall (t : ProcessTable) (pid argsPtr size : UInt64) :
+    ProcessTable × UInt64 :=
+  if size < clone3ArgsSizeVer0 then (t, errnoValue einval)
+  else if size > clone3ArgsMaxSize then (t, errnoValue e2big)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        if argsPtr == 0 then (t, errnoValue efault)
+        else
+          let mem := p.machine.cpu.mem
+          let flags := mem.read64 argsPtr
+          let childTid := mem.read64 (argsPtr + 16)
+          let parentTid := mem.read64 (argsPtr + 24)
+          let exitSignal := mem.read64 (argsPtr + 32)
+          let stack := mem.read64 (argsPtr + 40)
+          let stackSize := mem.read64 (argsPtr + 48)
+          let tls := mem.read64 (argsPtr + 56)
+          let setTidSize :=
+            if size >= clone3ArgsSizeVer1 then mem.read64 (argsPtr + 72) else 0
+          if (flags &&& 0xFF) != 0 then (t, errnoValue einval)
+          else if (flags &&& ~~~clone3SupportedFlagsMask) != 0 then
+            (t, errnoValue einval)
+          else if exitSignal > 64 then (t, errnoValue einval)
+          else if stackSize != 0 && (stack == 0 || stack + stackSize < stack) then
+            (t, errnoValue einval)
+          else if setTidSize > 0 then (t, errnoValue einval)
+          else
+            let childStack := if stackSize != 0 then stack + stackSize else 0
+            match t.cloneThread pid flags childStack parentTid childTid tls with
+            | some (t', r) => (t', r)
+            | none => (t, errnoValue esrch)
+
 /-- Look up a thread by tid across all process entries. -/
 def ProcessTable.findThread? (t : ProcessTable) (tid : UInt64) : Option (UInt64 × Thread) :=
   match t.entries.find? (fun e => e.2.tid == tid || e.2.threads.any (fun th => th.tid == tid)) with
@@ -1685,17 +1732,39 @@ private def loadExecFromTable (t : ProcessTable) (path : String) (argv : List St
 
 /-- Execute a modeled file path, handling ELF images and recursive shebang
     scripts with Linux argv rewriting. Returns the Linux errno on failure. -/
-def ProcessTable.execvePath (t : ProcessTable) (pid : UInt64) (path : String)
+def ProcessTable.execvePathResolved (t : ProcessTable) (pid : UInt64) (resolved : String)
     (argv envp : List String) : Except UInt64 ProcessTable :=
   match t.find? pid with
   | none => .error esrch
   | some p =>
-      match loadExecFromTable t (resolvePathWithCwd p.cwd path) argv (shebangRecursionLimit + 1) with
+      match loadExecFromTable t resolved argv (shebangRecursionLimit + 1) with
       | .error err => .error err
       | .ok (image, finalArgv) =>
           let entries' := t.entries.map (fun e =>
             if e.1 == pid then (e.1, p.execve image finalArgv envp) else e)
           .ok { t with entries := entries' }
+
+def ProcessTable.execvePath (t : ProcessTable) (pid : UInt64) (path : String)
+    (argv envp : List String) : Except UInt64 ProcessTable :=
+  match t.find? pid with
+  | none => .error esrch
+  | some p => t.execvePathResolved pid (resolvePathWithCwd p.cwd path) argv envp
+
+def ProcessTable.execveSyscall (t : ProcessTable) (pid pathPtr argvPtr envpPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if pathPtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let argv := readStringVectorAt p.machine.cpu.mem argvPtr
+            let envp := readStringVectorAt p.machine.cpu.mem envpPtr
+            match t.execvePath pid raw argv envp with
+            | .ok t' => (t', 0)
+            | .error e => (t, errnoValue e)
 
 def ProcessTable.isDirPath (t : ProcessTable) (path : String) : Bool :=
   let p := stripTrailingSlash path
@@ -2429,6 +2498,54 @@ def ProcessTable.dirfdBase (t : ProcessTable) (p : Process) (dirfd : UInt64) :
           | none => .error ebadf
           | some desc => if desc.isDir then .ok desc.path else .error enotdir
       | _ => .error enotdir
+
+def ProcessTable.execveatSyscall (t : ProcessTable) (pid dirfd pathPtr argvPtr envpPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~execveatSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        if pathPtr == 0 then (t, errnoValue efault)
+        else
+          match readCStringAt p.machine.cpu.mem pathPtr with
+          | none => (t, errnoValue efault)
+          | some raw =>
+              let argv := readStringVectorAt p.machine.cpu.mem argvPtr
+              let envp := readStringVectorAt p.machine.cpu.mem envpPtr
+              if raw == "" then
+                if (flags &&& atEmptyPath) == 0 then (t, errnoValue enoent)
+                else if dirfd == atFdcwd then (t, errnoValue eacces)
+                else
+                  match p.fds.lookup dirfd with
+                  | none => (t, errnoValue ebadf)
+                  | some entry =>
+                      match entry.kind with
+                      | .file fileId =>
+                          match t.openFiles.lookup fileId with
+                          | none => (t, errnoValue ebadf)
+                          | some desc =>
+                              if desc.isDir then (t, errnoValue eacces)
+                              else
+                                match t.execvePathResolved pid desc.path argv envp with
+                                | .ok t' => (t', 0)
+                                | .error e => (t, errnoValue e)
+                      | _ => (t, errnoValue eacces)
+              else
+                let baseRes : Except UInt64 String :=
+                  if raw.startsWith "/" || dirfd == atFdcwd then .ok p.cwd
+                  else t.dirfdBase p dirfd
+                match baseRes with
+                | .error e => (t, errnoValue e)
+                | .ok base =>
+                    if (flags &&& atSymlinkNofollow) != 0 &&
+                        t.isSymlinkPath (stripTrailingSlash (resolvePathWithCwd base raw)) then
+                      (t, errnoValue eloop)
+                    else
+                      let resolved := resolvePathFollow base t.symlinks raw
+                      match t.execvePathResolved pid resolved argv envp with
+                      | .ok t' => (t', 0)
+                      | .error e => (t, errnoValue e)
 
 def ProcessTable.openResolvedSyscall (t : ProcessTable) (pid : UInt64)
     (p : Process) (resolved : String) (flags mode : UInt64) :
@@ -6822,6 +6939,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           match t.cloneThread pid flags childStack parentTid childTid tls with
           | some (t', r) => (t', r)
           | none => (t, errnoValue esrch)
+      | .clone3 argsPtr size => t.clone3Syscall pid argsPtr size
+      | .execve pathPtr argvPtr envpPtr => t.execveSyscall pid pathPtr argvPtr envpPtr
+      | .execveat dirfd pathPtr argvPtr envpPtr flags =>
+          t.execveatSyscall pid dirfd pathPtr argvPtr envpPtr flags
       | .futex uaddr op val timeout uaddr2 val3 =>
           t.applyFutex pid uaddr op val timeout uaddr2 val3
       | .gettid => (t, p.tid)

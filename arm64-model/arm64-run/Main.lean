@@ -1318,6 +1318,56 @@ private def resolvePathR (cwd : String) (symlinks : Array (String × String))
     (path : String) : String :=
   normalizePath (resolveSymlinkR symlinks (resolvePathWithCwd cwd path))
 
+private def runnerExecveatRet? (proc : RunnerProcess)
+    (openFiles : Array (UInt64 × FileDesc)) (symlinks : Array (String × String))
+    (mem : Memory) (dirfd pathPtr argvPtr envpPtr flags : UInt64) :
+    Except UInt64 (String × List String × List String) :=
+  if (flags &&& ~~~execveatSupportedFlagsMask) != 0 then .error einval
+  else if pathPtr == 0 then .error efault
+  else
+    match readCStringMem mem pathPtr with
+    | none => .error efault
+    | some raw =>
+        let argv := readStringVectorMem mem argvPtr
+        let envp := readStringVectorMem mem envpPtr
+        if raw == "" then
+          if (flags &&& atEmptyPath) == 0 then .error enoent
+          else if dirfd == atFdcwd then .error eacces
+          else
+            match proc.fds.lookup dirfd with
+            | none => .error ebadf
+            | some entry =>
+                match entry.kind with
+                | .file fileId =>
+                    match openFileLookup? openFiles fileId with
+                    | none => .error ebadf
+                    | some desc =>
+                        if desc.isDir then .error eacces
+                        else .ok (desc.path, argv, envp)
+                | _ => .error eacces
+        else
+          let baseRes : Except UInt64 String :=
+            if raw.startsWith "/" || dirfd == atFdcwd then .ok proc.cwd
+            else
+              match proc.fds.lookup dirfd with
+              | none => .error ebadf
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => .error ebadf
+                      | some desc => if desc.isDir then .ok desc.path else .error enotdir
+                  | _ => .error enotdir
+          match baseRes with
+          | .error e => .error e
+          | .ok base =>
+              if (flags &&& atSymlinkNofollow) != 0 &&
+                  symlinks.any (fun e => e.1 == stripTrailingSlash (resolvePathWithCwd base raw)) then
+                .error eloop
+              else
+                let resolved := resolvePathR base symlinks raw
+                .ok (resolved, argv, envp)
+
 private def fsModeFind? (modes : Array (String × UInt32)) (path : String) :
     Option UInt32 :=
   Id.run do
@@ -6886,6 +6936,104 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 processes := processes.push childProc
                 threads := threads.push childThread
                 st := { (s'.setReg (x 0) newId) with mem := mem }
+            else if nr == Linux.sysClone3 then
+              let argsPtr := s'.getReg (x 0)
+              let size := s'.getReg (x 1)
+              if size < clone3ArgsSizeVer0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if size > clone3ArgsMaxSize then
+                st := s'.setReg (x 0) (errnoValue e2big)
+              else if argsPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let flags := s'.mem.read64 argsPtr
+                let childTid := s'.mem.read64 (argsPtr + 16)
+                let parentTid := s'.mem.read64 (argsPtr + 24)
+                let exitSignal := s'.mem.read64 (argsPtr + 32)
+                let stack := s'.mem.read64 (argsPtr + 40)
+                let stackSize := s'.mem.read64 (argsPtr + 48)
+                let childTls := s'.mem.read64 (argsPtr + 56)
+                let setTidSize :=
+                  if size >= clone3ArgsSizeVer1 then s'.mem.read64 (argsPtr + 72) else 0
+                if (flags &&& 0xFF) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if (flags &&& ~~~clone3SupportedFlagsMask) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if exitSignal > 64 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if stackSize != 0 && (stack == 0 || stack + stackSize < stack) then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if setTidSize > 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let newId := nextTid
+                  nextTid := nextTid + 1
+                  let mem := s'.mem
+                  let mem := if (flags &&& cloneParentSetTid) != 0 && parentTid != 0 then
+                      mem.write32 parentTid newId.toUInt32
+                    else mem
+                  let mem := if (flags &&& (cloneChildSetTid ||| cloneChildClearTid)) != 0 && childTid != 0 then
+                      mem.write32 childTid newId.toUInt32
+                    else mem
+                  let childSp :=
+                    if stackSize != 0 then stack + stackSize
+                    else if stack != 0 then stack else s'.sp
+                  let childClear :=
+                    if (flags &&& cloneChildClearTid) != 0 && childTid != 0 then some childTid else none
+                  let childSignals : SignalState := { pending := 0, blocked := threadSignals.blocked }
+                  let childTpidr :=
+                    if (flags &&& cloneSetTls) != 0 then childTls else threadTpidrEl0
+                  let isThread := (flags &&& cloneThread) != 0
+                  if isThread then
+                    let childCpu : State := (({ s' with mem := mem, sp := childSp }).setReg (x 0) 0)
+                    let childThread : RunnerThread := {
+                      cpu := childCpu
+                      tid := newId
+                      pid := t0.pid
+                      clearTid := childClear
+                      altStack := threadAlt
+                      signals := childSignals
+                      sigMeta := []
+                      sigQueue := []
+                      tpidrEl0 := childTpidr
+                      comm := t0.comm }
+                    proc := { proc with mem := mem }
+                    processes := propagateVm processes proc
+                    threads := threads.push childThread
+                    st := { (s'.setReg (x 0) newId) with mem := mem }
+                  else
+                    let childCpu : State := (({ s' with mem := mem, sp := childSp }).setReg (x 0) 0)
+                    let childThread : RunnerThread := {
+                      cpu := childCpu
+                      tid := newId
+                      pid := newId
+                      clearTid := childClear
+                      altStack := threadAlt
+                      signals := childSignals
+                      sigMeta := []
+                      sigQueue := []
+                      tpidrEl0 := childTpidr
+                      comm := t0.comm }
+                    let sharesVm := (flags &&& cloneVm) != 0
+                    let childVmId := if sharesVm then proc.vmId else newId
+                    let childProc : RunnerProcess := {
+                      proc with
+                        pid := newId
+                        parentPid := t0.pid
+                        vmId := childVmId
+                        mem := mem
+                        groupPending := 0
+                        groupMeta := []
+                        groupQueue := []
+                        itimers := defaultItimers
+                        posixTimers := []
+                        nextPosixTimerId := 1
+                        exitCode := none }
+                    proc := { proc with mem := mem }
+                    processes := propagateVm processes proc
+                    processes := processes.push childProc
+                    threads := threads.push childThread
+                    st := { (s'.setReg (x 0) newId) with mem := mem }
             else if nr == Linux.sysFutex then
               let addr := s'.getReg (x 0)
               let op := futexCmd (s'.getReg (x 1))
@@ -7788,15 +7936,29 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       let mem :=
                         if oldLimit != 0 then rlimitWrite s'.mem oldLimit old else s'.mem
                       st := { (s'.setReg (x 0) 0) with mem := mem }
-            else if nr == Linux.sysExecve then
-              let pathPtr := s'.getReg (x 0)
-              let argvPtr := s'.getReg (x 1)
-              let envpPtr := s'.getReg (x 2)
-              match readCStringMem s'.mem pathPtr with
-              | none => st := s'.setReg (x 0) (0 - efault)
-              | some path =>
-                  let argv := readStringVectorMem s'.mem argvPtr
-                  let envp := readStringVectorMem s'.mem envpPtr
+            else if nr == Linux.sysExecve || nr == Linux.sysExecveat then
+              let resolved : Except UInt64 (String × List String × List String) :=
+                if nr == Linux.sysExecveat then
+                  let dirfd := s'.getReg (x 0)
+                  let pathPtr := s'.getReg (x 1)
+                  let argvPtr := s'.getReg (x 2)
+                  let envpPtr := s'.getReg (x 3)
+                  let flags := s'.getReg (x 4)
+                  runnerExecveatRet? proc openFiles symlinks s'.mem dirfd pathPtr argvPtr envpPtr flags
+                else
+                  let pathPtr := s'.getReg (x 0)
+                  let argvPtr := s'.getReg (x 1)
+                  let envpPtr := s'.getReg (x 2)
+                  if pathPtr == 0 then .error efault
+                  else
+                    match readCStringMem s'.mem pathPtr with
+                    | none => .error efault
+                    | some path =>
+                        .ok (path, readStringVectorMem s'.mem argvPtr,
+                          readStringVectorMem s'.mem envpPtr)
+              match resolved with
+              | .error err => st := s'.setReg (x 0) (errnoValue err)
+              | .ok (path, argv, envp) =>
                   let loaded ← loadExecImage proc.cwd path argv (shebangRecursionLimit + 1)
                   match loaded with
                   | .error err => st := s'.setReg (x 0) (errnoValue err)

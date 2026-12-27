@@ -145,6 +145,13 @@ abbrev sysGetegid : UInt64 := 177
 abbrev sysBrk : UInt64 := 214
 abbrev sysMunmap : UInt64 := 215
 abbrev sysExecve : UInt64 := 221
+abbrev sysExecveat : UInt64 := 281
+abbrev sysClone3 : UInt64 := 435
+abbrev clone3ArgsSizeVer0 : UInt64 := 64
+abbrev clone3ArgsSizeVer1 : UInt64 := 80
+abbrev clone3ArgsSizeVer2 : UInt64 := 88
+abbrev clone3ArgsMaxSize : UInt64 := 4096
+
 abbrev sysMmap : UInt64 := 222
 abbrev sysMprotect : UInt64 := 226
 abbrev sysMsync : UInt64 := 227
@@ -883,6 +890,11 @@ abbrev faccessat2SupportedFlagsMask : UInt64 :=
   atSymlinkNofollow ||| atEaccess ||| atEmptyPath
 
 /-- Linux returns negative errno values as two's complement 64-bit values. -/
+abbrev clone3SupportedFlagsMask : UInt64 :=
+  cloneVm ||| cloneFs ||| cloneFiles ||| cloneSighand ||| cloneThread |||
+  cloneSetTls ||| cloneParentSetTid ||| cloneChildClearTid ||| cloneChildSetTid
+abbrev execveatSupportedFlagsMask : UInt64 := atSymlinkNofollow ||| atEmptyPath
+
 def errnoValue (e : UInt64) : UInt64 := 0 - e
 
 def isError (v : UInt64) : Bool := v >= 0x8000000000000000

@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1437 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1453 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1599,7 +1599,11 @@ Implemented in `arm64/lean`:
   (256-byte line,
   optional argument trimming, interpreter token), argv rewriting, recursive
   path-based `execvePath` with `ELOOP`/`ENOENT`/`ENOEXEC` and argv/envp stack
-  setup, tested in `Arm64Example/UserShebang.lean`; `fcntl` (`F_DUPFD`,
+  setup, tested in `Arm64Example/UserShebang.lean`; `clone3(435)` `clone_args`
+  size/pointer/flag/exit-signal/stack validation, thread and process cloning
+  with stack top/TLS/TID writes, plus `execveat(281)` flags/dirfd/relative/
+  `AT_EMPTY_PATH`/`AT_SYMLINK_NOFOLLOW` path resolution and execution,
+  tested in `Arm64Example/UserClone3Execveat.lean`; `fcntl` (`F_DUPFD`,
   `F_DUPFD_CLOEXEC`, `F_GETFD`/`F_SETFD`, `F_GETFL`/`F_SETFL` with `O_APPEND`
   and `O_NONBLOCK`), `truncate`/`ftruncate`, `fsync`/`fdatasync`,
   `pread64(67)`/`pwrite64(68)` and `preadv(69)`/`pwritev(70)` offset-preserving
@@ -1723,7 +1727,7 @@ Implemented in `arm64/lean`:
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
+  `shebang_main.S`/`shebang_interp.S`, `execveat.S`, `file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
   `splice.S`, `inotify.S`, `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
@@ -1787,12 +1791,16 @@ Implemented in `arm64/lean`:
   sharing a functional VM-id address space with cross-process memory/brk/mmap
   propagation and `execve` unsharing (exercised by `clone_vm_shared.S`; QEMU
   8.2.2 user mode rejects `CLONE_VM` without `CLONE_THREAD` with `-EINVAL`);
+  `clone3` `clone_args` size/flag/stack/TLS/TID validation and CLONE_THREAD
+  child stack-top/TLS execution (with QEMU 8.2 ENOSYS self-skip),
+  `execveat` flags/empty-path/symlink/dirfd-relative ELF replacement, and
   `execve` ELF image loading with
   fresh 16-byte-aligned argc/argv/envp stack, restored restorer stub, reset
   caught handlers/altstack/threads, and ENOENT/ENOEXEC failure paths preserving
   the current image, tested end-to-end against QEMU by
   `arm64-examples/threads/fork_wait4.S`, `fork_wait_group.S`, `fork_group_kill.S`,
-  `wait4_restart.S`, `waitid.S` and `execve_main.S`/`execve_target.S`
+  `wait4_restart.S`, `waitid.S`, `clone3.S`,
+  `execve_main.S`/`execve_target.S` and `arm64-examples/syscalls/execveat.S`
 - `arm64-run` `tgkill` thread-directed signals, SA_RESTART restart vs EINTR return for
   signal-interrupted futex waits, SA_NODEFER/SA_RESETHAND action flags, and Linux AArch64
   signal frame layout: 128-byte siginfo, 4560-byte ucontext with uc_mcontext at offset 176,

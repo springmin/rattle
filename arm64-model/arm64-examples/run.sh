@@ -2466,6 +2466,20 @@ set -e
 [ "$rc" -eq 0 ] || { echo "execve_restart failed: exit=$rc" >&2; exit 1; }
 echo "ok execve_restart: exit=$rc"
 
+# clone3: clone_args validation, stack_size/TLS and CLONE_THREAD (QEMU self-skip)
+build "$here/threads/clone3.S" "$tmp/clone3"
+set +e; ( cd "$tmp" && "$runner" ./clone3 ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "clone3 failed: exit=$rc" >&2; exit 1; }
+echo "ok clone3: exit=$rc"
+
+# execveat: flags/empty-path/symlink validation and dirfd-relative exec
+build "$here/syscalls/execveat.S" "$tmp/execveat"
+mkdir -p "$tmp/exdir"
+cp "$tmp/execve_target" "$tmp/exdir/execve_target"
+set +e; ( cd "$tmp" && "$runner" ./execveat ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "execveat failed: exit=$rc" >&2; exit 1; }
+echo "ok execveat: exit=$rc"
+
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"
 out=$("$runner" "$tmp/literal" 2>&1 || true)

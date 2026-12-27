@@ -162,6 +162,22 @@ abbrev pub sysRtTgsigqueueinfo : ℕ
 sysRtTgsigqueueinfo = 240
 abbrev pub sysExecve : ℕ
 sysExecve = 221
+abbrev pub sysExecveat : ℕ
+sysExecveat = 281
+abbrev pub sysClone3 : ℕ
+sysClone3 = 435
+abbrev pub clone3ArgsSizeVer0 : ℕ
+clone3ArgsSizeVer0 = 64
+abbrev pub clone3ArgsSizeVer1 : ℕ
+clone3ArgsSizeVer1 = 80
+abbrev pub clone3ArgsSizeVer2 : ℕ
+clone3ArgsSizeVer2 = 88
+abbrev pub clone3ArgsMaxSize : ℕ
+clone3ArgsMaxSize = 4096
+abbrev pub clone3SupportedFlagsMask : ℕ
+clone3SupportedFlagsMask = 20516608
+abbrev pub execveatSupportedFlagsMask : ℕ
+execveatSupportedFlagsMask = 4352
 
 -- Linux signal numbers used by the Arm64User model.
 abbrev pub sigHup : ℕ
