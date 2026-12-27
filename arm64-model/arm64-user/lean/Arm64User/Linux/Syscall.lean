@@ -34,6 +34,7 @@ inductive Syscall where
   | getsockopt (fd level optname optval optlen : UInt64)
   | shutdown (fd how : UInt64)
   | fcntl (fd cmd arg : UInt64)
+  | ioctl (fd request arg : UInt64)
   | truncate (path length : UInt64)
   | ftruncate (fd length : UInt64)
   | fallocate (fd mode offset len : UInt64)
@@ -203,6 +204,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 209 => .getsockopt a0 a1 a2 a3 a4
   | 210 => .shutdown a0 a1
   | 25 => .fcntl a0 a1 a2
+  | 29 => .ioctl a0 a1 a2
   | 45 => .truncate a0 a1
   | 46 => .ftruncate a0 a1
   | 47 => .fallocate a0 a1 a2 a3

@@ -668,6 +668,18 @@ abbrev pub oAppend : ℕ
 oAppend = 1024
 abbrev pub fcntlSetFlMask : ℕ
 fcntlSetFlMask = 3072
+abbrev pub sysIoctl : ℕ
+sysIoctl = 29
+abbrev pub ioctlFionclex : ℕ
+ioctlFionclex = 21584
+abbrev pub ioctlFioclex : ℕ
+ioctlFioclex = 21585
+abbrev pub ioctlFionread : ℕ
+ioctlFionread = 21531
+abbrev pub ioctlFionbio : ℕ
+ioctlFionbio = 21537
+abbrev pub enottyErrno : ℕ
+enottyErrno = 25
 
 -- eventfd2, epoll and statx ABI constants.
 abbrev pub sysEventfd2 : ℕ

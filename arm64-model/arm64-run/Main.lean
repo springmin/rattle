@@ -3493,6 +3493,93 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 { desc with offset := newNat }
                               st := s'.setReg (x 0) (UInt64.ofNat newNat)
                   | _ => st := s'.setReg (x 0) (errnoValue espipe)
+            else if nr == Linux.sysIoctl then
+              let fd := s'.getReg (x 0)
+              let request := s'.getReg (x 1)
+              let arg := s'.getReg (x 2)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  if request == Linux.ioctlFioclex || request == Linux.ioctlFionclex then
+                    let fds' := proc.fds.setEntry fd { entry with cloexec := request == Linux.ioctlFioclex }
+                    proc := { proc with fds := fds' }
+                    st := s'.setReg (x 0) 0
+                  else if request == Linux.ioctlFionread then
+                    if arg == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      match entry.kind with
+                      | .file fileId =>
+                          match openFileLookup? openFiles fileId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some desc =>
+                              do
+                                fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles desc.path
+                                match fsFind? fsFiles desc.path with
+                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                | some content =>
+                                    let avail := if desc.offset >= content.size then 0 else content.size - desc.offset
+                                    let mem := s'.mem.write32 arg avail.toUInt32
+                                    st := { (s'.setReg (x 0) 0) with mem := mem }
+                      | .pipeRead pipeId =>
+                          match pipeLookup? pipes pipeId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some bufPipe =>
+                              let mem := s'.mem.write32 arg bufPipe.size.toUInt32
+                              st := { (s'.setReg (x 0) 0) with mem := mem }
+                      | .socket socketId =>
+                          match socketLookup? sockets socketId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some stSock =>
+                              let mem := s'.mem.write32 arg stSock.recvQueue.length.toUInt32
+                              st := { (s'.setReg (x 0) 0) with mem := mem }
+                      | .stdin | .stdout | .stderr =>
+                          let mem := s'.mem.write32 arg 0
+                          st := { (s'.setReg (x 0) 0) with mem := mem }
+                      | _ => st := s'.setReg (x 0) (errnoValue enotty)
+                  else if request == Linux.ioctlFionbio then
+                    if arg == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let enable := s'.mem.read32 arg != 0
+                      match entry.kind with
+                      | .file fileId =>
+                          match openFileLookup? openFiles fileId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some desc =>
+                              let newFlags :=
+                                if enable then desc.statusFlags ||| oNonblock
+                                else desc.statusFlags &&& ~~~oNonblock
+                              let ofs' := openFileSet openFiles fileId { desc with statusFlags := newFlags }
+                              openFiles := ofs'
+                              st := s'.setReg (x 0) 0
+                      | .eventfd eventId =>
+                          match eventFdLookup? eventfds eventId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some ef =>
+                              eventfds := eventFdSet eventfds eventId { ef with nonblock := enable }
+                              st := s'.setReg (x 0) 0
+                      | .socket socketId =>
+                          match socketLookup? sockets socketId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some stSock =>
+                              sockets := socketSet sockets socketId { stSock with nonblock := enable }
+                              st := s'.setReg (x 0) 0
+                      | .signalfd signalFdId =>
+                          match signalfdLookup? signalfds signalFdId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some sf =>
+                              signalfds := signalfdSet signalfds signalFdId { sf with nonblock := enable }
+                              st := s'.setReg (x 0) 0
+                      | .timerfd timerId =>
+                          match timerfdLookup? timerfds timerId with
+                          | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                          | some stT =>
+                              timerfds := timerfdSet timerfds timerId { stT with nonblock := enable }
+                              st := s'.setReg (x 0) 0
+                      | _ => st := s'.setReg (x 0) 0
+                  else
+                    st := s'.setReg (x 0) (errnoValue enotty)
             else if nr == Linux.sysFcntl then
               let fd := s'.getReg (x 0)
               let cmd := s'.getReg (x 1)

@@ -4755,6 +4755,109 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
               | _ => (t, errnoValue einval)
           | _ => (t, errnoValue einval)
 
+def ProcessTable.ioctlSyscall (t : ProcessTable) (pid fd request arg : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          if request == ioctlFioclex || request == ioctlFionclex then
+            let cloexec := request == ioctlFioclex
+            let fds' := p.fds.setEntry fd { entry with cloexec := cloexec }
+            let entries' := t.entries.map (fun e =>
+              if e.1 == pid then (e.1, { p with fds := fds' }) else e)
+            ({ t with entries := entries' }, 0)
+          else if request == ioctlFionread then
+            if arg == 0 then (t, errnoValue efault)
+            else
+              match entry.kind with
+              | .file fileId =>
+                  match t.openFiles.lookup fileId with
+                  | none => (t, errnoValue ebadf)
+                  | some desc =>
+                      let tSynced :=
+                        { t with filesystem := flushSharedMappingsPath p desc.path t.filesystem }
+                      match tSynced.fsFind? desc.path with
+                      | none => (t, errnoValue ebadf)
+                      | some content =>
+                          let avail :=
+                            if desc.offset >= content.length then 0
+                            else content.length - desc.offset
+                          let mem := p.machine.cpu.mem.write32 arg avail.toUInt32
+                          let p' := { p with machine := { p.machine with
+                            cpu := { p.machine.cpu with mem := mem } } }
+                          let entries' := tSynced.entries.map (fun e =>
+                            if e.1 == pid then (e.1, p') else e)
+                          ({ tSynced with entries := entries' }, 0)
+              | .pipeRead pipeId =>
+                  match t.pipeFind? pipeId with
+                  | none => (t, errnoValue ebadf)
+                  | some pipe =>
+                      let mem := p.machine.cpu.mem.write32 arg pipe.buffer.length.toUInt32
+                      let p' := { p with machine := { p.machine with
+                        cpu := { p.machine.cpu with mem := mem } } }
+                      let entries' := t.entries.map (fun e =>
+                        if e.1 == pid then (e.1, p') else e)
+                      ({ t with entries := entries' }, 0)
+              | .socket socketId =>
+                  match t.socketFind? socketId with
+                  | none => (t, errnoValue ebadf)
+                  | some st =>
+                      let mem := p.machine.cpu.mem.write32 arg st.recvQueue.length.toUInt32
+                      let p' := { p with machine := { p.machine with
+                        cpu := { p.machine.cpu with mem := mem } } }
+                      let entries' := t.entries.map (fun e =>
+                        if e.1 == pid then (e.1, p') else e)
+                      ({ t with entries := entries' }, 0)
+              | .stdin | .stdout | .stderr =>
+                  let mem := p.machine.cpu.mem.write32 arg 0
+                  let p' := { p with machine := { p.machine with
+                    cpu := { p.machine.cpu with mem := mem } } }
+                  let entries' := t.entries.map (fun e =>
+                    if e.1 == pid then (e.1, p') else e)
+                  ({ t with entries := entries' }, 0)
+              | _ => (t, errnoValue enotty)
+          else if request == ioctlFionbio then
+            if arg == 0 then (t, errnoValue efault)
+            else
+              let enable := p.machine.cpu.mem.read32 arg != 0
+              match entry.kind with
+              | .file fileId =>
+                  match t.openFiles.lookup fileId with
+                  | none => (t, errnoValue ebadf)
+                  | some desc =>
+                      let newFlags :=
+                        if enable then desc.statusFlags ||| oNonblock
+                        else desc.statusFlags &&& ~~~oNonblock
+                      let ofs' := t.openFiles.setEntry fileId { desc with statusFlags := newFlags }
+                      ({ t with openFiles := ofs' }, 0)
+              | .eventfd eventId =>
+                  match t.eventfdFind? eventId with
+                  | none => (t, errnoValue ebadf)
+                  | some st =>
+                      let st' := { st with nonblock := enable }
+                      ({ t with eventfds := t.eventfds.map (fun e =>
+                          if e.1 == eventId then (e.1, st') else e) }, 0)
+              | .socket socketId =>
+                  match t.socketFind? socketId with
+                  | none => (t, errnoValue ebadf)
+                  | some st =>
+                      (t.socketSet socketId { st with nonblock := enable }, 0)
+              | .signalfd signalFdId =>
+                  match t.signalfdFind? signalFdId with
+                  | none => (t, errnoValue ebadf)
+                  | some sf =>
+                      (t.signalfdSet signalFdId { sf with nonblock := enable }, 0)
+              | .timerfd timerId =>
+                  match t.timerfdFind? timerId with
+                  | none => (t, errnoValue ebadf)
+                  | some st =>
+                      (t.timerfdSet timerId { st with nonblock := enable }, 0)
+              | _ => (t, 0)
+          else (t, errnoValue enotty)
+
 def ProcessTable.truncateSyscall (t : ProcessTable) (pid pathPtr length : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -5293,6 +5396,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.getsockoptSyscall pid fd level optname optval optlen
       | .shutdown fd how => t.shutdownSyscall pid fd how
       | .fcntl fd cmd arg => t.fcntlSyscall pid fd cmd arg
+      | .ioctl fd request arg => t.ioctlSyscall pid fd request arg
       | .truncate pathPtr length => t.truncateSyscall pid pathPtr length
       | .ftruncate fd length => t.ftruncateSyscall pid fd length
       | .fallocate fd mode offset len =>

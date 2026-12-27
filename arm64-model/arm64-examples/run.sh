@@ -544,6 +544,12 @@ set +e; ( cd "$tmp" && "$runner" ./preadv_pwritev ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "preadv_pwritev failed: exit=$rc" >&2; exit 1; }
 echo "ok preadv_pwritev: exit=$rc"
 
+# ioctl: FIONREAD/FIOCLEX/FIONCLEX/FIONBIO and validation paths
+build "$here/syscalls/ioctl.S" "$tmp/ioctl"
+set +e; ( cd "$tmp" && "$runner" ./ioctl ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "ioctl failed: exit=$rc" >&2; exit 1; }
+echo "ok ioctl: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e
