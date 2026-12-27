@@ -6,6 +6,40 @@ abbrev pub sysRead : ℕ
 sysRead = 63
 abbrev pub sysWrite : ℕ
 sysWrite = 64
+abbrev pub sysSetxattr : ℕ
+sysSetxattr = 5
+abbrev pub sysLsetxattr : ℕ
+sysLsetxattr = 6
+abbrev pub sysFsetxattr : ℕ
+sysFsetxattr = 7
+abbrev pub sysGetxattr : ℕ
+sysGetxattr = 8
+abbrev pub sysLgetxattr : ℕ
+sysLgetxattr = 9
+abbrev pub sysFgetxattr : ℕ
+sysFgetxattr = 10
+abbrev pub sysListxattr : ℕ
+sysListxattr = 11
+abbrev pub sysLlistxattr : ℕ
+sysLlistxattr = 12
+abbrev pub sysFlistxattr : ℕ
+sysFlistxattr = 13
+abbrev pub sysRemovexattr : ℕ
+sysRemovexattr = 14
+abbrev pub sysLremovexattr : ℕ
+sysLremovexattr = 15
+abbrev pub sysFremovexattr : ℕ
+sysFremovexattr = 16
+abbrev pub xattrCreate : ℕ
+xattrCreate = 1
+abbrev pub xattrReplace : ℕ
+xattrReplace = 2
+abbrev pub xattrSupportedFlagsMask : ℕ
+xattrSupportedFlagsMask = 3
+abbrev pub xattrNameMaxLen : ℕ
+xattrNameMaxLen = 255
+abbrev pub xattrValueMaxLen : ℕ
+xattrValueMaxLen = 65536
 abbrev pub sysPread64 : ℕ
 sysPread64 = 67
 abbrev pub sysPwrite64 : ℕ
@@ -736,6 +770,8 @@ abbrev pub ioctlFionbio : ℕ
 ioctlFionbio = 21537
 abbrev pub enottyErrno : ℕ
 enottyErrno = 25
+abbrev pub enodataErrno : ℕ
+enodataErrno = 61
 abbrev pub sysSyncFileRange : ℕ
 sysSyncFileRange = 84
 abbrev pub syncFileRangeWaitBefore : ℕ

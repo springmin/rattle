@@ -592,6 +592,12 @@ set +e; "$runner" "$tmp/posix_timer"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "posix_timer failed: exit=$rc" >&2; exit 1; }
 echo "ok posix_timer: exit=$rc"
 
+# xattr: path/fd xattr set/get/list/remove, flags and size queries
+build "$here/syscalls/xattr.S" "$tmp/xattr"
+set +e; ( cd "$tmp" && "$runner" ./xattr ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "xattr failed: exit=$rc" >&2; exit 1; }
+echo "ok xattr: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

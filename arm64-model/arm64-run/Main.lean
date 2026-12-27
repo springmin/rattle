@@ -1105,6 +1105,73 @@ private def openFileSet (ofs : Array (UInt64 × FileDesc)) (fileId : UInt64)
       if out[i]!.1 == fileId then out := out.set! i (fileId, desc)
     return out
 
+private abbrev XattrTable := List (String × List (String × List UInt8))
+
+private def xattrAttrsOfR (xs : XattrTable) (path : String) : List (String × List UInt8) :=
+  match xs.find? (fun e => e.1 == path) with
+  | some e => e.2
+  | none => []
+
+private def xattrGetValueR? (xs : XattrTable) (path name : String) : Option (List UInt8) :=
+  (xattrAttrsOfR xs path).find? (fun e => e.1 == name) |>.map (·.2)
+
+private def xattrNameValidR (name : String) : Bool :=
+  name != "" && name.toUTF8.toList.length <= Linux.xattrNameMaxLen
+
+private def xattrReadValueR (mem : Memory) (valuePtr size : UInt64) : List UInt8 :=
+  if size == 0 then [] else
+    (List.range size.toNat).map (fun i => mem.read8 (valuePtr + UInt64.ofNat i))
+
+private def xattrSetR (xs : XattrTable) (path name : String) (value : List UInt8)
+    (flags : UInt64) : XattrTable × UInt64 :=
+  let attrs := xattrAttrsOfR xs path
+  let present := (attrs.find? (fun e => e.1 == name)).isSome
+  if (flags &&& ~~~Linux.xattrSupportedFlagsMask) != 0 then (xs, errnoValue einval)
+  else if flags == Linux.xattrCreate && present then (xs, errnoValue eexist)
+  else if flags == Linux.xattrReplace && !present then (xs, errnoValue enodata)
+  else
+    let attrs' := (attrs.filter (fun e => e.1 != name)) ++ [(name, value)]
+    let xs' := (xs.filter (fun e => e.1 != path)) ++ [(path, attrs')]
+    (xs', 0)
+
+private def xattrRemoveR (xs : XattrTable) (path name : String) : XattrTable × UInt64 :=
+  let attrs := xattrAttrsOfR xs path
+  if (attrs.find? (fun e => e.1 == name)).isNone then (xs, errnoValue enodata)
+  else
+    let attrs' := attrs.filter (fun e => e.1 != name)
+    let xs' :=
+      if attrs'.isEmpty then xs.filter (fun e => e.1 != path)
+      else (xs.filter (fun e => e.1 != path)) ++ [(path, attrs')]
+    (xs', 0)
+
+private def xattrGetR (xs : XattrTable) (mem : Memory) (path name : String)
+    (valuePtr size : UInt64) : Memory × UInt64 :=
+  match xattrGetValueR? xs path name with
+  | none => (mem, errnoValue enodata)
+  | some bytes =>
+      if size == 0 then (mem, UInt64.ofNat bytes.length)
+      else if valuePtr == 0 then (mem, errnoValue efault)
+      else if size.toNat < bytes.length then (mem, errnoValue erange)
+      else (fdWriteBytesAt mem valuePtr bytes, UInt64.ofNat bytes.length)
+
+private def xattrListR (xs : XattrTable) (mem : Memory) (path : String)
+    (listPtr size : UInt64) : Memory × UInt64 :=
+  let names := (xattrAttrsOfR xs path).map (·.1)
+  let bytes := names.foldl (fun acc n => acc ++ n.toUTF8.toList ++ [0]) []
+  if size == 0 then (mem, UInt64.ofNat bytes.length)
+  else if listPtr == 0 then (mem, errnoValue efault)
+  else if size.toNat < bytes.length then (mem, errnoValue erange)
+  else (fdWriteBytesAt mem listPtr bytes, UInt64.ofNat bytes.length)
+
+private def runnerFileName? (proc : RunnerProcess) (openFiles : Array (UInt64 × FileDesc))
+    (fd : UInt64) : Option String :=
+  match proc.fds.lookup fd with
+  | none => none
+  | some entry =>
+      match entry.kind with
+      | .file fileId => (openFileLookup? openFiles fileId).map (fun d => d.path)
+      | _ => none
+
 private def arrayWriteAt (content : Array UInt8) (off : Nat) (data : Array UInt8) :
     Array UInt8 :=
   Id.run do
@@ -1824,6 +1891,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut nextPipeId : UInt64 := 1
   let mut fsFiles : Array (String × Array UInt8) := #[]
   let mut fsModes : Array (String × UInt32) := #[]
+  let mut fsXattrs : XattrTable := []
   let mut openFiles : Array (UInt64 × FileDesc) := #[]
   let mut nextFileId : UInt64 := 1
   let mut dirs : Array String := #[]
@@ -3436,6 +3504,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                       dirs := dirs.map remap
                                       symlinks := symlinks.map (fun e => (remap e.1, e.2))
                                       fsModes := fsModes.map (fun e => (remap e.1, e.2))
+                                      fsXattrs := fsXattrs.map (fun e => (remap e.1, e.2))
                                       openFiles := openFiles.map (fun e =>
                                         (e.1, { e.2 with path := remap e.2.path }))
                                       st := s'.setReg (x 0) 0
@@ -3451,11 +3520,13 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     dirs := dirs.filter (fun d => d != newPath)
                                     symlinks := symlinks.filter (fun e => e.1 != newPath)
                                     fsModes := fsModes.filter (fun e => e.1 != newPath)
+                                    fsXattrs := fsXattrs.filter (fun e => e.1 != newPath)
                                     let remap := renameRemapPathR oldPath newPath
                                     fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
                                     dirs := dirs.map remap
                                     symlinks := symlinks.map (fun e => (remap e.1, e.2))
                                     fsModes := fsModes.map (fun e => (remap e.1, e.2))
+                                    fsXattrs := fsXattrs.map (fun e => (remap e.1, e.2))
                                     openFiles := openFiles.map (fun e =>
                                       (e.1, { e.2 with path := remap e.2.path }))
                                     st := s'.setReg (x 0) 0
@@ -3500,6 +3571,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         else
                           dirs := dirs.filter (fun d => d != path)
                           fsModes := fsModes.filter (fun e => e.1 != path)
+                          fsXattrs := fsXattrs.filter (fun e => e.1 != path)
                           st := s'.setReg (x 0) 0
                     else if symlinks.any (fun e => e.1 == path) then
                       if flags == atRemoveDir then
@@ -3507,6 +3579,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       else
                         symlinks := symlinks.filter (fun e => e.1 != path)
                         fsModes := fsModes.filter (fun e => e.1 != path)
+                        fsXattrs := fsXattrs.filter (fun e => e.1 != path)
                         st := s'.setReg (x 0) 0
                     else if (fsFind? fsFiles path).isSome then
                       if flags == atRemoveDir then
@@ -3514,6 +3587,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       else
                         fsFiles := fsFiles.filter (fun e => e.1 != path)
                         fsModes := fsModes.filter (fun e => e.1 != path)
+                        fsXattrs := fsXattrs.filter (fun e => e.1 != path)
                         st := s'.setReg (x 0) 0
                     else
                       st := s'.setReg (x 0) (errnoValue enoent)
@@ -3889,6 +3963,169 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                                             st := s'.setReg (x 0) (UInt64.ofNat n)
                                       | _ => st := s'.setReg (x 0) (errnoValue einval)
                       | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysSetxattr || nr == Linux.sysLsetxattr then
+              let pathPtr := s'.getReg (x 0)
+              let namePtr := s'.getReg (x 1)
+              let valuePtr := s'.getReg (x 2)
+              let size := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              let follow := nr == Linux.sysSetxattr
+              if pathPtr == 0 || namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if size > UInt64.ofNat Linux.xattrValueMaxLen then
+                st := s'.setReg (x 0) (errnoValue e2big)
+              else if valuePtr == 0 && size != 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr, readCStringMem s'.mem namePtr with
+                | none, _ | _, none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw, some name =>
+                    if !xattrNameValidR name then
+                      st := s'.setReg (x 0) (errnoValue erange)
+                    else
+                      let path :=
+                        if follow then resolvePathR proc.cwd symlinks raw
+                        else stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                      if !pathExistsForDir fsFiles dirs symlinks path then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        let value := xattrReadValueR s'.mem valuePtr size
+                        let (xs', res) := xattrSetR fsXattrs path name value flags
+                        fsXattrs := xs'
+                        st := s'.setReg (x 0) res
+            else if nr == Linux.sysGetxattr || nr == Linux.sysLgetxattr then
+              let pathPtr := s'.getReg (x 0)
+              let namePtr := s'.getReg (x 1)
+              let valuePtr := s'.getReg (x 2)
+              let size := s'.getReg (x 3)
+              let follow := nr == Linux.sysGetxattr
+              if pathPtr == 0 || namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr, readCStringMem s'.mem namePtr with
+                | none, _ | _, none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw, some name =>
+                    if !xattrNameValidR name then
+                      st := s'.setReg (x 0) (errnoValue erange)
+                    else
+                      let path :=
+                        if follow then resolvePathR proc.cwd symlinks raw
+                        else stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                      if !pathExistsForDir fsFiles dirs symlinks path then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        let (mem', res) := xattrGetR fsXattrs s'.mem path name valuePtr size
+                        st := { (s'.setReg (x 0) res) with mem := mem' }
+            else if nr == Linux.sysListxattr || nr == Linux.sysLlistxattr then
+              let pathPtr := s'.getReg (x 0)
+              let listPtr := s'.getReg (x 1)
+              let size := s'.getReg (x 2)
+              let follow := nr == Linux.sysListxattr
+              if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path :=
+                      if follow then resolvePathR proc.cwd symlinks raw
+                      else stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if !pathExistsForDir fsFiles dirs symlinks path then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let (mem', res) := xattrListR fsXattrs s'.mem path listPtr size
+                      st := { (s'.setReg (x 0) res) with mem := mem' }
+            else if nr == Linux.sysRemovexattr || nr == Linux.sysLremovexattr then
+              let pathPtr := s'.getReg (x 0)
+              let namePtr := s'.getReg (x 1)
+              let follow := nr == Linux.sysRemovexattr
+              if pathPtr == 0 || namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr, readCStringMem s'.mem namePtr with
+                | none, _ | _, none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw, some name =>
+                    if !xattrNameValidR name then
+                      st := s'.setReg (x 0) (errnoValue erange)
+                    else
+                      let path :=
+                        if follow then resolvePathR proc.cwd symlinks raw
+                        else stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                      if !pathExistsForDir fsFiles dirs symlinks path then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        let (xs', res) := xattrRemoveR fsXattrs path name
+                        fsXattrs := xs'
+                        st := s'.setReg (x 0) res
+            else if nr == Linux.sysFsetxattr then
+              let fd := s'.getReg (x 0)
+              let namePtr := s'.getReg (x 1)
+              let valuePtr := s'.getReg (x 2)
+              let size := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              match runnerFileName? proc openFiles fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some path =>
+                  if namePtr == 0 then st := s'.setReg (x 0) (errnoValue efault)
+                  else if size > UInt64.ofNat Linux.xattrValueMaxLen then
+                    st := s'.setReg (x 0) (errnoValue e2big)
+                  else if valuePtr == 0 && size != 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    match readCStringMem s'.mem namePtr with
+                    | none => st := s'.setReg (x 0) (errnoValue efault)
+                    | some name =>
+                        if !xattrNameValidR name then
+                          st := s'.setReg (x 0) (errnoValue erange)
+                        else
+                          let value := xattrReadValueR s'.mem valuePtr size
+                          let (xs', res) := xattrSetR fsXattrs path name value flags
+                          fsXattrs := xs'
+                          st := s'.setReg (x 0) res
+            else if nr == Linux.sysFgetxattr then
+              let fd := s'.getReg (x 0)
+              let namePtr := s'.getReg (x 1)
+              let valuePtr := s'.getReg (x 2)
+              let size := s'.getReg (x 3)
+              match runnerFileName? proc openFiles fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some path =>
+                  if namePtr == 0 then st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    match readCStringMem s'.mem namePtr with
+                    | none => st := s'.setReg (x 0) (errnoValue efault)
+                    | some name =>
+                        if !xattrNameValidR name then
+                          st := s'.setReg (x 0) (errnoValue erange)
+                        else
+                          let (mem', res) := xattrGetR fsXattrs s'.mem path name valuePtr size
+                          st := { (s'.setReg (x 0) res) with mem := mem' }
+            else if nr == Linux.sysFlistxattr then
+              let fd := s'.getReg (x 0)
+              let listPtr := s'.getReg (x 1)
+              let size := s'.getReg (x 2)
+              match runnerFileName? proc openFiles fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some path =>
+                  let (mem', res) := xattrListR fsXattrs s'.mem path listPtr size
+                  st := { (s'.setReg (x 0) res) with mem := mem' }
+            else if nr == Linux.sysFremovexattr then
+              let fd := s'.getReg (x 0)
+              let namePtr := s'.getReg (x 1)
+              match runnerFileName? proc openFiles fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some path =>
+                  if namePtr == 0 then st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    match readCStringMem s'.mem namePtr with
+                    | none => st := s'.setReg (x 0) (errnoValue efault)
+                    | some name =>
+                        if !xattrNameValidR name then
+                          st := s'.setReg (x 0) (errnoValue erange)
+                        else
+                          let (xs', res) := xattrRemoveR fsXattrs path name
+                          fsXattrs := xs'
+                          st := s'.setReg (x 0) res
             else if nr == Linux.sysFcntl then
               let fd := s'.getReg (x 0)
               let cmd := s'.getReg (x 1)

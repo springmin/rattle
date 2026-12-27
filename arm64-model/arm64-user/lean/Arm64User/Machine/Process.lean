@@ -1055,6 +1055,7 @@ structure ProcessTable where
   virtualNs : UInt64 := 0
   nodename : String := utsNodename
   domainname : String := utsDomainname
+  xattrs : List (String × List (String × List UInt8)) := []
   filesystem : List (String × List UInt8) := []
   openFiles : FileDescTable := []
   nextFileId : UInt64 := 1
@@ -1668,6 +1669,7 @@ private def ProcessTable.applyPathRemap (t : ProcessTable) (f : String → Strin
       directories := t.directories.map f,
       symlinks := t.symlinks.map (fun e => (f e.1, e.2)),
       modes := t.modes.map (fun e => (f e.1, e.2)),
+      xattrs := t.xattrs.map (fun e => (f e.1, e.2)),
       openFiles := openFiles',
       entries := entries' }
 
@@ -1676,7 +1678,249 @@ private def ProcessTable.removePathExact (t : ProcessTable) (path : String) : Pr
       filesystem := t.filesystem.filter (fun e => e.1 != path),
       directories := t.directories.filter (fun d => d != path),
       symlinks := t.symlinks.filter (fun e => e.1 != path),
-      modes := t.modes.filter (fun e => e.1 != path) }
+      modes := t.modes.filter (fun e => e.1 != path),
+      xattrs := t.xattrs.filter (fun e => e.1 != path) }
+
+private def xattrAttrsOf (t : ProcessTable) (path : String) : List (String × List UInt8) :=
+  match t.xattrs.find? (fun e => e.1 == path) with
+  | some e => e.2
+  | none => []
+
+private def xattrGetValue? (t : ProcessTable) (path name : String) : Option (List UInt8) :=
+  (xattrAttrsOf t path).find? (fun e => e.1 == name) |>.map (·.2)
+
+private def xattrSetCore (t : ProcessTable) (path name : String) (value : List UInt8)
+    (flags : UInt64) : ProcessTable × UInt64 :=
+  let attrs := xattrAttrsOf t path
+  let present := (attrs.find? (fun e => e.1 == name)).isSome
+  if (flags &&& ~~~xattrSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if flags == xattrCreate && present then (t, errnoValue eexist)
+  else if flags == xattrReplace && !present then (t, errnoValue enodata)
+  else
+    let attrs' := (attrs.filter (fun e => e.1 != name)) ++ [(name, value)]
+    let xs' := (t.xattrs.filter (fun e => e.1 != path)) ++ [(path, attrs')]
+    ({ t with xattrs := xs' }, 0)
+
+private def xattrRemoveCore (t : ProcessTable) (path name : String) : ProcessTable × UInt64 :=
+  let attrs := xattrAttrsOf t path
+  if (attrs.find? (fun e => e.1 == name)).isNone then (t, errnoValue enodata)
+  else
+    let attrs' := attrs.filter (fun e => e.1 != name)
+    let xs' :=
+      if attrs'.isEmpty then t.xattrs.filter (fun e => e.1 != path)
+      else (t.xattrs.filter (fun e => e.1 != path)) ++ [(path, attrs')]
+    ({ t with xattrs := xs' }, 0)
+
+private def xattrGetCore (t : ProcessTable) (p : Process) (path name : String)
+    (valuePtr size : UInt64) : ProcessTable × UInt64 :=
+  match xattrGetValue? t path name with
+  | none => (t, errnoValue enodata)
+  | some bytes =>
+      if size == 0 then (t, UInt64.ofNat bytes.length)
+      else if valuePtr == 0 then (t, errnoValue efault)
+      else if size.toNat < bytes.length then (t, errnoValue erange)
+      else
+        let mem := fdWriteBytesAt p.machine.cpu.mem valuePtr bytes
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let entries' := t.entries.map (fun e => if e.1 == p.pid then (e.1, p') else e)
+        ({ t with entries := entries' }, UInt64.ofNat bytes.length)
+
+private def xattrListCore (t : ProcessTable) (p : Process) (path : String)
+    (listPtr size : UInt64) : ProcessTable × UInt64 :=
+  let names := (xattrAttrsOf t path).map (·.1)
+  let bytes := names.foldl (fun acc n => acc ++ n.toUTF8.toList ++ [0]) []
+  if size == 0 then (t, UInt64.ofNat bytes.length)
+  else if listPtr == 0 then (t, errnoValue efault)
+  else if size.toNat < bytes.length then (t, errnoValue erange)
+  else
+    let mem := fdWriteBytesAt p.machine.cpu.mem listPtr bytes
+    let p' := { p with machine := { p.machine with
+      cpu := { p.machine.cpu with mem := mem } } }
+    let entries' := t.entries.map (fun e => if e.1 == p.pid then (e.1, p') else e)
+    ({ t with entries := entries' }, UInt64.ofNat bytes.length)
+
+private def xattrResolvePath (t : ProcessTable) (p : Process) (raw : String) (follow : Bool) :
+    String :=
+  if follow then resolvePathFollow p.cwd t.symlinks raw
+  else stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+
+private def xattrReadValue (mem : Memory) (valuePtr size : UInt64) : List UInt8 :=
+  if size == 0 then [] else
+    (List.range size.toNat).map (fun i => mem.read8 (valuePtr + UInt64.ofNat i))
+
+private def xattrNameValid (name : String) : Bool :=
+  name != "" && name.toUTF8.toList.length <= xattrNameMaxLen
+
+private def ProcessTable.setxattrPathCore (t : ProcessTable) (p : Process)
+    (pathPtr namePtr valuePtr size flags : UInt64) (follow : Bool) : ProcessTable × UInt64 :=
+  let mem := p.machine.cpu.mem
+  if pathPtr == 0 || namePtr == 0 then (t, errnoValue efault)
+  else if size > UInt64.ofNat xattrValueMaxLen then (t, errnoValue e2big)
+  else if valuePtr == 0 && size != 0 then (t, errnoValue efault)
+  else
+    match readCStringAt mem pathPtr, readCStringAt mem namePtr with
+    | none, _ | _, none => (t, errnoValue efault)
+    | some raw, some name =>
+        if !xattrNameValid name then (t, errnoValue erange)
+        else
+          let path := xattrResolvePath t p raw follow
+          if !t.pathExists path then (t, errnoValue enoent)
+          else
+            let value := xattrReadValue mem valuePtr size
+            xattrSetCore t path name value flags
+
+private def ProcessTable.getxattrPathCore (t : ProcessTable) (p : Process)
+    (pathPtr namePtr valuePtr size : UInt64) (follow : Bool) : ProcessTable × UInt64 :=
+  let mem := p.machine.cpu.mem
+  if pathPtr == 0 || namePtr == 0 then (t, errnoValue efault)
+  else
+    match readCStringAt mem pathPtr, readCStringAt mem namePtr with
+    | none, _ | _, none => (t, errnoValue efault)
+    | some raw, some name =>
+        if !xattrNameValid name then (t, errnoValue erange)
+        else
+          let path := xattrResolvePath t p raw follow
+          if !t.pathExists path then (t, errnoValue enoent)
+          else xattrGetCore t p path name valuePtr size
+
+private def ProcessTable.listxattrPathCore (t : ProcessTable) (p : Process)
+    (pathPtr listPtr size : UInt64) (follow : Bool) : ProcessTable × UInt64 :=
+  let mem := p.machine.cpu.mem
+  if pathPtr == 0 then (t, errnoValue efault)
+  else
+    match readCStringAt mem pathPtr with
+    | none => (t, errnoValue efault)
+    | some raw =>
+        let path := xattrResolvePath t p raw follow
+        if !t.pathExists path then (t, errnoValue enoent)
+        else xattrListCore t p path listPtr size
+
+private def ProcessTable.removexattrPathCore (t : ProcessTable) (p : Process)
+    (pathPtr namePtr : UInt64) (follow : Bool) : ProcessTable × UInt64 :=
+  let mem := p.machine.cpu.mem
+  if pathPtr == 0 || namePtr == 0 then (t, errnoValue efault)
+  else
+    match readCStringAt mem pathPtr, readCStringAt mem namePtr with
+    | none, _ | _, none => (t, errnoValue efault)
+    | some raw, some name =>
+        if !xattrNameValid name then (t, errnoValue erange)
+        else
+          let path := xattrResolvePath t p raw follow
+          if !t.pathExists path then (t, errnoValue enoent)
+          else xattrRemoveCore t path name
+
+def ProcessTable.setxattrSyscall (t : ProcessTable) (pid pathPtr namePtr valuePtr size flags : UInt64)
+    (follow : Bool) : ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.setxattrPathCore p pathPtr namePtr valuePtr size flags follow
+
+def ProcessTable.getxattrSyscall (t : ProcessTable) (pid pathPtr namePtr valuePtr size : UInt64)
+    (follow : Bool) : ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.getxattrPathCore p pathPtr namePtr valuePtr size follow
+
+def ProcessTable.listxattrSyscall (t : ProcessTable) (pid pathPtr listPtr size : UInt64)
+    (follow : Bool) : ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.listxattrPathCore p pathPtr listPtr size follow
+
+def ProcessTable.removexattrSyscall (t : ProcessTable) (pid pathPtr namePtr : UInt64)
+    (follow : Bool) : ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => t.removexattrPathCore p pathPtr namePtr follow
+
+def ProcessTable.fsetxattrSyscall (t : ProcessTable) (pid fd namePtr valuePtr size flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc =>
+                  let mem := p.machine.cpu.mem
+                  if namePtr == 0 then (t, errnoValue efault)
+                  else if size > UInt64.ofNat xattrValueMaxLen then (t, errnoValue e2big)
+                  else if valuePtr == 0 && size != 0 then (t, errnoValue efault)
+                  else
+                    match readCStringAt mem namePtr with
+                    | none => (t, errnoValue efault)
+                    | some name =>
+                        if !xattrNameValid name then (t, errnoValue erange)
+                        else
+                          let value := xattrReadValue mem valuePtr size
+                          xattrSetCore t desc.path name value flags
+          | _ => (t, errnoValue ebadf)
+
+def ProcessTable.fgetxattrSyscall (t : ProcessTable) (pid fd namePtr valuePtr size : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc =>
+                  let mem := p.machine.cpu.mem
+                  if namePtr == 0 then (t, errnoValue efault)
+                  else
+                    match readCStringAt mem namePtr with
+                    | none => (t, errnoValue efault)
+                    | some name =>
+                        if !xattrNameValid name then (t, errnoValue erange)
+                        else xattrGetCore t p desc.path name valuePtr size
+          | _ => (t, errnoValue ebadf)
+
+def ProcessTable.flistxattrSyscall (t : ProcessTable) (pid fd listPtr size : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc => xattrListCore t p desc.path listPtr size
+          | _ => (t, errnoValue ebadf)
+
+def ProcessTable.fremovexattrSyscall (t : ProcessTable) (pid fd namePtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .file fileId =>
+              match t.openFiles.lookup fileId with
+              | none => (t, errnoValue ebadf)
+              | some desc =>
+                  let mem := p.machine.cpu.mem
+                  if namePtr == 0 then (t, errnoValue efault)
+                  else
+                    match readCStringAt mem namePtr with
+                    | none => (t, errnoValue efault)
+                    | some name =>
+                        if !xattrNameValid name then (t, errnoValue erange)
+                        else xattrRemoveCore t desc.path name
+          | _ => (t, errnoValue ebadf)
 
 def ProcessTable.renameatSyscall (t : ProcessTable) (pid olddirfd oldPathPtr
     newdirfd newPathPtr flags : UInt64) :
@@ -5890,6 +6134,30 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .memfdCreate namePtr flags => t.memfdCreateSyscall pid namePtr flags
       | .statfs pathPtr buf => t.statfsSyscall pid pathPtr buf
       | .fstatfs fd buf => t.fstatfsSyscall pid fd buf
+      | .setxattr path name value size flags =>
+          t.setxattrSyscall pid path name value size flags true
+      | .lsetxattr path name value size flags =>
+          t.setxattrSyscall pid path name value size flags false
+      | .fsetxattr fd name value size flags =>
+          t.fsetxattrSyscall pid fd name value size flags
+      | .getxattr path name value size =>
+          t.getxattrSyscall pid path name value size true
+      | .lgetxattr path name value size =>
+          t.getxattrSyscall pid path name value size false
+      | .fgetxattr fd name value size =>
+          t.fgetxattrSyscall pid fd name value size
+      | .listxattr path list size =>
+          t.listxattrSyscall pid path list size true
+      | .llistxattr path list size =>
+          t.listxattrSyscall pid path list size false
+      | .flistxattr fd list size =>
+          t.flistxattrSyscall pid fd list size
+      | .removexattr path name =>
+          t.removexattrSyscall pid path name true
+      | .lremovexattr path name =>
+          t.removexattrSyscall pid path name false
+      | .fremovexattr fd name =>
+          t.fremovexattrSyscall pid fd name
       | .socket domain typeArg protocol => t.socketSyscall pid domain typeArg protocol
       | .socketpair domain typeArg protocol svPtr =>
           t.socketpairSyscall pid domain typeArg protocol svPtr

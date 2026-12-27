@@ -14,6 +14,18 @@ inductive Syscall where
   | ppoll (fds nfds timeout sigmask sigsetsize : UInt64)
   | pselect6 (nfds readfds writefds exceptfds timeout sigmask : UInt64)
   | statx (dirfd path flags mask statxbuf : UInt64)
+  | setxattr (path name value size flags : UInt64)
+  | lsetxattr (path name value size flags : UInt64)
+  | fsetxattr (fd name value size flags : UInt64)
+  | getxattr (path name value size : UInt64)
+  | lgetxattr (path name value size : UInt64)
+  | fgetxattr (fd name value size : UInt64)
+  | listxattr (path list size : UInt64)
+  | llistxattr (path list size : UInt64)
+  | flistxattr (fd list size : UInt64)
+  | removexattr (path name : UInt64)
+  | lremovexattr (path name : UInt64)
+  | fremovexattr (fd name : UInt64)
   | memfdCreate (name flags : UInt64)
   | statfs (path buf : UInt64)
   | fstatfs (fd buf : UInt64)
@@ -192,6 +204,18 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   let a4 := s.getReg (Arm64.x 4)
   let a5 := s.getReg (Arm64.x 5)
   match nr with
+  | 5 => .setxattr a0 a1 a2 a3 a4
+  | 6 => .lsetxattr a0 a1 a2 a3 a4
+  | 7 => .fsetxattr a0 a1 a2 a3 a4
+  | 8 => .getxattr a0 a1 a2 a3
+  | 9 => .lgetxattr a0 a1 a2 a3
+  | 10 => .fgetxattr a0 a1 a2 a3
+  | 11 => .listxattr a0 a1 a2
+  | 12 => .llistxattr a0 a1 a2
+  | 13 => .flistxattr a0 a1 a2
+  | 14 => .removexattr a0 a1
+  | 15 => .lremovexattr a0 a1
+  | 16 => .fremovexattr a0 a1
   | 19 => .eventfd2 a0 a1
   | 20 => .epollCreate1 a0
   | 21 => .epollCtl a0 a1 a2 a3
