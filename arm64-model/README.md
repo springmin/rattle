@@ -1629,6 +1629,10 @@ Implemented in `arm64/lean`:
   filtered consumption, timeout-zero `EAGAIN`, bounded timed waits that advance
   virtual time to fire interval timers, and NULL-timeout waits advancing to the
   next interval-timer deadline, tested in `Arm64Example/UserSigtimedwait.lean`;
+  `rt_sigqueueinfo(138)`/`rt_tgsigqueueinfo(240)` 128-byte siginfo payload
+  queueing, real-time per-signal FIFO pending-bit retention, standard-signal
+  coalescing, lowest-signal priority and sigtimedwait payload output, tested in
+  `Arm64Example/UserSigqueue.lean`;
   `rt_sigsuspend` temporary mask replacement (excluding SIGKILL/SIGSTOP),
   immediate pending-signal handler frame capture, saved old-mask restoration
   through `rt_sigreturn` and `EINTR` return semantics, tested in

@@ -64,6 +64,7 @@ structure QueuedSignal where
   signo : Nat
   code : Int32 := 0
   value : UInt64 := 0
+  payload : List UInt8 := []
 deriving DecidableEq, Repr, Inhabited
 
 structure SignalQueue where
@@ -89,6 +90,7 @@ def SignalQueue.pop (q : SignalQueue) (signo : Nat) :
 structure SignalState where
   pending : SigSet := 0
   blocked : SigSet := 0
+  queue : SignalQueue := {}
 deriving DecidableEq, Repr, Inhabited
 
 def SignalState.raise (s : SignalState) (signo : Nat) : SignalState :=
@@ -119,10 +121,32 @@ def SignalState.nextDeliverable? (s : SignalState) : Option Nat :=
   else if (due &&& sigBit sigStop) != 0 then some sigStop
   else findSignal 63 due
 
+/-- Raise `signo` with 128-byte siginfo payload: real-time signals append to a
+    per-signal FIFO, standard signals replace the pending metadata entry. -/
+def SignalState.raiseQueued (s : SignalState) (signo : Nat) (payload : List UInt8) :
+    SignalState :=
+  let s1 := s.raise signo
+  let entry : QueuedSignal := { signo := signo, payload := payload }
+  if isRealtimeSigno signo then
+    { s1 with queue := s.queue.raise entry }
+  else
+    { s1 with queue := { entries := entry :: s.queue.entries.filter (fun e => e.signo != signo) } }
+
+/-- Consume one pending instance of `signo`, returning its queued metadata and
+    retaining the pending bit while additional real-time instances remain. -/
+def SignalState.takeQueued (s : SignalState) (signo : Nat) :
+    Option QueuedSignal × SignalState :=
+  let (entry?, q') := s.queue.pop signo
+  let more := isRealtimeSigno signo && q'.entries.any (fun e => e.signo == signo)
+  let pending' := if more then s.pending else s.pending &&& ~~~(sigBit signo)
+  (entry?, { s with pending := pending', queue := q' })
+
 def SignalState.takeDeliverable (s : SignalState) : Option Nat × SignalState :=
   match s.nextDeliverable? with
   | none => (none, s)
-  | some signo => (some signo, { s with pending := s.pending &&& ~~~(sigBit signo) })
+  | some signo =>
+      let (_, s') := s.takeQueued signo
+      (some signo, s')
 
 theorem sigkill_cannot_be_blocked :
     (({} : SignalState).block sigKill).blocked = 0 := by decide
