@@ -550,6 +550,12 @@ set +e; ( cd "$tmp" && "$runner" ./preadv_pwritev ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "preadv_pwritev failed: exit=$rc" >&2; exit 1; }
 echo "ok preadv_pwritev: exit=$rc"
 
+# preadv2_pwritev2: RWF_* flags, -1 current offset and positioned I/O invariants
+build "$here/syscalls/preadv2.S" "$tmp/preadv2"
+set +e; ( cd "$tmp" && "$runner" ./preadv2 ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "preadv2 failed: exit=$rc" >&2; exit 1; }
+echo "ok preadv2: exit=$rc"
+
 # ioctl: FIONREAD/FIOCLEX/FIONCLEX/FIONBIO and validation paths
 build "$here/syscalls/ioctl.S" "$tmp/ioctl"
 set +e; ( cd "$tmp" && "$runner" ./ioctl ); rc=$?; set -e

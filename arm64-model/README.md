@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1421 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1437 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1610,6 +1610,11 @@ Implemented in `arm64/lean`:
   updates, FIONBIO nonblocking toggling and EFAULT/EBADF/ENOTTY validation,
   tested in `Arm64Example/UserFileMeta.lean`, `Arm64Example/UserPreadWrite.lean`,
   `Arm64Example/UserPreadvWritev.lean` and `Arm64Example/UserIoctl.lean`;
+  `preadv2(286)`/`pwritev2(287)` with `RWF_HIPRI`/`RWF_DSYNC`/`RWF_SYNC`/
+  `RWF_NOWAIT`/`RWF_APPEND` validation, explicit vs `-1` current-offset
+  positioning and offset advancement, positioned I/O offset invariance,
+  multi-segment scatter operations and unknown-flag `EOPNOTSUPP`, tested in
+  `Arm64Example/UserPreadv2.lean`;
   `readahead(213)`/`fadvise64(223)`/`sync_file_range(84)` advisory file I/O
   validation across regular-file access modes, advice/flags masks, signed
   offset/length checks and non-seekable descriptor errors, tested in
@@ -1719,8 +1724,8 @@ Implemented in `arm64/lean`:
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
-  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`, `splice.S`,
-  `inotify.S`, `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
+  `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
+  `splice.S`, `inotify.S`, `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
@@ -1903,7 +1908,10 @@ Implemented in `arm64/lean`:
   `O_APPEND` writes, `truncate`/`ftruncate` shrink/extend semantics,
   `fsync`/`fdatasync` validation, `pread64`/`pwrite64` positioned file I/O and
   `preadv`/`pwritev` gather/scatter positioned I/O preserving the shared offset
-  with zero-filled extension and `ESPIPE` on non-files, plus `ioctl`
+  with zero-filled extension and `ESPIPE` on non-files, `preadv2`/`pwritev2`
+  `RWF_*` flag validation (`APPEND`/`DSYNC`/`SYNC`/`HIPRI`/`NOWAIT`),
+  `-1` current-offset read/write advancement and positioned offset invariance,
+  plus `ioctl`
   FIOCLEX/FIONCLEX/FIONREAD/FIONBIO common descriptor requests,
   `readahead`/`fadvise64`/`sync_file_range` advisory validation,
   `sendfile` file-to-file/socket copying, `vmsplice`/`splice`/`tee`
@@ -1913,8 +1921,9 @@ Implemented in `arm64/lean`:
   attributes (`setxattr`/`getxattr`/`listxattr`/`removexattr` and l*/f*
   variants with flag/size-query semantics and rename/unlink path updates),
   tested by `arm64-examples/syscalls/file_meta.S`, `pread_pwrite.S`,
-  `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
-  `splice.S` and `xattr.S`
+  `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`,
+  `sendfile_sync.S`, `splice.S` and `xattr.S` (`preadv2.S` self-skips on
+  ENOSYS because QEMU 8.2 user mode lacks syscalls 286/287)
 - `arm64-run` `inotify_init1`/`inotify_add_watch`/`inotify_rm_watch` plus
   `read` event packing: watch masks and flag/onlydir/mask-create/mask-add
   validation, create/modify/close-write/attrib/move cookie/delete directory

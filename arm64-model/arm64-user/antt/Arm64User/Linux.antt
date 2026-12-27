@@ -48,6 +48,22 @@ abbrev pub sysPreadv : ℕ
 sysPreadv = 69
 abbrev pub sysPwritev : ℕ
 sysPwritev = 70
+abbrev pub sysPreadv2 : ℕ
+sysPreadv2 = 286
+abbrev pub sysPwritev2 : ℕ
+sysPwritev2 = 287
+abbrev pub rwfHipri : ℕ
+rwfHipri = 1
+abbrev pub rwfDsync : ℕ
+rwfDsync = 2
+abbrev pub rwfSync : ℕ
+rwfSync = 4
+abbrev pub rwfNowait : ℕ
+rwfNowait = 8
+abbrev pub rwfAppend : ℕ
+rwfAppend = 16
+abbrev pub rwfSupportedMask : ℕ
+rwfSupportedMask = 31
 abbrev pub sysSendfile : ℕ
 sysSendfile = 71
 abbrev pub sysVmsplice : ℕ

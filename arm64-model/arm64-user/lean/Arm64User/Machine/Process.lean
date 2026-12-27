@@ -2847,6 +2847,114 @@ def ProcessTable.pwritevSyscall (t : ProcessTable) (pid fd iov iovcnt offset : U
                                   UInt64.ofNat data.length)
               | _ => (t, errnoValue espipe)
 
+def ProcessTable.preadv2Syscall (t : ProcessTable) (pid fd iov iovcnt offset flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~rwfSupportedMask) != 0 then (t, errnoValue eopnotsupp)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match iovecTotalBytes p.machine.cpu.mem iov iovcnt.toNat with
+        | none => (t, errnoValue einval)
+        | some totalU =>
+            if totalU > 16_777_216 then (t, errnoValue einval)
+            else
+              let useCurrent := offset == 0xFFFFFFFFFFFFFFFF
+              if !useCurrent && isError offset then (t, errnoValue einval)
+              else
+                let total := totalU.toNat
+                match p.fds.lookup fd with
+                | none => (t, errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match t.openFiles.lookup fileId with
+                        | none => (t, errnoValue ebadf)
+                        | some desc =>
+                            if !desc.readable then (t, errnoValue ebadf)
+                            else
+                              let tSynced :=
+                                { t with filesystem := flushSharedMappingsPath p desc.path t.filesystem }
+                              match tSynced.fsFind? desc.path with
+                              | none => (t, errnoValue ebadf)
+                              | some content =>
+                                  let off := if useCurrent then desc.offset else offset.toNat
+                                  if total == 0 then (tSynced, 0)
+                                  else if off >= content.length then (tSynced, 0)
+                                  else
+                                    let n := min total (content.length - off)
+                                    let data := (content.drop off).take n
+                                    match scatterIovecBytesAt p.machine.cpu.mem
+                                        iov iovcnt.toNat data with
+                                    | none => (t, errnoValue einval)
+                                    | some (mem', got) =>
+                                        let p' := { p with machine := { p.machine with
+                                          cpu := { p.machine.cpu with mem := mem' } } }
+                                        let entries' := tSynced.entries.map (fun e =>
+                                          if e.1 == pid then (e.1, p') else e)
+                                        let t1 := { tSynced with entries := entries' }
+                                        let t2 :=
+                                          if useCurrent then
+                                            match t1.openFiles.lookup fileId with
+                                            | some d =>
+                                                let ofs := t1.openFiles.setEntry fileId
+                                                  { d with offset := d.offset + got }
+                                                { t1 with openFiles := ofs }
+                                            | none => t1
+                                          else t1
+                                        (t2, UInt64.ofNat got)
+                    | _ => (t, errnoValue espipe)
+
+def ProcessTable.pwritev2Syscall (t : ProcessTable) (pid fd iov iovcnt offset flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~rwfSupportedMask) != 0 then (t, errnoValue eopnotsupp)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let useCurrent := offset == 0xFFFFFFFFFFFFFFFF
+        if !useCurrent && isError offset then (t, errnoValue einval)
+        else
+          match gatherIovecBytesAt p.machine.cpu.mem iov iovcnt.toNat with
+          | none => (t, errnoValue einval)
+          | some data =>
+              match p.fds.lookup fd with
+              | none => (t, errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match t.openFiles.lookup fileId with
+                      | none => (t, errnoValue ebadf)
+                      | some desc =>
+                          if !desc.writable then (t, errnoValue ebadf)
+                          else
+                            match t.fsFind? desc.path with
+                            | none => (t, errnoValue ebadf)
+                            | some content =>
+                                if data.isEmpty then (t, 0)
+                                else
+                                  let writeOffset :=
+                                    if (flags &&& rwfAppend) != 0 then content.length
+                                    else if (desc.statusFlags &&& oAppend) != 0 then content.length
+                                    else if useCurrent then desc.offset
+                                    else offset.toNat
+                                  if (desc.seals &&& (fSealWrite ||| fSealFutureWrite)) != 0 then
+                                    (t, errnoValue eperm)
+                                  else if writeOffset + data.length > content.length &&
+                                      (desc.seals &&& fSealGrow) != 0 then
+                                    (t, errnoValue eperm)
+                                  else
+                                    let content' := writeListAt content writeOffset data
+                                    let t1 := (t.fsSet desc.path content').inotifyNotifyObject
+                                      desc.path inModify
+                                    let desc' :=
+                                      if useCurrent then
+                                        { desc with offset := writeOffset + data.length }
+                                      else desc
+                                    ({ t1 with openFiles := t1.openFiles.setEntry fileId desc' },
+                                      UInt64.ofNat data.length)
+                  | _ => (t, errnoValue espipe)
+
 def ProcessTable.readaheadSyscall (t : ProcessTable) (pid fd _offset count : UInt64) :
     ProcessTable × UInt64 :=
   let _ := count
@@ -6832,6 +6940,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .pwrite64 fd buf count offset => t.pwrite64Syscall pid fd buf count offset
       | .preadv fd iov iovcnt offset => t.preadvSyscall pid fd iov iovcnt offset
       | .pwritev fd iov iovcnt offset => t.pwritevSyscall pid fd iov iovcnt offset
+      | .preadv2 fd iov iovcnt offset flags =>
+          t.preadv2Syscall pid fd iov iovcnt offset flags
+      | .pwritev2 fd iov iovcnt offset flags =>
+          t.pwritev2Syscall pid fd iov iovcnt offset flags
       | .sendfile outFd inFd offsetPtr count =>
           t.sendfileSyscall pid outFd inFd offsetPtr count
       | .vmsplice fd iov iovcnt flags => t.vmspliceSyscall pid fd iov iovcnt flags

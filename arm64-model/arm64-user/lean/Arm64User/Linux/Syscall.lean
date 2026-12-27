@@ -62,6 +62,8 @@ inductive Syscall where
   | pwrite64 (fd buf count offset : UInt64)
   | preadv (fd iov iovcnt offset : UInt64)
   | pwritev (fd iov iovcnt offset : UInt64)
+  | preadv2 (fd iov iovcnt offset flags : UInt64)
+  | pwritev2 (fd iov iovcnt offset flags : UInt64)
   | sendfile (outFd inFd offsetPtr count : UInt64)
   | sync
   | syncfs (fd : UInt64)
@@ -274,6 +276,12 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 69 => .preadv a0 a1 a2 a3
   | 70 => .pwritev a0 a1 a2 a3
   | 71 => .sendfile a0 a1 a2 a3
+  | 286 =>
+      let rwf := if a5 != 0 then a5 else a4
+      .preadv2 a0 a1 a2 a3 rwf
+  | 287 =>
+      let rwf := if a5 != 0 then a5 else a4
+      .pwritev2 a0 a1 a2 a3 rwf
   | 81 => .sync
   | 267 => .syncfs a0
   | 84 => .syncFileRange a0 a1 a2 a3
