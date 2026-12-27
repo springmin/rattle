@@ -342,6 +342,19 @@ unfoldable pub Table-processExists : (t : Table) (pid : ℕ) → Bool
 Table-processExists t pid =
   cond (natEq pid zero) false (natEq (t.processes pid).pid pid)
 
+unfoldable pub Table-findByTid : (t : Table) (tid fuel pid : ℕ) → ℕ
+Table-findByTid t tid zero pid = zero
+Table-findByTid t tid (suc k) pid =
+  cond (natEq (t.processes pid).pid pid)
+    (cond (natEq (t.processes pid).tid tid) pid
+      (Table-findByTid t tid k (pid + one)))
+    (Table-findByTid t tid k (pid + one))
+
+unfoldable pub Table-raiseSignal : (t : Table) (pid signo : ℕ) → Table × ℕ
+Table-raiseSignal t pid signo =
+  let p = t.processes pid in
+  (Table-setProcess t pid (Process-raiseSignal p signo), zero)
+
 unfoldable pub Table-setOpenFile : (t : Table) (fileId : ℕ) (of : OpenFile) → Table
 Table-setOpenFile t fileId of =
   record t {
@@ -405,6 +418,9 @@ pub data SyscallName : Type 0 where
   pidfdSendSignal : SyscallName
   pidfdGetfd : SyscallName
   pipe2 : SyscallName
+  kill : SyscallName
+  tkill : SyscallName
+  tgkill : SyscallName
   unknown : SyscallName
 
 
@@ -448,7 +464,10 @@ decodeSyscall number =
   (cond (natEq number 424) pidfdSendSignal
   (cond (natEq number 434) pidfdOpen
   (cond (natEq number 438) pidfdGetfd
-  (cond (natEq number 59) pipe2 unknown))))))))))))))))))))))))
+  (cond (natEq number 59) pipe2
+  (cond (natEq number 129) kill
+  (cond (natEq number 130) tkill
+  (cond (natEq number 131) tgkill unknown)))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -1126,6 +1145,36 @@ SysPipe2 t c =
      (Table-putCurrent t1 p', zero))
     (t, errnoValue 22)
 
+unfoldable pub SysKill : (t : Table) (c : Call) → Table × ℕ
+SysKill t c =
+  cond (natLe c.a1 63)
+    (let target = cond (natEq c.a0 zero) t.current.pid c.a0 in
+     cond (Table-processExists t target)
+       (cond (natEq c.a1 zero) (t, zero)
+         (Table-raiseSignal t target c.a1))
+       (t, errnoValue 3))
+    (t, errnoValue 22)
+
+unfoldable pub SysTkill : (t : Table) (c : Call) → Table × ℕ
+SysTkill t c =
+  cond (natLe c.a1 63)
+    (cond (natEq c.a1 zero) (t, zero)
+      (let target = Table-findByTid t c.a0 t.nextPid one in
+       cond (natEq target zero) (t, errnoValue 3)
+         (Table-raiseSignal t target c.a1)))
+    (t, errnoValue 22)
+
+unfoldable pub SysTgkill : (t : Table) (c : Call) → Table × ℕ
+SysTgkill t c =
+  cond (natLe c.a2 63)
+    (cond (natEq c.a2 zero) (t, zero)
+      (let target = Table-findByTid t c.a1 t.nextPid one in
+       cond (natEq target zero) (t, errnoValue 3)
+         (cond (natEq c.a0 zero) (Table-raiseSignal t target c.a2)
+           (cond (natEq c.a0 target) (Table-raiseSignal t target c.a2)
+             (t, errnoValue 3)))))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1152,6 +1201,9 @@ dispatch t c pidfdOpen = SysPidfdOpen t c
 dispatch t c pidfdSendSignal = SysPidfdSendSignal t c
 dispatch t c pidfdGetfd = SysPidfdGetfd t c
 dispatch t c pipe2 = SysPipe2 t c
+dispatch t c kill = SysKill t c
+dispatch t c tkill = SysTkill t c
+dispatch t c tgkill = SysTgkill t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -1468,6 +1520,77 @@ afterPipe2WriteCloseWrite = (runSyscall afterPipe2 callPipeCloseWrite).0
 
 unfoldable pub afterPipe2CloseRead : Table
 afterPipe2CloseRead = (runSyscall afterPipe2 callPipeCloseRead).0
+
+unfoldable pub callKillSelf : Call
+callKillSelf = record { number = 129; a0 = one; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKillZeroPid : Call
+callKillZeroPid = record { number = 129; a0 = zero; a1 = 15; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKillZeroSignal : Call
+callKillZeroSignal = record { number = 129; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKillBadSigno : Call
+callKillBadSigno = record { number = 129; a0 = one; a1 = 64; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKillMissing : Call
+callKillMissing = record { number = 129; a0 = 99; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTkill : Call
+callTkill = record { number = 130; a0 = one; a1 = 10; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTkillMissing : Call
+callTkillMissing = record { number = 130; a0 = 99; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTkillZero : Call
+callTkillZero = record { number = 130; a0 = 99; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTkillBadSigno : Call
+callTkillBadSigno = record { number = 130; a0 = one; a1 = 64; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTgkill : Call
+callTgkill = record { number = 131; a0 = one; a1 = one; a2 = 12;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTgkillMismatch : Call
+callTgkillMismatch = record { number = 131; a0 = 2; a1 = one; a2 = 9;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTgkillMissing : Call
+callTgkillMissing = record { number = 131; a0 = one; a1 = 99; a2 = 9;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTgkillZero : Call
+callTgkillZero = record { number = 131; a0 = 2; a1 = 99; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTgkillBadSigno : Call
+callTgkillBadSigno = record { number = 131; a0 = one; a1 = one; a2 = 64;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterClone3 : Table
+afterClone3 = (runSyscall demoClone3Table callClone3).0
+
+unfoldable pub callKillChild : Call
+callKillChild = record { number = 129; a0 = 2; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTkillChild : Call
+callTkillChild = record { number = 130; a0 = 2; a1 = 9; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callTgkillChild : Call
+callTgkillChild = record { number = 131; a0 = 2; a1 = 2; a2 = 9;
+  a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -2947,3 +3070,343 @@ unfolding
  afterPipe2WriteRead afterPipe2WriteReadOne afterPipe2WriteCloseWrite
  afterPipe2CloseRead
 run_pipe_read_wrong_end = refl
+
+-- ## kill, tkill and tgkill signal state transition theorems
+
+decode_kill : decodeSyscall 129 ≡ kill
+unfolding decodeSyscall natEq
+decode_kill = refl
+
+decode_tkill : decodeSyscall 130 ≡ tkill
+unfolding decodeSyscall natEq
+decode_tkill = refl
+
+decode_tgkill : decodeSyscall 131 ≡ tgkill
+unfolding decodeSyscall natEq
+decode_tgkill = refl
+
+run_kill_self_code : (runSyscall demoTable callKillSelf).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_self_code = refl
+
+run_kill_self_pending : SignalList-count ((runSyscall demoTable callKillSelf).0.current.pendingSignals) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_self_pending = refl
+
+run_kill_self_head : SignalList-head ((runSyscall demoTable callKillSelf).0.current.pendingSignals) ≡ 9
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_self_head = refl
+
+run_kill_zero_pid_code : (runSyscall demoTable callKillZeroPid).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_zero_pid_code = refl
+
+run_kill_zero_pid_head : SignalList-head ((runSyscall demoTable callKillZeroPid).0.current.pendingSignals) ≡ 15
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_zero_pid_head = refl
+
+run_kill_zero_signal_code : (runSyscall demoTable callKillZeroSignal).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_zero_signal_code = refl
+
+run_kill_zero_signal_pending : SignalList-count ((runSyscall demoTable callKillZeroSignal).0.current.pendingSignals) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_zero_signal_pending = refl
+
+run_kill_bad_signo : (runSyscall demoTable callKillBadSigno).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_bad_signo = refl
+
+run_kill_missing : (runSyscall demoTable callKillMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_kill_missing = refl
+
+run_tkill_code : (runSyscall demoTable callTkill).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tkill_code = refl
+
+run_tkill_head : SignalList-head ((runSyscall demoTable callTkill).0.current.pendingSignals) ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tkill_head = refl
+
+run_tkill_missing : (runSyscall demoTable callTkillMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tkill_missing = refl
+
+run_tkill_zero_code : (runSyscall demoTable callTkillZero).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tkill_zero_code = refl
+
+run_tkill_bad_signo : (runSyscall demoTable callTkillBadSigno).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tkill_bad_signo = refl
+
+run_tgkill_code : (runSyscall demoTable callTgkill).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tgkill_code = refl
+
+run_tgkill_head : SignalList-head ((runSyscall demoTable callTgkill).0.current.pendingSignals) ≡ 12
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tgkill_head = refl
+
+run_tgkill_mismatch : (runSyscall demoTable callTgkillMismatch).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tgkill_mismatch = refl
+
+run_tgkill_missing : (runSyscall demoTable callTgkillMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tgkill_missing = refl
+
+run_tgkill_zero_code : (runSyscall demoTable callTgkillZero).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tgkill_zero_code = refl
+
+run_tgkill_bad_signo : (runSyscall demoTable callTgkillBadSigno).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno
+run_tgkill_bad_signo = refl
+
+run_kill_child_code : (runSyscall afterClone3 callKillChild).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_kill_child_code = refl
+
+run_kill_child_current_clear : SignalList-count ((runSyscall afterClone3 callKillChild).0.current.pendingSignals) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_kill_child_current_clear = refl
+
+run_kill_child_pending : SignalList-count ((runSyscall afterClone3 callKillChild).0.processes 2).pendingSignals ≡ one
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_kill_child_pending = refl
+
+run_kill_child_head : SignalList-head ((runSyscall afterClone3 callKillChild).0.processes 2).pendingSignals ≡ 9
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_kill_child_head = refl
+
+run_tkill_child_code : (runSyscall afterClone3 callTkillChild).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_tkill_child_code = refl
+
+run_tkill_child_pending : SignalList-count ((runSyscall afterClone3 callTkillChild).0.processes 2).pendingSignals ≡ one
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_tkill_child_pending = refl
+
+run_tkill_child_head : SignalList-head ((runSyscall afterClone3 callTkillChild).0.processes 2).pendingSignals ≡ 9
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_tkill_child_head = refl
+
+run_tgkill_child_code : (runSyscall afterClone3 callTgkillChild).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_tgkill_child_code = refl
+
+run_tgkill_child_head : SignalList-head ((runSyscall afterClone3 callTgkillChild).0.processes 2).pendingSignals ≡ 9
+unfolding runSyscall decodeSyscall dispatch SysKill SysTkill SysTgkill Table-processExists
+  Table-findByTid Table-raiseSignal Table-setProcess Process-raiseSignal
+  SignalList-count SignalList-head natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds callKillSelf callKillZeroPid
+  callKillZeroSignal callKillBadSigno callKillMissing callTkill callTkillMissing
+  callTkillZero callTkillBadSigno callTgkill callTgkillMismatch callTgkillMissing
+  callTgkillZero callTgkillBadSigno Table-addChild3 Process-writeParentTid
+  Process-writeChildTid Process-setMemory Process-cloneChild Memory-read Memory-write
+  clone3Mem demoClone3Table afterClone3 callClone3 callKillChild callTkillChild
+  SysClone3 SysClone3-valid
+  callTgkillChild
+run_tgkill_child_head = refl
