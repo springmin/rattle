@@ -1335,8 +1335,59 @@ private def fsModeOf (modes : Array (String × UInt32)) (path : String)
   | some p => p &&& statPermMask
   | none => if isDir then defaultDirPerm else defaultFilePerm
 
-private def procPermAllowsR (proc : RunnerProcess) (perms want : UInt32) : Bool :=
-  dacPermAllows 0 0 perms proc.fsuid proc.fsgid proc.groups want
+private def fsOwnerFind? (owners : Array (String × UInt64 × UInt64)) (path : String) :
+    Option (UInt64 × UInt64) :=
+  Id.run do
+    for e in owners do
+      if e.1 == path then return some (e.2.1, e.2.2)
+    return none
+
+private def fsOwnerSet (owners : Array (String × UInt64 × UInt64)) (path : String)
+    (uid gid : UInt64) : Array (String × UInt64 × UInt64) :=
+  (owners.filter (fun e => e.1 != path)).push (path, uid, gid)
+
+private def fsOwnerOf (owners : Array (String × UInt64 × UInt64)) (path : String) :
+    UInt64 × UInt64 :=
+  match fsOwnerFind? owners path with
+  | some o => o
+  | none => (0, 0)
+
+private def procPermAllowsModeR (proc : RunnerProcess)
+    (owners : Array (String × UInt64 × UInt64)) (path : String) (perms want : UInt32) : Bool :=
+  let (ou, og) := fsOwnerOf owners path
+  dacPermAllows ou og perms proc.fsuid proc.fsgid proc.groups want
+
+private def procPermAllowsAtR (proc : RunnerProcess) (modes : Array (String × UInt32))
+    (owners : Array (String × UInt64 × UInt64)) (path : String) (isDir : Bool)
+    (want : UInt32) : Bool :=
+  procPermAllowsModeR proc owners path (fsModeOf modes path isDir) want
+
+private def runnerDirfdBaseR (proc : RunnerProcess) (openFiles : Array (UInt64 × FileDesc))
+    (dirfd : UInt64) : Except UInt64 String :=
+  match proc.fds.lookup dirfd with
+  | none => .error Linux.ebadf
+  | some entry =>
+      match entry.kind with
+      | .file fileId =>
+          match openFileLookup? openFiles fileId with
+          | none => .error Linux.ebadf
+          | some desc => if desc.isDir then .ok desc.path else .error Linux.enotdir
+      | _ => .error Linux.enotdir
+
+private def chownApplyR (proc : RunnerProcess)
+    (owners : Array (String × UInt64 × UInt64)) (path : String)
+    (uid gid : UInt64) : Array (String × UInt64 × UInt64) × UInt64 :=
+  let (oldUid, oldGid) := fsOwnerOf owners path
+  let newUid := if uid.toUInt32 == 0xFFFFFFFF then oldUid else uid.toUInt32.toUInt64
+  let newGid := if gid.toUInt32 == 0xFFFFFFFF then oldGid else gid.toUInt32.toUInt64
+  if proc.fsuid != 0 then
+    if proc.fsuid != oldUid then (owners, errnoValue eperm)
+    else if newUid != oldUid then (owners, errnoValue eperm)
+    else if newGid != oldGid &&
+        !(proc.fsgid == newGid || proc.groups.contains newGid) then
+      (owners, errnoValue eperm)
+    else (fsOwnerSet owners path newUid newGid, 0)
+  else (fsOwnerSet owners path newUid newGid, 0)
 
 private def eventFdLookup? (efds : Array (UInt64 × EventFdState)) (eventId : UInt64) :
     Option EventFdState :=
@@ -1892,6 +1943,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut fsFiles : Array (String × Array UInt8) := #[]
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
+  let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
   let mut openFiles : Array (UInt64 × FileDesc) := #[]
   let mut nextFileId : UInt64 := 1
   let mut dirs : Array String := #[]
@@ -2361,7 +2413,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   else
                     let resolved := resolvePathR proc.cwd symlinks raw
                     if dirExistsR dirs resolved then
-                      if procPermAllowsR proc (fsModeOf fsModes resolved true) permExec then
+                      if procPermAllowsAtR proc fsModes fsOwners resolved true permExec then
                         proc := { proc with cwd := resolved }
                         st := s'.setReg (x 0) 0
                       else
@@ -2384,12 +2436,12 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     let want := mode.toUInt32 &&& 7
                     let resolved := resolvePathR proc.cwd symlinks raw
                     if dirExistsR dirs resolved then
-                      if procPermAllowsR proc (fsModeOf fsModes resolved true) want then
+                      if procPermAllowsAtR proc fsModes fsOwners resolved true want then
                         st := s'.setReg (x 0) 0
                       else
                         st := s'.setReg (x 0) (errnoValue eacces)
                     else if (fsFind? fsFiles resolved).isSome then
-                      if procPermAllowsR proc (fsModeOf fsModes resolved false) want then
+                      if procPermAllowsAtR proc fsModes fsOwners resolved false want then
                         st := s'.setReg (x 0) 0
                       else
                         st := s'.setReg (x 0) (errnoValue eacces)
@@ -2406,7 +2458,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | none => st := s'.setReg (x 0) (errnoValue ebadf)
                       | some desc =>
                           if desc.isDir then
-                            if procPermAllowsR proc (fsModeOf fsModes desc.path true) permExec then
+                            if procPermAllowsAtR proc fsModes fsOwners desc.path true permExec then
                               proc := { proc with cwd := desc.path }
                               st := s'.setReg (x 0) 0
                             else
@@ -2529,6 +2581,91 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             else
                               fsModes := fsModeSet fsModes resolved mode.toUInt32
                               st := s'.setReg (x 0) 0
+            else if nr == Linux.sysFchown then
+              let fd := s'.getReg (x 0)
+              let owner := s'.getReg (x 1)
+              let group := s'.getReg (x 2)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .file fileId =>
+                      match openFileLookup? openFiles fileId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some desc =>
+                          if !(dirExistsR dirs desc.path ||
+                              pathExistsForDir fsFiles dirs symlinks desc.path) then
+                            st := s'.setReg (x 0) (errnoValue enoent)
+                          else
+                            let (owners', res) := chownApplyR proc fsOwners desc.path owner group
+                            fsOwners := owners'
+                            st := s'.setReg (x 0) res
+                  | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysFchownat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let owner := s'.getReg (x 2)
+              let group := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              if (flags &&& ~~~(Linux.atSymlinkNofollow ||| Linux.atEmptyPath)) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    if raw == "" then
+                      if (flags &&& Linux.atEmptyPath) == 0 then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        match proc.fds.lookup dirfd with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some entry =>
+                            match entry.kind with
+                            | .file fileId =>
+                                match openFileLookup? openFiles fileId with
+                                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                | some desc =>
+                                    if !(dirExistsR dirs desc.path ||
+                                        pathExistsForDir fsFiles dirs symlinks desc.path) then
+                                      st := s'.setReg (x 0) (errnoValue enoent)
+                                    else
+                                      let (owners', res) :=
+                                        chownApplyR proc fsOwners desc.path owner group
+                                      fsOwners := owners'
+                                      st := s'.setReg (x 0) res
+                            | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                    else
+                      let baseRes : Except UInt64 String :=
+                        if raw.startsWith "/" || dirfd == Linux.atFdcwd then
+                          .ok proc.cwd
+                        else runnerDirfdBaseR proc openFiles dirfd
+                      match baseRes with
+                      | .error e => st := s'.setReg (x 0) (errnoValue e)
+                      | .ok base =>
+                          if (flags &&& Linux.atSymlinkNofollow) != 0 then
+                            let path := stripTrailingSlash (resolvePathWithCwd base raw)
+                            if symlinks.any (fun e => e.1 == path) then
+                              let (owners', res) := chownApplyR proc fsOwners path owner group
+                              fsOwners := owners'
+                              st := s'.setReg (x 0) res
+                            else if !(dirExistsR dirs path ||
+                                pathExistsForDir fsFiles dirs symlinks path) then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else
+                              let (owners', res) := chownApplyR proc fsOwners path owner group
+                              fsOwners := owners'
+                              st := s'.setReg (x 0) res
+                          else
+                            let resolved := resolvePathR base symlinks raw
+                            if !(dirExistsR dirs resolved ||
+                                pathExistsForDir fsFiles dirs symlinks resolved) then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else
+                              let (owners', res) := chownApplyR proc fsOwners resolved owner group
+                              fsOwners := owners'
+                              st := s'.setReg (x 0) res
             else if nr == Linux.sysFstat then
               let fd := s'.getReg (x 0)
               let statbuf := s'.getReg (x 1)
@@ -2544,8 +2681,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         | none => st := s'.setReg (x 0) (errnoValue ebadf)
                         | some desc =>
                             if desc.isDir then
+                              let (ou, og) := fsOwnerOf fsOwners desc.path
                               let mem := writeDirStatStruct s'.mem statbuf
-                                (fsModeOf fsModes desc.path true)
+                                (fsModeOf fsModes desc.path true) ou.toUInt32 og.toUInt32
                               st := { (s'.setReg (x 0) 0) with mem := mem }
                             else
                               do
@@ -2554,8 +2692,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 | none => st := s'.setReg (x 0) (errnoValue enoent)
                                 | some content =>
                                     fsFiles := fs1
+                                    let (ou, og) := fsOwnerOf fsOwners desc.path
                                     let mem := writeFileStatStruct s'.mem statbuf content.size
-                                      (fsModeOf fsModes desc.path false)
+                                      (fsModeOf fsModes desc.path false) ou.toUInt32 og.toUInt32
                                     st := { (s'.setReg (x 0) 0) with mem := mem }
                     | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysFaccessat2 then
@@ -2583,8 +2722,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 match openFileLookup? openFiles fileId with
                                 | none => st := s'.setReg (x 0) (errnoValue ebadf)
                                 | some desc =>
-                                    if procPermAllowsR proc
-                                        (fsModeOf fsModes desc.path desc.isDir) want then
+                                    if procPermAllowsAtR proc fsModes fsOwners desc.path desc.isDir want then
                                       st := s'.setReg (x 0) 0
                                     else
                                       st := s'.setReg (x 0) (errnoValue eacces)
@@ -2592,17 +2730,17 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     else if (flags &&& atSymlinkNofollow) != 0 then
                       let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
                       if symlinks.any (fun e => e.1 == path) then
-                        if procPermAllowsR proc 0x1FF want then
+                        if procPermAllowsModeR proc fsOwners path 0x1FF want then
                           st := s'.setReg (x 0) 0
                         else
                           st := s'.setReg (x 0) (errnoValue eacces)
                       else if dirExistsR dirs path then
-                        if procPermAllowsR proc (fsModeOf fsModes path true) want then
+                        if procPermAllowsAtR proc fsModes fsOwners path true want then
                           st := s'.setReg (x 0) 0
                         else
                           st := s'.setReg (x 0) (errnoValue eacces)
                       else if (fsFind? fsFiles path).isSome then
-                        if procPermAllowsR proc (fsModeOf fsModes path false) want then
+                        if procPermAllowsAtR proc fsModes fsOwners path false want then
                           st := s'.setReg (x 0) 0
                         else
                           st := s'.setReg (x 0) (errnoValue eacces)
@@ -2611,12 +2749,12 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     else
                       let resolved := resolvePathR proc.cwd symlinks raw
                       if dirExistsR dirs resolved then
-                        if procPermAllowsR proc (fsModeOf fsModes resolved true) want then
+                        if procPermAllowsAtR proc fsModes fsOwners resolved true want then
                           st := s'.setReg (x 0) 0
                         else
                           st := s'.setReg (x 0) (errnoValue eacces)
                       else if (fsFind? fsFiles resolved).isSome then
-                        if procPermAllowsR proc (fsModeOf fsModes resolved false) want then
+                        if procPermAllowsAtR proc fsModes fsOwners resolved false want then
                           st := s'.setReg (x 0) 0
                         else
                           st := s'.setReg (x 0) (errnoValue eacces)
@@ -3278,7 +3416,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 if dirExistsR dirs resolved then
                                   if access != oRdonly then
                                     st := s'.setReg (x 0) (errnoValue eisdir)
-                                  else if !procPermAllowsR proc (fsModeOf fsModes resolved true) permRead then
+                                  else if !procPermAllowsAtR proc fsModes fsOwners resolved true permRead then
                                     st := s'.setReg (x 0) (errnoValue eacces)
                                   else
                                     match proc.fds.alloc limit (.file nextFileId) cloexec with
@@ -3303,9 +3441,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                           st := s'.setReg (x 0) (errnoValue enoent)
                                         else
                                           let parent := pathParent resolved
-                                          let parentPerms := if parent == "" || parent == "." then defaultDirPerm
-                                            else fsModeOf fsModes parent true
-                                          if !procPermAllowsR proc parentPerms (permWrite ||| permExec) then
+                                          if !procPermAllowsAtR proc fsModes fsOwners parent true (permWrite ||| permExec) then
                                             st := s'.setReg (x 0) (errnoValue eacces)
                                           else
                                             let newPerm := (mode.toUInt32 &&& statPermMask) &&&
@@ -3321,7 +3457,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                                 proc := { proc with fds := fds1 }
                                                 st := s'.setReg (x 0) fd
                                     | some _ =>
-                                        if !procPermAllowsR proc (fsModeOf fsModes resolved false) required then
+                                        if !procPermAllowsAtR proc fsModes fsOwners resolved false required then
                                           st := s'.setReg (x 0) (errnoValue eacces)
                                         else if (flags &&& oTrunc) != 0 && !writable then
                                           st := s'.setReg (x 0) (errnoValue eacces)
@@ -3364,7 +3500,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       if dirExistsR dirs resolved then
                         if access != oRdonly then
                           st := s'.setReg (x 0) (errnoValue eisdir)
-                        else if !procPermAllowsR proc (fsModeOf fsModes resolved true) permRead then
+                        else if !procPermAllowsAtR proc fsModes fsOwners resolved true permRead then
                           st := s'.setReg (x 0) (errnoValue eacces)
                         else
                           match proc.fds.alloc limit (.file nextFileId) cloexec with
@@ -3389,9 +3525,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 st := s'.setReg (x 0) (errnoValue enoent)
                               else
                                 let parent := pathParent resolved
-                                let parentPerms := if parent == "" || parent == "." then defaultDirPerm
-                                  else fsModeOf fsModes parent true
-                                if !procPermAllowsR proc parentPerms (permWrite ||| permExec) then
+                                if !procPermAllowsAtR proc fsModes fsOwners parent true (permWrite ||| permExec) then
                                   st := s'.setReg (x 0) (errnoValue eacces)
                                 else
                                   let newPerm := (mode.toUInt32 &&& statPermMask) &&&
@@ -3407,7 +3541,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                       proc := { proc with fds := fds1 }
                                       st := s'.setReg (x 0) fd
                           | some _ =>
-                              if !procPermAllowsR proc (fsModeOf fsModes resolved false) required then
+                              if !procPermAllowsAtR proc fsModes fsOwners resolved false required then
                                 st := s'.setReg (x 0) (errnoValue eacces)
                               else if (flags &&& oTrunc) != 0 && !writable then
                                 st := s'.setReg (x 0) (errnoValue eacces)
@@ -3441,9 +3575,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     if !(parent == "" || dirExistsR dirs parent) then
                       st := s'.setReg (x 0) (errnoValue enoent)
                     else
-                      let parentPerms := if parent == "" || parent == "." then defaultDirPerm
-                        else fsModeOf fsModes parent true
-                      if !procPermAllowsR proc parentPerms (permWrite ||| permExec) then
+                      if !procPermAllowsAtR proc fsModes fsOwners parent true (permWrite ||| permExec) then
                         st := s'.setReg (x 0) (errnoValue eacces)
                       else
                         let newPerm := (mode.toUInt32 &&& statPermMask) &&&
@@ -3506,6 +3638,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                       symlinks := symlinks.map (fun e => (remap e.1, e.2))
                                       fsModes := fsModes.map (fun e => (remap e.1, e.2))
                                       fsXattrs := fsXattrs.map (fun e => (remap e.1, e.2))
+                                      fsOwners := fsOwners.map (fun e => (remap e.1, e.2.1, e.2.2))
                                       openFiles := openFiles.map (fun e =>
                                         (e.1, { e.2 with path := remap e.2.path }))
                                       st := s'.setReg (x 0) 0
@@ -3522,12 +3655,14 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     symlinks := symlinks.filter (fun e => e.1 != newPath)
                                     fsModes := fsModes.filter (fun e => e.1 != newPath)
                                     fsXattrs := fsXattrs.filter (fun e => e.1 != newPath)
+                                    fsOwners := fsOwners.filter (fun e => e.1 != newPath)
                                     let remap := renameRemapPathR oldPath newPath
                                     fsFiles := fsFiles.map (fun e => (remap e.1, e.2))
                                     dirs := dirs.map remap
                                     symlinks := symlinks.map (fun e => (remap e.1, e.2))
                                     fsModes := fsModes.map (fun e => (remap e.1, e.2))
                                     fsXattrs := fsXattrs.map (fun e => (remap e.1, e.2))
+                                    fsOwners := fsOwners.map (fun e => (remap e.1, e.2.1, e.2.2))
                                     openFiles := openFiles.map (fun e =>
                                       (e.1, { e.2 with path := remap e.2.path }))
                                     st := s'.setReg (x 0) 0
@@ -3540,6 +3675,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     dirs := dirs.map remap
                                     symlinks := symlinks.map (fun e => (remap e.1, e.2))
                                     fsModes := fsModes.map (fun e => (remap e.1, e.2))
+                                    fsXattrs := fsXattrs.map (fun e => (remap e.1, e.2))
+                                    fsOwners := fsOwners.map (fun e => (remap e.1, e.2.1, e.2.2))
                                     openFiles := openFiles.map (fun e =>
                                       (e.1, { e.2 with path := remap e.2.path }))
                                     st := s'.setReg (x 0) 0
@@ -3573,6 +3710,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           dirs := dirs.filter (fun d => d != path)
                           fsModes := fsModes.filter (fun e => e.1 != path)
                           fsXattrs := fsXattrs.filter (fun e => e.1 != path)
+                          fsOwners := fsOwners.filter (fun e => e.1 != path)
                           st := s'.setReg (x 0) 0
                     else if symlinks.any (fun e => e.1 == path) then
                       if flags == atRemoveDir then
@@ -3581,6 +3719,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         symlinks := symlinks.filter (fun e => e.1 != path)
                         fsModes := fsModes.filter (fun e => e.1 != path)
                         fsXattrs := fsXattrs.filter (fun e => e.1 != path)
+                        fsOwners := fsOwners.filter (fun e => e.1 != path)
                         st := s'.setReg (x 0) 0
                     else if (fsFind? fsFiles path).isSome then
                       if flags == atRemoveDir then
@@ -3589,6 +3728,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         fsFiles := fsFiles.filter (fun e => e.1 != path)
                         fsModes := fsModes.filter (fun e => e.1 != path)
                         fsXattrs := fsXattrs.filter (fun e => e.1 != path)
+                        fsOwners := fsOwners.filter (fun e => e.1 != path)
                         st := s'.setReg (x 0) 0
                     else
                       st := s'.setReg (x 0) (errnoValue enoent)
@@ -3683,13 +3823,16 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     match symlinkLookup? symlinks path with
                     | none => st := s'.setReg (x 0) (errnoValue enoent)
                     | some target =>
-                        let mem := writeLnkStatStruct s'.mem statbuf target.toUTF8.toList.length
+                        let (ou, og) := fsOwnerOf fsOwners path
+                        let mem := writeLnkStatStruct s'.mem statbuf
+                          target.toUTF8.toList.length ou.toUInt32 og.toUInt32
                         st := { (s'.setReg (x 0) 0) with mem := mem }
                   else
                     let resolved := resolvePathR "" symlinks path
                     if dirExistsR dirs resolved then
+                      let (ou, og) := fsOwnerOf fsOwners resolved
                       let mem := writeDirStatStruct s'.mem statbuf
-                        (fsModeOf fsModes resolved true)
+                        (fsModeOf fsModes resolved true) ou.toUInt32 og.toUInt32
                       st := { (s'.setReg (x 0) 0) with mem := mem }
                     else
                       do
@@ -3698,8 +3841,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         | none => st := s'.setReg (x 0) (errnoValue enoent)
                         | some content =>
                             fsFiles := fs1
+                            let (ou, og) := fsOwnerOf fsOwners resolved
                             let mem := writeFileStatStruct s'.mem statbuf content.size
-                              (fsModeOf fsModes resolved false)
+                              (fsModeOf fsModes resolved false) ou.toUInt32 og.toUInt32
                             st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysLseek then
               let fd := s'.getReg (x 0)
@@ -4265,7 +4409,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       match contentOpt with
                       | none => st := s'.setReg (x 0) (errnoValue enoent)
                       | some content =>
-                          if !procPermAllowsR proc (fsModeOf fsModes resolved false) permWrite then
+                          if !procPermAllowsAtR proc fsModes fsOwners resolved false permWrite then
                             st := s'.setReg (x 0) (errnoValue eacces)
                           else
                             fsFiles := fsSet fs1 resolved (truncateArray content length.toNat)
@@ -4676,13 +4820,18 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     match symlinkLookup? symlinks path with
                     | none => st := s'.setReg (x 0) (errnoValue enoent)
                     | some target =>
-                        let mem := writeStatxStruct s'.mem statxbuf target.toUTF8.toList.length statFileModeLnk.toUInt16 1
+                        let (ou, og) := fsOwnerOf fsOwners path
+                        let mem := writeStatxStruct s'.mem statxbuf
+                          target.toUTF8.toList.length statFileModeLnk.toUInt16 1
+                          ou.toUInt32 og.toUInt32
                         st := { (s'.setReg (x 0) 0) with mem := mem }
                   else
                     let resolved := resolvePathR "" symlinks path
                     if dirExistsR dirs resolved then
+                      let (ou, og) := fsOwnerOf fsOwners resolved
                       let mem := writeStatxStruct s'.mem statxbuf 4096
                         (statSIFDir ||| fsModeOf fsModes resolved true).toUInt16 2
+                        ou.toUInt32 og.toUInt32
                       st := { (s'.setReg (x 0) 0) with mem := mem }
                     else
                       do
@@ -4691,8 +4840,10 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         | none => st := s'.setReg (x 0) (errnoValue enoent)
                         | some content =>
                             fsFiles := fs1
+                            let (ou, og) := fsOwnerOf fsOwners resolved
                             let mem := writeStatxStruct s'.mem statxbuf content.size
                               (statSIFReg ||| fsModeOf fsModes resolved false).toUInt16 1
+                              ou.toUInt32 og.toUInt32
                             st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysSocket then
               let domain := s'.getReg (x 0)

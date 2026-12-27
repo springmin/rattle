@@ -1386,6 +1386,10 @@ abbrev pub sysFchmod : ℕ
 sysFchmod = 52
 abbrev pub sysFchmodat : ℕ
 sysFchmodat = 53
+abbrev pub sysFchownat : ℕ
+sysFchownat = 54
+abbrev pub sysFchown : ℕ
+sysFchown = 55
 abbrev pub sysFchmodat2 : ℕ
 sysFchmodat2 = 452
 abbrev pub fchmodat2SupportedFlagsMask : ℕ

@@ -490,6 +490,12 @@ set +e; ( cd "$tmp" && "$runner" ./fchmodat2 ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fchmodat2 failed: exit=$rc" >&2; exit 1; }
 echo "ok fchmodat2: exit=$rc"
 
+# fchown: ownership updates, -1 sentinels, symlink/dirfd paths and non-root EPERM
+build "$here/syscalls/fchown.S" "$tmp/fchown"
+set +e; ( cd "$tmp" && "$runner" ./fchown ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fchown failed: exit=$rc" >&2; exit 1; }
+echo "ok fchown: exit=$rc"
+
 # openat2: struct open_how validation, resolve flags and dirfd-relative opens
 build "$here/syscalls/openat2.S" "$tmp/openat2"
 set +e; ( cd "$tmp" && "$runner" ./openat2 ); rc=$?; set -e

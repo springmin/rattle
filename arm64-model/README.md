@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1341 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1345 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1578,6 +1578,11 @@ Implemented in `arm64/lean`:
   symlinks, `AT_EMPTY_PATH` on open descriptors, dirfd-relative path
   resolution, permission-mask mode truncation and ownership `EPERM`,
   tested in `Arm64Example/UserFchmodat2.lean`;
+  `fchown(55)`/`fchownat(54)` per-path uid/gid ownership storage with
+  stat/statx reporting, `-1` sentinel partial updates, symlink
+  nofollow/follow, `AT_EMPTY_PATH`, dirfd-relative resolution, rename
+  remapping and DAC owner/group/CAP_CHOWN checks, tested in
+  `Arm64Example/UserChown.lean`;
   `fallocate(47)` mode-0 allocation/extension, `FALLOC_FL_KEEP_SIZE`,
   `FALLOC_FL_PUNCH_HOLE` and `FALLOC_FL_ZERO_RANGE` content transformations,
   writable-fd validation and unsupported-mode/range `EOPNOTSUPP`/`EINVAL`/
@@ -1707,7 +1712,7 @@ Implemented in `arm64/lean`:
   `shebang_main.S`/`shebang_interp.S`, `file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
   `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
-  `fchdir_fstat.S`, `file_perm.S`, `chip/chip_id.S`, `memops/prfm.S`,
+  `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
   `memops/literal_fp.S`, `vector/dot.S`,
   `vector/sqdmulh.S`, `vector/sqdmull.S`, `vector/fmlal.S`,
   `vector/mmla.S`, `vector/fcmla.S`, `vector/fcadd.S`, `vector/fcvtxn.S`, `vector/frint_wide.S`, `vector/bf16.S`,
@@ -2049,6 +2054,12 @@ Implemented in `arm64/lean`:
   `EBADF`/`ENOTDIR`, ignored high mode bits, flag validation and non-root
   `EPERM`, validated by `Arm64Example/UserFchmodat2.lean` and
   `arm64-examples/syscalls/fchmodat2.S`
+- `arm64-run` `fchown`/`fchownat`: per-path ownership table with default
+  root ownership, `stat`/`fstat`/`fstatat`/`statx` uid/gid reporting, `-1`
+  partial updates, symlink nofollow/follow, `AT_EMPTY_PATH`, dirfd-relative
+  paths, rename/unlink table maintenance and DAC ownership/group checks with
+  non-root `EPERM`, validated by `Arm64Example/UserChown.lean` and
+  `arm64-examples/syscalls/fchown.S`
 - `arm64-run` `fallocate`: mode-0 zero-extending allocation, `KEEP_SIZE`
   non-extending allocation, `PUNCH_HOLE|KEEP_SIZE` and `ZERO_RANGE` byte
   zeroing/extension, size invariance for in-range allocation, writable-fd
