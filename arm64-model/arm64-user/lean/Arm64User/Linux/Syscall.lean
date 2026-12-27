@@ -175,6 +175,8 @@ inductive Syscall where
   | getrusage (who usage : UInt64)
   | sysinfo (info : UInt64)
   | times (buf : UInt64)
+  | clockSettime (clockid ts : UInt64)
+  | settimeofday (tv tz : UInt64)
   | clockGettime (clockid ts : UInt64)
   | clockGetres (clockid res : UInt64)
   | clockNanosleep (clockid flags req rem : UInt64)
@@ -367,12 +369,14 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 139 => .rtSigreturn
   | 101 => .nanosleep a0 a1
   | 169 => .gettimeofday a0 a1
+  | 170 => .settimeofday a0 a1
   | 102 => .getitimer a0 a1
   | 103 => .setitimer a0 a1 a2
   | 166 => .umask a0
   | 165 => .getrusage a0 a1
   | 179 => .sysinfo a0
   | 153 => .times a0
+  | 112 => .clockSettime a0 a1
   | 113 => .clockGettime a0 a1
   | 114 => .clockGetres a0 a1
   | 115 => .clockNanosleep a0 a1 a2 a3

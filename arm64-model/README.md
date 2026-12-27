@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1337 declarations) |
+| `arm64-user/antt` | AnTT user-machine specification | Checked with `antt check --no-cache Arm64User` (1341 declarations) |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1649,7 +1649,10 @@ Implemented in `arm64/lean`:
   sleeps and past-deadline handling, tested in `Arm64Example/UserClock.lean`;
   `gettimeofday(169)` deterministic realtime `timeval` microseconds, obsolete
   timezone zeroing and NULL tv/tz pointer handling, tested in
-  `Arm64Example/UserGettimeofday.lean`;
+  `Arm64Example/UserGettimeofday.lean`; root-only `clock_settime(112)`/
+  `settimeofday(170)` realtime base updates propagating to clock_gettime,
+  gettimeofday, timers and virtual-time advances, timespec/timeval validation
+  and non-root `EPERM`, tested in `Arm64Example/UserClockSet.lean`;
   `ppoll` and `pselect6` multiplexing with pipe/timerfd/eventfd/file/socket
   readiness, `POLLNVAL`/negative-fd handling, 1024-bit `fd_set` bitmaps,
   validation and timeout-driven virtual-time advancement, tested in
@@ -1696,6 +1699,7 @@ Implemented in `arm64/lean`:
   extended open (`openat2.S`),
   timespec epoll wait (`epoll_pwait2.S`), socket send/recv
   (`sendto_recvfrom.S`, `sendmsg_recvmsg.S`, `sendmmsg_recvmmsg.S`), `gettimeofday.S`,
+  `clock_set.S`,
   anonymous memory files (`memfd.S`), memfd sealing (`memfd_seals.S`),
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
@@ -1946,6 +1950,10 @@ Implemented in `arm64/lean`:
   truncation, obsolete timezone two-int32 zeroing, NULL tv/tz acceptance and
   virtual-time advancement, validated by `Arm64Example/UserGettimeofday.lean`
   and `arm64-examples/syscalls/gettimeofday.S`
+- `arm64-run` `clock_settime`/`settimeofday`: root-only realtime base updates
+  propagating to `clock_gettime`/`gettimeofday`/timerfd/posix timers and
+  virtual time, validation and non-root `EPERM`, tested by
+  `Arm64Example/UserClockSet.lean` and `arm64-examples/syscalls/clock_set.S`
 - `arm64-run` `ppoll`/`pselect6` multiplexing: pollfd revents and `POLLNVAL`
   handling, 128-byte `fd_set` read/write/except bitmaps, empty-fd timeout
   sleeps, timerfd readiness after timeout-driven virtual-time advancement,

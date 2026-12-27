@@ -107,7 +107,9 @@ abbrev sysSetTidAddress : UInt64 := 96
 abbrev sysFutex : UInt64 := 98
 abbrev sysSetRobustList : UInt64 := 99
 abbrev sysGetRobustList : UInt64 := 100
+abbrev sysClockSettime : UInt64 := 112
 abbrev sysClockGettime : UInt64 := 113
+abbrev sysSettimeofday : UInt64 := 170
 abbrev sysClockGetres : UInt64 := 114
 abbrev sysClockNanosleep : UInt64 := 115
 abbrev sysRtSigaction : UInt64 := 134
@@ -722,13 +724,18 @@ def itimerWhichSupported (which : UInt64) : Bool := which < itimerNtimers
 def clockIdSupported (clockId : UInt64) : Bool :=
   clockId == clockRealtime || clockId == clockMonotonic || clockId == clockBoottime
 
+/-- Modeled clock value in nanoseconds from a caller-supplied realtime base
+    epoch plus `virtualNs` elapsed monotonic time. -/
+def clockNowNsWith (base clockId virtualNs : UInt64) : UInt64 :=
+  if clockId == clockRealtime then
+    if virtualNs > 0xFFFFFFFFFFFFFFFF - base then 0xFFFFFFFFFFFFFFFF
+    else base + virtualNs
+  else virtualNs
+
 /-- Modeled clock value in nanoseconds from `virtualNs` elapsed time. The
     realtime clock starts at the same epoch as the vDSO clock_gettime model. -/
 def clockNowNs (clockId virtualNs : UInt64) : UInt64 :=
-  if clockId == clockRealtime then
-    if virtualNs > 0xFFFFFFFFFFFFFFFF - clockRealtimeBaseNs then 0xFFFFFFFFFFFFFFFF
-    else clockRealtimeBaseNs + virtualNs
-  else virtualNs
+  clockNowNsWith clockRealtimeBaseNs clockId virtualNs
 
 /-- eventfd/epoll/statx ABI constants. -/
 abbrev efdSemaphore : UInt64 := 1

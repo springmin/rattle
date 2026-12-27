@@ -764,9 +764,9 @@ private def tickItimersR (target : UInt64) (pending : UInt64) :
       let pending'' := if fired then pending' ||| sigBit (itimerSignal which) else pending'
       ((which, st') :: rest', pending'')
 
-private def tickPosixTimerStateR (target : UInt64) (st : PosixTimerState) :
+private def tickPosixTimerStateR (realBase target : UInt64) (st : PosixTimerState) :
     PosixTimerState × Bool :=
-  let now := clockNowNs st.clockId target
+  let now := clockNowNsWith realBase st.clockId target
   match st.nextExpiry with
   | none => (st, false)
   | some d =>
@@ -783,12 +783,12 @@ private def tickPosixTimerStateR (target : UInt64) (st : PosixTimerState) :
             if nd < d then none else some nd
         ({ st with nextExpiry := next?, overrun := st.overrun + (count - 1) }, true)
 
-private def tickPosixTimersR (target : UInt64) (pending : UInt64) :
+private def tickPosixTimersR (realBase target : UInt64) (pending : UInt64) :
     List (UInt64 × PosixTimerState) → List (UInt64 × PosixTimerState) × UInt64
   | [] => ([], pending)
   | (id, st) :: rest =>
-      let (st', fired) := tickPosixTimerStateR target st
-      let (rest', pending') := tickPosixTimersR target pending rest
+      let (st', fired) := tickPosixTimerStateR realBase target st
+      let (rest', pending') := tickPosixTimersR realBase target pending rest
       let pending'' :=
         if fired && st'.notify != sigevNone && st'.signo > 0 && st'.signo < 64 then
           pending' ||| sigBit st'.signo
@@ -802,11 +802,11 @@ private def posixTimerRemainingR (st : PosixTimerState) (now : UInt64) : UInt64 
 
 /-- Advance runner virtual time and fire due process interval timers into the
     process-directed pending signal set. -/
-private def advanceRunnerVirtual (proc : RunnerProcess) (now target : UInt64) :
+private def advanceRunnerVirtual (proc : RunnerProcess) (realBase now target : UInt64) :
     RunnerProcess × UInt64 :=
   let target := if target < now then now else target
   let (its, fired) := tickItimersR target 0 proc.itimers
-  let (pts, ptFired) := tickPosixTimersR target 0 proc.posixTimers
+  let (pts, ptFired) := tickPosixTimersR realBase target 0 proc.posixTimers
   ({ proc with itimers := its, posixTimers := pts, groupPending := proc.groupPending ||| fired ||| ptFired }, target)
 
 private def consumeTimedWaitR (proc : RunnerProcess) (signals : SignalState)
@@ -1480,7 +1480,7 @@ private def tickTimerfdR (st : TimerFdState) (now : UInt64) : TimerFdState :=
             if nd < d then none else some nd
         { st with expirations := st.expirations + count, nextExpiry := next? }
 
-private def earliestTimerDeadlineForR (proc : RunnerProcess)
+private def earliestTimerDeadlineForR (proc : RunnerProcess) (realBase : UInt64)
     (tfds : Array (UInt64 × TimerFdState)) (now : UInt64) : Option UInt64 :=
   Id.run do
     let mut best : Option UInt64 := none
@@ -1491,7 +1491,7 @@ private def earliestTimerDeadlineForR (proc : RunnerProcess)
           | some stT =>
               match stT.nextExpiry with
               | some d =>
-                  let nowClock := clockNowNs stT.clockId now
+                  let nowClock := clockNowNsWith realBase stT.clockId now
                   if d > nowClock then
                     let delta := d - nowClock
                     let target :=
@@ -1512,7 +1512,7 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
     (sfds : Array (UInt64 × SignalFdState))
     (signalPending : UInt64)
     (tfds : Array (UInt64 × TimerFdState))
-    (virtualNs : UInt64)
+    (virtualNs : UInt64) (realBase : UInt64)
     (openFiles : Array (UInt64 × FileDesc)) (entry : FdEntry) : UInt32 :=
   match entry.kind with
   | .eventfd eventId =>
@@ -1552,7 +1552,7 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       match timerfdLookup? tfds timerId with
       | none => 0
       | some stT =>
-          let ticked := tickTimerfdR stT (clockNowNs stT.clockId virtualNs)
+          let ticked := tickTimerfdR stT (clockNowNsWith realBase stT.clockId virtualNs)
           if ticked.expirations > 0 then epollIn else 0
   | .epoll _ => 0
 
@@ -1575,7 +1575,7 @@ private def runnerPpollCompute (ps : Array RunnerProcess)
     (tfds : Array (UInt64 × TimerFdState))
     (openFiles : Array (UInt64 × FileDesc))
     (proc : RunnerProcess) (mem : Memory) (fdsPtr : UInt64) (nfds : Nat)
-    (virtualNs : UInt64) : Memory × UInt64 :=
+    (virtualNs realBase : UInt64) : Memory × UInt64 :=
   Id.run do
     let mut m := mem
     let mut count : UInt64 := 0
@@ -1591,7 +1591,7 @@ private def runnerPpollCompute (ps : Array RunnerProcess)
           | none => pollNval
           | some entry =>
               let ready := runnerEpollReadyMask ps efds pipes socks sfds signalPending
-                tfds virtualNs openFiles entry
+                tfds virtualNs realBase openFiles entry
               (events &&& (ready &&& (pollIn ||| pollOut))) |||
                 (ready &&& (pollErr ||| pollHup))
       if revents != 0 then count := count + 1
@@ -1608,7 +1608,7 @@ private def runnerPselectCompute (ps : Array RunnerProcess)
     (tfds : Array (UInt64 × TimerFdState))
     (openFiles : Array (UInt64 × FileDesc))
     (proc : RunnerProcess) (mem : Memory)
-    (readfds writefds exceptfds : UInt64) (nfds : Nat) (virtualNs : UInt64) :
+    (readfds writefds exceptfds : UInt64) (nfds : Nat) (virtualNs realBase : UInt64) :
     Option (Memory × UInt64) :=
   Id.run do
     let mut m := mem
@@ -1626,7 +1626,7 @@ private def runnerPselectCompute (ps : Array RunnerProcess)
         | none => return none
         | some entry =>
             let ready := runnerEpollReadyMask ps efds pipes socks sfds signalPending
-              tfds virtualNs openFiles entry
+              tfds virtualNs realBase openFiles entry
             let rdyRead := r && ((ready &&& (epollIn ||| epollErr ||| epollHup)) != 0)
             let rdyWrite := w && ((ready &&& (epollOut ||| epollErr ||| epollHup)) != 0)
             let rdyExcept := e && ((ready &&& epollErr) != 0)
@@ -1908,6 +1908,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut timerfds : Array (UInt64 × TimerFdState) := #[]
   let mut nextTimerFdId : UInt64 := 1
   let mut virtualNs : UInt64 := 0
+  let mut realtimeBaseNs : UInt64 := Linux.clockRealtimeBaseNs
   let mut utsNodename : String := Linux.utsNodename
   let mut utsDomainname : String := Linux.utsDomainname
   let mut sigsuspends : Array (UInt64 × UInt64 × Bool) := #[]
@@ -4478,7 +4479,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 match proc.fds.lookup i.targetFd with
                                 | none => none
                                 | some targetEntry =>
-                                    let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) timerfds now openFiles targetEntry
+                                    let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) timerfds now realtimeBaseNs openFiles targetEntry
                                     let reported := (i.events &&& readyMask) ||| (readyMask &&& (epollErr ||| epollHup))
                                     if reported == 0 then none else some (i, reported))
                             let mut ready := computeReady virtualNs
@@ -4487,7 +4488,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               if timeout != 0 then
                                 let targetOpt : Option UInt64 :=
                                   if isError timeout then
-                                    earliestTimerDeadlineForR proc timerfds virtualNs
+                                    earliestTimerDeadlineForR proc realtimeBaseNs timerfds virtualNs
                                   else
                                     let delta :=
                                       if timeout > 0xFFFFFFFFFFFFFFFF / 1_000_000 then 0xFFFFFFFFFFFFFFFF
@@ -4496,7 +4497,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     some (if sum < virtualNs then 0xFFFFFFFFFFFFFFFF else sum)
                                 match targetOpt with
                                 | some target =>
-                                    let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                                    let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs target
                                     proc := pAdv
                                     virtualNs := vAdv
                                     ready := computeReady virtualNs
@@ -4543,7 +4544,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     match proc.fds.lookup i.targetFd with
                                     | none => none
                                     | some targetEntry =>
-                                        let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) timerfds now openFiles targetEntry
+                                        let readyMask := runnerEpollReadyMask processes eventfds pipes sockets signalfds (threadSignals.pending ||| proc.groupPending) timerfds now realtimeBaseNs openFiles targetEntry
                                         let reported := (i.events &&& readyMask) ||| (readyMask &&& (epollErr ||| epollHup))
                                         if reported == 0 then none else some (i, reported))
                                 let mut ready := computeReady virtualNs
@@ -4554,13 +4555,13 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     let targetOpt : Option UInt64 :=
                                       match timeoutOpt with
                                       | none =>
-                                          earliestTimerDeadlineForR proc timerfds virtualNs
+                                          earliestTimerDeadlineForR proc realtimeBaseNs timerfds virtualNs
                                       | some ns =>
                                           let sum := virtualNs + ns
                                           some (if sum < virtualNs then 0xFFFFFFFFFFFFFFFF else sum)
                                     match targetOpt with
                                     | some target =>
-                                        let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                                        let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs target
                                         proc := pAdv
                                         virtualNs := vAdv
                                         ready := computeReady virtualNs
@@ -4591,7 +4592,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 else
                   let (mem1, count1) := runnerPpollCompute processes eventfds pipes sockets
                     signalfds (threadSignals.pending ||| proc.groupPending) timerfds openFiles
-                    proc s'.mem fdsPtr nfds.toNat virtualNs
+                    proc s'.mem fdsPtr nfds.toNat virtualNs realtimeBaseNs
                   if count1 != 0 || timeoutNsOpt == some 0 then
                     st := { (s'.setReg (x 0) count1) with mem := mem1 }
                   else
@@ -4601,15 +4602,15 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           if virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
                           else virtualNs + ns
                       | none =>
-                          match earliestTimerDeadlineForR proc timerfds virtualNs with
+                          match earliestTimerDeadlineForR proc realtimeBaseNs timerfds virtualNs with
                           | some d => d
                           | none => virtualNs
-                    let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                    let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs target
                     proc := pAdv
                     virtualNs := vAdv
                     let (mem2, count2) := runnerPpollCompute processes eventfds pipes sockets
                       signalfds (threadSignals.pending ||| proc.groupPending) timerfds openFiles
-                      proc s'.mem fdsPtr nfds.toNat virtualNs
+                      proc s'.mem fdsPtr nfds.toNat virtualNs realtimeBaseNs
                     st := { (s'.setReg (x 0) count2) with mem := mem2 }
             else if nr == Linux.sysPselect6 then
               let nfds := s'.getReg (x 0)
@@ -4631,7 +4632,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 else
                   match runnerPselectCompute processes eventfds pipes sockets signalfds
                       (threadSignals.pending ||| proc.groupPending) timerfds openFiles
-                      proc s'.mem readfds writefds exceptfds nfds.toNat virtualNs with
+                      proc s'.mem readfds writefds exceptfds nfds.toNat virtualNs realtimeBaseNs with
                   | none => st := s'.setReg (x 0) (errnoValue ebadf)
                   | some (mem1, count1) =>
                       if count1 != 0 || timeoutNsOpt == some 0 then
@@ -4643,15 +4644,15 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               if virtualNs > 0xFFFFFFFFFFFFFFFF - ns then 0xFFFFFFFFFFFFFFFF
                               else virtualNs + ns
                           | none =>
-                              match earliestTimerDeadlineForR proc timerfds virtualNs with
+                              match earliestTimerDeadlineForR proc realtimeBaseNs timerfds virtualNs with
                               | some d => d
                               | none => virtualNs
-                        let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                        let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs target
                         proc := pAdv
                         virtualNs := vAdv
                         match runnerPselectCompute processes eventfds pipes sockets signalfds
                             (threadSignals.pending ||| proc.groupPending) timerfds openFiles
-                            proc s'.mem readfds writefds exceptfds nfds.toNat virtualNs with
+                            proc s'.mem readfds writefds exceptfds nfds.toNat virtualNs realtimeBaseNs with
                         | none => st := s'.setReg (x 0) (errnoValue ebadf)
                         | some (mem2, count2) =>
                             st := { (s'.setReg (x 0) count2) with mem := mem2 }
@@ -5247,7 +5248,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             let valNsec := s'.mem.read64 (newValue + 24)
                             match timespecNsR intSec intNsec, timespecNsR valSec valNsec with
                             | some intervalNs, some valueNs =>
-                                let nowClock := clockNowNs stT.clockId virtualNs
+                                let nowClock := clockNowNsWith realtimeBaseNs stT.clockId virtualNs
                                 let oldRem := timerfdRemainingR stT nowClock
                                 let mem :=
                                   if oldValue != 0 then
@@ -5282,7 +5283,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             st := s'.setReg (x 0) (errnoValue efault)
                           else
                             let mem := writeItimerspecR s'.mem currValue stT.intervalNs
-                              (timerfdRemainingR stT (clockNowNs stT.clockId virtualNs))
+                              (timerfdRemainingR stT (clockNowNsWith realtimeBaseNs stT.clockId virtualNs))
                             st := { (s'.setReg (x 0) 0) with mem := mem }
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysTimerCreate then
@@ -5336,7 +5337,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     let valNsec := s'.mem.read64 (newPtr + 24)
                     match timespecNsR intSec intNsec, timespecNsR valSec valNsec with
                     | some intervalNs, some valueNs =>
-                        let nowClock := clockNowNs stT.clockId virtualNs
+                        let nowClock := clockNowNsWith realtimeBaseNs stT.clockId virtualNs
                         let oldRem := posixTimerRemainingR stT nowClock
                         let mem2 := if oldPtr != 0 then
                             writeItimerspecR s'.mem oldPtr stT.intervalNs oldRem
@@ -5362,7 +5363,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   if currPtr == 0 then
                     st := s'.setReg (x 0) (errnoValue efault)
                   else
-                    let nowClock := clockNowNs stT.clockId virtualNs
+                    let nowClock := clockNowNsWith realtimeBaseNs stT.clockId virtualNs
                     let rem := posixTimerRemainingR stT nowClock
                     let mem := writeItimerspecR s'.mem currPtr stT.intervalNs rem
                     st := { (s'.setReg (x 0) 0) with mem := mem }
@@ -6408,7 +6409,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               match earliestItimerDeadlineR proc virtualNs with
                               | some d => d
                               | none => virtualNs
-                        let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                        let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs target
                         proc := pAdv
                         virtualNs := vAdv
                         match consumeTimedWaitR proc threadSignals s'.mem setMask infoPtr with
@@ -6471,10 +6472,40 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               | none => pure ()
               threadSignals := { threadSignals with blocked := finalBlocked }
               st := stRestored
+            else if nr == Linux.sysSettimeofday then
+              let tv := s'.getReg (x 0)
+              let tz := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if tv != 0 then
+                match timevalToNsR (s'.mem.read64 tv) (s'.mem.read64 (tv + 8)) with
+                | none => st := s'.setReg (x 0) (errnoValue einval)
+                | some newNs =>
+                    realtimeBaseNs := if newNs >= virtualNs then newNs - virtualNs else 0
+                    let mem := if tz != 0 then s'.mem.write64 tz 0 else s'.mem
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
+              else
+                let mem := if tz != 0 then s'.mem.write64 tz 0 else s'.mem
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysClockSettime then
+              let clockid := s'.getReg (x 0)
+              let ts := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if clockid != clockRealtime then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if ts == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match timespecNsR (s'.mem.read64 ts) (s'.mem.read64 (ts + 8)) with
+                | none => st := s'.setReg (x 0) (errnoValue einval)
+                | some newNs =>
+                    realtimeBaseNs := if newNs >= virtualNs then newNs - virtualNs else 0
+                    st := s'.setReg (x 0) 0
             else if nr == Linux.sysGettimeofday then
               let tv := s'.getReg (x 0)
               let tz := s'.getReg (x 1)
-              let now := clockNowNs clockRealtime virtualNs
+              let now := clockNowNsWith realtimeBaseNs clockRealtime virtualNs
               let sec := now / nanosPerSec
               let usec := (now % nanosPerSec) / 1000
               let mem :=
@@ -6491,7 +6522,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               else if ts == 0 then
                 st := s'.setReg (x 0) (errnoValue efault)
               else
-                let now := clockNowNs clockid virtualNs
+                let now := clockNowNsWith realtimeBaseNs clockid virtualNs
                 let mem := s'.mem.write64 ts (now / nanosPerSec)
                 let mem := mem.write64 (ts + 8) (now % nanosPerSec)
                 st := { (s'.setReg (x 0) 0) with mem := mem }
@@ -6524,7 +6555,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 | none => st := s'.setReg (x 0) (errnoValue einval)
                 | some valueNs =>
                     let nowV := virtualNs
-                    let nowClock := clockNowNs clockid nowV
+                    let nowClock := clockNowNsWith realtimeBaseNs clockid nowV
                     let delta :=
                       if (flags &&& timerAbstime) != 0 then
                         if valueNs > nowClock then valueNs - nowClock else 0
@@ -6532,7 +6563,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     let target :=
                       if nowV > 0xFFFFFFFFFFFFFFFF - delta then 0xFFFFFFFFFFFFFFFF
                       else nowV + delta
-                    let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                    let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs target
                     proc := pAdv
                     virtualNs := vAdv
                     let mem :=
@@ -6602,7 +6633,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     let target :=
                       if virtualNs > 0xFFFFFFFFFFFFFFFF - valueNs then 0xFFFFFFFFFFFFFFFF
                       else virtualNs + valueNs
-                    let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs target
+                    let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs target
                     proc := pAdv
                     virtualNs := vAdv
                     let mem :=
@@ -6783,7 +6814,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           if count < 8 then
                             st := s'.setReg (x 0) (errnoValue einval)
                           else
-                            let nowClock := clockNowNs stT.clockId virtualNs
+                            let nowClock := clockNowNsWith realtimeBaseNs stT.clockId virtualNs
                             let ticked := tickTimerfdR stT nowClock
                             if ticked.expirations > 0 then
                               let value := ticked.expirations
@@ -6801,7 +6832,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                     let ticked2 := tickTimerfdR ticked deadline
                                     let value := if ticked2.expirations > 0 then ticked2.expirations else 1
                                     let mem := s'.mem.write64 buf value
-                                    let (pAdv, vAdv) := advanceRunnerVirtual proc virtualNs newVirtual
+                                    let (pAdv, vAdv) := advanceRunnerVirtual proc realtimeBaseNs virtualNs newVirtual
                                     proc := pAdv
                                     virtualNs := vAdv
                                     timerfds := timerfdSet timerfds timerId { ticked2 with expirations := 0 }

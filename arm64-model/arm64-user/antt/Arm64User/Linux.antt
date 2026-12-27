@@ -114,6 +114,8 @@ abbrev pub msSync : ℕ
 msSync = 4
 abbrev pub msyncSupportedFlagsMask : ℕ
 msyncSupportedFlagsMask = 7
+abbrev pub sysClockSettime : ℕ
+sysClockSettime = 112
 abbrev pub sysClockGettime : ℕ
 sysClockGettime = 113
 abbrev pub sysRtSigaction : ℕ
@@ -1064,6 +1066,8 @@ abbrev pub sigProf : ℕ
 sigProf = 27
 abbrev pub sysGettimeofday : ℕ
 sysGettimeofday = 169
+abbrev pub sysSettimeofday : ℕ
+sysSettimeofday = 170
 abbrev pub sysNanosleep : ℕ
 sysNanosleep = 101
 abbrev pub sysGetitimer : ℕ

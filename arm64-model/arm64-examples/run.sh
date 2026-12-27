@@ -598,6 +598,12 @@ set +e; ( cd "$tmp" && "$runner" ./xattr ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "xattr failed: exit=$rc" >&2; exit 1; }
 echo "ok xattr: exit=$rc"
 
+# clock_set: clock_settime/settimeofday privilege checks and read paths
+build "$here/syscalls/clock_set.S" "$tmp/clock_set"
+set +e; "$runner" "$tmp/clock_set"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "clock_set failed: exit=$rc" >&2; exit 1; }
+echo "ok clock_set: exit=$rc"
+
 # fallocate: allocation/extend, KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE
 build "$here/syscalls/fallocate.S" "$tmp/fallocate"
 set +e; ( cd "$tmp" && "$runner" ./fallocate ); rc=$?; set -e

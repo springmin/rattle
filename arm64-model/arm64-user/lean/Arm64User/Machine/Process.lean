@@ -503,9 +503,9 @@ private def tickItimers (target : UInt64) (pending : SigSet) :
       let pending'' := if fired then pending' ||| sigBit (itimerSignal which) else pending'
       ((which, st') :: rest', pending'')
 
-private def tickPosixTimerState (target : UInt64) (st : PosixTimerState) :
+private def tickPosixTimerState (realBase target : UInt64) (st : PosixTimerState) :
     PosixTimerState × Bool :=
-  let now := clockNowNs st.clockId target
+  let now := clockNowNsWith realBase st.clockId target
   match st.nextExpiry with
   | none => (st, false)
   | some d =>
@@ -522,12 +522,12 @@ private def tickPosixTimerState (target : UInt64) (st : PosixTimerState) :
             if nd < d then none else some nd
         ({ st with nextExpiry := next?, overrun := st.overrun + (count - 1) }, true)
 
-private def tickPosixTimers (target : UInt64) (pending : SigSet) :
+private def tickPosixTimers (realBase target : UInt64) (pending : SigSet) :
     List (UInt64 × PosixTimerState) → List (UInt64 × PosixTimerState) × SigSet
   | [] => ([], pending)
   | (id, st) :: rest =>
-      let (st', fired) := tickPosixTimerState target st
-      let (rest', pending') := tickPosixTimers target pending rest
+      let (st', fired) := tickPosixTimerState realBase target st
+      let (rest', pending') := tickPosixTimers realBase target pending rest
       let pending'' :=
         if fired && st'.notify != sigevNone && st'.signo > 0 && st'.signo < 64 then
           pending' ||| sigBit st'.signo
@@ -1053,6 +1053,7 @@ structure ProcessTable where
   timerfds : List (UInt64 × TimerFdState) := []
   nextTimerFdId : UInt64 := 1
   virtualNs : UInt64 := 0
+  realtimeBaseNs : UInt64 := clockRealtimeBaseNs
   nodename : String := utsNodename
   domainname : String := utsDomainname
   xattrs : List (String × List (String × List UInt8)) := []
@@ -1083,7 +1084,7 @@ def ProcessTable.advanceVirtualTime (t : ProcessTable) (target : UInt64) : Proce
   let target := if target < t.virtualNs then t.virtualNs else target
   let entries' := t.entries.map (fun e =>
     let (its, fired) := tickItimers target 0 e.2.itimers
-    let (pts, ptFired) := tickPosixTimers target 0 e.2.posixTimers
+    let (pts, ptFired) := tickPosixTimers t.realtimeBaseNs target 0 e.2.posixTimers
     let p1 := { e.2 with itimers := its, posixTimers := pts }
     let p' := { p1 with signals :=
       { p1.signals with pending := p1.signals.pending ||| fired ||| ptFired } }
@@ -2942,7 +2943,7 @@ def ProcessTable.timerfdSettimeSyscall (t : ProcessTable) (pid fd flags newPtr o
                     let valNsec := mem.read64 (newPtr + 24)
                     match timespecToNs intSec intNsec, timespecToNs valSec valNsec with
                     | some intervalNs, some valueNs =>
-                        let nowClock := clockNowNs stT.clockId t.virtualNs
+                        let nowClock := clockNowNsWith t.realtimeBaseNs stT.clockId t.virtualNs
                         let oldRem := timerfdRemaining stT nowClock
                         let mem2 := if oldPtr != 0 then writeItimerspec mem oldPtr stT.intervalNs oldRem else mem
                         let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem2 } } }
@@ -2978,7 +2979,7 @@ def ProcessTable.timerfdGettimeSyscall (t : ProcessTable) (pid fd currPtr : UInt
                   if currPtr == 0 then (t, errnoValue efault)
                   else
                     let mem := writeItimerspec p.machine.cpu.mem currPtr stT.intervalNs
-                      (timerfdRemaining stT (clockNowNs stT.clockId t.virtualNs))
+                      (timerfdRemaining stT (clockNowNsWith t.realtimeBaseNs stT.clockId t.virtualNs))
                     let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
                     let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
                     ({ t with entries := entries' }, 0)
@@ -3041,7 +3042,7 @@ def ProcessTable.timerSettimeSyscall (t : ProcessTable) (pid timerid flags newPt
             let valNsec := mem.read64 (newPtr + 24)
             match timespecToNs intSec intNsec, timespecToNs valSec valNsec with
             | some intervalNs, some valueNs =>
-                let nowClock := clockNowNs st.clockId t.virtualNs
+                let nowClock := clockNowNsWith t.realtimeBaseNs st.clockId t.virtualNs
                 let oldRem := posixTimerRemaining st nowClock
                 let mem2 := if oldPtr != 0 then
                     writeItimerspec mem oldPtr st.intervalNs oldRem
@@ -3071,7 +3072,7 @@ def ProcessTable.timerGettimeSyscall (t : ProcessTable) (pid timerid currPtr : U
       | some (_, st) =>
           if currPtr == 0 then (t, errnoValue efault)
           else
-            let nowClock := clockNowNs st.clockId t.virtualNs
+            let nowClock := clockNowNsWith t.realtimeBaseNs st.clockId t.virtualNs
             let rem := posixTimerRemaining st nowClock
             let mem := writeItimerspec p.machine.cpu.mem currPtr st.intervalNs rem
             let p' := { p with machine := { p.machine with
@@ -3100,12 +3101,63 @@ def ProcessTable.timerDeleteSyscall (t : ProcessTable) (pid timerid : UInt64) :
         let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
         ({ t with entries := entries' }, 0)
 
+def ProcessTable.clockSettimeSyscall (t : ProcessTable) (pid clockid ts : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if clockid != clockRealtime then (t, errnoValue einval)
+      else if ts == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem
+        match timespecToNs (mem.read64 ts) (mem.read64 (ts + 8)) with
+        | none => (t, errnoValue einval)
+        | some newNs =>
+            let base := if newNs >= t.virtualNs then newNs - t.virtualNs else 0
+            ({ t with realtimeBaseNs := base }, 0)
+
+def ProcessTable.settimeofdaySyscall (t : ProcessTable) (pid tv tz : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else
+        let mem := p.machine.cpu.mem
+        let tvResult : Option (ProcessTable × UInt64) :=
+          if tv == 0 then none
+          else
+            match timevalToNs (mem.read64 tv) (mem.read64 (tv + 8)) with
+            | none => some (t, errnoValue einval)
+            | some newNs =>
+                let base := if newNs >= t.virtualNs then newNs - t.virtualNs else 0
+                some ({ t with realtimeBaseNs := base }, 0)
+        match tvResult with
+        | some (t1, res) =>
+            if res != 0 then (t, res)
+            else if tz != 0 then
+              let mem' := p.machine.cpu.mem.write64 tz 0
+              let p' := { p with machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem' } } }
+              let entries' := t1.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+              ({ t1 with entries := entries' }, 0)
+            else (t1, 0)
+        | none =>
+            if tz != 0 then
+              let mem' := p.machine.cpu.mem.write64 tz 0
+              let p' := { p with machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem' } } }
+              let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+              ({ t with entries := entries' }, 0)
+            else (t, 0)
+
 def ProcessTable.gettimeofdaySyscall (t : ProcessTable) (pid tv tz : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
   | none => (t, errnoValue esrch)
   | some p =>
-      let now := clockNowNs clockRealtime t.virtualNs
+      let now := clockNowNsWith t.realtimeBaseNs clockRealtime t.virtualNs
       let sec := now / nanosPerSec
       let usec := (now % nanosPerSec) / 1000
       let mem := p.machine.cpu.mem
@@ -4128,7 +4180,7 @@ def ProcessTable.clockGettimeSyscall (t : ProcessTable) (pid clockid ts : UInt64
       if !clockIdSupported clockid then (t, errnoValue einval)
       else if ts == 0 then (t, errnoValue efault)
       else
-        let now := clockNowNs clockid t.virtualNs
+        let now := clockNowNsWith t.realtimeBaseNs clockid t.virtualNs
         let mem := p.machine.cpu.mem.write64 ts (now / nanosPerSec)
         let mem := mem.write64 (ts + 8) (now % nanosPerSec)
         let p' := { p with machine := { p.machine with cpu := { p.machine.cpu with mem := mem } } }
@@ -4164,7 +4216,7 @@ def ProcessTable.clockNanosleepSyscall (t : ProcessTable) (pid clockid flags req
         | none => (t, errnoValue einval)
         | some valueNs =>
             let nowV := t.virtualNs
-            let nowClock := clockNowNs clockid nowV
+            let nowClock := clockNowNsWith t.realtimeBaseNs clockid nowV
             let delta :=
               if (flags &&& timerAbstime) != 0 then
                 if valueNs > nowClock then valueNs - nowClock else 0
@@ -5004,7 +5056,7 @@ private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : 
       match t.timerfdFind? timerId with
       | none => 0
       | some stT =>
-          let ticked := tickTimerfd stT (clockNowNs stT.clockId t.virtualNs)
+          let ticked := tickTimerfd stT (clockNowNsWith t.realtimeBaseNs stT.clockId t.virtualNs)
           if ticked.expirations > 0 then epollIn else 0
   | .epoll _ => 0
 
@@ -5050,7 +5102,7 @@ private def earliestTimerDeadlineFor (t : ProcessTable) (p : Process) (now : UIn
             | some stT =>
                 match stT.nextExpiry with
                 | some d =>
-                    let nowClock := clockNowNs stT.clockId now
+                    let nowClock := clockNowNsWith t.realtimeBaseNs stT.clockId now
                     if d > nowClock then
                       let delta := d - nowClock
                       let target :=
@@ -5838,7 +5890,7 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
               | some stT =>
                   if countNat < 8 then (t, errnoValue einval)
                   else
-                    let nowClock := clockNowNs stT.clockId t.virtualNs
+                    let nowClock := clockNowNsWith t.realtimeBaseNs stT.clockId t.virtualNs
                     let ticked := tickTimerfd stT nowClock
                     if ticked.expirations > 0 then
                       let value := ticked.expirations
@@ -6026,6 +6078,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .timerfdGettime fd currValue => t.timerfdGettimeSyscall pid fd currValue
       | .nanosleep req rem => t.nanosleepSyscall pid req rem
       | .gettimeofday tv tz => t.gettimeofdaySyscall pid tv tz
+      | .settimeofday tv tz => t.settimeofdaySyscall pid tv tz
       | .getitimer which curr => t.getitimerSyscall pid which curr
       | .setregid rgid egid => t.setRegidSyscall pid rgid egid
       | .setgid gid => t.setGidSyscall pid gid
@@ -6078,6 +6131,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.rtSigtimedwaitSyscall pid setPtr infoPtr timeoutPtr sigsetsize
       | .setitimer which newValue oldValue =>
           t.setitimerSyscall pid which newValue oldValue
+      | .clockSettime clockid ts => t.clockSettimeSyscall pid clockid ts
       | .clockGettime clockid ts => t.clockGettimeSyscall pid clockid ts
       | .clockGetres clockid res => t.clockGetresSyscall pid clockid res
       | .clockNanosleep clockid flags req rem =>
