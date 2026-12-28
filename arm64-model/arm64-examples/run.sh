@@ -634,6 +634,12 @@ set +e; "$runner" "$tmp/io_uring"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "io_uring failed: exit=$rc" >&2; exit 1; }
 echo "ok io_uring: exit=$rc"
 
+# mount API: open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr core (QEMU self-skip)
+build "$here/syscalls/mount_api.S" "$tmp/mount_api"
+set +e; "$runner" "$tmp/mount_api"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mount_api failed: exit=$rc" >&2; exit 1; }
+echo "ok mount_api: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

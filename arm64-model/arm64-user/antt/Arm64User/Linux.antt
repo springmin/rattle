@@ -1666,3 +1666,117 @@ abbrev pub ioUringRegisterEventfd : ℕ
 ioUringRegisterEventfd = 4
 abbrev pub ioUringUnregisterEventfd : ℕ
 ioUringUnregisterEventfd = 5
+abbrev pub sysOpenTree : ℕ
+sysOpenTree = 428
+abbrev pub sysMoveMount : ℕ
+sysMoveMount = 429
+abbrev pub sysFsopen : ℕ
+sysFsopen = 430
+abbrev pub sysFsconfig : ℕ
+sysFsconfig = 431
+abbrev pub sysFsmount : ℕ
+sysFsmount = 432
+abbrev pub sysFspick : ℕ
+sysFspick = 433
+abbrev pub sysMountSetattr : ℕ
+sysMountSetattr = 442
+abbrev pub openTreeClone : ℕ
+openTreeClone = 1
+abbrev pub openTreeCloexec : ℕ
+openTreeCloexec = 524288
+abbrev pub atNoAutomount : ℕ
+atNoAutomount = 2048
+abbrev pub atRecursive : ℕ
+atRecursive = 32768
+abbrev pub openTreeSupportedFlagsMask : ℕ
+openTreeSupportedFlagsMask = 563201
+abbrev pub moveMountFSymlinks : ℕ
+moveMountFSymlinks = 1
+abbrev pub moveMountFAutomounts : ℕ
+moveMountFAutomounts = 2
+abbrev pub moveMountFEmptyPath : ℕ
+moveMountFEmptyPath = 4
+abbrev pub moveMountTSymlinks : ℕ
+moveMountTSymlinks = 16
+abbrev pub moveMountTAutomounts : ℕ
+moveMountTAutomounts = 32
+abbrev pub moveMountTEmptyPath : ℕ
+moveMountTEmptyPath = 64
+abbrev pub moveMountSetGroup : ℕ
+moveMountSetGroup = 256
+abbrev pub moveMountBeneath : ℕ
+moveMountBeneath = 512
+abbrev pub moveMountSupportedFlagsMask : ℕ
+moveMountSupportedFlagsMask = 887
+abbrev pub fsopenCloexec : ℕ
+fsopenCloexec = 1
+abbrev pub fsopenSupportedFlagsMask : ℕ
+fsopenSupportedFlagsMask = 1
+abbrev pub fspickCloexec : ℕ
+fspickCloexec = 1
+abbrev pub fspickSymlinkNofollow : ℕ
+fspickSymlinkNofollow = 2
+abbrev pub fspickNoAutomount : ℕ
+fspickNoAutomount = 4
+abbrev pub fspickEmptyPath : ℕ
+fspickEmptyPath = 8
+abbrev pub fspickSupportedFlagsMask : ℕ
+fspickSupportedFlagsMask = 15
+abbrev pub fsconfigSetFlag : ℕ
+fsconfigSetFlag = 0
+abbrev pub fsconfigSetString : ℕ
+fsconfigSetString = 1
+abbrev pub fsconfigSetBinary : ℕ
+fsconfigSetBinary = 2
+abbrev pub fsconfigSetPath : ℕ
+fsconfigSetPath = 3
+abbrev pub fsconfigSetPathEmpty : ℕ
+fsconfigSetPathEmpty = 4
+abbrev pub fsconfigSetFd : ℕ
+fsconfigSetFd = 5
+abbrev pub fsconfigCmdCreate : ℕ
+fsconfigCmdCreate = 6
+abbrev pub fsconfigCmdReconfigure : ℕ
+fsconfigCmdReconfigure = 7
+abbrev pub fsconfigCmdCreateExcl : ℕ
+fsconfigCmdCreateExcl = 8
+abbrev pub fsconfigMaxCmd : ℕ
+fsconfigMaxCmd = 8
+abbrev pub fsmountCloexec : ℕ
+fsmountCloexec = 1
+abbrev pub fsmountSupportedFlagsMask : ℕ
+fsmountSupportedFlagsMask = 1
+abbrev pub mountAttrRdonly : ℕ
+mountAttrRdonly = 1
+abbrev pub mountAttrNosuid : ℕ
+mountAttrNosuid = 2
+abbrev pub mountAttrNodev : ℕ
+mountAttrNodev = 4
+abbrev pub mountAttrNoexec : ℕ
+mountAttrNoexec = 8
+abbrev pub mountAttrAtimeMask : ℕ
+mountAttrAtimeMask = 112
+abbrev pub mountAttrNoatime : ℕ
+mountAttrNoatime = 16
+abbrev pub mountAttrStrictatime : ℕ
+mountAttrStrictatime = 32
+abbrev pub mountAttrNodiratime : ℕ
+mountAttrNodiratime = 128
+abbrev pub mountAttrIdmap : ℕ
+mountAttrIdmap = 1048576
+abbrev pub mountAttrNosymfollow : ℕ
+mountAttrNosymfollow = 2097152
+abbrev pub mountAttrSupportedMask : ℕ
+mountAttrSupportedMask = 2097407
+abbrev pub mountSetattrSizeVer0 : ℕ
+mountSetattrSizeVer0 = 32
+abbrev pub mountSetattrSupportedFlagsMask : ℕ
+mountSetattrSupportedFlagsMask = 36864
+abbrev pub msUnbindable : ℕ
+msUnbindable = 131072
+abbrev pub msPrivate : ℕ
+msPrivate = 262144
+abbrev pub msSlave : ℕ
+msSlave = 524288
+abbrev pub msShared : ℕ
+msShared = 1048576

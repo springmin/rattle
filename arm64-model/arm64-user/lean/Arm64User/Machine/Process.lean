@@ -1087,6 +1087,27 @@ structure IoUringState where
   eventfdFd : UInt64 := 0
 deriving Inhabited
 
+/-- Modeled fsopen/fsconfig/fsmount filesystem context. -/
+structure FsContextState where
+  fsType : String := ""
+  pickedPath : String := ""
+  optionCount : Nat := 0
+  created : Bool := false
+  reconfigured : Bool := false
+deriving Inhabited
+
+/-- Modeled mount object returned by fsmount/open_tree. -/
+structure MountState where
+  sourcePath : String := ""
+  fsType : String := ""
+  clone : Bool := false
+  mountAttr : UInt64 := 0
+  propagation : UInt64 := 0
+  attached : Bool := false
+  attachedPath : String := ""
+  contextId : UInt64 := 0
+deriving Inhabited
+
 /-- Process/thread table with futex wait queues used by the Linux ABI model. -/
 structure ProcessTable where
   nextPid : UInt64 := 1
@@ -1129,6 +1150,10 @@ structure ProcessTable where
   nextRulesetId : UInt64 := 1
   ioUrings : List (UInt64 × IoUringState) := []
   nextIoUringId : UInt64 := 1
+  fsContexts : List (UInt64 × FsContextState) := []
+  nextFsContextId : UInt64 := 1
+  mounts : List (UInt64 × MountState) := []
+  nextMountId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -5877,6 +5902,8 @@ private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : 
       | none => epollIn
   | .ruleset _ => 0
   | .ioUring _ => 0
+  | .fsContext _ => 0
+  | .mount _ => 0
   | .socket socketId =>
       match t.socketFind? socketId with
       | none => 0
@@ -6322,6 +6349,8 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                 | .pidfd _ => oRdonly
                 | .ruleset _ => oRdonly
                 | .ioUring _ => oRdonly
+                | .fsContext _ => oRdonly
+                | .mount _ => oRdonly
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -7240,6 +7269,8 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                         (t2, UInt64.ofNat bytes)
           | .ruleset _ => (t, errnoValue ebadf)
           | .ioUring _ => (t, errnoValue ebadf)
+          | .fsContext _ => (t, errnoValue ebadf)
+          | .mount _ => (t, errnoValue ebadf)
           | .pipeRead pipeId =>
               if countNat == 0 then (t, 0)
               else
@@ -7317,6 +7348,8 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
           | .pidfd _ => (t, errnoValue ebadf)
           | .ruleset _ => (t, errnoValue ebadf)
           | .ioUring _ => (t, errnoValue ebadf)
+          | .fsContext _ => (t, errnoValue ebadf)
+          | .mount _ => (t, errnoValue ebadf)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -7659,6 +7692,390 @@ def ProcessTable.ioUringRegisterSyscall (t : ProcessTable) (pid fd opcode arg nr
                   else (t, errnoValue einval)
           | _ => (t, errnoValue ebadf)
 
+def ProcessTable.fsContextFind? (t : ProcessTable) (id : UInt64) : Option FsContextState :=
+  (t.fsContexts.find? (fun e => e.1 == id)).map (·.2)
+
+def ProcessTable.fsContextSet (t : ProcessTable) (id : UInt64)
+    (st : FsContextState) : ProcessTable :=
+  { t with fsContexts := t.fsContexts.map (fun e => if e.1 == id then (e.1, st) else e) }
+
+def ProcessTable.mountFind? (t : ProcessTable) (id : UInt64) : Option MountState :=
+  (t.mounts.find? (fun e => e.1 == id)).map (·.2)
+
+def ProcessTable.mountSet (t : ProcessTable) (id : UInt64)
+    (st : MountState) : ProcessTable :=
+  { t with mounts := t.mounts.map (fun e => if e.1 == id then (e.1, st) else e) }
+
+def ProcessTable.mountFindAttached? (t : ProcessTable) (path : String) :
+    Option (UInt64 × MountState) :=
+  t.mounts.find? (fun e => e.2.attached && e.2.attachedPath == path)
+
+private def mountAttrValid (v : UInt64) : Bool :=
+  if (v &&& ~~~mountAttrSupportedMask) != 0 then false
+  else
+    let atime := v &&& mountAttrAtimeMask
+    atime == 0 || atime == mountAttrNoatime || atime == mountAttrStrictatime
+
+private def mountPropagationValid (v : UInt64) : Bool :=
+  v == 0 || v == msUnbindable || v == msPrivate || v == msSlave || v == msShared
+
+private def ProcessTable.dirfdBasePath? (t : ProcessTable) (p : Process)
+    (dirfd : UInt64) : Except UInt64 String :=
+  if dirfd == atFdcwd then .ok p.cwd
+  else
+    match p.fds.lookup dirfd with
+    | none => .error ebadf
+    | some entry =>
+        match entry.kind with
+        | .file fileId =>
+            match t.openFiles.lookup fileId with
+            | none => .error ebadf
+            | some desc => if desc.isDir then .ok desc.path else .error enotdir
+        | .mount mountId =>
+            match t.mountFind? mountId with
+            | none => .error ebadf
+            | some m =>
+                if m.sourcePath != "" then .ok m.sourcePath
+                else if m.attachedPath != "" then .ok m.attachedPath
+                else .error enoent
+        | _ => .error enotdir
+
+private def ProcessTable.resolvePathAt (t : ProcessTable) (p : Process)
+    (dirfd : UInt64) (raw : String) : Except UInt64 String :=
+  if raw.startsWith "/" || dirfd == atFdcwd then
+    .ok (resolvePathFollow p.cwd t.symlinks raw)
+  else
+    match t.dirfdBasePath? p dirfd with
+    | .error e => .error e
+    | .ok base => .ok (resolvePathFollow base t.symlinks raw)
+
+private def ProcessTable.emptyPathFromFd? (t : ProcessTable) (p : Process)
+    (dirfd : UInt64) : Except UInt64 String :=
+  if dirfd == atFdcwd then .error eacces
+  else
+    match p.fds.lookup dirfd with
+    | none => .error ebadf
+    | some entry =>
+        match entry.kind with
+        | .file fileId =>
+            match t.openFiles.lookup fileId with
+            | none => .error ebadf
+            | some desc => .ok desc.path
+        | .mount mountId =>
+            match t.mountFind? mountId with
+            | none => .error ebadf
+            | some m =>
+                if m.attachedPath != "" then .ok m.attachedPath
+                else if m.sourcePath != "" then .ok m.sourcePath
+                else .error enoent
+        | _ => .error eacces
+
+def ProcessTable.openTreeSyscall (t : ProcessTable) (pid dirfd pathPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~openTreeSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if pathPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        match readCStringAt mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let srcRes : Except UInt64 String :=
+              if raw == "" then
+                if (flags &&& atEmptyPath) == 0 then .error enoent
+                else t.emptyPathFromFd? p dirfd
+              else
+                match t.resolvePathAt p dirfd raw with
+                | .error e => .error e
+                | .ok resolved =>
+                    if t.isDirPath resolved || t.pathExists resolved then .ok resolved
+                    else .error enoent
+            match srcRes with
+            | .error e => (t, errnoValue e)
+            | .ok srcPath =>
+                match p.fds.alloc p.fdLimit (.mount t.nextMountId)
+                    ((flags &&& openTreeCloexec) != 0) with
+                | none => (t, errnoValue emfile)
+                | some (fd, fds') =>
+                    let m : MountState :=
+                      { sourcePath := srcPath, clone := (flags &&& openTreeClone) != 0 }
+                    let p' := { p with fds := fds' }
+                    let t1 := t.replaceProcess pid p'
+                    let t2 := { t1 with mounts := t1.mounts ++ [(t.nextMountId, m)] }
+                    ({ t2 with nextMountId := t.nextMountId + 1 }, fd)
+
+def ProcessTable.fsopenSyscall (t : ProcessTable) (pid fsNamePtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~fsopenSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if fsNamePtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem fsNamePtr with
+        | none => (t, errnoValue efault)
+        | some name =>
+            if name == "" then (t, errnoValue einval)
+            else
+              match p.fds.alloc p.fdLimit (.fsContext t.nextFsContextId)
+                  ((flags &&& fsopenCloexec) != 0) with
+              | none => (t, errnoValue emfile)
+              | some (fd, fds') =>
+                  let ctx : FsContextState := { fsType := name }
+                  let p' := { p with fds := fds' }
+                  let t1 := t.replaceProcess pid p'
+                  let t2 := { t1 with fsContexts := t1.fsContexts ++ [(t.nextFsContextId, ctx)] }
+                  ({ t2 with nextFsContextId := t.nextFsContextId + 1 }, fd)
+
+def ProcessTable.fsconfigSyscall (t : ProcessTable) (pid fd cmd keyPtr valuePtr aux : UInt64) :
+    ProcessTable × UInt64 :=
+  if cmd > fsconfigMaxCmd then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .fsContext ctxId =>
+                match t.fsContextFind? ctxId with
+                | none => (t, errnoValue ebadf)
+                | some ctx =>
+                    let mem := p.machine.cpu.mem
+                    let keyCheck : Except UInt64 Unit :=
+                      if keyPtr == 0 then .error einval
+                      else match readCStringAt mem keyPtr with
+                        | none => .error efault
+                        | some k => if k == "" then .error einval else .ok ()
+                    let bump := fun (c : FsContextState) =>
+                      (t.fsContextSet ctxId { c with optionCount := c.optionCount + 1 }, 0)
+                    if cmd == fsconfigSetFlag then
+                      match keyCheck with
+                      | .error e => (t, errnoValue e)
+                      | .ok _ =>
+                          if valuePtr != 0 || aux != 0 then (t, errnoValue einval)
+                          else bump ctx
+                    else if cmd == fsconfigSetString || cmd == fsconfigSetPath ||
+                        cmd == fsconfigSetPathEmpty then
+                      match keyCheck with
+                      | .error e => (t, errnoValue e)
+                      | .ok _ =>
+                          if valuePtr == 0 then (t, errnoValue efault)
+                          else if aux != 0 && cmd != fsconfigSetPath &&
+                              cmd != fsconfigSetPathEmpty then (t, errnoValue einval)
+                          else match readCStringAt mem valuePtr with
+                            | none => (t, errnoValue efault)
+                            | some _ => bump ctx
+                    else if cmd == fsconfigSetBinary then
+                      match keyCheck with
+                      | .error e => (t, errnoValue e)
+                      | .ok _ =>
+                          if valuePtr == 0 then (t, errnoValue efault)
+                          else if aux == 0 then (t, errnoValue einval)
+                          else bump ctx
+                    else if cmd == fsconfigSetFd then
+                      match keyCheck with
+                      | .error e => (t, errnoValue e)
+                      | .ok _ =>
+                          if valuePtr != 0 then (t, errnoValue einval)
+                          else if !(p.fds.has aux) then (t, errnoValue ebadf)
+                          else bump ctx
+                    else
+                      if keyPtr != 0 || valuePtr != 0 || aux != 0 then (t, errnoValue einval)
+                      else if cmd == fsconfigCmdCreate || cmd == fsconfigCmdCreateExcl then
+                        (t.fsContextSet ctxId { ctx with created := true }, 0)
+                      else
+                        (t.fsContextSet ctxId { ctx with reconfigured := true }, 0)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.fsmountSyscall (t : ProcessTable) (pid fd flags msFlags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~fsmountSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if !mountAttrValid msFlags then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .fsContext ctxId =>
+                match t.fsContextFind? ctxId with
+                | none => (t, errnoValue ebadf)
+                | some ctx =>
+                    if !ctx.created then (t, errnoValue einval)
+                    else
+                      match p.fds.alloc p.fdLimit (.mount t.nextMountId)
+                          ((flags &&& fsmountCloexec) != 0) with
+                      | none => (t, errnoValue emfile)
+                      | some (mfd, fds') =>
+                          let m : MountState :=
+                            { fsType := ctx.fsType, mountAttr := msFlags,
+                              contextId := ctxId }
+                          let p' := { p with fds := fds' }
+                          let t1 := t.replaceProcess pid p'
+                          let t2 := { t1 with mounts := t1.mounts ++ [(t.nextMountId, m)] }
+                          ({ t2 with nextMountId := t.nextMountId + 1 }, mfd)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.fspickSyscall (t : ProcessTable) (pid dirfd pathPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~fspickSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if pathPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let pathRes : Except UInt64 String :=
+              if raw == "" then
+                if (flags &&& fspickEmptyPath) == 0 then .error enoent
+                else t.emptyPathFromFd? p dirfd
+              else
+                match t.resolvePathAt p dirfd raw with
+                | .error e => .error e
+                | .ok resolved =>
+                    if t.isDirPath resolved then .ok resolved
+                    else if t.pathExists resolved then .error enotdir
+                    else .error enoent
+            match pathRes with
+            | .error e => (t, errnoValue e)
+            | .ok picked =>
+                match p.fds.alloc p.fdLimit (.fsContext t.nextFsContextId)
+                    ((flags &&& fspickCloexec) != 0) with
+                | none => (t, errnoValue emfile)
+                | some (fd, fds') =>
+                    let ctx : FsContextState := { pickedPath := picked }
+                    let p' := { p with fds := fds' }
+                    let t1 := t.replaceProcess pid p'
+                    let t2 := { t1 with fsContexts := t1.fsContexts ++ [(t.nextFsContextId, ctx)] }
+                    ({ t2 with nextFsContextId := t.nextFsContextId + 1 }, fd)
+
+def ProcessTable.moveMountSyscall (t : ProcessTable) (pid fromDfd fromPathPtr toDfd
+    toPathPtr flags : UInt64) : ProcessTable × UInt64 :=
+  if (flags &&& ~~~moveMountSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if fromPathPtr == 0 || toPathPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        match readCStringAt mem fromPathPtr, readCStringAt mem toPathPtr with
+        | none, _ => (t, errnoValue efault)
+        | _, none => (t, errnoValue efault)
+        | some fromRaw, some toRaw =>
+            let srcRes : Except UInt64 (UInt64 × MountState) :=
+              if fromRaw == "" then
+                if (flags &&& moveMountFEmptyPath) == 0 then .error enoent
+                else match p.fds.lookup fromDfd with
+                  | none => .error ebadf
+                  | some entry =>
+                      match entry.kind with
+                      | .mount mid =>
+                          match t.mountFind? mid with
+                          | some m => .ok (mid, m)
+                          | none => .error ebadf
+                      | _ => .error einval
+              else
+                match t.resolvePathAt p fromDfd fromRaw with
+                | .error e => .error e
+                | .ok fromPath =>
+                    match t.mountFindAttached? fromPath with
+                    | some e => .ok e
+                    | none => .error einval
+            match srcRes with
+            | .error e => (t, errnoValue e)
+            | .ok (srcId, srcMount) =>
+                let dstRes : Except UInt64 String :=
+                  if toRaw == "" then
+                    if (flags &&& moveMountTEmptyPath) == 0 then .error enoent
+                    else match p.fds.lookup toDfd with
+                      | none => .error ebadf
+                      | some entry =>
+                          match entry.kind with
+                          | .file fileId =>
+                              match t.openFiles.lookup fileId with
+                              | none => .error ebadf
+                              | some desc =>
+                                  if desc.path != "" then .ok desc.path else .error enoent
+                          | .mount mid =>
+                              match t.mountFind? mid with
+                              | none => .error ebadf
+                              | some m =>
+                                  if m.attachedPath != "" then .ok m.attachedPath
+                                  else if m.sourcePath != "" then .ok m.sourcePath
+                                  else .error enoent
+                          | _ => .error einval
+                  else
+                    match t.resolvePathAt p toDfd toRaw with
+                    | .error e => .error e
+                    | .ok dst =>
+                        if t.isDirPath dst then .ok dst
+                        else if t.pathExists dst then .error enotdir
+                        else .error enoent
+                match dstRes with
+                | .error e => (t, errnoValue e)
+                | .ok dstPath =>
+                    let src' := { srcMount with attached := true, attachedPath := dstPath }
+                    (t.mountSet srcId src', 0)
+
+def ProcessTable.mountSetattrSyscall (t : ProcessTable) (pid dirfd pathPtr flags
+    uattr usize : UInt64) : ProcessTable × UInt64 :=
+  if (flags &&& ~~~mountSetattrSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if usize < mountSetattrSizeVer0 then (t, errnoValue einval)
+  else if uattr == 0 then (t, errnoValue efault)
+  else if pathPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let attrSet := mem.read64 uattr
+        let attrClr := mem.read64 (uattr + 8)
+        let propagation := mem.read64 (uattr + 16)
+        let usernsFd := mem.read64 (uattr + 24)
+        if (attrSet &&& attrClr) != 0 then (t, errnoValue einval)
+        else if !mountAttrValid attrSet || !mountAttrValid attrClr then
+          (t, errnoValue einval)
+        else if !mountPropagationValid propagation || usernsFd != 0 then
+          (t, errnoValue einval)
+        else
+          match readCStringAt mem pathPtr with
+          | none => (t, errnoValue efault)
+          | some raw =>
+              let targetRes : Except UInt64 (UInt64 × MountState) :=
+                if raw == "" then
+                  if (flags &&& atEmptyPath) == 0 then .error enoent
+                  else if dirfd == atFdcwd then .error eacces
+                  else match p.fds.lookup dirfd with
+                    | none => .error ebadf
+                    | some entry =>
+                        match entry.kind with
+                        | .mount mid =>
+                            match t.mountFind? mid with
+                            | some m => .ok (mid, m)
+                            | none => .error ebadf
+                        | _ => .error einval
+                else
+                  match t.resolvePathAt p dirfd raw with
+                  | .error e => .error e
+                  | .ok resolved =>
+                      match t.mountFindAttached? resolved with
+                      | some e => .ok e
+                      | none => .error einval
+              match targetRes with
+              | .error e => (t, errnoValue e)
+              | .ok (mid, old) =>
+                  let newAttr := (old.mountAttr &&& ~~~attrClr) ||| attrSet
+                  let newProp := if propagation != 0 then propagation else old.propagation
+                  (t.mountSet mid { old with mountAttr := newAttr, propagation := newProp }, 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -7913,6 +8330,16 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.ioUringEnterSyscall pid fd toSubmit minComplete flags sig sigsz
       | .ioUringRegister fd opcode arg nrArgs =>
           t.ioUringRegisterSyscall pid fd opcode arg nrArgs
+      | .openTree dirfd pathPtr flags => t.openTreeSyscall pid dirfd pathPtr flags
+      | .moveMount fromDfd fromPathPtr toDfd toPathPtr flags =>
+          t.moveMountSyscall pid fromDfd fromPathPtr toDfd toPathPtr flags
+      | .fsopen fsNamePtr flags => t.fsopenSyscall pid fsNamePtr flags
+      | .fsconfig fd cmd keyPtr valuePtr aux =>
+          t.fsconfigSyscall pid fd cmd keyPtr valuePtr aux
+      | .fsmount fd flags msFlags => t.fsmountSyscall pid fd flags msFlags
+      | .fspick dirfd pathPtr flags => t.fspickSyscall pid dirfd pathPtr flags
+      | .mountSetattr dirfd pathPtr flags uattr usize =>
+          t.mountSetattrSyscall pid dirfd pathPtr flags uattr usize
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len

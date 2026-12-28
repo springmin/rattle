@@ -40,6 +40,13 @@ inductive Syscall where
   | ioUringSetup (entries params : UInt64)
   | ioUringEnter (fd toSubmit minComplete flags sig sigsz : UInt64)
   | ioUringRegister (fd opcode arg nrArgs : UInt64)
+  | openTree (dirfd pathPtr flags : UInt64)
+  | moveMount (fromDfd fromPathPtr toDfd toPathPtr flags : UInt64)
+  | fsopen (fsNamePtr flags : UInt64)
+  | fsconfig (fd cmd keyPtr valuePtr aux : UInt64)
+  | fsmount (fd flags msFlags : UInt64)
+  | fspick (dirfd pathPtr flags : UInt64)
+  | mountSetattr (dirfd pathPtr flags uattr usize : UInt64)
   | statfs (path buf : UInt64)
   | fstatfs (fd buf : UInt64)
   | socket (domain type protocol : UInt64)
@@ -461,6 +468,13 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 425 => .ioUringSetup a0 a1
   | 426 => .ioUringEnter a0 a1 a2 a3 a4 a5
   | 427 => .ioUringRegister a0 a1 a2 a3
+  | 428 => .openTree a0 a1 a2
+  | 429 => .moveMount a0 a1 a2 a3 a4
+  | 430 => .fsopen a0 a1
+  | 431 => .fsconfig a0 a1 a2 a3 a4
+  | 432 => .fsmount a0 a1 a2
+  | 433 => .fspick a0 a1 a2
+  | 442 => .mountSetattr a0 a1 a2 a3 a4
   | 164 => .setrlimit a0 a1
   | _ => .unknown nr a0 a1 a2
 

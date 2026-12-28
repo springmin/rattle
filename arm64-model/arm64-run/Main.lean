@@ -695,6 +695,25 @@ private structure RunnerIoUring where
   eventfdFd : UInt64 := 0
 deriving Inhabited
 
+private structure RunnerFsContext where
+  fsType : String := ""
+  pickedPath : String := ""
+  optionCount : Nat := 0
+  created : Bool := false
+  reconfigured : Bool := false
+deriving Inhabited
+
+private structure RunnerMountState where
+  sourcePath : String := ""
+  fsType : String := ""
+  clone : Bool := false
+  mountAttr : UInt64 := 0
+  propagation : UInt64 := 0
+  attached : Bool := false
+  attachedPath : String := ""
+  contextId : UInt64 := 0
+deriving Inhabited
+
 private structure RunnerProcess where
   pid : UInt64 := 1
   parentPid : UInt64 := 0
@@ -1180,6 +1199,116 @@ private def ioUringSet (rings : Array (UInt64 × RunnerIoUring))
     for i in [:out.size] do
       if out[i]!.1 == id then out := out.set! i (id, state)
     return out
+
+private def fsContextLookup? (cs : Array (UInt64 × RunnerFsContext))
+    (id : UInt64) : Option RunnerFsContext :=
+  Id.run do
+    for e in cs do
+      if e.1 == id then return some e.2
+    return none
+
+private def fsContextSet (cs : Array (UInt64 × RunnerFsContext))
+    (id : UInt64) (state : RunnerFsContext) : Array (UInt64 × RunnerFsContext) :=
+  Id.run do
+    let mut out := cs
+    for i in [:out.size] do
+      if out[i]!.1 == id then out := out.set! i (id, state)
+    return out
+
+private def fsContextBumpOption (cs : Array (UInt64 × RunnerFsContext))
+    (id : UInt64) (c : RunnerFsContext) : Array (UInt64 × RunnerFsContext) :=
+  fsContextSet cs id { c with optionCount := c.optionCount + 1 }
+
+private def mountLookup? (ms : Array (UInt64 × RunnerMountState))
+    (id : UInt64) : Option RunnerMountState :=
+  Id.run do
+    for e in ms do
+      if e.1 == id then return some e.2
+    return none
+
+private def mountSet (ms : Array (UInt64 × RunnerMountState))
+    (id : UInt64) (state : RunnerMountState) : Array (UInt64 × RunnerMountState) :=
+  Id.run do
+    let mut out := ms
+    for i in [:out.size] do
+      if out[i]!.1 == id then out := out.set! i (id, state)
+    return out
+
+private def mountFindAttached? (ms : Array (UInt64 × RunnerMountState))
+    (path : String) : Option (UInt64 × RunnerMountState) :=
+  Id.run do
+    for e in ms do
+      if e.2.attached && e.2.attachedPath == path then return some e
+    return none
+
+private def mountAttrValidR (v : UInt64) : Bool :=
+  if (v &&& ~~~Linux.mountAttrSupportedMask) != 0 then false
+  else
+    let atime := v &&& Linux.mountAttrAtimeMask
+    atime == 0 || atime == Linux.mountAttrNoatime || atime == Linux.mountAttrStrictatime
+
+private def mountPropagationValidR (v : UInt64) : Bool :=
+  v == 0 || v == Linux.msUnbindable || v == Linux.msPrivate ||
+    v == Linux.msSlave || v == Linux.msShared
+
+private def dirfdBasePathR (proc : RunnerProcess)
+    (openFiles : Array (UInt64 × FileDesc))
+    (mounts : Array (UInt64 × RunnerMountState))
+    (dirfd : UInt64) : Except UInt64 String :=
+  if dirfd == Linux.atFdcwd then .ok proc.cwd
+  else
+    match proc.fds.lookup dirfd with
+    | none => .error Linux.ebadf
+    | some entry =>
+        match entry.kind with
+        | .file fileId =>
+            match openFileLookup? openFiles fileId with
+            | none => .error Linux.ebadf
+            | some desc =>
+                if desc.isDir then .ok desc.path else .error Linux.enotdir
+        | .mount mountId =>
+            match mountLookup? mounts mountId with
+            | none => .error Linux.ebadf
+            | some m =>
+                if m.sourcePath != "" then .ok m.sourcePath
+                else if m.attachedPath != "" then .ok m.attachedPath
+                else .error Linux.enoent
+        | _ => .error Linux.enotdir
+
+private def resolvePathAtR (proc : RunnerProcess)
+    (openFiles : Array (UInt64 × FileDesc))
+    (mounts : Array (UInt64 × RunnerMountState))
+    (symlinks : Array (String × String))
+    (dirfd : UInt64) (raw : String) : Except UInt64 String :=
+  if raw.startsWith "/" || dirfd == Linux.atFdcwd then
+    .ok (normalizePath (resolveSymlinkPath symlinks.toList (resolvePathWithCwd proc.cwd raw)))
+  else
+    match dirfdBasePathR proc openFiles mounts dirfd with
+    | .error e => .error e
+    | .ok base => .ok (normalizePath (resolveSymlinkPath symlinks.toList (resolvePathWithCwd base raw)))
+
+private def emptyPathFromFdR (proc : RunnerProcess)
+    (openFiles : Array (UInt64 × FileDesc))
+    (mounts : Array (UInt64 × RunnerMountState))
+    (dirfd : UInt64) : Except UInt64 String :=
+  if dirfd == Linux.atFdcwd then .error Linux.eacces
+  else
+    match proc.fds.lookup dirfd with
+    | none => .error Linux.ebadf
+    | some entry =>
+        match entry.kind with
+        | .file fileId =>
+            match openFileLookup? openFiles fileId with
+            | none => .error Linux.ebadf
+            | some desc => .ok desc.path
+        | .mount mountId =>
+            match mountLookup? mounts mountId with
+            | none => .error Linux.ebadf
+            | some m =>
+                if m.attachedPath != "" then .ok m.attachedPath
+                else if m.sourcePath != "" then .ok m.sourcePath
+                else .error Linux.enoent
+        | _ => .error Linux.eacces
 
 private abbrev XattrTable := List (String × List (String × List UInt8))
 
@@ -1831,6 +1960,8 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       | none => epollIn
   | .ruleset _ => 0
   | .ioUring _ => 0
+  | .fsContext _ => 0
+  | .mount _ => 0
   | .socket socketId =>
       match socketLookup? socks socketId with
       | none => 0
@@ -2189,6 +2320,10 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut nextRulesetId : UInt64 := 1
   let mut ioUrings : Array (UInt64 × RunnerIoUring) := #[]
   let mut nextIoUringId : UInt64 := 1
+  let mut fsContexts : Array (UInt64 × RunnerFsContext) := #[]
+  let mut nextFsContextId : UInt64 := 1
+  let mut mounts : Array (UInt64 × RunnerMountState) := #[]
+  let mut nextMountId : UInt64 := 1
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
   let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
@@ -3158,6 +3293,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdout =>
                       writeFd 1 (ByteArray.mk (readMemBytes s'.mem buf count))
                       st := s'.setReg (x 0) (UInt64.ofNat count)
@@ -3263,6 +3400,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdout =>
                           writeFd 1 (ByteArray.mk bytes)
                           st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
@@ -3314,6 +3453,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdin =>
                           do
                             let inp ← IO.getStdin
@@ -5414,6 +5555,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           oRdonly ||| nb
                       | .ruleset _ => oRdonly
                       | .ioUring _ => oRdonly
+                      | .fsContext _ => oRdonly
+                      | .mount _ => oRdonly
                       | .pidfd _ => oRdonly
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
@@ -7741,6 +7884,352 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           else
                             st := s'.setReg (x 0) (errnoValue einval)
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysOpenTree then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if (flags &&& ~~~Linux.openTreeSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let srcRes : Except UInt64 String :=
+                      if raw == "" then
+                        if (flags &&& Linux.atEmptyPath) == 0 then .error Linux.enoent
+                        else emptyPathFromFdR proc openFiles mounts dirfd
+                      else
+                        match resolvePathAtR proc openFiles mounts symlinks dirfd raw with
+                        | .error e => .error e
+                        | .ok resolved =>
+                            if dirExistsR dirs resolved ||
+                                pathExistsForDir fsFiles dirs symlinks resolved then
+                              .ok resolved
+                            else .error Linux.enoent
+                    match srcRes with
+                    | .error e => st := s'.setReg (x 0) (errnoValue e)
+                    | .ok srcPath =>
+                        let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                        match proc.fds.alloc limit (.mount nextMountId)
+                            ((flags &&& Linux.openTreeCloexec) != 0) with
+                        | none => st := s'.setReg (x 0) (errnoValue emfile)
+                        | some (fd, fds') =>
+                            let m : RunnerMountState :=
+                              { sourcePath := srcPath,
+                                clone := (flags &&& Linux.openTreeClone) != 0 }
+                            proc := { proc with fds := fds' }
+                            mounts := mounts.push (nextMountId, m)
+                            nextMountId := nextMountId + 1
+                            st := s'.setReg (x 0) fd
+            else if nr == Linux.sysFsopen then
+              let fsNamePtr := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if (flags &&& ~~~Linux.fsopenSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if fsNamePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem fsNamePtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some name =>
+                    if name == "" then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                      match proc.fds.alloc limit (.fsContext nextFsContextId)
+                          ((flags &&& Linux.fsopenCloexec) != 0) with
+                      | none => st := s'.setReg (x 0) (errnoValue emfile)
+                      | some (fd, fds') =>
+                          let ctx : RunnerFsContext := { fsType := name }
+                          proc := { proc with fds := fds' }
+                          fsContexts := fsContexts.push (nextFsContextId, ctx)
+                          nextFsContextId := nextFsContextId + 1
+                          st := s'.setReg (x 0) fd
+            else if nr == Linux.sysFsconfig then
+              let fd := s'.getReg (x 0)
+              let cmd := s'.getReg (x 1)
+              let keyPtr := s'.getReg (x 2)
+              let valuePtr := s'.getReg (x 3)
+              let aux := s'.getReg (x 4)
+              if cmd > Linux.fsconfigMaxCmd then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .fsContext ctxId =>
+                        match fsContextLookup? fsContexts ctxId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some ctx =>
+                            let keyCheck : Except UInt64 Unit :=
+                              if keyPtr == 0 then .error Linux.einval
+                              else match readCStringMem s'.mem keyPtr with
+                                | none => .error Linux.efault
+                                | some k =>
+                                    if k == "" then .error Linux.einval else .ok ()
+                            if cmd == Linux.fsconfigSetFlag then
+                              match keyCheck with
+                              | .error e => st := s'.setReg (x 0) (errnoValue e)
+                              | .ok _ =>
+                                  if valuePtr != 0 || aux != 0 then
+                                    st := s'.setReg (x 0) (errnoValue einval)
+                                  else
+                                    fsContexts := fsContextBumpOption fsContexts ctxId ctx
+                                    st := s'.setReg (x 0) 0
+                            else if cmd == Linux.fsconfigSetString ||
+                                cmd == Linux.fsconfigSetPath ||
+                                cmd == Linux.fsconfigSetPathEmpty then
+                              match keyCheck with
+                              | .error e => st := s'.setReg (x 0) (errnoValue e)
+                              | .ok _ =>
+                                  if valuePtr == 0 then
+                                    st := s'.setReg (x 0) (errnoValue efault)
+                                  else if aux != 0 && cmd != Linux.fsconfigSetPath &&
+                                      cmd != Linux.fsconfigSetPathEmpty then
+                                    st := s'.setReg (x 0) (errnoValue einval)
+                                  else match readCStringMem s'.mem valuePtr with
+                                    | none => st := s'.setReg (x 0) (errnoValue efault)
+                                    | some _ =>
+                                        fsContexts := fsContextBumpOption fsContexts ctxId ctx
+                                        st := s'.setReg (x 0) 0
+                            else if cmd == Linux.fsconfigSetBinary then
+                              match keyCheck with
+                              | .error e => st := s'.setReg (x 0) (errnoValue e)
+                              | .ok _ =>
+                                  if valuePtr == 0 then
+                                    st := s'.setReg (x 0) (errnoValue efault)
+                                  else if aux == 0 then
+                                    st := s'.setReg (x 0) (errnoValue einval)
+                                  else
+                                    fsContexts := fsContextBumpOption fsContexts ctxId ctx
+                                    st := s'.setReg (x 0) 0
+                            else if cmd == Linux.fsconfigSetFd then
+                              match keyCheck with
+                              | .error e => st := s'.setReg (x 0) (errnoValue e)
+                              | .ok _ =>
+                                  if valuePtr != 0 then
+                                    st := s'.setReg (x 0) (errnoValue einval)
+                                  else if !proc.fds.has aux then
+                                    st := s'.setReg (x 0) (errnoValue ebadf)
+                                  else
+                                    fsContexts := fsContextBumpOption fsContexts ctxId ctx
+                                    st := s'.setReg (x 0) 0
+                            else
+                              if keyPtr != 0 || valuePtr != 0 || aux != 0 then
+                                st := s'.setReg (x 0) (errnoValue einval)
+                              else if cmd == Linux.fsconfigCmdCreate ||
+                                  cmd == Linux.fsconfigCmdCreateExcl then
+                                fsContexts := fsContextSet fsContexts ctxId
+                                  { ctx with created := true }
+                                st := s'.setReg (x 0) 0
+                              else
+                                fsContexts := fsContextSet fsContexts ctxId
+                                  { ctx with reconfigured := true }
+                                st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysFsmount then
+              let fd := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let msFlags := s'.getReg (x 2)
+              if (flags &&& ~~~Linux.fsmountSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if !mountAttrValidR msFlags then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .fsContext ctxId =>
+                        match fsContextLookup? fsContexts ctxId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some ctx =>
+                            if !ctx.created then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                              match proc.fds.alloc limit (.mount nextMountId)
+                                  ((flags &&& Linux.fsmountCloexec) != 0) with
+                              | none => st := s'.setReg (x 0) (errnoValue emfile)
+                              | some (mfd, fds') =>
+                                  let m : RunnerMountState :=
+                                    { fsType := ctx.fsType, mountAttr := msFlags,
+                                      contextId := ctxId }
+                                  proc := { proc with fds := fds' }
+                                  mounts := mounts.push (nextMountId, m)
+                                  nextMountId := nextMountId + 1
+                                  st := s'.setReg (x 0) mfd
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysFspick then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if (flags &&& ~~~Linux.fspickSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let pathRes : Except UInt64 String :=
+                      if raw == "" then
+                        if (flags &&& Linux.fspickEmptyPath) == 0 then .error Linux.enoent
+                        else emptyPathFromFdR proc openFiles mounts dirfd
+                      else
+                        match resolvePathAtR proc openFiles mounts symlinks dirfd raw with
+                        | .error e => .error e
+                        | .ok resolved =>
+                            if dirExistsR dirs resolved then .ok resolved
+                            else if pathExistsForDir fsFiles dirs symlinks resolved then
+                              .error Linux.enotdir
+                            else .error Linux.enoent
+                    match pathRes with
+                    | .error e => st := s'.setReg (x 0) (errnoValue e)
+                    | .ok pickedPath =>
+                        let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                        match proc.fds.alloc limit (.fsContext nextFsContextId)
+                            ((flags &&& Linux.fspickCloexec) != 0) with
+                        | none => st := s'.setReg (x 0) (errnoValue emfile)
+                        | some (fd, fds') =>
+                            let ctx : RunnerFsContext := { pickedPath := pickedPath }
+                            proc := { proc with fds := fds' }
+                            fsContexts := fsContexts.push (nextFsContextId, ctx)
+                            nextFsContextId := nextFsContextId + 1
+                            st := s'.setReg (x 0) fd
+            else if nr == Linux.sysMoveMount then
+              let fromDfd := s'.getReg (x 0)
+              let fromPathPtr := s'.getReg (x 1)
+              let toDfd := s'.getReg (x 2)
+              let toPathPtr := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              if (flags &&& ~~~Linux.moveMountSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if fromPathPtr == 0 || toPathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem fromPathPtr, readCStringMem s'.mem toPathPtr with
+                | none, _ => st := s'.setReg (x 0) (errnoValue efault)
+                | _, none => st := s'.setReg (x 0) (errnoValue efault)
+                | some fromRaw, some toRaw =>
+                    let srcRes : Except UInt64 (UInt64 × RunnerMountState) :=
+                      if fromRaw == "" then
+                        if (flags &&& Linux.moveMountFEmptyPath) == 0 then
+                          .error Linux.enoent
+                        else match proc.fds.lookup fromDfd with
+                          | none => .error Linux.ebadf
+                          | some entry =>
+                              match entry.kind with
+                              | .mount mid =>
+                                  match mountLookup? mounts mid with
+                                  | some m => .ok (mid, m)
+                                  | none => .error Linux.ebadf
+                              | _ => .error Linux.einval
+                      else
+                        match resolvePathAtR proc openFiles mounts symlinks fromDfd fromRaw with
+                        | .error e => .error e
+                        | .ok fromPath =>
+                            match mountFindAttached? mounts fromPath with
+                            | some e => .ok e
+                            | none => .error Linux.einval
+                    match srcRes with
+                    | .error e => st := s'.setReg (x 0) (errnoValue e)
+                    | .ok (srcId, srcMount) =>
+                        let dstRes : Except UInt64 String :=
+                          if toRaw == "" then
+                            if (flags &&& Linux.moveMountTEmptyPath) == 0 then
+                              .error Linux.enoent
+                            else match proc.fds.lookup toDfd with
+                              | none => .error Linux.ebadf
+                              | some entry =>
+                                  match entry.kind with
+                                  | .file fileId =>
+                                      match openFileLookup? openFiles fileId with
+                                      | none => .error Linux.ebadf
+                                      | some desc =>
+                                          if desc.path != "" then .ok desc.path
+                                          else .error Linux.enoent
+                                  | .mount mid =>
+                                      match mountLookup? mounts mid with
+                                      | none => .error Linux.ebadf
+                                      | some m =>
+                                          if m.attachedPath != "" then .ok m.attachedPath
+                                          else if m.sourcePath != "" then .ok m.sourcePath
+                                          else .error Linux.enoent
+                                  | _ => .error Linux.einval
+                          else
+                            match resolvePathAtR proc openFiles mounts symlinks toDfd toRaw with
+                            | .error e => .error e
+                            | .ok dst =>
+                                if dirExistsR dirs dst then .ok dst
+                                else if pathExistsForDir fsFiles dirs symlinks dst then
+                                  .error Linux.enotdir
+                                else .error Linux.enoent
+                        match dstRes with
+                        | .error e => st := s'.setReg (x 0) (errnoValue e)
+                        | .ok dstPath =>
+                            mounts := mountSet mounts srcId
+                              { srcMount with attached := true, attachedPath := dstPath }
+                            st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMountSetattr then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              let uattr := s'.getReg (x 3)
+              let usize := s'.getReg (x 4)
+              if (flags &&& ~~~Linux.mountSetattrSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if usize < Linux.mountSetattrSizeVer0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if uattr == 0 || pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem := s'.mem
+                let attrSet := mem.read64 uattr
+                let attrClr := mem.read64 (uattr + 8)
+                let propagation := mem.read64 (uattr + 16)
+                let usernsFd := mem.read64 (uattr + 24)
+                if (attrSet &&& attrClr) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if !mountAttrValidR attrSet || !mountAttrValidR attrClr then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if !mountPropagationValidR propagation || usernsFd != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  match readCStringMem s'.mem pathPtr with
+                  | none => st := s'.setReg (x 0) (errnoValue efault)
+                  | some raw =>
+                      let targetRes : Except UInt64 (UInt64 × RunnerMountState) :=
+                        if raw == "" then
+                          if (flags &&& Linux.atEmptyPath) == 0 then .error Linux.enoent
+                          else if dirfd == Linux.atFdcwd then .error Linux.eacces
+                          else match proc.fds.lookup dirfd with
+                            | none => .error Linux.ebadf
+                            | some entry =>
+                                match entry.kind with
+                                | .mount mid =>
+                                    match mountLookup? mounts mid with
+                                    | some m => .ok (mid, m)
+                                    | none => .error Linux.ebadf
+                                | _ => .error Linux.einval
+                        else
+                          match resolvePathAtR proc openFiles mounts symlinks dirfd raw with
+                          | .error e => .error e
+                          | .ok resolved =>
+                              match mountFindAttached? mounts resolved with
+                              | some e => .ok e
+                              | none => .error Linux.einval
+                      match targetRes with
+                      | .error e => st := s'.setReg (x 0) (errnoValue e)
+                      | .ok (mid, old) =>
+                          let newAttr := (old.mountAttr &&& ~~~attrClr) ||| attrSet
+                          let newProp := if propagation != 0 then propagation else old.propagation
+                          mounts := mountSet mounts mid
+                            { old with mountAttr := newAttr, propagation := newProp }
+                          st := s'.setReg (x 0) 0
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)
@@ -8443,6 +8932,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdin =>
                       do
                         let inp ← IO.getStdin

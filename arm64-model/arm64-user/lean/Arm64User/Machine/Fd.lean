@@ -24,6 +24,8 @@ inductive FdKind where
   | pidfd (targetPid : UInt64)
   | ruleset (rulesetId : UInt64)
   | ioUring (ringId : UInt64)
+  | fsContext (contextId : UInt64)
+  | mount (mountId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
