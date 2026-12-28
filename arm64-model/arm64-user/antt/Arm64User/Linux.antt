@@ -1826,3 +1826,37 @@ abbrev pub listmountReverse : ℕ
 listmountReverse = 1
 abbrev pub eoverflow : ℕ
 eoverflow = 75
+abbrev pub sysLsmGetSelfAttr : ℕ
+sysLsmGetSelfAttr = 459
+abbrev pub sysLsmSetSelfAttr : ℕ
+sysLsmSetSelfAttr = 460
+abbrev pub sysLsmListModules : ℕ
+sysLsmListModules = 461
+abbrev pub lsmIdCapability : ℕ
+lsmIdCapability = 100
+abbrev pub lsmIdLandlock : ℕ
+lsmIdLandlock = 110
+abbrev pub lsmAttrCurrent : ℕ
+lsmAttrCurrent = 100
+abbrev pub lsmAttrExec : ℕ
+lsmAttrExec = 101
+abbrev pub lsmAttrFscreate : ℕ
+lsmAttrFscreate = 102
+abbrev pub lsmAttrKeycreate : ℕ
+lsmAttrKeycreate = 103
+abbrev pub lsmAttrPrev : ℕ
+lsmAttrPrev = 104
+abbrev pub lsmAttrSockcreate : ℕ
+lsmAttrSockcreate = 105
+abbrev pub lsmAttrMin : ℕ
+lsmAttrMin = 100
+abbrev pub lsmAttrMax : ℕ
+lsmAttrMax = 105
+abbrev pub lsmFlagSingle : ℕ
+lsmFlagSingle = 1
+abbrev pub lsmCtxHeaderSize : ℕ
+lsmCtxHeaderSize = 32
+abbrev pub lsmCtxEntrySize : ℕ
+lsmCtxEntrySize = 48
+abbrev pub lsmListModulesSize : ℕ
+lsmListModulesSize = 16

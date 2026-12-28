@@ -129,6 +129,9 @@ structure Process where
   sid : UInt64 := 0
   mainExited : Bool := false
   mainExitCode : UInt64 := 0
+  lsmAttrSet : UInt64 := 0
+  lsmCtxId : UInt64 := 0
+  lsmCtxLen : UInt64 := 0
 deriving Inhabited
 
 /-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
@@ -8294,6 +8297,107 @@ def ProcessTable.listmountSyscall (t : ProcessTable) (pid req idsPtr nrMntIds fl
               cpu := { p.machine.cpu with mem := mem' } } }
             (t.replaceProcess pid p', UInt64.ofNat n)
 
+private def lsmWriteCtx (m : Memory) (base : UInt64) (id : UInt64)
+    (ctx : List UInt8) : Memory :=
+  let ctxLen := ctx.length
+  let rawLen := lsmCtxHeaderSize + ctxLen
+  let aligned := ((rawLen + 7) / 8) * 8
+  let m0 := (m.write64 base id).write64 (base + 8) 0
+  let m1 := m0.write64 (base + 16) (UInt64.ofNat aligned)
+  let m2 := m1.write64 (base + 24) (UInt64.ofNat ctxLen)
+  let m3 := fdWriteBytesAt m2 (base + UInt64.ofNat lsmCtxHeaderSize) ctx
+  (List.range (aligned - rawLen)).foldl
+    (fun mm i => mm.write8
+      (base + UInt64.ofNat (lsmCtxHeaderSize + ctxLen + i)) 0) m3
+
+def ProcessTable.lsmListModulesSyscall (t : ProcessTable) (pid idsPtr sizePtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if sizePtr == 0 || idsPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let reqSize := mem.read64 sizePtr
+        if reqSize < UInt64.ofNat lsmListModulesSize then
+          let mem' := mem.write64 sizePtr (UInt64.ofNat lsmListModulesSize)
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem' } } }
+          (t.replaceProcess pid p', errnoValue erange)
+        else
+          let mem' := (mem.write64 idsPtr lsmIdCapability)
+          let mem' := mem'.write64 (idsPtr + 8) lsmIdLandlock
+          let mem' := mem'.write64 sizePtr (UInt64.ofNat lsmListModulesSize)
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem' } } }
+          (t.replaceProcess pid p', 0)
+
+def ProcessTable.lsmGetSelfAttrSyscall (t : ProcessTable) (pid attr ctxPtr sizePtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~lsmFlagSingle) != 0 then (t, errnoValue einval)
+  else if attr < lsmAttrMin || attr > lsmAttrMax then (t, errnoValue einval)
+  else if sizePtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let single := (flags &&& lsmFlagSingle) != 0
+        let capCtx := "capability".toUTF8.toList ++ [0]
+        let llCtx := "landlock".toUTF8.toList ++ [0]
+        let total : Nat :=
+          if attr != lsmAttrCurrent then 0
+          else if single then lsmCtxEntrySize
+          else lsmCtxEntrySize * 2
+        let reqSize := mem.read64 sizePtr
+        if reqSize < UInt64.ofNat total then
+          let mem' := mem.write64 sizePtr (UInt64.ofNat total)
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem' } } }
+          (t.replaceProcess pid p', errnoValue erange)
+        else if ctxPtr == 0 then (t, errnoValue efault)
+        else
+          let mem' :=
+            if attr != lsmAttrCurrent then mem
+            else
+              let m1 := lsmWriteCtx mem ctxPtr lsmIdCapability capCtx
+              if single then m1
+              else lsmWriteCtx m1 (ctxPtr + UInt64.ofNat lsmCtxEntrySize)
+                lsmIdLandlock llCtx
+          let mem'' := mem'.write64 sizePtr (UInt64.ofNat total)
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem'' } } }
+          (t.replaceProcess pid p', 0)
+
+def ProcessTable.lsmSetSelfAttrSyscall (t : ProcessTable) (pid attr ctxPtr size flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if attr < lsmAttrMin || attr > lsmAttrMax then (t, errnoValue einval)
+  else if ctxPtr == 0 then (t, errnoValue efault)
+  else if size < UInt64.ofNat lsmCtxHeaderSize then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let id := mem.read64 ctxPtr
+        let cflags := mem.read64 (ctxPtr + 8)
+        let len := mem.read64 (ctxPtr + 16)
+        let ctxLen := mem.read64 (ctxPtr + 24)
+        if cflags != 0 then (t, errnoValue einval)
+        else if id != lsmIdCapability && id != lsmIdLandlock then
+          (t, errnoValue einval)
+        else if len < UInt64.ofNat lsmCtxHeaderSize || len > size then
+          (t, errnoValue einval)
+        else if ctxLen > len - UInt64.ofNat lsmCtxHeaderSize then
+          (t, errnoValue einval)
+        else if ctxLen > 4096 then (t, errnoValue einval)
+        else
+          let p' := { p with
+            lsmAttrSet := attr, lsmCtxId := id, lsmCtxLen := ctxLen }
+          (t.replaceProcess pid p', 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -8546,6 +8650,12 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.statmountSyscall pid req buf bufsize flags
       | .listmount req ids nrMntIds flags =>
           t.listmountSyscall pid req ids nrMntIds flags
+      | .lsmGetSelfAttr attr ctx size flags =>
+          t.lsmGetSelfAttrSyscall pid attr ctx size flags
+      | .lsmSetSelfAttr attr ctx size flags =>
+          t.lsmSetSelfAttrSyscall pid attr ctx size flags
+      | .lsmListModules ids size flags =>
+          t.lsmListModulesSyscall pid ids size flags
       | .landlockCreateRuleset attr size flags =>
           t.landlockCreateRulesetSyscall pid attr size flags
       | .landlockAddRule rulesetFd ruleType ruleAttr flags =>

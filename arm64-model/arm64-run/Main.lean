@@ -71,6 +71,18 @@ private def writeBytesAtMem (mem : Memory) (addr : UInt64) (bytes : List UInt8) 
       i := i + 1
     return m
 
+private def lsmWriteCtxR (m : Memory) (base id : UInt64) (ctx : List UInt8) : Memory :=
+  let ctxLen := ctx.length
+  let rawLen := Linux.lsmCtxHeaderSize + ctxLen
+  let aligned := ((rawLen + 7) / 8) * 8
+  let m := (m.write64 base id).write64 (base + 8) 0
+  let m := m.write64 (base + 16) (UInt64.ofNat aligned)
+  let m := m.write64 (base + 24) (UInt64.ofNat ctxLen)
+  let m := writeBytesAtMem m (base + UInt64.ofNat Linux.lsmCtxHeaderSize) ctx
+  (List.range (aligned - rawLen)).foldl
+    (fun mm i => mm.write8
+      (base + UInt64.ofNat (Linux.lsmCtxHeaderSize + ctxLen + i)) 0) m
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -759,6 +771,9 @@ private structure RunnerProcess where
   membarrierRegs : UInt64 := 0
   fds : FdTable := defaultFdTable
   landlockDomains : UInt64 := 0
+  lsmAttrSet : UInt64 := 0
+  lsmCtxId : UInt64 := 0
+  lsmCtxLen : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -8469,6 +8484,95 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     for i in [:chosen.length] do
                       mem := mem.write64 (idsPtr + UInt64.ofNat (i * 8)) chosen[i]!
                     st := { (s'.setReg (x 0) (UInt64.ofNat chosen.length)) with mem := mem }
+            else if nr == Linux.sysLsmListModules then
+              let idsPtr := s'.getReg (x 0)
+              let sizePtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if sizePtr == 0 || idsPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let reqSize := s'.mem.read64 sizePtr
+                if reqSize < UInt64.ofNat Linux.lsmListModulesSize then
+                  let mem := s'.mem.write64 sizePtr
+                    (UInt64.ofNat Linux.lsmListModulesSize)
+                  st := { (s'.setReg (x 0) (errnoValue erange)) with mem := mem }
+                else
+                  let mem := (s'.mem.write64 idsPtr Linux.lsmIdCapability)
+                  let mem := mem.write64 (idsPtr + 8) Linux.lsmIdLandlock
+                  let mem := mem.write64 sizePtr
+                    (UInt64.ofNat Linux.lsmListModulesSize)
+                  st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysLsmGetSelfAttr then
+              let attr := s'.getReg (x 0)
+              let ctxPtr := s'.getReg (x 1)
+              let sizePtr := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if (flags &&& ~~~Linux.lsmFlagSingle) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if attr < Linux.lsmAttrMin || attr > Linux.lsmAttrMax then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if sizePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let single := (flags &&& Linux.lsmFlagSingle) != 0
+                let total : Nat :=
+                  if attr != Linux.lsmAttrCurrent then 0
+                  else if single then Linux.lsmCtxEntrySize
+                  else Linux.lsmCtxEntrySize * 2
+                let reqSize := s'.mem.read64 sizePtr
+                if reqSize < UInt64.ofNat total then
+                  let mem := s'.mem.write64 sizePtr (UInt64.ofNat total)
+                  st := { (s'.setReg (x 0) (errnoValue erange)) with mem := mem }
+                else if ctxPtr == 0 then
+                  st := s'.setReg (x 0) (errnoValue efault)
+                else
+                  let capCtx := "capability".toUTF8.toList ++ [0]
+                  let llCtx := "landlock".toUTF8.toList ++ [0]
+                  let mem' :=
+                    if attr != Linux.lsmAttrCurrent then s'.mem
+                    else
+                      let m1 := lsmWriteCtxR s'.mem ctxPtr Linux.lsmIdCapability capCtx
+                      if single then m1
+                      else lsmWriteCtxR m1
+                        (ctxPtr + UInt64.ofNat Linux.lsmCtxEntrySize)
+                        Linux.lsmIdLandlock llCtx
+                  let mem'' := mem'.write64 sizePtr (UInt64.ofNat total)
+                  st := { (s'.setReg (x 0) 0) with mem := mem'' }
+            else if nr == Linux.sysLsmSetSelfAttr then
+              let attr := s'.getReg (x 0)
+              let ctxPtr := s'.getReg (x 1)
+              let size := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if attr < Linux.lsmAttrMin || attr > Linux.lsmAttrMax then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if ctxPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if size < UInt64.ofNat Linux.lsmCtxHeaderSize then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let mem := s'.mem
+                let id := mem.read64 ctxPtr
+                let cflags := mem.read64 (ctxPtr + 8)
+                let len := mem.read64 (ctxPtr + 16)
+                let ctxLen := mem.read64 (ctxPtr + 24)
+                if cflags != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if id != Linux.lsmIdCapability && id != Linux.lsmIdLandlock then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if len < UInt64.ofNat Linux.lsmCtxHeaderSize || len > size then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if ctxLen > len - UInt64.ofNat Linux.lsmCtxHeaderSize then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if ctxLen > 4096 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  proc := { proc with lsmAttrSet := attr, lsmCtxId := id,
+                                        lsmCtxLen := ctxLen }
+                  st := s'.setReg (x 0) 0
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)

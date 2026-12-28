@@ -652,6 +652,12 @@ set +e; "$runner" "$tmp/statmount"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "statmount failed: exit=$rc" >&2; exit 1; }
 echo "ok statmount: exit=$rc"
 
+# lsm: get_self_attr/set_self_attr/list_modules core (QEMU self-skip)
+build "$here/syscalls/lsm.S" "$tmp/lsm"
+set +e; "$runner" "$tmp/lsm"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "lsm failed: exit=$rc" >&2; exit 1; }
+echo "ok lsm: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

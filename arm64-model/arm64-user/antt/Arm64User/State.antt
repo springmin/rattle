@@ -233,6 +233,34 @@ abbrev pub listmountReverse : ℕ
 listmountReverse = 1
 abbrev pub eoverflow : ℕ
 eoverflow = 75
+abbrev pub lsmIdCapability : ℕ
+lsmIdCapability = 100
+abbrev pub lsmIdLandlock : ℕ
+lsmIdLandlock = 110
+abbrev pub lsmAttrCurrent : ℕ
+lsmAttrCurrent = 100
+abbrev pub lsmAttrExec : ℕ
+lsmAttrExec = 101
+abbrev pub lsmAttrFscreate : ℕ
+lsmAttrFscreate = 102
+abbrev pub lsmAttrKeycreate : ℕ
+lsmAttrKeycreate = 103
+abbrev pub lsmAttrPrev : ℕ
+lsmAttrPrev = 104
+abbrev pub lsmAttrSockcreate : ℕ
+lsmAttrSockcreate = 105
+abbrev pub lsmAttrMin : ℕ
+lsmAttrMin = 100
+abbrev pub lsmAttrMax : ℕ
+lsmAttrMax = 105
+abbrev pub lsmFlagSingle : ℕ
+lsmFlagSingle = 1
+abbrev pub lsmCtxHeaderWords : ℕ
+lsmCtxHeaderWords = 4
+abbrev pub lsmCtxEntryWords : ℕ
+lsmCtxEntryWords = 5
+abbrev pub lsmListModulesWords : ℕ
+lsmListModulesWords = 2
 abbrev pub futexWaitvStride : ℕ
 futexWaitvStride = 4
 abbrev pub landlockCreateRulesetVersion : ℕ
@@ -691,6 +719,9 @@ pub record Process : Type 0 where
   pendingSignals : SignalList
   noNewPrivs : Bool
   landlockDomains : ℕ
+  lsmAttrSet : ℕ
+  lsmCtxId : ℕ
+  lsmCtxLen : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -711,7 +742,10 @@ Process-empty = record {
   fds = FdTable-initial;
   pendingSignals = noSignal;
   noNewPrivs = false;
-  landlockDomains = zero }
+  landlockDomains = zero;
+  lsmAttrSet = zero;
+  lsmCtxId = zero;
+  lsmCtxLen = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -1012,6 +1046,9 @@ pub data SyscallName : Type 0 where
   futexRequeue : SyscallName
   statmount : SyscallName
   listmount : SyscallName
+  lsmGetSelfAttr : SyscallName
+  lsmSetSelfAttr : SyscallName
+  lsmListModules : SyscallName
   landlockCreateRuleset : SyscallName
   landlockAddRule : SyscallName
   landlockRestrictSelf : SyscallName
@@ -1101,6 +1138,9 @@ decodeSyscall number =
   (cond (natEq number 456) futexRequeue
   (cond (natEq number 457) statmount
   (cond (natEq number 458) listmount
+  (cond (natEq number 459) lsmGetSelfAttr
+  (cond (natEq number 460) lsmSetSelfAttr
+  (cond (natEq number 461) lsmListModules
   (cond (natEq number 444) landlockCreateRuleset
   (cond (natEq number 445) landlockAddRule
   (cond (natEq number 446) landlockRestrictSelf
@@ -1123,7 +1163,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2803,6 +2843,87 @@ SysListmount t c =
          (t, errnoValue 22)))
     (t, errnoValue 22)
 
+unfoldable pub LsmAttrValid : (attr : ℕ) → Bool
+LsmAttrValid attr =
+  cond (natLe lsmAttrMin attr) (natLe attr lsmAttrMax) false
+
+unfoldable pub LsmIdValid : (id : ℕ) → Bool
+LsmIdValid id =
+  cond (natEq id lsmIdCapability) true (natEq id lsmIdLandlock)
+
+unfoldable pub SysLsmListModules : (t : Table) (c : Call) → Table × ℕ
+SysLsmListModules t c =
+  cond (natEq c.a2 zero)
+    (cond (cond (natEq c.a0 zero) true (natEq c.a1 zero))
+      (t, errnoValue 14)
+      (let mem = t.current.memory in
+       let reqSize = Memory-read mem c.a1 in
+       cond (natLe lsmListModulesWords reqSize)
+         (let w = Memory-write (Memory-write (Memory-write mem c.a0 lsmIdCapability)
+             (c.a0 + one) lsmIdLandlock) c.a1 lsmListModulesWords in
+          (Table-putCurrent t (Process-setMemory t.current w), zero))
+         (let w = Memory-write mem c.a1 lsmListModulesWords in
+          (Table-putCurrent t (Process-setMemory t.current w), errnoValue 34))))
+    (t, errnoValue 22)
+
+unfoldable pub SysLsmGetSelfAttr : (t : Table) (c : Call) → Table × ℕ
+SysLsmGetSelfAttr t c =
+  cond (natEq (bit_and c.a3 lsmFlagSingle) c.a3)
+    (cond (LsmAttrValid c.a0)
+      (cond (natEq c.a2 zero) (t, errnoValue 14)
+        (let single = natEq (bit_and c.a3 lsmFlagSingle) lsmFlagSingle in
+         let total = cond (natEq c.a0 lsmAttrCurrent)
+           (cond single lsmCtxEntryWords (lsmCtxEntryWords * 2)) zero in
+         let reqSize = Memory-read t.current.memory c.a2 in
+         cond (natLe total reqSize)
+           (cond (natEq c.a1 zero) (t, errnoValue 14)
+             (let mem = t.current.memory in
+              let w = cond (natEq c.a0 lsmAttrCurrent)
+                (let m1 = Memory-write (Memory-write (Memory-write (Memory-write mem
+                    c.a1 lsmIdCapability) (c.a1 + one) zero)
+                    (c.a1 + 2) lsmCtxEntryWords) (c.a1 + 3) one in
+                 let m1 = Memory-write m1 (c.a1 + 4) lsmIdCapability in
+                 cond single m1
+                   (let b2 = c.a1 + lsmCtxEntryWords in
+                    Memory-write (Memory-write (Memory-write (Memory-write
+                      (Memory-write m1 b2 lsmIdLandlock) (b2 + one) zero)
+                      (b2 + 2) lsmCtxEntryWords) (b2 + 3) one)
+                      (b2 + 4) lsmIdLandlock)) mem in
+              let w = Memory-write w c.a2 total in
+              (Table-putCurrent t (Process-setMemory t.current w), zero)))
+           (let w = Memory-write t.current.memory c.a2 total in
+            (Table-putCurrent t (Process-setMemory t.current w), errnoValue 34))))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysLsmSetSelfAttr : (t : Table) (c : Call) → Table × ℕ
+SysLsmSetSelfAttr t c =
+  cond (natEq c.a3 zero)
+    (cond (LsmAttrValid c.a0)
+      (cond (natEq c.a1 zero) (t, errnoValue 14)
+        (cond (natLe lsmCtxHeaderWords c.a2)
+          (let mem = t.current.memory in
+           let id = Memory-read mem c.a1 in
+           let cflags = Memory-read mem (c.a1 + one) in
+           let len = Memory-read mem (c.a1 + 2) in
+           let ctxLen = Memory-read mem (c.a1 + 3) in
+           cond (natEq cflags zero)
+             (cond (LsmIdValid id)
+               (cond (cond (natLe lsmCtxHeaderWords len) (natLe len c.a2) false)
+                 (cond (natLe ctxLen (len - lsmCtxHeaderWords))
+                   (cond (natLe ctxLen 512)
+                     (let p' = record t.current {
+                       lsmAttrSet = c.a0; lsmCtxId = id; lsmCtxLen = ctxLen } in
+                      (Table-putCurrent t p', zero))
+                     (t, errnoValue 22))
+                   (t, errnoValue 22))
+                 (t, errnoValue 22))
+               (t, errnoValue 22))
+             (t, errnoValue 22))
+          (t, errnoValue 22)))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
 unfoldable pub SysLandlockCreateRuleset : (t : Table) (c : Call) → Table × ℕ
 SysLandlockCreateRuleset t c =
   cond (natEq c.a2 landlockCreateRulesetVersion)
@@ -3368,6 +3489,9 @@ dispatch t c futexWait = SysFutexWait t c
 dispatch t c futexRequeue = SysFutexRequeue t c
 dispatch t c statmount = SysStatmount t c
 dispatch t c listmount = SysListmount t c
+dispatch t c lsmGetSelfAttr = SysLsmGetSelfAttr t c
+dispatch t c lsmSetSelfAttr = SysLsmSetSelfAttr t c
+dispatch t c lsmListModules = SysLsmListModules t c
 dispatch t c landlockCreateRuleset = SysLandlockCreateRuleset t c
 dispatch t c landlockAddRule = SysLandlockAddRule t c
 dispatch t c landlockRestrictSelf = SysLandlockRestrictSelf t c
@@ -5309,6 +5433,109 @@ callListmountNullReq = record { number = 458; a0 = zero; a1 = 700; a2 = 4;
 unfoldable pub callListmountNullIds : Call
 callListmountNullIds = record { number = 458; a0 = 532; a1 = zero; a2 = 4;
   a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub lsmMem : Memory
+lsmMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (s0) 300 0) 301 2) 302 0) 303 10) 304 5) 305 0) 500 100) 501 0) 502 5) 503 1) 510 100) 511 1) 512 5) 513 1) 520 99) 521 0) 522 5) 523 1) 530 100) 531 0) 532 3) 533 1) 540 100) 541 0) 542 6) 543 1) 550 110) 551 0) 552 5) 553 2) 560 100) 561 0) 562 520) 563 513) 570 110) 571 0) 572 5) 573 1
+
+unfoldable pub demoLsmTable : Table
+demoLsmTable = record demoTable {
+  current = record demoTable.current { memory = lsmMem } }
+
+unfoldable pub callLsmList : Call
+callLsmList = record { number = 461; a0 = 310; a1 = 301; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmListSmall : Call
+callLsmListSmall = record { number = 461; a0 = 310; a1 = 302; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmListBadFlags : Call
+callLsmListBadFlags = record { number = 461; a0 = 310; a1 = 301; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmListNullIds : Call
+callLsmListNullIds = record { number = 461; a0 = zero; a1 = 301; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmListNullSize : Call
+callLsmListNullSize = record { number = 461; a0 = 310; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetCurrent : Call
+callLsmGetCurrent = record { number = 459; a0 = lsmAttrCurrent; a1 = 320;
+  a2 = 303; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetSingle : Call
+callLsmGetSingle = record { number = 459; a0 = lsmAttrCurrent; a1 = 320;
+  a2 = 304; a3 = lsmFlagSingle; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetQuery : Call
+callLsmGetQuery = record { number = 459; a0 = lsmAttrCurrent; a1 = 320;
+  a2 = 302; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetNullCtx : Call
+callLsmGetNullCtx = record { number = 459; a0 = lsmAttrCurrent; a1 = zero;
+  a2 = 303; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetNullSize : Call
+callLsmGetNullSize = record { number = 459; a0 = lsmAttrCurrent; a1 = 320;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetBadAttr : Call
+callLsmGetBadAttr = record { number = 459; a0 = 99; a1 = 320;
+  a2 = 303; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetBadFlags : Call
+callLsmGetBadFlags = record { number = 459; a0 = lsmAttrCurrent; a1 = 320;
+  a2 = 303; a3 = 2; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmGetExec : Call
+callLsmGetExec = record { number = 459; a0 = lsmAttrExec; a1 = 320;
+  a2 = 305; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetCap : Call
+callLsmSetCap = record { number = 460; a0 = lsmAttrCurrent; a1 = 500;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetLandlock : Call
+callLsmSetLandlock = record { number = 460; a0 = lsmAttrExec; a1 = 570;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetBadFlags : Call
+callLsmSetBadFlags = record { number = 460; a0 = lsmAttrCurrent; a1 = 510;
+  a2 = 5; a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetBadAttr : Call
+callLsmSetBadAttr = record { number = 460; a0 = 99; a1 = 500;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetBadId : Call
+callLsmSetBadId = record { number = 460; a0 = lsmAttrCurrent; a1 = 520;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetBadLenSmall : Call
+callLsmSetBadLenSmall = record { number = 460; a0 = lsmAttrCurrent; a1 = 530;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetLenBig : Call
+callLsmSetLenBig = record { number = 460; a0 = lsmAttrCurrent; a1 = 540;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetBadCtxLen : Call
+callLsmSetBadCtxLen = record { number = 460; a0 = lsmAttrCurrent; a1 = 550;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetHugeCtx : Call
+callLsmSetHugeCtx = record { number = 460; a0 = lsmAttrCurrent; a1 = 560;
+  a2 = 520; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetNullCtx : Call
+callLsmSetNullCtx = record { number = 460; a0 = lsmAttrCurrent; a1 = zero;
+  a2 = 5; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLsmSetSmallSize : Call
+callLsmSetSmallSize = record { number = 460; a0 = lsmAttrCurrent; a1 = 500;
+  a2 = 3; a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -19562,3 +19789,654 @@ unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-pa
   callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
   callListmountBadFlags callListmountNullReq callListmountNullIds
 run_listmount_null_ids = refl
+
+-- ## lsm_get_self_attr/lsm_set_self_attr/lsm_list_modules state transition theorems
+
+decode_lsm_get_self_attr : decodeSyscall 459 ≡ lsmGetSelfAttr
+unfolding decodeSyscall natEq
+decode_lsm_get_self_attr = refl
+
+decode_lsm_set_self_attr : decodeSyscall 460 ≡ lsmSetSelfAttr
+unfolding decodeSyscall natEq
+decode_lsm_set_self_attr = refl
+
+decode_lsm_list_modules : decodeSyscall 461 ≡ lsmListModules
+unfolding decodeSyscall natEq
+decode_lsm_list_modules = refl
+
+run_lsm_list_code : (runSyscall demoLsmTable callLsmList).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_code = refl
+
+run_lsm_list_id0 : Memory-read (runSyscall demoLsmTable callLsmList).0.current.memory 310 ≡ 100
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_id0 = refl
+
+run_lsm_list_id1 : Memory-read (runSyscall demoLsmTable callLsmList).0.current.memory 311 ≡ 110
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_id1 = refl
+
+run_lsm_list_size : Memory-read (runSyscall demoLsmTable callLsmList).0.current.memory 301 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_size = refl
+
+run_lsm_list_small : (runSyscall demoLsmTable callLsmListSmall).1 ≡ errnoValue 34
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_small = refl
+
+run_lsm_list_small_size : Memory-read (runSyscall demoLsmTable callLsmListSmall).0.current.memory 302 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_small_size = refl
+
+run_lsm_list_bad_flags : (runSyscall demoLsmTable callLsmListBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_bad_flags = refl
+
+run_lsm_list_null_ids : (runSyscall demoLsmTable callLsmListNullIds).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_null_ids = refl
+
+run_lsm_list_null_size : (runSyscall demoLsmTable callLsmListNullSize).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_list_null_size = refl
+
+run_lsm_get_current_code : (runSyscall demoLsmTable callLsmGetCurrent).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_current_code = refl
+
+run_lsm_get_current_size : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 303 ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_current_size = refl
+
+run_lsm_get_ctx0_id : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 320 ≡ 100
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx0_id = refl
+
+run_lsm_get_ctx0_flags : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 321 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx0_flags = refl
+
+run_lsm_get_ctx0_len : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 322 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx0_len = refl
+
+run_lsm_get_ctx0_ctxlen : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 323 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx0_ctxlen = refl
+
+run_lsm_get_ctx0_token : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 324 ≡ 100
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx0_token = refl
+
+run_lsm_get_ctx1_id : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 325 ≡ 110
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx1_id = refl
+
+run_lsm_get_ctx1_len : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 327 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx1_len = refl
+
+run_lsm_get_ctx1_token : Memory-read (runSyscall demoLsmTable callLsmGetCurrent).0.current.memory 329 ≡ 110
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_ctx1_token = refl
+
+run_lsm_get_single_code : (runSyscall demoLsmTable callLsmGetSingle).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_single_code = refl
+
+run_lsm_get_single_size : Memory-read (runSyscall demoLsmTable callLsmGetSingle).0.current.memory 304 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_single_size = refl
+
+run_lsm_get_single_id : Memory-read (runSyscall demoLsmTable callLsmGetSingle).0.current.memory 320 ≡ 100
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_single_id = refl
+
+run_lsm_get_single_token : Memory-read (runSyscall demoLsmTable callLsmGetSingle).0.current.memory 324 ≡ 100
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_single_token = refl
+
+run_lsm_get_query : (runSyscall demoLsmTable callLsmGetQuery).1 ≡ errnoValue 34
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_query = refl
+
+run_lsm_get_query_size : Memory-read (runSyscall demoLsmTable callLsmGetQuery).0.current.memory 302 ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_query_size = refl
+
+run_lsm_get_null_ctx : (runSyscall demoLsmTable callLsmGetNullCtx).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_null_ctx = refl
+
+run_lsm_get_null_size : (runSyscall demoLsmTable callLsmGetNullSize).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_null_size = refl
+
+run_lsm_get_bad_attr : (runSyscall demoLsmTable callLsmGetBadAttr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_bad_attr = refl
+
+run_lsm_get_bad_flags : (runSyscall demoLsmTable callLsmGetBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_bad_flags = refl
+
+run_lsm_get_exec_code : (runSyscall demoLsmTable callLsmGetExec).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_exec_code = refl
+
+run_lsm_get_exec_size : Memory-read (runSyscall demoLsmTable callLsmGetExec).0.current.memory 305 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_get_exec_size = refl
+
+run_lsm_set_cap_code : (runSyscall demoLsmTable callLsmSetCap).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_cap_code = refl
+
+run_lsm_set_cap_attr : (runSyscall demoLsmTable callLsmSetCap).0.current.lsmAttrSet ≡ lsmAttrCurrent
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_cap_attr = refl
+
+run_lsm_set_cap_id : (runSyscall demoLsmTable callLsmSetCap).0.current.lsmCtxId ≡ lsmIdCapability
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_cap_id = refl
+
+run_lsm_set_cap_len : (runSyscall demoLsmTable callLsmSetCap).0.current.lsmCtxLen ≡ one
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_cap_len = refl
+
+run_lsm_set_landlock_code : (runSyscall demoLsmTable callLsmSetLandlock).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_landlock_code = refl
+
+run_lsm_set_landlock_attr : (runSyscall demoLsmTable callLsmSetLandlock).0.current.lsmAttrSet ≡ lsmAttrExec
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_landlock_attr = refl
+
+run_lsm_set_landlock_id : (runSyscall demoLsmTable callLsmSetLandlock).0.current.lsmCtxId ≡ lsmIdLandlock
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_landlock_id = refl
+
+run_lsm_set_landlock_len : (runSyscall demoLsmTable callLsmSetLandlock).0.current.lsmCtxLen ≡ one
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_landlock_len = refl
+
+run_lsm_set_bad_flags : (runSyscall demoLsmTable callLsmSetBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_bad_flags = refl
+
+run_lsm_set_bad_attr : (runSyscall demoLsmTable callLsmSetBadAttr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_bad_attr = refl
+
+run_lsm_set_bad_id : (runSyscall demoLsmTable callLsmSetBadId).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_bad_id = refl
+
+run_lsm_set_bad_id_unchanged : (runSyscall demoLsmTable callLsmSetBadId).0.current.lsmAttrSet ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_bad_id_unchanged = refl
+
+run_lsm_set_bad_len_small : (runSyscall demoLsmTable callLsmSetBadLenSmall).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_bad_len_small = refl
+
+run_lsm_set_len_big : (runSyscall demoLsmTable callLsmSetLenBig).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_len_big = refl
+
+run_lsm_set_bad_ctx_len : (runSyscall demoLsmTable callLsmSetBadCtxLen).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_bad_ctx_len = refl
+
+run_lsm_set_huge_ctx : (runSyscall demoLsmTable callLsmSetHugeCtx).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_huge_ctx = refl
+
+run_lsm_set_null_ctx : (runSyscall demoLsmTable callLsmSetNullCtx).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_null_ctx = refl
+
+run_lsm_set_small_size : (runSyscall demoLsmTable callLsmSetSmallSize).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
+  SysLsmListModules LsmAttrValid LsmIdValid Memory-read Memory-write Memory-empty natEq
+  natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty Table-putCurrent Process-setMemory lsmMem demoLsmTable callLsmList
+  callLsmListSmall callLsmListBadFlags callLsmListNullIds callLsmListNullSize
+  callLsmGetCurrent callLsmGetSingle callLsmGetQuery callLsmGetNullCtx
+  callLsmGetNullSize callLsmGetBadAttr callLsmGetBadFlags callLsmGetExec callLsmSetCap
+  callLsmSetLandlock callLsmSetBadFlags callLsmSetBadAttr callLsmSetBadId
+  callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
+  callLsmSetNullCtx callLsmSetSmallSize
+run_lsm_set_small_size = refl
