@@ -1348,6 +1348,60 @@ def ProcessTable.futexWake (t : ProcessTable) (addr bitset limit : UInt64) :
   (t', woken.length.toUInt64)
 
 /-- Linux futex syscall dispatcher supporting WAIT/WAKE and bitset variants. -/
+def futexWaitvCheck (mem : Memory) (waiters : UInt64) (idx left : Nat) : Option Bool :=
+  match left with
+  | 0 => some true
+  | n + 1 =>
+      let base := waiters + UInt64.ofNat (idx * futexWaitvSize)
+      let expected := mem.read64 base
+      let uaddr := mem.read64 (base + 8)
+      let metaWord := mem.read64 (base + 16)
+      let wflags := metaWord &&& 0xFFFFFFFF
+      let reserved := metaWord >>> 32
+      if (wflags &&& ~~~(futex2SizeMask ||| futex2Private)) != 0 ||
+          (wflags &&& futex2SizeMask) != futex2SizeU32 || reserved != 0 then
+        none
+      else if mem.read32 uaddr != expected.toUInt32 then some false
+      else futexWaitvCheck mem waiters (idx + 1) n
+
+def futexWaitvWaiters (mem : Memory) (waiters : UInt64) (tid : UInt64)
+    (idx left : Nat) : List FutexWaiter :=
+  match left with
+  | 0 => []
+  | n + 1 =>
+      let base := waiters + UInt64.ofNat (idx * futexWaitvSize)
+      let uaddr := mem.read64 (base + 8)
+      { tid := tid, addr := uaddr, bitset := 0xFFFFFFFF } ::
+        futexWaitvWaiters mem waiters tid (idx + 1) n
+
+def ProcessTable.futexWaitv (t : ProcessTable) (pid waiters nr flags timeout clockid : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if clockid != 0 && clockid != 1 then (t, errnoValue einval)
+  else if nr == 0 || nr > futexWaitvMax then (t, errnoValue einval)
+  else if waiters == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let timeoutValid :=
+          if timeout == 0 then true
+          else mem.read64 (timeout + 8) < 1000000000
+        if !timeoutValid then (t, errnoValue einval)
+        else
+          let zeroTimeout :=
+            if timeout == 0 then false
+            else mem.read64 timeout == 0 && mem.read64 (timeout + 8) == 0
+          match futexWaitvCheck mem waiters 0 nr.toNat with
+          | none => (t, errnoValue einval)
+          | some false => (t, errnoValue eagain)
+          | some true =>
+              if zeroTimeout then (t, errnoValue etimedout)
+              else
+                let ws := futexWaitvWaiters mem waiters p.tid 0 nr.toNat
+                ({ t with futexWaiters := t.futexWaiters ++ ws }, 0)
+
 def ProcessTable.applyFutex (t : ProcessTable) (pid uaddr op val timeout uaddr2 val3 : UInt64) :
     ProcessTable × UInt64 :=
   let _ := timeout
@@ -7599,6 +7653,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.processMadviseSyscall pid pidfd iov iovcnt advice flags
       | .getrlimit resource rlim => t.getrlimitSyscall pid resource rlim
       | .setrlimit resource rlim => t.setrlimitSyscall pid resource rlim
+      | .futexWaitv waiters nr flags timeout clockid =>
+          t.futexWaitv pid waiters nr flags timeout clockid
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len

@@ -7436,6 +7436,56 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     processes := processes.push childProc
                     threads := threads.push childThread
                     st := { (s'.setReg (x 0) newId) with mem := mem }
+            else if nr == Linux.sysFutexWaitv then
+              let waiters := s'.getReg (x 0)
+              let count := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              let timeout := s'.getReg (x 3)
+              let clockid := s'.getReg (x 4)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if clockid != 0 && clockid != 1 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if count == 0 || count > futexWaitvMax then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if waiters == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let timeoutValid :=
+                  if timeout == 0 then true
+                  else s'.mem.read64 (timeout + 8) < 1000000000
+                if !timeoutValid then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let zeroTimeout :=
+                    if timeout == 0 then false
+                    else s'.mem.read64 timeout == 0 &&
+                      s'.mem.read64 (timeout + 8) == 0
+                  let mut errCode : UInt64 := 0
+                  let mut matched := true
+                  for i in [:count.toNat] do
+                    let base := waiters + UInt64.ofNat (i * futexWaitvSize)
+                    let expected := s'.mem.read64 base
+                    let uaddr := s'.mem.read64 (base + 8)
+                    let metaWord := s'.mem.read64 (base + 16)
+                    let wflags := metaWord &&& 0xFFFFFFFF
+                    let reserved := metaWord >>> 32
+                    if (wflags &&& ~~~(futex2SizeMask ||| futex2Private)) != 0 ||
+                        (wflags &&& futex2SizeMask) != futex2SizeU32 || reserved != 0 then
+                      if errCode == 0 then errCode := einval
+                    else if matched && s'.mem.read32 uaddr != expected.toUInt32 then
+                      matched := false
+                  if errCode != 0 then
+                    st := s'.setReg (x 0) (errnoValue errCode)
+                  else if !matched then
+                    st := s'.setReg (x 0) (errnoValue eagain)
+                  else if zeroTimeout then
+                    st := s'.setReg (x 0) (errnoValue etimedout)
+                  else
+                    let firstAddr := s'.mem.read64 (waiters + 8)
+                    waitOn := some (firstAddr, 0xFFFFFFFF)
+                    threadRestartPc := some (s'.pc - 4)
+                    st := s'
             else if nr == Linux.sysFutex then
               let addr := s'.getReg (x 0)
               let op := futexCmd (s'.getReg (x 1))

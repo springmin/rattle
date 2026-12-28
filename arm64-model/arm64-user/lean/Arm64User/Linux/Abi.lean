@@ -253,6 +253,13 @@ abbrev futexWaitBitset : UInt64 := 9
 abbrev futexWakeBitset : UInt64 := 10
 abbrev futexPrivateFlag : UInt64 := 128
 abbrev futexClockRealtime : UInt64 := 256
+abbrev sysFutexWaitv : UInt64 := 449
+abbrev futexWaitvMax : UInt64 := 128
+abbrev futexWaitvSize : Nat := 24
+abbrev futex2SizeMask : UInt64 := 3
+abbrev futex2SizeU32 : UInt64 := 2
+abbrev futex2Private : UInt64 := 128
+abbrev etimedout : UInt64 := 110
 
 def futexCmd (op : UInt64) : UInt64 :=
   op &&& ~~~(futexPrivateFlag ||| futexClockRealtime)

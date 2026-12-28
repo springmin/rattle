@@ -616,6 +616,12 @@ set +e; "$runner" "$tmp/rlimit"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "rlimit failed: exit=$rc" >&2; exit 1; }
 echo "ok rlimit: exit=$rc"
 
+# futex_waitv: waiter vector validation, mismatch/timeout and errors (QEMU self-skip)
+build "$here/syscalls/futex_waitv.S" "$tmp/futex_waitv"
+set +e; "$runner" "$tmp/futex_waitv"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "futex_waitv failed: exit=$rc" >&2; exit 1; }
+echo "ok futex_waitv: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

@@ -234,6 +234,18 @@ abbrev pub sigTerm : ℕ
 sigTerm = 15
 abbrev pub sigChld : ℕ
 sigChld = 17
+abbrev pub sysFutexWaitv : ℕ
+sysFutexWaitv = 449
+abbrev pub futexWaitvMax : ℕ
+futexWaitvMax = 128
+abbrev pub futex2SizeMask : ℕ
+futex2SizeMask = 3
+abbrev pub futex2SizeU32 : ℕ
+futex2SizeU32 = 2
+abbrev pub futex2Private : ℕ
+futex2Private = 128
+abbrev pub etimedout : ℕ
+etimedout = 110
 abbrev pub sysFutex : ℕ
 sysFutex = 98
 abbrev pub sysGettid : ℕ

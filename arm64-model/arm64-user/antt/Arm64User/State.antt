@@ -163,6 +163,16 @@ abbrev pub rlimitNofile : ℕ
 rlimitNofile = 7
 abbrev pub rlimitStack : ℕ
 rlimitStack = 3
+abbrev pub futexWaitvMax : ℕ
+futexWaitvMax = 128
+abbrev pub futex2SizeMask : ℕ
+futex2SizeMask = 3
+abbrev pub futex2SizeU32 : ℕ
+futex2SizeU32 = 2
+abbrev pub futex2Private : ℕ
+futex2Private = 128
+abbrev pub futexWaitvStride : ℕ
+futexWaitvStride = 4
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -488,6 +498,7 @@ pub record Table : Type 0 where
   nextPort : ℕ
   locks : (fileId : ℕ) → LockState
   rlimits : (resource : ℕ) → RlimitState
+  futexWaitCount : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -513,7 +524,8 @@ Table-empty = record {
   nextSocketId = one;
   nextPort = 40000;
   locks = λ _. LockState-empty;
-  rlimits = Rlimit-default }
+  rlimits = Rlimit-default;
+  futexWaitCount = zero }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -539,7 +551,8 @@ Table-initial = record {
   nextSocketId = one;
   nextPort = 40000;
   locks = λ _. LockState-empty;
-  rlimits = Rlimit-default }
+  rlimits = Rlimit-default;
+  futexWaitCount = zero }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -688,6 +701,7 @@ pub data SyscallName : Type 0 where
   processMadvise : SyscallName
   getrlimit : SyscallName
   setrlimit : SyscallName
+  futexWaitv : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -758,6 +772,7 @@ decodeSyscall number =
   (cond (natEq number 440) processMadvise
   (cond (natEq number 163) getrlimit
   (cond (natEq number 164) setrlimit
+  (cond (natEq number 449) futexWaitv
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -767,7 +782,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2121,6 +2136,51 @@ SysSetrlimit t c =
          (t, errnoValue 22)))
     (t, errnoValue 22)
 
+unfoldable pub FutexWaitvCheck : (mem : Memory) (waiters nr idx : ℕ) → ℕ
+FutexWaitvCheck mem waiters zero idx = zero
+FutexWaitvCheck mem waiters (suc k) idx =
+  let base = waiters + idx * futexWaitvStride in
+  let expected = Memory-read mem base in
+  let uaddr = Memory-read mem (base + one) in
+  let flags = Memory-read mem (base + 2) in
+  let reserved = Memory-read mem (base + 3) in
+  cond (cond (natEq (bit_and flags (bit_or futex2SizeMask futex2Private)) flags)
+         (cond (natEq (bit_and flags futex2SizeMask) futex2SizeU32)
+           (natEq reserved zero) false) false)
+    (cond (natEq (Memory-read mem uaddr) expected)
+      (FutexWaitvCheck mem waiters k (idx + one))
+      11)
+    22
+
+unfoldable pub FutexWaitvTimeoutOk : (t : Table) (c : Call) → Bool
+FutexWaitvTimeoutOk t c =
+  cond (natEq c.a3 zero) true
+    (natLe (Memory-read t.current.memory (c.a3 + one)) 999999999)
+
+unfoldable pub FutexWaitvTimeoutZero : (t : Table) (c : Call) → Bool
+FutexWaitvTimeoutZero t c =
+  cond (natEq c.a3 zero) false
+    (cond (natEq (Memory-read t.current.memory c.a3) zero)
+      (natEq (Memory-read t.current.memory (c.a3 + one)) zero) false)
+
+unfoldable pub SysFutexWaitv : (t : Table) (c : Call) → Table × ℕ
+SysFutexWaitv t c =
+  cond (natEq c.a2 zero)
+    (cond (cond (natEq c.a4 zero) true (natEq c.a4 one))
+      (cond (cond (natEq c.a1 zero) false (natLe c.a1 futexWaitvMax))
+        (cond (natEq c.a0 zero) (t, errnoValue 14)
+          (cond (FutexWaitvTimeoutOk t c)
+            (let code = FutexWaitvCheck t.current.memory c.a0 c.a1 zero in
+             cond (natEq code zero)
+               (cond (FutexWaitvTimeoutZero t c)
+                 (t, errnoValue 110)
+                 (record t { futexWaitCount = t.futexWaitCount + c.a1 }, zero))
+               (t, errnoValue code))
+            (t, errnoValue 22)))
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -2163,6 +2223,7 @@ dispatch t c mremap = SysMremap t c
 dispatch t c processMadvise = SysProcessMadvise t c
 dispatch t c getrlimit = SysGetrlimit t c
 dispatch t c setrlimit = SysSetrlimit t c
+dispatch t c futexWaitv = SysFutexWaitv t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -3231,6 +3292,69 @@ callSetrlimitNull = record { number = 164; a0 = 7; a1 = zero; a2 = zero;
 
 unfoldable pub afterRlimitSet : Table
 afterRlimitSet = (runSyscall demoRlimitSetTable callSetrlimitNofile).0
+
+unfoldable pub waitvMem : Memory
+waitvMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (s0) 200 99) 201 8) 202 2) 203 0) 210 99) 211 8) 212 2) 213 0) 214 98) 215 9) 216 2) 217 0) 220 100) 221 8) 222 2) 223 0) 230 99) 231 8) 232 0) 233 0) 240 99) 241 8) 242 2) 243 1) 250 99) 251 8) 252 130) 253 0) 260 0) 261 0) 270 0) 271 1000000000) 280 1) 281 0
+
+unfoldable pub demoWaitvTable : Table
+demoWaitvTable = record demoTable {
+  current = record demoTable.current { memory = waitvMem } }
+
+unfoldable pub callWaitvOne : Call
+callWaitvOne = record { number = 449; a0 = 200; a1 = one; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvTwo : Call
+callWaitvTwo = record { number = 449; a0 = 210; a1 = 2; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvPrivate : Call
+callWaitvPrivate = record { number = 449; a0 = 250; a1 = one; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvMismatch : Call
+callWaitvMismatch = record { number = 449; a0 = 220; a1 = one; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvBadWaiterFlags : Call
+callWaitvBadWaiterFlags = record { number = 449; a0 = 230; a1 = one; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvReserved : Call
+callWaitvReserved = record { number = 449; a0 = 240; a1 = one; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvZeroTimeout : Call
+callWaitvZeroTimeout = record { number = 449; a0 = 200; a1 = one; a2 = zero;
+  a3 = 260; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvBadNsec : Call
+callWaitvBadNsec = record { number = 449; a0 = 200; a1 = one; a2 = zero;
+  a3 = 270; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvTimeoutValid : Call
+callWaitvTimeoutValid = record { number = 449; a0 = 200; a1 = one; a2 = zero;
+  a3 = 280; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvSysFlags : Call
+callWaitvSysFlags = record { number = 449; a0 = 200; a1 = one; a2 = one;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvNrZero : Call
+callWaitvNrZero = record { number = 449; a0 = 200; a1 = zero; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvNrBig : Call
+callWaitvNrBig = record { number = 449; a0 = 200; a1 = 129; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callWaitvBadClock : Call
+callWaitvBadClock = record { number = 449; a0 = 200; a1 = one; a2 = zero;
+  a3 = zero; a4 = 2; a5 = zero }
+
+unfoldable pub callWaitvNull : Call
+callWaitvNull = record { number = 449; a0 = zero; a1 = one; a2 = zero;
+  a3 = zero; a4 = one; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -9642,3 +9766,209 @@ unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putC
   callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
   callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
 run_getrlimit_after_set_max = refl
+
+-- ## futex_waitv state transition theorems
+
+decode_futex_waitv : decodeSyscall 449 ≡ futexWaitv
+unfolding decodeSyscall natEq
+decode_futex_waitv = refl
+
+run_waitv_one_code : (runSyscall demoWaitvTable callWaitvOne).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_one_code = refl
+
+run_waitv_one_count : (runSyscall demoWaitvTable callWaitvOne).0.futexWaitCount ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_one_count = refl
+
+run_waitv_two_code : (runSyscall demoWaitvTable callWaitvTwo).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_two_code = refl
+
+run_waitv_two_count : (runSyscall demoWaitvTable callWaitvTwo).0.futexWaitCount ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_two_count = refl
+
+run_waitv_private_code : (runSyscall demoWaitvTable callWaitvPrivate).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_private_code = refl
+
+run_waitv_private_count : (runSyscall demoWaitvTable callWaitvPrivate).0.futexWaitCount ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_private_count = refl
+
+run_waitv_mismatch : (runSyscall demoWaitvTable callWaitvMismatch).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_mismatch = refl
+
+run_waitv_mismatch_count : (runSyscall demoWaitvTable callWaitvMismatch).0.futexWaitCount ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_mismatch_count = refl
+
+run_waitv_bad_waiter_flags : (runSyscall demoWaitvTable callWaitvBadWaiterFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_bad_waiter_flags = refl
+
+run_waitv_reserved : (runSyscall demoWaitvTable callWaitvReserved).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_reserved = refl
+
+run_waitv_zero_timeout : (runSyscall demoWaitvTable callWaitvZeroTimeout).1 ≡ errnoValue 110
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_zero_timeout = refl
+
+run_waitv_zero_timeout_count : (runSyscall demoWaitvTable callWaitvZeroTimeout).0.futexWaitCount ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_zero_timeout_count = refl
+
+run_waitv_bad_nsec : (runSyscall demoWaitvTable callWaitvBadNsec).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_bad_nsec = refl
+
+run_waitv_timeout_valid_code : (runSyscall demoWaitvTable callWaitvTimeoutValid).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_timeout_valid_code = refl
+
+run_waitv_timeout_valid_count : (runSyscall demoWaitvTable callWaitvTimeoutValid).0.futexWaitCount ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_timeout_valid_count = refl
+
+run_waitv_sys_flags : (runSyscall demoWaitvTable callWaitvSysFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_sys_flags = refl
+
+run_waitv_nr_zero : (runSyscall demoWaitvTable callWaitvNrZero).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_nr_zero = refl
+
+run_waitv_nr_big : (runSyscall demoWaitvTable callWaitvNrBig).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_nr_big = refl
+
+run_waitv_bad_clock : (runSyscall demoWaitvTable callWaitvBadClock).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_bad_clock = refl
+
+run_waitv_null_waiters : (runSyscall demoWaitvTable callWaitvNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexWaitvTimeoutOk
+  FutexWaitvTimeoutZero Memory-read Memory-write Memory-empty natEq natLe errnoValue
+  demoTable demoWaitvTable waitvMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callWaitvOne callWaitvTwo callWaitvPrivate callWaitvMismatch
+  callWaitvBadWaiterFlags callWaitvReserved callWaitvZeroTimeout callWaitvBadNsec
+  callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
+  callWaitvBadClock callWaitvNull
+run_waitv_null_waiters = refl
