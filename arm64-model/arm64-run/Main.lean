@@ -4450,6 +4450,81 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               match proc.fds.lookup fd with
               | none => st := s'.setReg (x 0) (errnoValue ebadf)
               | some _ => st := s'.setReg (x 0) 0
+            else if nr == Linux.sysCopyFileRange then
+              let fdIn := s'.getReg (x 0)
+              let offIn := s'.getReg (x 1)
+              let fdOut := s'.getReg (x 2)
+              let offOut := s'.getReg (x 3)
+              let len := s'.getReg (x 4)
+              let flags := s'.getReg (x 5)
+              let lenNat := min len.toNat 16_777_216
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fdIn, proc.fds.lookup fdOut with
+                | none, _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                | _, none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some inEntry, some outEntry =>
+                    match inEntry.kind, outEntry.kind with
+                    | .file inFileId, .file outFileId =>
+                        match openFileLookup? openFiles inFileId, openFileLookup? openFiles outFileId with
+                        | none, _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | _, none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some inDesc, some outDesc =>
+                            if !inDesc.readable || !outDesc.writable then
+                              st := s'.setReg (x 0) (errnoValue ebadf)
+                            else
+                              let explicitIn := offIn != 0
+                              let explicitOut := offOut != 0
+                              let inOffsetVal :=
+                                if explicitIn then s'.mem.read64 offIn
+                                else UInt64.ofNat inDesc.offset
+                              let outOffsetVal :=
+                                if explicitOut then s'.mem.read64 offOut
+                                else UInt64.ofNat outDesc.offset
+                              if (explicitIn && inOffsetVal >= 0x8000000000000000) ||
+                                  (explicitOut && outOffsetVal >= 0x8000000000000000) then
+                                st := s'.setReg (x 0) (errnoValue einval)
+                              else
+                                do
+                                  fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles inDesc.path
+                                  fsFiles := flushSharedPathRegions proc.mem proc.regions fsFiles outDesc.path
+                                  match fsFind? fsFiles inDesc.path with
+                                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                  | some inContent =>
+                                      match fsFind? fsFiles outDesc.path with
+                                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                      | some outContent =>
+                                          let inOff := inOffsetVal.toNat
+                                          let outOff := outOffsetVal.toNat
+                                          let n := if inOff >= inContent.size then 0
+                                            else min lenNat (inContent.size - inOff)
+                                          let chunk := inContent.extract inOff (inOff + n)
+                                          fsFiles := fsSet fsFiles outDesc.path
+                                            (arrayWriteAt outContent outOff chunk)
+                                          let newInOff := inOff + n
+                                          let newOutOff := outOff + n
+                                          let ofs1 :=
+                                            if !explicitIn then
+                                              openFileSet openFiles inFileId
+                                                { inDesc with offset := newInOff }
+                                            else openFiles
+                                          let ofs2 :=
+                                            if !explicitOut then
+                                              openFileSet ofs1 outFileId
+                                                { outDesc with offset := newOutOff }
+                                            else ofs1
+                                          openFiles := ofs2
+                                          let mem1 :=
+                                            if explicitIn then
+                                              s'.mem.write64 offIn (UInt64.ofNat newInOff)
+                                            else s'.mem
+                                          let mem2 :=
+                                            if explicitOut then
+                                              mem1.write64 offOut (UInt64.ofNat newOutOff)
+                                            else mem1
+                                          st := { (s'.setReg (x 0) (UInt64.ofNat n)) with mem := mem2 }
+                    | _, _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysSendfile then
               let outFd := s'.getReg (x 0)
               let inFd := s'.getReg (x 1)

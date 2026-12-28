@@ -471,6 +471,7 @@ pub data SyscallName : Type 0 where
   timerfdCreate : SyscallName
   timerfdSettime : SyscallName
   timerfdGettime : SyscallName
+  copyFileRange : SyscallName
   unknown : SyscallName
 
 
@@ -520,7 +521,8 @@ decodeSyscall number =
   (cond (natEq number 131) tgkill
   (cond (natEq number 85) timerfdCreate
   (cond (natEq number 86) timerfdSettime
-  (cond (natEq number 87) timerfdGettime unknown))))))))))))))))))))))))))))))
+  (cond (natEq number 87) timerfdGettime
+  (cond (natEq number 285) copyFileRange unknown)))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -1384,6 +1386,54 @@ SysTimerfdGettime t c =
        (Table-putCurrent t (Process-setMemory t.current mem2), zero)))
     (t, errnoValue 9)
 
+unfoldable pub Table-copyFileRange : (t : Table) (c : Call) (inFileId outFileId : ℕ) → Table × ℕ
+Table-copyFileRange t c inFileId outFileId =
+  let inf = t.openFiles inFileId in
+  let outf = t.openFiles outFileId in
+  cond inf.readable
+    (cond outf.writable
+      (let implicitIn = natEq c.a1 zero in
+       let implicitOut = natEq c.a3 zero in
+       let inOff = cond implicitIn inf.offset (Memory-read t.current.memory c.a1) in
+       let outOff = cond implicitOut outf.offset (Memory-read t.current.memory c.a3) in
+       cond (natLe inOff 9223372036854775807)
+         (cond (natLe outOff 9223372036854775807)
+           (let n = min c.a4 (inf.size - inOff) in
+            let m = Memory-copy (t.fileData inFileId) inOff
+              (t.fileData outFileId) outOff n in
+            let of1 = cond implicitIn (record inf { offset = inOff + n }) inf in
+            let outBase = cond (natEq outFileId inFileId)
+              (record of1 { size = max outf.size (outOff + n) }) outf in
+            let outUpdated = record outBase {
+              size = max outBase.size (outOff + n);
+              offset = cond implicitOut (outOff + n) outBase.offset } in
+            let t1 = Table-setOpenFile t inFileId of1 in
+            let t2 = Table-setOpenFile t1 outFileId outUpdated in
+            let t3 = Table-setFileData t2 outFileId m in
+            let mem1 = cond implicitIn t.current.memory
+              (Memory-write t.current.memory c.a1 (inOff + n)) in
+            let mem2 = cond implicitOut mem1
+              (Memory-write mem1 c.a3 (outOff + n)) in
+            (Table-putCurrent t3 (Process-setMemory t.current mem2), n))
+           (t, errnoValue 22))
+         (t, errnoValue 22))
+      (t, errnoValue 9))
+    (t, errnoValue 9)
+
+unfoldable pub SysCopyFileRange : (t : Table) (c : Call) → Table × ℕ
+SysCopyFileRange t c =
+  cond (natEq c.a5 zero)
+    (let ei = FdTable-lookup t.current.fds c.a0 in
+     let eo = FdTable-lookup t.current.fds c.a2 in
+     cond (natEq (FdKind-tag ei.kind) zero) (t, errnoValue 9)
+       (cond (natEq (FdKind-tag ei.kind) one)
+         (cond (natEq (FdKind-tag eo.kind) zero) (t, errnoValue 9)
+           (cond (natEq (FdKind-tag eo.kind) one)
+             (Table-copyFileRange t c (FdKind-fileId ei.kind) (FdKind-fileId eo.kind))
+             (t, errnoValue 22)))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1416,6 +1466,7 @@ dispatch t c tgkill = SysTgkill t c
 dispatch t c timerfdCreate = SysTimerfdCreate t c
 dispatch t c timerfdSettime = SysTimerfdSettime t c
 dispatch t c timerfdGettime = SysTimerfdGettime t c
+dispatch t c copyFileRange = SysCopyFileRange t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -1887,6 +1938,87 @@ unfoldable pub demoTimerBadNsecTable : Table
 demoTimerBadNsecTable = record demoTimerTable {
   current = record demoTimerTable.current {
     memory = Memory-write timerMem 201 1000000000 } }
+
+unfoldable pub file2 : Memory
+file2 = Memory-write (Memory-write Memory-empty 0 1) 1 2
+
+unfoldable pub copyDemoFds : FdTable
+copyDemoFds = FdTable-set demoFds 4 (record { kind = file 2; cloexec = false })
+
+unfoldable pub copyDemoTable : Table
+copyDemoTable = record demoTable {
+  current = record demoTable.current { fds = copyDemoFds };
+  openFiles = λ id. cond (natEq id 1)
+    (record { fileId = 1; size = 4; offset = zero; readable = true;
+      writable = true; isDir = false })
+    (cond (natEq id 2)
+      (record { fileId = 2; size = 2; offset = zero; readable = true;
+        writable = true; isDir = false }) OpenFile-closed);
+  fileData = λ id. cond (natEq id 1) file1
+    (cond (natEq id 2) file2 Memory-empty);
+  nextFileId = 3 }
+
+unfoldable pub copyExplicitMem : Memory
+copyExplicitMem = Memory-write (Memory-write s0 200 one) 201 zero
+
+unfoldable pub demoCopyExplicitTable : Table
+demoCopyExplicitTable = record copyDemoTable {
+  current = record copyDemoTable.current { memory = copyExplicitMem } }
+
+unfoldable pub copyExtendMem : Memory
+copyExtendMem = Memory-write (Memory-write s0 200 zero) 201 3
+
+unfoldable pub demoCopyExtendTable : Table
+demoCopyExtendTable = record copyDemoTable {
+  current = record copyDemoTable.current { memory = copyExtendMem } }
+
+unfoldable pub copyNegMem : Memory
+copyNegMem = Memory-write s0 200 9223372036854775808
+
+unfoldable pub demoCopyNegTable : Table
+demoCopyNegTable = record copyDemoTable {
+  current = record copyDemoTable.current { memory = copyNegMem } }
+
+unfoldable pub demoCopyReadOnlyTable : Table
+demoCopyReadOnlyTable = record copyDemoTable {
+  openFiles = λ id. cond (natEq id 1)
+    (record { fileId = 1; size = 4; offset = zero; readable = true;
+      writable = true; isDir = false })
+    (cond (natEq id 2)
+      (record { fileId = 2; size = 2; offset = zero; readable = true;
+        writable = false; isDir = false }) OpenFile-closed) }
+
+unfoldable pub callCopyFileRangeImplicit : Call
+callCopyFileRangeImplicit = record { number = 285; a0 = 3; a1 = zero; a2 = 4;
+  a3 = zero; a4 = 2; a5 = zero }
+
+unfoldable pub callCopyFileRangeExplicit : Call
+callCopyFileRangeExplicit = record { number = 285; a0 = 3; a1 = 200; a2 = 4;
+  a3 = 201; a4 = 2; a5 = zero }
+
+unfoldable pub callCopyFileRangeBadFlags : Call
+callCopyFileRangeBadFlags = record { number = 285; a0 = 3; a1 = zero; a2 = 4;
+  a3 = zero; a4 = 2; a5 = one }
+
+unfoldable pub callCopyFileRangeBadInFd : Call
+callCopyFileRangeBadInFd = record { number = 285; a0 = 99; a1 = zero; a2 = 4;
+  a3 = zero; a4 = 2; a5 = zero }
+
+unfoldable pub callCopyFileRangeBadOutFd : Call
+callCopyFileRangeBadOutFd = record { number = 285; a0 = 3; a1 = zero; a2 = 99;
+  a3 = zero; a4 = 2; a5 = zero }
+
+unfoldable pub callCopyFileRangeNonFileIn : Call
+callCopyFileRangeNonFileIn = record { number = 285; a0 = 0; a1 = zero; a2 = 4;
+  a3 = zero; a4 = 2; a5 = zero }
+
+unfoldable pub callCopyFileRangeNonFileOut : Call
+callCopyFileRangeNonFileOut = record { number = 285; a0 = 3; a1 = zero; a2 = 0;
+  a3 = zero; a4 = 2; a5 = zero }
+
+unfoldable pub callCopyFileRangeZeroLen : Call
+callCopyFileRangeZeroLen = record { number = 285; a0 = 3; a1 = zero; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -4275,3 +4407,426 @@ unfolding runSyscall decodeSyscall dispatch SysTimerfdCreate SysTimerfdSettime S
   callTimerfdGettimeNull callTimerfdGettimeBadFd callTimerfdRead callTimerfdReadSmall
   afterTimerSet afterTimerSetBN afterTimerRead demoTimerBadNsecTable
 run_timerfd_gettime_after_read_value_sec = refl
+
+-- ## copy_file_range state transition theorems
+
+decode_copy_file_range : decodeSyscall 285 ≡ copyFileRange
+unfolding decodeSyscall natEq
+decode_copy_file_range = refl
+
+run_copy_file_range_implicit_code : (runSyscall copyDemoTable callCopyFileRangeImplicit).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_implicit_code = refl
+
+run_copy_file_range_implicit_in_offset : ((runSyscall copyDemoTable callCopyFileRangeImplicit).0.openFiles one).offset ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_implicit_in_offset = refl
+
+run_copy_file_range_implicit_out_offset : ((runSyscall copyDemoTable callCopyFileRangeImplicit).0.openFiles 2).offset ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_implicit_out_offset = refl
+
+run_copy_file_range_implicit_out_size : ((runSyscall copyDemoTable callCopyFileRangeImplicit).0.openFiles 2).size ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_implicit_out_size = refl
+
+run_copy_file_range_implicit_out_word0 : Memory-read ((runSyscall copyDemoTable callCopyFileRangeImplicit).0.fileData 2) zero ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_implicit_out_word0 = refl
+
+run_copy_file_range_implicit_out_word1 : Memory-read ((runSyscall copyDemoTable callCopyFileRangeImplicit).0.fileData 2) one ≡ 20
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_implicit_out_word1 = refl
+
+run_copy_file_range_implicit_in_word0 : Memory-read ((runSyscall copyDemoTable callCopyFileRangeImplicit).0.fileData one) zero ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_implicit_in_word0 = refl
+
+run_copy_file_range_explicit_code : (runSyscall demoCopyExplicitTable callCopyFileRangeExplicit).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_explicit_code = refl
+
+run_copy_file_range_explicit_in_ptr : Memory-read ((runSyscall demoCopyExplicitTable callCopyFileRangeExplicit).0.current.memory) 200 ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_explicit_in_ptr = refl
+
+run_copy_file_range_explicit_out_ptr : Memory-read ((runSyscall demoCopyExplicitTable callCopyFileRangeExplicit).0.current.memory) 201 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_explicit_out_ptr = refl
+
+run_copy_file_range_explicit_in_offset : ((runSyscall demoCopyExplicitTable callCopyFileRangeExplicit).0.openFiles one).offset ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_explicit_in_offset = refl
+
+run_copy_file_range_explicit_out_offset : ((runSyscall demoCopyExplicitTable callCopyFileRangeExplicit).0.openFiles 2).offset ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_explicit_out_offset = refl
+
+run_copy_file_range_explicit_out_word0 : Memory-read ((runSyscall demoCopyExplicitTable callCopyFileRangeExplicit).0.fileData 2) zero ≡ 20
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_explicit_out_word0 = refl
+
+run_copy_file_range_explicit_out_word1 : Memory-read ((runSyscall demoCopyExplicitTable callCopyFileRangeExplicit).0.fileData 2) one ≡ 30
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_explicit_out_word1 = refl
+
+run_copy_file_range_extend_code : (runSyscall demoCopyExtendTable callCopyFileRangeExplicit).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_extend_code = refl
+
+run_copy_file_range_extend_in_ptr : Memory-read ((runSyscall demoCopyExtendTable callCopyFileRangeExplicit).0.current.memory) 200 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_extend_in_ptr = refl
+
+run_copy_file_range_extend_out_ptr : Memory-read ((runSyscall demoCopyExtendTable callCopyFileRangeExplicit).0.current.memory) 201 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_extend_out_ptr = refl
+
+run_copy_file_range_extend_size : ((runSyscall demoCopyExtendTable callCopyFileRangeExplicit).0.openFiles 2).size ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_extend_size = refl
+
+run_copy_file_range_extend_gap : Memory-read ((runSyscall demoCopyExtendTable callCopyFileRangeExplicit).0.fileData 2) 2 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  Memory-empty
+  callCopyFileRangeZeroLen
+run_copy_file_range_extend_gap = refl
+
+run_copy_file_range_extend_word3 : Memory-read ((runSyscall demoCopyExtendTable callCopyFileRangeExplicit).0.fileData 2) 3 ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_extend_word3 = refl
+
+run_copy_file_range_extend_word4 : Memory-read ((runSyscall demoCopyExtendTable callCopyFileRangeExplicit).0.fileData 2) 4 ≡ 20
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_extend_word4 = refl
+
+run_copy_file_range_bad_flags : (runSyscall copyDemoTable callCopyFileRangeBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_bad_flags = refl
+
+run_copy_file_range_bad_in_fd : (runSyscall copyDemoTable callCopyFileRangeBadInFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_bad_in_fd = refl
+
+run_copy_file_range_bad_out_fd : (runSyscall copyDemoTable callCopyFileRangeBadOutFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_bad_out_fd = refl
+
+run_copy_file_range_nonfile_in : (runSyscall copyDemoTable callCopyFileRangeNonFileIn).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_nonfile_in = refl
+
+run_copy_file_range_nonfile_out : (runSyscall copyDemoTable callCopyFileRangeNonFileOut).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_nonfile_out = refl
+
+run_copy_file_range_readonly_out : (runSyscall demoCopyReadOnlyTable callCopyFileRangeImplicit).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_readonly_out = refl
+
+run_copy_file_range_neg_offset : (runSyscall demoCopyNegTable callCopyFileRangeExplicit).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_neg_offset = refl
+
+run_copy_file_range_zero_len_code : (runSyscall copyDemoTable callCopyFileRangeZeroLen).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_zero_len_code = refl
+
+run_copy_file_range_zero_len_in_offset : ((runSyscall copyDemoTable callCopyFileRangeZeroLen).0.openFiles one).offset ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_zero_len_in_offset = refl
+
+run_copy_file_range_zero_len_out_offset : ((runSyscall copyDemoTable callCopyFileRangeZeroLen).0.openFiles 2).offset ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_zero_len_out_offset = refl
+
+run_copy_file_range_zero_len_out_word0 : Memory-read ((runSyscall copyDemoTable callCopyFileRangeZeroLen).0.fileData 2) zero ≡ one
+unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
+  Table-setOpenFile Table-setFileData Table-putCurrent Process-setMemory FdTable-lookup
+  FdTable-set FdTable-initial FdEntry-closed FdKind-tag FdKind-fileId OpenFile-closed
+  Memory-copy Memory-write Memory-read natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 file2 demoFds copyDemoFds copyDemoTable
+  copyExplicitMem demoCopyExplicitTable copyExtendMem demoCopyExtendTable copyNegMem
+  demoCopyNegTable demoCopyReadOnlyTable callCopyFileRangeImplicit
+  callCopyFileRangeExplicit callCopyFileRangeBadFlags callCopyFileRangeBadInFd
+  callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
+  callCopyFileRangeZeroLen
+run_copy_file_range_zero_len_out_word0 = refl

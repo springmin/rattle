@@ -5244,6 +5244,79 @@ def ProcessTable.shutdownSyscall (t : ProcessTable) (pid fd how : UInt64) :
                     (t.socketSet socketId st', 0)
           | _ => (t, errnoValue ebadf)
 
+def ProcessTable.copyFileRangeSyscall (t : ProcessTable) (pid fdIn offIn fdOut offOut len flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let lenNat := min len.toNat 16_777_216
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if flags != 0 then (t, errnoValue einval)
+      else
+        match p.fds.lookup fdIn, p.fds.lookup fdOut with
+        | none, _ => (t, errnoValue ebadf)
+        | _, none => (t, errnoValue ebadf)
+        | some inEntry, some outEntry =>
+            match inEntry.kind, outEntry.kind with
+            | .file inFileId, .file outFileId =>
+                match t.openFiles.lookup inFileId, t.openFiles.lookup outFileId with
+                | none, _ => (t, errnoValue ebadf)
+                | _, none => (t, errnoValue ebadf)
+                | some inDesc, some outDesc =>
+                    if !inDesc.readable || !outDesc.writable then (t, errnoValue ebadf)
+                    else
+                      let explicitIn := offIn != 0
+                      let explicitOut := offOut != 0
+                      let inOffsetVal :=
+                        if explicitIn then p.machine.cpu.mem.read64 offIn
+                        else UInt64.ofNat inDesc.offset
+                      let outOffsetVal :=
+                        if explicitOut then p.machine.cpu.mem.read64 offOut
+                        else UInt64.ofNat outDesc.offset
+                      if (explicitIn && isError inOffsetVal) ||
+                          (explicitOut && isError outOffsetVal) then
+                        (t, errnoValue einval)
+                      else
+                        let inOff := inOffsetVal.toNat
+                        let outOff := outOffsetVal.toNat
+                        let tSynced := { t with filesystem :=
+                          flushSharedMappingsPath p inDesc.path t.filesystem }
+                        match tSynced.fsFind? inDesc.path with
+                        | none => (tSynced, errnoValue ebadf)
+                        | some inContent =>
+                            match tSynced.fsFind? outDesc.path with
+                            | none => (tSynced, errnoValue ebadf)
+                            | some outContent =>
+                                let n := if inOff >= inContent.length then 0
+                                  else min lenNat (inContent.length - inOff)
+                                let chunk := (inContent.drop inOff).take n
+                                let outContent' := writeListAt outContent outOff chunk
+                                let fs' := tSynced.fsSet outDesc.path outContent'
+                                let newInOff := inOff + n
+                                let newOutOff := outOff + n
+                                let ofs1 :=
+                                  if explicitIn then fs'.openFiles
+                                  else fs'.openFiles.setEntry inFileId
+                                    { inDesc with offset := newInOff }
+                                let ofs2 :=
+                                  if explicitOut then ofs1
+                                  else ofs1.setEntry outFileId
+                                    { outDesc with offset := newOutOff }
+                                let mem1 :=
+                                  if explicitIn then
+                                    p.machine.cpu.mem.write64 offIn (UInt64.ofNat newInOff)
+                                  else p.machine.cpu.mem
+                                let mem :=
+                                  if explicitOut then
+                                    mem1.write64 offOut (UInt64.ofNat newOutOff)
+                                  else mem1
+                                let p' := { p with machine := { p.machine with
+                                  cpu := { p.machine.cpu with mem := mem } } }
+                                let entries' := fs'.entries.map (fun e =>
+                                  if e.1 == pid then (e.1, p') else e)
+                                ({ fs' with entries := entries', openFiles := ofs2 },
+                                  UInt64.ofNat n)
+            | _, _ => (t, errnoValue einval)
+
 def ProcessTable.sendfileSyscall (t : ProcessTable) (pid outFd inFd offsetPtr count : UInt64) :
     ProcessTable × UInt64 :=
   let countNat := min count.toNat 16_777_216
@@ -7144,6 +7217,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.pwritev2Syscall pid fd iov iovcnt offset flags
       | .sendfile outFd inFd offsetPtr count =>
           t.sendfileSyscall pid outFd inFd offsetPtr count
+      | .copyFileRange fdIn offIn fdOut offOut len flags =>
+          t.copyFileRangeSyscall pid fdIn offIn fdOut offOut len flags
       | .vmsplice fd iov iovcnt flags => t.vmspliceSyscall pid fd iov iovcnt flags
       | .splice fdIn offIn fdOut offOut len flags =>
           t.spliceSyscall pid fdIn offIn fdOut offOut len flags

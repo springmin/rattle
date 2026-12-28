@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (2001 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
+| `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (2056 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/copy_file_range/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1606,7 +1606,12 @@ Implemented in `arm64/lean`:
   tested in `Arm64Example/UserClone3Execveat.lean`; `pidfd_open(434)`/
   `pidfd_send_signal(424)`/`pidfd_getfd(438)` pidfd target validation,
   CLOEXEC allocation, pending signal recording, target fd duplication and
-  EBADF/EINVAL/ESRCH errors, tested in `Arm64Example/UserPidfd.lean`; `fcntl` (`F_DUPFD`,
+  EBADF/EINVAL/ESRCH errors, tested in `Arm64Example/UserPidfd.lean`;
+  `copy_file_range(285)` file-to-file copy with implicit/explicit input and
+  output offset updates, source-EOF truncation, destination overwrite and
+  extension, zero-length behavior, and flags/access-mode/negative-offset/
+  EBADF/EINVAL validation, tested in `Arm64Example/UserCopyFileRange.lean`;
+  `fcntl` (`F_DUPFD`,
   `F_DUPFD_CLOEXEC`, `F_GETFD`/`F_SETFD`, `F_GETFL`/`F_SETFL` with `O_APPEND`
   and `O_NONBLOCK`), `truncate`/`ftruncate`, `fsync`/`fdatasync`,
   `pread64(67)`/`pwrite64(68)` and `preadv(69)`/`pwritev(70)` offset-preserving
@@ -1730,7 +1735,7 @@ Implemented in `arm64/lean`:
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`, `execveat.S`, `pidfd.S`, `file_meta.S`, `pread_pwrite.S`,
+  `shebang_main.S`/`shebang_interp.S`, `execveat.S`, `pidfd.S`, `copy_file_range.S`, `file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
   `splice.S`, `inotify.S`, `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
@@ -1925,7 +1930,9 @@ Implemented in `arm64/lean`:
   plus `ioctl`
   FIOCLEX/FIONCLEX/FIONREAD/FIONBIO common descriptor requests,
   `readahead`/`fadvise64`/`sync_file_range` advisory validation,
-  `sendfile` file-to-file/socket copying, `vmsplice`/`splice`/`tee`
+  `sendfile` file-to-file/socket copying, `copy_file_range(285)` file-to-file
+  copying with implicit/explicit offsets, destination overwrite/extension and
+  validation, `vmsplice`/`splice`/`tee`
   pipe-and-file zero-copy style transfers with iovec handling, explicit
   offset pointers, flag/mode validation and EOF/EAGAIN semantics,
   `sync`/`syncfs`, and extended
@@ -1933,8 +1940,10 @@ Implemented in `arm64/lean`:
   variants with flag/size-query semantics and rename/unlink path updates),
   tested by `arm64-examples/syscalls/file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`,
-  `sendfile_sync.S`, `splice.S` and `xattr.S` (`preadv2.S` self-skips on
-  ENOSYS because QEMU 8.2 user mode lacks syscalls 286/287)
+  `sendfile_sync.S`, `copy_file_range.S`, `splice.S` and `xattr.S`
+  (`preadv2.S` self-skips on ENOSYS because QEMU 8.2 user mode lacks
+  syscalls 286/287; `copy_file_range.S` targets the model's copy semantics
+  because QEMU 8.2 reports 0 without copying)
 - `arm64-run` `inotify_init1`/`inotify_add_watch`/`inotify_rm_watch` plus
   `read` event packing: watch masks and flag/onlydir/mask-create/mask-add
   validation, create/modify/close-write/attrib/move cookie/delete directory

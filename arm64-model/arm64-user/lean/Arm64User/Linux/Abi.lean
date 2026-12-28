@@ -82,6 +82,7 @@ abbrev rwfNowait : UInt64 := 0x8
 abbrev rwfAppend : UInt64 := 0x10
 abbrev rwfSupportedMask : UInt64 := 0x1F
 abbrev sysSendfile : UInt64 := 71
+abbrev sysCopyFileRange : UInt64 := 285
 abbrev sysSync : UInt64 := 81
 abbrev sysSyncfs : UInt64 := 267
 abbrev sysSyncFileRange : UInt64 := 84

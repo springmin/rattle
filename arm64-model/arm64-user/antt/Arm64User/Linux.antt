@@ -66,6 +66,8 @@ abbrev pub rwfSupportedMask : ℕ
 rwfSupportedMask = 31
 abbrev pub sysSendfile : ℕ
 sysSendfile = 71
+abbrev pub sysCopyFileRange : ℕ
+sysCopyFileRange = 285
 abbrev pub sysVmsplice : ℕ
 sysVmsplice = 75
 abbrev pub sysSplice : ℕ

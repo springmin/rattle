@@ -2486,6 +2486,12 @@ set +e; ( cd "$tmp" && "$runner" ./pidfd ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "pidfd failed: exit=$rc" >&2; exit 1; }
 echo "ok pidfd: exit=$rc"
 
+# copy_file_range: implicit/explicit offsets, overwrite/append, errors
+build "$here/syscalls/copy_file_range.S" "$tmp/copy_file_range"
+set +e; ( cd "$tmp" && "$runner" ./copy_file_range ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "copy_file_range failed: exit=$rc" >&2; exit 1; }
+echo "ok copy_file_range: exit=$rc"
+
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"
 out=$("$runner" "$tmp/literal" 2>&1 || true)
