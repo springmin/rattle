@@ -677,6 +677,13 @@ private structure RunnerThread where
   exited : Bool := false
 deriving Inhabited
 
+private structure RunnerLandlockRuleset where
+  handledFs : UInt64 := 0
+  handledNet : UInt64 := 0
+  rules : List (String × UInt64) := []
+  restricted : Bool := false
+deriving Inhabited
+
 private structure RunnerProcess where
   pid : UInt64 := 1
   parentPid : UInt64 := 0
@@ -712,6 +719,7 @@ private structure RunnerProcess where
   groups : List UInt64 := []
   membarrierRegs : UInt64 := 0
   fds : FdTable := defaultFdTable
+  landlockDomains : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -1130,6 +1138,22 @@ private def openFileSet (ofs : Array (UInt64 × FileDesc)) (fileId : UInt64)
     for i in [:out.size] do
       if out[i]!.1 == fileId then out := out.set! i (fileId, desc)
     return out
+
+private def landlockRulesetFind? (rs : Array (UInt64 × RunnerLandlockRuleset))
+    (id : UInt64) : Option RunnerLandlockRuleset :=
+  Id.run do
+    for e in rs do
+      if e.1 == id then return some e.2
+    return none
+
+private def landlockRulesetSet (rs : Array (UInt64 × RunnerLandlockRuleset))
+    (id : UInt64) (state : RunnerLandlockRuleset) : Array (UInt64 × RunnerLandlockRuleset) :=
+  Id.run do
+    let mut out := rs
+    for i in [:out.size] do
+      if out[i]!.1 == id then out := out.set! i (id, state)
+    return out
+
 
 private abbrev XattrTable := List (String × List (String × List UInt8))
 
@@ -1779,6 +1803,7 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       match findProcess? ps targetPid with
       | some target => if target.exitCode.isSome then epollIn else 0
       | none => epollIn
+  | .ruleset _ => 0
   | .socket socketId =>
       match socketLookup? socks socketId with
       | none => 0
@@ -2133,6 +2158,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut nextPipeId : UInt64 := 1
   let mut fsFiles : Array (String × Array UInt8) := #[]
   let mut flocks : Array (String × UInt64 × Nat) := #[]
+  let mut landlockRulesets : Array (UInt64 × RunnerLandlockRuleset) := #[]
+  let mut nextRulesetId : UInt64 := 1
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
   let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
@@ -3100,6 +3127,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               | some entry =>
                   match entry.kind with
                   | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdout =>
                       writeFd 1 (ByteArray.mk (readMemBytes s'.mem buf count))
                       st := s'.setReg (x 0) (UInt64.ofNat count)
@@ -3203,6 +3231,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | some entry =>
                       match entry.kind with
                       | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdout =>
                           writeFd 1 (ByteArray.mk bytes)
                           st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
@@ -3252,6 +3281,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | some entry =>
                       match entry.kind with
                       | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdin =>
                           do
                             let inp ← IO.getStdin
@@ -5350,6 +5380,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             | some stI => if stI.nonblock then oNonblock else 0
                             | none => 0
                           oRdonly ||| nb
+                      | .ruleset _ => oRdonly
                       | .pidfd _ => oRdonly
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
@@ -7436,6 +7467,110 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     processes := processes.push childProc
                     threads := threads.push childThread
                     st := { (s'.setReg (x 0) newId) with mem := mem }
+            else if nr == Linux.sysLandlockCreateRuleset then
+              let attr := s'.getReg (x 0)
+              let size := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if flags == Linux.landlockCreateRulesetVersion then
+                if attr == 0 && size == 0 then
+                  st := s'.setReg (x 0) Linux.landlockAbiVersion
+                else
+                  st := s'.setReg (x 0) (errnoValue einval)
+              else if flags == Linux.landlockCreateRulesetErrata then
+                if attr == 0 && size == 0 then
+                  st := s'.setReg (x 0) Linux.landlockErrataMask
+                else
+                  st := s'.setReg (x 0) (errnoValue einval)
+              else if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if attr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if size < Linux.landlockRulesetAttrMinSize then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if size > Linux.landlockRulesetAttrMaxSize then
+                st := s'.setReg (x 0) (errnoValue e2big)
+              else
+                let handledFs := s'.mem.read64 attr
+                let handledNet := if size >= 16 then s'.mem.read64 (attr + 8) else 0
+                if (handledFs &&& ~~~Linux.landlockAccessFsSupportedMask) != 0 ||
+                    (handledNet &&& ~~~Linux.landlockAccessNetSupportedMask) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if handledFs == 0 && handledNet == 0 then
+                  st := s'.setReg (x 0) (errnoValue enomsg)
+                else
+                  let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                  match proc.fds.alloc limit (.ruleset nextRulesetId) false with
+                  | none => st := s'.setReg (x 0) (errnoValue emfile)
+                  | some (fd, fds') =>
+                      landlockRulesets := landlockRulesets.push
+                        (nextRulesetId, { handledFs := handledFs, handledNet := handledNet,
+                                          rules := [], restricted := false })
+                      nextRulesetId := nextRulesetId + 1
+                      proc := { proc with fds := fds' }
+                      st := s'.setReg (x 0) fd
+            else if nr == Linux.sysLandlockAddRule then
+              let rulesetFd := s'.getReg (x 0)
+              let ruleType := s'.getReg (x 1)
+              let ruleAttr := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if ruleType != Linux.landlockRulePathBeneath then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if ruleAttr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match proc.fds.lookup rulesetFd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .ruleset rsId =>
+                        match landlockRulesetFind? landlockRulesets rsId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadfd)
+                        | some rs =>
+                            let allowed := s'.mem.read64 ruleAttr
+                            let parentFd := (s'.mem.read32 (ruleAttr + 8)).toUInt64
+                            if allowed == 0 then
+                              st := s'.setReg (x 0) (errnoValue enomsg)
+                            else if (allowed &&& ~~~rs.handledFs) != 0 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              match proc.fds.lookup parentFd with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some pEntry =>
+                                  match pEntry.kind with
+                                  | .file fileId =>
+                                      match openFileLookup? openFiles fileId with
+                                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                                      | some desc =>
+                                          landlockRulesets := landlockRulesetSet landlockRulesets
+                                            rsId { rs with rules := rs.rules ++ [(desc.path, allowed)] }
+                                          st := s'.setReg (x 0) 0
+                                  | _ => st := s'.setReg (x 0) (errnoValue ebadfd)
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadfd)
+            else if nr == Linux.sysLandlockRestrictSelf then
+              let rulesetFd := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup rulesetFd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .ruleset rsId =>
+                        match landlockRulesetFind? landlockRulesets rsId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadfd)
+                        | some rs =>
+                            if t0.noNewPrivs == 0 then
+                              st := s'.setReg (x 0) (errnoValue eperm)
+                            else
+                              landlockRulesets := landlockRulesetSet landlockRulesets
+                                rsId { rs with restricted := true }
+                              proc := { proc with
+                                landlockDomains := proc.landlockDomains + 1 }
+                              st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadfd)
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)
@@ -8136,6 +8271,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               | some entry =>
                   match entry.kind with
                   | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdin =>
                       do
                         let inp ← IO.getStdin

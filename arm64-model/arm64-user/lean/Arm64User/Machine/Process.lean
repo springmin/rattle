@@ -113,6 +113,7 @@ structure Process where
   pdeathsig : UInt64 := 0
   dumpable : UInt64 := prctlDefaultDumpable
   noNewPrivs : UInt64 := 0
+  landlockDomains : UInt64 := 0
   comm : List UInt8 := taskCommEncoding prctlDefaultComm
   gid : UInt64 := 0
   egid : UInt64 := 0
@@ -1066,6 +1067,14 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
   | .unknown _ _ _ _ => (p, errnoValue enosys)
   | _ => (p, errnoValue enosys)
 
+/-- Modeled Landlock ruleset. -/
+structure LandlockRuleset where
+  handledFs : UInt64 := 0
+  handledNet : UInt64 := 0
+  rules : List (String × UInt64) := []
+  restricted : Bool := false
+deriving Inhabited
+
 /-- Process/thread table with futex wait queues used by the Linux ABI model. -/
 structure ProcessTable where
   nextPid : UInt64 := 1
@@ -1104,6 +1113,8 @@ structure ProcessTable where
   symlinks : List (String × String) := []
   modes : List (String × UInt32) := []
   flocks : List (String × UInt64 × Nat) := []
+  rulesets : List (UInt64 × LandlockRuleset) := []
+  nextRulesetId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -5850,6 +5861,7 @@ private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : 
       match t.find? targetPid with
       | some target => if target.exitCode.isSome then epollIn else 0
       | none => epollIn
+  | .ruleset _ => 0
   | .socket socketId =>
       match t.socketFind? socketId with
       | none => 0
@@ -6293,6 +6305,7 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                       | none => 0
                     oRdonly ||| nb
                 | .pidfd _ => oRdonly
+                | .ruleset _ => oRdonly
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -7209,6 +7222,7 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                         let t1 := t.inotifySet inotifyId { st with events := rem }
                         let t2 := t1.setProcessMemory pid mem'
                         (t2, UInt64.ofNat bytes)
+          | .ruleset _ => (t, errnoValue ebadf)
           | .pipeRead pipeId =>
               if countNat == 0 then (t, 0)
               else
@@ -7284,6 +7298,7 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
           | .timerfd _ => (t, errnoValue einval)
           | .inotify _ => (t, errnoValue ebadf)
           | .pidfd _ => (t, errnoValue ebadf)
+          | .ruleset _ => (t, errnoValue ebadf)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -7411,6 +7426,108 @@ def ProcessTable.setrlimitSyscall (t : ProcessTable) (pid resource rlim : UInt64
           let entries' := t.entries.map (fun e =>
             if e.1 == pid then (e.1, p') else e)
           ({ t with entries := entries' }, 0)
+
+def ProcessTable.rulesetFind? (t : ProcessTable) (id : UInt64) : Option LandlockRuleset :=
+  (t.rulesets.find? (fun e => e.1 == id)).map (·.2)
+
+def ProcessTable.rulesetSet (t : ProcessTable) (id : UInt64)
+    (rs : LandlockRuleset) : ProcessTable :=
+  { t with rulesets := t.rulesets.map (fun e => if e.1 == id then (e.1, rs) else e) }
+
+def ProcessTable.landlockCreateRulesetSyscall (t : ProcessTable) (pid attr size flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags == landlockCreateRulesetVersion then
+    if attr == 0 && size == 0 then (t, landlockAbiVersion)
+    else (t, errnoValue einval)
+  else if flags == landlockCreateRulesetErrata then
+    if attr == 0 && size == 0 then (t, landlockErrataMask)
+    else (t, errnoValue einval)
+  else if flags != 0 then (t, errnoValue einval)
+  else if attr == 0 then (t, errnoValue efault)
+  else if size < landlockRulesetAttrMinSize then (t, errnoValue einval)
+  else if size > landlockRulesetAttrMaxSize then (t, errnoValue e2big)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let handledFs := mem.read64 attr
+        let handledNet := if size >= 16 then mem.read64 (attr + 8) else 0
+        if (handledFs &&& ~~~landlockAccessFsSupportedMask) != 0 ||
+            (handledNet &&& ~~~landlockAccessNetSupportedMask) != 0 then
+          (t, errnoValue einval)
+        else if handledFs == 0 && handledNet == 0 then
+          (t, errnoValue enomsg)
+        else
+          match p.fds.alloc p.fdLimit (.ruleset t.nextRulesetId) false with
+          | none => (t, errnoValue emfile)
+          | some (fd, fds') =>
+              let rs : LandlockRuleset := { handledFs := handledFs, handledNet := handledNet }
+              let p' := { p with fds := fds' }
+              let entries' := t.entries.map (fun e =>
+                if e.1 == pid then (e.1, p') else e)
+              let rulesets' := t.rulesets ++ [(t.nextRulesetId, rs)]
+              ({ t with entries := entries', rulesets := rulesets', nextRulesetId := t.nextRulesetId + 1 }, fd)
+
+def ProcessTable.landlockAddRuleSyscall (t : ProcessTable) (pid rulesetFd ruleType
+    ruleAttr flags : UInt64) : ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if ruleType != landlockRulePathBeneath then (t, errnoValue einval)
+  else if ruleAttr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup rulesetFd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .ruleset rsId =>
+                match t.rulesetFind? rsId with
+                | none => (t, errnoValue ebadfd)
+                | some rs =>
+                    let mem := p.machine.cpu.mem
+                    let allowed := mem.read64 ruleAttr
+                    let parentFd := (mem.read32 (ruleAttr + 8)).toUInt64
+                    if allowed == 0 then (t, errnoValue enomsg)
+                    else if (allowed &&& ~~~rs.handledFs) != 0 then (t, errnoValue einval)
+                    else
+                      match p.fds.lookup parentFd with
+                      | none => (t, errnoValue ebadf)
+                      | some pEntry =>
+                          match pEntry.kind with
+                          | .file fileId =>
+                              match t.openFiles.lookup fileId with
+                              | none => (t, errnoValue ebadf)
+                              | some desc =>
+                                  let rs' := { rs with rules := rs.rules ++ [(desc.path, allowed)] }
+                                  (t.rulesetSet rsId rs', 0)
+                          | _ => (t, errnoValue ebadfd)
+            | _ => (t, errnoValue ebadfd)
+
+def ProcessTable.landlockRestrictSelfSyscall (t : ProcessTable) (pid rulesetFd flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup rulesetFd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .ruleset rsId =>
+                match t.rulesetFind? rsId with
+                | none => (t, errnoValue ebadfd)
+                | some rs =>
+                    if p.noNewPrivs == 0 then (t, errnoValue eperm)
+                    else
+                      let t1 := t.rulesetSet rsId { rs with restricted := true }
+                      let p' := { p with landlockDomains := p.landlockDomains + 1 }
+                      let entries' := t1.entries.map (fun e =>
+                        if e.1 == pid then (e.1, p') else e)
+                      ({ t1 with entries := entries' }, 0)
+            | _ => (t, errnoValue ebadfd)
 
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
@@ -7655,6 +7772,12 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .setrlimit resource rlim => t.setrlimitSyscall pid resource rlim
       | .futexWaitv waiters nr flags timeout clockid =>
           t.futexWaitv pid waiters nr flags timeout clockid
+      | .landlockCreateRuleset attr size flags =>
+          t.landlockCreateRulesetSyscall pid attr size flags
+      | .landlockAddRule rulesetFd ruleType ruleAttr flags =>
+          t.landlockAddRuleSyscall pid rulesetFd ruleType ruleAttr flags
+      | .landlockRestrictSelf rulesetFd flags =>
+          t.landlockRestrictSelfSyscall pid rulesetFd flags
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len

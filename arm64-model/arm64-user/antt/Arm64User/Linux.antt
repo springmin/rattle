@@ -236,6 +236,36 @@ abbrev pub sigChld : ℕ
 sigChld = 17
 abbrev pub sysFutexWaitv : ℕ
 sysFutexWaitv = 449
+abbrev pub sysLandlockCreateRuleset : ℕ
+sysLandlockCreateRuleset = 444
+abbrev pub sysLandlockAddRule : ℕ
+sysLandlockAddRule = 445
+abbrev pub sysLandlockRestrictSelf : ℕ
+sysLandlockRestrictSelf = 446
+abbrev pub landlockCreateRulesetVersion : ℕ
+landlockCreateRulesetVersion = 1
+abbrev pub landlockCreateRulesetErrata : ℕ
+landlockCreateRulesetErrata = 2
+abbrev pub landlockCreateRulesetFlagsMask : ℕ
+landlockCreateRulesetFlagsMask = 3
+abbrev pub landlockRulePathBeneath : ℕ
+landlockRulePathBeneath = 1
+abbrev pub landlockRulesetAttrMinSize : ℕ
+landlockRulesetAttrMinSize = 8
+abbrev pub landlockRulesetAttrMaxSize : ℕ
+landlockRulesetAttrMaxSize = 16
+abbrev pub landlockAccessFsSupportedMask : ℕ
+landlockAccessFsSupportedMask = 32767
+abbrev pub landlockAccessNetSupportedMask : ℕ
+landlockAccessNetSupportedMask = 3
+abbrev pub landlockAbiVersion : ℕ
+landlockAbiVersion = 1
+abbrev pub landlockErrataMask : ℕ
+landlockErrataMask = 15
+abbrev pub enomsg : ℕ
+enomsg = 42
+abbrev pub ebadfd : ℕ
+ebadfd = 77
 abbrev pub futexWaitvMax : ℕ
 futexWaitvMax = 128
 abbrev pub futex2SizeMask : ℕ

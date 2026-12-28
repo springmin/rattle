@@ -622,6 +622,12 @@ set +e; "$runner" "$tmp/futex_waitv"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "futex_waitv failed: exit=$rc" >&2; exit 1; }
 echo "ok futex_waitv: exit=$rc"
 
+# landlock: create_ruleset/add_rule/restrict_self core (QEMU self-skip)
+build "$here/syscalls/landlock.S" "$tmp/landlock"
+set +e; "$runner" "$tmp/landlock"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "landlock failed: exit=$rc" >&2; exit 1; }
+echo "ok landlock: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

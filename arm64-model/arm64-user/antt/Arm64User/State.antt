@@ -173,6 +173,28 @@ abbrev pub futex2Private : ℕ
 futex2Private = 128
 abbrev pub futexWaitvStride : ℕ
 futexWaitvStride = 4
+abbrev pub landlockCreateRulesetVersion : ℕ
+landlockCreateRulesetVersion = 1
+abbrev pub landlockCreateRulesetErrata : ℕ
+landlockCreateRulesetErrata = 2
+abbrev pub landlockRulePathBeneath : ℕ
+landlockRulePathBeneath = 1
+abbrev pub landlockRulesetAttrMinSize : ℕ
+landlockRulesetAttrMinSize = 8
+abbrev pub landlockRulesetAttrMaxSize : ℕ
+landlockRulesetAttrMaxSize = 16
+abbrev pub landlockAccessFsSupportedMask : ℕ
+landlockAccessFsSupportedMask = 32767
+abbrev pub landlockAccessNetSupportedMask : ℕ
+landlockAccessNetSupportedMask = 3
+abbrev pub landlockAbiVersion : ℕ
+landlockAbiVersion = 1
+abbrev pub landlockErrataMask : ℕ
+landlockErrataMask = 15
+abbrev pub enomsg : ℕ
+enomsg = 42
+abbrev pub ebadfd : ℕ
+ebadfd = 77
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -204,6 +226,7 @@ pub data FdKind : Type 0 where
   pidfd : (targetPid : ℕ) → FdKind
   timerfd : (timerId : ℕ) → FdKind
   socket : (socketId : ℕ) → FdKind
+  llruleset : (rulesetId : ℕ) → FdKind
 
 pub record FdEntry : Type 0 where
   kind : FdKind
@@ -354,6 +377,18 @@ Rlimit-default resource =
       (record { cur = 8388608; max = rlimInfinity })
       (record { cur = rlimInfinity; max = rlimInfinity }))
 
+pub record RulesetState : Type 0 where
+  present : Bool
+  handledFs : ℕ
+  handledNet : ℕ
+  restricted : Bool
+  ruleCount : ℕ
+
+unfoldable pub RulesetState-empty : RulesetState
+RulesetState-empty = record {
+  present = false; handledFs = zero; handledNet = zero;
+  restricted = false; ruleCount = zero }
+
 -- Open file descriptions and backing file data (word-addressed memory).
 
 -- Inotify watch and event state (word-addressed model paths/names).
@@ -415,6 +450,8 @@ pub record Process : Type 0 where
   memory : Memory
   fds : FdTable
   pendingSignals : SignalList
+  noNewPrivs : Bool
+  landlockDomains : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -433,7 +470,9 @@ Process-empty = record {
   threads = one;
   memory = Memory-empty;
   fds = FdTable-initial;
-  pendingSignals = noSignal }
+  pendingSignals = noSignal;
+  noNewPrivs = false;
+  landlockDomains = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -499,6 +538,8 @@ pub record Table : Type 0 where
   locks : (fileId : ℕ) → LockState
   rlimits : (resource : ℕ) → RlimitState
   futexWaitCount : ℕ
+  rulesets : (rulesetId : ℕ) → RulesetState
+  nextRulesetId : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -525,7 +566,9 @@ Table-empty = record {
   nextPort = 40000;
   locks = λ _. LockState-empty;
   rlimits = Rlimit-default;
-  futexWaitCount = zero }
+  futexWaitCount = zero;
+  rulesets = λ _. RulesetState-empty;
+  nextRulesetId = one }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -552,7 +595,9 @@ Table-initial = record {
   nextPort = 40000;
   locks = λ _. LockState-empty;
   rlimits = Rlimit-default;
-  futexWaitCount = zero }
+  futexWaitCount = zero;
+  rulesets = λ _. RulesetState-empty;
+  nextRulesetId = one }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -702,6 +747,9 @@ pub data SyscallName : Type 0 where
   getrlimit : SyscallName
   setrlimit : SyscallName
   futexWaitv : SyscallName
+  landlockCreateRuleset : SyscallName
+  landlockAddRule : SyscallName
+  landlockRestrictSelf : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -773,6 +821,9 @@ decodeSyscall number =
   (cond (natEq number 163) getrlimit
   (cond (natEq number 164) setrlimit
   (cond (natEq number 449) futexWaitv
+  (cond (natEq number 444) landlockCreateRuleset
+  (cond (natEq number 445) landlockAddRule
+  (cond (natEq number 446) landlockRestrictSelf
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -782,7 +833,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -889,6 +940,10 @@ FdKind-timerfdId _ = zero
 unfoldable pub FdKind-socketId : (k : FdKind) → ℕ
 FdKind-socketId (socket socketId) = socketId
 FdKind-socketId _ = zero
+
+unfoldable pub FdKind-rulesetId : (k : FdKind) → ℕ
+FdKind-rulesetId (llruleset rulesetId) = rulesetId
+FdKind-rulesetId _ = zero
 unfoldable pub FdTable-hasReadRef : (fds : FdTable) (pipeId fuel fd : ℕ) → Bool
 FdTable-hasReadRef fds pipeId zero fd = false
 FdTable-hasReadRef fds pipeId (suc k) fd =
@@ -1023,6 +1078,7 @@ SysRead-kind t c (inotify inotifyId) = SysInotifyRead t c inotifyId
 SysRead-kind t c (pidfd _) = (t, errnoValue 22)
 SysRead-kind t c (timerfd timerId) = SysTimerfdRead t c timerId
 SysRead-kind t c (socket socketId) = SysSocketRecvFrom t c socketId
+SysRead-kind t c (llruleset _) = (t, errnoValue 9)
 SysRead-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-putCurrentAndFileRead t c fileId)
@@ -1054,6 +1110,7 @@ SysWrite-kind t c (inotify _) = (t, errnoValue 9)
 SysWrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysWrite-kind t c (timerfd _) = (t, errnoValue 22)
 SysWrite-kind t c (socket socketId) = SysSocketSendTo t c socketId
+SysWrite-kind t c (llruleset _) = (t, errnoValue 9)
 SysWrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-writeFile t c fileId)
@@ -1080,6 +1137,7 @@ SysPread-kind t c (inotify _) = (t, errnoValue 9)
 SysPread-kind t c (pidfd _) = (t, errnoValue 9)
 SysPread-kind t c (timerfd _) = (t, errnoValue 9)
 SysPread-kind t c (socket _) = (t, errnoValue 9)
+SysPread-kind t c (llruleset _) = (t, errnoValue 9)
 SysPread-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadFile t c fileId)
@@ -1108,6 +1166,7 @@ SysPwrite-kind t c (inotify _) = (t, errnoValue 9)
 SysPwrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (timerfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (socket _) = (t, errnoValue 9)
+SysPwrite-kind t c (llruleset _) = (t, errnoValue 9)
 SysPwrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwriteFile t c fileId)
@@ -1135,6 +1194,7 @@ SysLseek-kind t c (inotify _) = (t, errnoValue 9)
 SysLseek-kind t c (pidfd _) = (t, errnoValue 9)
 SysLseek-kind t c (timerfd _) = (t, errnoValue 9)
 SysLseek-kind t c (socket _) = (t, errnoValue 9)
+SysLseek-kind t c (llruleset _) = (t, errnoValue 9)
 SysLseek-kind t c (file fileId) =
   cond (natEq c.a2 zero || natEq c.a2 one || natEq c.a2 2)
     (Table-lseekFile t c fileId)
@@ -1155,6 +1215,7 @@ SysClose-kind t c (inotify _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (pidfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (timerfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (socket _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (llruleset _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 
 unfoldable pub SysClose : (t : Table) (c : Call) → Table × ℕ
 SysClose t c = SysClose-kind t c (FdTable-lookup t.current.fds c.a0).kind
@@ -1198,6 +1259,7 @@ FdKind-tag (inotify _) = 7
 FdKind-tag (pidfd _) = 8
 FdKind-tag (timerfd _) = 9
 FdKind-tag (socket _) = 10
+FdKind-tag (llruleset _) = 11
 
 unfoldable pub FdKind-fileId : (k : FdKind) → ℕ
 FdKind-fileId (file fileId) = fileId
@@ -1254,6 +1316,7 @@ SysPreadv2-kind t c (inotify _) = (t, errnoValue 9)
 SysPreadv2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (timerfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (socket _) = (t, errnoValue 9)
+SysPreadv2-kind t c (llruleset _) = (t, errnoValue 9)
 SysPreadv2-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadv2File t c fileId)
@@ -1291,6 +1354,7 @@ SysPwritev2-kind t c (inotify _) = (t, errnoValue 9)
 SysPwritev2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (timerfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (socket _) = (t, errnoValue 9)
+SysPwritev2-kind t c (llruleset _) = (t, errnoValue 9)
 SysPwritev2-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwritev2File t c fileId)
@@ -1402,6 +1466,7 @@ SysExecveat-empty t c (inotify _) = (t, errnoValue 13)
 SysExecveat-empty t c (pidfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (timerfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (socket _) = (t, errnoValue 13)
+SysExecveat-empty t c (llruleset _) = (t, errnoValue 9)
 SysExecveat-empty t c (file fileId) =
   cond (t.openFiles fileId).isDir
     (t, errnoValue 13)
@@ -2181,6 +2246,98 @@ SysFutexWaitv t c =
       (t, errnoValue 22))
     (t, errnoValue 22)
 
+unfoldable pub SysLandlockCreateRuleset : (t : Table) (c : Call) → Table × ℕ
+SysLandlockCreateRuleset t c =
+  cond (natEq c.a2 landlockCreateRulesetVersion)
+    (cond (cond (natEq c.a0 zero) (natEq c.a1 zero) false)
+      (t, landlockAbiVersion) (t, errnoValue 22))
+    (cond (natEq c.a2 landlockCreateRulesetErrata)
+      (cond (cond (natEq c.a0 zero) (natEq c.a1 zero) false)
+        (t, landlockErrataMask) (t, errnoValue 22))
+      (cond (natEq c.a2 zero)
+        (cond (natEq c.a0 zero) (t, errnoValue 14)
+          (cond (natLe landlockRulesetAttrMinSize c.a1)
+            (cond (natLe c.a1 landlockRulesetAttrMaxSize)
+              (let mem = t.current.memory in
+               let hf = Memory-read mem c.a0 in
+               let hn = cond (natLe 16 c.a1) (Memory-read mem (c.a0 + one)) zero in
+               cond (cond (natEq (bit_and hf landlockAccessFsSupportedMask) hf)
+                       (natEq (bit_and hn landlockAccessNetSupportedMask) hn) false)
+                 (cond (cond (natEq hf zero) (natEq hn zero) false)
+                   (t, errnoValue 42)
+                   (let fds = t.current.fds in
+                    let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+                    let entry : FdEntry = record {
+                      kind = llruleset t.nextRulesetId; cloexec = false } in
+                    let fds' = FdTable-set fds fd entry in
+                    let rs : RulesetState = record RulesetState-empty {
+                      present = true; handledFs = hf; handledNet = hn } in
+                    let rss' : (x : ℕ) → RulesetState =
+                      λ x. cond (natEq x t.nextRulesetId) rs (t.rulesets x) in
+                    let t1 = record t {
+                      rulesets = rss'; nextRulesetId = t.nextRulesetId + one } in
+                    (Table-putCurrent t1 (Process-setFds t.current fds'), fd)))
+                 (t, errnoValue 22))
+              (t, errnoValue 7))
+            (t, errnoValue 22)))
+        (t, errnoValue 22)))
+
+unfoldable pub SysLandlockAddRule-rs : (t : Table) (c : Call) (rsId : ℕ)
+    (rs : RulesetState) → Table × ℕ
+SysLandlockAddRule-rs t c rsId rs =
+  cond (natEq c.a3 zero)
+    (cond (natEq c.a1 landlockRulePathBeneath)
+      (cond (natEq c.a2 zero) (t, errnoValue 14)
+        (let allowed = Memory-read t.current.memory c.a2 in
+         let parentFd = Memory-read t.current.memory (c.a2 + one) in
+         cond (natEq allowed zero) (t, errnoValue 42)
+           (cond (natEq (bit_and allowed rs.handledFs) allowed)
+             (let pe = FdTable-lookup t.current.fds parentFd in
+              cond (natEq (FdKind-tag pe.kind) zero) (t, errnoValue 9)
+                (cond (natEq (FdKind-tag pe.kind) one)
+                  (let rss' : (x : ℕ) → RulesetState =
+                     λ x. cond (natEq x rsId)
+                       (record rs { ruleCount = rs.ruleCount + one }) (t.rulesets x) in
+                   (record t { rulesets = rss' }, zero))
+                  (t, errnoValue 77)))
+             (t, errnoValue 22))))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysLandlockAddRule : (t : Table) (c : Call) → Table × ℕ
+SysLandlockAddRule t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) zero) (t, errnoValue 9)
+    (cond (natEq (FdKind-tag e.kind) 11)
+      (let rsId = FdKind-rulesetId e.kind in
+       let rs = t.rulesets rsId in
+       cond rs.present
+         (SysLandlockAddRule-rs t c rsId rs)
+         (t, errnoValue 77))
+      (t, errnoValue 77))
+
+unfoldable pub SysLandlockRestrictSelf : (t : Table) (c : Call) → Table × ℕ
+SysLandlockRestrictSelf t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) zero) (t, errnoValue 9)
+    (cond (natEq (FdKind-tag e.kind) 11)
+      (let rsId = FdKind-rulesetId e.kind in
+       let rs = t.rulesets rsId in
+       cond rs.present
+         (cond (natEq c.a1 zero)
+           (cond t.current.noNewPrivs
+             (let rss' : (x : ℕ) → RulesetState =
+                λ x. cond (natEq x rsId)
+                  (record rs { restricted = true }) (t.rulesets x) in
+              let t1 = record t { rulesets = rss' } in
+              let p' = record t.current {
+                landlockDomains = t.current.landlockDomains + one } in
+              (Table-putCurrent t1 p', zero))
+             (t, errnoValue 1))
+           (t, errnoValue 22))
+         (t, errnoValue 77))
+      (t, errnoValue 77))
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -2224,6 +2381,9 @@ dispatch t c processMadvise = SysProcessMadvise t c
 dispatch t c getrlimit = SysGetrlimit t c
 dispatch t c setrlimit = SysSetrlimit t c
 dispatch t c futexWaitv = SysFutexWaitv t c
+dispatch t c landlockCreateRuleset = SysLandlockCreateRuleset t c
+dispatch t c landlockAddRule = SysLandlockAddRule t c
+dispatch t c landlockRestrictSelf = SysLandlockRestrictSelf t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -3355,6 +3515,123 @@ callWaitvBadClock = record { number = 449; a0 = 200; a1 = one; a2 = zero;
 unfoldable pub callWaitvNull : Call
 callWaitvNull = record { number = 449; a0 = zero; a1 = one; a2 = zero;
   a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub landlockMem : Memory
+landlockMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (s0) 200 3) 201 0) 210 2) 211 3) 220 4) 221 3) 230 0) 231 3) 240 0) 241 0) 250 32768) 260 2) 261 99) 270 2) 271 0
+
+unfoldable pub demoLandlockTable : Table
+demoLandlockTable = record demoTable {
+  current = record demoTable.current { memory = landlockMem } }
+
+unfoldable pub callLLVersion : Call
+callLLVersion = record { number = 444; a0 = zero; a1 = zero; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLErrata : Call
+callLLErrata = record { number = 444; a0 = zero; a1 = zero; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLVersionBadAttr : Call
+callLLVersionBadAttr = record { number = 444; a0 = 200; a1 = zero; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLCreate : Call
+callLLCreate = record { number = 444; a0 = 200; a1 = 8; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLCreateNullAttr : Call
+callLLCreateNullAttr = record { number = 444; a0 = zero; a1 = 8; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLCreateSmallSize : Call
+callLLCreateSmallSize = record { number = 444; a0 = 200; a1 = 4; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLCreateBigSize : Call
+callLLCreateBigSize = record { number = 444; a0 = 200; a1 = 17; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLCreateEmpty : Call
+callLLCreateEmpty = record { number = 444; a0 = 240; a1 = 8; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLCreateBadBits : Call
+callLLCreateBadBits = record { number = 444; a0 = 250; a1 = 8; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLCreateBadFlags : Call
+callLLCreateBadFlags = record { number = 444; a0 = 200; a1 = 8; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterLLCreate : Table
+afterLLCreate = (runSyscall demoLandlockTable callLLCreate).0
+
+unfoldable pub callLLAdd : Call
+callLLAdd = record { number = 445; a0 = 4; a1 = one; a2 = 210; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddNotSubset : Call
+callLLAddNotSubset = record { number = 445; a0 = 4; a1 = one; a2 = 220; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddEmpty : Call
+callLLAddEmpty = record { number = 445; a0 = 4; a1 = one; a2 = 230; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddBadType : Call
+callLLAddBadType = record { number = 445; a0 = 4; a1 = 2; a2 = 210; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddBadFlags : Call
+callLLAddBadFlags = record { number = 445; a0 = 4; a1 = one; a2 = 210; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddBadRulesetFd : Call
+callLLAddBadRulesetFd = record { number = 445; a0 = 3; a1 = one; a2 = 210; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddMissingFd : Call
+callLLAddMissingFd = record { number = 445; a0 = 99; a1 = one; a2 = 210; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddBadParent : Call
+callLLAddBadParent = record { number = 445; a0 = 4; a1 = one; a2 = 260; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddNonFileParent : Call
+callLLAddNonFileParent = record { number = 445; a0 = 4; a1 = one; a2 = 270; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLLAddNullAttr : Call
+callLLAddNullAttr = record { number = 445; a0 = 4; a1 = one; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub afterLLAdd : Table
+afterLLAdd = (runSyscall afterLLCreate callLLAdd).0
+
+unfoldable pub demoLLPrivTable : Table
+demoLLPrivTable = record afterLLCreate {
+  current = record afterLLCreate.current { noNewPrivs = true } }
+
+unfoldable pub demoLLAddedPrivTable : Table
+demoLLAddedPrivTable = record afterLLAdd {
+  current = record afterLLAdd.current { noNewPrivs = true } }
+
+unfoldable pub callLLRestrict : Call
+callLLRestrict = record { number = 446; a0 = 4; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLRestrictBadFlags : Call
+callLLRestrictBadFlags = record { number = 446; a0 = 4; a1 = one; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLRestrictBadFd : Call
+callLLRestrictBadFd = record { number = 446; a0 = 3; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLLRestrictMissingFd : Call
+callLLRestrictMissingFd = record { number = 446; a0 = 99; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -9972,3 +10249,609 @@ unfolding runSyscall decodeSyscall dispatch SysFutexWaitv FutexWaitvCheck FutexW
   callWaitvTimeoutValid callWaitvSysFlags callWaitvNrZero callWaitvNrBig
   callWaitvBadClock callWaitvNull
 run_waitv_null_waiters = refl
+
+-- ## Landlock ruleset, add_rule and restrict_self state transition theorems
+
+decode_landlock_create_ruleset : decodeSyscall 444 ≡ landlockCreateRuleset
+unfolding decodeSyscall natEq
+decode_landlock_create_ruleset = refl
+
+decode_landlock_add_rule : decodeSyscall 445 ≡ landlockAddRule
+unfolding decodeSyscall natEq
+decode_landlock_add_rule = refl
+
+decode_landlock_restrict_self : decodeSyscall 446 ≡ landlockRestrictSelf
+unfolding decodeSyscall natEq
+decode_landlock_restrict_self = refl
+
+run_ll_version_code : (runSyscall demoTable callLLVersion).1 ≡ landlockAbiVersion
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_version_code = refl
+
+run_ll_errata_code : (runSyscall demoTable callLLErrata).1 ≡ landlockErrataMask
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_errata_code = refl
+
+run_ll_version_bad_attr : (runSyscall demoTable callLLVersionBadAttr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_version_bad_attr = refl
+
+run_ll_create_code : (runSyscall demoLandlockTable callLLCreate).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_code = refl
+
+run_ll_create_fd4_tag : FdKind-tag (((runSyscall demoLandlockTable callLLCreate).0.current.fds).entry 4).kind ≡ 11
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_fd4_tag = refl
+
+run_ll_create_fd4_id : FdKind-rulesetId (((runSyscall demoLandlockTable callLLCreate).0.current.fds).entry 4).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_fd4_id = refl
+
+run_ll_create_next_id : (runSyscall demoLandlockTable callLLCreate).0.nextRulesetId ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_next_id = refl
+
+run_ll_create_present : ((runSyscall demoLandlockTable callLLCreate).0.rulesets one).present ≡ true
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_present = refl
+
+run_ll_create_handled_fs : ((runSyscall demoLandlockTable callLLCreate).0.rulesets one).handledFs ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_handled_fs = refl
+
+run_ll_create_handled_net : ((runSyscall demoLandlockTable callLLCreate).0.rulesets one).handledNet ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_handled_net = refl
+
+run_ll_create_restricted : ((runSyscall demoLandlockTable callLLCreate).0.rulesets one).restricted ≡ false
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_restricted = refl
+
+run_ll_create_rule_count : ((runSyscall demoLandlockTable callLLCreate).0.rulesets one).ruleCount ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_rule_count = refl
+
+run_ll_create_null_attr : (runSyscall demoLandlockTable callLLCreateNullAttr).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_null_attr = refl
+
+run_ll_create_small_size : (runSyscall demoLandlockTable callLLCreateSmallSize).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_small_size = refl
+
+run_ll_create_big_size : (runSyscall demoLandlockTable callLLCreateBigSize).1 ≡ errnoValue 7
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_big_size = refl
+
+run_ll_create_empty : (runSyscall demoLandlockTable callLLCreateEmpty).1 ≡ errnoValue 42
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_empty = refl
+
+run_ll_create_bad_bits : (runSyscall demoLandlockTable callLLCreateBadBits).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_bad_bits = refl
+
+run_ll_create_bad_flags : (runSyscall demoLandlockTable callLLCreateBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_create_bad_flags = refl
+
+run_ll_add_code : (runSyscall afterLLCreate callLLAdd).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_code = refl
+
+run_ll_add_rule_count : ((runSyscall afterLLCreate callLLAdd).0.rulesets one).ruleCount ≡ one
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_rule_count = refl
+
+run_ll_add_not_subset : (runSyscall afterLLCreate callLLAddNotSubset).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_not_subset = refl
+
+run_ll_add_empty : (runSyscall afterLLCreate callLLAddEmpty).1 ≡ errnoValue 42
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_empty = refl
+
+run_ll_add_bad_type : (runSyscall afterLLCreate callLLAddBadType).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_bad_type = refl
+
+run_ll_add_bad_flags : (runSyscall afterLLCreate callLLAddBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_bad_flags = refl
+
+run_ll_add_bad_ruleset_fd : (runSyscall afterLLCreate callLLAddBadRulesetFd).1 ≡ errnoValue 77
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_bad_ruleset_fd = refl
+
+run_ll_add_missing_fd : (runSyscall afterLLCreate callLLAddMissingFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_missing_fd = refl
+
+run_ll_add_bad_parent : (runSyscall afterLLCreate callLLAddBadParent).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_bad_parent = refl
+
+run_ll_add_nonfile_parent : (runSyscall afterLLCreate callLLAddNonFileParent).1 ≡ errnoValue 77
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_nonfile_parent = refl
+
+run_ll_add_null_attr : (runSyscall afterLLCreate callLLAddNullAttr).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_add_null_attr = refl
+
+run_ll_restrict_code : (runSyscall demoLLAddedPrivTable callLLRestrict).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_code = refl
+
+run_ll_restrict_flag : ((runSyscall demoLLAddedPrivTable callLLRestrict).0.rulesets one).restricted ≡ true
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_flag = refl
+
+run_ll_restrict_rule_count : ((runSyscall demoLLAddedPrivTable callLLRestrict).0.rulesets one).ruleCount ≡ one
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_rule_count = refl
+
+run_ll_restrict_domains : (runSyscall demoLLAddedPrivTable callLLRestrict).0.current.landlockDomains ≡ one
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_domains = refl
+
+run_ll_restrict_nopriv : (runSyscall afterLLCreate callLLRestrict).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_nopriv = refl
+
+run_ll_restrict_bad_flags : (runSyscall demoLLPrivTable callLLRestrictBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_bad_flags = refl
+
+run_ll_restrict_bad_fd : (runSyscall demoLLPrivTable callLLRestrictBadFd).1 ≡ errnoValue 77
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_bad_fd = refl
+
+run_ll_restrict_missing_fd : (runSyscall demoLLPrivTable callLLRestrictMissingFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlockAddRule
+  SysLandlockAddRule-rs SysLandlockRestrictSelf FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty RulesetState-empty natEq natLe errnoValue demoTable
+  demoLandlockTable landlockMem Table-initial Process-initial Process-empty s0 file1
+  demoFds callLLVersion callLLErrata callLLVersionBadAttr callLLCreate
+  callLLCreateNullAttr callLLCreateSmallSize callLLCreateBigSize callLLCreateEmpty
+  callLLCreateBadBits callLLCreateBadFlags afterLLCreate callLLAdd callLLAddNotSubset
+  callLLAddEmpty callLLAddBadType callLLAddBadFlags callLLAddBadRulesetFd
+  callLLAddMissingFd callLLAddBadParent callLLAddNonFileParent callLLAddNullAttr
+  afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
+  callLLRestrictBadFd callLLRestrictMissingFd
+run_ll_restrict_missing_fd = refl

@@ -22,6 +22,7 @@ inductive FdKind where
   | timerfd (timerId : UInt64)
   | inotify (inotifyId : UInt64)
   | pidfd (targetPid : UInt64)
+  | ruleset (rulesetId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
