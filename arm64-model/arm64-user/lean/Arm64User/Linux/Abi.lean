@@ -199,6 +199,8 @@ abbrev msInvalidate : UInt64 := 2
 abbrev msSync : UInt64 := 4
 abbrev msyncSupportedFlagsMask : UInt64 := 7
 abbrev sysPrlimit64 : UInt64 := 261
+abbrev sysGetrlimit : UInt64 := 163
+abbrev sysSetrlimit : UInt64 := 164
 abbrev sysGetrandom : UInt64 := 278
 abbrev sysRseq : UInt64 := 293
 

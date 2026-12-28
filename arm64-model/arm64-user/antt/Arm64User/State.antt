@@ -155,6 +155,14 @@ abbrev pub madvCollapse : ℕ
 madvCollapse = 25
 abbrev pub madviseMaxLen : ℕ
 madviseMaxLen = 16777216
+abbrev pub rlimInfinity : ℕ
+rlimInfinity = 18446744073709551615
+abbrev pub rlimitNlimits : ℕ
+rlimitNlimits = 16
+abbrev pub rlimitNofile : ℕ
+rlimitNofile = 7
+abbrev pub rlimitStack : ℕ
+rlimitStack = 3
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -324,6 +332,18 @@ pub record LockState : Type 0 where
 unfoldable pub LockState-empty : LockState
 LockState-empty = record { held = false; ownerFd = zero; mode = zero }
 
+pub record RlimitState : Type 0 where
+  cur : ℕ
+  max : ℕ
+
+unfoldable pub Rlimit-default : (resource : ℕ) → RlimitState
+Rlimit-default resource =
+  cond (natEq resource rlimitNofile)
+    (record { cur = 1024; max = 4096 })
+    (cond (natEq resource rlimitStack)
+      (record { cur = 8388608; max = rlimInfinity })
+      (record { cur = rlimInfinity; max = rlimInfinity }))
+
 -- Open file descriptions and backing file data (word-addressed memory).
 
 -- Inotify watch and event state (word-addressed model paths/names).
@@ -467,6 +487,7 @@ pub record Table : Type 0 where
   nextSocketId : ℕ
   nextPort : ℕ
   locks : (fileId : ℕ) → LockState
+  rlimits : (resource : ℕ) → RlimitState
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -491,7 +512,8 @@ Table-empty = record {
   sockets = λ _. SocketState-empty;
   nextSocketId = one;
   nextPort = 40000;
-  locks = λ _. LockState-empty }
+  locks = λ _. LockState-empty;
+  rlimits = Rlimit-default }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -516,7 +538,8 @@ Table-initial = record {
   sockets = λ _. SocketState-empty;
   nextSocketId = one;
   nextPort = 40000;
-  locks = λ _. LockState-empty }
+  locks = λ _. LockState-empty;
+  rlimits = Rlimit-default }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -663,6 +686,8 @@ pub data SyscallName : Type 0 where
   mincore : SyscallName
   mremap : SyscallName
   processMadvise : SyscallName
+  getrlimit : SyscallName
+  setrlimit : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -731,6 +756,8 @@ decodeSyscall number =
   (cond (natEq number 232) mincore
   (cond (natEq number 216) mremap
   (cond (natEq number 440) processMadvise
+  (cond (natEq number 163) getrlimit
+  (cond (natEq number 164) setrlimit
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -740,7 +767,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2070,6 +2097,30 @@ SysProcessMadvise t c =
       (t, errnoValue 22))
     (t, errnoValue 22)
 
+unfoldable pub SysGetrlimit : (t : Table) (c : Call) → Table × ℕ
+SysGetrlimit t c =
+  cond (natLe c.a0 15)
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (let lim = t.rlimits c.a0 in
+       let m = Memory-write (Memory-write t.current.memory c.a1 lim.cur)
+         (c.a1 + one) lim.max in
+       (Table-putCurrent t (Process-setMemory t.current m), zero)))
+    (t, errnoValue 22)
+
+unfoldable pub SysSetrlimit : (t : Table) (c : Call) → Table × ℕ
+SysSetrlimit t c =
+  cond (natLe c.a0 15)
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (let cur = Memory-read t.current.memory c.a1 in
+       let max = Memory-read t.current.memory (c.a1 + one) in
+       cond (natLe cur max)
+         (let lim : RlimitState = record { cur = cur; max = max } in
+          let rls' : (x : ℕ) → RlimitState =
+            λ x. cond (natEq x c.a0) lim (t.rlimits x) in
+          (record t { rlimits = rls' }, zero))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -2110,6 +2161,8 @@ dispatch t c memfdSecret = SysMemfdSecret t c
 dispatch t c mincore = SysMincore t c
 dispatch t c mremap = SysMremap t c
 dispatch t c processMadvise = SysProcessMadvise t c
+dispatch t c getrlimit = SysGetrlimit t c
+dispatch t c setrlimit = SysSetrlimit t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -3129,6 +3182,55 @@ callPMAdviceHuge = record { number = 440; a0 = 4; a1 = 8; a2 = 16777217;
 unfoldable pub callPMAdviceZeroLen : Call
 callPMAdviceZeroLen = record { number = 440; a0 = 4; a1 = 8; a2 = zero;
   a3 = madvDontneed; a4 = zero; a5 = zero }
+
+unfoldable pub rlimSetMem : Memory
+rlimSetMem = Memory-write (Memory-write s0 64 2048) 65 4096
+
+unfoldable pub demoRlimitSetTable : Table
+demoRlimitSetTable = record demoTable {
+  current = record demoTable.current { memory = rlimSetMem } }
+
+unfoldable pub rlimBadMem : Memory
+rlimBadMem = Memory-write (Memory-write s0 64 5000) 65 4096
+
+unfoldable pub demoRlimitBadTable : Table
+demoRlimitBadTable = record demoTable {
+  current = record demoTable.current { memory = rlimBadMem } }
+
+unfoldable pub callGetrlimitNofile : Call
+callGetrlimitNofile = record { number = 163; a0 = 7; a1 = 64; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callGetrlimitStack : Call
+callGetrlimitStack = record { number = 163; a0 = 3; a1 = 70; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callGetrlimitDefault : Call
+callGetrlimitDefault = record { number = 163; a0 = zero; a1 = 80; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callGetrlimitInvalid : Call
+callGetrlimitInvalid = record { number = 163; a0 = 16; a1 = 64; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callGetrlimitNull : Call
+callGetrlimitNull = record { number = 163; a0 = 7; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetrlimitNofile : Call
+callSetrlimitNofile = record { number = 164; a0 = 7; a1 = 64; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetrlimitInvalid : Call
+callSetrlimitInvalid = record { number = 164; a0 = 16; a1 = 64; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetrlimitNull : Call
+callSetrlimitNull = record { number = 164; a0 = 7; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterRlimitSet : Table
+afterRlimitSet = (runSyscall demoRlimitSetTable callSetrlimitNofile).0
 
 -- ## Decoding and dispatcher theorems
 
@@ -9341,3 +9443,202 @@ unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdvi
   callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
   SysPidfdOpen
 run_pmadv_zero_len_word8 = refl
+
+-- ## getrlimit and setrlimit state transition theorems
+
+decode_getrlimit : decodeSyscall 163 ≡ getrlimit
+unfolding decodeSyscall natEq
+decode_getrlimit = refl
+
+decode_setrlimit : decodeSyscall 164 ≡ setrlimit
+unfolding decodeSyscall natEq
+decode_setrlimit = refl
+
+run_getrlimit_nofile_code : (runSyscall demoTable callGetrlimitNofile).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_nofile_code = refl
+
+run_getrlimit_nofile_cur : Memory-read ((runSyscall demoTable callGetrlimitNofile).0.current.memory) 64 ≡ 1024
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_nofile_cur = refl
+
+run_getrlimit_nofile_max : Memory-read ((runSyscall demoTable callGetrlimitNofile).0.current.memory) 65 ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_nofile_max = refl
+
+run_getrlimit_stack_code : (runSyscall demoTable callGetrlimitStack).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_stack_code = refl
+
+run_getrlimit_stack_cur : Memory-read ((runSyscall demoTable callGetrlimitStack).0.current.memory) 70 ≡ 8388608
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_stack_cur = refl
+
+run_getrlimit_stack_max : Memory-read ((runSyscall demoTable callGetrlimitStack).0.current.memory) 71 ≡ rlimInfinity
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_stack_max = refl
+
+run_getrlimit_default_code : (runSyscall demoTable callGetrlimitDefault).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_default_code = refl
+
+run_getrlimit_default_cur : Memory-read ((runSyscall demoTable callGetrlimitDefault).0.current.memory) 80 ≡ rlimInfinity
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_default_cur = refl
+
+run_getrlimit_default_max : Memory-read ((runSyscall demoTable callGetrlimitDefault).0.current.memory) 81 ≡ rlimInfinity
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_default_max = refl
+
+run_getrlimit_invalid : (runSyscall demoTable callGetrlimitInvalid).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_invalid = refl
+
+run_getrlimit_null : (runSyscall demoTable callGetrlimitNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_null = refl
+
+run_setrlimit_nofile_code : (runSyscall demoRlimitSetTable callSetrlimitNofile).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_setrlimit_nofile_code = refl
+
+run_setrlimit_nofile_cur : ((runSyscall demoRlimitSetTable callSetrlimitNofile).0.rlimits 7).cur ≡ 2048
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_setrlimit_nofile_cur = refl
+
+run_setrlimit_nofile_max : ((runSyscall demoRlimitSetTable callSetrlimitNofile).0.rlimits 7).max ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_setrlimit_nofile_max = refl
+
+run_setrlimit_other_unchanged : ((runSyscall demoRlimitSetTable callSetrlimitNofile).0.rlimits 3).cur ≡ 8388608
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_setrlimit_other_unchanged = refl
+
+run_setrlimit_invalid : (runSyscall demoRlimitSetTable callSetrlimitInvalid).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_setrlimit_invalid = refl
+
+run_setrlimit_null : (runSyscall demoRlimitSetTable callSetrlimitNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_setrlimit_null = refl
+
+run_setrlimit_cur_gt_max : (runSyscall demoRlimitBadTable callSetrlimitNofile).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_setrlimit_cur_gt_max = refl
+
+run_getrlimit_after_set_code : (runSyscall afterRlimitSet callGetrlimitNofile).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_after_set_code = refl
+
+run_getrlimit_after_set_cur : Memory-read ((runSyscall afterRlimitSet callGetrlimitNofile).0.current.memory) 64 ≡ 2048
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_after_set_cur = refl
+
+run_getrlimit_after_set_max : Memory-read ((runSyscall afterRlimitSet callGetrlimitNofile).0.current.memory) 65 ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysGetrlimit SysSetrlimit Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty Rlimit-default natEq natLe
+  errnoValue demoTable demoRlimitSetTable demoRlimitBadTable rlimSetMem rlimBadMem
+  Table-initial Process-initial Process-empty s0 file1 demoFds callGetrlimitNofile
+  callGetrlimitStack callGetrlimitDefault callGetrlimitInvalid callGetrlimitNull
+  callSetrlimitNofile callSetrlimitInvalid callSetrlimitNull afterRlimitSet
+run_getrlimit_after_set_max = refl

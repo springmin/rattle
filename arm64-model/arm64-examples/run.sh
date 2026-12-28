@@ -610,6 +610,12 @@ set +e; "$runner" "$tmp/process_madvise"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "process_madvise failed: exit=$rc" >&2; exit 1; }
 echo "ok process_madvise: exit=$rc"
 
+# getrlimit/setrlimit: default/updated limits and validation
+build "$here/syscalls/rlimit.S" "$tmp/rlimit"
+set +e; "$runner" "$tmp/rlimit"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "rlimit failed: exit=$rc" >&2; exit 1; }
+echo "ok rlimit: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

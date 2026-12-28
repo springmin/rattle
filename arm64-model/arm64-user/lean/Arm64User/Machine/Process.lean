@@ -1045,6 +1045,24 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
       let frameAddr := p.machine.cpu.sp
       let p' := p.returnFromSignalHandler frameAddr
       (p', 0)
+  | .getrlimit resource rlim =>
+      if resource >= rlimitNlimits then (p, errnoValue einval)
+      else if rlim == 0 then (p, errnoValue efault)
+      else
+        let lim := rlimitGet p.rlimits resource
+        let mem := rlimitWrite p.machine.cpu.mem rlim lim
+        ({ p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }, 0)
+  | .setrlimit resource rlim =>
+      if resource >= rlimitNlimits then (p, errnoValue einval)
+      else if rlim == 0 then (p, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem
+        let cur := mem.read64 rlim
+        let max := mem.read64 (rlim + 8)
+        if cur > max then (p, errnoValue einval)
+        else
+          ({ p with rlimits := rlimitSet p.rlimits resource { cur := cur, max := max } }, 0)
   | .unknown _ _ _ _ => (p, errnoValue enosys)
   | _ => (p, errnoValue enosys)
 
@@ -7306,6 +7324,40 @@ def ProcessTable.pidfdGetfdSyscall (t : ProcessTable) (pid pidfd targetFd flags 
                             (t1, newFd)
             | _ => (t, errnoValue ebadf)
 
+def ProcessTable.getrlimitSyscall (t : ProcessTable) (pid resource rlim : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if resource >= rlimitNlimits then (t, errnoValue einval)
+      else if rlim == 0 then (t, errnoValue efault)
+      else
+        let lim := rlimitGet p.rlimits resource
+        let mem := rlimitWrite p.machine.cpu.mem rlim lim
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let entries' := t.entries.map (fun e =>
+          if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries' }, 0)
+
+def ProcessTable.setrlimitSyscall (t : ProcessTable) (pid resource rlim : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if resource >= rlimitNlimits then (t, errnoValue einval)
+      else if rlim == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem
+        let cur := mem.read64 rlim
+        let max := mem.read64 (rlim + 8)
+        if cur > max then (t, errnoValue einval)
+        else
+          let p' := { p with rlimits := rlimitSet p.rlimits resource { cur := cur, max := max } }
+          let entries' := t.entries.map (fun e =>
+            if e.1 == pid then (e.1, p') else e)
+          ({ t with entries := entries' }, 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -7545,6 +7597,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.mremapSyscall pid oldAddr oldSize newSize flags newAddr
       | .processMadvise pidfd iov iovcnt advice flags =>
           t.processMadviseSyscall pid pidfd iov iovcnt advice flags
+      | .getrlimit resource rlim => t.getrlimitSyscall pid resource rlim
+      | .setrlimit resource rlim => t.setrlimitSyscall pid resource rlim
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len

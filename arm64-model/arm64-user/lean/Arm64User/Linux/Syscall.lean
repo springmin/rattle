@@ -31,6 +31,8 @@ inductive Syscall where
   | mincore (addr len vec : UInt64)
   | mremap (oldAddr oldSize newSize flags newAddr : UInt64)
   | processMadvise (pidfd iov iovcnt advice flags : UInt64)
+  | getrlimit (resource rlim : UInt64)
+  | setrlimit (resource rlim : UInt64)
   | statfs (path buf : UInt64)
   | fstatfs (fd buf : UInt64)
   | socket (domain type protocol : UInt64)
@@ -444,6 +446,8 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 110 => .timerSettime a0 a1 a2 a3
   | 111 => .timerDelete a0
   | 261 => .prlimit64 a0 a1 a2 a3
+  | 163 => .getrlimit a0 a1
+  | 164 => .setrlimit a0 a1
   | _ => .unknown nr a0 a1 a2
 
 end Arm64User.Linux

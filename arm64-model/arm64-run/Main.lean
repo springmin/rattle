@@ -8305,6 +8305,33 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         waitidOn := some { idtype := idtype, selectId := selectId, infop := infop, options := options, rusage := rusage }
                         threadRestartPc := some (s'.pc - 4)
                         st := s'
+            else if nr == Linux.sysGetrlimit then
+              let resource := s'.getReg (x 0)
+              let rlim := s'.getReg (x 1)
+              if resource >= rlimitNlimits then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if rlim == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let lim := rlimitGet proc.rlimits resource
+                let mem := rlimitWrite s'.mem rlim lim
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysSetrlimit then
+              let resource := s'.getReg (x 0)
+              let rlim := s'.getReg (x 1)
+              if resource >= rlimitNlimits then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if rlim == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let cur := s'.mem.read64 rlim
+                let max := s'.mem.read64 (rlim + 8)
+                if cur > max then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let newRlimits := rlimitSet proc.rlimits resource { cur := cur, max := max }
+                  proc := { proc with rlimits := newRlimits }
+                  st := s'.setReg (x 0) 0
             else if nr == Linux.sysPrlimit64 then
               let targetPidArg := s'.getReg (x 0)
               let resource := s'.getReg (x 1)

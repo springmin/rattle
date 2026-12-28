@@ -548,6 +548,10 @@ abbrev pub ebusyErrno : ℕ
 ebusyErrno = 16
 
 -- Linux prlimit64(2) resource-limit constants and model defaults.
+abbrev pub sysGetrlimit : ℕ
+sysGetrlimit = 163
+abbrev pub sysSetrlimit : ℕ
+sysSetrlimit = 164
 abbrev pub sysPrlimit64 : ℕ
 sysPrlimit64 = 261
 abbrev pub rlimInfinity : ℕ
