@@ -604,6 +604,12 @@ set +e; "$runner" "$tmp/mremap"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mremap failed: exit=$rc" >&2; exit 1; }
 echo "ok mremap: exit=$rc"
 
+# process_madvise: pidfd/iovec DONTNEED zeroing and advice validation (QEMU self-skip)
+build "$here/syscalls/process_madvise.S" "$tmp/process_madvise"
+set +e; "$runner" "$tmp/process_madvise"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "process_madvise failed: exit=$rc" >&2; exit 1; }
+echo "ok process_madvise: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

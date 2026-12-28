@@ -141,6 +141,20 @@ abbrev pub mremapSupportedFlagsMask : ℕ
 mremapSupportedFlagsMask = 7
 abbrev pub mremapMaxSize : ℕ
 mremapMaxSize = 16777216
+abbrev pub madvNormal : ℕ
+madvNormal = 0
+abbrev pub madvDontneed : ℕ
+madvDontneed = 4
+abbrev pub madvWillneed : ℕ
+madvWillneed = 16
+abbrev pub madvCold : ℕ
+madvCold = 20
+abbrev pub madvPageout : ℕ
+madvPageout = 21
+abbrev pub madvCollapse : ℕ
+madvCollapse = 25
+abbrev pub madviseMaxLen : ℕ
+madviseMaxLen = 16777216
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -648,6 +662,7 @@ pub data SyscallName : Type 0 where
   memfdSecret : SyscallName
   mincore : SyscallName
   mremap : SyscallName
+  processMadvise : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -715,6 +730,7 @@ decodeSyscall number =
   (cond (natEq number 447) memfdSecret
   (cond (natEq number 232) mincore
   (cond (natEq number 216) mremap
+  (cond (natEq number 440) processMadvise
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -724,7 +740,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2025,6 +2041,35 @@ SysMremap t c =
           (t, errnoValue 22))))
     (t, errnoValue 22)
 
+unfoldable pub processMadviseAdviceValid : (advice : ℕ) → Bool
+processMadviseAdviceValid advice =
+  cond (natEq advice madvNormal) true
+    (cond (natEq advice madvDontneed) true
+      (cond (natEq advice madvWillneed) true
+        (cond (natEq advice madvCold) true
+          (cond (natEq advice madvPageout) true
+            (natEq advice madvCollapse)))))
+
+unfoldable pub SysProcessMadvise : (t : Table) (c : Call) → Table × ℕ
+SysProcessMadvise t c =
+  cond (natEq c.a4 zero)
+    (cond (processMadviseAdviceValid c.a3)
+      (let e = FdTable-lookup t.current.fds c.a0 in
+       cond (natEq (FdKind-tag e.kind) 8)
+         (let targetPid = FdKind-pidfdTarget e.kind in
+          cond (Table-processExists t targetPid)
+            (cond (natLe c.a2 madviseMaxLen)
+              (let target = Table-targetProcess t targetPid in
+               let m = cond (natEq c.a3 madvDontneed)
+                 (Memory-zeroRange target.memory c.a1 c.a2)
+                 target.memory in
+               (Table-setProcess t targetPid (Process-setMemory target m), c.a2))
+              (t, errnoValue 12))
+            (t, errnoValue 3))
+         (t, errnoValue 9))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -2064,6 +2109,7 @@ dispatch t c flock = SysFlock t c
 dispatch t c memfdSecret = SysMemfdSecret t c
 dispatch t c mincore = SysMincore t c
 dispatch t c mremap = SysMremap t c
+dispatch t c processMadvise = SysProcessMadvise t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -3028,6 +3074,61 @@ callMremapDontunmapMismatch = record { number = 216; a0 = 4096; a1 = 4; a2 = 5;
 unfoldable pub callMremapHuge : Call
 callMremapHuge = record { number = 216; a0 = 4096; a1 = 16777217; a2 = 4;
   a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub pmadvMem : Memory
+pmadvMem = Memory-write s0 10 77
+
+unfoldable pub demoPMAdviceTable : Table
+demoPMAdviceTable = record afterPidfdOpen {
+  current = record afterPidfdOpen.current { memory = pmadvMem } }
+
+unfoldable pub callPMAdviceDontneed : Call
+callPMAdviceDontneed = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvDontneed; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceCold : Call
+callPMAdviceCold = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvCold; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceWillneed : Call
+callPMAdviceWillneed = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvWillneed; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdvicePageout : Call
+callPMAdvicePageout = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvPageout; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceNormal : Call
+callPMAdviceNormal = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvNormal; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceCollapse : Call
+callPMAdviceCollapse = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvCollapse; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceBadAdvice : Call
+callPMAdviceBadAdvice = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = 8; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceBadFlags : Call
+callPMAdviceBadFlags = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvCold; a4 = one; a5 = zero }
+
+unfoldable pub callPMAdviceBadFd : Call
+callPMAdviceBadFd = record { number = 440; a0 = 3; a1 = 8; a2 = 2;
+  a3 = madvCold; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceMissing : Call
+callPMAdviceMissing = record { number = 440; a0 = 4; a1 = 8; a2 = 2;
+  a3 = madvCold; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceHuge : Call
+callPMAdviceHuge = record { number = 440; a0 = 4; a1 = 8; a2 = 16777217;
+  a3 = madvCold; a4 = zero; a5 = zero }
+
+unfoldable pub callPMAdviceZeroLen : Call
+callPMAdviceZeroLen = record { number = 440; a0 = 4; a1 = 8; a2 = zero;
+  a3 = madvDontneed; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -8925,3 +9026,318 @@ unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRa
   callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
   callMremapDontunmapMismatch callMremapHuge
 run_mremap_huge = refl
+
+-- ## process_madvise state transition theorems
+
+decode_process_madvise : decodeSyscall 440 ≡ processMadvise
+unfolding decodeSyscall natEq
+  SysPidfdOpen
+decode_process_madvise = refl
+
+run_pmadv_dontneed_code : (runSyscall demoPMAdviceTable callPMAdviceDontneed).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_dontneed_code = refl
+
+run_pmadv_dontneed_word8 : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceDontneed).0.current.memory) 8 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_dontneed_word8 = refl
+
+run_pmadv_dontneed_word9 : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceDontneed).0.current.memory) 9 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_dontneed_word9 = refl
+
+run_pmadv_dontneed_canary : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceDontneed).0.current.memory) 10 ≡ 77
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_dontneed_canary = refl
+
+run_pmadv_cold_code : (runSyscall demoPMAdviceTable callPMAdviceCold).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_cold_code = refl
+
+run_pmadv_cold_word8 : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceCold).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_cold_word8 = refl
+
+run_pmadv_cold_canary : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceCold).0.current.memory) 10 ≡ 77
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_cold_canary = refl
+
+run_pmadv_willneed_code : (runSyscall demoPMAdviceTable callPMAdviceWillneed).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_willneed_code = refl
+
+run_pmadv_willneed_word8 : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceWillneed).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_willneed_word8 = refl
+
+run_pmadv_pageout_code : (runSyscall demoPMAdviceTable callPMAdvicePageout).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_pageout_code = refl
+
+run_pmadv_pageout_word8 : Memory-read ((runSyscall demoPMAdviceTable callPMAdvicePageout).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_pageout_word8 = refl
+
+run_pmadv_normal_code : (runSyscall demoPMAdviceTable callPMAdviceNormal).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_normal_code = refl
+
+run_pmadv_normal_word8 : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceNormal).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_normal_word8 = refl
+
+run_pmadv_collapse_code : (runSyscall demoPMAdviceTable callPMAdviceCollapse).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_collapse_code = refl
+
+run_pmadv_collapse_word8 : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceCollapse).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_collapse_word8 = refl
+
+run_pmadv_bad_advice : (runSyscall demoPMAdviceTable callPMAdviceBadAdvice).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_bad_advice = refl
+
+run_pmadv_bad_flags : (runSyscall demoPMAdviceTable callPMAdviceBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_bad_flags = refl
+
+run_pmadv_bad_fd : (runSyscall demoPMAdviceTable callPMAdviceBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_bad_fd = refl
+
+run_pmadv_missing : (runSyscall demoBadPidfdTable callPMAdviceMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_missing = refl
+
+run_pmadv_huge : (runSyscall demoPMAdviceTable callPMAdviceHuge).1 ≡ errnoValue 12
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_huge = refl
+
+run_pmadv_zero_len_code : (runSyscall demoPMAdviceTable callPMAdviceZeroLen).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_zero_len_code = refl
+
+run_pmadv_zero_len_word8 : Memory-read ((runSyscall demoPMAdviceTable callPMAdviceZeroLen).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessMadvise processMadviseAdviceValid
+  Table-processExists Table-targetProcess Table-setProcess Process-setMemory
+  Memory-zeroRange Memory-write Memory-read Memory-empty FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-pidfdTarget FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds natEq natLe errnoValue demoTable
+  Table-initial Process-initial Process-empty s0 file1 demoFds afterPidfdOpen
+  demoBadPidfdTable demoPMAdviceTable pmadvMem callPidfdOpen callPMAdviceDontneed
+  callPMAdviceCold callPMAdviceWillneed callPMAdvicePageout callPMAdviceNormal
+  callPMAdviceCollapse callPMAdviceBadAdvice callPMAdviceBadFlags callPMAdviceBadFd
+  callPMAdviceMissing callPMAdviceHuge callPMAdviceZeroLen
+  SysPidfdOpen
+run_pmadv_zero_len_word8 = refl

@@ -1050,6 +1050,19 @@ private def copyRangeR (src dst : Memory) (srcAddr dstAddr : UInt64) (count : Na
     fun a => if a >= dstAddr && a < endAddr then
       src (srcAddr + (a - dstAddr)) else dst a
 
+private def parseIovecEntriesRaw (mem : Memory) (iov : UInt64) (iovcnt : Nat) :
+    Option (Array (UInt64 × Nat) × Nat) :=
+  if iovcnt > iovMaxCount.toNat then none
+  else Id.run do
+    let mut entries : Array (UInt64 × Nat) := #[]
+    let mut total := 0
+    for i in [:iovcnt] do
+      let base := mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes))
+      let len := (mem.read64 (iov + UInt64.ofNat (i * iovSizeBytes + 8))).toNat
+      entries := entries.push (base, len)
+      total := total + len
+    return some (entries, total)
+
 private def parseIovecEntries (mem : Memory) (iov : UInt64) (iovcnt : Nat) :
     Option (Array (UInt64 × Nat) × Nat) :=
   if iovcnt > iovMaxCount.toNat then none
@@ -3495,6 +3508,45 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 let uEnd := addr + size
                 fsFiles := flushSharedRegions proc.mem proc.regions fsFiles addr uEnd
                 st := s'.setReg (x 0) 0
+            else if nr == Linux.sysProcessMadvise then
+              let pidfd := s'.getReg (x 0)
+              let iov := s'.getReg (x 1)
+              let iovcnt := s'.getReg (x 2)
+              let advice := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if !processMadviseAdviceValid advice then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup pidfd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .pidfd targetPid =>
+                        match findProcess? processes targetPid with
+                        | none => st := s'.setReg (x 0) (errnoValue esrch)
+                        | some targetProc =>
+                            let targetMem :=
+                              if targetPid == proc.pid then s'.mem else targetProc.mem
+                            match parseIovecEntriesRaw s'.mem iov iovcnt.toNat with
+                            | none => st := s'.setReg (x 0) (errnoValue einval)
+                            | some (entries, total) =>
+                                if total > Linux.madviseMaxLen.toNat then
+                                  st := s'.setReg (x 0) (errnoValue enomem)
+                                else
+                                  let doZero := advice == madvDontneed
+                                  let mem' :=
+                                    if doZero then
+                                      entries.foldl (fun (m : Memory) (e : UInt64 × Nat) =>
+                                        zeroRangeR m e.1 e.2) targetMem
+                                    else targetMem
+                                  if targetPid == proc.pid then
+                                    st := { (s'.setReg (x 0) (UInt64.ofNat total)) with mem := mem' }
+                                  else
+                                    processes := updateProcess processes { targetProc with mem := mem' }
+                                    st := s'.setReg (x 0) (UInt64.ofNat total)
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysMadvise then
               let addr := s'.getReg (x 0)
               let len := s'.getReg (x 1)

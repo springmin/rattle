@@ -178,12 +178,22 @@ abbrev mclCurrent : UInt64 := 1
 abbrev mclFuture : UInt64 := 2
 abbrev mclOnfault : UInt64 := 4
 abbrev mclSupportedFlagsMask : UInt64 := 7
+abbrev sysProcessMadvise : UInt64 := 440
 abbrev sysMadvise : UInt64 := 233
+abbrev madvNormal : UInt64 := 0
 abbrev madvDontneed : UInt64 := 4
 abbrev madvFree : UInt64 := 8
+abbrev madvWillneed : UInt64 := 16
+abbrev madvCold : UInt64 := 20
+abbrev madvPageout : UInt64 := 21
 abbrev madvDontneedLocked : UInt64 := 24
+abbrev madvCollapse : UInt64 := 25
+abbrev madviseMaxLen : UInt64 := 16777216
 def madviseAdviceValid (advice : UInt64) : Bool :=
   advice <= 24 && advice != 5 && advice != 6 && advice != 7 && advice != 9
+def processMadviseAdviceValid (advice : UInt64) : Bool :=
+  advice == madvNormal || advice == madvDontneed || advice == madvWillneed ||
+  advice == madvCold || advice == madvPageout || advice == madvCollapse
 abbrev msAsync : UInt64 := 1
 abbrev msInvalidate : UInt64 := 2
 abbrev msSync : UInt64 := 4

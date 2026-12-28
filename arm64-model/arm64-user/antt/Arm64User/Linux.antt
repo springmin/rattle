@@ -156,6 +156,20 @@ abbrev pub madvDontneed : ℕ
 madvDontneed = 4
 abbrev pub madvFree : ℕ
 madvFree = 8
+abbrev pub sysProcessMadvise : ℕ
+sysProcessMadvise = 440
+abbrev pub madvNormal : ℕ
+madvNormal = 0
+abbrev pub madvWillneed : ℕ
+madvWillneed = 16
+abbrev pub madvCold : ℕ
+madvCold = 20
+abbrev pub madvPageout : ℕ
+madvPageout = 21
+abbrev pub madvCollapse : ℕ
+madvCollapse = 25
+abbrev pub madviseMaxLen : ℕ
+madviseMaxLen = 16777216
 abbrev pub madvDontneedLocked : ℕ
 madvDontneedLocked = 24
 abbrev pub msAsync : ℕ

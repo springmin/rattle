@@ -2482,6 +2482,47 @@ def ProcessTable.msyncSyscall (t : ProcessTable) (pid addr len flags : UInt64) :
           writeMappingBack p.machine.cpu.mem fs m uStart uEnd) t.filesystem
         ({ t with filesystem := fs }, 0)
 
+def applyMadviseIovecs (iovMem : Memory) (iovAddr : UInt64) (idx left : Nat)
+    (targetMem : Memory) (doZero : Bool) : Memory :=
+  match left with
+  | 0 => targetMem
+  | n + 1 =>
+      let base := iovMem.read64 (iovAddr + UInt64.ofNat (idx * iovSizeBytes))
+      let len := (iovMem.read64 (iovAddr + UInt64.ofNat (idx * iovSizeBytes + 8))).toNat
+      let targetMem' := if doZero then zeroMemRange targetMem base len else targetMem
+      applyMadviseIovecs iovMem iovAddr (idx + 1) n targetMem' doZero
+
+def ProcessTable.processMadviseSyscall (t : ProcessTable) (pid pidfd iov iovcnt
+    advice flags : UInt64) : ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if !processMadviseAdviceValid advice then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup pidfd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .pidfd targetPid =>
+                match t.find? targetPid with
+                | none => (t, errnoValue esrch)
+                | some target =>
+                    match iovecTotalBytes p.machine.cpu.mem iov iovcnt.toNat with
+                    | none => (t, errnoValue einval)
+                    | some totalU =>
+                        if totalU > madviseMaxLen then (t, errnoValue enomem)
+                        else
+                          let doZero := advice == madvDontneed
+                          let mem' := applyMadviseIovecs p.machine.cpu.mem iov 0
+                            iovcnt.toNat target.machine.cpu.mem doZero
+                          let target' := { target with machine := { target.machine with
+                            cpu := { target.machine.cpu with mem := mem' } } }
+                          let entries' := t.entries.map (fun e =>
+                            if e.1 == targetPid then (e.1, target') else e)
+                          ({ t with entries := entries' }, totalU)
+            | _ => (t, errnoValue ebadf)
+
 def ProcessTable.madviseSyscall (t : ProcessTable) (pid addr len advice : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -7502,6 +7543,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .mincore addr len vec => t.mincoreSyscall pid addr len vec
       | .mremap oldAddr oldSize newSize flags newAddr =>
           t.mremapSyscall pid oldAddr oldSize newSize flags newAddr
+      | .processMadvise pidfd iov iovcnt advice flags =>
+          t.processMadviseSyscall pid pidfd iov iovcnt advice flags
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len
