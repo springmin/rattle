@@ -384,6 +384,10 @@ unfoldable pub Table-processExists : (t : Table) (pid : ℕ) → Bool
 Table-processExists t pid =
   cond (natEq pid zero) false (natEq (t.processes pid).pid pid)
 
+unfoldable pub Table-targetProcess : (t : Table) (pid : ℕ) → Process
+Table-targetProcess t pid =
+  cond (natEq pid t.current.pid) t.current (t.processes pid)
+
 unfoldable pub Table-findByTid : (t : Table) (tid fuel pid : ℕ) → ℕ
 Table-findByTid t tid zero pid = zero
 Table-findByTid t tid (suc k) pid =
@@ -472,6 +476,8 @@ pub data SyscallName : Type 0 where
   timerfdSettime : SyscallName
   timerfdGettime : SyscallName
   copyFileRange : SyscallName
+  processVmReadv : SyscallName
+  processVmWritev : SyscallName
   unknown : SyscallName
 
 
@@ -522,7 +528,9 @@ decodeSyscall number =
   (cond (natEq number 85) timerfdCreate
   (cond (natEq number 86) timerfdSettime
   (cond (natEq number 87) timerfdGettime
-  (cond (natEq number 285) copyFileRange unknown)))))))))))))))))))))))))))))))
+  (cond (natEq number 285) copyFileRange
+  (cond (natEq number 270) processVmReadv
+  (cond (natEq number 271) processVmWritev unknown)))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -1434,6 +1442,36 @@ SysCopyFileRange t c =
          (t, errnoValue 22)))
     (t, errnoValue 22)
 
+unfoldable pub Table-processVmReadv : (t : Table) (c : Call) (targetPid : ℕ) → Table × ℕ
+Table-processVmReadv t c targetPid =
+  let remote = Table-targetProcess t targetPid in
+  let n = min c.a2 c.a4 in
+  let m = Memory-copy remote.memory c.a3 t.current.memory c.a1 n in
+  (Table-putCurrent t (Process-setMemory t.current m), n)
+
+unfoldable pub Table-processVmWritev : (t : Table) (c : Call) (targetPid : ℕ) → Table × ℕ
+Table-processVmWritev t c targetPid =
+  let target = Table-targetProcess t targetPid in
+  let n = min c.a2 c.a4 in
+  let m = Memory-copy t.current.memory c.a1 target.memory c.a3 n in
+  (Table-setProcess t targetPid (Process-setMemory target m), n)
+
+unfoldable pub SysProcessVmReadv : (t : Table) (c : Call) → Table × ℕ
+SysProcessVmReadv t c =
+  cond (natEq c.a5 zero)
+    (cond (Table-processExists t c.a0)
+      (Table-processVmReadv t c c.a0)
+      (t, errnoValue 3))
+    (t, errnoValue 22)
+
+unfoldable pub SysProcessVmWritev : (t : Table) (c : Call) → Table × ℕ
+SysProcessVmWritev t c =
+  cond (natEq c.a5 zero)
+    (cond (Table-processExists t c.a0)
+      (Table-processVmWritev t c c.a0)
+      (t, errnoValue 3))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1467,6 +1505,8 @@ dispatch t c timerfdCreate = SysTimerfdCreate t c
 dispatch t c timerfdSettime = SysTimerfdSettime t c
 dispatch t c timerfdGettime = SysTimerfdGettime t c
 dispatch t c copyFileRange = SysCopyFileRange t c
+dispatch t c processVmReadv = SysProcessVmReadv t c
+dispatch t c processVmWritev = SysProcessVmWritev t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -2019,6 +2059,49 @@ callCopyFileRangeNonFileOut = record { number = 285; a0 = 3; a1 = zero; a2 = 0;
 unfoldable pub callCopyFileRangeZeroLen : Call
 callCopyFileRangeZeroLen = record { number = 285; a0 = 3; a1 = zero; a2 = 4;
   a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPvmReadvSelf : Call
+callPvmReadvSelf = record { number = 270; a0 = one; a1 = 100; a2 = 2;
+  a3 = 8; a4 = 2; a5 = zero }
+
+unfoldable pub callPvmWritevSelf : Call
+callPvmWritevSelf = record { number = 271; a0 = one; a1 = 8; a2 = 2;
+  a3 = 110; a4 = 2; a5 = zero }
+
+unfoldable pub callPvmReadvPartial : Call
+callPvmReadvPartial = record { number = 270; a0 = one; a1 = 120; a2 = one;
+  a3 = 8; a4 = 2; a5 = zero }
+
+unfoldable pub callPvmReadvBadFlags : Call
+callPvmReadvBadFlags = record { number = 270; a0 = one; a1 = 100; a2 = 2;
+  a3 = 8; a4 = 2; a5 = one }
+
+unfoldable pub callPvmWritevBadFlags : Call
+callPvmWritevBadFlags = record { number = 271; a0 = one; a1 = 8; a2 = 2;
+  a3 = 110; a4 = 2; a5 = one }
+
+unfoldable pub callPvmReadvMissing : Call
+callPvmReadvMissing = record { number = 270; a0 = 99; a1 = 100; a2 = 2;
+  a3 = 8; a4 = 2; a5 = zero }
+
+unfoldable pub callPvmWritevMissing : Call
+callPvmWritevMissing = record { number = 271; a0 = 99; a1 = 8; a2 = 2;
+  a3 = 110; a4 = 2; a5 = zero }
+
+unfoldable pub callPvmReadvPidZero : Call
+callPvmReadvPidZero = record { number = 270; a0 = zero; a1 = 100; a2 = 2;
+  a3 = 8; a4 = 2; a5 = zero }
+
+unfoldable pub callPvmWritevChild : Call
+callPvmWritevChild = record { number = 271; a0 = 2; a1 = 8; a2 = 2;
+  a3 = 20; a4 = 2; a5 = zero }
+
+unfoldable pub callPvmReadvChild : Call
+callPvmReadvChild = record { number = 270; a0 = 2; a1 = 30; a2 = 2;
+  a3 = 8; a4 = 2; a5 = zero }
+
+unfoldable pub afterPvmChildWrite : Table
+afterPvmChildWrite = (runSyscall afterClone3 callPvmWritevChild).0
 
 -- ## Decoding and dispatcher theorems
 
@@ -4830,3 +4913,310 @@ unfolding runSyscall decodeSyscall dispatch SysCopyFileRange Table-copyFileRange
   callCopyFileRangeBadOutFd callCopyFileRangeNonFileIn callCopyFileRangeNonFileOut
   callCopyFileRangeZeroLen
 run_copy_file_range_zero_len_out_word0 = refl
+
+-- ## process_vm_readv and process_vm_writev state transition theorems
+
+decode_process_vm_readv : decodeSyscall 270 ≡ processVmReadv
+unfolding decodeSyscall natEq
+  Memory-empty
+  Table-targetProcess
+decode_process_vm_readv = refl
+
+decode_process_vm_writev : decodeSyscall 271 ≡ processVmWritev
+unfolding decodeSyscall natEq
+  Memory-empty
+  Table-targetProcess
+decode_process_vm_writev = refl
+
+run_pvm_readv_self_code : (runSyscall demoTable callPvmReadvSelf).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_self_code = refl
+
+run_pvm_readv_self_word100 : Memory-read ((runSyscall demoTable callPvmReadvSelf).0.current.memory) 100 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_self_word100 = refl
+
+run_pvm_readv_self_word101 : Memory-read ((runSyscall demoTable callPvmReadvSelf).0.current.memory) 101 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_self_word101 = refl
+
+run_pvm_readv_self_source_word8 : Memory-read ((runSyscall demoTable callPvmReadvSelf).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_self_source_word8 = refl
+
+run_pvm_writev_self_code : (runSyscall demoTable callPvmWritevSelf).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_writev_self_code = refl
+
+run_pvm_writev_self_word110 : Memory-read ((runSyscall demoTable callPvmWritevSelf).0.current.memory) 110 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_writev_self_word110 = refl
+
+run_pvm_writev_self_word111 : Memory-read ((runSyscall demoTable callPvmWritevSelf).0.current.memory) 111 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_writev_self_word111 = refl
+
+run_pvm_writev_self_source_word8 : Memory-read ((runSyscall demoTable callPvmWritevSelf).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_writev_self_source_word8 = refl
+
+run_pvm_readv_partial_code : (runSyscall demoTable callPvmReadvPartial).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_partial_code = refl
+
+run_pvm_readv_partial_word120 : Memory-read ((runSyscall demoTable callPvmReadvPartial).0.current.memory) 120 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_partial_word120 = refl
+
+run_pvm_readv_partial_word121 : Memory-read ((runSyscall demoTable callPvmReadvPartial).0.current.memory) 121 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_partial_word121 = refl
+
+run_pvm_readv_bad_flags : (runSyscall demoTable callPvmReadvBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_bad_flags = refl
+
+run_pvm_writev_bad_flags : (runSyscall demoTable callPvmWritevBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_writev_bad_flags = refl
+
+run_pvm_readv_missing : (runSyscall demoTable callPvmReadvMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_missing = refl
+
+run_pvm_writev_missing : (runSyscall demoTable callPvmWritevMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_writev_missing = refl
+
+run_pvm_readv_pid_zero : (runSyscall demoTable callPvmReadvPidZero).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Memory-empty
+  Table-targetProcess
+run_pvm_readv_pid_zero = refl
+
+run_pvm_writev_child_code : (runSyscall afterClone3 callPvmWritevChild).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_writev_child_code = refl
+
+run_pvm_writev_child_word20 : Memory-read ((runSyscall afterClone3 callPvmWritevChild).0.processes 2).memory 20 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_writev_child_word20 = refl
+
+run_pvm_writev_child_word21 : Memory-read ((runSyscall afterClone3 callPvmWritevChild).0.processes 2).memory 21 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_writev_child_word21 = refl
+
+run_pvm_writev_child_current_word20 : Memory-read ((runSyscall afterClone3 callPvmWritevChild).0.current.memory) 20 ≡ 17
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_writev_child_current_word20 = refl
+
+run_pvm_writev_child_current_word8 : Memory-read ((runSyscall afterClone3 callPvmWritevChild).0.current.memory) 8 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_writev_child_current_word8 = refl
+
+run_pvm_readv_child_code : (runSyscall afterPvmChildWrite callPvmReadvChild).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_readv_child_code = refl
+
+run_pvm_readv_child_word30 : Memory-read ((runSyscall afterPvmChildWrite callPvmReadvChild).0.current.memory) 30 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_readv_child_word30 = refl
+
+run_pvm_readv_child_word31 : Memory-read ((runSyscall afterPvmChildWrite callPvmReadvChild).0.current.memory) 31 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_readv_child_word31 = refl
+
+run_pvm_readv_child_child_word20 : Memory-read ((runSyscall afterPvmChildWrite callPvmReadvChild).0.processes 2).memory 20 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
+  Table-processExists Table-processVmReadv Table-processVmWritev Table-putCurrent
+  Table-setProcess Process-setMemory Memory-copy Memory-write Memory-read natEq natLe
+  errnoValue demoTable Table-initial Process-initial Process-empty s0 file1 demoFds
+  callPvmReadvSelf callPvmWritevSelf callPvmReadvPartial callPvmReadvBadFlags
+  callPvmWritevBadFlags callPvmReadvMissing callPvmWritevMissing callPvmReadvPidZero
+  Table-addChild3 Process-writeParentTid Process-writeChildTid Process-cloneChild
+  clone3Mem demoClone3Table afterClone3 callClone3 afterPvmChildWrite callPvmWritevChild
+  callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
+  Table-targetProcess
+run_pvm_readv_child_child_word20 = refl

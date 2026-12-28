@@ -4450,6 +4450,39 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               match proc.fds.lookup fd with
               | none => st := s'.setReg (x 0) (errnoValue ebadf)
               | some _ => st := s'.setReg (x 0) 0
+            else if nr == Linux.sysProcessVmReadv || nr == Linux.sysProcessVmWritev then
+              let targetPid := s'.getReg (x 0)
+              let localIov := s'.getReg (x 1)
+              let liovcnt := s'.getReg (x 2)
+              let remoteIov := s'.getReg (x 3)
+              let riovcnt := s'.getReg (x 4)
+              let flags := s'.getReg (x 5)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match findProcess? processes targetPid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some targetProc =>
+                    let targetMem :=
+                      if targetPid == proc.pid then s'.mem else targetProc.mem
+                    match parseIovecEntries s'.mem localIov liovcnt.toNat,
+                        parseIovecEntries targetMem remoteIov riovcnt.toNat with
+                    | some (localEntries, localTotal), some (remoteEntries, remoteTotal) =>
+                        if nr == Linux.sysProcessVmReadv then
+                          let remoteBytes := gatherIovecBytes targetMem remoteEntries
+                          let data := remoteBytes.extract 0 (min localTotal remoteTotal)
+                          let (mem', written) := scatterPipeBytes s'.mem localEntries data
+                          st := { (s'.setReg (x 0) (UInt64.ofNat written)) with mem := mem' }
+                        else
+                          let localBytes := gatherIovecBytes s'.mem localEntries
+                          let data := localBytes.extract 0 (min localTotal remoteTotal)
+                          let (mem', written) := scatterPipeBytes targetMem remoteEntries data
+                          if targetPid == proc.pid then
+                            st := { (s'.setReg (x 0) (UInt64.ofNat written)) with mem := mem' }
+                          else
+                            processes := updateProcess processes { targetProc with mem := mem' }
+                            st := s'.setReg (x 0) (UInt64.ofNat written)
+                    | _, _ => st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysCopyFileRange then
               let fdIn := s'.getReg (x 0)
               let offIn := s'.getReg (x 1)

@@ -2492,6 +2492,12 @@ set +e; ( cd "$tmp" && "$runner" ./copy_file_range ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "copy_file_range failed: exit=$rc" >&2; exit 1; }
 echo "ok copy_file_range: exit=$rc"
 
+# process_vm_readv/writev: self-memory iovec copies, truncation and errors
+build "$here/syscalls/process_vm.S" "$tmp/process_vm"
+set +e; ( cd "$tmp" && "$runner" ./process_vm ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "process_vm failed: exit=$rc" >&2; exit 1; }
+echo "ok process_vm: exit=$rc"
+
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"
 out=$("$runner" "$tmp/literal" 2>&1 || true)

@@ -5244,6 +5244,54 @@ def ProcessTable.shutdownSyscall (t : ProcessTable) (pid fd how : UInt64) :
                     (t.socketSet socketId st', 0)
           | _ => (t, errnoValue ebadf)
 
+def ProcessTable.processVmReadvSyscall (t : ProcessTable) (pid targetPid localIov liovcnt
+    remoteIov riovcnt flags : UInt64) : ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid, t.find? targetPid with
+    | none, _ => (t, errnoValue esrch)
+    | _, none => (t, errnoValue esrch)
+    | some localProc, some remoteProc =>
+        match iovecTotalBytes remoteProc.machine.cpu.mem remoteIov riovcnt.toNat with
+        | none => (t, errnoValue einval)
+        | some totalU =>
+          match gatherIovecBytesAt remoteProc.machine.cpu.mem remoteIov riovcnt.toNat with
+          | none => (t, errnoValue einval)
+          | some dataAll =>
+            let data := dataAll.take (min totalU.toNat 16_777_216)
+            match scatterIovecBytesAt localProc.machine.cpu.mem localIov liovcnt.toNat data with
+            | none => (t, errnoValue einval)
+            | some (mem', written) =>
+              let local' := { localProc with machine := { localProc.machine with
+                cpu := { localProc.machine.cpu with mem := mem' } } }
+              let entries' := t.entries.map (fun e =>
+                if e.1 == pid then (e.1, local') else e)
+              ({ t with entries := entries' }, UInt64.ofNat written)
+
+def ProcessTable.processVmWritevSyscall (t : ProcessTable) (pid targetPid localIov liovcnt
+    remoteIov riovcnt flags : UInt64) : ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid, t.find? targetPid with
+    | none, _ => (t, errnoValue esrch)
+    | _, none => (t, errnoValue esrch)
+    | some localProc, some remoteProc =>
+        match iovecTotalBytes localProc.machine.cpu.mem localIov liovcnt.toNat with
+        | none => (t, errnoValue einval)
+        | some totalU =>
+          match gatherIovecBytesAt localProc.machine.cpu.mem localIov liovcnt.toNat with
+          | none => (t, errnoValue einval)
+          | some dataAll =>
+            let data := dataAll.take (min totalU.toNat 16_777_216)
+            match scatterIovecBytesAt remoteProc.machine.cpu.mem remoteIov riovcnt.toNat data with
+            | none => (t, errnoValue einval)
+            | some (mem', written) =>
+              let remote' := { remoteProc with machine := { remoteProc.machine with
+                cpu := { remoteProc.machine.cpu with mem := mem' } } }
+              let entries' := t.entries.map (fun e =>
+                if e.1 == targetPid then (e.1, remote') else e)
+              ({ t with entries := entries' }, UInt64.ofNat written)
+
 def ProcessTable.copyFileRangeSyscall (t : ProcessTable) (pid fdIn offIn fdOut offOut len flags : UInt64) :
     ProcessTable × UInt64 :=
   let lenNat := min len.toNat 16_777_216
@@ -7219,6 +7267,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.sendfileSyscall pid outFd inFd offsetPtr count
       | .copyFileRange fdIn offIn fdOut offOut len flags =>
           t.copyFileRangeSyscall pid fdIn offIn fdOut offOut len flags
+      | .processVmReadv targetPid localIov liovcnt remoteIov riovcnt flags =>
+          t.processVmReadvSyscall pid targetPid localIov liovcnt remoteIov riovcnt flags
+      | .processVmWritev targetPid localIov liovcnt remoteIov riovcnt flags =>
+          t.processVmWritevSyscall pid targetPid localIov liovcnt remoteIov riovcnt flags
       | .vmsplice fd iov iovcnt flags => t.vmspliceSyscall pid fd iov iovcnt flags
       | .splice fdIn offIn fdOut offOut len flags =>
           t.spliceSyscall pid fdIn offIn fdOut offOut len flags

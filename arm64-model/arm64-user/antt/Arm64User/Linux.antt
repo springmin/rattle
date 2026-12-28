@@ -68,6 +68,10 @@ abbrev pub sysSendfile : ℕ
 sysSendfile = 71
 abbrev pub sysCopyFileRange : ℕ
 sysCopyFileRange = 285
+abbrev pub sysProcessVmReadv : ℕ
+sysProcessVmReadv = 270
+abbrev pub sysProcessVmWritev : ℕ
+sysProcessVmWritev = 271
 abbrev pub sysVmsplice : ℕ
 sysVmsplice = 75
 abbrev pub sysSplice : ℕ
