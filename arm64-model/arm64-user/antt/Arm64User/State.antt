@@ -81,6 +81,40 @@ abbrev pub timerAbstime : ℕ
 timerAbstime = 1
 abbrev pub nanosPerSec : ℕ
 nanosPerSec = 1000000000
+abbrev pub afUnix : ℕ
+afUnix = 1
+abbrev pub afInet : ℕ
+afInet = 2
+abbrev pub sockStream : ℕ
+sockStream = 1
+abbrev pub sockTypeMask : ℕ
+sockTypeMask = 15
+abbrev pub sockCloexec : ℕ
+sockCloexec = 524288
+abbrev pub sockNonblock : ℕ
+sockNonblock = 2048
+abbrev pub sockFlagsMask : ℕ
+sockFlagsMask = 526336
+abbrev pub shutRd : ℕ
+shutRd = 0
+abbrev pub shutWr : ℕ
+shutWr = 1
+abbrev pub shutRdwr : ℕ
+shutRdwr = 2
+abbrev pub eafnosupport : ℕ
+eafnosupport = 97
+abbrev pub esocktnosupport : ℕ
+esocktnosupport = 94
+abbrev pub eprotonosupport : ℕ
+eprotonosupport = 93
+abbrev pub eaddrinuse : ℕ
+eaddrinuse = 98
+abbrev pub eisconn : ℕ
+eisconn = 106
+abbrev pub enotconn : ℕ
+enotconn = 107
+abbrev pub econnrefused : ℕ
+econnrefused = 111
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -111,6 +145,7 @@ pub data FdKind : Type 0 where
   inotify : (inotifyId : ℕ) → FdKind
   pidfd : (targetPid : ℕ) → FdKind
   timerfd : (timerId : ℕ) → FdKind
+  socket : (socketId : ℕ) → FdKind
 
 pub record FdEntry : Type 0 where
   kind : FdKind
@@ -185,6 +220,60 @@ unfoldable pub TimerFdState-empty : TimerFdState
 TimerFdState-empty = record {
   clockId = clockMonotonic; nonblock = false; intervalNs = zero;
   deadline = zero; armed = false; expirations = zero }
+
+-- Socket backlog and socket endpoint state.
+pub data SocketQueue : Type 0 where
+  noSock : SocketQueue
+  sockHere : (sockId : ℕ) → SocketQueue → SocketQueue
+
+unfoldable pub SocketQueue-append : (q : SocketQueue) (id : ℕ) → SocketQueue
+SocketQueue-append noSock id = sockHere id noSock
+SocketQueue-append (sockHere x rest) id = sockHere x (SocketQueue-append rest id)
+
+unfoldable pub SocketQueue-head : (q : SocketQueue) → ℕ
+SocketQueue-head noSock = zero
+SocketQueue-head (sockHere id _) = id
+
+unfoldable pub SocketQueue-tail : (q : SocketQueue) → SocketQueue
+SocketQueue-tail noSock = noSock
+SocketQueue-tail (sockHere _ rest) = rest
+
+unfoldable pub SocketQueue-count : (q : SocketQueue) → ℕ
+SocketQueue-count noSock = zero
+SocketQueue-count (sockHere _ rest) = suc (SocketQueue-count rest)
+
+pub record SocketState : Type 0 where
+  present : Bool
+  domain : ℕ
+  sockType : ℕ
+  protocol : ℕ
+  nonblock : Bool
+  bound : Bool
+  localPort : ℕ
+  listening : Bool
+  backlog : SocketQueue
+  peerId : ℕ
+  readShutdown : Bool
+  writeShutdown : Bool
+  recvBuf : Memory
+  recvSize : ℕ
+
+unfoldable pub SocketState-empty : SocketState
+SocketState-empty = record {
+  present = false;
+  domain = zero;
+  sockType = zero;
+  protocol = zero;
+  nonblock = false;
+  bound = false;
+  localPort = zero;
+  listening = false;
+  backlog = noSock;
+  peerId = zero;
+  readShutdown = false;
+  writeShutdown = false;
+  recvBuf = Memory-empty;
+  recvSize = zero }
 
 -- Open file descriptions and backing file data (word-addressed memory).
 
@@ -325,6 +414,9 @@ pub record Table : Type 0 where
   timerfds : (timerId : ℕ) → TimerFdState
   nextTimerfdId : ℕ
   virtualNs : ℕ
+  sockets : (socketId : ℕ) → SocketState
+  nextSocketId : ℕ
+  nextPort : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -345,7 +437,10 @@ Table-empty = record {
   nextPipeId = one;
   timerfds = λ _. TimerFdState-empty;
   nextTimerfdId = one;
-  virtualNs = zero }
+  virtualNs = zero;
+  sockets = λ _. SocketState-empty;
+  nextSocketId = one;
+  nextPort = 40000 }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -366,7 +461,10 @@ Table-initial = record {
   nextPipeId = one;
   timerfds = λ _. TimerFdState-empty;
   nextTimerfdId = one;
-  virtualNs = zero }
+  virtualNs = zero;
+  sockets = λ _. SocketState-empty;
+  nextSocketId = one;
+  nextPort = 40000 }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -420,6 +518,36 @@ unfoldable pub Table-setTimerfd : (t : Table) (timerId : ℕ) (ts : TimerFdState
 Table-setTimerfd t timerId ts =
   record t {
     timerfds = λ id. cond (natEq id timerId) ts (t.timerfds id) }
+
+unfoldable pub Table-setSocket : (t : Table) (socketId : ℕ) (st : SocketState) → Table
+Table-setSocket t socketId st =
+  record t {
+    sockets = λ id. cond (natEq id socketId) st (t.sockets id) }
+
+unfoldable pub Table-socketExists : (t : Table) (socketId : ℕ) → Bool
+Table-socketExists t socketId =
+  cond (natEq socketId zero) false (t.sockets socketId).present
+
+unfoldable pub Table-portInUse : (t : Table) (port fuel id : ℕ) → Bool
+Table-portInUse t port zero id = false
+Table-portInUse t port (suc k) id =
+  let st = t.sockets id in
+  cond st.present
+    (cond st.bound
+      (cond (natEq st.localPort port) true (Table-portInUse t port k (id + one)))
+      (Table-portInUse t port k (id + one)))
+    (Table-portInUse t port k (id + one))
+
+unfoldable pub Table-findListening : (t : Table) (port fuel id : ℕ) → ℕ
+Table-findListening t port zero id = zero
+Table-findListening t port (suc k) id =
+  let st = t.sockets id in
+  cond st.present
+    (cond st.listening
+      (cond (natEq st.localPort port) id
+        (Table-findListening t port k (id + one)))
+      (Table-findListening t port k (id + one)))
+    (Table-findListening t port k (id + one))
 
 unfoldable pub Table-setFd : (t : Table) (fd : ℕ) (e : FdEntry) → Table
 Table-setFd t fd e =
@@ -478,6 +606,16 @@ pub data SyscallName : Type 0 where
   copyFileRange : SyscallName
   processVmReadv : SyscallName
   processVmWritev : SyscallName
+  socket : SyscallName
+  socketpair : SyscallName
+  bind : SyscallName
+  listen : SyscallName
+  accept : SyscallName
+  accept4 : SyscallName
+  connect : SyscallName
+  sendto : SyscallName
+  recvfrom : SyscallName
+  shutdown : SyscallName
   unknown : SyscallName
 
 
@@ -530,7 +668,17 @@ decodeSyscall number =
   (cond (natEq number 87) timerfdGettime
   (cond (natEq number 285) copyFileRange
   (cond (natEq number 270) processVmReadv
-  (cond (natEq number 271) processVmWritev unknown)))))))))))))))))))))))))))))))))
+  (cond (natEq number 271) processVmWritev
+  (cond (natEq number 198) socket
+  (cond (natEq number 199) socketpair
+  (cond (natEq number 200) bind
+  (cond (natEq number 201) listen
+  (cond (natEq number 202) accept
+  (cond (natEq number 242) accept4
+  (cond (natEq number 203) connect
+  (cond (natEq number 206) sendto
+  (cond (natEq number 207) recvfrom
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -633,6 +781,10 @@ FdKind-pipeWriteId _ = zero
 unfoldable pub FdKind-timerfdId : (k : FdKind) → ℕ
 FdKind-timerfdId (timerfd timerId) = timerId
 FdKind-timerfdId _ = zero
+
+unfoldable pub FdKind-socketId : (k : FdKind) → ℕ
+FdKind-socketId (socket socketId) = socketId
+FdKind-socketId _ = zero
 unfoldable pub FdTable-hasReadRef : (fds : FdTable) (pipeId fuel fd : ℕ) → Bool
 FdTable-hasReadRef fds pipeId zero fd = false
 FdTable-hasReadRef fds pipeId (suc k) fd =
@@ -727,6 +879,35 @@ SysPipeWrite t c pipeId =
        (Table-setPipe t pipeId (record pipe { buf = m; size = pipe.size + c.a2 }), c.a2)))
     (t, errnoValue 32)
 
+unfoldable pub SysSocketRecvFrom : (t : Table) (c : Call) (socketId : ℕ) → Table × ℕ
+SysSocketRecvFrom t c socketId =
+  let st = t.sockets socketId in
+  cond st.readShutdown (t, zero)
+    (cond (natEq st.peerId zero) (t, errnoValue 107)
+      (cond (Table-socketExists t st.peerId)
+        (cond (natEq st.recvSize zero) (t, errnoValue 11)
+          (let n = min c.a2 st.recvSize in
+           let m = Memory-copy st.recvBuf zero t.current.memory c.a1 n in
+           let rest = Memory-copy st.recvBuf n Memory-empty zero (st.recvSize - n) in
+           let st' = record st { recvBuf = rest; recvSize = st.recvSize - n } in
+           let t1 = Table-setSocket t socketId st' in
+           (Table-putCurrent t1 (Process-setMemory t.current m), n)))
+        (t, zero)))
+
+unfoldable pub SysSocketSendTo : (t : Table) (c : Call) (socketId : ℕ) → Table × ℕ
+SysSocketSendTo t c socketId =
+  let st = t.sockets socketId in
+  cond st.writeShutdown (t, errnoValue 32)
+    (cond (natEq st.peerId zero) (t, errnoValue 107)
+      (cond (Table-socketExists t st.peerId)
+        (let peer = t.sockets st.peerId in
+         let n = min c.a2 16777216 in
+         let m = Memory-copy t.current.memory c.a1 peer.recvBuf peer.recvSize n in
+         let peer' = record peer {
+           recvBuf = m; recvSize = peer.recvSize + n } in
+         (Table-setSocket t st.peerId peer', n))
+        (t, errnoValue 32)))
+
 unfoldable pub SysRead-kind : (t : Table) (c : Call) → FdKind → Table × ℕ
 SysRead-kind t c closed = (t, errnoValue 9)
 SysRead-kind t c stdin = (t, zero)
@@ -737,6 +918,7 @@ SysRead-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysRead-kind t c (inotify inotifyId) = SysInotifyRead t c inotifyId
 SysRead-kind t c (pidfd _) = (t, errnoValue 22)
 SysRead-kind t c (timerfd timerId) = SysTimerfdRead t c timerId
+SysRead-kind t c (socket socketId) = SysSocketRecvFrom t c socketId
 SysRead-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-putCurrentAndFileRead t c fileId)
@@ -767,6 +949,7 @@ SysWrite-kind t c (pipeWrite pipeId) = SysPipeWrite t c pipeId
 SysWrite-kind t c (inotify _) = (t, errnoValue 9)
 SysWrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysWrite-kind t c (timerfd _) = (t, errnoValue 22)
+SysWrite-kind t c (socket socketId) = SysSocketSendTo t c socketId
 SysWrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-writeFile t c fileId)
@@ -792,6 +975,7 @@ SysPread-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPread-kind t c (inotify _) = (t, errnoValue 9)
 SysPread-kind t c (pidfd _) = (t, errnoValue 9)
 SysPread-kind t c (timerfd _) = (t, errnoValue 9)
+SysPread-kind t c (socket _) = (t, errnoValue 9)
 SysPread-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadFile t c fileId)
@@ -819,6 +1003,7 @@ SysPwrite-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPwrite-kind t c (inotify _) = (t, errnoValue 9)
 SysPwrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (timerfd _) = (t, errnoValue 9)
+SysPwrite-kind t c (socket _) = (t, errnoValue 9)
 SysPwrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwriteFile t c fileId)
@@ -845,6 +1030,7 @@ SysLseek-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysLseek-kind t c (inotify _) = (t, errnoValue 9)
 SysLseek-kind t c (pidfd _) = (t, errnoValue 9)
 SysLseek-kind t c (timerfd _) = (t, errnoValue 9)
+SysLseek-kind t c (socket _) = (t, errnoValue 9)
 SysLseek-kind t c (file fileId) =
   cond (natEq c.a2 zero || natEq c.a2 one || natEq c.a2 2)
     (Table-lseekFile t c fileId)
@@ -864,6 +1050,7 @@ SysClose-kind t c (pipeWrite _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (inotify _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (pidfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (timerfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (socket _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 
 unfoldable pub SysClose : (t : Table) (c : Call) → Table × ℕ
 SysClose t c = SysClose-kind t c (FdTable-lookup t.current.fds c.a0).kind
@@ -906,6 +1093,7 @@ FdKind-tag (pipeWrite _) = 6
 FdKind-tag (inotify _) = 7
 FdKind-tag (pidfd _) = 8
 FdKind-tag (timerfd _) = 9
+FdKind-tag (socket _) = 10
 
 unfoldable pub FdKind-fileId : (k : FdKind) → ℕ
 FdKind-fileId (file fileId) = fileId
@@ -961,6 +1149,7 @@ SysPreadv2-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPreadv2-kind t c (inotify _) = (t, errnoValue 9)
 SysPreadv2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (timerfd _) = (t, errnoValue 9)
+SysPreadv2-kind t c (socket _) = (t, errnoValue 9)
 SysPreadv2-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadv2File t c fileId)
@@ -997,6 +1186,7 @@ SysPwritev2-kind t c (pipeWrite _) = (t, errnoValue 9)
 SysPwritev2-kind t c (inotify _) = (t, errnoValue 9)
 SysPwritev2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (timerfd _) = (t, errnoValue 9)
+SysPwritev2-kind t c (socket _) = (t, errnoValue 9)
 SysPwritev2-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwritev2File t c fileId)
@@ -1107,6 +1297,7 @@ SysExecveat-empty t c (pipeWrite _) = (t, errnoValue 13)
 SysExecveat-empty t c (inotify _) = (t, errnoValue 13)
 SysExecveat-empty t c (pidfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (timerfd _) = (t, errnoValue 13)
+SysExecveat-empty t c (socket _) = (t, errnoValue 13)
 SysExecveat-empty t c (file fileId) =
   cond (t.openFiles fileId).isDir
     (t, errnoValue 13)
@@ -1472,6 +1663,199 @@ SysProcessVmWritev t c =
       (t, errnoValue 3))
     (t, errnoValue 22)
 
+unfoldable pub SysSendto : (t : Table) (c : Call) → Table × ℕ
+SysSendto t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 10)
+    (SysSocketSendTo t c (FdKind-socketId e.kind))
+    (t, errnoValue 9)
+
+unfoldable pub SysRecvfrom : (t : Table) (c : Call) → Table × ℕ
+SysRecvfrom t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 10)
+    (SysSocketRecvFrom t c (FdKind-socketId e.kind))
+    (t, errnoValue 9)
+
+unfoldable pub SysShutdown : (t : Table) (c : Call) → Table × ℕ
+SysShutdown t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 10)
+    (let id = FdKind-socketId e.kind in
+     let st = t.sockets id in
+     cond (natLe c.a1 shutRdwr)
+       (let readOff = cond (natEq c.a1 shutRd) true (natEq c.a1 shutRdwr) in
+        let writeOff = cond (natEq c.a1 shutWr) true (natEq c.a1 shutRdwr) in
+        let st' = record st {
+          readShutdown = st.readShutdown || readOff;
+          writeShutdown = st.writeShutdown || writeOff } in
+        (Table-setSocket t id st', zero))
+       (t, errnoValue 22))
+    (t, errnoValue 9)
+
+unfoldable pub SysSocket : (t : Table) (c : Call) → Table × ℕ
+SysSocket t c =
+  let baseType = bit_and c.a1 sockTypeMask in
+  cond (cond (natEq c.a0 afUnix) true (natEq c.a0 afInet))
+    (cond (natEq baseType sockStream)
+      (cond (natEq c.a2 zero)
+        (cond (natEq (bit_and c.a1 (bit_or sockTypeMask sockFlagsMask)) c.a1)
+          (let fds = t.current.fds in
+           let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+           let cloexec = natEq (bit_and c.a1 sockCloexec) sockCloexec in
+           let nonblock = natEq (bit_and c.a1 sockNonblock) sockNonblock in
+           let entry : FdEntry =
+             record { kind = socket t.nextSocketId; cloexec = cloexec } in
+           let fds' = FdTable-set fds fd entry in
+           let st : SocketState = record SocketState-empty {
+             present = true; domain = c.a0; sockType = sockStream;
+             protocol = c.a2; nonblock = nonblock } in
+           let t1 = record (Table-setSocket t t.nextSocketId st) {
+             nextSocketId = t.nextSocketId + one } in
+           (Table-putCurrent t1 (Process-setFds t.current fds'), fd))
+          (t, errnoValue 22))
+        (t, errnoValue 93))
+      (t, errnoValue 94))
+    (t, errnoValue 97)
+
+unfoldable pub SysSocketpair : (t : Table) (c : Call) → Table × ℕ
+SysSocketpair t c =
+  let baseType = bit_and c.a1 sockTypeMask in
+  cond (natEq c.a0 afUnix)
+    (cond (natEq baseType sockStream)
+      (cond (natEq c.a2 zero)
+        (cond (natEq (bit_and c.a1 (bit_or sockTypeMask sockFlagsMask)) c.a1)
+          (let fds = t.current.fds in
+           let fd0 = FdTable-lowestFreeFrom fds fds.limit zero in
+           let cloexec = natEq (bit_and c.a1 sockCloexec) sockCloexec in
+           let nonblock = natEq (bit_and c.a1 sockNonblock) sockNonblock in
+           let entry0 : FdEntry =
+             record { kind = socket t.nextSocketId; cloexec = cloexec } in
+           let fds1 = FdTable-set fds fd0 entry0 in
+           let fd1 = FdTable-lowestFreeFrom fds1 fds1.limit zero in
+           let entry1 : FdEntry = record {
+             kind = socket (t.nextSocketId + one); cloexec = cloexec } in
+           let fds2 = FdTable-set fds1 fd1 entry1 in
+           let st0 : SocketState = record SocketState-empty {
+             present = true; domain = c.a0; sockType = sockStream;
+             protocol = c.a2; nonblock = nonblock;
+             peerId = t.nextSocketId + one } in
+           let st1 : SocketState = record SocketState-empty {
+             present = true; domain = c.a0; sockType = sockStream;
+             protocol = c.a2; nonblock = nonblock;
+             peerId = t.nextSocketId } in
+           let t1 = Table-setSocket t t.nextSocketId st0 in
+           let t2 = Table-setSocket t1 (t.nextSocketId + one) st1 in
+           let t3 = record t2 {
+             nextSocketId = t.nextSocketId + 2;
+             current = Process-setFds t.current fds2 } in
+           let p = Process-setMemory t3.current
+             (Memory-write (Memory-write t.current.memory c.a3 fd0)
+               (c.a3 + one) fd1) in
+           (Table-putCurrent t3 p, zero))
+          (t, errnoValue 22))
+        (t, errnoValue 93))
+      (t, errnoValue 94))
+    (t, errnoValue 97)
+
+unfoldable pub SysBind : (t : Table) (c : Call) → Table × ℕ
+SysBind t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 10)
+    (let id = FdKind-socketId e.kind in
+     let st = t.sockets id in
+     cond (natEq st.domain afInet)
+       (cond st.bound (t, errnoValue 22)
+         (cond (natEq c.a1 zero) (t, errnoValue 14)
+           (let requested = Memory-read t.current.memory c.a1 in
+            let port = cond (natEq requested zero) t.nextPort requested in
+            cond (Table-portInUse t port t.nextSocketId one)
+              (t, errnoValue 98)
+              (let st' = record st { bound = true; localPort = port } in
+               let t1 = Table-setSocket t id st' in
+               let t2 = cond (natEq requested zero)
+                 (record t1 { nextPort = t1.nextPort + one }) t1 in
+               (t2, zero)))))
+       (t, errnoValue 97))
+    (t, errnoValue 9)
+
+unfoldable pub SysListen : (t : Table) (c : Call) → Table × ℕ
+SysListen t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 10)
+    (let id = FdKind-socketId e.kind in
+     let st = t.sockets id in
+     cond st.bound
+       (Table-setSocket t id (record st { listening = true }), zero)
+       (t, errnoValue 22))
+    (t, errnoValue 9)
+
+unfoldable pub SysConnect : (t : Table) (c : Call) → Table × ℕ
+SysConnect t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 10)
+    (let id = FdKind-socketId e.kind in
+     let st = t.sockets id in
+     cond (natEq st.peerId zero)
+       (cond (natEq c.a1 zero) (t, errnoValue 14)
+         (let port = Memory-read t.current.memory c.a1 in
+          let listenerId = Table-findListening t port t.nextSocketId one in
+          cond (natEq listenerId zero) (t, errnoValue 111)
+            (let listener = t.sockets listenerId in
+             let serverId = t.nextSocketId in
+             let clientState = record st {
+               bound = true; localPort = t.nextPort; peerId = serverId } in
+             let serverState : SocketState = record SocketState-empty {
+               present = true; domain = afInet; sockType = sockStream;
+               protocol = zero; bound = true; localPort = listener.localPort;
+               peerId = id } in
+             let listener' = record listener {
+               backlog = SocketQueue-append listener.backlog serverId } in
+             let t1 = Table-setSocket t id clientState in
+             let t2 = Table-setSocket t1 listenerId listener' in
+             let t3 = Table-setSocket t2 serverId serverState in
+             (record t3 {
+               nextSocketId = t.nextSocketId + one;
+               nextPort = t.nextPort + one }, zero))))
+       (t, errnoValue 106))
+    (t, errnoValue 9)
+
+unfoldable pub SysAcceptWith : (t : Table) (c : Call) (flags : ℕ) → Table × ℕ
+SysAcceptWith t c flags =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 10)
+    (let id = FdKind-socketId e.kind in
+     let st = t.sockets id in
+     cond st.listening
+       (cond (natEq (bit_and flags (bit_or sockCloexec sockNonblock)) flags)
+         (cond (natEq (SocketQueue-count st.backlog) zero) (t, errnoValue 11)
+           (let serverId = SocketQueue-head st.backlog in
+            let rest = SocketQueue-tail st.backlog in
+            let fds = t.current.fds in
+            let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+            let cloexec = natEq (bit_and flags sockCloexec) sockCloexec in
+            let nonblock = natEq (bit_and flags sockNonblock) sockNonblock in
+            let entry : FdEntry =
+              record { kind = socket serverId; cloexec = cloexec } in
+            let fds' = FdTable-set fds fd entry in
+            let listener' = record st { backlog = rest } in
+            let server = t.sockets serverId in
+            let server' = record server {
+              nonblock = server.nonblock || nonblock } in
+            let t1 = Table-setSocket t id listener' in
+            let t2 = Table-setSocket t1 serverId server' in
+            let p = Process-setFds t.current fds' in
+            (Table-putCurrent t2 p, fd)))
+         (t, errnoValue 22))
+       (t, errnoValue 22))
+    (t, errnoValue 9)
+
+unfoldable pub SysAccept : (t : Table) (c : Call) → Table × ℕ
+SysAccept t c = SysAcceptWith t c zero
+
+unfoldable pub SysAccept4 : (t : Table) (c : Call) → Table × ℕ
+SysAccept4 t c = SysAcceptWith t c c.a3
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1507,6 +1891,16 @@ dispatch t c timerfdGettime = SysTimerfdGettime t c
 dispatch t c copyFileRange = SysCopyFileRange t c
 dispatch t c processVmReadv = SysProcessVmReadv t c
 dispatch t c processVmWritev = SysProcessVmWritev t c
+dispatch t c socket = SysSocket t c
+dispatch t c socketpair = SysSocketpair t c
+dispatch t c bind = SysBind t c
+dispatch t c listen = SysListen t c
+dispatch t c accept = SysAccept t c
+dispatch t c accept4 = SysAccept4 t c
+dispatch t c connect = SysConnect t c
+dispatch t c sendto = SysSendto t c
+dispatch t c recvfrom = SysRecvfrom t c
+dispatch t c shutdown = SysShutdown t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -2102,6 +2496,158 @@ callPvmReadvChild = record { number = 270; a0 = 2; a1 = 30; a2 = 2;
 
 unfoldable pub afterPvmChildWrite : Table
 afterPvmChildWrite = (runSyscall afterClone3 callPvmWritevChild).0
+
+unfoldable pub socketMem : Memory
+socketMem = Memory-write s0 220 8080
+
+unfoldable pub demoSocketTable : Table
+demoSocketTable = record demoTable {
+  current = record demoTable.current { memory = socketMem } }
+
+unfoldable pub callSocketpair : Call
+callSocketpair = record { number = 199; a0 = afUnix; a1 = sockStream; a2 = zero;
+  a3 = 200; a4 = zero; a5 = zero }
+
+unfoldable pub callSocketInet : Call
+callSocketInet = record { number = 198; a0 = afInet; a1 = sockStream; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSocketBadDomain : Call
+callSocketBadDomain = record { number = 198; a0 = 3; a1 = sockStream; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSocketBadType : Call
+callSocketBadType = record { number = 198; a0 = afInet; a1 = 2; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSocketBadProtocol : Call
+callSocketBadProtocol = record { number = 198; a0 = afInet; a1 = sockStream; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSocketBadFlags : Call
+callSocketBadFlags = record { number = 198; a0 = afInet; a1 = 257; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callBind : Call
+callBind = record { number = 200; a0 = 4; a1 = 220; a2 = 16;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callBindNull : Call
+callBindNull = record { number = 200; a0 = 4; a1 = zero; a2 = 16;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callBindThird : Call
+callBindThird = record { number = 200; a0 = 6; a1 = 220; a2 = 16;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListen : Call
+callListen = record { number = 201; a0 = 4; a1 = 16; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callConnect : Call
+callConnect = record { number = 203; a0 = 5; a1 = 220; a2 = 16;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callConnectNull : Call
+callConnectNull = record { number = 203; a0 = 5; a1 = zero; a2 = 16;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAccept : Call
+callAccept = record { number = 202; a0 = 4; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAcceptBadFlags : Call
+callAcceptBadFlags = record { number = 242; a0 = 4; a1 = zero; a2 = zero;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callSendClient : Call
+callSendClient = record { number = 206; a0 = 5; a1 = 8; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRecvServer : Call
+callRecvServer = record { number = 207; a0 = 6; a1 = 230; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPairSend : Call
+callPairSend = record { number = 206; a0 = 4; a1 = 8; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPairRecv : Call
+callPairRecv = record { number = 207; a0 = 5; a1 = 210; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPairRecvSelf : Call
+callPairRecvSelf = record { number = 207; a0 = 4; a1 = 210; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShutdownRd : Call
+callShutdownRd = record { number = 210; a0 = 5; a1 = shutRd; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShutdownWr : Call
+callShutdownWr = record { number = 210; a0 = 4; a1 = shutWr; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShutdownBad : Call
+callShutdownBad = record { number = 210; a0 = 4; a1 = 3; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShutdownBadFd : Call
+callShutdownBadFd = record { number = 210; a0 = 3; a1 = shutRd; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSendNonSocket : Call
+callSendNonSocket = record { number = 206; a0 = 3; a1 = 8; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRecvNonSocket : Call
+callRecvNonSocket = record { number = 207; a0 = 3; a1 = 210; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterSocketpair : Table
+afterSocketpair = (runSyscall demoTable callSocketpair).0
+
+unfoldable pub afterPairSend : Table
+afterPairSend = (runSyscall afterSocketpair callPairSend).0
+
+unfoldable pub afterPairRecv : Table
+afterPairRecv = (runSyscall afterPairSend callPairRecv).0
+
+unfoldable pub afterShutdownRd : Table
+afterShutdownRd = (runSyscall afterPairSend callShutdownRd).0
+
+unfoldable pub afterShutdownWr : Table
+afterShutdownWr = (runSyscall afterPairSend callShutdownWr).0
+
+unfoldable pub afterSocketServer : Table
+afterSocketServer = (runSyscall demoSocketTable callSocketInet).0
+
+unfoldable pub afterBind : Table
+afterBind = (runSyscall afterSocketServer callBind).0
+
+unfoldable pub afterListen : Table
+afterListen = (runSyscall afterBind callListen).0
+
+unfoldable pub afterClientSocket : Table
+afterClientSocket = (runSyscall afterListen callSocketInet).0
+
+unfoldable pub afterClientSocket2 : Table
+afterClientSocket2 = (runSyscall afterClientSocket callSocketInet).0
+
+unfoldable pub afterClientBeforeListen : Table
+afterClientBeforeListen = (runSyscall afterBind callSocketInet).0
+
+unfoldable pub afterConnect : Table
+afterConnect = (runSyscall afterClientSocket callConnect).0
+
+unfoldable pub afterAccept : Table
+afterAccept = (runSyscall afterConnect callAccept).0
+
+unfoldable pub afterClientSend : Table
+afterClientSend = (runSyscall afterAccept callSendClient).0
+
+unfoldable pub afterServerRecv : Table
+afterServerRecv = (runSyscall afterClientSend callRecvServer).0
 
 -- ## Decoding and dispatcher theorems
 
@@ -5220,3 +5766,1662 @@ unfolding runSyscall decodeSyscall dispatch SysProcessVmReadv SysProcessVmWritev
   callPvmReadvChild SysClone3 SysClone3-valid Memory-empty
   Table-targetProcess
 run_pvm_readv_child_child_word20 = refl
+
+-- ## socket, socketpair and inet connection state transition theorems
+
+decode_socket_socket : decodeSyscall 198 ≡ socket
+unfolding decodeSyscall natEq
+decode_socket_socket = refl
+
+decode_socket_socketpair : decodeSyscall 199 ≡ socketpair
+unfolding decodeSyscall natEq
+decode_socket_socketpair = refl
+
+decode_socket_bind : decodeSyscall 200 ≡ bind
+unfolding decodeSyscall natEq
+decode_socket_bind = refl
+
+decode_socket_listen : decodeSyscall 201 ≡ listen
+unfolding decodeSyscall natEq
+decode_socket_listen = refl
+
+decode_socket_accept : decodeSyscall 202 ≡ accept
+unfolding decodeSyscall natEq
+decode_socket_accept = refl
+
+decode_socket_accept4 : decodeSyscall 242 ≡ accept4
+unfolding decodeSyscall natEq
+decode_socket_accept4 = refl
+
+decode_socket_connect : decodeSyscall 203 ≡ connect
+unfolding decodeSyscall natEq
+decode_socket_connect = refl
+
+decode_socket_sendto : decodeSyscall 206 ≡ sendto
+unfolding decodeSyscall natEq
+decode_socket_sendto = refl
+
+decode_socket_recvfrom : decodeSyscall 207 ≡ recvfrom
+unfolding decodeSyscall natEq
+decode_socket_recvfrom = refl
+
+decode_socket_shutdown : decodeSyscall 210 ≡ shutdown
+unfolding decodeSyscall natEq
+decode_socket_shutdown = refl
+
+run_socketpair_code : (runSyscall demoTable callSocketpair).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_code = refl
+
+run_socketpair_fd0_ptr : Memory-read ((runSyscall demoTable callSocketpair).0.current.memory) 200 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_fd0_ptr = refl
+
+run_socketpair_fd1_ptr : Memory-read ((runSyscall demoTable callSocketpair).0.current.memory) 201 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_fd1_ptr = refl
+
+run_socketpair_fd4_tag : FdKind-tag (((runSyscall demoTable callSocketpair).0.current.fds).entry 4).kind ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_fd4_tag = refl
+
+run_socketpair_fd5_tag : FdKind-tag (((runSyscall demoTable callSocketpair).0.current.fds).entry 5).kind ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_fd5_tag = refl
+
+run_socketpair_fd4_id : FdKind-socketId (((runSyscall demoTable callSocketpair).0.current.fds).entry 4).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_fd4_id = refl
+
+run_socketpair_fd5_id : FdKind-socketId (((runSyscall demoTable callSocketpair).0.current.fds).entry 5).kind ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_fd5_id = refl
+
+run_socketpair_next_id : (runSyscall demoTable callSocketpair).0.nextSocketId ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_next_id = refl
+
+run_socketpair_socket1_present : ((runSyscall demoTable callSocketpair).0.sockets one).present ≡ true
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_socket1_present = refl
+
+run_socketpair_socket1_peer : ((runSyscall demoTable callSocketpair).0.sockets one).peerId ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_socket1_peer = refl
+
+run_socketpair_socket2_peer : ((runSyscall demoTable callSocketpair).0.sockets 2).peerId ≡ one
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socketpair_socket2_peer = refl
+
+run_pair_send_code : (runSyscall afterSocketpair callPairSend).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_send_code = refl
+
+run_pair_send_peer_size : ((runSyscall afterSocketpair callPairSend).0.sockets 2).recvSize ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_send_peer_size = refl
+
+run_pair_send_peer_word0 : Memory-read ((runSyscall afterSocketpair callPairSend).0.sockets 2).recvBuf zero ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_send_peer_word0 = refl
+
+run_pair_send_peer_word1 : Memory-read ((runSyscall afterSocketpair callPairSend).0.sockets 2).recvBuf one ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_send_peer_word1 = refl
+
+run_pair_send_local_size : ((runSyscall afterSocketpair callPairSend).0.sockets one).recvSize ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_send_local_size = refl
+
+run_pair_recv_code : (runSyscall afterPairSend callPairRecv).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_recv_code = refl
+
+run_pair_recv_word210 : Memory-read ((runSyscall afterPairSend callPairRecv).0.current.memory) 210 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_recv_word210 = refl
+
+run_pair_recv_word211 : Memory-read ((runSyscall afterPairSend callPairRecv).0.current.memory) 211 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_recv_word211 = refl
+
+run_pair_recv_peer_size : ((runSyscall afterPairSend callPairRecv).0.sockets 2).recvSize ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_recv_peer_size = refl
+
+run_pair_recv_empty_eagain : (runSyscall afterSocketpair callPairRecvSelf).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_recv_empty_eagain = refl
+
+run_pair_shutdown_rd_code : (runSyscall afterPairSend callShutdownRd).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_shutdown_rd_code = refl
+
+run_pair_shutdown_rd_flag : ((runSyscall afterPairSend callShutdownRd).0.sockets 2).readShutdown ≡ true
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_shutdown_rd_flag = refl
+
+run_pair_recv_after_shutdown_rd : (runSyscall afterShutdownRd callPairRecv).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_recv_after_shutdown_rd = refl
+
+run_pair_shutdown_wr_code : (runSyscall afterPairSend callShutdownWr).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_shutdown_wr_code = refl
+
+run_pair_shutdown_wr_flag : ((runSyscall afterPairSend callShutdownWr).0.sockets one).writeShutdown ≡ true
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_shutdown_wr_flag = refl
+
+run_pair_send_after_shutdown_wr : (runSyscall afterShutdownWr callPairSend).1 ≡ errnoValue 32
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_send_after_shutdown_wr = refl
+
+run_pair_shutdown_bad_how : (runSyscall afterSocketpair callShutdownBad).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_shutdown_bad_how = refl
+
+run_pair_shutdown_bad_fd : (runSyscall afterSocketpair callShutdownBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_pair_shutdown_bad_fd = refl
+
+run_send_non_socket : (runSyscall demoTable callSendNonSocket).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_send_non_socket = refl
+
+run_recv_non_socket : (runSyscall demoTable callRecvNonSocket).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_recv_non_socket = refl
+
+run_socket_bad_domain : (runSyscall demoTable callSocketBadDomain).1 ≡ errnoValue 97
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socket_bad_domain = refl
+
+run_socket_bad_type : (runSyscall demoTable callSocketBadType).1 ≡ errnoValue 94
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socket_bad_type = refl
+
+run_socket_bad_protocol : (runSyscall demoTable callSocketBadProtocol).1 ≡ errnoValue 93
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socket_bad_protocol = refl
+
+run_socket_bad_flags : (runSyscall demoTable callSocketBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socket_bad_flags = refl
+
+run_socket_inet_code : (runSyscall demoSocketTable callSocketInet).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socket_inet_code = refl
+
+run_socket_inet_domain : ((runSyscall demoSocketTable callSocketInet).0.sockets one).domain ≡ afInet
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socket_inet_domain = refl
+
+run_socket_inet_present : ((runSyscall demoSocketTable callSocketInet).0.sockets one).present ≡ true
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_socket_inet_present = refl
+
+run_bind_code : (runSyscall afterSocketServer callBind).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_bind_code = refl
+
+run_bind_bound : ((runSyscall afterSocketServer callBind).0.sockets one).bound ≡ true
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_bind_bound = refl
+
+run_bind_port : ((runSyscall afterSocketServer callBind).0.sockets one).localPort ≡ 8080
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_bind_port = refl
+
+run_bind_next_port : (runSyscall afterSocketServer callBind).0.nextPort ≡ 40000
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_bind_next_port = refl
+
+run_bind_null : (runSyscall afterSocketServer callBindNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_bind_null = refl
+
+run_bind_again : (runSyscall afterBind callBind).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_bind_again = refl
+
+run_bind_in_use : (runSyscall afterClientSocket2 callBindThird).1 ≡ errnoValue 98
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_bind_in_use = refl
+
+run_listen_unbound : (runSyscall afterSocketServer callListen).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_listen_unbound = refl
+
+run_listen_code : (runSyscall afterBind callListen).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_listen_code = refl
+
+run_listen_flag : ((runSyscall afterBind callListen).0.sockets one).listening ≡ true
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_listen_flag = refl
+
+run_connect_null : (runSyscall afterClientBeforeListen callConnectNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_null = refl
+
+run_connect_refused : (runSyscall afterClientBeforeListen callConnect).1 ≡ errnoValue 111
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_refused = refl
+
+run_connect_code : (runSyscall afterClientSocket callConnect).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_code = refl
+
+run_connect_client_peer : ((runSyscall afterClientSocket callConnect).0.sockets 2).peerId ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_client_peer = refl
+
+run_connect_client_port : ((runSyscall afterClientSocket callConnect).0.sockets 2).localPort ≡ 40000
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_client_port = refl
+
+run_connect_server_present : ((runSyscall afterClientSocket callConnect).0.sockets 3).present ≡ true
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_server_present = refl
+
+run_connect_server_peer : ((runSyscall afterClientSocket callConnect).0.sockets 3).peerId ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_server_peer = refl
+
+run_connect_server_port : ((runSyscall afterClientSocket callConnect).0.sockets 3).localPort ≡ 8080
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_server_port = refl
+
+run_connect_backlog_head : SocketQueue-head ((runSyscall afterClientSocket callConnect).0.sockets one).backlog ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_backlog_head = refl
+
+run_connect_backlog_count : SocketQueue-count ((runSyscall afterClientSocket callConnect).0.sockets one).backlog ≡ one
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_backlog_count = refl
+
+run_connect_next_id : (runSyscall afterClientSocket callConnect).0.nextSocketId ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_next_id = refl
+
+run_connect_next_port : (runSyscall afterClientSocket callConnect).0.nextPort ≡ 40001
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_next_port = refl
+
+run_connect_again : (runSyscall afterConnect callConnect).1 ≡ errnoValue 106
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_connect_again = refl
+
+run_accept_empty_eagain : (runSyscall afterListen callAccept).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_empty_eagain = refl
+
+run_accept_bad_flags : (runSyscall afterListen callAcceptBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_bad_flags = refl
+
+run_accept_not_listening : (runSyscall afterBind callAccept).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_not_listening = refl
+
+run_accept_code : (runSyscall afterConnect callAccept).1 ≡ 6
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_code = refl
+
+run_accept_fd6_tag : FdKind-tag (((runSyscall afterConnect callAccept).0.current.fds).entry 6).kind ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_fd6_tag = refl
+
+run_accept_fd6_id : FdKind-socketId (((runSyscall afterConnect callAccept).0.current.fds).entry 6).kind ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_fd6_id = refl
+
+run_accept_fd6_cloexec : (((runSyscall afterConnect callAccept).0.current.fds).entry 6).cloexec ≡ false
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_fd6_cloexec = refl
+
+run_accept_backlog_empty : SocketQueue-count ((runSyscall afterConnect callAccept).0.sockets one).backlog ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_accept_backlog_empty = refl
+
+run_client_send_code : (runSyscall afterAccept callSendClient).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_client_send_code = refl
+
+run_client_send_peer_size : ((runSyscall afterAccept callSendClient).0.sockets 3).recvSize ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_client_send_peer_size = refl
+
+run_client_send_peer_word0 : Memory-read ((runSyscall afterAccept callSendClient).0.sockets 3).recvBuf zero ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_client_send_peer_word0 = refl
+
+run_client_send_peer_word1 : Memory-read ((runSyscall afterAccept callSendClient).0.sockets 3).recvBuf one ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_client_send_peer_word1 = refl
+
+run_server_recv_code : (runSyscall afterClientSend callRecvServer).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_server_recv_code = refl
+
+run_server_recv_word230 : Memory-read ((runSyscall afterClientSend callRecvServer).0.current.memory) 230 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_server_recv_word230 = refl
+
+run_server_recv_word231 : Memory-read ((runSyscall afterClientSend callRecvServer).0.current.memory) 231 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_server_recv_word231 = refl
+
+run_server_recv_peer_size : ((runSyscall afterClientSend callRecvServer).0.sockets 3).recvSize ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysListen SysConnect
+  SysAccept SysAccept4 SysAcceptWith SysSendto SysRecvfrom SysShutdown SysSocketSendTo
+  SysSocketRecvFrom SysRead SysRead-kind SysWrite SysWrite-kind SysClose SysClose-kind
+  Table-setSocket Table-socketExists Table-portInUse Table-findListening
+  Table-putCurrent Table-setFd Table-setProcess Process-setFds Process-setMemory
+  SocketQueue-append SocketQueue-head SocketQueue-tail SocketQueue-count
+  SocketState-empty FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-socketId FdEntry-closed OpenFile-closed Memory-copy Memory-write
+  Memory-read Memory-empty natEq natLe errnoValue demoTable Table-initial
+  Process-initial Process-empty s0 file1 demoFds socketMem demoSocketTable
+  callSocketpair callSocketInet callSocketBadDomain callSocketBadType
+  callSocketBadProtocol callSocketBadFlags callBind callBindNull callBindThird
+  callListen callConnect callConnectNull callAccept callAcceptBadFlags callSendClient
+  callRecvServer callPairSend callPairRecv callPairRecvSelf callShutdownRd
+  callShutdownWr callShutdownBad callShutdownBadFd callSendNonSocket callRecvNonSocket
+  afterSocketpair afterPairSend afterPairRecv afterShutdownRd afterShutdownWr
+  afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
+  afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
+run_server_recv_peer_size = refl
