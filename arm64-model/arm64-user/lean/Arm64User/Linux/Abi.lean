@@ -354,6 +354,11 @@ abbrev futexWaitvSize : Nat := 24
 abbrev futex2SizeMask : UInt64 := 3
 abbrev futex2SizeU32 : UInt64 := 2
 abbrev futex2Private : UInt64 := 128
+abbrev futex2SupportedFlagsMask : UInt64 := futex2SizeMask ||| futex2Private
+abbrev sysFutexWake : UInt64 := 454
+abbrev sysFutexWait : UInt64 := 455
+abbrev sysFutexRequeue : UInt64 := 456
+abbrev futex2RequeueWaiters : Nat := 2
 abbrev etimedout : UInt64 := 110
 
 def futexCmd (op : UInt64) : UInt64 :=

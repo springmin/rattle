@@ -34,6 +34,9 @@ inductive Syscall where
   | getrlimit (resource rlim : UInt64)
   | setrlimit (resource rlim : UInt64)
   | futexWaitv (waiters nr flags timeout clockid : UInt64)
+  | futexWake (uaddr nrWake flags : UInt64)
+  | futexWait (uaddr val mask flags timeout clockid : UInt64)
+  | futexRequeue (waiters flags nrWake nrRequeue : UInt64)
   | landlockCreateRuleset (attr size flags : UInt64)
   | landlockAddRule (rulesetFd ruleType ruleAttr flags : UInt64)
   | landlockRestrictSelf (rulesetFd flags : UInt64)
@@ -462,6 +465,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 261 => .prlimit64 a0 a1 a2 a3
   | 163 => .getrlimit a0 a1
   | 449 => .futexWaitv a0 a1 a2 a3 a4
+  | 454 => .futexWake a0 a1 a2
+  | 455 => .futexWait a0 a1 a2 a3 a4 a5
+  | 456 => .futexRequeue a0 a1 a2 a3
   | 444 => .landlockCreateRuleset a0 a1 a2
   | 445 => .landlockAddRule a0 a1 a2 a3
   | 446 => .landlockRestrictSelf a0 a1

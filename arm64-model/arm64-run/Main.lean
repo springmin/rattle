@@ -2282,6 +2282,32 @@ private def findThreadIndex? (threads : Array RunnerThread) (tid : UInt64) : Opt
         res := some i
     return res
 
+private def futex2FlagsValidR (flags : UInt64) : Bool :=
+  if (flags &&& ~~~Linux.futex2SupportedFlagsMask) != 0 then false
+  else (flags &&& Linux.futex2SizeMask) == Linux.futex2SizeU32
+
+private def futexRequeueThreads (threads : Array RunnerThread)
+    (src dst : UInt64) (nrWake nrRequeue : Nat) :
+    Array RunnerThread × Nat :=
+  Id.run do
+    let mut ts := threads
+    let mut woken := 0
+    let mut requeued := 0
+    for j in [:ts.size] do
+      match ts[j]!.waitingFutex with
+      | some (a, bs) =>
+          if a == src && woken < nrWake then
+            let t := ts[j]!
+            let cpu' := t.cpu.setReg (x 0) 0
+            ts := ts.set! j { t with cpu := cpu', waitingFutex := none, restartPc := none }
+            woken := woken + 1
+          else if a == src && requeued < nrRequeue then
+            let t := ts[j]!
+            ts := ts.set! j { t with waitingFutex := some (dst, bs) }
+            requeued := requeued + 1
+      | none => pure ()
+    return (ts, woken + requeued)
+
 private def wakeFutexWaiters (threads : Array RunnerThread) (addr : UInt64)
     (bitset : UInt64) (limit : Nat) : Array RunnerThread × Nat :=
   Id.run do
@@ -8230,6 +8256,86 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           mounts := mountSet mounts mid
                             { old with mountAttr := newAttr, propagation := newProp }
                           st := s'.setReg (x 0) 0
+            else if nr == Linux.sysFutexWake then
+              let addr := s'.getReg (x 0)
+              let nrWake := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if !futex2FlagsValidR flags then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if addr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let (threads1, woken) :=
+                  wakeFutexWaiters threads addr 0xFFFFFFFF nrWake.toNat
+                threads := threads1
+                st := s'.setReg (x 0) (UInt64.ofNat woken)
+            else if nr == Linux.sysFutexWait then
+              let addr := s'.getReg (x 0)
+              let val := s'.getReg (x 1)
+              let mask := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              let timeout := s'.getReg (x 4)
+              let clockid := s'.getReg (x 5)
+              if !futex2FlagsValidR flags then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if mask == 0 || mask > 0xFFFFFFFF then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if clockid != Linux.clockRealtime &&
+                  clockid != Linux.clockMonotonic then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if addr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let timeoutValid :=
+                  if timeout == 0 then true
+                  else s'.mem.read64 (timeout + 8) < 1000000000
+                if !timeoutValid then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let cur := (s'.mem.read32 addr).toUInt64
+                  if (cur &&& mask) != (val &&& mask) then
+                    st := s'.setReg (x 0) (errnoValue eagain)
+                  else
+                    let zeroTimeout :=
+                      timeout != 0 && s'.mem.read64 timeout == 0 &&
+                        s'.mem.read64 (timeout + 8) == 0
+                    if zeroTimeout then
+                      st := s'.setReg (x 0) (errnoValue etimedout)
+                    else
+                      waitOn := some (addr, mask)
+                      threadRestartPc := some (s'.pc - 4)
+                      st := s'
+            else if nr == Linux.sysFutexRequeue then
+              let waiters := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let nrWake := s'.getReg (x 2)
+              let nrRequeue := s'.getReg (x 3)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if waiters == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let srcBase := waiters
+                let dstBase := waiters + UInt64.ofNat Linux.futexWaitvSize
+                let srcMeta := s'.mem.read64 (srcBase + 16)
+                let dstMeta := s'.mem.read64 (dstBase + 16)
+                let srcFlags := srcMeta &&& 0xFFFFFFFF
+                let dstFlags := dstMeta &&& 0xFFFFFFFF
+                let srcReserved := srcMeta >>> 32
+                let dstReserved := dstMeta >>> 32
+                if !futex2FlagsValidR srcFlags || !futex2FlagsValidR dstFlags ||
+                    srcReserved != 0 || dstReserved != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let srcAddr := s'.mem.read64 (srcBase + 8)
+                  let dstAddr := s'.mem.read64 (dstBase + 8)
+                  if srcAddr == 0 || dstAddr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let (threads1, total) := futexRequeueThreads threads
+                      srcAddr dstAddr nrWake.toNat nrRequeue.toNat
+                    threads := threads1
+                    st := s'.setReg (x 0) (UInt64.ofNat total)
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)

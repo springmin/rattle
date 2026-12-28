@@ -1452,6 +1452,89 @@ def ProcessTable.futexWaitv (t : ProcessTable) (pid waiters nr flags timeout clo
                 let ws := futexWaitvWaiters mem waiters p.tid 0 nr.toNat
                 ({ t with futexWaiters := t.futexWaiters ++ ws }, 0)
 
+def futex2FlagsValid (flags : UInt64) : Bool :=
+  if (flags &&& ~~~futex2SupportedFlagsMask) != 0 then false
+  else (flags &&& futex2SizeMask) == futex2SizeU32
+
+def ProcessTable.futexWake2Syscall (t : ProcessTable) (pid uaddr nrWake flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := pid
+  if !futex2FlagsValid flags then (t, errnoValue einval)
+  else if uaddr == 0 then (t, errnoValue efault)
+  else t.futexWake uaddr 0xFFFFFFFF nrWake
+
+def ProcessTable.futexWait2Syscall (t : ProcessTable) (pid uaddr val mask flags timeout
+    clockid : UInt64) : ProcessTable × UInt64 :=
+  if !futex2FlagsValid flags then (t, errnoValue einval)
+  else if mask == 0 || mask > 0xFFFFFFFF then (t, errnoValue einval)
+  else if clockid != clockRealtime && clockid != clockMonotonic then
+    (t, errnoValue einval)
+  else if uaddr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        if timeout != 0 && mem.read64 (timeout + 8) >= 1000000000 then
+          (t, errnoValue einval)
+        else
+          let cur := (mem.read32 uaddr).toUInt64
+          if (cur &&& mask) != (val &&& mask) then (t, errnoValue eagain)
+          else
+            let zeroTimeout := timeout != 0 && mem.read64 timeout == 0 &&
+              mem.read64 (timeout + 8) == 0
+            if zeroTimeout then (t, errnoValue etimedout)
+            else
+              ({ t with futexWaiters := t.futexWaiters ++
+                  [{ tid := p.tid, addr := uaddr, bitset := mask }] }, 0)
+
+def futexRequeueSplit : List FutexWaiter → UInt64 → UInt64 → UInt64 → UInt64 →
+    List FutexWaiter × Nat × Nat
+  | [], _, _, _, _ => ([], 0, 0)
+  | w :: ws, src, dst, wakeLeft, reqLeft =>
+      if w.addr == src && wakeLeft > 0 then
+        let (rest, woken, requeued) :=
+          futexRequeueSplit ws src dst (wakeLeft - 1) reqLeft
+        (rest, woken + 1, requeued)
+      else if w.addr == src && reqLeft > 0 then
+        let w' := { w with addr := dst }
+        let (rest, woken, requeued) :=
+          futexRequeueSplit ws src dst wakeLeft (reqLeft - 1)
+        (w' :: rest, woken, requeued + 1)
+      else
+        let (rest, woken, requeued) :=
+          futexRequeueSplit ws src dst wakeLeft reqLeft
+        (w :: rest, woken, requeued)
+
+def ProcessTable.futexRequeue2Syscall (t : ProcessTable) (pid waiters flags nrWake
+    nrRequeue : UInt64) : ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if waiters == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let srcBase := waiters
+        let dstBase := waiters + UInt64.ofNat futexWaitvSize
+        let srcMeta := mem.read64 (srcBase + 16)
+        let dstMeta := mem.read64 (dstBase + 16)
+        let srcFlags := srcMeta &&& 0xFFFFFFFF
+        let dstFlags := dstMeta &&& 0xFFFFFFFF
+        let srcReserved := srcMeta >>> 32
+        let dstReserved := dstMeta >>> 32
+        if !futex2FlagsValid srcFlags || !futex2FlagsValid dstFlags ||
+            srcReserved != 0 || dstReserved != 0 then (t, errnoValue einval)
+        else
+          let srcAddr := mem.read64 (srcBase + 8)
+          let dstAddr := mem.read64 (dstBase + 8)
+          if srcAddr == 0 || dstAddr == 0 then (t, errnoValue efault)
+          else
+            let (rest, woken, requeued) :=
+              futexRequeueSplit t.futexWaiters srcAddr dstAddr nrWake nrRequeue
+            ({ t with futexWaiters := rest },
+              UInt64.ofNat (woken + requeued))
+
 def ProcessTable.applyFutex (t : ProcessTable) (pid uaddr op val timeout uaddr2 val3 : UInt64) :
     ProcessTable × UInt64 :=
   let _ := timeout
@@ -8319,6 +8402,11 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .setrlimit resource rlim => t.setrlimitSyscall pid resource rlim
       | .futexWaitv waiters nr flags timeout clockid =>
           t.futexWaitv pid waiters nr flags timeout clockid
+      | .futexWake uaddr nrWake flags => t.futexWake2Syscall pid uaddr nrWake flags
+      | .futexWait uaddr val mask flags timeout clockid =>
+          t.futexWait2Syscall pid uaddr val mask flags timeout clockid
+      | .futexRequeue waiters flags nrWake nrRequeue =>
+          t.futexRequeue2Syscall pid waiters flags nrWake nrRequeue
       | .landlockCreateRuleset attr size flags =>
           t.landlockCreateRulesetSyscall pid attr size flags
       | .landlockAddRule rulesetFd ruleType ruleAttr flags =>

@@ -1780,3 +1780,11 @@ abbrev pub msSlave : ℕ
 msSlave = 524288
 abbrev pub msShared : ℕ
 msShared = 1048576
+abbrev pub sysFutexWake : ℕ
+sysFutexWake = 454
+abbrev pub sysFutexWait : ℕ
+sysFutexWait = 455
+abbrev pub sysFutexRequeue : ℕ
+sysFutexRequeue = 456
+abbrev pub futex2SupportedFlagsMask : ℕ
+futex2SupportedFlagsMask = 131

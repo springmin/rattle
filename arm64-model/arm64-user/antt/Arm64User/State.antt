@@ -171,6 +171,8 @@ abbrev pub futex2SizeU32 : ℕ
 futex2SizeU32 = 2
 abbrev pub futex2Private : ℕ
 futex2Private = 128
+abbrev pub futex2SupportedFlagsMask : ℕ
+futex2SupportedFlagsMask = 131
 abbrev pub futexWaitvStride : ℕ
 futexWaitvStride = 4
 abbrev pub landlockCreateRulesetVersion : ℕ
@@ -715,6 +717,7 @@ pub record Table : Type 0 where
   locks : (fileId : ℕ) → LockState
   rlimits : (resource : ℕ) → RlimitState
   futexWaitCount : ℕ
+  futexWaitersByAddr : (addr : ℕ) → ℕ
   rulesets : (rulesetId : ℕ) → RulesetState
   nextRulesetId : ℕ
   ioUrings : (ringId : ℕ) → IoUringState
@@ -750,6 +753,7 @@ Table-empty = record {
   locks = λ _. LockState-empty;
   rlimits = Rlimit-default;
   futexWaitCount = zero;
+  futexWaitersByAddr = λ _. zero;
   rulesets = λ _. RulesetState-empty;
   nextRulesetId = one;
   ioUrings = λ _. IoUringState-empty;
@@ -785,6 +789,7 @@ Table-initial = record {
   locks = λ _. LockState-empty;
   rlimits = Rlimit-default;
   futexWaitCount = zero;
+  futexWaitersByAddr = λ _. zero;
   rulesets = λ _. RulesetState-empty;
   nextRulesetId = one;
   ioUrings = λ _. IoUringState-empty;
@@ -942,6 +947,9 @@ pub data SyscallName : Type 0 where
   getrlimit : SyscallName
   setrlimit : SyscallName
   futexWaitv : SyscallName
+  futexWake : SyscallName
+  futexWait : SyscallName
+  futexRequeue : SyscallName
   landlockCreateRuleset : SyscallName
   landlockAddRule : SyscallName
   landlockRestrictSelf : SyscallName
@@ -1026,6 +1034,9 @@ decodeSyscall number =
   (cond (natEq number 163) getrlimit
   (cond (natEq number 164) setrlimit
   (cond (natEq number 449) futexWaitv
+  (cond (natEq number 454) futexWake
+  (cond (natEq number 455) futexWait
+  (cond (natEq number 456) futexRequeue
   (cond (natEq number 444) landlockCreateRuleset
   (cond (natEq number 445) landlockAddRule
   (cond (natEq number 446) landlockRestrictSelf
@@ -1048,7 +1059,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2517,6 +2528,95 @@ SysFutexWaitv t c =
       (t, errnoValue 22))
     (t, errnoValue 22)
 
+unfoldable pub Futex2FlagsValid : (flags : ℕ) → Bool
+Futex2FlagsValid flags =
+  cond (natEq (bit_and flags futex2SupportedFlagsMask) flags)
+    (natEq (bit_and flags futex2SizeMask) futex2SizeU32)
+    false
+
+unfoldable pub Futex2Min : (a b : ℕ) → ℕ
+Futex2Min a zero = zero
+Futex2Min zero (suc b) = zero
+Futex2Min (suc a) (suc b) = suc (Futex2Min a b)
+
+unfoldable pub SysFutexWake : (t : Table) (c : Call) → Table × ℕ
+SysFutexWake t c =
+  cond (Futex2FlagsValid c.a2)
+    (cond (natEq c.a0 zero) (t, errnoValue 14)
+      (let cnt = t.futexWaitersByAddr c.a0 in
+       let woken = Futex2Min cnt c.a1 in
+       let ws' : (x : ℕ) → ℕ =
+         λ x. cond (natEq x c.a0) (cnt - woken) (t.futexWaitersByAddr x) in
+       (record t { futexWaitersByAddr = ws' }, woken)))
+    (t, errnoValue 22)
+
+unfoldable pub Futex2TimeoutOk : (t : Table) (timeout : ℕ) → Bool
+Futex2TimeoutOk t timeout =
+  cond (natEq timeout zero) true
+    (natLe (Memory-read t.current.memory (timeout + one)) 999999999)
+
+unfoldable pub Futex2TimeoutZero : (t : Table) (timeout : ℕ) → Bool
+Futex2TimeoutZero t timeout =
+  cond (natEq timeout zero) false
+    (cond (natEq (Memory-read t.current.memory timeout) zero)
+      (natEq (Memory-read t.current.memory (timeout + one)) zero) false)
+
+unfoldable pub SysFutexWait : (t : Table) (c : Call) → Table × ℕ
+SysFutexWait t c =
+  cond (Futex2FlagsValid c.a3)
+    (cond (cond (natEq c.a2 zero) false (natLe c.a2 4294967295))
+      (cond (cond (natEq c.a5 zero) true (natEq c.a5 one))
+        (cond (natEq c.a0 zero) (t, errnoValue 14)
+          (cond (Futex2TimeoutOk t c.a4)
+            (let mem = t.current.memory in
+             cond (natEq (bit_and (Memory-read mem c.a0) c.a2)
+                       (bit_and c.a1 c.a2))
+               (cond (Futex2TimeoutZero t c.a4)
+                 (t, errnoValue 110)
+                 (let old = t.futexWaitersByAddr c.a0 in
+                  let ws' : (x : ℕ) → ℕ =
+                    λ x. cond (natEq x c.a0) (old + one) (t.futexWaitersByAddr x) in
+                  (record t { futexWaitersByAddr = ws' }, zero)))
+               (t, errnoValue 11))
+            (t, errnoValue 22)))
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysFutexRequeue : (t : Table) (c : Call) → Table × ℕ
+SysFutexRequeue t c =
+  cond (natEq c.a1 zero)
+    (cond (natEq c.a0 zero) (t, errnoValue 14)
+      (let mem = t.current.memory in
+       let srcBase = c.a0 in
+       let dstBase = c.a0 + futexWaitvStride in
+       let srcFlags = Memory-read mem (srcBase + 2) in
+       let dstFlags = Memory-read mem (dstBase + 2) in
+       let srcReserved = Memory-read mem (srcBase + 3) in
+       let dstReserved = Memory-read mem (dstBase + 3) in
+       cond (cond (Futex2FlagsValid srcFlags)
+              (cond (Futex2FlagsValid dstFlags)
+                (cond (natEq srcReserved zero)
+                  (natEq dstReserved zero) false) false) false)
+         (let srcAddr = Memory-read mem (srcBase + one) in
+          let dstAddr = Memory-read mem (dstBase + one) in
+          cond (cond (natEq srcAddr zero) true (natEq dstAddr zero))
+            (t, errnoValue 14)
+            (let srcCnt = t.futexWaitersByAddr srcAddr in
+             let dstCnt = t.futexWaitersByAddr dstAddr in
+             let woken = Futex2Min srcCnt c.a2 in
+             let remaining = srcCnt - woken in
+             let requeued = Futex2Min remaining c.a3 in
+             let newSrc = remaining - requeued in
+             let newDst = dstCnt + requeued in
+             let ws' : (x : ℕ) → ℕ =
+               λ x. cond (natEq x srcAddr)
+                 (cond (natEq srcAddr dstAddr) (srcCnt - woken) newSrc)
+                 (cond (natEq x dstAddr) newDst (t.futexWaitersByAddr x)) in
+             (record t { futexWaitersByAddr = ws' }, woken + requeued)))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
 unfoldable pub SysLandlockCreateRuleset : (t : Table) (c : Call) → Table × ℕ
 SysLandlockCreateRuleset t c =
   cond (natEq c.a2 landlockCreateRulesetVersion)
@@ -3077,6 +3177,9 @@ dispatch t c processMadvise = SysProcessMadvise t c
 dispatch t c getrlimit = SysGetrlimit t c
 dispatch t c setrlimit = SysSetrlimit t c
 dispatch t c futexWaitv = SysFutexWaitv t c
+dispatch t c futexWake = SysFutexWake t c
+dispatch t c futexWait = SysFutexWait t c
+dispatch t c futexRequeue = SysFutexRequeue t c
 dispatch t c landlockCreateRuleset = SysLandlockCreateRuleset t c
 dispatch t c landlockAddRule = SysLandlockAddRule t c
 dispatch t c landlockRestrictSelf = SysLandlockRestrictSelf t c
@@ -4776,6 +4879,146 @@ callMountSetAttrEmptyWrong = record { number = 442; a0 = 3; a1 = zero;
 
 unfoldable pub afterMountSetAttr : Table
 afterMountSetAttr = (runSyscall afterMoveMount callMountSetAttrPath).0
+
+unfoldable pub f2Mem : Memory
+f2Mem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (s0) 200 5) 201 7) 210 0) 211 0) 220 1) 221 0) 230 0) 231 1000000000) 300 0) 301 200) 302 2) 303 0) 304 0) 305 201) 306 2) 307 0) 310 0) 311 200) 312 0) 313 0) 320 0) 321 200) 322 2) 323 0) 324 0) 325 201) 326 2) 327 1) 330 0) 331 0) 332 2) 333 0) 334 0) 335 201) 336 2) 337 0) 340 0) 341 200) 342 2) 343 0) 344 0) 345 200) 346 2) 347 0) 350 0) 351 200) 352 130) 353 0) 354 0) 355 201) 356 130) 357 0
+
+unfoldable pub demoFutex2Table : Table
+demoFutex2Table = record demoTable {
+  current = record demoTable.current { memory = f2Mem } }
+
+unfoldable pub callF2Wake : Call
+callF2Wake = record { number = 454; a0 = 200; a1 = one; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callF2WakeTwo : Call
+callF2WakeTwo = record { number = 454; a0 = 200; a1 = 2; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callF2Wake201 : Call
+callF2Wake201 = record { number = 454; a0 = 201; a1 = one; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callF2WakePrivate : Call
+callF2WakePrivate = record { number = 454; a0 = 200; a1 = one; a2 = 130;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callF2WakeBadFlags : Call
+callF2WakeBadFlags = record { number = 454; a0 = 200; a1 = one; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callF2WakeNull : Call
+callF2WakeNull = record { number = 454; a0 = zero; a1 = one; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callF2WaitMatch : Call
+callF2WaitMatch = record { number = 455; a0 = 200; a1 = 5; a2 = 4294967295;
+  a3 = 2; a4 = 220; a5 = one }
+
+unfoldable pub callF2WaitPrivate : Call
+callF2WaitPrivate = record { number = 455; a0 = 200; a1 = 5; a2 = 4294967295;
+  a3 = 130; a4 = 220; a5 = one }
+
+unfoldable pub callF2WaitMasked : Call
+callF2WaitMasked = record { number = 455; a0 = 200; a1 = 3; a2 = one;
+  a3 = 2; a4 = 220; a5 = one }
+
+unfoldable pub callF2WaitMismatch : Call
+callF2WaitMismatch = record { number = 455; a0 = 200; a1 = 6; a2 = 4294967295;
+  a3 = 2; a4 = 220; a5 = one }
+
+unfoldable pub callF2WaitZeroTimeout : Call
+callF2WaitZeroTimeout = record { number = 455; a0 = 200; a1 = 5;
+  a2 = 4294967295; a3 = 2; a4 = 210; a5 = one }
+
+unfoldable pub callF2WaitBadNsec : Call
+callF2WaitBadNsec = record { number = 455; a0 = 200; a1 = 5;
+  a2 = 4294967295; a3 = 2; a4 = 230; a5 = one }
+
+unfoldable pub callF2WaitBadFlags : Call
+callF2WaitBadFlags = record { number = 455; a0 = 200; a1 = 5;
+  a2 = 4294967295; a3 = zero; a4 = 220; a5 = one }
+
+unfoldable pub callF2WaitMaskZero : Call
+callF2WaitMaskZero = record { number = 455; a0 = 200; a1 = 5; a2 = zero;
+  a3 = 2; a4 = 220; a5 = one }
+
+unfoldable pub callF2WaitMaskBig : Call
+callF2WaitMaskBig = record { number = 455; a0 = 200; a1 = 5; a2 = 4294967296;
+  a3 = 2; a4 = 220; a5 = one }
+
+unfoldable pub callF2WaitBadClock : Call
+callF2WaitBadClock = record { number = 455; a0 = 200; a1 = 5;
+  a2 = 4294967295; a3 = 2; a4 = 220; a5 = 2 }
+
+unfoldable pub callF2WaitNull : Call
+callF2WaitNull = record { number = 455; a0 = zero; a1 = 5;
+  a2 = 4294967295; a3 = 2; a4 = 220; a5 = one }
+
+unfoldable pub afterF2Wait : Table
+afterF2Wait = (runSyscall demoFutex2Table callF2WaitMatch).0
+
+unfoldable pub afterF2TwoWait : Table
+afterF2TwoWait = (runSyscall afterF2Wait callF2WaitMatch).0
+
+unfoldable pub afterF2WaitPrivate : Table
+afterF2WaitPrivate = (runSyscall demoFutex2Table callF2WaitPrivate).0
+
+unfoldable pub afterF2MaskedWait : Table
+afterF2MaskedWait = (runSyscall demoFutex2Table callF2WaitMasked).0
+
+unfoldable pub callF2Requeue : Call
+callF2Requeue = record { number = 456; a0 = 300; a1 = zero; a2 = one;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callF2RequeuePrivate : Call
+callF2RequeuePrivate = record { number = 456; a0 = 350; a1 = zero; a2 = one;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callF2RequeueSame : Call
+callF2RequeueSame = record { number = 456; a0 = 340; a1 = zero; a2 = one;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callF2RequeueBadFlags : Call
+callF2RequeueBadFlags = record { number = 456; a0 = 300; a1 = one; a2 = one;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callF2RequeueNull : Call
+callF2RequeueNull = record { number = 456; a0 = zero; a1 = zero; a2 = one;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callF2RequeueBadSrcFlags : Call
+callF2RequeueBadSrcFlags = record { number = 456; a0 = 310; a1 = zero; a2 = one;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callF2RequeueBadDstReserved : Call
+callF2RequeueBadDstReserved = record { number = 456; a0 = 320; a1 = zero;
+  a2 = one; a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callF2RequeueNullSrc : Call
+callF2RequeueNullSrc = record { number = 456; a0 = 330; a1 = zero; a2 = one;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub afterF2Requeue : Table
+afterF2Requeue = (runSyscall afterF2TwoWait callF2Requeue).0
+
+unfoldable pub afterF2SameRequeue : Table
+afterF2SameRequeue = (runSyscall afterF2TwoWait callF2RequeueSame).0
+
+unfoldable pub afterF2RequeuePrivate : Table
+afterF2RequeuePrivate = (runSyscall afterF2TwoWait callF2RequeuePrivate).0
+
+unfoldable pub afterF2Wake : Table
+afterF2Wake = (runSyscall afterF2Wait callF2Wake).0
+
+unfoldable pub afterF2WakeFromTwo : Table
+afterF2WakeFromTwo = (runSyscall afterF2TwoWait callF2Wake).0
+
+unfoldable pub afterF2WakeAll : Table
+afterF2WakeAll = (runSyscall afterF2TwoWait callF2WakeTwo).0
+
+unfoldable pub afterF2MigratedWake : Table
+afterF2MigratedWake = (runSyscall afterF2Requeue callF2Wake201).0
 
 -- ## Decoding and dispatcher theorems
 
@@ -16053,3 +16296,689 @@ unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-pa
   callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
   callMountSetAttrEmptyWrong afterMountSetAttr
 run_mount_setattr_empty_wrong = refl
+
+-- ## futex_wake/futex_wait/futex_requeue futex2 state transition theorems
+
+decode_futex_wake : decodeSyscall 454 ≡ futexWake
+unfolding decodeSyscall natEq
+decode_futex_wake = refl
+
+decode_futex_wait : decodeSyscall 455 ≡ futexWait
+unfolding decodeSyscall natEq
+decode_futex_wait = refl
+
+decode_futex_requeue : decodeSyscall 456 ≡ futexRequeue
+unfolding decodeSyscall natEq
+decode_futex_requeue = refl
+
+run_f2_wake_empty_code : (runSyscall demoFutex2Table callF2Wake).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_empty_code = refl
+
+run_f2_wake_empty_count : ((runSyscall demoFutex2Table callF2Wake).0.futexWaitersByAddr 200) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_empty_count = refl
+
+run_f2_wake_code : (runSyscall afterF2Wait callF2Wake).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_code = refl
+
+run_f2_wake_count : ((runSyscall afterF2Wait callF2Wake).0.futexWaitersByAddr 200) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_count = refl
+
+run_f2_wake_from_two_code : (runSyscall afterF2TwoWait callF2Wake).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_from_two_code = refl
+
+run_f2_wake_from_two_count : ((runSyscall afterF2TwoWait callF2Wake).0.futexWaitersByAddr 200) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_from_two_count = refl
+
+run_f2_wake_all_code : (runSyscall afterF2TwoWait callF2WakeTwo).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_all_code = refl
+
+run_f2_wake_all_count : ((runSyscall afterF2TwoWait callF2WakeTwo).0.futexWaitersByAddr 200) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_all_count = refl
+
+run_f2_wake_private : (runSyscall demoFutex2Table callF2WakePrivate).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_private = refl
+
+run_f2_wake_bad_flags : (runSyscall demoFutex2Table callF2WakeBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_bad_flags = refl
+
+run_f2_wake_null : (runSyscall demoFutex2Table callF2WakeNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wake_null = refl
+
+run_f2_wait_code : (runSyscall demoFutex2Table callF2WaitMatch).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_code = refl
+
+run_f2_wait_count : ((runSyscall demoFutex2Table callF2WaitMatch).0.futexWaitersByAddr 200) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_count = refl
+
+run_f2_wait_two_count : ((runSyscall afterF2Wait callF2WaitMatch).0.futexWaitersByAddr 200) ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_two_count = refl
+
+run_f2_wait_private_count : ((runSyscall demoFutex2Table callF2WaitPrivate).0.futexWaitersByAddr 200) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_private_count = refl
+
+run_f2_wait_masked_count : ((runSyscall demoFutex2Table callF2WaitMasked).0.futexWaitersByAddr 200) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_masked_count = refl
+
+run_f2_wait_mismatch : (runSyscall demoFutex2Table callF2WaitMismatch).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_mismatch = refl
+
+run_f2_wait_mismatch_count : ((runSyscall demoFutex2Table callF2WaitMismatch).0.futexWaitersByAddr 200) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_mismatch_count = refl
+
+run_f2_wait_zero_timeout : (runSyscall demoFutex2Table callF2WaitZeroTimeout).1 ≡ errnoValue 110
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_zero_timeout = refl
+
+run_f2_wait_zero_timeout_count : ((runSyscall demoFutex2Table callF2WaitZeroTimeout).0.futexWaitersByAddr 200) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_zero_timeout_count = refl
+
+run_f2_wait_bad_nsec : (runSyscall demoFutex2Table callF2WaitBadNsec).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_bad_nsec = refl
+
+run_f2_wait_bad_flags : (runSyscall demoFutex2Table callF2WaitBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_bad_flags = refl
+
+run_f2_wait_mask_zero : (runSyscall demoFutex2Table callF2WaitMaskZero).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_mask_zero = refl
+
+run_f2_wait_mask_big : (runSyscall demoFutex2Table callF2WaitMaskBig).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_mask_big = refl
+
+run_f2_wait_bad_clock : (runSyscall demoFutex2Table callF2WaitBadClock).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_bad_clock = refl
+
+run_f2_wait_null : (runSyscall demoFutex2Table callF2WaitNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_wait_null = refl
+
+run_f2_requeue_empty_code : (runSyscall demoFutex2Table callF2Requeue).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_empty_code = refl
+
+run_f2_requeue_code : (runSyscall afterF2TwoWait callF2Requeue).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_code = refl
+
+run_f2_requeue_src_count : ((runSyscall afterF2TwoWait callF2Requeue).0.futexWaitersByAddr 200) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_src_count = refl
+
+run_f2_requeue_dst_count : ((runSyscall afterF2TwoWait callF2Requeue).0.futexWaitersByAddr 201) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_dst_count = refl
+
+run_f2_migrated_wake_code : (runSyscall afterF2Requeue callF2Wake201).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_migrated_wake_code = refl
+
+run_f2_migrated_wake_count : ((runSyscall afterF2Requeue callF2Wake201).0.futexWaitersByAddr 201) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_migrated_wake_count = refl
+
+run_f2_requeue_private_code : (runSyscall afterF2TwoWait callF2RequeuePrivate).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_private_code = refl
+
+run_f2_requeue_private_dst : ((runSyscall afterF2TwoWait callF2RequeuePrivate).0.futexWaitersByAddr 201) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_private_dst = refl
+
+run_f2_requeue_same_code : (runSyscall afterF2TwoWait callF2RequeueSame).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_same_code = refl
+
+run_f2_requeue_same_count : ((runSyscall afterF2TwoWait callF2RequeueSame).0.futexWaitersByAddr 200) ≡ one
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_same_count = refl
+
+run_f2_requeue_bad_flags : (runSyscall afterF2TwoWait callF2RequeueBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_bad_flags = refl
+
+run_f2_requeue_null : (runSyscall afterF2TwoWait callF2RequeueNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_null = refl
+
+run_f2_requeue_bad_src_flags : (runSyscall afterF2TwoWait callF2RequeueBadSrcFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_bad_src_flags = refl
+
+run_f2_requeue_bad_dst_reserved : (runSyscall afterF2TwoWait callF2RequeueBadDstReserved).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_bad_dst_reserved = refl
+
+run_f2_requeue_null_src : (runSyscall afterF2TwoWait callF2RequeueNullSrc).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_null_src = refl
+
+run_f2_requeue_bad_flags_count : ((runSyscall afterF2TwoWait callF2RequeueBadFlags).0.futexWaitersByAddr 200) ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRequeue
+  Futex2FlagsValid Futex2TimeoutOk Futex2TimeoutZero Memory-read Memory-write
+  Memory-empty natEq natLe Futex2Min errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty f2Mem demoFutex2Table callF2Wake callF2WakeTwo
+  callF2Wake201 callF2WakePrivate callF2WakeBadFlags callF2WakeNull callF2WaitMatch
+  callF2WaitPrivate callF2WaitMasked callF2WaitMismatch callF2WaitZeroTimeout
+  callF2WaitBadNsec callF2WaitBadFlags callF2WaitMaskZero callF2WaitMaskBig
+  callF2WaitBadClock callF2WaitNull afterF2Wait afterF2TwoWait afterF2WaitPrivate
+  afterF2MaskedWait callF2Requeue callF2RequeuePrivate callF2RequeueSame
+  callF2RequeueBadFlags callF2RequeueNull callF2RequeueBadSrcFlags
+  callF2RequeueBadDstReserved callF2RequeueNullSrc afterF2Requeue afterF2SameRequeue
+  afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
+  afterF2MigratedWake
+run_f2_requeue_bad_flags_count = refl
