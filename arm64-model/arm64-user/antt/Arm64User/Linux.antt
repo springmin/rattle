@@ -572,6 +572,8 @@ closeRangeSupportedFlagsMask = 6
 -- memfd_create(2) syscall number, flags and name limit.
 abbrev pub sysMemfdCreate : ℕ
 sysMemfdCreate = 279
+abbrev pub sysMemfdSecret : ℕ
+sysMemfdSecret = 447
 abbrev pub mfdCloexec : ℕ
 mfdCloexec = 1
 abbrev pub mfdAllowSealing : ℕ

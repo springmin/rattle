@@ -631,6 +631,7 @@ pub data SyscallName : Type 0 where
   processVmReadv : SyscallName
   processVmWritev : SyscallName
   flock : SyscallName
+  memfdSecret : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -695,6 +696,7 @@ decodeSyscall number =
   (cond (natEq number 270) processVmReadv
   (cond (natEq number 271) processVmWritev
   (cond (natEq number 32) flock
+  (cond (natEq number 447) memfdSecret
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -704,7 +706,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -1928,6 +1930,21 @@ SysFlock t c =
       (t, errnoValue 22))
     (t, errnoValue 22)
 
+unfoldable pub SysMemfdSecret : (t : Table) (c : Call) → Table × ℕ
+SysMemfdSecret t c =
+  cond (natEq c.a0 zero)
+    (let fds = t.current.fds in
+     let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+     let entry : FdEntry =
+       record { kind = file t.nextFileId; cloexec = false } in
+     let fds' = FdTable-set fds fd entry in
+     let of = OpenFile-default t.nextFileId in
+     let t1 = Table-setOpenFile t t.nextFileId of in
+     let t2 = Table-setFileData t1 t.nextFileId Memory-empty in
+     let t3 = record t2 { nextFileId = t.nextFileId + one } in
+     (Table-putCurrent t3 (Process-setFds t.current fds'), fd))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1964,6 +1981,7 @@ dispatch t c copyFileRange = SysCopyFileRange t c
 dispatch t c processVmReadv = SysProcessVmReadv t c
 dispatch t c processVmWritev = SysProcessVmWritev t c
 dispatch t c flock = SysFlock t c
+dispatch t c memfdSecret = SysMemfdSecret t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -2793,6 +2811,31 @@ afterFlockSh3 = (runSyscall afterFlockUn4 callFlockShNb3).0
 
 unfoldable pub afterFlockSh4 : Table
 afterFlockSh4 = (runSyscall afterFlockSh3 callFlockShNb).0
+
+unfoldable pub callMemfdSecret : Call
+callMemfdSecret = record { number = 447; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMemfdSecretBadFlags : Call
+callMemfdSecretBadFlags = record { number = 447; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterSecret : Table
+afterSecret = (runSyscall demoTable callMemfdSecret).0
+
+unfoldable pub callSecretWrite : Call
+callSecretWrite = record { number = 64; a0 = 4; a1 = 8; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterSecretWrite : Table
+afterSecretWrite = (runSyscall afterSecret callSecretWrite).0
+
+unfoldable pub callSecretPread : Call
+callSecretPread = record { number = 67; a0 = 4; a1 = 100; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterSecretPread : Table
+afterSecretPread = (runSyscall afterSecretWrite callSecretPread).0
 
 -- ## Decoding and dispatcher theorems
 
@@ -7939,3 +7982,207 @@ unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-looku
   callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
   afterFlockSh3 afterFlockSh4
 run_flock_non_file = refl
+
+-- ## memfd_secret state transition theorems
+
+decode_memfd_secret : decodeSyscall 447 ≡ memfdSecret
+unfolding decodeSyscall natEq
+decode_memfd_secret = refl
+
+run_memfd_secret_code : (runSyscall demoTable callMemfdSecret).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_code = refl
+
+run_memfd_secret_fd4_tag : FdKind-tag (((runSyscall demoTable callMemfdSecret).0.current.fds).entry 4).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_fd4_tag = refl
+
+run_memfd_secret_fd4_file_id : FdKind-fileId (((runSyscall demoTable callMemfdSecret).0.current.fds).entry 4).kind ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_fd4_file_id = refl
+
+run_memfd_secret_fd4_cloexec : (((runSyscall demoTable callMemfdSecret).0.current.fds).entry 4).cloexec ≡ false
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_fd4_cloexec = refl
+
+run_memfd_secret_next_file_id : (runSyscall demoTable callMemfdSecret).0.nextFileId ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_next_file_id = refl
+
+run_memfd_secret_open_size : ((runSyscall demoTable callMemfdSecret).0.openFiles 2).size ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_open_size = refl
+
+run_memfd_secret_open_readable : ((runSyscall demoTable callMemfdSecret).0.openFiles 2).readable ≡ true
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_open_readable = refl
+
+run_memfd_secret_open_writable : ((runSyscall demoTable callMemfdSecret).0.openFiles 2).writable ≡ true
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_open_writable = refl
+
+run_memfd_secret_bad_flags : (runSyscall demoTable callMemfdSecretBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_memfd_secret_bad_flags = refl
+
+run_secret_write_code : (runSyscall afterSecret callSecretWrite).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_write_code = refl
+
+run_secret_write_size : ((runSyscall afterSecret callSecretWrite).0.openFiles 2).size ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_write_size = refl
+
+run_secret_write_offset : ((runSyscall afterSecret callSecretWrite).0.openFiles 2).offset ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_write_offset = refl
+
+run_secret_write_data0 : Memory-read ((runSyscall afterSecret callSecretWrite).0.fileData 2) zero ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_write_data0 = refl
+
+run_secret_write_data1 : Memory-read ((runSyscall afterSecret callSecretWrite).0.fileData 2) one ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_write_data1 = refl
+
+run_secret_pread_code : (runSyscall afterSecretWrite callSecretPread).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_pread_code = refl
+
+run_secret_pread_word100 : Memory-read ((runSyscall afterSecretWrite callSecretPread).0.current.memory) 100 ≡ 99
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_pread_word100 = refl
+
+run_secret_pread_word101 : Memory-read ((runSyscall afterSecretWrite callSecretPread).0.current.memory) 101 ≡ 98
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_pread_word101 = refl
+
+run_secret_pread_offset_unchanged : ((runSyscall afterSecretWrite callSecretPread).0.openFiles 2).offset ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kind
+  Table-writeFile SysPread SysPread-kind Table-preadFile FdTable-lookup FdTable-set
+  FdTable-initial FdTable-lowestFreeFrom FdKind-tag FdKind-fileId FdEntry-closed
+  OpenFile-closed OpenFile-default Table-setOpenFile Table-setFileData Table-putCurrent
+  Process-setFds Process-setMemory Memory-copy Memory-write Memory-read Memory-empty
+  natEq natLe errnoValue demoTable Table-initial Process-initial Process-empty s0 file1
+  demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
+  afterSecretWrite callSecretPread afterSecretPread
+run_secret_pread_offset_unchanged = refl

@@ -3712,6 +3712,24 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                               else processes := updateProcess processes target'
                               st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysMemfdSecret then
+              let flags := s'.getReg (x 0)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                match proc.fds.alloc limit (.file nextFileId) false with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (fd, fds') =>
+                    let path : String := "secret:" ++ toString nextFileId
+                    fsFiles := fsFiles.push (path, #[])
+                    openFiles := openFiles.push (nextFileId,
+                      { path := path, offset := 0, readable := true,
+                        writable := true, isDir := false,
+                        statusFlags := oRdwr })
+                    nextFileId := nextFileId + 1
+                    proc := { proc with fds := fds' }
+                    st := s'.setReg (x 0) fd
             else if nr == Linux.sysMemfdCreate then
               let namePtr := s'.getReg (x 0)
               let flags := (s'.getReg (x 1)) &&& 0xFFFFFFFF

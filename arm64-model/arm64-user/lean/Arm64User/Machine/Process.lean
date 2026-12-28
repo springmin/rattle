@@ -2490,6 +2490,27 @@ def ProcessTable.flockSyscall (t : ProcessTable) (pid fd operation : UInt64) :
                         ({ t with flocks := locks' }, 0)
             | _ => (t, errnoValue ebadf)
 
+def ProcessTable.memfdSecretSyscall (t : ProcessTable) (pid flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.alloc p.fdLimit (.file t.nextFileId) false with
+        | none => (t, errnoValue emfile)
+        | some (fd, fds') =>
+            let path : String := "secret:" ++ toString t.nextFileId
+            let desc : FileDesc :=
+              { path := path, offset := 0, readable := true,
+                writable := true, isDir := false, statusFlags := oRdwr }
+            let p' := { p with fds := fds' }
+            let entries' := t.entries.map (fun e =>
+              if e.1 == pid then (e.1, p') else e)
+            let filesystem' := t.filesystem ++ [(path, [])]
+            let openFiles' := t.openFiles.setEntry t.nextFileId desc
+            ({ t with entries := entries', filesystem := filesystem', openFiles := openFiles', nextFileId := t.nextFileId + 1 }, fd)
+
 def ProcessTable.memfdCreateSyscall (t : ProcessTable) (pid namePtr flags : UInt64) :
     ProcessTable × UInt64 :=
   let flags32 := flags &&& 0xFFFFFFFF
@@ -7330,6 +7351,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .statx dirfd pathPtr flags mask statxbuf =>
           t.statxSyscall pid dirfd pathPtr flags mask statxbuf
       | .memfdCreate namePtr flags => t.memfdCreateSyscall pid namePtr flags
+      | .memfdSecret flags => t.memfdSecretSyscall pid flags
       | .flock fd operation => t.flockSyscall pid fd operation
       | .statfs pathPtr buf => t.statfsSyscall pid pathPtr buf
       | .fstatfs fd buf => t.fstatfsSyscall pid fd buf

@@ -609,6 +609,7 @@ abbrev affinityNodeId : UInt64 := 0
 
 /-- memfd_create(2) syscall number, flags and task-name limit. -/
 abbrev sysMemfdCreate : UInt64 := 279
+abbrev sysMemfdSecret : UInt64 := 447
 abbrev mfdCloexec : UInt64 := 1
 abbrev mfdAllowSealing : UInt64 := 2
 abbrev memfdSupportedFlagsMask : UInt64 := 3

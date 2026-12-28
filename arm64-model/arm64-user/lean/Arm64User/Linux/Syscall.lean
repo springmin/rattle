@@ -27,6 +27,7 @@ inductive Syscall where
   | lremovexattr (path name : UInt64)
   | fremovexattr (fd name : UInt64)
   | memfdCreate (name flags : UInt64)
+  | memfdSecret (flags : UInt64)
   | statfs (path buf : UInt64)
   | fstatfs (fd buf : UInt64)
   | socket (domain type protocol : UInt64)
@@ -249,6 +250,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 77 => .tee a0 a1 a2 a3
   | 291 => .statx a0 a1 a2 a3 a4
   | 279 => .memfdCreate a0 a1
+  | 447 => .memfdSecret a0
   | 43 => .statfs a0 a1
   | 44 => .fstatfs a0 a1
   | 198 => .socket a0 a1 a2

@@ -586,6 +586,12 @@ set +e; "$runner" "$tmp/memfd_seals"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "memfd_seals failed: exit=$rc" >&2; exit 1; }
 echo "ok memfd_seals: exit=$rc"
 
+# memfd_secret: secret anonymous fd creation, I/O and validation (QEMU self-skip)
+build "$here/syscalls/memfd_secret.S" "$tmp/memfd_secret"
+set +e; "$runner" "$tmp/memfd_secret"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "memfd_secret failed: exit=$rc" >&2; exit 1; }
+echo "ok memfd_secret: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e
