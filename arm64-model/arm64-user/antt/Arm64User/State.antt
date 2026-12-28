@@ -115,6 +115,18 @@ abbrev pub enotconn : ℕ
 enotconn = 107
 abbrev pub econnrefused : ℕ
 econnrefused = 111
+abbrev pub lockSh : ℕ
+lockSh = 1
+abbrev pub lockEx : ℕ
+lockEx = 2
+abbrev pub lockNb : ℕ
+lockNb = 4
+abbrev pub lockUn : ℕ
+lockUn = 8
+abbrev pub flockModeMask : ℕ
+flockModeMask = 11
+abbrev pub flockSupportedMask : ℕ
+flockSupportedMask = 15
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -275,6 +287,15 @@ SocketState-empty = record {
   recvBuf = Memory-empty;
   recvSize = zero }
 
+-- Per-file flock ownership state.
+pub record LockState : Type 0 where
+  held : Bool
+  ownerFd : ℕ
+  mode : ℕ
+
+unfoldable pub LockState-empty : LockState
+LockState-empty = record { held = false; ownerFd = zero; mode = zero }
+
 -- Open file descriptions and backing file data (word-addressed memory).
 
 -- Inotify watch and event state (word-addressed model paths/names).
@@ -417,6 +438,7 @@ pub record Table : Type 0 where
   sockets : (socketId : ℕ) → SocketState
   nextSocketId : ℕ
   nextPort : ℕ
+  locks : (fileId : ℕ) → LockState
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -440,7 +462,8 @@ Table-empty = record {
   virtualNs = zero;
   sockets = λ _. SocketState-empty;
   nextSocketId = one;
-  nextPort = 40000 }
+  nextPort = 40000;
+  locks = λ _. LockState-empty }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -464,7 +487,8 @@ Table-initial = record {
   virtualNs = zero;
   sockets = λ _. SocketState-empty;
   nextSocketId = one;
-  nextPort = 40000 }
+  nextPort = 40000;
+  locks = λ _. LockState-empty }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -606,6 +630,7 @@ pub data SyscallName : Type 0 where
   copyFileRange : SyscallName
   processVmReadv : SyscallName
   processVmWritev : SyscallName
+  flock : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -669,6 +694,7 @@ decodeSyscall number =
   (cond (natEq number 285) copyFileRange
   (cond (natEq number 270) processVmReadv
   (cond (natEq number 271) processVmWritev
+  (cond (natEq number 32) flock
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -678,7 +704,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -1856,6 +1882,52 @@ SysAccept t c = SysAcceptWith t c zero
 unfoldable pub SysAccept4 : (t : Table) (c : Call) → Table × ℕ
 SysAccept4 t c = SysAcceptWith t c c.a3
 
+unfoldable pub SysFlock-file : (t : Table) (c : Call) (mode fileId : ℕ) → Table × ℕ
+SysFlock-file t c mode fileId =
+  let lock = t.locks fileId in
+  cond (natEq mode lockUn)
+    (let lock' = cond (cond lock.held (natEq lock.ownerFd c.a0) false)
+      (record lock { held = false; ownerFd = zero; mode = zero }) lock in
+     let locks' : (x : ℕ) → LockState =
+       λ x. cond (natEq x fileId) lock' (t.locks x) in
+     (record t { locks = locks' }, zero))
+    (cond (natEq mode lockSh)
+      (cond (cond lock.held
+              (cond (natEq lock.ownerFd c.a0) false (natEq lock.mode lockEx))
+              false)
+        (t, errnoValue 11)
+        (let lock' = cond (cond lock.held (natEq lock.ownerFd c.a0) false)
+          (record lock { held = true; ownerFd = c.a0; mode = lockSh })
+          (cond lock.held lock
+            (record lock { held = true; ownerFd = c.a0; mode = lockSh })) in
+         let locks' : (x : ℕ) → LockState =
+           λ x. cond (natEq x fileId) lock' (t.locks x) in
+         (record t { locks = locks' }, zero)))
+      (cond (cond lock.held (natEq lock.ownerFd c.a0) false)
+        (let lock' = record lock { held = true; ownerFd = c.a0; mode = lockEx } in
+         let locks' : (x : ℕ) → LockState =
+           λ x. cond (natEq x fileId) lock' (t.locks x) in
+         (record t { locks = locks' }, zero))
+        (cond lock.held (t, errnoValue 11)
+          (let lock' = record lock {
+            held = true; ownerFd = c.a0; mode = lockEx } in
+           let locks' : (x : ℕ) → LockState =
+             λ x. cond (natEq x fileId) lock' (t.locks x) in
+           (record t { locks = locks' }, zero)))))
+
+unfoldable pub SysFlock : (t : Table) (c : Call) → Table × ℕ
+SysFlock t c =
+  let mode = bit_and c.a1 flockModeMask in
+  cond (natEq (bit_and c.a1 flockSupportedMask) c.a1)
+    (cond (cond (natEq mode lockSh) true
+            (cond (natEq mode lockEx) true (natEq mode lockUn)))
+      (let e = FdTable-lookup t.current.fds c.a0 in
+       cond (natEq (FdKind-tag e.kind) one)
+         (SysFlock-file t c mode (FdKind-fileId e.kind))
+         (t, errnoValue 9))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1891,6 +1963,7 @@ dispatch t c timerfdGettime = SysTimerfdGettime t c
 dispatch t c copyFileRange = SysCopyFileRange t c
 dispatch t c processVmReadv = SysProcessVmReadv t c
 dispatch t c processVmWritev = SysProcessVmWritev t c
+dispatch t c flock = SysFlock t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -2648,6 +2721,78 @@ afterClientSend = (runSyscall afterAccept callSendClient).0
 
 unfoldable pub afterServerRecv : Table
 afterServerRecv = (runSyscall afterClientSend callRecvServer).0
+
+unfoldable pub flockFds : FdTable
+flockFds = FdTable-set demoFds 4 (record { kind = file 1; cloexec = false })
+
+unfoldable pub flockTable : Table
+flockTable = record demoTable {
+  current = record demoTable.current { fds = flockFds } }
+
+unfoldable pub callFlockExNb : Call
+callFlockExNb = record { number = 32; a0 = 3; a1 = 6; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockExNb4 : Call
+callFlockExNb4 = record { number = 32; a0 = 4; a1 = 6; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockShNb : Call
+callFlockShNb = record { number = 32; a0 = 4; a1 = 5; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockShNb3 : Call
+callFlockShNb3 = record { number = 32; a0 = 3; a1 = 5; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockUn3 : Call
+callFlockUn3 = record { number = 32; a0 = 3; a1 = lockUn; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockUn4 : Call
+callFlockUn4 = record { number = 32; a0 = 4; a1 = lockUn; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockBadModeZero : Call
+callFlockBadModeZero = record { number = 32; a0 = 3; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockBadBoth : Call
+callFlockBadBoth = record { number = 32; a0 = 3; a1 = 3; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockBadBits : Call
+callFlockBadBits = record { number = 32; a0 = 3; a1 = 16; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockBadFd : Call
+callFlockBadFd = record { number = 32; a0 = 99; a1 = 6; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callFlockNonFile : Call
+callFlockNonFile = record { number = 32; a0 = 0; a1 = 6; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterFlockEx : Table
+afterFlockEx = (runSyscall flockTable callFlockExNb).0
+
+unfoldable pub afterFlockExSh3 : Table
+afterFlockExSh3 = (runSyscall afterFlockEx callFlockShNb3).0
+
+unfoldable pub afterFlockUn : Table
+afterFlockUn = (runSyscall afterFlockEx callFlockUn3).0
+
+unfoldable pub afterFlockEx4 : Table
+afterFlockEx4 = (runSyscall afterFlockUn callFlockExNb4).0
+
+unfoldable pub afterFlockUn4 : Table
+afterFlockUn4 = (runSyscall afterFlockEx4 callFlockUn4).0
+
+unfoldable pub afterFlockSh3 : Table
+afterFlockSh3 = (runSyscall afterFlockUn4 callFlockShNb3).0
+
+unfoldable pub afterFlockSh4 : Table
+afterFlockSh4 = (runSyscall afterFlockSh3 callFlockShNb).0
 
 -- ## Decoding and dispatcher theorems
 
@@ -7425,3 +7570,372 @@ unfolding runSyscall decodeSyscall dispatch SysSocket SysSocketpair SysBind SysL
   afterSocketServer afterBind afterListen afterClientSocket afterClientSocket2
   afterClientBeforeListen afterConnect afterAccept afterClientSend afterServerRecv
 run_server_recv_peer_size = refl
+
+-- ## flock state transition theorems
+
+decode_flock : decodeSyscall 32 ≡ flock
+unfolding decodeSyscall natEq
+decode_flock = refl
+
+run_flock_ex_code : (runSyscall flockTable callFlockExNb).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex_code = refl
+
+run_flock_ex_held : ((runSyscall flockTable callFlockExNb).0.locks one).held ≡ true
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex_held = refl
+
+run_flock_ex_owner : ((runSyscall flockTable callFlockExNb).0.locks one).ownerFd ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex_owner = refl
+
+run_flock_ex_mode : ((runSyscall flockTable callFlockExNb).0.locks one).mode ≡ lockEx
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex_mode = refl
+
+run_flock_sh_conflict : (runSyscall afterFlockEx callFlockShNb).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_sh_conflict = refl
+
+run_flock_sh_conflict_owner : ((runSyscall afterFlockEx callFlockShNb).0.locks one).ownerFd ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_sh_conflict_owner = refl
+
+run_flock_ex_conflict : (runSyscall afterFlockEx callFlockExNb4).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex_conflict = refl
+
+run_flock_convert_sh_code : (runSyscall afterFlockEx callFlockShNb3).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_convert_sh_code = refl
+
+run_flock_convert_sh_mode : ((runSyscall afterFlockEx callFlockShNb3).0.locks one).mode ≡ lockSh
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_convert_sh_mode = refl
+
+run_flock_convert_sh_owner : ((runSyscall afterFlockEx callFlockShNb3).0.locks one).ownerFd ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_convert_sh_owner = refl
+
+run_flock_ex_vs_shared : (runSyscall afterFlockExSh3 callFlockExNb4).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex_vs_shared = refl
+
+run_flock_unlock3_code : (runSyscall afterFlockEx callFlockUn3).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock3_code = refl
+
+run_flock_unlock3_held : ((runSyscall afterFlockEx callFlockUn3).0.locks one).held ≡ false
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock3_held = refl
+
+run_flock_unlock3_owner : ((runSyscall afterFlockEx callFlockUn3).0.locks one).ownerFd ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock3_owner = refl
+
+run_flock_unlock3_mode : ((runSyscall afterFlockEx callFlockUn3).0.locks one).mode ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock3_mode = refl
+
+run_flock_ex4_code : (runSyscall afterFlockUn callFlockExNb4).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex4_code = refl
+
+run_flock_ex4_owner : ((runSyscall afterFlockUn callFlockExNb4).0.locks one).ownerFd ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex4_owner = refl
+
+run_flock_ex4_mode : ((runSyscall afterFlockUn callFlockExNb4).0.locks one).mode ≡ lockEx
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex4_mode = refl
+
+run_flock_sh3_after_ex4 : (runSyscall afterFlockEx4 callFlockShNb3).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_sh3_after_ex4 = refl
+
+run_flock_unlock4_code : (runSyscall afterFlockEx4 callFlockUn4).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock4_code = refl
+
+run_flock_unlock4_held : ((runSyscall afterFlockEx4 callFlockUn4).0.locks one).held ≡ false
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock4_held = refl
+
+run_flock_sh3_code : (runSyscall afterFlockUn4 callFlockShNb3).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_sh3_code = refl
+
+run_flock_sh3_mode : ((runSyscall afterFlockUn4 callFlockShNb3).0.locks one).mode ≡ lockSh
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_sh3_mode = refl
+
+run_flock_sh4_code : (runSyscall afterFlockSh3 callFlockShNb).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_sh4_code = refl
+
+run_flock_sh4_owner_unchanged : ((runSyscall afterFlockSh3 callFlockShNb).0.locks one).ownerFd ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_sh4_owner_unchanged = refl
+
+run_flock_ex_after_shared : (runSyscall afterFlockSh4 callFlockExNb4).1 ≡ errnoValue 11
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_ex_after_shared = refl
+
+run_flock_unlock_other_noop : (runSyscall afterFlockEx callFlockUn4).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock_other_noop = refl
+
+run_flock_unlock_other_owner : ((runSyscall afterFlockEx callFlockUn4).0.locks one).ownerFd ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_unlock_other_owner = refl
+
+run_flock_bad_mode_zero : (runSyscall flockTable callFlockBadModeZero).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_bad_mode_zero = refl
+
+run_flock_bad_both : (runSyscall flockTable callFlockBadBoth).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_bad_both = refl
+
+run_flock_bad_bits : (runSyscall flockTable callFlockBadBits).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_bad_bits = refl
+
+run_flock_bad_fd : (runSyscall flockTable callFlockBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_bad_fd = refl
+
+run_flock_non_file : (runSyscall flockTable callFlockNonFile).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysFlock SysFlock-file FdTable-lookup FdTable-set
+  FdTable-initial FdKind-tag FdKind-fileId FdEntry-closed OpenFile-closed Memory-write
+  Memory-read Memory-empty natEq errnoValue demoTable Table-initial Table-putCurrent
+  Process-initial Process-empty Process-setFds s0 file1 demoFds flockFds flockTable
+  LockState-empty callFlockExNb callFlockExNb4 callFlockShNb callFlockShNb3 callFlockUn3
+  callFlockUn4 callFlockBadModeZero callFlockBadBoth callFlockBadBits callFlockBadFd
+  callFlockNonFile afterFlockEx afterFlockExSh3 afterFlockUn afterFlockEx4 afterFlockUn4
+  afterFlockSh3 afterFlockSh4
+run_flock_non_file = refl

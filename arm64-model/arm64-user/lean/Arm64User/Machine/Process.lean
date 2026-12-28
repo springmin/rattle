@@ -1085,6 +1085,7 @@ structure ProcessTable where
   directories : List String := []
   symlinks : List (String × String) := []
   modes : List (String × UInt32) := []
+  flocks : List (String × UInt64 × Nat) := []
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -2453,6 +2454,41 @@ def ProcessTable.mlock2Syscall (t : ProcessTable) (pid _addr _len flags : UInt64
     match t.find? pid with
     | none => (t, errnoValue esrch)
     | some _ => (t, 0)
+
+def ProcessTable.flockSyscall (t : ProcessTable) (pid fd operation : UInt64) :
+    ProcessTable × UInt64 :=
+  let mode := operation &&& flockModeMask
+  if (operation &&& ~~~flockSupportedMask) != 0 then (t, errnoValue einval)
+  else if !(mode == lockSh || mode == lockEx || mode == lockUn) then
+    (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some desc =>
+                    let path := desc.path
+                    if mode == lockUn then
+                      ({ t with flocks := t.flocks.filter (fun e =>
+                          !(e.1 == path && e.2.1 == fileId)) }, 0)
+                    else
+                      let conflict := t.flocks.any (fun e =>
+                        e.1 == path && e.2.1 != fileId &&
+                          (mode == lockEx || e.2.2 == lockEx.toNat))
+                      if conflict then (t, errnoValue eagain)
+                      else
+                        let locks' :=
+                          (t.flocks.filter (fun e =>
+                            !(e.1 == path && e.2.1 == fileId))) ++
+                          [(path, (fileId, mode.toNat))]
+                        ({ t with flocks := locks' }, 0)
+            | _ => (t, errnoValue ebadf)
 
 def ProcessTable.memfdCreateSyscall (t : ProcessTable) (pid namePtr flags : UInt64) :
     ProcessTable × UInt64 :=
@@ -7294,6 +7330,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .statx dirfd pathPtr flags mask statxbuf =>
           t.statxSyscall pid dirfd pathPtr flags mask statxbuf
       | .memfdCreate namePtr flags => t.memfdCreateSyscall pid namePtr flags
+      | .flock fd operation => t.flockSyscall pid fd operation
       | .statfs pathPtr buf => t.statfsSyscall pid pathPtr buf
       | .fstatfs fd buf => t.fstatfsSyscall pid fd buf
       | .setxattr path name value size flags =>

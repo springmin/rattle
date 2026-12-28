@@ -72,6 +72,20 @@ abbrev pub sysProcessVmReadv : ℕ
 sysProcessVmReadv = 270
 abbrev pub sysProcessVmWritev : ℕ
 sysProcessVmWritev = 271
+abbrev pub sysFlock : ℕ
+sysFlock = 32
+abbrev pub lockSh : ℕ
+lockSh = 1
+abbrev pub lockEx : ℕ
+lockEx = 2
+abbrev pub lockNb : ℕ
+lockNb = 4
+abbrev pub lockUn : ℕ
+lockUn = 8
+abbrev pub flockModeMask : ℕ
+flockModeMask = 11
+abbrev pub flockSupportedMask : ℕ
+flockSupportedMask = 15
 abbrev pub sysVmsplice : ℕ
 sysVmsplice = 75
 abbrev pub sysSplice : ℕ

@@ -66,6 +66,7 @@ inductive Syscall where
   | pwritev2 (fd iov iovcnt offset flags : UInt64)
   | sendfile (outFd inFd offsetPtr count : UInt64)
   | copyFileRange (fdIn offIn fdOut offOut len flags : UInt64)
+  | flock (fd operation : UInt64)
   | processVmReadv (pid localIov liovcnt remoteIov riovcnt flags : UInt64)
   | processVmWritev (pid localIov liovcnt remoteIov riovcnt flags : UInt64)
   | sync
@@ -285,6 +286,7 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 70 => .pwritev a0 a1 a2 a3
   | 71 => .sendfile a0 a1 a2 a3
   | 285 => .copyFileRange a0 a1 a2 a3 a4 a5
+  | 32 => .flock a0 a1
   | 270 => .processVmReadv a0 a1 a2 a3 a4 a5
   | 271 => .processVmWritev a0 a1 a2 a3 a4 a5
   | 286 =>

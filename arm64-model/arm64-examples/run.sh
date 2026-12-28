@@ -2498,6 +2498,12 @@ set +e; ( cd "$tmp" && "$runner" ./process_vm ); rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "process_vm failed: exit=$rc" >&2; exit 1; }
 echo "ok process_vm: exit=$rc"
 
+# flock: shared/exclusive locks, dup conversion/unlock and EAGAIN/EINVAL/EBADF
+build "$here/syscalls/flock.S" "$tmp/flock"
+set +e; ( cd "$tmp" && "$runner" ./flock ); rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "flock failed: exit=$rc" >&2; exit 1; }
+echo "ok flock: exit=$rc"
+
 # literal: print hi! and exit 0
 build "$here/literal/literal.S" "$tmp/literal"
 out=$("$runner" "$tmp/literal" 2>&1 || true)

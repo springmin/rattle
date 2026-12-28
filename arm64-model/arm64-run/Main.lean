@@ -2106,6 +2106,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut pipes : Array (UInt64 × Array UInt8) := #[]
   let mut nextPipeId : UInt64 := 1
   let mut fsFiles : Array (String × Array UInt8) := #[]
+  let mut flocks : Array (String × UInt64 × Nat) := #[]
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
   let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
@@ -4450,6 +4451,40 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               match proc.fds.lookup fd with
               | none => st := s'.setReg (x 0) (errnoValue ebadf)
               | some _ => st := s'.setReg (x 0) 0
+            else if nr == Linux.sysFlock then
+              let fd := s'.getReg (x 0)
+              let op := s'.getReg (x 1)
+              let mode := op &&& flockModeMask
+              if (op &&& ~~~flockSupportedMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if !(mode == lockSh || mode == lockEx || mode == lockUn) then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if mode == lockUn then
+                              flocks := flocks.filter (fun (e : String × UInt64 × Nat) =>
+                                !(e.1 == desc.path && e.2.1 == fileId))
+                              st := s'.setReg (x 0) 0
+                            else
+                              let conflict := flocks.any (fun (e : String × UInt64 × Nat) =>
+                                e.1 == desc.path && e.2.1 != fileId &&
+                                  (mode == lockEx || e.2.2 == 2))
+                              if conflict then
+                                st := s'.setReg (x 0) (errnoValue eagain)
+                              else
+                                flocks :=
+                                  (flocks.filter (fun (e : String × UInt64 × Nat) =>
+                                    !(e.1 == desc.path && e.2.1 == fileId))).push
+                                    (desc.path, (fileId, mode.toNat))
+                                st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysProcessVmReadv || nr == Linux.sysProcessVmWritev then
               let targetPid := s'.getReg (x 0)
               let localIov := s'.getReg (x 1)
