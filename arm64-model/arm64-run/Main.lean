@@ -3363,6 +3363,26 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                            shared := (flags &&& mapShared) != 0 }] }
                                     st := { (s'.setReg (x 0) base) with mem := mem }
                     | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysMincore then
+              let addr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let vec := s'.getReg (x 2)
+              if (addr &&& 0xFFF) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if len == 0 then
+                st := s'.setReg (x 0) 0
+              else if vec == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if len > Linux.mincoreMaxLen then
+                st := s'.setReg (x 0) (errnoValue enomem)
+              else
+                let pages := ((len + (Linux.mincorePageSize - 1)) / Linux.mincorePageSize).toNat
+                let mem := Id.run do
+                  let mut m := s'.mem
+                  for i in [:pages] do
+                    m := m.write8 (vec + UInt64.ofNat i) 1
+                  return m
+                st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysMunmap then
               let addr := s'.getReg (x 0)
               let len := s'.getReg (x 1)

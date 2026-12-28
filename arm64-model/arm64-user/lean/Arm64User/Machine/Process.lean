@@ -2353,6 +2353,24 @@ private def flushSharedMappingsPath (p : Process) (path : String)
       writeMappingBack p.machine.cpu.mem fs m m.start (m.start + UInt64.ofNat m.size)
     else fs) fs
 
+def ProcessTable.mincoreSyscall (t : ProcessTable) (pid addr len vec : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (addr &&& 0xFFF) != 0 then (t, errnoValue einval)
+      else if len == 0 then (t, 0)
+      else if vec == 0 then (t, errnoValue efault)
+      else if len > mincoreMaxLen then (t, errnoValue enomem)
+      else
+        let pages := ((len + (mincorePageSize - 1)) / mincorePageSize).toNat
+        let mem := fdWriteBytesAt p.machine.cpu.mem vec (List.replicate pages 1)
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let entries' := t.entries.map (fun e =>
+          if e.1 == pid then (e.1, p') else e)
+        ({ t with entries := entries' }, 0)
+
 def ProcessTable.munmapSyscall (t : ProcessTable) (pid addr len : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -7414,6 +7432,7 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .fdatasync fd => t.fsyncSyscall pid fd
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset
       | .munmap addr len => t.munmapSyscall pid addr len
+      | .mincore addr len vec => t.mincoreSyscall pid addr len vec
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len

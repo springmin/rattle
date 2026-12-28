@@ -574,6 +574,12 @@ abbrev pub sysMemfdCreate : ℕ
 sysMemfdCreate = 279
 abbrev pub sysMemfdSecret : ℕ
 sysMemfdSecret = 447
+abbrev pub sysMincore : ℕ
+sysMincore = 232
+abbrev pub mincorePageSize : ℕ
+mincorePageSize = 4096
+abbrev pub mincoreMaxLen : ℕ
+mincoreMaxLen = 16777216
 abbrev pub mfdCloexec : ℕ
 mfdCloexec = 1
 abbrev pub mfdAllowSealing : ℕ

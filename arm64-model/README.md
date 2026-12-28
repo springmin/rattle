@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (2381 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
+| `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (2418 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1620,7 +1620,10 @@ Implemented in `arm64/lean`:
   `Arm64Example/UserFlock.lean`; `memfd_secret(447)` anonymous secret file
   descriptor creation, flags validation, read/write/rewind/ftruncate/pread,
   non-CLOEXEC flag and sealing `fcntl` rejection, tested in
-  `Arm64Example/UserMemfdSecret.lean`;
+  `Arm64Example/UserMemfdSecret.lean`; `mincore(232)` page-aligned address
+  and zero-length validation, ceiling page count, resident vector byte
+  writes/overwrite and `EINVAL`/`EFAULT`/`ENOMEM` errors, tested in
+  `Arm64Example/UserMincore.lean`;
   `fcntl` (`F_DUPFD`,
   `F_DUPFD_CLOEXEC`, `F_GETFD`/`F_SETFD`, `F_GETFL`/`F_SETFL` with `O_APPEND`
   and `O_NONBLOCK`), `truncate`/`ftruncate`, `fsync`/`fdatasync`,
@@ -1745,7 +1748,7 @@ Implemented in `arm64/lean`:
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`, `execveat.S`, `pidfd.S`, `copy_file_range.S`, `process_vm.S`, `flock.S`, `memfd_secret.S`, `file_meta.S`, `pread_pwrite.S`,
+  `shebang_main.S`/`shebang_interp.S`, `execveat.S`, `pidfd.S`, `copy_file_range.S`, `process_vm.S`, `flock.S`, `memfd_secret.S`, `mincore.S`, `file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
   `splice.S`, `inotify.S`, `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
@@ -1946,6 +1949,7 @@ Implemented in `arm64/lean`:
   process iovec memory transfers and validation, `flock(32)` shared/exclusive
   open-file-description locks with conflict/conversion/unlock semantics,
   `memfd_secret(447)` anonymous secret fd creation/I/O/validation,
+  `mincore(232)` page residency vector writes and address/vec validation,
   `vmsplice`/`splice`/`tee`
   pipe-and-file zero-copy style transfers with iovec handling, explicit
   offset pointers, flag/mode validation and EOF/EAGAIN semantics,
@@ -1955,11 +1959,11 @@ Implemented in `arm64/lean`:
   tested by `arm64-examples/syscalls/file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`,
   `sendfile_sync.S`, `copy_file_range.S`, `process_vm.S`, `flock.S`,
-  `memfd_secret.S`, `splice.S` and `xattr.S` (`preadv2.S`,
+  `memfd_secret.S`, `mincore.S`, `splice.S` and `xattr.S` (`preadv2.S`,
   `process_vm.S` and `memfd_secret.S` self-skip on ENOSYS because QEMU 8.2
   user mode lacks syscalls 286/287, 270/271 and 447; `copy_file_range.S`
   targets the model's copy semantics because QEMU 8.2 reports 0 without
-  copying)
+  copying; `mincore.S` tolerates QEMU's EFAULT on zero-length/NULL-vec)
 - `arm64-run` `inotify_init1`/`inotify_add_watch`/`inotify_rm_watch` plus
   `read` event packing: watch masks and flag/onlydir/mask-create/mask-add
   validation, create/modify/close-write/attrib/move cookie/delete directory

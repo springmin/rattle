@@ -127,6 +127,10 @@ abbrev pub flockModeMask : ℕ
 flockModeMask = 11
 abbrev pub flockSupportedMask : ℕ
 flockSupportedMask = 15
+abbrev pub mincorePageSize : ℕ
+mincorePageSize = 4096
+abbrev pub mincoreMaxLen : ℕ
+mincoreMaxLen = 16777216
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -632,6 +636,7 @@ pub data SyscallName : Type 0 where
   processVmWritev : SyscallName
   flock : SyscallName
   memfdSecret : SyscallName
+  mincore : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -697,6 +702,7 @@ decodeSyscall number =
   (cond (natEq number 271) processVmWritev
   (cond (natEq number 32) flock
   (cond (natEq number 447) memfdSecret
+  (cond (natEq number 232) mincore
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -706,7 +712,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -1945,6 +1951,23 @@ SysMemfdSecret t c =
      (Table-putCurrent t3 (Process-setFds t.current fds'), fd))
     (t, errnoValue 22)
 
+unfoldable pub Memory-writeOnes : (m : Memory) (addr count : ℕ) → Memory
+Memory-writeOnes m addr zero = m
+Memory-writeOnes m addr (suc n) =
+  Memory-writeOnes (Memory-write m addr one) (addr + one) n
+
+unfoldable pub SysMincore : (t : Table) (c : Call) → Table × ℕ
+SysMincore t c =
+  cond (natEq (bit_and c.a0 4095) zero)
+    (cond (natEq c.a1 zero) (t, zero)
+      (cond (natEq c.a2 zero) (t, errnoValue 14)
+        (cond (natLe c.a1 mincoreMaxLen)
+          (let pages = (c.a1 + 4095) / mincorePageSize in
+           let m = Memory-writeOnes t.current.memory c.a2 pages in
+           (Table-putCurrent t (Process-setMemory t.current m), zero))
+          (t, errnoValue 12))))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -1982,6 +2005,7 @@ dispatch t c processVmReadv = SysProcessVmReadv t c
 dispatch t c processVmWritev = SysProcessVmWritev t c
 dispatch t c flock = SysFlock t c
 dispatch t c memfdSecret = SysMemfdSecret t c
+dispatch t c mincore = SysMincore t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -2836,6 +2860,45 @@ callSecretPread = record { number = 67; a0 = 4; a1 = 100; a2 = 2;
 
 unfoldable pub afterSecretPread : Table
 afterSecretPread = (runSyscall afterSecretWrite callSecretPread).0
+
+unfoldable pub mincoreMem : Memory
+mincoreMem = Memory-write s0 130 99
+
+unfoldable pub demoMincoreTable : Table
+demoMincoreTable = record demoTable {
+  current = record demoTable.current { memory = mincoreMem } }
+
+unfoldable pub callMincoreOne : Call
+callMincoreOne = record { number = 232; a0 = 4096; a1 = 4096; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMincoreTwo : Call
+callMincoreTwo = record { number = 232; a0 = 4096; a1 = 8192; a2 = 110;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMincorePartial : Call
+callMincorePartial = record { number = 232; a0 = 4096; a1 = one; a2 = 120;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMincoreZeroLen : Call
+callMincoreZeroLen = record { number = 232; a0 = 4096; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMincoreBadAlign : Call
+callMincoreBadAlign = record { number = 232; a0 = 4097; a1 = 4096; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMincoreNullVec : Call
+callMincoreNullVec = record { number = 232; a0 = 4096; a1 = 4096; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMincoreHuge : Call
+callMincoreHuge = record { number = 232; a0 = 4096; a1 = 16777217;
+  a2 = 100; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMincoreOverwrite : Call
+callMincoreOverwrite = record { number = 232; a0 = 4096; a1 = 4096; a2 = 130;
+  a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -8186,3 +8249,137 @@ unfolding runSyscall decodeSyscall dispatch SysMemfdSecret SysWrite SysWrite-kin
   demoFds callMemfdSecret callMemfdSecretBadFlags afterSecret callSecretWrite
   afterSecretWrite callSecretPread afterSecretPread
 run_secret_pread_offset_unchanged = refl
+
+-- ## mincore state transition theorems
+
+decode_mincore : decodeSyscall 232 ≡ mincore
+unfolding decodeSyscall natEq
+decode_mincore = refl
+
+run_mincore_one_code : (runSyscall demoTable callMincoreOne).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_one_code = refl
+
+run_mincore_one_word100 : Memory-read ((runSyscall demoTable callMincoreOne).0.current.memory) 100 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_one_word100 = refl
+
+run_mincore_one_word101 : Memory-read ((runSyscall demoTable callMincoreOne).0.current.memory) 101 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_one_word101 = refl
+
+run_mincore_two_code : (runSyscall demoTable callMincoreTwo).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_two_code = refl
+
+run_mincore_two_word110 : Memory-read ((runSyscall demoTable callMincoreTwo).0.current.memory) 110 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_two_word110 = refl
+
+run_mincore_two_word111 : Memory-read ((runSyscall demoTable callMincoreTwo).0.current.memory) 111 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_two_word111 = refl
+
+run_mincore_two_word112 : Memory-read ((runSyscall demoTable callMincoreTwo).0.current.memory) 112 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_two_word112 = refl
+
+run_mincore_partial_code : (runSyscall demoTable callMincorePartial).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_partial_code = refl
+
+run_mincore_partial_word120 : Memory-read ((runSyscall demoTable callMincorePartial).0.current.memory) 120 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_partial_word120 = refl
+
+run_mincore_partial_word121 : Memory-read ((runSyscall demoTable callMincorePartial).0.current.memory) 121 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_partial_word121 = refl
+
+run_mincore_zero_len_code : (runSyscall demoTable callMincoreZeroLen).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_zero_len_code = refl
+
+run_mincore_bad_align : (runSyscall demoTable callMincoreBadAlign).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_bad_align = refl
+
+run_mincore_null_vec : (runSyscall demoTable callMincoreNullVec).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_null_vec = refl
+
+run_mincore_huge : (runSyscall demoTable callMincoreHuge).1 ≡ errnoValue 12
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_huge = refl
+
+run_mincore_overwrite_code : (runSyscall demoMincoreTable callMincoreOverwrite).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_overwrite_code = refl
+
+run_mincore_overwrite_word130 : Memory-read ((runSyscall demoMincoreTable callMincoreOverwrite).0.current.memory) 130 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-putCurrent
+  Process-setMemory Memory-write Memory-read Memory-empty natEq natLe errnoValue
+  demoTable demoMincoreTable mincoreMem Table-initial Process-initial Process-empty s0
+  file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
+  callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
+run_mincore_overwrite_word130 = refl
