@@ -37,6 +37,9 @@ inductive Syscall where
   | landlockCreateRuleset (attr size flags : UInt64)
   | landlockAddRule (rulesetFd ruleType ruleAttr flags : UInt64)
   | landlockRestrictSelf (rulesetFd flags : UInt64)
+  | ioUringSetup (entries params : UInt64)
+  | ioUringEnter (fd toSubmit minComplete flags sig sigsz : UInt64)
+  | ioUringRegister (fd opcode arg nrArgs : UInt64)
   | statfs (path buf : UInt64)
   | fstatfs (fd buf : UInt64)
   | socket (domain type protocol : UInt64)
@@ -455,6 +458,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 444 => .landlockCreateRuleset a0 a1 a2
   | 445 => .landlockAddRule a0 a1 a2 a3
   | 446 => .landlockRestrictSelf a0 a1
+  | 425 => .ioUringSetup a0 a1
+  | 426 => .ioUringEnter a0 a1 a2 a3 a4 a5
+  | 427 => .ioUringRegister a0 a1 a2 a3
   | 164 => .setrlimit a0 a1
   | _ => .unknown nr a0 a1 a2
 

@@ -1626,3 +1626,43 @@ abbrev pub permWrite : ℕ
 permWrite = 2
 abbrev pub permRead : ℕ
 permRead = 4
+abbrev pub sysIoUringSetup : ℕ
+sysIoUringSetup = 425
+abbrev pub sysIoUringEnter : ℕ
+sysIoUringEnter = 426
+abbrev pub sysIoUringRegister : ℕ
+sysIoUringRegister = 427
+abbrev pub ioUringMaxEntries : ℕ
+ioUringMaxEntries = 32768
+abbrev pub ioUringSetupCqsize : ℕ
+ioUringSetupCqsize = 8
+abbrev pub ioUringSetupDisabled : ℕ
+ioUringSetupDisabled = 64
+abbrev pub ioUringSetupSupportedFlagsMask : ℕ
+ioUringSetupSupportedFlagsMask = 131071
+abbrev pub ioUringFeatures : ℕ
+ioUringFeatures = 1
+abbrev pub ioUringEnterGetevents : ℕ
+ioUringEnterGetevents = 1
+abbrev pub ioUringEnterSqWakup : ℕ
+ioUringEnterSqWakup = 2
+abbrev pub ioUringEnterSqWait : ℕ
+ioUringEnterSqWait = 4
+abbrev pub ioUringEnterExtArg : ℕ
+ioUringEnterExtArg = 8
+abbrev pub ioUringEnterSupportedFlagsMask : ℕ
+ioUringEnterSupportedFlagsMask = 15
+abbrev pub ioUringMaxRegistered : ℕ
+ioUringMaxRegistered = 1024
+abbrev pub ioUringRegisterBuffers : ℕ
+ioUringRegisterBuffers = 0
+abbrev pub ioUringUnregisterBuffers : ℕ
+ioUringUnregisterBuffers = 1
+abbrev pub ioUringRegisterFiles : ℕ
+ioUringRegisterFiles = 2
+abbrev pub ioUringUnregisterFiles : ℕ
+ioUringUnregisterFiles = 3
+abbrev pub ioUringRegisterEventfd : ℕ
+ioUringRegisterEventfd = 4
+abbrev pub ioUringUnregisterEventfd : ℕ
+ioUringUnregisterEventfd = 5

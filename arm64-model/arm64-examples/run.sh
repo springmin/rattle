@@ -628,6 +628,12 @@ set +e; "$runner" "$tmp/landlock"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "landlock failed: exit=$rc" >&2; exit 1; }
 echo "ok landlock: exit=$rc"
 
+# io_uring: setup/enter/register core (QEMU self-skip)
+build "$here/syscalls/io_uring.S" "$tmp/io_uring"
+set +e; "$runner" "$tmp/io_uring"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "io_uring failed: exit=$rc" >&2; exit 1; }
+echo "ok io_uring: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

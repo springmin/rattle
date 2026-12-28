@@ -684,6 +684,17 @@ private structure RunnerLandlockRuleset where
   restricted : Bool := false
 deriving Inhabited
 
+private structure RunnerIoUring where
+  entries : Nat := 0
+  cqEntries : Nat := 0
+  flags : UInt64 := 0
+  enabled : Bool := true
+  submitCount : Nat := 0
+  registeredFiles : Nat := 0
+  registeredBuffers : Nat := 0
+  eventfdFd : UInt64 := 0
+deriving Inhabited
+
 private structure RunnerProcess where
   pid : UInt64 := 1
   parentPid : UInt64 := 0
@@ -1154,6 +1165,21 @@ private def landlockRulesetSet (rs : Array (UInt64 × RunnerLandlockRuleset))
       if out[i]!.1 == id then out := out.set! i (id, state)
     return out
 
+
+private def ioUringLookup? (rings : Array (UInt64 × RunnerIoUring))
+    (id : UInt64) : Option RunnerIoUring :=
+  Id.run do
+    for e in rings do
+      if e.1 == id then return some e.2
+    return none
+
+private def ioUringSet (rings : Array (UInt64 × RunnerIoUring))
+    (id : UInt64) (state : RunnerIoUring) : Array (UInt64 × RunnerIoUring) :=
+  Id.run do
+    let mut out := rings
+    for i in [:out.size] do
+      if out[i]!.1 == id then out := out.set! i (id, state)
+    return out
 
 private abbrev XattrTable := List (String × List (String × List UInt8))
 
@@ -1804,6 +1830,7 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
       | some target => if target.exitCode.isSome then epollIn else 0
       | none => epollIn
   | .ruleset _ => 0
+  | .ioUring _ => 0
   | .socket socketId =>
       match socketLookup? socks socketId with
       | none => 0
@@ -2160,6 +2187,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut flocks : Array (String × UInt64 × Nat) := #[]
   let mut landlockRulesets : Array (UInt64 × RunnerLandlockRuleset) := #[]
   let mut nextRulesetId : UInt64 := 1
+  let mut ioUrings : Array (UInt64 × RunnerIoUring) := #[]
+  let mut nextIoUringId : UInt64 := 1
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
   let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
@@ -3128,6 +3157,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   match entry.kind with
                   | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdout =>
                       writeFd 1 (ByteArray.mk (readMemBytes s'.mem buf count))
                       st := s'.setReg (x 0) (UInt64.ofNat count)
@@ -3232,6 +3262,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       match entry.kind with
                       | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdout =>
                           writeFd 1 (ByteArray.mk bytes)
                           st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
@@ -3282,6 +3313,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       match entry.kind with
                       | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdin =>
                           do
                             let inp ← IO.getStdin
@@ -5381,6 +5413,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             | none => 0
                           oRdonly ||| nb
                       | .ruleset _ => oRdonly
+                      | .ioUring _ => oRdonly
                       | .pidfd _ => oRdonly
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
@@ -7571,6 +7604,143 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 landlockDomains := proc.landlockDomains + 1 }
                               st := s'.setReg (x 0) 0
                     | _ => st := s'.setReg (x 0) (errnoValue ebadfd)
+            else if nr == Linux.sysIoUringSetup then
+              let entries := s'.getReg (x 0)
+              let params := s'.getReg (x 1)
+              if entries == 0 || entries > Linux.ioUringMaxEntries then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if params == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let flags := (s'.mem.read32 (params + 8)).toUInt64
+                if (flags &&& ~~~Linux.ioUringSetupSupportedFlagsMask) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let reqCq := (s'.mem.read32 (params + 4)).toUInt64
+                  let cqRaw :=
+                    if (flags &&& Linux.ioUringSetupCqsize) != 0 then reqCq
+                    else entries * 2
+                  if cqRaw < entries || cqRaw > Linux.ioUringMaxEntries * 2 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let state : RunnerIoUring :=
+                      { entries := entries.toNat, cqEntries := cqRaw.toNat,
+                        flags := flags,
+                        enabled := (flags &&& Linux.ioUringSetupDisabled) == 0 }
+                    let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                    match proc.fds.alloc limit (.ioUring nextIoUringId) false with
+                    | none => st := s'.setReg (x 0) (errnoValue emfile)
+                    | some (fd, fds') =>
+                        let mem := s'.mem.write32 params entries.toUInt32
+                        let mem := mem.write32 (params + 4) cqRaw.toUInt32
+                        let mem := mem.write32 (params + 8) flags.toUInt32
+                        let mem := mem.write32 (params + 20) Linux.ioUringFeatures.toUInt32
+                        proc := { proc with fds := fds' }
+                        ioUrings := ioUrings.push (nextIoUringId, state)
+                        nextIoUringId := nextIoUringId + 1
+                        st := { (s'.setReg (x 0) fd) with mem := mem }
+            else if nr == Linux.sysIoUringEnter then
+              let fd := s'.getReg (x 0)
+              let toSubmit := s'.getReg (x 1)
+              let minComplete := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              let sig := s'.getReg (x 4)
+              let sigsz := s'.getReg (x 5)
+              if (flags &&& ~~~Linux.ioUringEnterSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if sig != 0 && sigsz != 8 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .ioUring ringId =>
+                        match ioUringLookup? ioUrings ringId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some ring =>
+                            if !ring.enabled then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if toSubmit > UInt64.ofNat ring.entries then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if minComplete > UInt64.ofNat ring.cqEntries then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              ioUrings := ioUringSet ioUrings ringId
+                                { ring with submitCount := ring.submitCount + toSubmit.toNat }
+                              st := s'.setReg (x 0) toSubmit
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysIoUringRegister then
+              let fd := s'.getReg (x 0)
+              let opcode := s'.getReg (x 1)
+              let arg := s'.getReg (x 2)
+              let nrArgs := s'.getReg (x 3)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .ioUring ringId =>
+                      match ioUringLookup? ioUrings ringId with
+                      | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | some ring =>
+                          if opcode == Linux.ioUringRegisterBuffers then
+                            if nrArgs == 0 || nrArgs > Linux.ioUringMaxRegistered then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if arg == 0 then
+                              st := s'.setReg (x 0) (errnoValue efault)
+                            else
+                              ioUrings := ioUringSet ioUrings ringId
+                                { ring with registeredBuffers := nrArgs.toNat }
+                              st := s'.setReg (x 0) 0
+                          else if opcode == Linux.ioUringUnregisterBuffers then
+                            if nrArgs != 0 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              ioUrings := ioUringSet ioUrings ringId
+                                { ring with registeredBuffers := 0 }
+                              st := s'.setReg (x 0) 0
+                          else if opcode == Linux.ioUringRegisterFiles then
+                            if nrArgs == 0 || nrArgs > Linux.ioUringMaxRegistered then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if arg == 0 then
+                              st := s'.setReg (x 0) (errnoValue efault)
+                            else
+                              ioUrings := ioUringSet ioUrings ringId
+                                { ring with registeredFiles := nrArgs.toNat }
+                              st := s'.setReg (x 0) 0
+                          else if opcode == Linux.ioUringUnregisterFiles then
+                            if nrArgs != 0 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              ioUrings := ioUringSet ioUrings ringId
+                                { ring with registeredFiles := 0 }
+                              st := s'.setReg (x 0) 0
+                          else if opcode == Linux.ioUringRegisterEventfd then
+                            if nrArgs != 1 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if arg == 0 then
+                              st := s'.setReg (x 0) (errnoValue efault)
+                            else
+                              let efd := (s'.mem.read32 arg).toUInt64
+                              match proc.fds.lookup efd with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some efEntry =>
+                                  match efEntry.kind with
+                                  | .eventfd _ =>
+                                      ioUrings := ioUringSet ioUrings ringId
+                                        { ring with eventfdFd := efd }
+                                      st := s'.setReg (x 0) 0
+                                  | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                          else if opcode == Linux.ioUringUnregisterEventfd then
+                            if nrArgs != 0 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              ioUrings := ioUringSet ioUrings ringId
+                                { ring with eventfdFd := 0 }
+                              st := s'.setReg (x 0) 0
+                          else
+                            st := s'.setReg (x 0) (errnoValue einval)
+                  | _ => st := s'.setReg (x 0) (errnoValue ebadf)
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)
@@ -8272,6 +8442,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   match entry.kind with
                   | .pidfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .ruleset _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdin =>
                       do
                         let inp ← IO.getStdin

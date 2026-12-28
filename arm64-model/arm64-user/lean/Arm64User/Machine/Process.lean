@@ -1075,6 +1075,18 @@ structure LandlockRuleset where
   restricted : Bool := false
 deriving Inhabited
 
+/-- Modeled io_uring ring state (core metadata). -/
+structure IoUringState where
+  entries : Nat := 0
+  cqEntries : Nat := 0
+  flags : UInt64 := 0
+  enabled : Bool := true
+  submitCount : Nat := 0
+  registeredFiles : Nat := 0
+  registeredBuffers : Nat := 0
+  eventfdFd : UInt64 := 0
+deriving Inhabited
+
 /-- Process/thread table with futex wait queues used by the Linux ABI model. -/
 structure ProcessTable where
   nextPid : UInt64 := 1
@@ -1115,6 +1127,8 @@ structure ProcessTable where
   flocks : List (String × UInt64 × Nat) := []
   rulesets : List (UInt64 × LandlockRuleset) := []
   nextRulesetId : UInt64 := 1
+  ioUrings : List (UInt64 × IoUringState) := []
+  nextIoUringId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -5862,6 +5876,7 @@ private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : 
       | some target => if target.exitCode.isSome then epollIn else 0
       | none => epollIn
   | .ruleset _ => 0
+  | .ioUring _ => 0
   | .socket socketId =>
       match t.socketFind? socketId with
       | none => 0
@@ -6306,6 +6321,7 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                     oRdonly ||| nb
                 | .pidfd _ => oRdonly
                 | .ruleset _ => oRdonly
+                | .ioUring _ => oRdonly
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -7223,6 +7239,7 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
                         let t2 := t1.setProcessMemory pid mem'
                         (t2, UInt64.ofNat bytes)
           | .ruleset _ => (t, errnoValue ebadf)
+          | .ioUring _ => (t, errnoValue ebadf)
           | .pipeRead pipeId =>
               if countNat == 0 then (t, 0)
               else
@@ -7299,6 +7316,7 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
           | .inotify _ => (t, errnoValue ebadf)
           | .pidfd _ => (t, errnoValue ebadf)
           | .ruleset _ => (t, errnoValue ebadf)
+          | .ioUring _ => (t, errnoValue ebadf)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -7528,6 +7546,118 @@ def ProcessTable.landlockRestrictSelfSyscall (t : ProcessTable) (pid rulesetFd f
                         if e.1 == pid then (e.1, p') else e)
                       ({ t1 with entries := entries' }, 0)
             | _ => (t, errnoValue ebadfd)
+
+def ProcessTable.ioUringFind? (t : ProcessTable) (id : UInt64) : Option IoUringState :=
+  (t.ioUrings.find? (fun e => e.1 == id)).map (·.2)
+
+def ProcessTable.ioUringSet (t : ProcessTable) (id : UInt64)
+    (st : IoUringState) : ProcessTable :=
+  { t with ioUrings := t.ioUrings.map (fun e => if e.1 == id then (e.1, st) else e) }
+
+def ProcessTable.ioUringSetupSyscall (t : ProcessTable) (pid entries params : UInt64) :
+    ProcessTable × UInt64 :=
+  if entries == 0 || entries > ioUringMaxEntries then (t, errnoValue einval)
+  else if params == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let flags := (mem.read32 (params + 8)).toUInt64
+        if (flags &&& ~~~ioUringSetupSupportedFlagsMask) != 0 then
+          (t, errnoValue einval)
+        else
+          let reqCq := (mem.read32 (params + 4)).toUInt64
+          let cqRaw := if (flags &&& ioUringSetupCqsize) != 0 then reqCq else entries * 2
+          if cqRaw < entries || cqRaw > ioUringMaxEntries * 2 then (t, errnoValue einval)
+          else
+            let state : IoUringState :=
+              { entries := entries.toNat, cqEntries := cqRaw.toNat,
+                flags := flags, enabled := (flags &&& ioUringSetupDisabled) == 0 }
+            match p.fds.alloc p.fdLimit (.ioUring t.nextIoUringId) false with
+            | none => (t, errnoValue emfile)
+            | some (fd, fds') =>
+                let mem' := mem.write32 params entries.toUInt32
+                let mem' := mem'.write32 (params + 4) cqRaw.toUInt32
+                let mem' := mem'.write32 (params + 8) flags.toUInt32
+                let mem' := mem'.write32 (params + 20) ioUringFeatures.toUInt32
+                let p' := { p with fds := fds', machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem' } } }
+                let entries' := t.entries.map (fun e =>
+                  if e.1 == pid then (e.1, p') else e)
+                let t1 := { t with entries := entries' }
+                let t2 := { t1 with ioUrings := t.ioUrings ++ [(t.nextIoUringId, state)] }
+                let t3 := { t2 with nextIoUringId := t.nextIoUringId + 1 }
+                (t3, fd)
+
+def ProcessTable.ioUringEnterSyscall (t : ProcessTable) (pid fd toSubmit minComplete
+    flags sig sigsz : UInt64) : ProcessTable × UInt64 :=
+  if (flags &&& ~~~ioUringEnterSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if sig != 0 && sigsz != 8 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .ioUring ringId =>
+                match t.ioUringFind? ringId with
+                | none => (t, errnoValue ebadf)
+                | some ring =>
+                    if !ring.enabled then (t, errnoValue einval)
+                    else if toSubmit > UInt64.ofNat ring.entries then (t, errnoValue einval)
+                    else if minComplete > UInt64.ofNat ring.cqEntries then (t, errnoValue einval)
+                    else
+                      let ring' := { ring with submitCount := ring.submitCount + toSubmit.toNat }
+                      (t.ioUringSet ringId ring', toSubmit)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.ioUringRegisterSyscall (t : ProcessTable) (pid fd opcode arg nrArgs : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .ioUring ringId =>
+              match t.ioUringFind? ringId with
+              | none => (t, errnoValue ebadf)
+              | some ring =>
+                  if opcode == ioUringRegisterBuffers then
+                    if nrArgs == 0 || nrArgs > ioUringMaxRegistered then (t, errnoValue einval)
+                    else if arg == 0 then (t, errnoValue efault)
+                    else (t.ioUringSet ringId { ring with registeredBuffers := nrArgs.toNat }, 0)
+                  else if opcode == ioUringUnregisterBuffers then
+                    if nrArgs != 0 then (t, errnoValue einval)
+                    else (t.ioUringSet ringId { ring with registeredBuffers := 0 }, 0)
+                  else if opcode == ioUringRegisterFiles then
+                    if nrArgs == 0 || nrArgs > ioUringMaxRegistered then (t, errnoValue einval)
+                    else if arg == 0 then (t, errnoValue efault)
+                    else (t.ioUringSet ringId { ring with registeredFiles := nrArgs.toNat }, 0)
+                  else if opcode == ioUringUnregisterFiles then
+                    if nrArgs != 0 then (t, errnoValue einval)
+                    else (t.ioUringSet ringId { ring with registeredFiles := 0 }, 0)
+                  else if opcode == ioUringRegisterEventfd then
+                    if nrArgs != 1 then (t, errnoValue einval)
+                    else if arg == 0 then (t, errnoValue efault)
+                    else
+                      let efd := (p.machine.cpu.mem.read32 arg).toUInt64
+                      match p.fds.lookup efd with
+                      | none => (t, errnoValue ebadf)
+                      | some efEntry =>
+                          match efEntry.kind with
+                          | .eventfd _ =>
+                              (t.ioUringSet ringId { ring with eventfdFd := efd }, 0)
+                          | _ => (t, errnoValue ebadf)
+                  else if opcode == ioUringUnregisterEventfd then
+                    if nrArgs != 0 then (t, errnoValue einval)
+                    else (t.ioUringSet ringId { ring with eventfdFd := 0 }, 0)
+                  else (t, errnoValue einval)
+          | _ => (t, errnoValue ebadf)
 
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
@@ -7778,6 +7908,11 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.landlockAddRuleSyscall pid rulesetFd ruleType ruleAttr flags
       | .landlockRestrictSelf rulesetFd flags =>
           t.landlockRestrictSelfSyscall pid rulesetFd flags
+      | .ioUringSetup entries params => t.ioUringSetupSyscall pid entries params
+      | .ioUringEnter fd toSubmit minComplete flags sig sigsz =>
+          t.ioUringEnterSyscall pid fd toSubmit minComplete flags sig sigsz
+      | .ioUringRegister fd opcode arg nrArgs =>
+          t.ioUringRegisterSyscall pid fd opcode arg nrArgs
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len

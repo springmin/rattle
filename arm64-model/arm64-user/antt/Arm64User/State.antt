@@ -195,6 +195,32 @@ abbrev pub enomsg : ℕ
 enomsg = 42
 abbrev pub ebadfd : ℕ
 ebadfd = 77
+abbrev pub ioUringMaxEntries : ℕ
+ioUringMaxEntries = 32768
+abbrev pub ioUringSetupCqsize : ℕ
+ioUringSetupCqsize = 8
+abbrev pub ioUringSetupDisabled : ℕ
+ioUringSetupDisabled = 64
+abbrev pub ioUringSetupSupportedFlagsMask : ℕ
+ioUringSetupSupportedFlagsMask = 131071
+abbrev pub ioUringFeatures : ℕ
+ioUringFeatures = 1
+abbrev pub ioUringEnterSupportedFlagsMask : ℕ
+ioUringEnterSupportedFlagsMask = 15
+abbrev pub ioUringMaxRegistered : ℕ
+ioUringMaxRegistered = 1024
+abbrev pub ioUringRegisterBuffers : ℕ
+ioUringRegisterBuffers = 0
+abbrev pub ioUringUnregisterBuffers : ℕ
+ioUringUnregisterBuffers = 1
+abbrev pub ioUringRegisterFiles : ℕ
+ioUringRegisterFiles = 2
+abbrev pub ioUringUnregisterFiles : ℕ
+ioUringUnregisterFiles = 3
+abbrev pub ioUringRegisterEventfd : ℕ
+ioUringRegisterEventfd = 4
+abbrev pub ioUringUnregisterEventfd : ℕ
+ioUringUnregisterEventfd = 5
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -227,6 +253,8 @@ pub data FdKind : Type 0 where
   timerfd : (timerId : ℕ) → FdKind
   socket : (socketId : ℕ) → FdKind
   llruleset : (rulesetId : ℕ) → FdKind
+  eventfd : (eventfdId : ℕ) → FdKind
+  ioUring : (ringId : ℕ) → FdKind
 
 pub record FdEntry : Type 0 where
   kind : FdKind
@@ -389,6 +417,23 @@ RulesetState-empty = record {
   present = false; handledFs = zero; handledNet = zero;
   restricted = false; ruleCount = zero }
 
+pub record IoUringState : Type 0 where
+  present : Bool
+  entries : ℕ
+  cqEntries : ℕ
+  flags : ℕ
+  enabled : Bool
+  submitCount : ℕ
+  registeredFiles : ℕ
+  registeredBuffers : ℕ
+  eventfdFd : ℕ
+
+unfoldable pub IoUringState-empty : IoUringState
+IoUringState-empty = record {
+  present = false; entries = zero; cqEntries = zero; flags = zero;
+  enabled = false; submitCount = zero; registeredFiles = zero;
+  registeredBuffers = zero; eventfdFd = zero }
+
 -- Open file descriptions and backing file data (word-addressed memory).
 
 -- Inotify watch and event state (word-addressed model paths/names).
@@ -540,6 +585,8 @@ pub record Table : Type 0 where
   futexWaitCount : ℕ
   rulesets : (rulesetId : ℕ) → RulesetState
   nextRulesetId : ℕ
+  ioUrings : (ringId : ℕ) → IoUringState
+  nextIoUringId : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -568,7 +615,9 @@ Table-empty = record {
   rlimits = Rlimit-default;
   futexWaitCount = zero;
   rulesets = λ _. RulesetState-empty;
-  nextRulesetId = one }
+  nextRulesetId = one;
+  ioUrings = λ _. IoUringState-empty;
+  nextIoUringId = one }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -597,7 +646,9 @@ Table-initial = record {
   rlimits = Rlimit-default;
   futexWaitCount = zero;
   rulesets = λ _. RulesetState-empty;
-  nextRulesetId = one }
+  nextRulesetId = one;
+  ioUrings = λ _. IoUringState-empty;
+  nextIoUringId = one }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -750,6 +801,9 @@ pub data SyscallName : Type 0 where
   landlockCreateRuleset : SyscallName
   landlockAddRule : SyscallName
   landlockRestrictSelf : SyscallName
+  ioUringSetup : SyscallName
+  ioUringEnter : SyscallName
+  ioUringRegister : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -824,6 +878,9 @@ decodeSyscall number =
   (cond (natEq number 444) landlockCreateRuleset
   (cond (natEq number 445) landlockAddRule
   (cond (natEq number 446) landlockRestrictSelf
+  (cond (natEq number 425) ioUringSetup
+  (cond (natEq number 426) ioUringEnter
+  (cond (natEq number 427) ioUringRegister
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -833,7 +890,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -944,6 +1001,14 @@ FdKind-socketId _ = zero
 unfoldable pub FdKind-rulesetId : (k : FdKind) → ℕ
 FdKind-rulesetId (llruleset rulesetId) = rulesetId
 FdKind-rulesetId _ = zero
+
+unfoldable pub FdKind-eventfdId : (k : FdKind) → ℕ
+FdKind-eventfdId (eventfd eventfdId) = eventfdId
+FdKind-eventfdId _ = zero
+
+unfoldable pub FdKind-ioUringId : (k : FdKind) → ℕ
+FdKind-ioUringId (ioUring ringId) = ringId
+FdKind-ioUringId _ = zero
 unfoldable pub FdTable-hasReadRef : (fds : FdTable) (pipeId fuel fd : ℕ) → Bool
 FdTable-hasReadRef fds pipeId zero fd = false
 FdTable-hasReadRef fds pipeId (suc k) fd =
@@ -1079,6 +1144,8 @@ SysRead-kind t c (pidfd _) = (t, errnoValue 22)
 SysRead-kind t c (timerfd timerId) = SysTimerfdRead t c timerId
 SysRead-kind t c (socket socketId) = SysSocketRecvFrom t c socketId
 SysRead-kind t c (llruleset _) = (t, errnoValue 9)
+SysRead-kind t c (eventfd _) = (t, errnoValue 9)
+SysRead-kind t c (ioUring _) = (t, errnoValue 9)
 SysRead-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-putCurrentAndFileRead t c fileId)
@@ -1111,6 +1178,8 @@ SysWrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysWrite-kind t c (timerfd _) = (t, errnoValue 22)
 SysWrite-kind t c (socket socketId) = SysSocketSendTo t c socketId
 SysWrite-kind t c (llruleset _) = (t, errnoValue 9)
+SysWrite-kind t c (eventfd _) = (t, errnoValue 9)
+SysWrite-kind t c (ioUring _) = (t, errnoValue 9)
 SysWrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-writeFile t c fileId)
@@ -1138,6 +1207,8 @@ SysPread-kind t c (pidfd _) = (t, errnoValue 9)
 SysPread-kind t c (timerfd _) = (t, errnoValue 9)
 SysPread-kind t c (socket _) = (t, errnoValue 9)
 SysPread-kind t c (llruleset _) = (t, errnoValue 9)
+SysPread-kind t c (eventfd _) = (t, errnoValue 9)
+SysPread-kind t c (ioUring _) = (t, errnoValue 9)
 SysPread-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadFile t c fileId)
@@ -1167,6 +1238,8 @@ SysPwrite-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (timerfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (socket _) = (t, errnoValue 9)
 SysPwrite-kind t c (llruleset _) = (t, errnoValue 9)
+SysPwrite-kind t c (eventfd _) = (t, errnoValue 9)
+SysPwrite-kind t c (ioUring _) = (t, errnoValue 9)
 SysPwrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwriteFile t c fileId)
@@ -1195,6 +1268,8 @@ SysLseek-kind t c (pidfd _) = (t, errnoValue 9)
 SysLseek-kind t c (timerfd _) = (t, errnoValue 9)
 SysLseek-kind t c (socket _) = (t, errnoValue 9)
 SysLseek-kind t c (llruleset _) = (t, errnoValue 9)
+SysLseek-kind t c (eventfd _) = (t, errnoValue 9)
+SysLseek-kind t c (ioUring _) = (t, errnoValue 9)
 SysLseek-kind t c (file fileId) =
   cond (natEq c.a2 zero || natEq c.a2 one || natEq c.a2 2)
     (Table-lseekFile t c fileId)
@@ -1216,6 +1291,8 @@ SysClose-kind t c (pidfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (timerfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (socket _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (llruleset _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (eventfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (ioUring _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 
 unfoldable pub SysClose : (t : Table) (c : Call) → Table × ℕ
 SysClose t c = SysClose-kind t c (FdTable-lookup t.current.fds c.a0).kind
@@ -1260,6 +1337,8 @@ FdKind-tag (pidfd _) = 8
 FdKind-tag (timerfd _) = 9
 FdKind-tag (socket _) = 10
 FdKind-tag (llruleset _) = 11
+FdKind-tag (eventfd _) = 12
+FdKind-tag (ioUring _) = 13
 
 unfoldable pub FdKind-fileId : (k : FdKind) → ℕ
 FdKind-fileId (file fileId) = fileId
@@ -1317,6 +1396,8 @@ SysPreadv2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (timerfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (socket _) = (t, errnoValue 9)
 SysPreadv2-kind t c (llruleset _) = (t, errnoValue 9)
+SysPreadv2-kind t c (eventfd _) = (t, errnoValue 9)
+SysPreadv2-kind t c (ioUring _) = (t, errnoValue 9)
 SysPreadv2-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadv2File t c fileId)
@@ -1355,6 +1436,8 @@ SysPwritev2-kind t c (pidfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (timerfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (socket _) = (t, errnoValue 9)
 SysPwritev2-kind t c (llruleset _) = (t, errnoValue 9)
+SysPwritev2-kind t c (eventfd _) = (t, errnoValue 9)
+SysPwritev2-kind t c (ioUring _) = (t, errnoValue 9)
 SysPwritev2-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwritev2File t c fileId)
@@ -1467,6 +1550,8 @@ SysExecveat-empty t c (pidfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (timerfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (socket _) = (t, errnoValue 13)
 SysExecveat-empty t c (llruleset _) = (t, errnoValue 9)
+SysExecveat-empty t c (eventfd _) = (t, errnoValue 13)
+SysExecveat-empty t c (ioUring _) = (t, errnoValue 9)
 SysExecveat-empty t c (file fileId) =
   cond (t.openFiles fileId).isDir
     (t, errnoValue 13)
@@ -2338,6 +2423,131 @@ SysLandlockRestrictSelf t c =
          (t, errnoValue 77))
       (t, errnoValue 77))
 
+unfoldable pub SysIoUringSetup : (t : Table) (c : Call) → Table × ℕ
+SysIoUringSetup t c =
+  cond (cond (natEq c.a0 zero) false (natLe c.a0 ioUringMaxEntries))
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (let mem = t.current.memory in
+       let flags = Memory-read mem (c.a1 + 2) in
+       cond (natEq (bit_and flags ioUringSetupSupportedFlagsMask) flags)
+         (let reqCq = Memory-read mem (c.a1 + one) in
+          let cqRaw = cond (natEq (bit_and flags ioUringSetupCqsize) ioUringSetupCqsize)
+            reqCq (c.a0 * 2) in
+          cond (cond (natLe c.a0 cqRaw)
+                   (natLe cqRaw (ioUringMaxEntries * 2)) false)
+            (let fds = t.current.fds in
+             let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+             let entry : FdEntry = record {
+               kind = ioUring t.nextIoUringId; cloexec = false } in
+             let fds' = FdTable-set fds fd entry in
+             let irState : IoUringState = record IoUringState-empty {
+               present = true; entries = c.a0; cqEntries = cqRaw; flags = flags;
+               enabled = cond (natEq (bit_and flags ioUringSetupDisabled)
+                 ioUringSetupDisabled) false true } in
+             let irs' : (x : ℕ) → IoUringState =
+               λ x. cond (natEq x t.nextIoUringId) irState (t.ioUrings x) in
+             let mem' = Memory-write (Memory-write (Memory-write (Memory-write mem
+               c.a1 c.a0) (c.a1 + one) cqRaw) (c.a1 + 2) flags)
+               (c.a1 + 3) ioUringFeatures in
+             let t1 = record t {
+               ioUrings = irs'; nextIoUringId = t.nextIoUringId + one } in
+             let p1 = Process-setFds t.current fds' in
+             let p2 = Process-setMemory p1 mem' in
+             (Table-putCurrent t1 p2, fd))
+            (t, errnoValue 22))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
+unfoldable pub SysIoUringEnter : (t : Table) (c : Call) → Table × ℕ
+SysIoUringEnter t c =
+  cond (natEq (bit_and c.a3 ioUringEnterSupportedFlagsMask) c.a3)
+    (cond (cond (natEq c.a4 zero) true (natEq c.a5 8))
+      (let e = FdTable-lookup t.current.fds c.a0 in
+       cond (natEq (FdKind-tag e.kind) 13)
+         (let ringId = FdKind-ioUringId e.kind in
+          let ring = t.ioUrings ringId in
+          cond ring.present
+            (cond ring.enabled
+              (cond (natLe c.a1 ring.entries)
+                (cond (natLe c.a2 ring.cqEntries)
+                  (let irs' : (x : ℕ) → IoUringState =
+                     λ x. cond (natEq x ringId)
+                       (record ring { submitCount = ring.submitCount + c.a1 })
+                       (t.ioUrings x) in
+                   (record t { ioUrings = irs' }, c.a1))
+                  (t, errnoValue 22))
+                (t, errnoValue 22))
+              (t, errnoValue 22))
+            (t, errnoValue 9))
+         (t, errnoValue 9))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysIoUringRegister-op : (t : Table) (c : Call) (ringId : ℕ)
+    (ring : IoUringState) → Table × ℕ
+SysIoUringRegister-op t c ringId ring =
+  cond (natEq c.a1 ioUringRegisterBuffers)
+    (cond (cond (natEq c.a3 zero) false (natLe c.a3 ioUringMaxRegistered))
+      (cond (natEq c.a2 zero) (t, errnoValue 14)
+        (let irs' : (x : ℕ) → IoUringState =
+           λ x. cond (natEq x ringId)
+             (record ring { registeredBuffers = c.a3 }) (t.ioUrings x) in
+         (record t { ioUrings = irs' }, zero)))
+      (t, errnoValue 22))
+    (cond (natEq c.a1 ioUringUnregisterBuffers)
+      (cond (natEq c.a3 zero)
+        (let irs' : (x : ℕ) → IoUringState =
+           λ x. cond (natEq x ringId)
+             (record ring { registeredBuffers = zero }) (t.ioUrings x) in
+         (record t { ioUrings = irs' }, zero))
+        (t, errnoValue 22))
+      (cond (natEq c.a1 ioUringRegisterFiles)
+        (cond (cond (natEq c.a3 zero) false (natLe c.a3 ioUringMaxRegistered))
+          (cond (natEq c.a2 zero) (t, errnoValue 14)
+            (let irs' : (x : ℕ) → IoUringState =
+               λ x. cond (natEq x ringId)
+                 (record ring { registeredFiles = c.a3 }) (t.ioUrings x) in
+             (record t { ioUrings = irs' }, zero)))
+          (t, errnoValue 22))
+        (cond (natEq c.a1 ioUringUnregisterFiles)
+          (cond (natEq c.a3 zero)
+            (let irs' : (x : ℕ) → IoUringState =
+               λ x. cond (natEq x ringId)
+                 (record ring { registeredFiles = zero }) (t.ioUrings x) in
+             (record t { ioUrings = irs' }, zero))
+            (t, errnoValue 22))
+          (cond (natEq c.a1 ioUringRegisterEventfd)
+            (cond (natEq c.a3 one)
+              (cond (natEq c.a2 zero) (t, errnoValue 14)
+                (let efd = Memory-read t.current.memory c.a2 in
+                 let te = FdTable-lookup t.current.fds efd in
+                 cond (natEq (FdKind-tag te.kind) 12)
+                   (let irs' : (x : ℕ) → IoUringState =
+                      λ x. cond (natEq x ringId)
+                        (record ring { eventfdFd = efd }) (t.ioUrings x) in
+                    (record t { ioUrings = irs' }, zero))
+                   (t, errnoValue 9)))
+              (t, errnoValue 22))
+            (cond (natEq c.a1 ioUringUnregisterEventfd)
+              (cond (natEq c.a3 zero)
+                (let irs' : (x : ℕ) → IoUringState =
+                   λ x. cond (natEq x ringId)
+                     (record ring { eventfdFd = zero }) (t.ioUrings x) in
+                 (record t { ioUrings = irs' }, zero))
+                (t, errnoValue 22))
+              (t, errnoValue 22))))))
+
+unfoldable pub SysIoUringRegister : (t : Table) (c : Call) → Table × ℕ
+SysIoUringRegister t c =
+  let e = FdTable-lookup t.current.fds c.a0 in
+  cond (natEq (FdKind-tag e.kind) 13)
+    (let ringId = FdKind-ioUringId e.kind in
+     let ring = t.ioUrings ringId in
+     cond ring.present
+       (SysIoUringRegister-op t c ringId ring)
+       (t, errnoValue 9))
+    (t, errnoValue 9)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -2384,6 +2594,9 @@ dispatch t c futexWaitv = SysFutexWaitv t c
 dispatch t c landlockCreateRuleset = SysLandlockCreateRuleset t c
 dispatch t c landlockAddRule = SysLandlockAddRule t c
 dispatch t c landlockRestrictSelf = SysLandlockRestrictSelf t c
+dispatch t c ioUringSetup = SysIoUringSetup t c
+dispatch t c ioUringEnter = SysIoUringEnter t c
+dispatch t c ioUringRegister = SysIoUringRegister t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -3632,6 +3845,171 @@ callLLRestrictBadFd = record { number = 446; a0 = 3; a1 = zero; a2 = zero;
 unfoldable pub callLLRestrictMissingFd : Call
 callLLRestrictMissingFd = record { number = 446; a0 = 99; a1 = zero; a2 = zero;
   a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub ioMem : Memory
+ioMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (s0) 200 0) 201 0) 202 0) 203 0) 210 0) 211 0) 212 131072) 213 0) 220 0) 221 16) 222 8) 223 0) 230 0) 231 3) 232 8) 233 0) 240 0) 241 0) 242 64) 243 0) 300 5) 304 3) 308 99
+
+unfoldable pub demoIoTable : Table
+demoIoTable = record demoTable {
+  current = record demoTable.current { memory = ioMem } }
+
+unfoldable pub callIoSetup : Call
+callIoSetup = record { number = 425; a0 = 4; a1 = 200; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoSetupZero : Call
+callIoSetupZero = record { number = 425; a0 = zero; a1 = 200; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoSetupBig : Call
+callIoSetupBig = record { number = 425; a0 = 32769; a1 = 200; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoSetupNull : Call
+callIoSetupNull = record { number = 425; a0 = 4; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoSetupBadFlags : Call
+callIoSetupBadFlags = record { number = 425; a0 = 4; a1 = 210; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoSetupCq : Call
+callIoSetupCq = record { number = 425; a0 = 4; a1 = 220; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoSetupCqBad : Call
+callIoSetupCqBad = record { number = 425; a0 = 4; a1 = 230; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoSetupDisabled : Call
+callIoSetupDisabled = record { number = 425; a0 = 4; a1 = 240; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterIoSetup : Table
+afterIoSetup = (runSyscall demoIoTable callIoSetup).0
+
+unfoldable pub afterIoCq : Table
+afterIoCq = (runSyscall demoIoTable callIoSetupCq).0
+
+unfoldable pub afterIoDisabled : Table
+afterIoDisabled = (runSyscall demoIoTable callIoSetupDisabled).0
+
+unfoldable pub callIoEnter : Call
+callIoEnter = record { number = 426; a0 = 4; a1 = 3; a2 = 8; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoEnterTooMany : Call
+callIoEnterTooMany = record { number = 426; a0 = 4; a1 = 5; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoEnterCqBig : Call
+callIoEnterCqBig = record { number = 426; a0 = 4; a1 = one; a2 = 9; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoEnterCq : Call
+callIoEnterCq = record { number = 426; a0 = 4; a1 = one; a2 = 16; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoEnterBadFlags : Call
+callIoEnterBadFlags = record { number = 426; a0 = 4; a1 = one; a2 = zero; a3 = 16;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoEnterBadSig : Call
+callIoEnterBadSig = record { number = 426; a0 = 4; a1 = one; a2 = zero; a3 = zero;
+  a4 = one; a5 = zero }
+
+unfoldable pub callIoEnterMissingFd : Call
+callIoEnterMissingFd = record { number = 426; a0 = 99; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoEnterWrongFd : Call
+callIoEnterWrongFd = record { number = 426; a0 = 3; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegBuf : Call
+callIoRegBuf = record { number = 427; a0 = 4; a1 = zero; a2 = 300; a3 = 2;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegBufNullArg : Call
+callIoRegBufNullArg = record { number = 427; a0 = 4; a1 = zero; a2 = zero; a3 = 2;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegBufZeroNr : Call
+callIoRegBufZeroNr = record { number = 427; a0 = 4; a1 = zero; a2 = 300; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegBufBigNr : Call
+callIoRegBufBigNr = record { number = 427; a0 = 4; a1 = zero; a2 = 300; a3 = 1025;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoUnregBuf : Call
+callIoUnregBuf = record { number = 427; a0 = 4; a1 = one; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoUnregBufBadNr : Call
+callIoUnregBufBadNr = record { number = 427; a0 = 4; a1 = one; a2 = zero; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegFile : Call
+callIoRegFile = record { number = 427; a0 = 4; a1 = 2; a2 = 300; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegFileNullArg : Call
+callIoRegFileNullArg = record { number = 427; a0 = 4; a1 = 2; a2 = zero; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoUnregFile : Call
+callIoUnregFile = record { number = 427; a0 = 4; a1 = 3; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegEventfd : Call
+callIoRegEventfd = record { number = 427; a0 = 4; a1 = 4; a2 = 300; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegEventfdBadNr : Call
+callIoRegEventfdBadNr = record { number = 427; a0 = 4; a1 = 4; a2 = 300; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegEventfdNull : Call
+callIoRegEventfdNull = record { number = 427; a0 = 4; a1 = 4; a2 = zero; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegEventfdWrong : Call
+callIoRegEventfdWrong = record { number = 427; a0 = 4; a1 = 4; a2 = 304; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegEventfdMissing : Call
+callIoRegEventfdMissing = record { number = 427; a0 = 4; a1 = 4; a2 = 308; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoUnregEventfd : Call
+callIoUnregEventfd = record { number = 427; a0 = 4; a1 = 5; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegUnknown : Call
+callIoRegUnknown = record { number = 427; a0 = 4; a1 = 6; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegWrongFd : Call
+callIoRegWrongFd = record { number = 427; a0 = 3; a1 = zero; a2 = 300; a3 = 2;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIoRegMissingFd : Call
+callIoRegMissingFd = record { number = 427; a0 = 99; a1 = zero; a2 = 300; a3 = 2;
+  a4 = zero; a5 = zero }
+
+unfoldable pub afterIoRegBuf : Table
+afterIoRegBuf = (runSyscall afterIoSetup callIoRegBuf).0
+
+unfoldable pub afterIoRegFile : Table
+afterIoRegFile = (runSyscall afterIoSetup callIoRegFile).0
+
+unfoldable pub demoIoEventTable : Table
+demoIoEventTable = record afterIoSetup {
+  current = record afterIoSetup.current {
+    memory = ioMem;
+    fds = FdTable-set afterIoSetup.current.fds 5
+      (record { kind = eventfd one; cloexec = false }) } }
 
 -- ## Decoding and dispatcher theorems
 
@@ -10855,3 +11233,989 @@ unfolding runSyscall decodeSyscall dispatch SysLandlockCreateRuleset SysLandlock
   afterLLAdd demoLLPrivTable demoLLAddedPrivTable callLLRestrict callLLRestrictBadFlags
   callLLRestrictBadFd callLLRestrictMissingFd
 run_ll_restrict_missing_fd = refl
+
+-- ## io_uring setup, enter and register state transition theorems
+
+decode_io_uring_setup : decodeSyscall 425 ≡ ioUringSetup
+unfolding decodeSyscall natEq
+decode_io_uring_setup = refl
+
+decode_io_uring_enter : decodeSyscall 426 ≡ ioUringEnter
+unfolding decodeSyscall natEq
+decode_io_uring_enter = refl
+
+decode_io_uring_register : decodeSyscall 427 ≡ ioUringRegister
+unfolding decodeSyscall natEq
+decode_io_uring_register = refl
+
+run_io_setup_fd : (runSyscall demoIoTable callIoSetup).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_fd = refl
+
+run_io_setup_fd_kind : FdKind-tag (((runSyscall demoIoTable callIoSetup).0.current.fds).entry 4).kind ≡ 13
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_fd_kind = refl
+
+run_io_setup_fd_id : FdKind-ioUringId (((runSyscall demoIoTable callIoSetup).0.current.fds).entry 4).kind ≡ one
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_fd_id = refl
+
+run_io_setup_next_id : (runSyscall demoIoTable callIoSetup).0.nextIoUringId ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_next_id = refl
+
+run_io_setup_present : ((runSyscall demoIoTable callIoSetup).0.ioUrings one).present ≡ true
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_present = refl
+
+run_io_setup_entries : ((runSyscall demoIoTable callIoSetup).0.ioUrings one).entries ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_entries = refl
+
+run_io_setup_cq : ((runSyscall demoIoTable callIoSetup).0.ioUrings one).cqEntries ≡ 8
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_cq = refl
+
+run_io_setup_flags : ((runSyscall demoIoTable callIoSetup).0.ioUrings one).flags ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_flags = refl
+
+run_io_setup_enabled : ((runSyscall demoIoTable callIoSetup).0.ioUrings one).enabled ≡ true
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_enabled = refl
+
+run_io_setup_mem_entries : Memory-read (runSyscall demoIoTable callIoSetup).0.current.memory 200 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_mem_entries = refl
+
+run_io_setup_mem_cq : Memory-read (runSyscall demoIoTable callIoSetup).0.current.memory 201 ≡ 8
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_mem_cq = refl
+
+run_io_setup_mem_flags : Memory-read (runSyscall demoIoTable callIoSetup).0.current.memory 202 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_mem_flags = refl
+
+run_io_setup_mem_features : Memory-read (runSyscall demoIoTable callIoSetup).0.current.memory 203 ≡ ioUringFeatures
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_mem_features = refl
+
+run_io_setup_cq_size : ((runSyscall demoIoTable callIoSetupCq).0.ioUrings one).cqEntries ≡ 16
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_cq_size = refl
+
+run_io_setup_disabled : ((runSyscall demoIoTable callIoSetupDisabled).0.ioUrings one).enabled ≡ false
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_disabled = refl
+
+run_io_setup_zero : (runSyscall demoIoTable callIoSetupZero).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_zero = refl
+
+run_io_setup_big : (runSyscall demoIoTable callIoSetupBig).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_big = refl
+
+run_io_setup_null : (runSyscall demoIoTable callIoSetupNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_null = refl
+
+run_io_setup_bad_flags : (runSyscall demoIoTable callIoSetupBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_bad_flags = refl
+
+run_io_setup_cq_bad : (runSyscall demoIoTable callIoSetupCqBad).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_setup_cq_bad = refl
+
+run_io_enter_code : (runSyscall afterIoSetup callIoEnter).1 ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_code = refl
+
+run_io_enter_submit : ((runSyscall afterIoSetup callIoEnter).0.ioUrings one).submitCount ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_submit = refl
+
+run_io_enter_too_many : (runSyscall afterIoSetup callIoEnterTooMany).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_too_many = refl
+
+run_io_enter_cq_big : (runSyscall afterIoSetup callIoEnterCqBig).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_cq_big = refl
+
+run_io_enter_cq_size : (runSyscall afterIoCq callIoEnterCq).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_cq_size = refl
+
+run_io_enter_bad_flags : (runSyscall afterIoSetup callIoEnterBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_bad_flags = refl
+
+run_io_enter_bad_sig : (runSyscall afterIoSetup callIoEnterBadSig).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_bad_sig = refl
+
+run_io_enter_missing_fd : (runSyscall afterIoSetup callIoEnterMissingFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_missing_fd = refl
+
+run_io_enter_wrong_fd : (runSyscall afterIoSetup callIoEnterWrongFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_wrong_fd = refl
+
+run_io_enter_disabled : (runSyscall afterIoDisabled callIoEnter).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_enter_disabled = refl
+
+run_io_reg_buf_code : (runSyscall afterIoSetup callIoRegBuf).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_buf_code = refl
+
+run_io_reg_buf_count : ((runSyscall afterIoSetup callIoRegBuf).0.ioUrings one).registeredBuffers ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_buf_count = refl
+
+run_io_reg_buf_null : (runSyscall afterIoSetup callIoRegBufNullArg).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_buf_null = refl
+
+run_io_reg_buf_zero_nr : (runSyscall afterIoSetup callIoRegBufZeroNr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_buf_zero_nr = refl
+
+run_io_reg_buf_big_nr : (runSyscall afterIoSetup callIoRegBufBigNr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_buf_big_nr = refl
+
+run_io_unreg_buf_code : (runSyscall afterIoRegBuf callIoUnregBuf).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_unreg_buf_code = refl
+
+run_io_unreg_buf_count : ((runSyscall afterIoRegBuf callIoUnregBuf).0.ioUrings one).registeredBuffers ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_unreg_buf_count = refl
+
+run_io_unreg_buf_bad_nr : (runSyscall afterIoSetup callIoUnregBufBadNr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_unreg_buf_bad_nr = refl
+
+run_io_reg_file_code : (runSyscall afterIoSetup callIoRegFile).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_file_code = refl
+
+run_io_reg_file_count : ((runSyscall afterIoSetup callIoRegFile).0.ioUrings one).registeredFiles ≡ one
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_file_count = refl
+
+run_io_reg_file_null : (runSyscall afterIoSetup callIoRegFileNullArg).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_file_null = refl
+
+run_io_unreg_file_code : (runSyscall afterIoRegFile callIoUnregFile).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_unreg_file_code = refl
+
+run_io_unreg_file_count : ((runSyscall afterIoRegFile callIoUnregFile).0.ioUrings one).registeredFiles ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_unreg_file_count = refl
+
+run_io_reg_eventfd_code : (runSyscall demoIoEventTable callIoRegEventfd).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_eventfd_code = refl
+
+run_io_reg_eventfd_fd : ((runSyscall demoIoEventTable callIoRegEventfd).0.ioUrings one).eventfdFd ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_eventfd_fd = refl
+
+run_io_reg_eventfd_bad_nr : (runSyscall demoIoEventTable callIoRegEventfdBadNr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_eventfd_bad_nr = refl
+
+run_io_reg_eventfd_null : (runSyscall demoIoEventTable callIoRegEventfdNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_eventfd_null = refl
+
+run_io_reg_eventfd_wrong : (runSyscall demoIoEventTable callIoRegEventfdWrong).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_eventfd_wrong = refl
+
+run_io_reg_eventfd_missing : (runSyscall demoIoEventTable callIoRegEventfdMissing).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_eventfd_missing = refl
+
+run_io_unreg_eventfd_code : (runSyscall afterIoSetup callIoUnregEventfd).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_unreg_eventfd_code = refl
+
+run_io_unreg_eventfd_fd : ((runSyscall afterIoSetup callIoUnregEventfd).0.ioUrings one).eventfdFd ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_unreg_eventfd_fd = refl
+
+run_io_reg_unknown : (runSyscall afterIoSetup callIoRegUnknown).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_unknown = refl
+
+run_io_reg_wrong_fd : (runSyscall afterIoSetup callIoRegWrongFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_wrong_fd = refl
+
+run_io_reg_missing_fd : (runSyscall afterIoSetup callIoRegMissingFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysIoUringSetup SysIoUringEnter SysIoUringRegister
+  SysIoUringRegister-op FdTable-lookup FdTable-set FdTable-initial
+  FdTable-lowestFreeFrom FdKind-tag FdKind-ioUringId FdKind-rulesetId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty natEq natLe errnoValue demoTable demoFds
+  s0 file1 Table-initial Process-initial Process-empty ioMem demoIoTable callIoSetup
+  callIoSetupZero callIoSetupBig callIoSetupNull callIoSetupBadFlags callIoSetupCq
+  callIoSetupCqBad callIoSetupDisabled afterIoSetup afterIoCq afterIoDisabled
+  callIoEnter callIoEnterTooMany callIoEnterCqBig callIoEnterCq callIoEnterBadFlags
+  callIoEnterBadSig callIoEnterMissingFd callIoEnterWrongFd callIoRegBuf
+  callIoRegBufNullArg callIoRegBufZeroNr callIoRegBufBigNr callIoUnregBuf
+  callIoUnregBufBadNr callIoRegFile callIoRegFileNullArg callIoUnregFile
+  callIoRegEventfd callIoRegEventfdBadNr callIoRegEventfdNull callIoRegEventfdWrong
+  callIoRegEventfdMissing callIoUnregEventfd callIoRegUnknown callIoRegWrongFd
+  callIoRegMissingFd afterIoRegBuf afterIoRegFile demoIoEventTable
+run_io_reg_missing_fd = refl
