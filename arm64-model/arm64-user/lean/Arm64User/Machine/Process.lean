@@ -2371,6 +2371,73 @@ def ProcessTable.mincoreSyscall (t : ProcessTable) (pid addr len vec : UInt64) :
           if e.1 == pid then (e.1, p') else e)
         ({ t with entries := entries' }, 0)
 
+def zeroMemRange (mem : Memory) (addr : UInt64) (count : Nat) : Memory :=
+  (List.range count).foldl (fun m i =>
+    m.write8 (addr + UInt64.ofNat i) 0) mem
+
+def copyMemRange (src dst : Memory) (srcAddr dstAddr : UInt64) (count : Nat) : Memory :=
+  (List.range count).foldl (fun m i =>
+    m.write8 (dstAddr + UInt64.ofNat i)
+      (src.read8 (srcAddr + UInt64.ofNat i))) dst
+
+def ProcessTable.mremapSyscall (t : ProcessTable) (pid oldAddr oldSize newSize flags newAddr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (oldAddr &&& 0xFFF) != 0 || oldSize == 0 || newSize == 0 then
+        (t, errnoValue einval)
+      else if (flags &&& ~~~mremapSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else if (flags &&& mremapFixed) != 0 && (flags &&& mremapMaymove) == 0 then
+        (t, errnoValue einval)
+      else if (flags &&& mremapFixed) != 0 &&
+          (newAddr == 0 || (newAddr &&& 0xFFF) != 0) then
+        (t, errnoValue einval)
+      else if (flags &&& mremapDontunmap) != 0 &&
+          ((flags &&& mremapMaymove) == 0 || oldSize != newSize) then
+        (t, errnoValue einval)
+      else
+        let oldA := pageAlignUp oldSize
+        let newA := pageAlignUp newSize
+        if oldA > mremapMaxSize || newA > mremapMaxSize then
+          (t, errnoValue enomem)
+        else if (flags &&& mremapMaymove) == 0 then
+          if newA > oldA then (t, errnoValue enomem)
+          else
+            let mem :=
+              if newA < oldA then
+                zeroMemRange p.machine.cpu.mem (oldAddr + newA) (oldA - newA).toNat
+              else p.machine.cpu.mem
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem } } }
+            let entries' := t.entries.map (fun e =>
+              if e.1 == pid then (e.1, p') else e)
+            ({ t with entries := entries' }, oldAddr)
+        else
+          let base0 :=
+            if (flags &&& mremapFixed) != 0 then newAddr else p.mmapNext
+          let newBase :=
+            if (flags &&& mremapFixed) == 0 &&
+                oldAddr < base0 + newA && base0 < oldAddr + oldA then
+              pageAlignUp (oldAddr + oldA)
+            else base0
+          if (flags &&& mremapFixed) != 0 &&
+              oldAddr < newBase + newA && newBase < oldAddr + oldA then
+            (t, errnoValue einval)
+          else
+            let copyN := (min oldA newA).toNat
+            let mem0 := zeroMemRange p.machine.cpu.mem newBase newA.toNat
+            let mem1 := copyMemRange p.machine.cpu.mem mem0 oldAddr newBase copyN
+            let mem2 := zeroMemRange mem1 oldAddr oldA.toNat
+            let next :=
+              if newBase >= p.mmapNext then newBase + newA else p.mmapNext
+            let machine' := { p.machine with cpu := { p.machine.cpu with mem := mem2 } }
+            let p' := { p with mmapNext := next, machine := machine' }
+            let entries' := t.entries.map (fun e =>
+              if e.1 == pid then (e.1, p') else e)
+            ({ t with entries := entries' }, newBase)
+
 def ProcessTable.munmapSyscall (t : ProcessTable) (pid addr len : UInt64) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -7433,6 +7500,8 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .mmap addr len prot flags fd offset => t.mmapSyscall pid addr len prot flags fd offset
       | .munmap addr len => t.munmapSyscall pid addr len
       | .mincore addr len vec => t.mincoreSyscall pid addr len vec
+      | .mremap oldAddr oldSize newSize flags newAddr =>
+          t.mremapSyscall pid oldAddr oldSize newSize flags newAddr
       | .msync addr len flags => t.msyncSyscall pid addr len flags
       | .madvise addr len advice => t.madviseSyscall pid addr len advice
       | .mlock addr len => t.mlockSyscall pid addr len

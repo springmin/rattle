@@ -131,6 +131,16 @@ abbrev pub mincorePageSize : ℕ
 mincorePageSize = 4096
 abbrev pub mincoreMaxLen : ℕ
 mincoreMaxLen = 16777216
+abbrev pub mremapMaymove : ℕ
+mremapMaymove = 1
+abbrev pub mremapFixed : ℕ
+mremapFixed = 2
+abbrev pub mremapDontunmap : ℕ
+mremapDontunmap = 4
+abbrev pub mremapSupportedFlagsMask : ℕ
+mremapSupportedFlagsMask = 7
+abbrev pub mremapMaxSize : ℕ
+mremapMaxSize = 16777216
 
 unfoldable pub natLe : (a b : ℕ) → Bool
 natLe a b = leb a b
@@ -637,6 +647,7 @@ pub data SyscallName : Type 0 where
   flock : SyscallName
   memfdSecret : SyscallName
   mincore : SyscallName
+  mremap : SyscallName
   socket : SyscallName
   socketpair : SyscallName
   bind : SyscallName
@@ -703,6 +714,7 @@ decodeSyscall number =
   (cond (natEq number 32) flock
   (cond (natEq number 447) memfdSecret
   (cond (natEq number 232) mincore
+  (cond (natEq number 216) mremap
   (cond (natEq number 198) socket
   (cond (natEq number 199) socketpair
   (cond (natEq number 200) bind
@@ -712,7 +724,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -1968,6 +1980,51 @@ SysMincore t c =
           (t, errnoValue 12))))
     (t, errnoValue 22)
 
+unfoldable pub Memory-zeroRange : (m : Memory) (addr count : ℕ) → Memory
+Memory-zeroRange m addr zero = m
+Memory-zeroRange m addr (suc n) =
+  Memory-zeroRange (Memory-write m addr zero) (addr + one) n
+
+unfoldable pub SysMremap-go : (t : Table) (c : Call) → Table × ℕ
+SysMremap-go t c =
+  cond (natLe c.a1 mremapMaxSize)
+    (cond (natLe c.a2 mremapMaxSize)
+      (cond (natEq (bit_and c.a3 mremapMaymove) zero)
+        (cond (natLe c.a2 c.a1)
+          (let m = Memory-zeroRange t.current.memory (c.a0 + c.a2) (c.a1 - c.a2) in
+           (Table-putCurrent t (Process-setMemory t.current m), c.a0))
+          (t, errnoValue 12))
+        (let newBase = cond (natEq (bit_and c.a3 mremapFixed) mremapFixed)
+          c.a4 t.current.mmapNext in
+         let n = min c.a1 c.a2 in
+         let mem0 = Memory-zeroRange t.current.memory newBase c.a2 in
+         let mem1 = Memory-copy t.current.memory c.a0 mem0 newBase n in
+         let mem2 = Memory-zeroRange mem1 c.a0 c.a1 in
+         let next = max t.current.mmapNext (newBase + c.a2) in
+         let p = record t.current { memory = mem2; mmapNext = next } in
+         (Table-putCurrent t p, newBase)))
+      (t, errnoValue 12))
+    (t, errnoValue 12)
+
+unfoldable pub SysMremap : (t : Table) (c : Call) → Table × ℕ
+SysMremap t c =
+  cond (natEq (bit_and c.a0 4095) zero)
+    (cond (natEq c.a1 zero) (t, errnoValue 22)
+      (cond (natEq c.a2 zero) (t, errnoValue 22)
+        (cond (natEq (bit_and c.a3 mremapSupportedFlagsMask) c.a3)
+          (cond (natEq (bit_and c.a3 mremapFixed) mremapFixed)
+            (cond (natEq (bit_and c.a3 mremapMaymove) zero) (t, errnoValue 22)
+              (cond (natEq c.a4 zero) (t, errnoValue 22)
+                (cond (natEq (bit_and c.a4 4095) zero)
+                  (SysMremap-go t c) (t, errnoValue 22))))
+            (cond (natEq (bit_and c.a3 mremapDontunmap) mremapDontunmap)
+              (cond (cond (natEq (bit_and c.a3 mremapMaymove) zero) true
+                      (cond (natEq c.a1 c.a2) false true)) (t, errnoValue 22)
+                (SysMremap-go t c))
+              (SysMremap-go t c)))
+          (t, errnoValue 22))))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -2006,6 +2063,7 @@ dispatch t c processVmWritev = SysProcessVmWritev t c
 dispatch t c flock = SysFlock t c
 dispatch t c memfdSecret = SysMemfdSecret t c
 dispatch t c mincore = SysMincore t c
+dispatch t c mremap = SysMremap t c
 dispatch t c socket = SysSocket t c
 dispatch t c socketpair = SysSocketpair t c
 dispatch t c bind = SysBind t c
@@ -2898,6 +2956,77 @@ callMincoreHuge = record { number = 232; a0 = 4096; a1 = 16777217;
 
 unfoldable pub callMincoreOverwrite : Call
 callMincoreOverwrite = record { number = 232; a0 = 4096; a1 = 4096; a2 = 130;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub mremapMem : Memory
+mremapMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write s0 4096 11) 4097 22) 4098 33) 4099 44) 4100 55
+
+unfoldable pub demoMremapTable : Table
+demoMremapTable = record demoTable {
+  current = record demoTable.current { memory = mremapMem } }
+
+unfoldable pub callMremapShrink : Call
+callMremapShrink = record { number = 216; a0 = 4096; a1 = 4; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapInPlace : Call
+callMremapInPlace = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapGrowNoMove : Call
+callMremapGrowNoMove = record { number = 216; a0 = 4096; a1 = 4; a2 = 5;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapMoveGrow : Call
+callMremapMoveGrow = record { number = 216; a0 = 4096; a1 = 4; a2 = 6;
+  a3 = mremapMaymove; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapFixed : Call
+callMremapFixed = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = bit_or mremapMaymove mremapFixed; a4 = 8192; a5 = zero }
+
+unfoldable pub callMremapDontunmap : Call
+callMremapDontunmap = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = bit_or mremapMaymove mremapDontunmap; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapBadAlign : Call
+callMremapBadAlign = record { number = 216; a0 = 4097; a1 = 4; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapOldZero : Call
+callMremapOldZero = record { number = 216; a0 = 4096; a1 = zero; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapNewZero : Call
+callMremapNewZero = record { number = 216; a0 = 4096; a1 = 4; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapBadFlags : Call
+callMremapBadFlags = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = 8; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapFixedNoMove : Call
+callMremapFixedNoMove = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = mremapFixed; a4 = 8192; a5 = zero }
+
+unfoldable pub callMremapFixedBadAddr : Call
+callMremapFixedBadAddr = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = bit_or mremapMaymove mremapFixed; a4 = 8193; a5 = zero }
+
+unfoldable pub callMremapFixedZeroAddr : Call
+callMremapFixedZeroAddr = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = bit_or mremapMaymove mremapFixed; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapDontunmapNoMove : Call
+callMremapDontunmapNoMove = record { number = 216; a0 = 4096; a1 = 4; a2 = 4;
+  a3 = mremapDontunmap; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapDontunmapMismatch : Call
+callMremapDontunmapMismatch = record { number = 216; a0 = 4096; a1 = 4; a2 = 5;
+  a3 = bit_or mremapMaymove mremapDontunmap; a4 = zero; a5 = zero }
+
+unfoldable pub callMremapHuge : Call
+callMremapHuge = record { number = 216; a0 = 4096; a1 = 16777217; a2 = 4;
   a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
@@ -8383,3 +8512,416 @@ unfolding runSyscall decodeSyscall dispatch SysMincore Memory-writeOnes Table-pu
   file1 demoFds callMincoreOne callMincoreTwo callMincorePartial callMincoreZeroLen
   callMincoreBadAlign callMincoreNullVec callMincoreHuge callMincoreOverwrite
 run_mincore_overwrite_word130 = refl
+
+-- ## mremap state transition theorems
+
+decode_mremap : decodeSyscall 216 ≡ mremap
+unfolding decodeSyscall natEq
+decode_mremap = refl
+
+run_mremap_shrink_code : (runSyscall demoMremapTable callMremapShrink).1 ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_shrink_code = refl
+
+run_mremap_shrink_word0 : Memory-read ((runSyscall demoMremapTable callMremapShrink).0.current.memory) 4096 ≡ 11
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_shrink_word0 = refl
+
+run_mremap_shrink_word1 : Memory-read ((runSyscall demoMremapTable callMremapShrink).0.current.memory) 4097 ≡ 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_shrink_word1 = refl
+
+run_mremap_shrink_tail0 : Memory-read ((runSyscall demoMremapTable callMremapShrink).0.current.memory) 4098 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_shrink_tail0 = refl
+
+run_mremap_shrink_tail1 : Memory-read ((runSyscall demoMremapTable callMremapShrink).0.current.memory) 4099 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_shrink_tail1 = refl
+
+run_mremap_shrink_canary : Memory-read ((runSyscall demoMremapTable callMremapShrink).0.current.memory) 4100 ≡ 55
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_shrink_canary = refl
+
+run_mremap_inplace_code : (runSyscall demoMremapTable callMremapInPlace).1 ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_inplace_code = refl
+
+run_mremap_inplace_word3 : Memory-read ((runSyscall demoMremapTable callMremapInPlace).0.current.memory) 4099 ≡ 44
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_inplace_word3 = refl
+
+run_mremap_grow_nomove : (runSyscall demoMremapTable callMremapGrowNoMove).1 ≡ errnoValue 12
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_grow_nomove = refl
+
+run_mremap_move_grow_code : (runSyscall demoMremapTable callMremapMoveGrow).1 ≡ 536870912
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_code = refl
+
+run_mremap_move_grow_new0 : Memory-read ((runSyscall demoMremapTable callMremapMoveGrow).0.current.memory) 536870912 ≡ 11
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_new0 = refl
+
+run_mremap_move_grow_new3 : Memory-read ((runSyscall demoMremapTable callMremapMoveGrow).0.current.memory) 536870915 ≡ 44
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_new3 = refl
+
+run_mremap_move_grow_ext4 : Memory-read ((runSyscall demoMremapTable callMremapMoveGrow).0.current.memory) 536870916 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_ext4 = refl
+
+run_mremap_move_grow_ext5 : Memory-read ((runSyscall demoMremapTable callMremapMoveGrow).0.current.memory) 536870917 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_ext5 = refl
+
+run_mremap_move_grow_old0 : Memory-read ((runSyscall demoMremapTable callMremapMoveGrow).0.current.memory) 4096 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_old0 = refl
+
+run_mremap_move_grow_old3 : Memory-read ((runSyscall demoMremapTable callMremapMoveGrow).0.current.memory) 4099 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_old3 = refl
+
+run_mremap_move_grow_canary : Memory-read ((runSyscall demoMremapTable callMremapMoveGrow).0.current.memory) 4100 ≡ 55
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_canary = refl
+
+run_mremap_move_grow_next : (runSyscall demoMremapTable callMremapMoveGrow).0.current.mmapNext ≡ 536870918
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_move_grow_next = refl
+
+run_mremap_fixed_code : (runSyscall demoMremapTable callMremapFixed).1 ≡ 8192
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_code = refl
+
+run_mremap_fixed_new0 : Memory-read ((runSyscall demoMremapTable callMremapFixed).0.current.memory) 8192 ≡ 11
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_new0 = refl
+
+run_mremap_fixed_new3 : Memory-read ((runSyscall demoMremapTable callMremapFixed).0.current.memory) 8195 ≡ 44
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_new3 = refl
+
+run_mremap_fixed_old0 : Memory-read ((runSyscall demoMremapTable callMremapFixed).0.current.memory) 4096 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_old0 = refl
+
+run_mremap_fixed_next : (runSyscall demoMremapTable callMremapFixed).0.current.mmapNext ≡ 536870912
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_next = refl
+
+run_mremap_dontunmap_code : (runSyscall demoMremapTable callMremapDontunmap).1 ≡ 536870912
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_dontunmap_code = refl
+
+run_mremap_dontunmap_old0 : Memory-read ((runSyscall demoMremapTable callMremapDontunmap).0.current.memory) 4096 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_dontunmap_old0 = refl
+
+run_mremap_dontunmap_old3 : Memory-read ((runSyscall demoMremapTable callMremapDontunmap).0.current.memory) 4099 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_dontunmap_old3 = refl
+
+run_mremap_dontunmap_new0 : Memory-read ((runSyscall demoMremapTable callMremapDontunmap).0.current.memory) 536870912 ≡ 11
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_dontunmap_new0 = refl
+
+run_mremap_bad_align : (runSyscall demoMremapTable callMremapBadAlign).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_bad_align = refl
+
+run_mremap_old_zero : (runSyscall demoMremapTable callMremapOldZero).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_old_zero = refl
+
+run_mremap_new_zero : (runSyscall demoMremapTable callMremapNewZero).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_new_zero = refl
+
+run_mremap_bad_flags : (runSyscall demoMremapTable callMremapBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_bad_flags = refl
+
+run_mremap_fixed_nomove : (runSyscall demoMremapTable callMremapFixedNoMove).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_nomove = refl
+
+run_mremap_fixed_bad_addr : (runSyscall demoMremapTable callMremapFixedBadAddr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_bad_addr = refl
+
+run_mremap_fixed_zero_addr : (runSyscall demoMremapTable callMremapFixedZeroAddr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_fixed_zero_addr = refl
+
+run_mremap_dontunmap_nomove : (runSyscall demoMremapTable callMremapDontunmapNoMove).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_dontunmap_nomove = refl
+
+run_mremap_dontunmap_mismatch : (runSyscall demoMremapTable callMremapDontunmapMismatch).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_dontunmap_mismatch = refl
+
+run_mremap_huge : (runSyscall demoMremapTable callMremapHuge).1 ≡ errnoValue 12
+unfolding runSyscall decodeSyscall dispatch SysMremap SysMremap-go Memory-zeroRange Memory-copy
+  Memory-write Memory-read Memory-empty Table-putCurrent Process-setMemory natEq natLe
+  errnoValue demoTable demoMremapTable mremapMem Table-initial Process-initial
+  Process-empty s0 file1 demoFds callMremapShrink callMremapInPlace callMremapGrowNoMove
+  callMremapMoveGrow callMremapFixed callMremapDontunmap callMremapBadAlign
+  callMremapOldZero callMremapNewZero callMremapBadFlags callMremapFixedNoMove
+  callMremapFixedBadAddr callMremapFixedZeroAddr callMremapDontunmapNoMove
+  callMremapDontunmapMismatch callMremapHuge
+run_mremap_huge = refl

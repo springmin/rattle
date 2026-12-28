@@ -580,6 +580,18 @@ abbrev pub mincorePageSize : ℕ
 mincorePageSize = 4096
 abbrev pub mincoreMaxLen : ℕ
 mincoreMaxLen = 16777216
+abbrev pub sysMremap : ℕ
+sysMremap = 216
+abbrev pub mremapMaymove : ℕ
+mremapMaymove = 1
+abbrev pub mremapFixed : ℕ
+mremapFixed = 2
+abbrev pub mremapDontunmap : ℕ
+mremapDontunmap = 4
+abbrev pub mremapSupportedFlagsMask : ℕ
+mremapSupportedFlagsMask = 7
+abbrev pub mremapMaxSize : ℕ
+mremapMaxSize = 16777216
 abbrev pub mfdCloexec : ℕ
 mfdCloexec = 1
 abbrev pub mfdAllowSealing : ℕ

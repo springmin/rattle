@@ -1037,6 +1037,19 @@ private def readMemBytes (mem : Memory) (addr : UInt64) (count : Nat) : Array UI
       arr := arr.push (mem.read8 (addr + UInt64.ofNat i))
     return arr
 
+private def zeroRangeR (mem : Memory) (addr : UInt64) (count : Nat) : Memory :=
+  if count == 0 then mem
+  else
+    let endAddr := addr + UInt64.ofNat count
+    fun a => if a >= addr && a < endAddr then 0 else mem a
+
+private def copyRangeR (src dst : Memory) (srcAddr dstAddr : UInt64) (count : Nat) : Memory :=
+  if count == 0 then dst
+  else
+    let endAddr := dstAddr + UInt64.ofNat count
+    fun a => if a >= dstAddr && a < endAddr then
+      src (srcAddr + (a - dstAddr)) else dst a
+
 private def parseIovecEntries (mem : Memory) (iov : UInt64) (iovcnt : Nat) :
     Option (Array (UInt64 × Nat) × Nat) :=
   if iovcnt > iovMaxCount.toNat then none
@@ -3363,6 +3376,78 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                            shared := (flags &&& mapShared) != 0 }] }
                                     st := { (s'.setReg (x 0) base) with mem := mem }
                     | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysMremap then
+              let oldAddr := s'.getReg (x 0)
+              let oldSize := s'.getReg (x 1)
+              let newSize := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              let newAddr := s'.getReg (x 4)
+              if (oldAddr &&& 0xFFF) != 0 || oldSize == 0 || newSize == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& ~~~Linux.mremapSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& Linux.mremapFixed) != 0 &&
+                  (flags &&& Linux.mremapMaymove) == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& Linux.mremapFixed) != 0 &&
+                  (newAddr == 0 || (newAddr &&& 0xFFF) != 0) then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& Linux.mremapDontunmap) != 0 &&
+                  ((flags &&& Linux.mremapMaymove) == 0 || oldSize != newSize) then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let oldA := pageAlignUp oldSize
+                let newA := pageAlignUp newSize
+                if oldA > Linux.mremapMaxSize || newA > Linux.mremapMaxSize then
+                  st := s'.setReg (x 0) (errnoValue enomem)
+                else if (flags &&& Linux.mremapMaymove) == 0 then
+                  if newA > oldA then
+                    st := s'.setReg (x 0) (errnoValue enomem)
+                  else
+                    let mem :=
+                      if newA < oldA then
+                        zeroRangeR s'.mem (oldAddr + newA) (oldA - newA).toNat
+                      else s'.mem
+                    let regions :=
+                      if newA < oldA then
+                        unmapRegions proc.regions (oldAddr + newA) (oldAddr + oldA)
+                      else proc.regions
+                    proc := { proc with regions := regions }
+                    st := { (s'.setReg (x 0) oldAddr) with mem := mem }
+                else
+                  let base0 :=
+                    if (flags &&& Linux.mremapFixed) != 0 then newAddr else proc.mmapNext
+                  let newBase :=
+                    if (flags &&& Linux.mremapFixed) == 0 &&
+                        oldAddr < base0 + newA && base0 < oldAddr + oldA then
+                      pageAlignUp (oldAddr + oldA)
+                    else base0
+                  if (flags &&& Linux.mremapFixed) != 0 &&
+                      oldAddr < newBase + newA && newBase < oldAddr + oldA then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let copyN := (min oldA newA).toNat
+                    let mem0 := zeroRangeR s'.mem newBase newA.toNat
+                    let mem1 := copyRangeR s'.mem mem0 oldAddr newBase copyN
+                    let mem := zeroRangeR mem1 oldAddr oldA.toNat
+                    let next :=
+                      if newBase >= proc.mmapNext then newBase + newA else proc.mmapNext
+                    let oldFlags : UInt32 :=
+                      match proc.regions.find? (fun (r : MemRegion) => r.contains oldAddr 1) with
+                      | some r => r.flags
+                      | none => pfReadBit ||| pfWriteBit
+                    let newRegion : MemRegion :=
+                      { start := newBase, size := newA, flags := oldFlags }
+                    let keepOld := (flags &&& Linux.mremapDontunmap) != 0
+                    let regions1 :=
+                      if keepOld then proc.regions
+                      else unmapRegions proc.regions oldAddr (oldAddr + oldA)
+                    let regions2 :=
+                      if (flags &&& Linux.mremapFixed) != 0 then
+                        unmapRegions regions1 newBase (newBase + newA)
+                      else regions1
+                    proc := { proc with mmapNext := next, regions := regions2 ++ [newRegion] }
+                    st := { (s'.setReg (x 0) newBase) with mem := mem }
             else if nr == Linux.sysMincore then
               let addr := s'.getReg (x 0)
               let len := s'.getReg (x 1)

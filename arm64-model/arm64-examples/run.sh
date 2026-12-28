@@ -598,6 +598,12 @@ set +e; "$runner" "$tmp/mincore"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mincore failed: exit=$rc" >&2; exit 1; }
 echo "ok mincore: exit=$rc"
 
+# mremap: shrink/move/fixed/dontunmap and address/size/flag validation
+build "$here/syscalls/mremap.S" "$tmp/mremap"
+set +e; "$runner" "$tmp/mremap"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mremap failed: exit=$rc" >&2; exit 1; }
+echo "ok mremap: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e
