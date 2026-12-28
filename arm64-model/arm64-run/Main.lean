@@ -62,6 +62,15 @@ private def readCStringMem (mem : Memory) (addr : UInt64) : Option String :=
       bytes := bytes.push b
     return none
 
+private def writeBytesAtMem (mem : Memory) (addr : UInt64) (bytes : List UInt8) : Memory :=
+  Id.run do
+    let mut m := mem
+    let mut i := 0
+    for b in bytes do
+      m := m.write8 (addr + UInt64.ofNat i) b
+      i := i + 1
+    return m
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -8336,6 +8345,130 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       srcAddr dstAddr nrWake.toNat nrRequeue.toNat
                     threads := threads1
                     st := s'.setReg (x 0) (UInt64.ofNat total)
+            else if nr == Linux.sysStatmount then
+              let req := s'.getReg (x 0)
+              let buf := s'.getReg (x 1)
+              let bufsize := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if req == 0 || buf == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let reqSize := (s'.mem.read32 req).toUInt64
+                let spare := (s'.mem.read32 (req + 4)).toUInt64
+                if reqSize < Linux.mntIdReqSizeVer0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if spare != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let reqMntId := s'.mem.read64 (req + 8)
+                  let reqMask := s'.mem.read64 (req + 16)
+                  if (reqMask &&& ~~~Linux.statmountSupportedMask) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let mid := if reqMntId == Linux.lsmtRoot then 1 else reqMntId
+                    match mountLookup? mounts mid with
+                    | none => st := s'.setReg (x 0) (errnoValue enoent)
+                    | some m =>
+                        let rootStr := if m.sourcePath != "" then m.sourcePath else "/"
+                        let pointStr := if m.attachedPath != "" then m.attachedPath else "/"
+                        let fsBytes :=
+                          if (reqMask &&& Linux.statmountFsType) != 0 then
+                            m.fsType.toUTF8.toList ++ [0]
+                          else []
+                        let rootBytes :=
+                          if (reqMask &&& Linux.statmountMntRoot) != 0 then
+                            rootStr.toUTF8.toList ++ [0]
+                          else []
+                        let pointBytes :=
+                          if (reqMask &&& Linux.statmountMntPoint) != 0 then
+                            pointStr.toUTF8.toList ++ [0]
+                          else []
+                        let fsOff := 0
+                        let rootOff := fsBytes.length
+                        let pointOff := fsBytes.length + rootBytes.length
+                        let blob := fsBytes ++ rootBytes ++ pointBytes
+                        let total := UInt64.ofNat (Linux.statmountStructSize + blob.length)
+                        if bufsize < total then
+                          st := s'.setReg (x 0) (errnoValue eoverflow)
+                        else
+                          let mut mem := s'.mem
+                          for i in [: (Linux.statmountStructSize / 8)] do
+                            mem := mem.write64 (buf + UInt64.ofNat (i * 8)) 0
+                          mem := mem.write32 buf total.toUInt32
+                          mem := mem.write64 (buf + 8) reqMask
+                          if (reqMask &&& Linux.statmountSbBasic) != 0 then
+                            mem := mem.write32 (buf + 16) 0
+                            mem := mem.write32 (buf + 20) 1
+                            mem := mem.write64 (buf + 24) 0x01021994
+                            let sbFlags : UInt32 :=
+                              if (m.mountAttr &&& Linux.mountAttrRdonly) != 0 then 1 else 0
+                            mem := mem.write32 (buf + 32) sbFlags
+                          if (reqMask &&& Linux.statmountMntBasic) != 0 then
+                            mem := mem.write64 (buf + 40) mid
+                            mem := mem.write64 (buf + 48) 0
+                            mem := mem.write32 (buf + 56) mid.toUInt32
+                            mem := mem.write32 (buf + 60) 0
+                            mem := mem.write64 (buf + 64) m.mountAttr
+                            mem := mem.write64 (buf + 72) m.propagation
+                            mem := mem.write64 (buf + 80) 0
+                            mem := mem.write64 (buf + 88) 0
+                          if (reqMask &&& Linux.statmountPropagateFrom) != 0 then
+                            mem := mem.write64 (buf + 96) 0
+                          if (reqMask &&& Linux.statmountMntRoot) != 0 then
+                            mem := mem.write32 (buf + UInt64.ofNat Linux.statmountMntRootOffset)
+                              (UInt64.ofNat rootOff).toUInt32
+                          if (reqMask &&& Linux.statmountMntPoint) != 0 then
+                            mem := mem.write32 (buf + UInt64.ofNat Linux.statmountMntPointOffset)
+                              (UInt64.ofNat pointOff).toUInt32
+                          if (reqMask &&& Linux.statmountFsType) != 0 then
+                            mem := mem.write32 (buf + UInt64.ofNat Linux.statmountFsTypeOffset)
+                              (UInt64.ofNat fsOff).toUInt32
+                          mem := writeBytesAtMem mem
+                            (buf + UInt64.ofNat Linux.statmountStrOffset) blob
+                          st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysListmount then
+              let req := s'.getReg (x 0)
+              let idsPtr := s'.getReg (x 1)
+              let nrMntIds := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if (flags &&& ~~~Linux.listmountReverse) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if req == 0 || idsPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let reqSize := (s'.mem.read32 req).toUInt64
+                let spare := (s'.mem.read32 (req + 4)).toUInt64
+                if reqSize < Linux.mntIdReqSizeVer0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if spare != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let reqMntId := s'.mem.read64 (req + 8)
+                  let lastId := s'.mem.read64 (req + 16)
+                  let validParent :=
+                    reqMntId == Linux.lsmtRoot || reqMntId == 0 ||
+                      (mountLookup? mounts reqMntId).isSome
+                  if !validParent then
+                    st := s'.setReg (x 0) (errnoValue enoent)
+                  else
+                    let allIds :=
+                      if reqMntId == Linux.lsmtRoot || reqMntId == 0 then
+                        mounts.toList.map (·.1)
+                      else []
+                    let reverse := (flags &&& Linux.listmountReverse) != 0
+                    let ordered := if reverse then allIds.reverse else allIds
+                    let filtered :=
+                      if lastId == 0 then ordered
+                      else if reverse then ordered.filter (fun id => id < lastId)
+                      else ordered.filter (fun id => id > lastId)
+                    let n := min filtered.length nrMntIds.toNat
+                    let chosen := filtered.take n
+                    let mut mem := s'.mem
+                    for i in [:chosen.length] do
+                      mem := mem.write64 (idsPtr + UInt64.ofNat (i * 8)) chosen[i]!
+                    st := { (s'.setReg (x 0) (UInt64.ofNat chosen.length)) with mem := mem }
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)

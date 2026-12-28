@@ -646,6 +646,12 @@ set +e; "$runner" "$tmp/mount_api"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mount_api failed: exit=$rc" >&2; exit 1; }
 echo "ok mount_api: exit=$rc"
 
+# statmount/listmount: mount metadata and mount-id listing core (QEMU self-skip)
+build "$here/syscalls/statmount.S" "$tmp/statmount"
+set +e; "$runner" "$tmp/statmount"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "statmount failed: exit=$rc" >&2; exit 1; }
+echo "ok statmount: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

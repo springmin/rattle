@@ -1788,3 +1788,41 @@ abbrev pub sysFutexRequeue : ℕ
 sysFutexRequeue = 456
 abbrev pub futex2SupportedFlagsMask : ℕ
 futex2SupportedFlagsMask = 131
+abbrev pub sysStatmount : ℕ
+sysStatmount = 457
+abbrev pub sysListmount : ℕ
+sysListmount = 458
+abbrev pub mntIdReqSizeVer0 : ℕ
+mntIdReqSizeVer0 = 24
+abbrev pub lsmtRoot : ℕ
+lsmtRoot = 18446744073709551615
+abbrev pub statmountSbBasic : ℕ
+statmountSbBasic = 1
+abbrev pub statmountMntBasic : ℕ
+statmountMntBasic = 2
+abbrev pub statmountPropagateFrom : ℕ
+statmountPropagateFrom = 4
+abbrev pub statmountMntRoot : ℕ
+statmountMntRoot = 8
+abbrev pub statmountMntPoint : ℕ
+statmountMntPoint = 16
+abbrev pub statmountFsType : ℕ
+statmountFsType = 32
+abbrev pub statmountSupportedMask : ℕ
+statmountSupportedMask = 63
+abbrev pub statmountStructSize : ℕ
+statmountStructSize = 512
+abbrev pub statmountStrOffset : ℕ
+statmountStrOffset = 512
+abbrev pub statmountFsTypeOffset : ℕ
+statmountFsTypeOffset = 36
+abbrev pub statmountMntRootOffset : ℕ
+statmountMntRootOffset = 104
+abbrev pub statmountMntPointOffset : ℕ
+statmountMntPointOffset = 108
+abbrev pub statmountSbMagic : ℕ
+statmountSbMagic = 16914836
+abbrev pub listmountReverse : ℕ
+listmountReverse = 1
+abbrev pub eoverflow : ℕ
+eoverflow = 75

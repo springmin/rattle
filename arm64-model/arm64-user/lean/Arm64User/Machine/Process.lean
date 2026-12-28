@@ -8159,6 +8159,141 @@ def ProcessTable.mountSetattrSyscall (t : ProcessTable) (pid dirfd pathPtr flags
                   let newProp := if propagation != 0 then propagation else old.propagation
                   (t.mountSet mid { old with mountAttr := newAttr, propagation := newProp }, 0)
 
+private def writeMountIdList (mem : Memory) (ptr : UInt64) (ids : List UInt64) : Memory :=
+  let rec go (i : Nat) (m : Memory) : List UInt64 → Memory
+    | [] => m
+    | id :: rest => go (i + 1) (m.write64 (ptr + UInt64.ofNat (i * 8)) id) rest
+  go 0 mem ids
+
+def ProcessTable.statmountSyscall (t : ProcessTable) (pid req buf bufsize flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if req == 0 || buf == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let reqSize := (mem.read32 req).toUInt64
+        let spare := (mem.read32 (req + 4)).toUInt64
+        if reqSize < mntIdReqSizeVer0 then (t, errnoValue einval)
+        else if spare != 0 then (t, errnoValue einval)
+        else
+          let reqMntId := mem.read64 (req + 8)
+          let reqMask := mem.read64 (req + 16)
+          if (reqMask &&& ~~~statmountSupportedMask) != 0 then (t, errnoValue einval)
+          else
+            let mid := if reqMntId == lsmtRoot then 1 else reqMntId
+            match t.mountFind? mid with
+            | none => (t, errnoValue enoent)
+            | some m =>
+                let rootStr := if m.sourcePath != "" then m.sourcePath else "/"
+                let pointStr := if m.attachedPath != "" then m.attachedPath else "/"
+                let fsBytes :=
+                  if (reqMask &&& statmountFsType) != 0 then
+                    m.fsType.toUTF8.toList ++ [0]
+                  else []
+                let rootBytes :=
+                  if (reqMask &&& statmountMntRoot) != 0 then
+                    rootStr.toUTF8.toList ++ [0]
+                  else []
+                let pointBytes :=
+                  if (reqMask &&& statmountMntPoint) != 0 then
+                    pointStr.toUTF8.toList ++ [0]
+                  else []
+                let fsOff := 0
+                let rootOff := fsBytes.length
+                let pointOff := fsBytes.length + rootBytes.length
+                let blob := fsBytes ++ rootBytes ++ pointBytes
+                let total := UInt64.ofNat (statmountStructSize + blob.length)
+                if bufsize < total then (t, errnoValue eoverflow)
+                else
+                  let m0 := (List.range (statmountStructSize / 8)).foldl
+                    (fun mm i => mm.write64 (buf + UInt64.ofNat (i * 8)) 0) mem
+                  let m1 := m0.write32 buf total.toUInt32
+                  let m1 := m1.write64 (buf + 8) reqMask
+                  let m2 :=
+                    if (reqMask &&& statmountSbBasic) != 0 then
+                      let mm := m1.write32 (buf + 16) 0
+                      let mm := mm.write32 (buf + 20) 1
+                      let mm := mm.write64 (buf + 24) 0x01021994
+                      let sbFlags : UInt32 :=
+                        if (m.mountAttr &&& mountAttrRdonly) != 0 then 1 else 0
+                      mm.write32 (buf + 32) sbFlags
+                    else m1
+                  let m3 :=
+                    if (reqMask &&& statmountMntBasic) != 0 then
+                      let mm := m2.write64 (buf + 40) mid
+                      let mm := mm.write64 (buf + 48) 0
+                      let mm := mm.write32 (buf + 56) mid.toUInt32
+                      let mm := mm.write32 (buf + 60) 0
+                      let mm := mm.write64 (buf + 64) m.mountAttr
+                      let mm := mm.write64 (buf + 72) m.propagation
+                      let mm := mm.write64 (buf + 80) 0
+                      mm.write64 (buf + 88) 0
+                    else m2
+                  let m4 :=
+                    if (reqMask &&& statmountPropagateFrom) != 0 then
+                      m3.write64 (buf + 96) 0
+                    else m3
+                  let m5 :=
+                    if (reqMask &&& statmountMntRoot) != 0 then
+                      m4.write32 (buf + UInt64.ofNat statmountMntRootOffset)
+                        (UInt64.ofNat rootOff).toUInt32
+                    else m4
+                  let m6 :=
+                    if (reqMask &&& statmountMntPoint) != 0 then
+                      m5.write32 (buf + UInt64.ofNat statmountMntPointOffset)
+                        (UInt64.ofNat pointOff).toUInt32
+                    else m5
+                  let m7 :=
+                    if (reqMask &&& statmountFsType) != 0 then
+                      m6.write32 (buf + UInt64.ofNat statmountFsTypeOffset)
+                        (UInt64.ofNat fsOff).toUInt32
+                    else m6
+                  let m8 := fdWriteBytesAt m7
+                    (buf + UInt64.ofNat statmountStrOffset) blob
+                  let p' := { p with machine := { p.machine with
+                    cpu := { p.machine.cpu with mem := m8 } } }
+                  (t.replaceProcess pid p', 0)
+
+def ProcessTable.listmountSyscall (t : ProcessTable) (pid req idsPtr nrMntIds flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~listmountReverse) != 0 then (t, errnoValue einval)
+  else if req == 0 || idsPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let reqSize := (mem.read32 req).toUInt64
+        let spare := (mem.read32 (req + 4)).toUInt64
+        if reqSize < mntIdReqSizeVer0 then (t, errnoValue einval)
+        else if spare != 0 then (t, errnoValue einval)
+        else
+          let reqMntId := mem.read64 (req + 8)
+          let lastId := mem.read64 (req + 16)
+          let validParent :=
+            reqMntId == lsmtRoot || reqMntId == 0 || (t.mountFind? reqMntId).isSome
+          if !validParent then (t, errnoValue enoent)
+          else
+            let allIds :=
+              if reqMntId == lsmtRoot || reqMntId == 0 then
+                t.mounts.map (·.1)
+              else []
+            let reverse := (flags &&& listmountReverse) != 0
+            let ordered := if reverse then allIds.reverse else allIds
+            let filtered :=
+              if lastId == 0 then ordered
+              else if reverse then ordered.filter (fun id => id < lastId)
+              else ordered.filter (fun id => id > lastId)
+            let n := min filtered.length nrMntIds.toNat
+            let chosen := filtered.take n
+            let mem' := writeMountIdList mem idsPtr chosen
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem' } } }
+            (t.replaceProcess pid p', UInt64.ofNat n)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -8407,6 +8542,10 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.futexWait2Syscall pid uaddr val mask flags timeout clockid
       | .futexRequeue waiters flags nrWake nrRequeue =>
           t.futexRequeue2Syscall pid waiters flags nrWake nrRequeue
+      | .statmount req buf bufsize flags =>
+          t.statmountSyscall pid req buf bufsize flags
+      | .listmount req ids nrMntIds flags =>
+          t.listmountSyscall pid req ids nrMntIds flags
       | .landlockCreateRuleset attr size flags =>
           t.landlockCreateRulesetSyscall pid attr size flags
       | .landlockAddRule rulesetFd ruleType ruleAttr flags =>

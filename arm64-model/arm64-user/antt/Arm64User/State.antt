@@ -173,6 +173,66 @@ abbrev pub futex2Private : ℕ
 futex2Private = 128
 abbrev pub futex2SupportedFlagsMask : ℕ
 futex2SupportedFlagsMask = 131
+abbrev pub mntIdReqSizeVer0 : ℕ
+mntIdReqSizeVer0 = 24
+abbrev pub lsmtRoot : ℕ
+lsmtRoot = 18446744073709551615
+abbrev pub statmountSbBasic : ℕ
+statmountSbBasic = 1
+abbrev pub statmountMntBasic : ℕ
+statmountMntBasic = 2
+abbrev pub statmountPropagateFrom : ℕ
+statmountPropagateFrom = 4
+abbrev pub statmountMntRoot : ℕ
+statmountMntRoot = 8
+abbrev pub statmountMntPoint : ℕ
+statmountMntPoint = 16
+abbrev pub statmountFsType : ℕ
+statmountFsType = 32
+abbrev pub statmountSupportedMask : ℕ
+statmountSupportedMask = 63
+abbrev pub statmountSbMagic : ℕ
+statmountSbMagic = 16914836
+abbrev pub statmountWordCount : ℕ
+statmountWordCount = 64
+abbrev pub statmountWordMask : ℕ
+statmountWordMask = 1
+abbrev pub statmountWordSbMajor : ℕ
+statmountWordSbMajor = 2
+abbrev pub statmountWordSbMinor : ℕ
+statmountWordSbMinor = 3
+abbrev pub statmountWordSbMagic : ℕ
+statmountWordSbMagic = 4
+abbrev pub statmountWordSbFlags : ℕ
+statmountWordSbFlags = 5
+abbrev pub statmountWordFsType : ℕ
+statmountWordFsType = 6
+abbrev pub statmountWordMntId : ℕ
+statmountWordMntId = 7
+abbrev pub statmountWordMntParent : ℕ
+statmountWordMntParent = 8
+abbrev pub statmountWordMntIdOld : ℕ
+statmountWordMntIdOld = 9
+abbrev pub statmountWordMntParentOld : ℕ
+statmountWordMntParentOld = 10
+abbrev pub statmountWordMntAttr : ℕ
+statmountWordMntAttr = 11
+abbrev pub statmountWordPropagation : ℕ
+statmountWordPropagation = 12
+abbrev pub statmountWordPeerGroup : ℕ
+statmountWordPeerGroup = 13
+abbrev pub statmountWordMaster : ℕ
+statmountWordMaster = 14
+abbrev pub statmountWordPropagateFrom : ℕ
+statmountWordPropagateFrom = 15
+abbrev pub statmountWordMntRoot : ℕ
+statmountWordMntRoot = 16
+abbrev pub statmountWordMntPoint : ℕ
+statmountWordMntPoint = 17
+abbrev pub listmountReverse : ℕ
+listmountReverse = 1
+abbrev pub eoverflow : ℕ
+eoverflow = 75
 abbrev pub futexWaitvStride : ℕ
 futexWaitvStride = 4
 abbrev pub landlockCreateRulesetVersion : ℕ
@@ -950,6 +1010,8 @@ pub data SyscallName : Type 0 where
   futexWake : SyscallName
   futexWait : SyscallName
   futexRequeue : SyscallName
+  statmount : SyscallName
+  listmount : SyscallName
   landlockCreateRuleset : SyscallName
   landlockAddRule : SyscallName
   landlockRestrictSelf : SyscallName
@@ -1037,6 +1099,8 @@ decodeSyscall number =
   (cond (natEq number 454) futexWake
   (cond (natEq number 455) futexWait
   (cond (natEq number 456) futexRequeue
+  (cond (natEq number 457) statmount
+  (cond (natEq number 458) listmount
   (cond (natEq number 444) landlockCreateRuleset
   (cond (natEq number 445) landlockAddRule
   (cond (natEq number 446) landlockRestrictSelf
@@ -1059,7 +1123,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2617,6 +2681,128 @@ SysFutexRequeue t c =
          (t, errnoValue 22)))
     (t, errnoValue 22)
 
+unfoldable pub Table-listmountAsc : (t : Table) (idsPtr lastId maxIds id written fuel : ℕ)
+    (mem : Memory) → ℕ × Memory
+Table-listmountAsc t idsPtr lastId maxIds id written zero mem = (written, mem)
+Table-listmountAsc t idsPtr lastId maxIds id written (suc k) mem =
+  let m = t.mounts id in
+  let take = cond m.present
+    (cond (natLe (lastId + one) id)
+      (natLe (written + one) maxIds) false) false in
+  cond take
+    (let mem' = Memory-write mem (idsPtr + written) id in
+     Table-listmountAsc t idsPtr lastId maxIds (id + one) (written + one) k mem')
+    (Table-listmountAsc t idsPtr lastId maxIds (id + one) written k mem)
+
+unfoldable pub Table-listmountDesc : (t : Table) (idsPtr lastId maxIds written fuel id : ℕ)
+    (mem : Memory) → ℕ × Memory
+Table-listmountDesc t idsPtr lastId maxIds written fuel zero mem = (written, mem)
+Table-listmountDesc t idsPtr lastId maxIds written zero id mem = (written, mem)
+Table-listmountDesc t idsPtr lastId maxIds written (suc k) (suc id) mem =
+  let cur = suc id in
+  let m = t.mounts cur in
+  let pick = cond (natEq lastId zero) true (natLe (cur + one) lastId) in
+  let take = cond m.present (cond pick (natLe (written + one) maxIds) false) false in
+  cond take
+    (let mem' = Memory-write mem (idsPtr + written) cur in
+     Table-listmountDesc t idsPtr lastId maxIds (written + one) k id mem')
+    (Table-listmountDesc t idsPtr lastId maxIds written k id mem)
+
+unfoldable pub SysStatmount : (t : Table) (c : Call) → Table × ℕ
+SysStatmount t c =
+  cond (natEq c.a3 zero)
+    (cond (cond (natEq c.a0 zero) true (natEq c.a1 zero))
+      (t, errnoValue 14)
+      (let mem = t.current.memory in
+       let reqSize = Memory-read mem c.a0 in
+       let spare = Memory-read mem (c.a0 + one) in
+       cond (natLe mntIdReqSizeVer0 reqSize)
+         (cond (natEq spare zero)
+           (let reqMntId = Memory-read mem (c.a0 + 2) in
+            let reqMask = Memory-read mem (c.a0 + 3) in
+            cond (natEq (bit_and reqMask statmountSupportedMask) reqMask)
+              (let mid = cond (natEq reqMntId lsmtRoot) one reqMntId in
+               let m = t.mounts mid in
+               cond m.present
+                 (let fsCount = cond (natEq (bit_and reqMask statmountFsType) statmountFsType) one zero in
+                  let rootCount = cond (natEq (bit_and reqMask statmountMntRoot) statmountMntRoot) one zero in
+                  let pointCount = cond (natEq (bit_and reqMask statmountMntPoint) statmountMntPoint) one zero in
+                  let rootStr = cond (natEq m.sourcePath zero) one m.sourcePath in
+                  let pointStr = cond (natEq m.attachedPath zero) one m.attachedPath in
+                  let fsOff = statmountWordCount in
+                  let rootOff = statmountWordCount + fsCount in
+                  let pointOff = statmountWordCount + fsCount + rootCount in
+                  let total = statmountWordCount + fsCount + rootCount + pointCount in
+                  cond (natLe total c.a2)
+                    (let sbFlags = cond (natEq (bit_and m.mountAttr mountAttrRdonly) mountAttrRdonly) one zero in
+                     let w = Memory-write (Memory-write mem c.a1 total) (c.a1 + statmountWordMask) reqMask in
+                     let w = cond (natEq (bit_and reqMask statmountSbBasic) statmountSbBasic)
+                       (Memory-write (Memory-write (Memory-write (Memory-write w
+                         (c.a1 + statmountWordSbMajor) zero)
+                         (c.a1 + statmountWordSbMinor) one)
+                         (c.a1 + statmountWordSbMagic) statmountSbMagic)
+                         (c.a1 + statmountWordSbFlags) sbFlags) w in
+                     let w = cond (natEq (bit_and reqMask statmountMntBasic) statmountMntBasic)
+                       (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+                         (Memory-write (Memory-write w (c.a1 + statmountWordMntId) mid)
+                           (c.a1 + statmountWordMntParent) zero)
+                           (c.a1 + statmountWordMntIdOld) mid)
+                           (c.a1 + statmountWordMntParentOld) zero)
+                           (c.a1 + statmountWordMntAttr) m.mountAttr)
+                           (c.a1 + statmountWordPropagation) m.propagation)
+                           (c.a1 + statmountWordPeerGroup) zero)
+                           (c.a1 + statmountWordMaster) zero) w in
+                     let w = cond (natEq (bit_and reqMask statmountPropagateFrom) statmountPropagateFrom)
+                       (Memory-write w (c.a1 + statmountWordPropagateFrom) zero) w in
+                     let w = cond (natEq (bit_and reqMask statmountMntRoot) statmountMntRoot)
+                       (Memory-write w (c.a1 + statmountWordMntRoot) rootOff) w in
+                     let w = cond (natEq (bit_and reqMask statmountMntPoint) statmountMntPoint)
+                       (Memory-write w (c.a1 + statmountWordMntPoint) pointOff) w in
+                     let w = cond (natEq (bit_and reqMask statmountFsType) statmountFsType)
+                       (Memory-write w (c.a1 + statmountWordFsType) fsOff) w in
+                     let w = cond (natEq fsCount one)
+                       (Memory-write w (c.a1 + fsOff) m.fsType) w in
+                     let w = cond (natEq rootCount one)
+                       (Memory-write w (c.a1 + rootOff) rootStr) w in
+                     let w = cond (natEq pointCount one)
+                       (Memory-write w (c.a1 + pointOff) pointStr) w in
+                     (Table-putCurrent t (Process-setMemory t.current w), zero))
+                    (t, errnoValue eoverflow))
+                 (t, errnoValue 2))
+              (t, errnoValue 22))
+           (t, errnoValue 22))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
+unfoldable pub SysListmount : (t : Table) (c : Call) → Table × ℕ
+SysListmount t c =
+  cond (natEq (bit_and c.a3 listmountReverse) c.a3)
+    (cond (cond (natEq c.a0 zero) true (natEq c.a1 zero))
+      (t, errnoValue 14)
+      (let mem = t.current.memory in
+       let reqSize = Memory-read mem c.a0 in
+       let spare = Memory-read mem (c.a0 + one) in
+       cond (natLe mntIdReqSizeVer0 reqSize)
+         (cond (natEq spare zero)
+           (let reqMntId = Memory-read mem (c.a0 + 2) in
+            let lastId = Memory-read mem (c.a0 + 3) in
+            let validParent = cond (cond (natEq reqMntId lsmtRoot) true (natEq reqMntId zero))
+              true (t.mounts reqMntId).present in
+            cond validParent
+              (cond (cond (natEq reqMntId lsmtRoot) true (natEq reqMntId zero))
+                (cond (natEq (bit_and c.a3 listmountReverse) listmountReverse)
+                  (let res = Table-listmountDesc t c.a1 lastId c.a2 zero
+                    t.nextMountId (t.nextMountId - one) mem in
+                   (Table-putCurrent t (Process-setMemory t.current res.1), res.0))
+                  (let res = Table-listmountAsc t c.a1 lastId c.a2 one zero
+                    t.nextMountId mem in
+                   (Table-putCurrent t (Process-setMemory t.current res.1), res.0)))
+                (t, zero))
+              (t, errnoValue 2))
+           (t, errnoValue 22))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
 unfoldable pub SysLandlockCreateRuleset : (t : Table) (c : Call) → Table × ℕ
 SysLandlockCreateRuleset t c =
   cond (natEq c.a2 landlockCreateRulesetVersion)
@@ -3180,6 +3366,8 @@ dispatch t c futexWaitv = SysFutexWaitv t c
 dispatch t c futexWake = SysFutexWake t c
 dispatch t c futexWait = SysFutexWait t c
 dispatch t c futexRequeue = SysFutexRequeue t c
+dispatch t c statmount = SysStatmount t c
+dispatch t c listmount = SysListmount t c
 dispatch t c landlockCreateRuleset = SysLandlockCreateRuleset t c
 dispatch t c landlockAddRule = SysLandlockAddRule t c
 dispatch t c landlockRestrictSelf = SysLandlockRestrictSelf t c
@@ -5019,6 +5207,108 @@ afterF2WakeAll = (runSyscall afterF2TwoWait callF2WakeTwo).0
 
 unfoldable pub afterF2MigratedWake : Table
 afterF2MigratedWake = (runSyscall afterF2Requeue callF2Wake201).0
+
+unfoldable pub statMem : Memory
+statMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (mountMem) 500 24) 501 0) 502 1) 503 63) 504 24) 505 0) 506 1) 507 2) 508 24) 509 0) 510 1) 511 8) 512 24) 513 1) 514 1) 515 63) 516 23) 517 0) 518 1) 519 63) 520 24) 521 0) 522 1) 523 64) 524 24) 525 0) 526 99) 527 63) 528 24) 529 0) 530 18446744073709551615) 531 63) 532 24) 533 0) 534 18446744073709551615) 535 0) 536 24) 537 0) 538 18446744073709551615) 539 1) 540 24) 541 0) 542 1) 543 0) 544 24) 545 0) 546 99) 547 0) 548 24) 549 1) 550 18446744073709551615) 551 0) 552 23) 553 0) 554 18446744073709551615) 555 0
+
+unfoldable pub demoStatBase : Table
+demoStatBase = record afterMoveMount {
+  current = record afterMoveMount.current { memory = statMem } }
+
+unfoldable pub afterStatListTable : Table
+afterStatListTable = (runSyscall demoStatBase callOpenTree).0
+
+unfoldable pub callStatmountAll : Call
+callStatmountAll = record { number = 457; a0 = 500; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountBasic : Call
+callStatmountBasic = record { number = 457; a0 = 504; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountRootOnly : Call
+callStatmountRootOnly = record { number = 457; a0 = 508; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountBadSpare : Call
+callStatmountBadSpare = record { number = 457; a0 = 512; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountSmallReq : Call
+callStatmountSmallReq = record { number = 457; a0 = 516; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountBadMask : Call
+callStatmountBadMask = record { number = 457; a0 = 520; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountMissing : Call
+callStatmountMissing = record { number = 457; a0 = 524; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountLsmtRoot : Call
+callStatmountLsmtRoot = record { number = 457; a0 = 528; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountSmallBuf : Call
+callStatmountSmallBuf = record { number = 457; a0 = 500; a1 = 600; a2 = 66;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountBadFlags : Call
+callStatmountBadFlags = record { number = 457; a0 = 500; a1 = 600; a2 = 100;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountNullReq : Call
+callStatmountNullReq = record { number = 457; a0 = zero; a1 = 600; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStatmountNullBuf : Call
+callStatmountNullBuf = record { number = 457; a0 = 500; a1 = zero; a2 = 100;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountRoot : Call
+callListmountRoot = record { number = 458; a0 = 532; a1 = 700; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountReverse : Call
+callListmountReverse = record { number = 458; a0 = 532; a1 = 700; a2 = 4;
+  a3 = listmountReverse; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountLimit1 : Call
+callListmountLimit1 = record { number = 458; a0 = 532; a1 = 700; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountAfter1 : Call
+callListmountAfter1 = record { number = 458; a0 = 536; a1 = 700; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountParent1 : Call
+callListmountParent1 = record { number = 458; a0 = 540; a1 = 700; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountMissing : Call
+callListmountMissing = record { number = 458; a0 = 544; a1 = 700; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountBadSpare : Call
+callListmountBadSpare = record { number = 458; a0 = 548; a1 = 700; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountSmallReq : Call
+callListmountSmallReq = record { number = 458; a0 = 552; a1 = 700; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountBadFlags : Call
+callListmountBadFlags = record { number = 458; a0 = 532; a1 = 700; a2 = 4;
+  a3 = 2; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountNullReq : Call
+callListmountNullReq = record { number = 458; a0 = zero; a1 = 700; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callListmountNullIds : Call
+callListmountNullIds = record { number = 458; a0 = 532; a1 = zero; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -16982,3 +17272,2293 @@ unfolding runSyscall decodeSyscall dispatch SysFutexWake SysFutexWait SysFutexRe
   afterF2RequeuePrivate afterF2Wake afterF2WakeFromTwo afterF2WakeAll
   afterF2MigratedWake
 run_f2_requeue_bad_flags_count = refl
+
+-- ## statmount/listmount state transition theorems
+
+decode_statmount : decodeSyscall 457 ≡ statmount
+unfolding decodeSyscall natEq
+decode_statmount = refl
+
+decode_listmount : decodeSyscall 458 ≡ listmount
+unfolding decodeSyscall natEq
+decode_listmount = refl
+
+run_statmount_all_code : (runSyscall demoStatBase callStatmountAll).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_all_code = refl
+
+run_statmount_size : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 600 ≡ 67
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_size = refl
+
+run_statmount_mask : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 601 ≡ 63
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_mask = refl
+
+run_statmount_sb_major : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 602 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_sb_major = refl
+
+run_statmount_sb_minor : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 603 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_sb_minor = refl
+
+run_statmount_sb_magic : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 604 ≡ statmountSbMagic
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_sb_magic = refl
+
+run_statmount_sb_flags : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 605 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_sb_flags = refl
+
+run_statmount_fs_offset : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 606 ≡ 64
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_fs_offset = refl
+
+run_statmount_mnt_id : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 607 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_mnt_id = refl
+
+run_statmount_parent : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 608 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_parent = refl
+
+run_statmount_id_old : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 609 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_id_old = refl
+
+run_statmount_parent_old : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 610 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_parent_old = refl
+
+run_statmount_attr : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 611 ≡ mountAttrNodev
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_attr = refl
+
+run_statmount_propagation : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 612 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_propagation = refl
+
+run_statmount_peer : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 613 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_peer = refl
+
+run_statmount_master : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 614 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_master = refl
+
+run_statmount_prop_from : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 615 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_prop_from = refl
+
+run_statmount_root_offset : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 616 ≡ 65
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_root_offset = refl
+
+run_statmount_point_offset : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 617 ≡ 66
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_point_offset = refl
+
+run_statmount_fs_str : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 664 ≡ 7
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_fs_str = refl
+
+run_statmount_root_str : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 665 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_root_str = refl
+
+run_statmount_point_str : Memory-read (runSyscall demoStatBase callStatmountAll).0.current.memory 666 ≡ 50
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_point_str = refl
+
+run_statmount_basic_code : (runSyscall demoStatBase callStatmountBasic).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_basic_code = refl
+
+run_statmount_basic_size : Memory-read (runSyscall demoStatBase callStatmountBasic).0.current.memory 600 ≡ 64
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_basic_size = refl
+
+run_statmount_basic_mask : Memory-read (runSyscall demoStatBase callStatmountBasic).0.current.memory 601 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_basic_mask = refl
+
+run_statmount_basic_id : Memory-read (runSyscall demoStatBase callStatmountBasic).0.current.memory 607 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_basic_id = refl
+
+run_statmount_basic_attr : Memory-read (runSyscall demoStatBase callStatmountBasic).0.current.memory 611 ≡ mountAttrNodev
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_basic_attr = refl
+
+run_statmount_rootonly_code : (runSyscall demoStatBase callStatmountRootOnly).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_rootonly_code = refl
+
+run_statmount_rootonly_size : Memory-read (runSyscall demoStatBase callStatmountRootOnly).0.current.memory 600 ≡ 65
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_rootonly_size = refl
+
+run_statmount_rootonly_offset : Memory-read (runSyscall demoStatBase callStatmountRootOnly).0.current.memory 616 ≡ 64
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_rootonly_offset = refl
+
+run_statmount_rootonly_str : Memory-read (runSyscall demoStatBase callStatmountRootOnly).0.current.memory 664 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_rootonly_str = refl
+
+run_statmount_lsmtroot_code : (runSyscall demoStatBase callStatmountLsmtRoot).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_lsmtroot_code = refl
+
+run_statmount_lsmtroot_id : Memory-read (runSyscall demoStatBase callStatmountLsmtRoot).0.current.memory 607 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_lsmtroot_id = refl
+
+run_statmount_bad_spare : (runSyscall demoStatBase callStatmountBadSpare).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_bad_spare = refl
+
+run_statmount_small_req : (runSyscall demoStatBase callStatmountSmallReq).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_small_req = refl
+
+run_statmount_bad_mask : (runSyscall demoStatBase callStatmountBadMask).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_bad_mask = refl
+
+run_statmount_missing : (runSyscall demoStatBase callStatmountMissing).1 ≡ errnoValue 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_missing = refl
+
+run_statmount_small_buf : (runSyscall demoStatBase callStatmountSmallBuf).1 ≡ errnoValue 75
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_small_buf = refl
+
+run_statmount_bad_flags : (runSyscall demoStatBase callStatmountBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_bad_flags = refl
+
+run_statmount_null_req : (runSyscall demoStatBase callStatmountNullReq).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_null_req = refl
+
+run_statmount_null_buf : (runSyscall demoStatBase callStatmountNullBuf).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_statmount_null_buf = refl
+
+run_listmount_one_code : (runSyscall demoStatBase callListmountRoot).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_one_code = refl
+
+run_listmount_one_id : Memory-read (runSyscall demoStatBase callListmountRoot).0.current.memory 700 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_one_id = refl
+
+run_listmount_two_code : (runSyscall afterStatListTable callListmountRoot).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_two_code = refl
+
+run_listmount_two_id1 : Memory-read (runSyscall afterStatListTable callListmountRoot).0.current.memory 700 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_two_id1 = refl
+
+run_listmount_two_id2 : Memory-read (runSyscall afterStatListTable callListmountRoot).0.current.memory 701 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_two_id2 = refl
+
+run_listmount_reverse_code : (runSyscall afterStatListTable callListmountReverse).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_reverse_code = refl
+
+run_listmount_reverse_id1 : Memory-read (runSyscall afterStatListTable callListmountReverse).0.current.memory 700 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_reverse_id1 = refl
+
+run_listmount_reverse_id2 : Memory-read (runSyscall afterStatListTable callListmountReverse).0.current.memory 701 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_reverse_id2 = refl
+
+run_listmount_limit1_code : (runSyscall afterStatListTable callListmountLimit1).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_limit1_code = refl
+
+run_listmount_limit1_id : Memory-read (runSyscall afterStatListTable callListmountLimit1).0.current.memory 700 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_limit1_id = refl
+
+run_listmount_after1_code : (runSyscall afterStatListTable callListmountAfter1).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_after1_code = refl
+
+run_listmount_after1_id : Memory-read (runSyscall afterStatListTable callListmountAfter1).0.current.memory 700 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_after1_id = refl
+
+run_listmount_parent1_code : (runSyscall afterStatListTable callListmountParent1).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_parent1_code = refl
+
+run_listmount_missing : (runSyscall afterStatListTable callListmountMissing).1 ≡ errnoValue 2
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_missing = refl
+
+run_listmount_bad_spare : (runSyscall afterStatListTable callListmountBadSpare).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_bad_spare = refl
+
+run_listmount_small_req : (runSyscall afterStatListTable callListmountSmallReq).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_small_req = refl
+
+run_listmount_bad_flags : (runSyscall afterStatListTable callListmountBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_bad_flags = refl
+
+run_listmount_null_req : (runSyscall afterStatListTable callListmountNullReq).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_null_req = refl
+
+run_listmount_null_ids : (runSyscall afterStatListTable callListmountNullIds).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysOpenTree SysFsopen SysFsconfig-param
+  SysFsconfig-bump SysFsconfig-create SysFsconfig-reconfig SysFsconfig-fdOk SysFsconfig
+  SysFsmount SysFspick SysMoveMount-dst SysMoveMount SysMountSetattr-apply
+  SysMountSetattr Table-mountSet Table-fsContextSet Table-mountFindAttachedFuel
+  Table-findMountAttached mountAttrValidState mountPropagationValidState
+  MountSetattrAttrsOk FdTable-lookup FdTable-set FdTable-initial FdTable-lowestFreeFrom
+  FdKind-tag FdKind-ioUringId FdKind-fsContextId FdKind-mountId FdEntry-closed
+  OpenFile-closed Table-putCurrent Process-setFds Process-setMemory Memory-read
+  Memory-write Memory-empty IoUringState-empty FsContextState-empty MountState-empty
+  natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial Process-initial
+  Process-empty mountMem demoMountTable callOpenTree callOpenTreeClone
+  callOpenTreeCloexec callOpenTreeBadFlags callOpenTreeNull afterOpenTree callFsopen
+  callFsopenCloexec callFsopenBadFlags callFsopenNull afterFsopen callFsSetFlag
+  callFsSetString callFsSetStringNullValue callFsSetStringNullKey callFsSetStringBadAux
+  callFsSetBinary callFsSetBinaryZeroLen callFsSetPath callFsSetPathEmpty callFsSetFd
+  callFsSetFdBadAux callFsSetFdNonNull callFsCreate callFsCreateBad callFsReconfig
+  callFsBadCmd callFsConfigWrongFd afterFsCreated callFsmount callFsmountBadFlags
+  callFsmountBadAttr callFsmountWrongFd callFsmountMissingFd afterFsmount callFspick
+  callFspickBadFlags callFspickNull afterFspick callMoveMountBind callMoveMountFromPath
+  callMoveMountBadFlags callMoveMountNoEmpty callMoveMountBadFd callMoveMountWrongFd
+  callMoveMountNoAttached callMoveMountTargetFd callMoveMountNoTargetFlag
+  callMoveMountEmptyTargetZeroPath afterMoveMount callMountSetAttrPath
+  callMountSetAttrClear callMountSetAttrOverlap callMountSetAttrBadBits
+  callMountSetAttrBadAtime callMountSetAttrBadProp callMountSetAttrBadUserns
+  callMountSetAttrProp callMountSetAttrNoatime callMountSetAttrSmall
+  callMountSetAttrNull callMountSetAttrBadFlags callMountSetAttrNoMount
+  callMountSetAttrEmptyFd callMountSetAttrEmptyNoFlag callMountSetAttrEmptyMissing
+  callMountSetAttrEmptyWrong afterMountSetAttr SysStatmount SysListmount
+  Table-listmountAsc Table-listmountDesc statMem demoStatBase afterStatListTable
+  callStatmountAll callStatmountBasic callStatmountRootOnly callStatmountBadSpare
+  callStatmountSmallReq callStatmountBadMask callStatmountMissing callStatmountLsmtRoot
+  callStatmountSmallBuf callStatmountBadFlags callStatmountNullReq callStatmountNullBuf
+  callListmountRoot callListmountReverse callListmountLimit1 callListmountAfter1
+  callListmountParent1 callListmountMissing callListmountBadSpare callListmountSmallReq
+  callListmountBadFlags callListmountNullReq callListmountNullIds
+run_listmount_null_ids = refl
