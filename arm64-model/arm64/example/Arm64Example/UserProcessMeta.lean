@@ -28,13 +28,13 @@ def pmConstCheck : Bool :=
   capVersion1 == 0x19980330 && capVersion2 == 0x20071026 &&
   capVersion3 == 0x20080522 && capabilityFullMask == 0x1FFFFFFFFFF &&
   personalityGet == 0xFFFFFFFF && personalitySupportedMask == 0x0FFE00FF &&
-  decodeSyscall (pmDecodeState 30 1 0 4 0) == .unknown 30 1 0 4 &&
-  decodeSyscall (pmDecodeState 31 1 0 0 0) == .unknown 31 1 0 0 &&
+  decodeSyscall (pmDecodeState 30 1 0 4 0) == .unknown 30 1 0 4 0 0 0 &&
+  decodeSyscall (pmDecodeState 31 1 0 0 0) == .unknown 31 1 0 0 0 0 0 &&
   decodeSyscall (pmDecodeState 90 0x1000 0x2000 0 0) ==
-    .unknown 90 0x1000 0x2000 0 &&
+    .unknown 90 0x1000 0x2000 0 0 0 0 &&
   decodeSyscall (pmDecodeState 91 0x1000 0x2000 0 0) ==
-    .unknown 91 0x1000 0x2000 0 &&
-  decodeSyscall (pmDecodeState 92 0 0 0 0) == .unknown 92 0 0 0
+    .unknown 91 0x1000 0x2000 0 0 0 0 &&
+  decodeSyscall (pmDecodeState 92 0 0 0 0) == .unknown 92 0 0 0 0 0 0
 
 theorem process_meta_constants_and_decode : pmConstCheck = true := by
   native_decide
@@ -88,29 +88,29 @@ def pmCheck : Bool :=
     { machine := { cpu := { mem := pmMemory } } }
   -- ioprio_set/get on the current process.
   let (tIdle, rSetIdle) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 0 24576)
+    (.unknown sysIoprioSet ioprioWhoProcess 0 24576 0 0 0)
   let idleOk := rSetIdle == 0 &&
     (match tIdle.find? 1 with
      | some p => p.ioPriority == 24576
      | none => false)
   let (_, rGetIdle) := tIdle.applySyscall 1
-    (.unknown sysIoprioGet ioprioWhoProcess 0 0)
+    (.unknown sysIoprioGet ioprioWhoProcess 0 0 0 0 0)
   let (tBe, rSetBe) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 0 16399)
+    (.unknown sysIoprioSet ioprioWhoProcess 0 16399 0 0 0)
   let beOk := rSetBe == 0 && rGetIdle == 24576 &&
     (match tBe.find? 1 with
      | some p => p.ioPriority == 16399
      | none => false)
   let (tRt, rSetRt) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 0 8199)
+    (.unknown sysIoprioSet ioprioWhoProcess 0 8199 0 0 0)
   let (_, rGetRt) := tRt.applySyscall 1
-    (.unknown sysIoprioGet ioprioWhoProcess 0 0)
+    (.unknown sysIoprioGet ioprioWhoProcess 0 0 0 0 0)
   let rtOk := rSetRt == 0 && rGetRt == 8199
   -- pgrp and user matches across current and child.
   let (tChild0, _) := t0.spawn { pgid := 1, uid := 0 }
   let (tChild, _) := tChild0.spawn { pgid := 1, uid := 7 }
   let (tGrp, rSetGrp) := tChild.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoPgrp 1 16388)
+    (.unknown sysIoprioSet ioprioWhoPgrp 1 16388 0 0 0)
   let grpOk := rSetGrp == 0 &&
     (match tGrp.find? 1, tGrp.find? 2 with
      | some a, some b => a.ioPriority == 16388 && b.ioPriority == 16388
@@ -119,7 +119,7 @@ def pmCheck : Bool :=
      | some c => c.ioPriority == ioprioDefault
      | none => false)
   let (tUser, rSetUser) := tChild.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoUser 7 24576)
+    (.unknown sysIoprioSet ioprioWhoUser 7 24576 0 0 0)
   let userOk := rSetUser == 0 &&
     (match tUser.find? 3 with
      | some c => c.ioPriority == 24576
@@ -128,25 +128,25 @@ def pmCheck : Bool :=
      | some a => a.ioPriority == ioprioDefault
      | none => false)
   let (_, rGetPresencePgrp) := tGrp.applySyscall 1
-    (.unknown sysIoprioGet ioprioWhoPgrp 1 0)
+    (.unknown sysIoprioGet ioprioWhoPgrp 1 0 0 0 0)
   let (_, rGetPresenceUser) := tUser.applySyscall 1
-    (.unknown sysIoprioGet ioprioWhoUser 7 0)
+    (.unknown sysIoprioGet ioprioWhoUser 7 0 0 0 0)
   let (_, rSetBadWhich) := t0.applySyscall 1
-    (.unknown sysIoprioSet 4 0 0)
+    (.unknown sysIoprioSet 4 0 0 0 0 0)
   let (_, rSetBadClass) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 0 49152)
+    (.unknown sysIoprioSet ioprioWhoProcess 0 49152 0 0 0)
   let (_, rSetBadNone) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 0 1)
+    (.unknown sysIoprioSet ioprioWhoProcess 0 1 0 0 0)
   let (_, rSetBadIdle) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 0 24577)
+    (.unknown sysIoprioSet ioprioWhoProcess 0 24577 0 0 0)
   let (_, rSetHighBits) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 0 65536)
+    (.unknown sysIoprioSet ioprioWhoProcess 0 65536 0 0 0)
   let (_, rSetMissing) := t0.applySyscall 1
-    (.unknown sysIoprioSet ioprioWhoProcess 99 16388)
+    (.unknown sysIoprioSet ioprioWhoProcess 99 16388 0 0 0)
   let (_, rGetMissing) := t0.applySyscall 1
-    (.unknown sysIoprioGet ioprioWhoProcess 99 0)
+    (.unknown sysIoprioGet ioprioWhoProcess 99 0 0 0 0)
   let (_, rGetBadWhich) := t0.applySyscall 1
-    (.unknown sysIoprioGet 0 0 0)
+    (.unknown sysIoprioGet 0 0 0 0 0 0)
   let ioprioErrors := rGetPresencePgrp == 16388 &&
     rGetPresenceUser == 24576 &&
     rSetBadWhich == errnoValue einval &&
@@ -159,7 +159,7 @@ def pmCheck : Bool :=
     rGetBadWhich == errnoValue einval
   -- capget version3 output and errors.
   let (tCapGet, rCapGet) := t0.applySyscall 1
-    (.unknown sysCapget 0x7000 0x7100 0)
+    (.unknown sysCapget 0x7000 0x7100 0 0 0 0)
   let mCapGet := match tCapGet.find? 1 with
     | some p => p.machine.cpu.mem | none => Memory.zero
   let capGetOk := rCapGet == 0 &&
@@ -170,7 +170,7 @@ def pmCheck : Bool :=
     (mCapGet.read32 0x7110).toNat == 511 &&
     (mCapGet.read32 0x7114).toNat == 0
   let (tCapV1, rCapV1) := t0.applySyscall 1
-    (.unknown sysCapget 0x7400 0x7100 0)
+    (.unknown sysCapget 0x7400 0x7100 0 0 0 0)
   let mCapV1 := match tCapV1.find? 1 with
     | some p => p.machine.cpu.mem | none => Memory.zero
   let capV1Ok := rCapV1 == 0 &&
@@ -179,33 +179,33 @@ def pmCheck : Bool :=
     (mCapV1.read32 0x7108).toNat == 0 &&
     (mCapV1.read32 0x7110).toNat == 123
   let (tCapVer, rCapVer) := t0.applySyscall 1
-    (.unknown sysCapget 0x7200 0 0)
+    (.unknown sysCapget 0x7200 0 0 0 0 0)
   let mCapVer := match tCapVer.find? 1 with
     | some p => p.machine.cpu.mem | none => Memory.zero
   let capVerOk := rCapVer == errnoValue einval &&
     (mCapVer.read32 0x7200).toNat == 537396514
   let (_, rCapNullHdr) := t0.applySyscall 1
-    (.unknown sysCapget 0 0x7100 0)
+    (.unknown sysCapget 0 0x7100 0 0 0 0)
   let (_, rCapNullData) := t0.applySyscall 1
-    (.unknown sysCapget 0x7000 0 0)
+    (.unknown sysCapget 0x7000 0 0 0 0 0)
   let (_, rCapBadPid) := t0.applySyscall 1
-    (.unknown sysCapget 0x7300 0x7100 0)
+    (.unknown sysCapget 0x7300 0x7100 0 0 0 0)
   let (_, rCapMissingPid) := t0.applySyscall 1
-    (.unknown sysCapget 0x7308 0x7100 0)
+    (.unknown sysCapget 0x7308 0x7100 0 0 0 0)
   let capGetErrors := rCapNullHdr == errnoValue efault &&
     rCapNullData == errnoValue efault &&
     rCapBadPid == errnoValue einval &&
     rCapMissingPid == errnoValue esrch
   -- capset success then get round-trip and permission/format failures.
   let (tCapSet, rCapSet) := t0.applySyscall 1
-    (.unknown sysCapset 0x7500 0x7600 0)
+    (.unknown sysCapset 0x7500 0x7600 0 0 0 0)
   let capSetOk := rCapSet == 0 &&
     (match tCapSet.find? 1 with
      | some p => p.capEffective == 1 && p.capPermitted == 3 &&
          p.capInheritable == 1
      | none => false)
   let (tRound, rRound) := tCapSet.applySyscall 1
-    (.unknown sysCapget 0x7000 0x7100 0)
+    (.unknown sysCapget 0x7000 0x7100 0 0 0 0)
   let mRound := match tRound.find? 1 with
     | some p => p.machine.cpu.mem | none => Memory.zero
   let capRoundOk := rRound == 0 &&
@@ -213,17 +213,17 @@ def pmCheck : Bool :=
     (mRound.read32 0x7104).toNat == 3 &&
     (mRound.read32 0x7108).toNat == 1
   let (_, rCapSubsetEff) := t0.applySyscall 1
-    (.unknown sysCapset 0x7500 0x7620 0)
+    (.unknown sysCapset 0x7500 0x7620 0 0 0 0)
   let (_, rCapSubsetPerm) := tCapSet.applySyscall 1
-    (.unknown sysCapset 0x7500 0x7640 0)
+    (.unknown sysCapset 0x7500 0x7640 0 0 0 0)
   let (_, rCapSubsetInh) := tCapSet.applySyscall 1
-    (.unknown sysCapset 0x7500 0x7660 0)
+    (.unknown sysCapset 0x7500 0x7660 0 0 0 0)
   let (_, rCapUnknownBit) := t0.applySyscall 1
-    (.unknown sysCapset 0x7500 0x7680 0)
+    (.unknown sysCapset 0x7500 0x7680 0 0 0 0)
   let (_, rCapOtherPid) := t0.applySyscall 1
-    (.unknown sysCapset 0x7520 0x7600 0)
+    (.unknown sysCapset 0x7520 0x7600 0 0 0 0)
   let (tCapSetVer, rCapSetVer) := t0.applySyscall 1
-    (.unknown sysCapset 0x7530 0x7600 0)
+    (.unknown sysCapset 0x7530 0x7600 0 0 0 0)
   let mCapSetVer := match tCapSetVer.find? 1 with
     | some p => p.machine.cpu.mem | none => Memory.zero
   let capSetErrors := rCapSubsetEff == errnoValue eperm &&
@@ -234,29 +234,29 @@ def pmCheck : Bool :=
     rCapSetVer == errnoValue einval &&
     (mCapSetVer.read32 0x7530).toNat == 537396514
   let (_, rCapSetNullHdr) := t0.applySyscall 1
-    (.unknown sysCapset 0 0x7600 0)
+    (.unknown sysCapset 0 0x7600 0 0 0 0)
   let (_, rCapSetNullData) := t0.applySyscall 1
-    (.unknown sysCapset 0x7500 0 0)
+    (.unknown sysCapset 0x7500 0 0 0 0 0)
   let capSetNull := rCapSetNullHdr == errnoValue efault &&
     rCapSetNullData == errnoValue efault
   -- personality query/update/errors.
   let (_, rPersGet) := t0.applySyscall 1
-    (.unknown sysPersonality personalityGet 0 0)
+    (.unknown sysPersonality personalityGet 0 0 0 0 0)
   let (tPers, rPers) := t0.applySyscall 1
-    (.unknown sysPersonality 0x40000 0 0)
+    (.unknown sysPersonality 0x40000 0 0 0 0 0)
   let persSetOk := rPersGet == 0 && rPers == 0 &&
     (match tPers.find? 1 with
      | some p => p.personality == 0x40000
      | none => false)
   let (tPers2, rPers2) := tPers.applySyscall 1
-    (.unknown sysPersonality 0x60000 0 0)
+    (.unknown sysPersonality 0x60000 0 0 0 0 0)
   let (_, rPersGet2) := tPers2.applySyscall 1
-    (.unknown sysPersonality personalityGet 0 0)
+    (.unknown sysPersonality personalityGet 0 0 0 0 0)
   let persRoundOk := rPers2 == 0x40000 && rPersGet2 == 0x60000
   let (_, rPersBad) := t0.applySyscall 1
-    (.unknown sysPersonality 0x10000000 0 0)
+    (.unknown sysPersonality 0x10000000 0 0 0 0 0)
   let (_, rPersLowBad) := t0.applySyscall 1
-    (.unknown sysPersonality 0x100 0 0)
+    (.unknown sysPersonality 0x100 0 0 0 0 0)
   let persErrors := rPersBad == errnoValue einval &&
     rPersLowBad == errnoValue einval
   idleOk && beOk && rtOk && grpOk && userOk && ioprioErrors &&

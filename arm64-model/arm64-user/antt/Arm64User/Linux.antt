@@ -1994,3 +1994,96 @@ abbrev pub sysFutexTime64 : ℕ
 sysFutexTime64 = 422
 abbrev pub sysSchedRrGetIntervalTime64 : ℕ
 sysSchedRrGetIntervalTime64 = 423
+
+abbrev pub sysVhangup : ℕ
+sysVhangup = 58
+abbrev pub sysUnshare : ℕ
+sysUnshare = 97
+abbrev pub sysReboot : ℕ
+sysReboot = 142
+abbrev pub sysSwapon : ℕ
+sysSwapon = 224
+abbrev pub sysSwapoff : ℕ
+sysSwapoff = 225
+abbrev pub sysSeccomp : ℕ
+sysSeccomp = 277
+abbrev pub sysPkeyMprotect : ℕ
+sysPkeyMprotect = 288
+abbrev pub sysPkeyAlloc : ℕ
+sysPkeyAlloc = 289
+abbrev pub sysPkeyFree : ℕ
+sysPkeyFree = 290
+abbrev pub cloneNewTime : ℕ
+cloneNewTime = 128
+abbrev pub cloneNewNs : ℕ
+cloneNewNs = 131072
+abbrev pub cloneNewCgroup : ℕ
+cloneNewCgroup = 33554432
+abbrev pub cloneNewUts : ℕ
+cloneNewUts = 67108864
+abbrev pub cloneNewIpc : ℕ
+cloneNewIpc = 134217728
+abbrev pub cloneNewUser : ℕ
+cloneNewUser = 268435456
+abbrev pub cloneNewPid : ℕ
+cloneNewPid = 536870912
+abbrev pub cloneNewNet : ℕ
+cloneNewNet = 1073741824
+abbrev pub unshareSupportedNsMask : ℕ
+unshareSupportedNsMask = 2114060416
+abbrev pub seccompSetModeStrict : ℕ
+seccompSetModeStrict = 0
+abbrev pub seccompSetModeFilter : ℕ
+seccompSetModeFilter = 1
+abbrev pub seccompFilterFlagsMask : ℕ
+seccompFilterFlagsMask = 63
+abbrev pub pkeyDisableAccess : ℕ
+pkeyDisableAccess = 1
+abbrev pub pkeyDisableWrite : ℕ
+pkeyDisableWrite = 2
+abbrev pub pkeyAccessMask : ℕ
+pkeyAccessMask = 3
+abbrev pub pkeyDefault : ℕ
+pkeyDefault = 0
+abbrev pub pkeyMax : ℕ
+pkeyMax = 15
+abbrev pub rebootMagic1 : ℕ
+rebootMagic1 = 4276215469
+abbrev pub rebootMagic2 : ℕ
+rebootMagic2 = 672274793
+abbrev pub rebootMagic2A : ℕ
+rebootMagic2A = 85072278
+abbrev pub rebootMagic2B : ℕ
+rebootMagic2B = 369367448
+abbrev pub rebootMagic2C : ℕ
+rebootMagic2C = 537993216
+abbrev pub rebootCmdRestart : ℕ
+rebootCmdRestart = 19088743
+abbrev pub rebootCmdHalt : ℕ
+rebootCmdHalt = 3454992675
+abbrev pub rebootCmdCadOn : ℕ
+rebootCmdCadOn = 2309737967
+abbrev pub rebootCmdCadOff : ℕ
+rebootCmdCadOff = 0
+abbrev pub rebootCmdPowerOff : ℕ
+rebootCmdPowerOff = 1126301404
+abbrev pub rebootCmdRestart2 : ℕ
+rebootCmdRestart2 = 2712847316
+abbrev pub rebootCmdSwSuspend : ℕ
+rebootCmdSwSuspend = 3489725662
+abbrev pub rebootCmdKexec : ℕ
+rebootCmdKexec = 1163412803
+abbrev pub swapFlagPrefer : ℕ
+swapFlagPrefer = 32768
+abbrev pub swapFlagPrioMask : ℕ
+swapFlagPrioMask = 32767
+abbrev pub swapFlagDiscard : ℕ
+swapFlagDiscard = 65536
+abbrev pub swapFlagDiscardOnce : ℕ
+swapFlagDiscardOnce = 131072
+abbrev pub swapFlagDiscardPages : ℕ
+swapFlagDiscardPages = 262144
+abbrev pub swapSupportedFlagsMask : ℕ
+swapSupportedFlagsMask = 524287
+abbrev pub enospc : ℕ
+enospc = 28

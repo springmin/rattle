@@ -682,6 +682,12 @@ set +e; "$runner" "$tmp/time64"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "time64 failed: exit=$rc" >&2; exit 1; }
 echo "ok time64: exit=$rc"
 
+# process_control: unshare/pkey/seccomp/reboot/swapon/swapoff/vhangup core
+build "$here/syscalls/process_control.S" "$tmp/process_control"
+set +e; "$runner" "$tmp/process_control"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "process_control failed: exit=$rc" >&2; exit 1; }
+echo "ok process_control: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

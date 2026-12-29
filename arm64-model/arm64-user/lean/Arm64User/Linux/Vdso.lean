@@ -66,10 +66,10 @@ def VdsoState.writePage (s : VdsoState) (mem : Arm64.Memory) : Arm64.Memory :=
 
 /-- The kernel syscall a vDSO helper stands for when the fast path falls back. -/
 def VdsoFunction.fallbackSyscall : VdsoFunction → Syscall
-  | .gettimeofday => .unknown 169 0 0 0
-  | .clockGettime => .unknown sysClockGettime 0 0 0
-  | .getcpu => .unknown 168 0 0 0
-  | .time => .unknown 153 0 0 0
+  | .gettimeofday => .unknown 169 0 0 0 0 0 0
+  | .clockGettime => .unknown sysClockGettime 0 0 0 0 0 0
+  | .getcpu => .unknown 168 0 0 0 0 0 0
+  | .time => .unknown 153 0 0 0 0 0 0
 
 theorem vdso_install_sets_valid :
     ({} : VdsoState).install 0x7FFF_1000 = { base := 0x7FFF_1000, valid := true, clockMode := 0 } := by

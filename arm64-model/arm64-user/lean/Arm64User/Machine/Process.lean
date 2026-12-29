@@ -148,6 +148,10 @@ structure Process where
   capPermitted : UInt64 := capabilityFullMask
   capInheritable : UInt64 := 0
   personality : UInt64 := 0
+  nsMask : UInt64 := 0
+  pkeyMask : UInt64 := 0
+  seccompMode : UInt64 := 0
+  seccompFlags : UInt64 := 0
 deriving Inhabited
 
 /-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
@@ -1083,7 +1087,7 @@ def Process.applySyscall (p : Process) (sys : Syscall) : Process × UInt64 :=
         if cur > max then (p, errnoValue einval)
         else
           ({ p with rlimits := rlimitSet p.rlimits resource { cur := cur, max := max } }, 0)
-  | .unknown _ _ _ _ => (p, errnoValue enosys)
+  | .unknown _ _ _ _ _ _ _ => (p, errnoValue enosys)
   | _ => (p, errnoValue enosys)
 
 /-- Modeled Landlock ruleset. -/
@@ -1173,6 +1177,9 @@ structure ProcessTable where
   nextFsContextId : UInt64 := 1
   mounts : List (UInt64 × MountState) := []
   nextMountId : UInt64 := 1
+  swaps : List (String × UInt64) := []
+  rebootCmd : UInt64 := 0
+  cadEnabled : Bool := true
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -8753,6 +8760,157 @@ def ProcessTable.personalitySyscall (t : ProcessTable) (pid persona : UInt64) :
         let p' := { p with personality := persona }
         (t.replaceProcess pid p', old)
 
+def rebootCommandValid (cmd : UInt64) : Bool :=
+  cmd == rebootCmdRestart || cmd == rebootCmdHalt ||
+  cmd == rebootCmdCadOn || cmd == rebootCmdCadOff ||
+  cmd == rebootCmdPowerOff || cmd == rebootCmdRestart2 ||
+  cmd == rebootCmdSwSuspend || cmd == rebootCmdKexec
+
+def rebootMagic2Valid (v : UInt64) : Bool :=
+  v == rebootMagic2 || v == rebootMagic2A ||
+  v == rebootMagic2B || v == rebootMagic2C
+
+def ProcessTable.vhangupSyscall (t : ProcessTable) (pid : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p => if p.euid != 0 then (t, errnoValue eperm) else (t, 0)
+
+def ProcessTable.unshareSyscall (t : ProcessTable) (pid flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if (flags &&& ~~~unshareSupportedNsMask) != 0 then (t, errnoValue einval)
+      else
+        let p' := { p with nsMask := p.nsMask ||| flags }
+        (t.replaceProcess pid p', 0)
+
+def ProcessTable.rebootSyscall (t : ProcessTable) (pid magic1 magic2 cmd : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if magic1 != rebootMagic1 || !rebootMagic2Valid magic2 then
+        (t, errnoValue einval)
+      else if !rebootCommandValid cmd then (t, errnoValue einval)
+      else if cmd == rebootCmdCadOff then
+        ({ t with cadEnabled := false }, 0)
+      else if cmd == rebootCmdCadOn then
+        ({ t with cadEnabled := true }, 0)
+      else ({ t with rebootCmd := cmd }, 0)
+
+def ProcessTable.seccompSyscall (t : ProcessTable) (pid op flags args : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if op == seccompSetModeStrict then
+        if flags != 0 || args != 0 then (t, errnoValue einval)
+        else if p.seccompMode != 0 then (t, errnoValue einval)
+        else
+          let p' := { p with seccompMode := 1, seccompFlags := 0 }
+          (t.replaceProcess pid p', 0)
+      else if op == seccompSetModeFilter then
+        if (flags &&& ~~~seccompFilterFlagsMask) != 0 then (t, errnoValue einval)
+        else if args == 0 then (t, errnoValue efault)
+        else if p.noNewPrivs == 0 then (t, errnoValue eperm)
+        else if p.seccompMode == 1 then (t, errnoValue einval)
+        else
+          let p' := { p with seccompMode := 2, seccompFlags := flags }
+          (t.replaceProcess pid p', 0)
+      else (t, errnoValue einval)
+
+private def pkeyFindFreeLoop (mask : UInt64) : Nat → Nat → Option UInt64
+  | 0, _ => none
+  | fuel + 1, id =>
+      if id > 15 then none
+      else if (mask &&& UInt64.ofNat (1 <<< id)) == 0 then some (UInt64.ofNat id)
+      else pkeyFindFreeLoop mask fuel (id + 1)
+
+def ProcessTable.pkeyAllocSyscall (t : ProcessTable) (pid flags accessRights : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if flags != 0 || (accessRights &&& ~~~pkeyAccessMask) != 0 then
+        (t, errnoValue einval)
+      else
+        match pkeyFindFreeLoop p.pkeyMask 15 1 with
+        | none => (t, errnoValue enospc)
+        | some id =>
+            let bit := (1 : UInt64) <<< id
+            let p' := { p with pkeyMask := p.pkeyMask ||| bit }
+            (t.replaceProcess pid p', id)
+
+def ProcessTable.pkeyFreeSyscall (t : ProcessTable) (pid pkey : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if pkey == 0 || pkey > pkeyMax then (t, errnoValue einval)
+      else
+        let bit := (1 : UInt64) <<< pkey
+        if (p.pkeyMask &&& bit) == 0 then (t, errnoValue einval)
+        else
+          let p' := { p with pkeyMask := p.pkeyMask &&& ~~~bit }
+          (t.replaceProcess pid p', 0)
+
+def ProcessTable.pkeyMprotectSyscall (t : ProcessTable) (pid addr len prot pkey : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if addr == 0 || (addr &&& 0xFFF) != 0 || len == 0 then
+        (t, errnoValue einval)
+      else if (prot &&& ~~~(7 : UInt64)) != 0 then (t, errnoValue einval)
+      else if pkey != pkeyDefault &&
+          (pkey > pkeyMax || (p.pkeyMask &&& ((1 : UInt64) <<< pkey)) == 0) then
+        (t, errnoValue einval)
+      else if addr + len < addr then (t, errnoValue enomem)
+      else (t, 0)
+
+def ProcessTable.swaponSyscall (t : ProcessTable) (pid pathPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if (flags &&& ~~~swapSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else if (flags &&& swapFlagPrefer) == 0 && (flags &&& swapFlagPrioMask) != 0 then
+        (t, errnoValue einval)
+      else if pathPtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+            if path == "" then (t, errnoValue enoent)
+            else if t.directories.contains path then (t, errnoValue einval)
+            else if (t.fsFind? path).isNone then (t, errnoValue enoent)
+            else if (t.swaps.find? (fun e => e.1 == path)).isSome then
+              (t, errnoValue ebusy)
+            else ({ t with swaps := t.swaps ++ [(path, flags)] }, 0)
+
+def ProcessTable.swapoffSyscall (t : ProcessTable) (pid pathPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if pathPtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+            if path == "" then (t, errnoValue enoent)
+            else if (t.swaps.find? (fun e => e.1 == path)).isSome then
+              ({ t with swaps := t.swaps.filter (fun e => e.1 != path) }, 0)
+            else (t, errnoValue einval)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -9120,8 +9278,17 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .setdomainname ptr len => t.setDomainnameSyscall pid ptr len
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
-      | .unknown nr a0 a1 a2 =>
-          if nr == sysIoprioSet then t.ioprioSetSyscall pid a0 a1 a2
+      | .unknown nr a0 a1 a2 a3 a4 a5 =>
+          if nr == sysVhangup then t.vhangupSyscall pid
+          else if nr == sysUnshare then t.unshareSyscall pid a0
+          else if nr == sysReboot then t.rebootSyscall pid a0 a1 a2
+          else if nr == sysSwapon then t.swaponSyscall pid a0 a1
+          else if nr == sysSwapoff then t.swapoffSyscall pid a0
+          else if nr == sysSeccomp then t.seccompSyscall pid a0 a1 a2
+          else if nr == sysPkeyMprotect then t.pkeyMprotectSyscall pid a0 a1 a2 a3
+          else if nr == sysPkeyAlloc then t.pkeyAllocSyscall pid a0 a1
+          else if nr == sysPkeyFree then t.pkeyFreeSyscall pid a0
+          else if nr == sysIoprioSet then t.ioprioSetSyscall pid a0 a1 a2
           else if nr == sysIoprioGet then t.ioprioGetSyscall pid a0 a1
           else if nr == sysCapget then t.capgetSyscall pid a0 a1
           else if nr == sysCapset then t.capsetSyscall pid a0 a1

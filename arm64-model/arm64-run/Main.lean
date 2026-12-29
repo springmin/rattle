@@ -155,6 +155,23 @@ private def capReadSetR (mem : Memory) (base : UInt64) (words : Nat) : UInt64 ×
     let i1 := (mem.read32 (base + 20)).toUInt64
     (e0 ||| (e1 <<< 32), p0 ||| (p1 <<< 32), i0 ||| (i1 <<< 32))
 
+private def rebootCommandValidR (cmd : UInt64) : Bool :=
+  cmd == Linux.rebootCmdRestart || cmd == Linux.rebootCmdHalt ||
+  cmd == Linux.rebootCmdCadOn || cmd == Linux.rebootCmdCadOff ||
+  cmd == Linux.rebootCmdPowerOff || cmd == Linux.rebootCmdRestart2 ||
+  cmd == Linux.rebootCmdSwSuspend || cmd == Linux.rebootCmdKexec
+
+private def rebootMagic2ValidR (v : UInt64) : Bool :=
+  v == Linux.rebootMagic2 || v == Linux.rebootMagic2A ||
+  v == Linux.rebootMagic2B || v == Linux.rebootMagic2C
+
+private def pkeyFindFreeR (mask : UInt64) : Nat → Nat → Option UInt64
+  | 0, _ => none
+  | fuel + 1, id =>
+      if id > 15 then none
+      else if (mask &&& UInt64.ofNat (1 <<< id)) == 0 then some (UInt64.ofNat id)
+      else pkeyFindFreeR mask fuel (id + 1)
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -862,6 +879,10 @@ private structure RunnerProcess where
   capPermitted : UInt64 := Linux.capabilityFullMask
   capInheritable : UInt64 := 0
   personality : UInt64 := 0
+  nsMask : UInt64 := 0
+  pkeyMask : UInt64 := 0
+  seccompMode : UInt64 := 0
+  seccompFlags : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -2462,6 +2483,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut nextFsContextId : UInt64 := 1
   let mut mounts : Array (UInt64 × RunnerMountState) := #[]
   let mut nextMountId : UInt64 := 1
+  let mut swaps : Array (String × UInt64) := #[]
+  let mut rebootCmd : UInt64 := 0
+  let mut cadEnabled : Bool := true
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
   let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
@@ -8888,6 +8912,148 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 let old := proc.personality
                 proc := { proc with personality := persona }
                 st := s'.setReg (x 0) old
+            else if nr == Linux.sysVhangup then
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysUnshare then
+              let flags := s'.getReg (x 0)
+              if (flags &&& ~~~Linux.unshareSupportedNsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                proc := { proc with nsMask := proc.nsMask ||| flags }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysReboot then
+              let magic1 := s'.getReg (x 0)
+              let magic2 := s'.getReg (x 1)
+              let cmd := s'.getReg (x 2)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if magic1 != Linux.rebootMagic1 || !rebootMagic2ValidR magic2 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if !rebootCommandValidR cmd then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if cmd == Linux.rebootCmdCadOff then
+                cadEnabled := false
+                st := s'.setReg (x 0) 0
+              else if cmd == Linux.rebootCmdCadOn then
+                cadEnabled := true
+                st := s'.setReg (x 0) 0
+              else
+                rebootCmd := cmd
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSeccomp then
+              let op := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let args := s'.getReg (x 2)
+              if op == Linux.seccompSetModeStrict then
+                if flags != 0 || args != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if proc.seccompMode != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  proc := { proc with seccompMode := 1, seccompFlags := 0 }
+                  st := s'.setReg (x 0) 0
+              else if op == Linux.seccompSetModeFilter then
+                if (flags &&& ~~~Linux.seccompFilterFlagsMask) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if args == 0 then
+                  st := s'.setReg (x 0) (errnoValue efault)
+                else if t0.noNewPrivs == 0 then
+                  st := s'.setReg (x 0) (errnoValue eperm)
+                else if proc.seccompMode == 1 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  proc := { proc with seccompMode := 2, seccompFlags := flags }
+                  st := s'.setReg (x 0) 0
+              else
+                st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysPkeyAlloc then
+              let flags := s'.getReg (x 0)
+              let rights := s'.getReg (x 1)
+              if flags != 0 || (rights &&& ~~~Linux.pkeyAccessMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match pkeyFindFreeR proc.pkeyMask 15 1 with
+                | none => st := s'.setReg (x 0) (errnoValue enospc)
+                | some id =>
+                    proc := { proc with pkeyMask := proc.pkeyMask ||| ((1 : UInt64) <<< id) }
+                    st := s'.setReg (x 0) id
+            else if nr == Linux.sysPkeyFree then
+              let pkey := s'.getReg (x 0)
+              if pkey == 0 || pkey > Linux.pkeyMax then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let bit := (1 : UInt64) <<< pkey
+                if (proc.pkeyMask &&& bit) == 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  proc := { proc with pkeyMask := proc.pkeyMask &&& ~~~bit }
+                  st := s'.setReg (x 0) 0
+            else if nr == Linux.sysPkeyMprotect then
+              let addr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let prot := s'.getReg (x 2)
+              let pkey := s'.getReg (x 3)
+              if addr == 0 || (addr &&& 0xFFF) != 0 || len == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (prot &&& ~~~(7 : UInt64)) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pkey != Linux.pkeyDefault &&
+                  (pkey > Linux.pkeyMax ||
+                    (proc.pkeyMask &&& ((1 : UInt64) <<< pkey)) == 0) then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if addr + len < addr then
+                st := s'.setReg (x 0) (errnoValue enomem)
+              else
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSwapon then
+              let pathPtr := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if (flags &&& ~~~Linux.swapSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& Linux.swapFlagPrefer) == 0 &&
+                  (flags &&& Linux.swapFlagPrioMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if path == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if dirs.any (fun d => d == path) then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if (fsFind? fsFiles path).isNone then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if swaps.any (fun e => e.1 == path) then
+                      st := s'.setReg (x 0) (errnoValue ebusy)
+                    else
+                      swaps := swaps.push (path, flags)
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSwapoff then
+              let pathPtr := s'.getReg (x 0)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if path == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if swaps.any (fun e => e.1 == path) then
+                      swaps := swaps.filter (fun e => e.1 != path)
+                      st := s'.setReg (x 0) 0
+                    else
+                      st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysSetMempolicy then
               let mode := s'.getReg (x 0)
               let nodemask := s'.getReg (x 1)

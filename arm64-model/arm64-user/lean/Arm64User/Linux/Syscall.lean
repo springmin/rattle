@@ -248,7 +248,7 @@ inductive Syscall where
   | timerGetoverrun (timerid : UInt64)
   | timerDelete (timerid : UInt64)
   | prlimit64 (pid resource newLimit oldLimit : UInt64)
-  | unknown (nr : UInt64) (arg0 arg1 arg2 : UInt64)
+  | unknown (nr : UInt64) (arg0 arg1 arg2 arg3 arg4 arg5 : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 def decodeSyscall (s : Arm64.State) : Syscall :=
@@ -520,6 +520,6 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 421 => .rtSigtimedwait a0 a1 a2 a3
   | 422 => .futex a0 a1 a2 a3 a4 a5
   | 423 => .schedRrGetInterval a0 a1
-  | _ => .unknown nr a0 a1 a2
+  | _ => .unknown nr a0 a1 a2 a3 a4 a5
 
 end Arm64User.Linux

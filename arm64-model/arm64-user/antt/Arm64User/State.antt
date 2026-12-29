@@ -347,6 +347,98 @@ abbrev pub personalityGet : ℕ
 personalityGet = 4294967295
 abbrev pub personalitySupportedMask : ℕ
 personalitySupportedMask = 268304639
+abbrev pub sysVhangup : ℕ
+sysVhangup = 58
+abbrev pub sysUnshare : ℕ
+sysUnshare = 97
+abbrev pub sysReboot : ℕ
+sysReboot = 142
+abbrev pub sysSwapon : ℕ
+sysSwapon = 224
+abbrev pub sysSwapoff : ℕ
+sysSwapoff = 225
+abbrev pub sysSeccomp : ℕ
+sysSeccomp = 277
+abbrev pub sysPkeyMprotect : ℕ
+sysPkeyMprotect = 288
+abbrev pub sysPkeyAlloc : ℕ
+sysPkeyAlloc = 289
+abbrev pub sysPkeyFree : ℕ
+sysPkeyFree = 290
+abbrev pub cloneNewTime : ℕ
+cloneNewTime = 128
+abbrev pub cloneNewNs : ℕ
+cloneNewNs = 131072
+abbrev pub cloneNewCgroup : ℕ
+cloneNewCgroup = 33554432
+abbrev pub cloneNewUts : ℕ
+cloneNewUts = 67108864
+abbrev pub cloneNewIpc : ℕ
+cloneNewIpc = 134217728
+abbrev pub cloneNewUser : ℕ
+cloneNewUser = 268435456
+abbrev pub cloneNewPid : ℕ
+cloneNewPid = 536870912
+abbrev pub cloneNewNet : ℕ
+cloneNewNet = 1073741824
+abbrev pub unshareSupportedNsMask : ℕ
+unshareSupportedNsMask = 2114060416
+abbrev pub seccompSetModeStrict : ℕ
+seccompSetModeStrict = 0
+abbrev pub seccompSetModeFilter : ℕ
+seccompSetModeFilter = 1
+abbrev pub seccompFilterFlagsMask : ℕ
+seccompFilterFlagsMask = 63
+abbrev pub pkeyDisableAccess : ℕ
+pkeyDisableAccess = 1
+abbrev pub pkeyDisableWrite : ℕ
+pkeyDisableWrite = 2
+abbrev pub pkeyAccessMask : ℕ
+pkeyAccessMask = 3
+abbrev pub pkeyDefault : ℕ
+pkeyDefault = 0
+abbrev pub pkeyMax : ℕ
+pkeyMax = 15
+abbrev pub rebootMagic1 : ℕ
+rebootMagic1 = 4276215469
+abbrev pub rebootMagic2 : ℕ
+rebootMagic2 = 672274793
+abbrev pub rebootMagic2A : ℕ
+rebootMagic2A = 85072278
+abbrev pub rebootMagic2B : ℕ
+rebootMagic2B = 369367448
+abbrev pub rebootMagic2C : ℕ
+rebootMagic2C = 537993216
+abbrev pub rebootCmdRestart : ℕ
+rebootCmdRestart = 19088743
+abbrev pub rebootCmdHalt : ℕ
+rebootCmdHalt = 3454992675
+abbrev pub rebootCmdCadOn : ℕ
+rebootCmdCadOn = 2309737967
+abbrev pub rebootCmdCadOff : ℕ
+rebootCmdCadOff = 0
+abbrev pub rebootCmdPowerOff : ℕ
+rebootCmdPowerOff = 1126301404
+abbrev pub rebootCmdRestart2 : ℕ
+rebootCmdRestart2 = 2712847316
+abbrev pub rebootCmdSwSuspend : ℕ
+rebootCmdSwSuspend = 3489725662
+abbrev pub rebootCmdKexec : ℕ
+rebootCmdKexec = 1163412803
+abbrev pub swapFlagPrefer : ℕ
+swapFlagPrefer = 32768
+abbrev pub swapFlagPrioMask : ℕ
+swapFlagPrioMask = 32767
+abbrev pub swapFlagDiscard : ℕ
+swapFlagDiscard = 65536
+abbrev pub swapFlagDiscardOnce : ℕ
+swapFlagDiscardOnce = 131072
+abbrev pub swapFlagDiscardPages : ℕ
+swapFlagDiscardPages = 262144
+abbrev pub swapSupportedFlagsMask : ℕ
+swapSupportedFlagsMask = 524287
+abbrev pub enospc : ℕ
+enospc = 28
 abbrev pub sysClockGettime64 : ℕ
 sysClockGettime64 = 403
 abbrev pub sysClockSettime64 : ℕ
@@ -853,6 +945,11 @@ pub record Process : Type 0 where
   capPermitted : ℕ
   capInheritable : ℕ
   personality : ℕ
+  euid : ℕ
+  nsMask : ℕ
+  pkeyMask : ℕ
+  seccompMode : ℕ
+  seccompFlags : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -893,7 +990,12 @@ Process-empty = record {
   capEffective = capabilityFullMask;
   capPermitted = capabilityFullMask;
   capInheritable = zero;
-  personality = zero }
+  personality = zero;
+  euid = zero;
+  nsMask = zero;
+  pkeyMask = zero;
+  seccompMode = zero;
+  seccompFlags = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -968,6 +1070,9 @@ pub record Table : Type 0 where
   nextFsContextId : ℕ
   mounts : (mountId : ℕ) → MountState
   nextMountId : ℕ
+  swaps : (slot : ℕ) → ℕ
+  rebootCmd : ℕ
+  cadEnabled : Bool
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1003,7 +1108,10 @@ Table-empty = record {
   fsContexts = λ _. FsContextState-empty;
   nextFsContextId = one;
   mounts = λ _. MountState-empty;
-  nextMountId = one }
+  nextMountId = one;
+  swaps = λ _. zero;
+  rebootCmd = zero;
+  cadEnabled = true }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1039,7 +1147,10 @@ Table-initial = record {
   fsContexts = λ _. FsContextState-empty;
   nextFsContextId = one;
   mounts = λ _. MountState-empty;
-  nextMountId = one }
+  nextMountId = one;
+  swaps = λ _. zero;
+  rebootCmd = zero;
+  cadEnabled = true }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -1232,6 +1343,15 @@ pub data SyscallName : Type 0 where
   capget : SyscallName
   capset : SyscallName
   personality : SyscallName
+  vhangup : SyscallName
+  unshare : SyscallName
+  reboot : SyscallName
+  swapon : SyscallName
+  swapoff : SyscallName
+  seccomp : SyscallName
+  pkeyMprotect : SyscallName
+  pkeyAlloc : SyscallName
+  pkeyFree : SyscallName
   unknown : SyscallName
 
 
@@ -1337,7 +1457,16 @@ decodeSyscall number =
   (cond (natEq number 91) capset
   (cond (natEq number 92) personality
   (cond (natEq number 410) timerfdGettime
-  (cond (natEq number 411) timerfdSettime unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 411) timerfdSettime
+  (cond (natEq number 58) vhangup
+  (cond (natEq number 97) unshare
+  (cond (natEq number 142) reboot
+  (cond (natEq number 224) swapon
+  (cond (natEq number 225) swapoff
+  (cond (natEq number 277) seccomp
+  (cond (natEq number 288) pkeyMprotect
+  (cond (natEq number 289) pkeyAlloc
+  (cond (natEq number 290) pkeyFree unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -3941,6 +4070,140 @@ SysPersonality t c =
        (Table-putCurrent t (record t.current { personality = c.a0 }), old))
       (t, errnoValue 22))
 
+unfoldable pub RebootMagic2Valid : (v : ℕ) → Bool
+RebootMagic2Valid v =
+  cond (natEq v rebootMagic2) true
+    (cond (natEq v rebootMagic2A) true
+      (cond (natEq v rebootMagic2B) true (natEq v rebootMagic2C)))
+
+unfoldable pub RebootCommandValid : (cmd : ℕ) → Bool
+RebootCommandValid cmd =
+  cond (natEq cmd rebootCmdRestart) true
+    (cond (natEq cmd rebootCmdHalt) true
+      (cond (natEq cmd rebootCmdCadOn) true
+        (cond (natEq cmd rebootCmdCadOff) true
+          (cond (natEq cmd rebootCmdPowerOff) true
+            (cond (natEq cmd rebootCmdRestart2) true
+              (cond (natEq cmd rebootCmdSwSuspend) true
+                (natEq cmd rebootCmdKexec)))))))
+
+unfoldable pub PkeyFindFree : (mask fuel id : ℕ) → ℕ
+PkeyFindFree mask zero id = zero
+PkeyFindFree mask (suc k) id =
+  cond (natLe 16 id) zero
+    (cond (natEq (bit_and mask (TwoPow id)) zero) id
+      (PkeyFindFree mask k (id + one)))
+
+unfoldable pub Table-swapSet : (t : Table) (slot value : ℕ) → Table
+Table-swapSet t slot value =
+  record t { swaps = λ x. cond (natEq x slot) value (t.swaps x) }
+
+unfoldable pub SysVhangup : (t : Table) (c : Call) → Table × ℕ
+SysVhangup t c =
+  cond (natEq t.current.euid zero) (t, zero) (t, errnoValue 1)
+
+unfoldable pub SysUnshare : (t : Table) (c : Call) → Table × ℕ
+SysUnshare t c =
+  cond (natEq (bit_and c.a0 (18446744073709551615 - unshareSupportedNsMask)) zero)
+    (Table-putCurrent t (record t.current {
+      nsMask = bit_or t.current.nsMask c.a0 }), zero)
+    (t, errnoValue 22)
+
+unfoldable pub SysReboot : (t : Table) (c : Call) → Table × ℕ
+SysReboot t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq c.a0 rebootMagic1)
+      (cond (RebootMagic2Valid c.a1)
+        (cond (RebootCommandValid c.a2)
+          (cond (natEq c.a2 rebootCmdCadOff)
+            (record t { cadEnabled = false }, zero)
+            (cond (natEq c.a2 rebootCmdCadOn)
+              (record t { cadEnabled = true }, zero)
+              (record t { rebootCmd = c.a2 }, zero)))
+          (t, errnoValue 22))
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+    (t, errnoValue 1)
+
+unfoldable pub SysSeccomp : (t : Table) (c : Call) → Table × ℕ
+SysSeccomp t c =
+  cond (natEq c.a0 seccompSetModeStrict)
+    (cond (cond (natEq c.a1 zero) (natEq c.a2 zero) false)
+      (cond (natEq t.current.seccompMode zero)
+        (Table-putCurrent t (record t.current {
+          seccompMode = one; seccompFlags = zero }), zero)
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+    (cond (natEq c.a0 seccompSetModeFilter)
+      (cond (natEq (bit_and c.a1 (18446744073709551615 - seccompFilterFlagsMask)) zero)
+        (cond (natEq c.a2 zero) (t, errnoValue 14)
+          (cond t.current.noNewPrivs
+            (cond (natEq t.current.seccompMode one) (t, errnoValue 22)
+              (Table-putCurrent t (record t.current {
+                seccompMode = 2; seccompFlags = c.a1 }), zero))
+            (t, errnoValue 1)))
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+
+unfoldable pub SysPkeyAlloc : (t : Table) (c : Call) → Table × ℕ
+SysPkeyAlloc t c =
+  cond (cond (natEq c.a0 zero)
+        (natEq (bit_and c.a1 (18446744073709551615 - pkeyAccessMask)) zero)
+        false)
+    (let id = PkeyFindFree t.current.pkeyMask 15 one in
+     cond (natEq id zero) (t, errnoValue 28)
+       (Table-putCurrent t (record t.current {
+         pkeyMask = bit_or t.current.pkeyMask (TwoPow id) }), id))
+    (t, errnoValue 22)
+
+unfoldable pub SysPkeyFree : (t : Table) (c : Call) → Table × ℕ
+SysPkeyFree t c =
+  cond (cond (natEq c.a0 zero) true (natLe 16 c.a0))
+    (t, errnoValue 22)
+    (let bit = TwoPow c.a0 in
+     cond (natEq (bit_and t.current.pkeyMask bit) zero)
+       (t, errnoValue 22)
+       (Table-putCurrent t (record t.current {
+         pkeyMask = bit_and t.current.pkeyMask
+           (18446744073709551615 - bit) }), zero))
+
+unfoldable pub SysPkeyMprotect : (t : Table) (c : Call) → Table × ℕ
+SysPkeyMprotect t c =
+  cond (cond (natEq c.a0 zero) true
+        (cond (natEq (bit_and c.a0 4095) zero) (natEq c.a1 zero) true))
+    (t, errnoValue 22)
+    (cond (natEq (bit_and c.a2 (18446744073709551615 - 7)) zero)
+      (cond (cond (natEq c.a3 zero) false
+              (cond (natLe 16 c.a3) true
+                (natEq (bit_and t.current.pkeyMask (TwoPow c.a3)) zero)))
+        (t, errnoValue 22)
+        (cond (natLe 18446744073709551616 (c.a0 + c.a1))
+          (t, errnoValue 12) (t, zero)))
+      (t, errnoValue 22))
+
+unfoldable pub SysSwapon : (t : Table) (c : Call) → Table × ℕ
+SysSwapon t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq (bit_and c.a1 (18446744073709551615 - swapSupportedFlagsMask)) zero)
+      (cond (cond (natEq (bit_and c.a1 swapFlagPrefer) zero)
+              (natEq (bit_and c.a1 swapFlagPrioMask) zero)
+              true)
+        (cond (natEq c.a0 zero) (t, errnoValue 14)
+          (cond (natEq (t.swaps c.a0) zero)
+            (Table-swapSet t c.a0 one, zero)
+            (t, errnoValue 16)))
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+    (t, errnoValue 1)
+
+unfoldable pub SysSwapoff : (t : Table) (c : Call) → Table × ℕ
+SysSwapoff t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq c.a0 zero) (t, errnoValue 14)
+      (cond (natEq (t.swaps c.a0) zero) (t, errnoValue 22)
+        (Table-swapSet t c.a0 zero, zero)))
+    (t, errnoValue 1)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -4027,6 +4290,15 @@ dispatch t c ioprioGet = SysIoprioGet t c
 dispatch t c capget = SysCapget t c
 dispatch t c capset = SysCapset t c
 dispatch t c personality = SysPersonality t c
+dispatch t c vhangup = SysVhangup t c
+dispatch t c unshare = SysUnshare t c
+dispatch t c reboot = SysReboot t c
+dispatch t c swapon = SysSwapon t c
+dispatch t c swapoff = SysSwapoff t c
+dispatch t c seccomp = SysSeccomp t c
+dispatch t c pkeyMprotect = SysPkeyMprotect t c
+dispatch t c pkeyAlloc = SysPkeyAlloc t c
+dispatch t c pkeyFree = SysPkeyFree t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -22763,3 +23035,401 @@ unfolding runSyscall decodeSyscall dispatch SysTimerfdSettime FdTable-lookup FdK
   natEq errnoValue demoTable Table-initial Process-initial Process-empty s0 demoFds
   callT64TimerfdSetBadFd FdTable-set FdTable-initial FdEntry-closed
 run_t64_timerfd_settime_bad_fd = refl
+
+unfoldable pub demoControlTable : Table
+demoControlTable = record demoTable {
+  current = record demoTable.current {
+    euid = zero; nsMask = zero; pkeyMask = zero;
+    seccompMode = zero; seccompFlags = zero } }
+
+unfoldable pub demoControlNonRootTable : Table
+demoControlNonRootTable = record demoControlTable {
+  current = record demoControlTable.current { euid = 1000 } }
+
+unfoldable pub demoControlNnpTable : Table
+demoControlNnpTable = record demoControlTable {
+  current = record demoControlTable.current { noNewPrivs = true } }
+
+unfoldable pub callVhangup : Call
+callVhangup = record { number = 58; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callUnshare : Call
+callUnshare = record { number = 97; a0 = 67239936; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callUnshareBad : Call
+callUnshareBad = record { number = 97; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRebootRestart : Call
+callRebootRestart = record { number = 142; a0 = rebootMagic1;
+  a1 = rebootMagic2; a2 = rebootCmdRestart; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRebootCadOff : Call
+callRebootCadOff = record { number = 142; a0 = rebootMagic1;
+  a1 = rebootMagic2A; a2 = rebootCmdCadOff; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRebootBadMagic : Call
+callRebootBadMagic = record { number = 142; a0 = rebootMagic1; a1 = one;
+  a2 = rebootCmdRestart; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRebootBadCmd : Call
+callRebootBadCmd = record { number = 142; a0 = rebootMagic1;
+  a1 = rebootMagic2; a2 = 4660; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSeccompStrict : Call
+callSeccompStrict = record { number = 277; a0 = seccompSetModeStrict;
+  a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSeccompFilter : Call
+callSeccompFilter = record { number = 277; a0 = seccompSetModeFilter;
+  a1 = one; a2 = 400; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSeccompFilterBadFlags : Call
+callSeccompFilterBadFlags = record { number = 277; a0 = seccompSetModeFilter;
+  a1 = 64; a2 = 400; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSeccompFilterNull : Call
+callSeccompFilterNull = record { number = 277; a0 = seccompSetModeFilter;
+  a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyAlloc : Call
+callPkeyAlloc = record { number = 289; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyAllocBadFlags : Call
+callPkeyAllocBadFlags = record { number = 289; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyFree1 : Call
+callPkeyFree1 = record { number = 290; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyMprotect : Call
+callPkeyMprotect = record { number = 288; a0 = 8192; a1 = 4096; a2 = 3;
+  a3 = one; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyMprotectDefault : Call
+callPkeyMprotectDefault = record { number = 288; a0 = 8192; a1 = 4096; a2 = 3;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyMprotectBadAddr : Call
+callPkeyMprotectBadAddr = record { number = 288; a0 = 8193; a1 = 4096; a2 = 3;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyMprotectBadProt : Call
+callPkeyMprotectBadProt = record { number = 288; a0 = 8192; a1 = 4096; a2 = 8;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPkeyMprotectOverflow : Call
+callPkeyMprotectOverflow = record { number = 288; a0 = 18446744073709547520;
+  a1 = 8192; a2 = 3; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSwapon : Call
+callSwapon = record { number = 224; a0 = 300; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSwaponPrefer : Call
+callSwaponPrefer = record { number = 224; a0 = 300; a1 = 32772; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSwaponBadFlags : Call
+callSwaponBadFlags = record { number = 224; a0 = 300; a1 = 524288; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSwaponNull : Call
+callSwaponNull = record { number = 224; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSwapoff : Call
+callSwapoff = record { number = 225; a0 = 300; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterPkeyAlloc : Table
+afterPkeyAlloc = (runSyscall demoControlTable callPkeyAlloc).0
+
+unfoldable pub afterSwapon : Table
+afterSwapon = (runSyscall demoControlTable callSwapon).0
+
+unfoldable pub afterSeccompStrict : Table
+afterSeccompStrict = (runSyscall demoControlTable callSeccompStrict).0
+
+decode_vhangup : decodeSyscall 58 ≡ vhangup
+unfolding decodeSyscall natEq
+decode_vhangup = refl
+
+decode_unshare : decodeSyscall 97 ≡ unshare
+unfolding decodeSyscall natEq
+decode_unshare = refl
+
+decode_reboot : decodeSyscall 142 ≡ reboot
+unfolding decodeSyscall natEq
+decode_reboot = refl
+
+decode_swapon : decodeSyscall 224 ≡ swapon
+unfolding decodeSyscall natEq
+decode_swapon = refl
+
+decode_swapoff : decodeSyscall 225 ≡ swapoff
+unfolding decodeSyscall natEq
+decode_swapoff = refl
+
+decode_seccomp : decodeSyscall 277 ≡ seccomp
+unfolding decodeSyscall natEq
+decode_seccomp = refl
+
+decode_pkey_mprotect : decodeSyscall 288 ≡ pkeyMprotect
+unfolding decodeSyscall natEq
+decode_pkey_mprotect = refl
+
+decode_pkey_alloc : decodeSyscall 289 ≡ pkeyAlloc
+unfolding decodeSyscall natEq
+decode_pkey_alloc = refl
+
+decode_pkey_free : decodeSyscall 290 ≡ pkeyFree
+unfolding decodeSyscall natEq
+decode_pkey_free = refl
+
+run_vhangup_root : (runSyscall demoControlTable callVhangup).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysVhangup natEq errnoValue
+  demoControlTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  callVhangup
+run_vhangup_root = refl
+
+run_vhangup_nonroot : (runSyscall demoControlNonRootTable callVhangup).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysVhangup natEq errnoValue
+  demoControlNonRootTable demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callVhangup
+run_vhangup_nonroot = refl
+
+run_unshare_code : (runSyscall demoControlTable callUnshare).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysUnshare Table-putCurrent natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callUnshare
+run_unshare_code = refl
+
+run_unshare_mask : (runSyscall demoControlTable callUnshare).0.current.nsMask ≡ 67239936
+unfolding runSyscall decodeSyscall dispatch SysUnshare Table-putCurrent natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callUnshare
+run_unshare_mask = refl
+
+run_unshare_bad : (runSyscall demoControlTable callUnshareBad).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysUnshare natEq errnoValue
+  demoControlTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  callUnshareBad
+run_unshare_bad = refl
+
+run_reboot_code : (runSyscall demoControlTable callRebootRestart).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysReboot RebootMagic2Valid
+  RebootCommandValid natEq errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callRebootRestart
+run_reboot_code = refl
+
+run_reboot_cmd : (runSyscall demoControlTable callRebootRestart).0.rebootCmd ≡ 19088743
+unfolding runSyscall decodeSyscall dispatch SysReboot RebootMagic2Valid
+  RebootCommandValid natEq errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callRebootRestart
+run_reboot_cmd = refl
+
+run_reboot_cad_off : (runSyscall demoControlTable callRebootCadOff).0.cadEnabled ≡ false
+unfolding runSyscall decodeSyscall dispatch SysReboot RebootMagic2Valid
+  RebootCommandValid natEq errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callRebootCadOff
+run_reboot_cad_off = refl
+
+run_reboot_bad_magic : (runSyscall demoControlTable callRebootBadMagic).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysReboot RebootMagic2Valid
+  RebootCommandValid natEq errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callRebootBadMagic
+run_reboot_bad_magic = refl
+
+run_reboot_bad_cmd : (runSyscall demoControlTable callRebootBadCmd).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysReboot RebootMagic2Valid
+  RebootCommandValid natEq errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callRebootBadCmd
+run_reboot_bad_cmd = refl
+
+run_reboot_nonroot : (runSyscall demoControlNonRootTable callRebootRestart).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysReboot RebootMagic2Valid
+  RebootCommandValid natEq errnoValue demoControlNonRootTable demoControlTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds callRebootRestart
+run_reboot_nonroot = refl
+
+run_seccomp_strict_code : (runSyscall demoControlTable callSeccompStrict).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSeccomp Table-putCurrent natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSeccompStrict
+run_seccomp_strict_code = refl
+
+run_seccomp_strict_mode : (runSyscall demoControlTable callSeccompStrict).0.current.seccompMode ≡ one
+unfolding runSyscall decodeSyscall dispatch SysSeccomp Table-putCurrent natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSeccompStrict
+run_seccomp_strict_mode = refl
+
+run_seccomp_strict_again : (runSyscall afterSeccompStrict callSeccompStrict).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSeccomp Table-putCurrent natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSeccompStrict afterSeccompStrict
+run_seccomp_strict_again = refl
+
+run_seccomp_filter_code : (runSyscall demoControlNnpTable callSeccompFilter).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSeccomp Table-putCurrent natEq
+  errnoValue demoControlNnpTable demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callSeccompFilter
+run_seccomp_filter_code = refl
+
+run_seccomp_filter_mode : (runSyscall demoControlNnpTable callSeccompFilter).0.current.seccompMode ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysSeccomp Table-putCurrent natEq
+  errnoValue demoControlNnpTable demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callSeccompFilter
+run_seccomp_filter_mode = refl
+
+run_seccomp_filter_perm : (runSyscall demoControlTable callSeccompFilter).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysSeccomp natEq errnoValue
+  demoControlTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  callSeccompFilter
+run_seccomp_filter_perm = refl
+
+run_seccomp_filter_bad_flags : (runSyscall demoControlNnpTable callSeccompFilterBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSeccomp natEq errnoValue
+  demoControlNnpTable demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callSeccompFilterBadFlags
+run_seccomp_filter_bad_flags = refl
+
+run_seccomp_filter_null : (runSyscall demoControlNnpTable callSeccompFilterNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysSeccomp natEq errnoValue
+  demoControlNnpTable demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callSeccompFilterNull
+run_seccomp_filter_null = refl
+
+run_pkey_alloc_id : (runSyscall demoControlTable callPkeyAlloc).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPkeyAlloc PkeyFindFree TwoPow
+  Table-putCurrent natEq natLe errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callPkeyAlloc
+run_pkey_alloc_id = refl
+
+run_pkey_alloc_mask : (runSyscall demoControlTable callPkeyAlloc).0.current.pkeyMask ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysPkeyAlloc PkeyFindFree TwoPow
+  Table-putCurrent natEq natLe errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callPkeyAlloc
+run_pkey_alloc_mask = refl
+
+run_pkey_alloc_bad_flags : (runSyscall demoControlTable callPkeyAllocBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPkeyAlloc PkeyFindFree TwoPow natEq
+  natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyAllocBadFlags
+run_pkey_alloc_bad_flags = refl
+
+run_pkey_free_ok : (runSyscall afterPkeyAlloc callPkeyFree1).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPkeyFree PkeyFindFree TwoPow
+  Table-putCurrent natEq natLe errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callPkeyFree1 afterPkeyAlloc callPkeyAlloc
+  SysPkeyAlloc
+run_pkey_free_ok = refl
+
+run_pkey_free_mask_zero : (runSyscall afterPkeyAlloc callPkeyFree1).0.current.pkeyMask ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPkeyFree PkeyFindFree TwoPow
+  Table-putCurrent natEq natLe errnoValue demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callPkeyFree1 afterPkeyAlloc callPkeyAlloc
+  SysPkeyAlloc
+run_pkey_free_mask_zero = refl
+
+run_pkey_free_missing : (runSyscall demoControlTable callPkeyFree1).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPkeyFree PkeyFindFree TwoPow natEq
+  natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyFree1
+run_pkey_free_missing = refl
+
+run_pkey_mprotect_ok : (runSyscall afterPkeyAlloc callPkeyMprotect).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPkeyMprotect PkeyFindFree TwoPow
+  natEq natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyMprotect afterPkeyAlloc callPkeyAlloc
+  SysPkeyAlloc Table-putCurrent
+run_pkey_mprotect_ok = refl
+
+run_pkey_mprotect_unalloc : (runSyscall demoControlTable callPkeyMprotect).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPkeyMprotect PkeyFindFree TwoPow
+  natEq natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyMprotect
+run_pkey_mprotect_unalloc = refl
+
+run_pkey_mprotect_default : (runSyscall demoControlTable callPkeyMprotectDefault).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPkeyMprotect PkeyFindFree TwoPow
+  natEq natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyMprotectDefault
+run_pkey_mprotect_default = refl
+
+run_pkey_mprotect_bad_addr : (runSyscall demoControlTable callPkeyMprotectBadAddr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPkeyMprotect PkeyFindFree TwoPow
+  natEq natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyMprotectBadAddr
+run_pkey_mprotect_bad_addr = refl
+
+run_pkey_mprotect_bad_prot : (runSyscall demoControlTable callPkeyMprotectBadProt).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPkeyMprotect PkeyFindFree TwoPow
+  natEq natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyMprotectBadProt
+run_pkey_mprotect_bad_prot = refl
+
+run_pkey_mprotect_overflow : (runSyscall demoControlTable callPkeyMprotectOverflow).1 ≡ errnoValue 12
+unfolding runSyscall decodeSyscall dispatch SysPkeyMprotect PkeyFindFree TwoPow
+  natEq natLe errnoValue demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callPkeyMprotectOverflow
+run_pkey_mprotect_overflow = refl
+
+run_swapon_code : (runSyscall demoControlTable callSwapon).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSwapon Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwapon
+run_swapon_code = refl
+
+run_swapon_active : (runSyscall demoControlTable callSwapon).0.swaps 300 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysSwapon Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwapon
+run_swapon_active = refl
+
+run_swapon_prefer : (runSyscall demoControlTable callSwaponPrefer).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSwapon Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwaponPrefer
+run_swapon_prefer = refl
+
+run_swapon_duplicate : (runSyscall afterSwapon callSwapon).1 ≡ errnoValue 16
+unfolding runSyscall decodeSyscall dispatch SysSwapon Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwapon afterSwapon
+run_swapon_duplicate = refl
+
+run_swapon_bad_flags : (runSyscall demoControlTable callSwaponBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSwapon Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwaponBadFlags
+run_swapon_bad_flags = refl
+
+run_swapon_null : (runSyscall demoControlTable callSwaponNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysSwapon Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwaponNull
+run_swapon_null = refl
+
+run_swapon_nonroot : (runSyscall demoControlNonRootTable callSwapon).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysSwapon Table-swapSet natEq
+  errnoValue demoControlNonRootTable demoControlTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds callSwapon
+run_swapon_nonroot = refl
+
+run_swapoff_code : (runSyscall afterSwapon callSwapoff).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSwapoff Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwapoff afterSwapon callSwapon SysSwapon
+run_swapoff_code = refl
+
+run_swapoff_inactive : (runSyscall demoControlTable callSwapoff).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSwapoff Table-swapSet natEq
+  errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds callSwapoff
+run_swapoff_inactive = refl
