@@ -172,6 +172,19 @@ private def pkeyFindFreeR (mask : UInt64) : Nat → Nat → Option UInt64
       else if (mask &&& UInt64.ofNat (1 <<< id)) == 0 then some (UInt64.ofNat id)
       else pkeyFindFreeR mask fuel (id + 1)
 
+private def mknodTypeValidR (fileType : UInt32) : Bool :=
+  fileType == 0 || fileType == statSIFReg || fileType == statSIFChr ||
+  fileType == statSIFBlk || fileType == statSIFIfo || fileType == statSIFSock
+
+private def fileTimeFindR (arr : Array (String × UInt64)) (path : String) : UInt64 :=
+  match arr.find? (fun e => e.1 == path) with
+  | some e => e.2
+  | none => 0
+
+private def fileTimeSetR (arr : Array (String × UInt64)) (path : String)
+    (v : UInt64) : Array (String × UInt64) :=
+  (arr.filter (fun e => e.1 != path)).push (path, v)
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -883,6 +896,9 @@ private structure RunnerProcess where
   pkeyMask : UInt64 := 0
   seccompMode : UInt64 := 0
   seccompFlags : UInt64 := 0
+  migrateOldMask : UInt64 := 0
+  migrateNewMask : UInt64 := 0
+  migrateMaxNode : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -2000,6 +2016,14 @@ private def timespecNsR (sec nsec : UInt64) : Option UInt64 :=
   else if sec > (0xFFFFFFFFFFFFFFFF - nsec) / nanosPerSec then none
   else some (sec * nanosPerSec + nsec)
 
+private def utimeValueR (sec nsec now : UInt64) : Option (Option UInt64) :=
+  if nsec == Linux.utimeOmit then some none
+  else if nsec == Linux.utimeNow then some (some now)
+  else
+    match timespecNsR sec nsec with
+    | some ns => some (some ns)
+    | none => none
+
 private def writeItimerspecR (mem : Memory) (addr intervalNs valueNs : UInt64) : Memory :=
   let m := mem.write64 addr (intervalNs / nanosPerSec)
   let m := m.write64 (addr + 8) (intervalNs % nanosPerSec)
@@ -2486,6 +2510,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut swaps : Array (String × UInt64) := #[]
   let mut rebootCmd : UInt64 := 0
   let mut cadEnabled : Bool := true
+  let mut fsAtimes : Array (String × UInt64) := #[]
+  let mut fsMtimes : Array (String × UInt64) := #[]
+  let mut acctPath : String := ""
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
   let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
@@ -9054,6 +9081,213 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       st := s'.setReg (x 0) 0
                     else
                       st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysMknodat then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let mode := s'.getReg (x 2)
+              let dev := s'.getReg (x 3)
+              let _ := dirfd
+              let _ := dev
+              if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if path == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if pathExistsForDir fsFiles dirs symlinks path then
+                      st := s'.setReg (x 0) (errnoValue eexist)
+                    else
+                      let parent := pathParent path
+                      if !(parent == "" || dirExistsR dirs parent) then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        let fileType := mode.toUInt32 &&& statSIFMT
+                        if !mknodTypeValidR fileType then
+                          st := s'.setReg (x 0) (errnoValue einval)
+                        else if !procPermAllowsAtR proc fsModes fsOwners parent true (permWrite ||| permExec) then
+                          st := s'.setReg (x 0) (errnoValue eacces)
+                        else
+                          let perms := (mode.toUInt32 &&& statPermMask) &&&
+                            ~~~((proc.umask.toUInt32) &&& statPermMask)
+                          fsFiles := fsFiles.push (path, #[])
+                          fsModes := fsModeSet fsModes path perms
+                          inotifies := inotifyNotifyChildR inotifies path inCreate 0
+                          st := s'.setReg (x 0) 0
+            else if nr == Linux.sysLinkat then
+              let olddirfd := s'.getReg (x 0)
+              let oldPathPtr := s'.getReg (x 1)
+              let newdirfd := s'.getReg (x 2)
+              let newPathPtr := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              let _ := olddirfd
+              let _ := newdirfd
+              if (flags &&& ~~~Linux.linkatSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if oldPathPtr == 0 || newPathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem oldPathPtr,
+                      readCStringMem s'.mem newPathPtr with
+                | none, _ => st := s'.setReg (x 0) (errnoValue efault)
+                | _, none => st := s'.setReg (x 0) (errnoValue efault)
+                | some oldRaw, some newRaw =>
+                    let oldPath := stripTrailingSlash (resolvePathWithCwd proc.cwd oldRaw)
+                    let newPath := stripTrailingSlash (resolvePathWithCwd proc.cwd newRaw)
+                    if oldPath == "" || newPath == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if dirs.any (fun d => d == oldPath) ||
+                        symlinks.any (fun e => e.1 == oldPath) then
+                      st := s'.setReg (x 0) (errnoValue eperm)
+                    else
+                      match fsFind? fsFiles oldPath with
+                      | none => st := s'.setReg (x 0) (errnoValue enoent)
+                      | some content =>
+                          if pathExistsForDir fsFiles dirs symlinks newPath then
+                            st := s'.setReg (x 0) (errnoValue eexist)
+                          else
+                            let parent := pathParent newPath
+                            if !(parent == "" || dirExistsR dirs parent) then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else if !procPermAllowsAtR proc fsModes fsOwners parent true (permWrite ||| permExec) then
+                              st := s'.setReg (x 0) (errnoValue eacces)
+                            else
+                              let mode := fsModeOf fsModes oldPath false
+                              let (ou, og) := fsOwnerOf fsOwners oldPath
+                              let atVal := fileTimeFindR fsAtimes oldPath
+                              let mtVal := fileTimeFindR fsMtimes oldPath
+                              fsFiles := fsSet fsFiles newPath content
+                              fsModes := fsModeSet fsModes newPath mode
+                              fsOwners := fsOwnerSet fsOwners newPath ou og
+                              fsAtimes := fileTimeSetR fsAtimes newPath atVal
+                              fsMtimes := fileTimeSetR fsMtimes newPath mtVal
+                              inotifies := inotifyNotifyChildR inotifies newPath inCreate 0
+                              st := s'.setReg (x 0) 0
+            else if nr == Linux.sysUtimensat || nr == Linux.sysUtimensatTime64 then
+              let dirfd := s'.getReg (x 0)
+              let pathPtr := s'.getReg (x 1)
+              let timesPtr := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              let _ := dirfd
+              if (flags &&& ~~~Linux.utimensatSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if path == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let pathPresent := (fsFind? fsFiles path).isSome ||
+                        dirs.any (fun d => d == path) ||
+                        symlinks.any (fun e => e.1 == path)
+                      if !pathPresent then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        let oldAt := fileTimeFindR fsAtimes path
+                        let oldMt := fileTimeFindR fsMtimes path
+                        let newTimes : Option (UInt64 × UInt64) :=
+                          if timesPtr == 0 then some (virtualNs, virtualNs)
+                          else
+                            let mem := s'.mem
+                            let aSec := mem.read64 timesPtr
+                            let aNsec := mem.read64 (timesPtr + 8)
+                            let mSec := mem.read64 (timesPtr + 16)
+                            let mNsec := mem.read64 (timesPtr + 24)
+                            match utimeValueR aSec aNsec virtualNs,
+                                  utimeValueR mSec mNsec virtualNs with
+                            | some av, some mv =>
+                                let atVal := match av with | some v => v | none => oldAt
+                                let mtVal := match mv with | some v => v | none => oldMt
+                                some (atVal, mtVal)
+                            | _, _ => none
+                        match newTimes with
+                        | none => st := s'.setReg (x 0) (errnoValue einval)
+                        | some (atVal, mtVal) =>
+                            fsAtimes := fileTimeSetR fsAtimes path atVal
+                            fsMtimes := fileTimeSetR fsMtimes path mtVal
+                            st := s'.setReg (x 0) 0
+            else if nr == Linux.sysAcct then
+              let pathPtr := s'.getReg (x 0)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if pathPtr == 0 then
+                acctPath := ""
+                st := s'.setReg (x 0) 0
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if path == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if dirs.any (fun d => d == path) then
+                      st := s'.setReg (x 0) (errnoValue eacces)
+                    else if (fsFind? fsFiles path).isNone then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      acctPath := path
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysRemapFilePages then
+              let addr := s'.getReg (x 0)
+              let size := s'.getReg (x 1)
+              let prot := s'.getReg (x 2)
+              let pgoff := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              let _ := pgoff
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if addr == 0 || (addr &&& 0xFFF) != 0 || size == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (prot &&& ~~~(7 : UInt64)) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let rounded := (size + 0xFFF) &&& ~~~(0xFFF : UInt64)
+                if addr + rounded < addr then
+                  st := s'.setReg (x 0) (errnoValue enomem)
+                else
+                  st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMigratePages then
+              let targetPidArg := s'.getReg (x 0)
+              let maxnode := s'.getReg (x 1)
+              let oldPtr := s'.getReg (x 2)
+              let newPtr := s'.getReg (x 3)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else
+                let tid := if targetPidArg == 0 then t0.pid else targetPidArg
+                match findProcessIndex? processes tid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some ti =>
+                    if maxnode == 0 || maxnode > Linux.mempolicyMaxNode then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if oldPtr == 0 || newPtr == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let oldMask := s'.mem.read64 oldPtr
+                      let newMask := s'.mem.read64 newPtr
+                      let allowed := mempolicyAllowedMaskR maxnode
+                      if oldMask == 0 || newMask == 0 ||
+                          (oldMask &&& ~~~allowed) != 0 ||
+                          (newMask &&& ~~~allowed) != 0 then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else
+                        let target := if tid == t0.pid then proc else processes[ti]!
+                        let updated := { target with
+                          migrateOldMask := oldMask,
+                          migrateNewMask := newMask,
+                          migrateMaxNode := maxnode }
+                        if tid == t0.pid then proc := updated
+                        else processes := processes.set! ti updated
+                        st := s'.setReg (x 0) 0
+            else if nr == Linux.sysNfsservctl ||
+                nr == Linux.sysArchSpecificSyscall then
+              st := s'.setReg (x 0) (errnoValue enosys)
             else if nr == Linux.sysSetMempolicy then
               let mode := s'.getReg (x 0)
               let nodemask := s'.getReg (x 1)

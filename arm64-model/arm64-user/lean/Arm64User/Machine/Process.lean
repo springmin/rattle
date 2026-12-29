@@ -152,6 +152,9 @@ structure Process where
   pkeyMask : UInt64 := 0
   seccompMode : UInt64 := 0
   seccompFlags : UInt64 := 0
+  migrateOldMask : UInt64 := 0
+  migrateNewMask : UInt64 := 0
+  migrateMaxNode : UInt64 := 0
 deriving Inhabited
 
 /-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
@@ -1180,6 +1183,9 @@ structure ProcessTable where
   swaps : List (String × UInt64) := []
   rebootCmd : UInt64 := 0
   cadEnabled : Bool := true
+  atimes : List (String × UInt64) := []
+  mtimes : List (String × UInt64) := []
+  acctPath : String := ""
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -8911,6 +8917,208 @@ def ProcessTable.swapoffSyscall (t : ProcessTable) (pid pathPtr : UInt64) :
               ({ t with swaps := t.swaps.filter (fun e => e.1 != path) }, 0)
             else (t, errnoValue einval)
 
+def mknodTypeValid (fileType : UInt32) : Bool :=
+  fileType == 0 || fileType == statSIFReg || fileType == statSIFChr ||
+  fileType == statSIFBlk || fileType == statSIFIfo || fileType == statSIFSock
+
+private def fileTimeGet (l : List (String × UInt64)) (path : String) : UInt64 :=
+  match l.find? (fun e => e.1 == path) with
+  | some e => e.2
+  | none => 0
+
+private def fileTimeSet (l : List (String × UInt64)) (path : String) (v : UInt64) :
+    List (String × UInt64) :=
+  (l.filter (fun e => e.1 != path)) ++ [(path, v)]
+
+def ProcessTable.mknodatSyscall (t : ProcessTable) (pid dirfd pathPtr mode dev : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  let _ := dev
+  if pathPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+            if path == "" then (t, errnoValue enoent)
+            else if t.pathExists path then (t, errnoValue eexist)
+            else if !t.parentDirExists path then (t, errnoValue enoent)
+            else
+              let fileType := mode.toUInt32 &&& statSIFMT
+              if !mknodTypeValid fileType then (t, errnoValue einval)
+              else
+                let parent := pathParent path
+                if !t.permAllowsAt p parent true (permWrite ||| permExec) then
+                  (t, errnoValue eacces)
+                else
+                  let perms := (mode.toUInt32 &&& statPermMask) &&&
+                    ~~~((p.umask.toUInt32) &&& statPermMask)
+                  let t1 := t.setMode path perms
+                  let t1 := t1.inotifyNotifyChild path inCreate 0
+                  ({ t1 with filesystem := t1.filesystem ++ [(path, [])] }, 0)
+
+def ProcessTable.linkatSyscall (t : ProcessTable) (pid olddirfd oldPathPtr
+    newdirfd newPathPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := olddirfd
+  let _ := newdirfd
+  if (flags &&& ~~~linkatSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if oldPathPtr == 0 || newPathPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem oldPathPtr,
+              readCStringAt p.machine.cpu.mem newPathPtr with
+        | none, _ => (t, errnoValue efault)
+        | _, none => (t, errnoValue efault)
+        | some oldRaw, some newRaw =>
+            let oldPath := stripTrailingSlash (resolvePathWithCwd p.cwd oldRaw)
+            let newPath := stripTrailingSlash (resolvePathWithCwd p.cwd newRaw)
+            if oldPath == "" || newPath == "" then (t, errnoValue enoent)
+            else if t.directories.contains oldPath || t.isSymlinkPath oldPath then
+              (t, errnoValue eperm)
+            else
+              match t.fsFind? oldPath with
+              | none => (t, errnoValue enoent)
+              | some content =>
+                  if t.pathExists newPath then (t, errnoValue eexist)
+                  else if !t.parentDirExists newPath then (t, errnoValue enoent)
+                  else
+                    let parent := pathParent newPath
+                    if !t.permAllowsAt p parent true (permWrite ||| permExec) then
+                      (t, errnoValue eacces)
+                    else
+                      let mode := t.modeOf oldPath false
+                      let (ou, og) := t.ownerOf oldPath
+                      let atVal := fileTimeGet t.atimes oldPath
+                      let mtVal := fileTimeGet t.mtimes oldPath
+                      let t1 := t.fsSet newPath content
+                      let t1 := t1.setMode newPath mode
+                      let t1 := t1.setOwner newPath ou og
+                      let t1 := { t1 with
+                        atimes := fileTimeSet t1.atimes newPath atVal,
+                        mtimes := fileTimeSet t1.mtimes newPath mtVal }
+                      let t1 := t1.inotifyNotifyChild newPath inCreate 0
+                      (t1, 0)
+
+def ProcessTable.utimensatSyscall (t : ProcessTable) (pid dirfd pathPtr timesPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  if (flags &&& ~~~utimensatSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if pathPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+            if path == "" then (t, errnoValue enoent)
+            else if !t.pathExists path then (t, errnoValue enoent)
+            else
+              let oldAt := fileTimeGet t.atimes path
+              let oldMt := fileTimeGet t.mtimes path
+              let newTimes : Option (UInt64 × UInt64) :=
+                if timesPtr == 0 then some (t.virtualNs, t.virtualNs)
+                else
+                  let mem := p.machine.cpu.mem
+                  let aSec := mem.read64 timesPtr
+                  let aNsec := mem.read64 (timesPtr + 8)
+                  let mSec := mem.read64 (timesPtr + 16)
+                  let mNsec := mem.read64 (timesPtr + 24)
+                  let aVal : Option (Option UInt64) :=
+                    if aNsec == utimeOmit then some none
+                    else if aNsec == utimeNow then some (some t.virtualNs)
+                    else
+                      match timespecToNs aSec aNsec with
+                      | some ns => some (some ns)
+                      | none => none
+                  let mVal : Option (Option UInt64) :=
+                    if mNsec == utimeOmit then some none
+                    else if mNsec == utimeNow then some (some t.virtualNs)
+                    else
+                      match timespecToNs mSec mNsec with
+                      | some ns => some (some ns)
+                      | none => none
+                  match aVal, mVal with
+                  | some av, some mv =>
+                      let atVal := match av with | some v => v | none => oldAt
+                      let mtVal := match mv with | some v => v | none => oldMt
+                      some (atVal, mtVal)
+                  | _, _ => none
+              match newTimes with
+              | none => (t, errnoValue einval)
+              | some (atVal, mtVal) =>
+                  ({ t with atimes := fileTimeSet t.atimes path atVal,
+                              mtimes := fileTimeSet t.mtimes path mtVal }, 0)
+
+def ProcessTable.acctSyscall (t : ProcessTable) (pid pathPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if pathPtr == 0 then ({ t with acctPath := "" }, 0)
+      else
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+            if path == "" then (t, errnoValue enoent)
+            else if t.directories.contains path then (t, errnoValue eacces)
+            else if (t.fsFind? path).isNone then (t, errnoValue enoent)
+            else ({ t with acctPath := path }, 0)
+
+def ProcessTable.remapFilePagesSyscall (t : ProcessTable) (pid addr size prot pgoff flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := pgoff
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _p =>
+      if flags != 0 then (t, errnoValue einval)
+      else if addr == 0 || (addr &&& 0xFFF) != 0 || size == 0 then
+        (t, errnoValue einval)
+      else if (prot &&& ~~~(7 : UInt64)) != 0 then (t, errnoValue einval)
+      else
+        let rounded := (size + 0xFFF) &&& ~~~(0xFFF : UInt64)
+        if addr + rounded < addr then (t, errnoValue enomem)
+        else (t, 0)
+
+def ProcessTable.migratePagesSyscall (t : ProcessTable) (pid targetPid maxnode
+    oldPtr newPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      if caller.euid != 0 then (t, errnoValue eperm)
+      else
+        let tid := if targetPid == 0 then pid else targetPid
+        match t.find? tid with
+        | none => (t, errnoValue esrch)
+        | some target =>
+            if maxnode == 0 || maxnode > mempolicyMaxNode then
+              (t, errnoValue einval)
+            else if oldPtr == 0 || newPtr == 0 then (t, errnoValue efault)
+            else
+              let mem := caller.machine.cpu.mem
+              let oldMask := mem.read64 oldPtr
+              let newMask := mem.read64 newPtr
+              let allowed := mempolicyAllowedMask maxnode
+              if oldMask == 0 || newMask == 0 ||
+                  (oldMask &&& ~~~allowed) != 0 ||
+                  (newMask &&& ~~~allowed) != 0 then
+                (t, errnoValue einval)
+              else
+                let target' := { target with
+                  migrateOldMask := oldMask, migrateNewMask := newMask,
+                  migrateMaxNode := maxnode }
+                (t.replaceProcess tid target', 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -9288,6 +9496,18 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           else if nr == sysPkeyMprotect then t.pkeyMprotectSyscall pid a0 a1 a2 a3
           else if nr == sysPkeyAlloc then t.pkeyAllocSyscall pid a0 a1
           else if nr == sysPkeyFree then t.pkeyFreeSyscall pid a0
+          else if nr == sysMknodat then t.mknodatSyscall pid a0 a1 a2 a3
+          else if nr == sysLinkat then
+            t.linkatSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysUtimensat || nr == sysUtimensatTime64 then
+            t.utimensatSyscall pid a0 a1 a2 a3
+          else if nr == sysAcct then t.acctSyscall pid a0
+          else if nr == sysRemapFilePages then
+            t.remapFilePagesSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysMigratePages then
+            t.migratePagesSyscall pid a0 a1 a2 a3
+          else if nr == sysNfsservctl || nr == sysArchSpecificSyscall then
+            (t, errnoValue enosys)
           else if nr == sysIoprioSet then t.ioprioSetSyscall pid a0 a1 a2
           else if nr == sysIoprioGet then t.ioprioGetSyscall pid a0 a1
           else if nr == sysCapget then t.capgetSyscall pid a0 a1

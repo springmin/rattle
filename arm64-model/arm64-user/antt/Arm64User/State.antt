@@ -347,6 +347,46 @@ abbrev pub personalityGet : ℕ
 personalityGet = 4294967295
 abbrev pub personalitySupportedMask : ℕ
 personalitySupportedMask = 268304639
+abbrev pub sysMknodat : ℕ
+sysMknodat = 33
+abbrev pub sysLinkat : ℕ
+sysLinkat = 37
+abbrev pub sysNfsservctl : ℕ
+sysNfsservctl = 42
+abbrev pub sysUtimensat : ℕ
+sysUtimensat = 88
+abbrev pub sysAcct : ℕ
+sysAcct = 89
+abbrev pub sysRemapFilePages : ℕ
+sysRemapFilePages = 234
+abbrev pub sysMigratePages : ℕ
+sysMigratePages = 238
+abbrev pub sysArchSpecificSyscall : ℕ
+sysArchSpecificSyscall = 244
+abbrev pub sysUtimensatTime64 : ℕ
+sysUtimensatTime64 = 412
+abbrev pub atSymlinkFollow : ℕ
+atSymlinkFollow = 1024
+abbrev pub linkatSupportedFlagsMask : ℕ
+linkatSupportedFlagsMask = 5120
+abbrev pub utimensatSupportedFlagsMask : ℕ
+utimensatSupportedFlagsMask = 4352
+abbrev pub utimeNow : ℕ
+utimeNow = 1073741823
+abbrev pub utimeOmit : ℕ
+utimeOmit = 1073741822
+abbrev pub statSIFMT : ℕ
+statSIFMT = 61440
+abbrev pub statSIFReg : ℕ
+statSIFReg = 32768
+abbrev pub statSIFIfo : ℕ
+statSIFIfo = 4096
+abbrev pub statSIFChr : ℕ
+statSIFChr = 8192
+abbrev pub statSIFBlk : ℕ
+statSIFBlk = 24576
+abbrev pub statSIFSock : ℕ
+statSIFSock = 49152
 abbrev pub sysVhangup : ℕ
 sysVhangup = 58
 abbrev pub sysUnshare : ℕ
@@ -950,6 +990,9 @@ pub record Process : Type 0 where
   pkeyMask : ℕ
   seccompMode : ℕ
   seccompFlags : ℕ
+  migrateOldMask : ℕ
+  migrateNewMask : ℕ
+  migrateMaxNode : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -995,7 +1038,10 @@ Process-empty = record {
   nsMask = zero;
   pkeyMask = zero;
   seccompMode = zero;
-  seccompFlags = zero }
+  seccompFlags = zero;
+  migrateOldMask = zero;
+  migrateNewMask = zero;
+  migrateMaxNode = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -1073,6 +1119,11 @@ pub record Table : Type 0 where
   swaps : (slot : ℕ) → ℕ
   rebootCmd : ℕ
   cadEnabled : Bool
+  fileTypes : (pathId : ℕ) → ℕ
+  fileModes : (pathId : ℕ) → ℕ
+  fileAtimes : (pathId : ℕ) → ℕ
+  fileMtimes : (pathId : ℕ) → ℕ
+  acctPath : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1111,7 +1162,12 @@ Table-empty = record {
   nextMountId = one;
   swaps = λ _. zero;
   rebootCmd = zero;
-  cadEnabled = true }
+  cadEnabled = true;
+  fileTypes = λ _. zero;
+  fileModes = λ _. zero;
+  fileAtimes = λ _. zero;
+  fileMtimes = λ _. zero;
+  acctPath = zero }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1150,7 +1206,12 @@ Table-initial = record {
   nextMountId = one;
   swaps = λ _. zero;
   rebootCmd = zero;
-  cadEnabled = true }
+  cadEnabled = true;
+  fileTypes = λ _. zero;
+  fileModes = λ _. zero;
+  fileAtimes = λ _. zero;
+  fileMtimes = λ _. zero;
+  acctPath = zero }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -1352,6 +1413,14 @@ pub data SyscallName : Type 0 where
   pkeyMprotect : SyscallName
   pkeyAlloc : SyscallName
   pkeyFree : SyscallName
+  mknodat : SyscallName
+  linkat : SyscallName
+  nfsservctl : SyscallName
+  utimensat : SyscallName
+  acct : SyscallName
+  remapFilePages : SyscallName
+  migratePages : SyscallName
+  archSpecific : SyscallName
   unknown : SyscallName
 
 
@@ -1466,7 +1535,16 @@ decodeSyscall number =
   (cond (natEq number 277) seccomp
   (cond (natEq number 288) pkeyMprotect
   (cond (natEq number 289) pkeyAlloc
-  (cond (natEq number 290) pkeyFree unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 290) pkeyFree
+  (cond (natEq number 33) mknodat
+  (cond (natEq number 37) linkat
+  (cond (natEq number 42) nfsservctl
+  (cond (natEq number 88) utimensat
+  (cond (natEq number 89) acct
+  (cond (natEq number 234) remapFilePages
+  (cond (natEq number 238) migratePages
+  (cond (natEq number 244) archSpecific
+  (cond (natEq number 412) utimensat unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -4204,6 +4282,152 @@ SysSwapoff t c =
         (Table-swapSet t c.a0 zero, zero)))
     (t, errnoValue 1)
 
+unfoldable pub MknodTypeValid : (fileType : ℕ) → Bool
+MknodTypeValid fileType =
+  cond (natEq fileType zero) true
+    (cond (natEq fileType statSIFReg) true
+      (cond (natEq fileType statSIFChr) true
+        (cond (natEq fileType statSIFBlk) true
+          (cond (natEq fileType statSIFIfo) true
+            (natEq fileType statSIFSock)))))
+
+unfoldable pub Table-fileTypeSet : (t : Table) (pathId value : ℕ) → Table
+Table-fileTypeSet t pathId value =
+  record t { fileTypes = λ x. cond (natEq x pathId) value (t.fileTypes x) }
+
+unfoldable pub Table-fileModeSet : (t : Table) (pathId value : ℕ) → Table
+Table-fileModeSet t pathId value =
+  record t { fileModes = λ x. cond (natEq x pathId) value (t.fileModes x) }
+
+unfoldable pub Table-fileAtimeSet : (t : Table) (pathId value : ℕ) → Table
+Table-fileAtimeSet t pathId value =
+  record t { fileAtimes = λ x. cond (natEq x pathId) value (t.fileAtimes x) }
+
+unfoldable pub Table-fileMtimeSet : (t : Table) (pathId value : ℕ) → Table
+Table-fileMtimeSet t pathId value =
+  record t { fileMtimes = λ x. cond (natEq x pathId) value (t.fileMtimes x) }
+
+unfoldable pub SysMknodat : (t : Table) (c : Call) → Table × ℕ
+SysMknodat t c =
+  cond (natEq c.a1 zero) (t, errnoValue 14)
+    (cond (natEq (t.fileTypes c.a1) zero)
+      (let ft = bit_and c.a2 statSIFMT in
+       cond (MknodTypeValid ft)
+         (let actualType = cond (natEq ft zero) statSIFReg ft in
+          let mode = bit_and c.a2 4095 in
+          let t1 = Table-fileTypeSet t c.a1 actualType in
+          let t1 = Table-fileModeSet t1 c.a1 mode in
+          let t1 = Table-fileAtimeSet t1 c.a1 zero in
+          let t1 = Table-fileMtimeSet t1 c.a1 zero in
+          (t1, zero))
+         (t, errnoValue 22))
+      (t, errnoValue 17))
+
+unfoldable pub SysLinkat : (t : Table) (c : Call) → Table × ℕ
+SysLinkat t c =
+  cond (natEq (bit_and c.a4 (18446744073709551615 - linkatSupportedFlagsMask)) zero)
+    (cond (cond (natEq c.a1 zero) true (natEq c.a3 zero))
+      (t, errnoValue 14)
+      (cond (natEq (t.fileTypes c.a1) zero) (t, errnoValue 2)
+        (cond (natEq (t.fileTypes c.a3) zero)
+          (let ft = t.fileTypes c.a1 in
+           let mode = t.fileModes c.a1 in
+           let atv = t.fileAtimes c.a1 in
+           let mtv = t.fileMtimes c.a1 in
+           let t1 = Table-fileTypeSet t c.a3 ft in
+           let t1 = Table-fileModeSet t1 c.a3 mode in
+           let t1 = Table-fileAtimeSet t1 c.a3 atv in
+           let t1 = Table-fileMtimeSet t1 c.a3 mtv in
+           (t1, zero))
+          (t, errnoValue 17))))
+    (t, errnoValue 22)
+
+unfoldable pub UtimeNsecValid : (nsec : ℕ) → Bool
+UtimeNsecValid nsec =
+  cond (natEq nsec utimeNow) true
+    (cond (natEq nsec utimeOmit) true (natLe nsec 999999999))
+
+unfoldable pub UtimeValue : (old now sec nsec : ℕ) → ℕ
+UtimeValue old now sec nsec =
+  cond (natEq nsec utimeOmit) old
+    (cond (natEq nsec utimeNow) now (sec * nanosPerSec + nsec))
+
+unfoldable pub SysUtimensat : (t : Table) (c : Call) → Table × ℕ
+SysUtimensat t c =
+  cond (natEq (bit_and c.a3 (18446744073709551615 - utimensatSupportedFlagsMask)) zero)
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (cond (natEq (t.fileTypes c.a1) zero) (t, errnoValue 2)
+        (cond (natEq c.a2 zero)
+          (let t1 = Table-fileAtimeSet t c.a1 t.virtualNs in
+           let t1 = Table-fileMtimeSet t1 c.a1 t.virtualNs in
+           (t1, zero))
+          (let mem = t.current.memory in
+           let aSec = Memory-read mem c.a2 in
+           let aNsec = Memory-read mem (c.a2 + one) in
+           let mSec = Memory-read mem (c.a2 + 2) in
+           let mNsec = Memory-read mem (c.a2 + 3) in
+           cond (cond (UtimeNsecValid aNsec) (UtimeNsecValid mNsec) false)
+             (let atv = UtimeValue (t.fileAtimes c.a1) t.virtualNs aSec aNsec in
+              let mtv = UtimeValue (t.fileMtimes c.a1) t.virtualNs mSec mNsec in
+              let t1 = Table-fileAtimeSet t c.a1 atv in
+              let t1 = Table-fileMtimeSet t1 c.a1 mtv in
+              (t1, zero))
+             (t, errnoValue 22)))))
+    (t, errnoValue 22)
+
+unfoldable pub SysAcct : (t : Table) (c : Call) → Table × ℕ
+SysAcct t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq c.a0 zero) (record t { acctPath = zero }, zero)
+      (cond (natEq (t.fileTypes c.a0) zero) (t, errnoValue 2)
+        (record t { acctPath = c.a0 }, zero)))
+    (t, errnoValue 1)
+
+unfoldable pub SysRemapFilePages : (t : Table) (c : Call) → Table × ℕ
+SysRemapFilePages t c =
+  cond (natEq c.a4 zero)
+    (cond (cond (natEq c.a0 zero) true
+            (cond (natEq (bit_and c.a0 4095) zero) (natEq c.a1 zero) true))
+      (t, errnoValue 22)
+      (cond (natEq (bit_and c.a2 (18446744073709551615 - 7)) zero)
+        (let rounded = ((c.a1 + 4095) / 4096) * 4096 in
+         cond (natLe 18446744073709551616 (c.a0 + rounded))
+           (t, errnoValue 12) (t, zero))
+        (t, errnoValue 22)))
+    (t, errnoValue 22)
+
+unfoldable pub MigrateMasksValid : (oldMask newMask allowed : ℕ) → Bool
+MigrateMasksValid oldMask newMask allowed =
+  cond (natEq oldMask zero) false
+    (cond (natEq newMask zero) false
+      (cond (natEq (bit_and oldMask (18446744073709551615 - allowed)) zero)
+        (natEq (bit_and newMask (18446744073709551615 - allowed)) zero)
+        false))
+
+unfoldable pub SysMigratePages : (t : Table) (c : Call) → Table × ℕ
+SysMigratePages t c =
+  cond (natEq t.current.euid zero)
+    (let tid = cond (natEq c.a0 zero) t.current.pid c.a0 in
+     cond (Table-processExists t tid)
+       (cond (cond (natEq c.a1 zero) true (natLe 65 c.a1))
+         (t, errnoValue 22)
+         (cond (cond (natEq c.a2 zero) true (natEq c.a3 zero))
+           (t, errnoValue 14)
+           (let mem = t.current.memory in
+            let oldMask = Memory-read mem c.a2 in
+            let newMask = Memory-read mem c.a3 in
+            let allowed = MempolicyAllowedMask c.a1 in
+            cond (MigrateMasksValid oldMask newMask allowed)
+              (let target = Table-targetProcess t tid in
+               let t1 = Table-setProcess t tid (record target {
+                 migrateOldMask = oldMask;
+                 migrateNewMask = newMask;
+                 migrateMaxNode = c.a1 }) in
+               (t1, zero))
+              (t, errnoValue 22))))
+       (t, errnoValue 3))
+    (t, errnoValue 1)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -4299,6 +4523,14 @@ dispatch t c seccomp = SysSeccomp t c
 dispatch t c pkeyMprotect = SysPkeyMprotect t c
 dispatch t c pkeyAlloc = SysPkeyAlloc t c
 dispatch t c pkeyFree = SysPkeyFree t c
+dispatch t c mknodat = SysMknodat t c
+dispatch t c linkat = SysLinkat t c
+dispatch t c nfsservctl = (t, errnoValue 38)
+dispatch t c utimensat = SysUtimensat t c
+dispatch t c acct = SysAcct t c
+dispatch t c remapFilePages = SysRemapFilePages t c
+dispatch t c migratePages = SysMigratePages t c
+dispatch t c archSpecific = (t, errnoValue 38)
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -23433,3 +23665,302 @@ unfolding runSyscall decodeSyscall dispatch SysSwapoff Table-swapSet natEq
   errnoValue demoControlTable demoTable Table-initial Process-initial Process-empty
   s0 demoFds callSwapoff
 run_swapoff_inactive = refl
+
+unfoldable pub demoFsMiscMemory : Memory
+demoFsMiscMemory =
+  let m = Memory-write (Memory-write (Memory-write (Memory-write s0 600 5) 601 6) 602 7) 603 8 in
+  let m = Memory-write (Memory-write m 604 1) 605 1000000000 in
+  let m = Memory-write (Memory-write m 610 1) 611 2 in
+  m
+
+unfoldable pub demoFsMiscTable : Table
+demoFsMiscTable = record demoTable {
+  current = record demoTable.current {
+    euid = zero; memory = demoFsMiscMemory } }
+
+unfoldable pub callMknodat : Call
+callMknodat = record { number = 33; a0 = zero; a1 = 300; a2 = 33188;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMknodatBadType : Call
+callMknodatBadType = record { number = 33; a0 = zero; a1 = 320; a2 = 40960;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callLinkat : Call
+callLinkat = record { number = 37; a0 = zero; a1 = 300; a2 = zero; a3 = 310;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLinkatSelf : Call
+callLinkatSelf = record { number = 37; a0 = zero; a1 = 300; a2 = zero; a3 = 300;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callLinkatMissing : Call
+callLinkatMissing = record { number = 37; a0 = zero; a1 = 320; a2 = zero; a3 = 310;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callUtimensat : Call
+callUtimensat = record { number = 88; a0 = zero; a1 = 300; a2 = 600; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callUtimensat64 : Call
+callUtimensat64 = record { number = 412; a0 = zero; a1 = 300; a2 = 600; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callUtimensatBadNsec : Call
+callUtimensatBadNsec = record { number = 88; a0 = zero; a1 = 300; a2 = 604;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAcct : Call
+callAcct = record { number = 89; a0 = 300; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAcctClear : Call
+callAcctClear = record { number = 89; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRemapFilePages : Call
+callRemapFilePages = record { number = 234; a0 = 8192; a1 = 4096; a2 = 3;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callRemapBadFlags : Call
+callRemapBadFlags = record { number = 234; a0 = 8192; a1 = 4096; a2 = 3;
+  a3 = zero; a4 = one; a5 = zero }
+
+unfoldable pub callRemapOverflow : Call
+callRemapOverflow = record { number = 234; a0 = 18446744073709547520;
+  a1 = 4096; a2 = 3; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMigratePages : Call
+callMigratePages = record { number = 238; a0 = one; a1 = 64; a2 = 610;
+  a3 = 611; a4 = zero; a5 = zero }
+
+unfoldable pub callMigrateBadMask : Call
+callMigrateBadMask = record { number = 238; a0 = one; a1 = one; a2 = 610;
+  a3 = 611; a4 = zero; a5 = zero }
+
+unfoldable pub callNfsservctl : Call
+callNfsservctl = record { number = 42; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callArchSpecific : Call
+callArchSpecific = record { number = 244; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterMknodat : Table
+afterMknodat = (runSyscall demoFsMiscTable callMknodat).0
+
+unfoldable pub afterLinkat : Table
+afterLinkat = (runSyscall afterMknodat callLinkat).0
+
+decode_mknodat : decodeSyscall 33 ≡ mknodat
+unfolding decodeSyscall natEq
+decode_mknodat = refl
+
+decode_linkat : decodeSyscall 37 ≡ linkat
+unfolding decodeSyscall natEq
+decode_linkat = refl
+
+decode_nfsservctl : decodeSyscall 42 ≡ nfsservctl
+unfolding decodeSyscall natEq
+decode_nfsservctl = refl
+
+decode_utimensat : decodeSyscall 88 ≡ utimensat
+unfolding decodeSyscall natEq
+decode_utimensat = refl
+
+decode_acct : decodeSyscall 89 ≡ acct
+unfolding decodeSyscall natEq
+decode_acct = refl
+
+decode_remap_file_pages : decodeSyscall 234 ≡ remapFilePages
+unfolding decodeSyscall natEq
+decode_remap_file_pages = refl
+
+decode_migrate_pages : decodeSyscall 238 ≡ migratePages
+unfolding decodeSyscall natEq
+decode_migrate_pages = refl
+
+decode_arch_specific : decodeSyscall 244 ≡ archSpecific
+unfolding decodeSyscall natEq
+decode_arch_specific = refl
+
+decode_utimensat64 : decodeSyscall 412 ≡ utimensat
+unfolding decodeSyscall natEq
+decode_utimensat64 = refl
+
+run_mknodat_code : (runSyscall demoFsMiscTable callMknodat).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callMknodat
+run_mknodat_code = refl
+
+run_mknodat_type : (runSyscall demoFsMiscTable callMknodat).0.fileTypes 300 ≡ statSIFReg
+unfolding runSyscall decodeSyscall dispatch SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callMknodat
+run_mknodat_type = refl
+
+run_mknodat_mode : (runSyscall demoFsMiscTable callMknodat).0.fileModes 300 ≡ 420
+unfolding runSyscall decodeSyscall dispatch SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callMknodat
+run_mknodat_mode = refl
+
+run_mknodat_bad_type : (runSyscall demoFsMiscTable callMknodatBadType).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callMknodatBadType
+run_mknodat_bad_type = refl
+
+run_mknodat_duplicate : (runSyscall afterMknodat callMknodat).1 ≡ errnoValue 17
+unfolding runSyscall decodeSyscall dispatch SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callMknodat afterMknodat
+run_mknodat_duplicate = refl
+
+run_linkat_code : (runSyscall afterMknodat callLinkat).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysLinkat SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callLinkat afterMknodat callMknodat
+run_linkat_code = refl
+
+run_linkat_type : (runSyscall afterMknodat callLinkat).0.fileTypes 310 ≡ statSIFReg
+unfolding runSyscall decodeSyscall dispatch SysLinkat SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callLinkat afterMknodat callMknodat
+run_linkat_type = refl
+
+run_linkat_self : (runSyscall afterMknodat callLinkatSelf).1 ≡ errnoValue 17
+unfolding runSyscall decodeSyscall dispatch SysLinkat SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callLinkatSelf afterMknodat callMknodat
+run_linkat_self = refl
+
+run_linkat_missing : (runSyscall afterMknodat callLinkatMissing).1 ≡ errnoValue 2
+unfolding runSyscall decodeSyscall dispatch SysLinkat SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callLinkatMissing afterMknodat
+  callMknodat
+run_linkat_missing = refl
+
+run_utimensat_atime : (runSyscall afterLinkat callUtimensat).0.fileAtimes 300 ≡ 5000000006
+unfolding runSyscall decodeSyscall dispatch SysUtimensat UtimeNsecValid UtimeValue
+  SysLinkat SysMknodat MknodTypeValid Table-fileTypeSet Table-fileModeSet
+  Table-fileAtimeSet Table-fileMtimeSet Memory-read natEq natLe errnoValue
+  demoFsMiscTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoFsMiscMemory callUtimensat afterLinkat callLinkat afterMknodat callMknodat Memory-write
+run_utimensat_atime = refl
+
+run_utimensat_mtime : (runSyscall afterLinkat callUtimensat).0.fileMtimes 300 ≡ 7000000008
+unfolding runSyscall decodeSyscall dispatch SysUtimensat UtimeNsecValid UtimeValue
+  SysLinkat SysMknodat MknodTypeValid Table-fileTypeSet Table-fileModeSet
+  Table-fileAtimeSet Table-fileMtimeSet Memory-read natEq natLe errnoValue
+  demoFsMiscTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoFsMiscMemory callUtimensat afterLinkat callLinkat afterMknodat callMknodat Memory-write
+run_utimensat_mtime = refl
+
+run_utimensat64_atime : (runSyscall afterLinkat callUtimensat64).0.fileAtimes 300 ≡ 5000000006
+unfolding runSyscall decodeSyscall dispatch SysUtimensat UtimeNsecValid UtimeValue
+  SysLinkat SysMknodat MknodTypeValid Table-fileTypeSet Table-fileModeSet
+  Table-fileAtimeSet Table-fileMtimeSet Memory-read natEq natLe errnoValue
+  demoFsMiscTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoFsMiscMemory callUtimensat64 afterLinkat callLinkat afterMknodat callMknodat Memory-write
+run_utimensat64_atime = refl
+
+run_utimensat_bad_nsec : (runSyscall afterLinkat callUtimensatBadNsec).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysUtimensat UtimeNsecValid UtimeValue
+  SysLinkat SysMknodat MknodTypeValid Table-fileTypeSet Table-fileModeSet
+  Table-fileAtimeSet Table-fileMtimeSet Memory-read natEq natLe errnoValue
+  demoFsMiscTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoFsMiscMemory callUtimensatBadNsec afterLinkat callLinkat afterMknodat
+  callMknodat Memory-write
+run_utimensat_bad_nsec = refl
+
+run_acct_path : (runSyscall afterMknodat callAcct).0.acctPath ≡ 300
+unfolding runSyscall decodeSyscall dispatch SysAcct SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callAcct afterMknodat callMknodat
+run_acct_path = refl
+
+run_acct_clear : (runSyscall afterMknodat callAcctClear).0.acctPath ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysAcct SysMknodat MknodTypeValid
+  Table-fileTypeSet Table-fileModeSet Table-fileAtimeSet Table-fileMtimeSet
+  natEq errnoValue demoFsMiscTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoFsMiscMemory callAcctClear afterMknodat callMknodat
+run_acct_clear = refl
+
+run_acct_missing : (runSyscall demoFsMiscTable callAcct).1 ≡ errnoValue 2
+unfolding runSyscall decodeSyscall dispatch SysAcct natEq errnoValue
+  demoFsMiscTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoFsMiscMemory callAcct
+run_acct_missing = refl
+
+run_acct_nonroot : (runSyscall demoControlNonRootTable callAcct).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysAcct natEq errnoValue
+  demoControlNonRootTable demoControlTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds callAcct
+run_acct_nonroot = refl
+
+run_remap_file_pages : (runSyscall demoFsMiscTable callRemapFilePages).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysRemapFilePages natEq natLe
+  errnoValue demoFsMiscTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoFsMiscMemory callRemapFilePages
+run_remap_file_pages = refl
+
+run_remap_bad_flags : (runSyscall demoFsMiscTable callRemapBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysRemapFilePages natEq natLe
+  errnoValue demoFsMiscTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoFsMiscMemory callRemapBadFlags
+run_remap_bad_flags = refl
+
+run_remap_overflow : (runSyscall demoFsMiscTable callRemapOverflow).1 ≡ errnoValue 12
+unfolding runSyscall decodeSyscall dispatch SysRemapFilePages natEq natLe
+  errnoValue demoFsMiscTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoFsMiscMemory callRemapOverflow
+run_remap_overflow = refl
+
+run_migrate_pages_code : (runSyscall demoFsMiscTable callMigratePages).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMigratePages MigrateMasksValid
+  MempolicyAllowedMask TwoPow Table-processExists Table-targetProcess
+  Table-setProcess Memory-read natEq natLe errnoValue demoFsMiscTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoFsMiscMemory
+  callMigratePages Memory-write
+run_migrate_pages_code = refl
+
+run_migrate_pages_old : (runSyscall demoFsMiscTable callMigratePages).0.current.migrateOldMask ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMigratePages MigrateMasksValid
+  MempolicyAllowedMask TwoPow Table-processExists Table-targetProcess
+  Table-setProcess Memory-read natEq natLe errnoValue demoFsMiscTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoFsMiscMemory
+  callMigratePages Memory-write
+run_migrate_pages_old = refl
+
+run_migrate_pages_bad_mask : (runSyscall demoFsMiscTable callMigrateBadMask).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMigratePages MigrateMasksValid
+  MempolicyAllowedMask TwoPow Table-processExists Table-targetProcess
+  Table-setProcess Memory-read natEq natLe errnoValue demoFsMiscTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoFsMiscMemory
+  callMigrateBadMask Memory-write
+run_migrate_pages_bad_mask = refl
+
+run_nfsservctl_enosys : (runSyscall demoFsMiscTable callNfsservctl).1 ≡ errnoValue 38
+unfolding runSyscall decodeSyscall dispatch natEq errnoValue demoFsMiscTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoFsMiscMemory
+  callNfsservctl
+run_nfsservctl_enosys = refl
+
+run_arch_specific_enosys : (runSyscall demoFsMiscTable callArchSpecific).1 ≡ errnoValue 38
+unfolding runSyscall decodeSyscall dispatch natEq errnoValue demoFsMiscTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoFsMiscMemory
+  callArchSpecific
+run_arch_specific_enosys = refl

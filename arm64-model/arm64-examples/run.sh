@@ -688,6 +688,12 @@ set +e; "$runner" "$tmp/process_control"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "process_control failed: exit=$rc" >&2; exit 1; }
 echo "ok process_control: exit=$rc"
 
+# fs_misc: mknodat/linkat/utimensat(+64)/acct/migrate_pages/remap/nfsservctl
+build "$here/syscalls/fs_misc.S" "$tmp/fs_misc"
+set +e; "$runner" "$tmp/fs_misc"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fs_misc failed: exit=$rc" >&2; exit 1; }
+echo "ok fs_misc: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

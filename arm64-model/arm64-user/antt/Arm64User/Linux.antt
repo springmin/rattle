@@ -2087,3 +2087,42 @@ abbrev pub swapSupportedFlagsMask : ℕ
 swapSupportedFlagsMask = 524287
 abbrev pub enospc : ℕ
 enospc = 28
+
+abbrev pub sysMknodat : ℕ
+sysMknodat = 33
+abbrev pub sysLinkat : ℕ
+sysLinkat = 37
+abbrev pub sysNfsservctl : ℕ
+sysNfsservctl = 42
+abbrev pub sysUtimensat : ℕ
+sysUtimensat = 88
+abbrev pub sysAcct : ℕ
+sysAcct = 89
+abbrev pub sysRemapFilePages : ℕ
+sysRemapFilePages = 234
+abbrev pub sysMigratePages : ℕ
+sysMigratePages = 238
+abbrev pub sysArchSpecificSyscall : ℕ
+sysArchSpecificSyscall = 244
+abbrev pub sysUtimensatTime64 : ℕ
+sysUtimensatTime64 = 412
+abbrev pub atSymlinkFollow : ℕ
+atSymlinkFollow = 1024
+abbrev pub linkatSupportedFlagsMask : ℕ
+linkatSupportedFlagsMask = 5120
+abbrev pub utimensatSupportedFlagsMask : ℕ
+utimensatSupportedFlagsMask = 4352
+abbrev pub utimeNow : ℕ
+utimeNow = 1073741823
+abbrev pub utimeOmit : ℕ
+utimeOmit = 1073741822
+abbrev pub statSIFMT : ℕ
+statSIFMT = 61440
+abbrev pub statSIFIfo : ℕ
+statSIFIfo = 4096
+abbrev pub statSIFChr : ℕ
+statSIFChr = 8192
+abbrev pub statSIFBlk : ℕ
+statSIFBlk = 24576
+abbrev pub statSIFSock : ℕ
+statSIFSock = 49152
