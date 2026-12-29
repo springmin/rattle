@@ -670,6 +670,12 @@ set +e; "$runner" "$tmp/mempolicy"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mempolicy failed: exit=$rc" >&2; exit 1; }
 echo "ok mempolicy: exit=$rc"
 
+# process_meta: ioprio_set/get, capget/capset and personality core (QEMU self-skip)
+build "$here/syscalls/process_meta.S" "$tmp/process_meta"
+set +e; "$runner" "$tmp/process_meta"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "process_meta failed: exit=$rc" >&2; exit 1; }
+echo "ok process_meta: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

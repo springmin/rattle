@@ -1,6 +1,6 @@
 import Arm64User
 
-set_option maxHeartbeats 1000000
+set_option maxHeartbeats 4000000
 open Arm64 Arm64User
 open Arm64User.Linux Arm64User.Machine
 set_option maxRecDepth 8192
@@ -103,6 +103,57 @@ private def mempolicyNodesForR (mem : Memory) (mode nodemask maxnode : UInt64) :
     if mask == 0 || (mask &&& ~~~mempolicyAllowedMaskR maxnode) != 0 then
       .error Linux.einval
     else .ok mask
+
+private def ioprioValidR (v : UInt64) : Bool :=
+  if v > 0xFFFF then false
+  else
+    let cls := (v >>> Linux.ioprioClassShift) &&& Linux.ioprioClassMask
+    if cls > Linux.ioprioClassIdle then false
+    else if cls == Linux.ioprioClassNone then v == 0
+    else if cls == Linux.ioprioClassIdle then (v &&& Linux.ioprioPrioMask) == 0
+    else true
+
+private def ioprioClassRankR (c : UInt64) : Nat :=
+  if c == Linux.ioprioClassRt then 3
+  else if c == Linux.ioprioClassBe then 2
+  else if c == Linux.ioprioClassNone then 1
+  else 0
+
+private def ioprioBetterR (a b : UInt64) : Bool :=
+  let ca := (a >>> Linux.ioprioClassShift) &&& Linux.ioprioClassMask
+  let cb := (b >>> Linux.ioprioClassShift) &&& Linux.ioprioClassMask
+  if ioprioClassRankR ca != ioprioClassRankR cb then
+    ioprioClassRankR ca > ioprioClassRankR cb
+  else if ca == Linux.ioprioClassRt || ca == Linux.ioprioClassBe then
+    (a &&& Linux.ioprioLevelMask) < (b &&& Linux.ioprioLevelMask)
+  else false
+
+private def capWordsForVersionR : UInt64 → Option Nat
+  | v => if v == Linux.capVersion1 then some 1
+         else if v == Linux.capVersion2 || v == Linux.capVersion3 then some 2
+         else none
+
+private def capWriteSetR (mem : Memory) (base eff perm inh : UInt64) (words : Nat) : Memory :=
+  let lo := 0xFFFFFFFF
+  let m := (mem.write32 base (eff &&& lo).toUInt32)
+  let m := (m.write32 (base + 4) (perm &&& lo).toUInt32)
+  let m := (m.write32 (base + 8) (inh &&& lo).toUInt32)
+  if words <= 1 then m
+  else
+    let m := (m.write32 (base + 12) ((eff >>> 32).toUInt32))
+    let m := (m.write32 (base + 16) ((perm >>> 32).toUInt32))
+    m.write32 (base + 20) ((inh >>> 32).toUInt32)
+
+private def capReadSetR (mem : Memory) (base : UInt64) (words : Nat) : UInt64 × UInt64 × UInt64 :=
+  let e0 := (mem.read32 base).toUInt64
+  let p0 := (mem.read32 (base + 4)).toUInt64
+  let i0 := (mem.read32 (base + 8)).toUInt64
+  if words <= 1 then (e0 &&& 0xFFFFFFFF, p0 &&& 0xFFFFFFFF, i0 &&& 0xFFFFFFFF)
+  else
+    let e1 := (mem.read32 (base + 12)).toUInt64
+    let p1 := (mem.read32 (base + 16)).toUInt64
+    let i1 := (mem.read32 (base + 20)).toUInt64
+    (e0 ||| (e1 <<< 32), p0 ||| (p1 <<< 32), i0 ||| (i1 <<< 32))
 
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
@@ -806,6 +857,11 @@ private structure RunnerProcess where
   mbindMode : UInt64 := 0
   mbindNodes : UInt64 := 0
   mbindFlags : UInt64 := 0
+  ioPriority : UInt64 := Linux.ioprioDefault
+  capEffective : UInt64 := Linux.capabilityFullMask
+  capPermitted : UInt64 := Linux.capabilityFullMask
+  capInheritable : UInt64 := 0
+  personality : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -8704,6 +8760,134 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   let next := if base + size > proc.mmapNext then base + size else proc.mmapNext
                   proc := { proc with mmapNext := next }
                   st := s'.setReg (x 0) base
+            else if nr == Linux.sysIoprioSet then
+              let which := s'.getReg (x 0)
+              let who := s'.getReg (x 1)
+              let ioprio := s'.getReg (x 2)
+              if which != Linux.ioprioWhoProcess &&
+                  which != Linux.ioprioWhoPgrp && which != Linux.ioprioWhoUser then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if !ioprioValidR ioprio then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let matchPred (q : RunnerProcess) : Bool :=
+                  if which == Linux.ioprioWhoProcess then
+                    q.pid == (if who == 0 then t0.pid else who)
+                  else if which == Linux.ioprioWhoPgrp then
+                    q.pgid == (if who == 0 then proc.pgid else who)
+                  else q.uid == (if who == 0 then proc.uid else who)
+                let mut found := false
+                for i in [:processes.size] do
+                  if matchPred processes[i]! then found := true
+                if !found then
+                  st := s'.setReg (x 0) (errnoValue esrch)
+                else
+                  for i in [:processes.size] do
+                    let q := processes[i]!
+                    if matchPred q then
+                      if q.pid == t0.pid then
+                        proc := { proc with ioPriority := ioprio }
+                      else
+                        processes := processes.set! i { q with ioPriority := ioprio }
+                  st := s'.setReg (x 0) 0
+            else if nr == Linux.sysIoprioGet then
+              let which := s'.getReg (x 0)
+              let who := s'.getReg (x 1)
+              if which != Linux.ioprioWhoProcess &&
+                  which != Linux.ioprioWhoPgrp && which != Linux.ioprioWhoUser then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let matchPred (q : RunnerProcess) : Bool :=
+                  if which == Linux.ioprioWhoProcess then
+                    q.pid == (if who == 0 then t0.pid else who)
+                  else if which == Linux.ioprioWhoPgrp then
+                    q.pgid == (if who == 0 then proc.pgid else who)
+                  else q.uid == (if who == 0 then proc.uid else who)
+                let mut found := false
+                let mut best : UInt64 := 0
+                for i in [:processes.size] do
+                  let q := processes[i]!
+                  if matchPred q then
+                    if !found || ioprioBetterR q.ioPriority best then
+                      best := q.ioPriority
+                    found := true
+                if !found then
+                  st := s'.setReg (x 0) (errnoValue esrch)
+                else
+                  st := s'.setReg (x 0) best
+            else if nr == Linux.sysCapget then
+              let hdrp := s'.getReg (x 0)
+              let datap := s'.getReg (x 1)
+              if hdrp == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem := s'.mem
+                let version := (mem.read32 hdrp).toUInt64
+                match capWordsForVersionR version with
+                | none =>
+                    let mem' := mem.write32 hdrp Linux.capVersion3.toUInt32
+                    st := { (s'.setReg (x 0) (errnoValue einval)) with mem := mem' }
+                | some words =>
+                    if datap == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let hdrPid := (mem.read32 (hdrp + 4)).toUInt64
+                      if hdrPid > 0x7FFFFFFF then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else
+                        let targetPid := if hdrPid == 0 then t0.pid else hdrPid
+                        match findProcess? processes targetPid with
+                        | none => st := s'.setReg (x 0) (errnoValue esrch)
+                        | some target0 =>
+                            let target :=
+                              if targetPid == t0.pid then proc else target0
+                            let mem' := capWriteSetR mem datap target.capEffective
+                              target.capPermitted target.capInheritable words
+                            st := { (s'.setReg (x 0) 0) with mem := mem' }
+            else if nr == Linux.sysCapset then
+              let hdrp := s'.getReg (x 0)
+              let datap := s'.getReg (x 1)
+              if hdrp == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let mem := s'.mem
+                let version := (mem.read32 hdrp).toUInt64
+                match capWordsForVersionR version with
+                | none =>
+                    let mem' := mem.write32 hdrp Linux.capVersion3.toUInt32
+                    st := { (s'.setReg (x 0) (errnoValue einval)) with mem := mem' }
+                | some words =>
+                    if datap == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let hdrPid := (mem.read32 (hdrp + 4)).toUInt64
+                      if hdrPid != 0 && hdrPid != t0.tid && hdrPid != t0.pid then
+                        st := s'.setReg (x 0) (errnoValue eperm)
+                      else
+                        let (eff, perm, inh) := capReadSetR mem datap words
+                        if (eff ||| perm ||| inh) &&& ~~~Linux.capabilityFullMask != 0 then
+                          st := s'.setReg (x 0) (errnoValue einval)
+                        else if (eff &&& ~~~perm) != 0 then
+                          st := s'.setReg (x 0) (errnoValue eperm)
+                        else if (perm &&& ~~~proc.capPermitted) != 0 then
+                          st := s'.setReg (x 0) (errnoValue eperm)
+                        else if (inh &&& ~~~(proc.capInheritable ||| proc.capPermitted)) != 0 then
+                          st := s'.setReg (x 0) (errnoValue eperm)
+                        else
+                          proc := { proc with capEffective := eff,
+                                               capPermitted := perm,
+                                               capInheritable := inh }
+                          st := s'.setReg (x 0) 0
+            else if nr == Linux.sysPersonality then
+              let persona := s'.getReg (x 0)
+              if persona == Linux.personalityGet then
+                st := s'.setReg (x 0) proc.personality
+              else if (persona &&& ~~~Linux.personalitySupportedMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let old := proc.personality
+                proc := { proc with personality := persona }
+                st := s'.setReg (x 0) old
             else if nr == Linux.sysSetMempolicy then
               let mode := s'.getReg (x 0)
               let nodemask := s'.getReg (x 1)

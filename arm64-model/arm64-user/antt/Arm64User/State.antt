@@ -301,6 +301,52 @@ abbrev pub mpolMFMoveAll : ℕ
 mpolMFMoveAll = 4
 abbrev pub mpolMFSupportedFlagsMask : ℕ
 mpolMFSupportedFlagsMask = 7
+abbrev pub sysIoprioSet : ℕ
+sysIoprioSet = 30
+abbrev pub sysIoprioGet : ℕ
+sysIoprioGet = 31
+abbrev pub ioprioClassShift : ℕ
+ioprioClassShift = 13
+abbrev pub ioprioClassMask : ℕ
+ioprioClassMask = 7
+abbrev pub ioprioPrioMask : ℕ
+ioprioPrioMask = 8191
+abbrev pub ioprioClassNone : ℕ
+ioprioClassNone = 0
+abbrev pub ioprioClassRt : ℕ
+ioprioClassRt = 1
+abbrev pub ioprioClassBe : ℕ
+ioprioClassBe = 2
+abbrev pub ioprioClassIdle : ℕ
+ioprioClassIdle = 3
+abbrev pub ioprioWhoProcess : ℕ
+ioprioWhoProcess = 1
+abbrev pub ioprioWhoPgrp : ℕ
+ioprioWhoPgrp = 2
+abbrev pub ioprioWhoUser : ℕ
+ioprioWhoUser = 3
+abbrev pub ioprioLevelMask : ℕ
+ioprioLevelMask = 7
+abbrev pub ioprioDefault : ℕ
+ioprioDefault = 16388
+abbrev pub sysCapget : ℕ
+sysCapget = 90
+abbrev pub sysCapset : ℕ
+sysCapset = 91
+abbrev pub capVersion1 : ℕ
+capVersion1 = 429392688
+abbrev pub capVersion2 : ℕ
+capVersion2 = 537333798
+abbrev pub capVersion3 : ℕ
+capVersion3 = 537396514
+abbrev pub capabilityFullMask : ℕ
+capabilityFullMask = 2199023255551
+abbrev pub sysPersonality : ℕ
+sysPersonality = 92
+abbrev pub personalityGet : ℕ
+personalityGet = 4294967295
+abbrev pub personalitySupportedMask : ℕ
+personalitySupportedMask = 268304639
 abbrev pub futexWaitvStride : ℕ
 futexWaitvStride = 4
 abbrev pub landlockCreateRulesetVersion : ℕ
@@ -773,6 +819,12 @@ pub record Process : Type 0 where
   mbindMode : ℕ
   mbindNodes : ℕ
   mbindFlags : ℕ
+  uid : ℕ
+  ioPriority : ℕ
+  capEffective : ℕ
+  capPermitted : ℕ
+  capInheritable : ℕ
+  personality : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -807,7 +859,13 @@ Process-empty = record {
   mbindLen = zero;
   mbindMode = zero;
   mbindNodes = zero;
-  mbindFlags = zero }
+  mbindFlags = zero;
+  uid = zero;
+  ioPriority = ioprioDefault;
+  capEffective = capabilityFullMask;
+  capPermitted = capabilityFullMask;
+  capInheritable = zero;
+  personality = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -1141,6 +1199,11 @@ pub data SyscallName : Type 0 where
   sendto : SyscallName
   recvfrom : SyscallName
   shutdown : SyscallName
+  ioprioSet : SyscallName
+  ioprioGet : SyscallName
+  capget : SyscallName
+  capset : SyscallName
+  personality : SyscallName
   unknown : SyscallName
 
 
@@ -1239,7 +1302,12 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown
+  (cond (natEq number 30) ioprioSet
+  (cond (natEq number 31) ioprioGet
+  (cond (natEq number 90) capget
+  (cond (natEq number 91) capset
+  (cond (natEq number 92) personality unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -3666,6 +3734,183 @@ SysMountSetattr t c =
       (t, errnoValue 22))
     (t, errnoValue 22)
 
+pub record CapabilitySet : Type 0 where
+  eff : ℕ
+  perm : ℕ
+  inh : ℕ
+
+unfoldable pub IoprioValid : (v : ℕ) → Bool
+IoprioValid v =
+  cond (natLe 65535 v) false
+    (let cls = bit_and (v / 8192) 7 in
+     let dat = bit_and v 8191 in
+     cond (natLe 4 cls) false
+       (cond (natEq cls 0) (natEq v 0)
+         (cond (natEq cls 3) (natEq dat 0) true)))
+
+unfoldable pub IoprioClassRank : (cls : ℕ) → ℕ
+IoprioClassRank cls =
+  cond (natEq cls 1) 3
+    (cond (natEq cls 2) 2
+      (cond (natEq cls 0) 1 0))
+
+unfoldable pub IoprioBetter : (a b : ℕ) → Bool
+IoprioBetter a b =
+  let ca = bit_and (a / 8192) 7 in
+  let cb = bit_and (b / 8192) 7 in
+  let ra = IoprioClassRank ca in
+  let rb = IoprioClassRank cb in
+  cond (natEq ra rb)
+    (cond (cond (natEq ca 1) true (natEq ca 2))
+      (natLe (bit_and a 7 + one) (bit_and b 7))
+      false)
+    (natLe (rb + one) ra)
+
+unfoldable pub IoprioMatch : (which who : ℕ) (current p : Process) → Bool
+IoprioMatch which who current p =
+  cond (natEq which 1)
+    (natEq p.pid (cond (natEq who zero) current.pid who))
+    (cond (natEq which 2)
+      (natEq p.pgid (cond (natEq who zero) current.pgid who))
+      (natEq p.uid (cond (natEq who zero) current.uid who)))
+
+unfoldable pub Table-ioprioSetLoop : (t : Table) (which who ioprio fuel pid : ℕ) → Table × Bool
+Table-ioprioSetLoop t which who ioprio zero pid = (t, false)
+Table-ioprioSetLoop t which who ioprio (suc k) pid =
+  let p = t.processes pid in
+  let found = cond (natEq pid zero) false
+    (cond (natEq p.pid pid) (IoprioMatch which who t.current p) false) in
+  let t1 = cond found
+    (Table-setProcess t pid (record p { ioPriority = ioprio })) t in
+  let res = Table-ioprioSetLoop t1 which who ioprio k (pid + one) in
+  (res.0, cond found true res.1)
+
+unfoldable pub Table-ioprioGetLoop : (t : Table) (which who fuel pid : ℕ)
+    (found : Bool) (best : ℕ) → Bool × ℕ
+Table-ioprioGetLoop t which who zero pid found best = (found, best)
+Table-ioprioGetLoop t which who (suc k) pid found best =
+  let p = t.processes pid in
+  let m = cond (natEq pid zero) false
+    (cond (natEq p.pid pid) (IoprioMatch which who t.current p) false) in
+  let found1 = cond m true found in
+  let best1 = cond m
+    (cond found (cond (IoprioBetter p.ioPriority best) p.ioPriority best) p.ioPriority)
+    best in
+  Table-ioprioGetLoop t which who k (pid + one) found1 best1
+
+unfoldable pub SysIoprioSet : (t : Table) (c : Call) → Table × ℕ
+SysIoprioSet t c =
+  cond (cond (natEq c.a0 ioprioWhoProcess) true
+        (cond (natEq c.a0 ioprioWhoPgrp) true (natEq c.a0 ioprioWhoUser)))
+    (cond (IoprioValid c.a2)
+      (let res = Table-ioprioSetLoop t c.a0 c.a1 c.a2 t.nextPid one in
+       cond res.1 (res.0, zero) (t, errnoValue 3))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysIoprioGet : (t : Table) (c : Call) → Table × ℕ
+SysIoprioGet t c =
+  cond (cond (natEq c.a0 ioprioWhoProcess) true
+        (cond (natEq c.a0 ioprioWhoPgrp) true (natEq c.a0 ioprioWhoUser)))
+    (let res = Table-ioprioGetLoop t c.a0 c.a1 t.nextPid one false zero in
+     cond res.0 (t, res.1) (t, errnoValue 3))
+    (t, errnoValue 22)
+
+unfoldable pub CapabilityWords : (v : ℕ) → ℕ
+CapabilityWords v =
+  cond (natEq v capVersion1) 1
+    (cond (natEq v capVersion2) 2
+      (cond (natEq v capVersion3) 2 0))
+
+unfoldable pub CapabilityLow : (v : ℕ) → ℕ
+CapabilityLow v = bit_and v 4294967295
+
+unfoldable pub CapabilityHigh : (v : ℕ) → ℕ
+CapabilityHigh v = bit_and (v / 4294967296) 4294967295
+
+unfoldable pub CapabilityWrite : (mem : Memory) (base eff perm inh words : ℕ) → Memory
+CapabilityWrite mem base eff perm inh words =
+  let w1 = Memory-write (Memory-write (Memory-write mem base (CapabilityLow eff))
+    (base + one) (CapabilityLow perm)) (base + 2) (CapabilityLow inh) in
+  cond (natLe words one) w1
+    (let w2 = Memory-write w1 (base + 3) (CapabilityHigh eff) in
+     let w3 = Memory-write w2 (base + 4) (CapabilityHigh perm) in
+     Memory-write w3 (base + 5) (CapabilityHigh inh))
+
+unfoldable pub CapabilityRead : (mem : Memory) (base words : ℕ) → CapabilitySet
+CapabilityRead mem base words =
+  let e0 = CapabilityLow (Memory-read mem base) in
+  let p0 = CapabilityLow (Memory-read mem (base + one)) in
+  let i0 = CapabilityLow (Memory-read mem (base + 2)) in
+  cond (natLe words one)
+    (record { eff = e0; perm = p0; inh = i0 })
+    (record {
+      eff = bit_or e0 (CapabilityLow (Memory-read mem (base + 3)) * 4294967296);
+      perm = bit_or p0 (CapabilityLow (Memory-read mem (base + 4)) * 4294967296);
+      inh = bit_or i0 (CapabilityLow (Memory-read mem (base + 5)) * 4294967296) })
+
+unfoldable pub SysCapget : (t : Table) (c : Call) → Table × ℕ
+SysCapget t c =
+  cond (natEq c.a0 zero) (t, errnoValue 14)
+    (let mem = t.current.memory in
+     let ver = Memory-read mem c.a0 in
+     let words = CapabilityWords ver in
+     cond (natEq words zero)
+       (let mem' = Memory-write mem c.a0 capVersion3 in
+        (Table-putCurrent t (Process-setMemory t.current mem'), errnoValue 22))
+       (cond (natEq c.a1 zero) (t, errnoValue 14)
+         (let hdrPid = Memory-read mem (c.a0 + one) in
+          cond (natLe 2147483648 hdrPid) (t, errnoValue 22)
+            (let targetPid = cond (natEq hdrPid zero) t.current.pid hdrPid in
+             cond (Table-processExists t targetPid)
+               (let target = Table-targetProcess t targetPid in
+                let m = CapabilityWrite mem c.a1 target.capEffective
+                  target.capPermitted target.capInheritable words in
+                (Table-putCurrent t (Process-setMemory t.current m), zero))
+               (t, errnoValue 3)))))
+
+unfoldable pub SysCapset : (t : Table) (c : Call) → Table × ℕ
+SysCapset t c =
+  cond (natEq c.a0 zero) (t, errnoValue 14)
+    (let mem = t.current.memory in
+     let ver = Memory-read mem c.a0 in
+     let words = CapabilityWords ver in
+     cond (natEq words zero)
+       (let mem' = Memory-write mem c.a0 capVersion3 in
+        (Table-putCurrent t (Process-setMemory t.current mem'), errnoValue 22))
+       (cond (natEq c.a1 zero) (t, errnoValue 14)
+         (let hdrPid = Memory-read mem (c.a0 + one) in
+          cond (cond (natEq hdrPid zero) true
+                  (cond (natEq hdrPid t.current.tid) true
+                    (natEq hdrPid t.current.pid)))
+            (let cap = CapabilityRead mem c.a1 words in
+             let allBits = bit_or (bit_or cap.eff cap.perm) cap.inh in
+             cond (natEq (bit_and allBits (18446744073709551615 - capabilityFullMask)) zero)
+               (cond (natEq (bit_and cap.eff (18446744073709551615 - cap.perm)) zero)
+                 (cond (natEq (bit_and cap.perm
+                     (18446744073709551615 - t.current.capPermitted)) zero)
+                   (cond (natEq (bit_and cap.inh
+                       (18446744073709551615 -
+                         bit_or t.current.capInheritable t.current.capPermitted)) zero)
+                     (let p' = record t.current {
+                        capEffective = cap.eff;
+                        capPermitted = cap.perm;
+                        capInheritable = cap.inh } in
+                      (Table-putCurrent t p', zero))
+                     (t, errnoValue 1))
+                   (t, errnoValue 1))
+                 (t, errnoValue 1))
+               (t, errnoValue 22))
+            (t, errnoValue 1))))
+
+unfoldable pub SysPersonality : (t : Table) (c : Call) → Table × ℕ
+SysPersonality t c =
+  cond (natEq c.a0 personalityGet) (t, t.current.personality)
+    (cond (natEq (bit_and c.a0 (18446744073709551615 - personalitySupportedMask)) zero)
+      (let old = t.current.personality in
+       (Table-putCurrent t (record t.current { personality = c.a0 }), old))
+      (t, errnoValue 22))
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -3747,6 +3992,11 @@ dispatch t c connect = SysConnect t c
 dispatch t c sendto = SysSendto t c
 dispatch t c recvfrom = SysRecvfrom t c
 dispatch t c shutdown = SysShutdown t c
+dispatch t c ioprioSet = SysIoprioSet t c
+dispatch t c ioprioGet = SysIoprioGet t c
+dispatch t c capget = SysCapget t c
+dispatch t c capset = SysCapset t c
+dispatch t c personality = SysPersonality t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -22198,3 +22448,260 @@ unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysM
   callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
   callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
 run_mbind_bad_mask = refl
+
+unfoldable pub pmMem : Memory
+pmMem =
+  let m = Memory-write (Memory-write Memory-empty 400 capVersion3) 401 zero in
+  let m = Memory-write (Memory-write m 420 zero) 421 zero in
+  let m = Memory-write (Memory-write m 430 capVersion3) 431 zero in
+  let m = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+    (Memory-write m 440 1) 441 3) 442 1) 443 0) 444 0) 445 0 in
+  let m = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+    (Memory-write m 450 1) 451 0) 452 0) 453 0) 454 0) 455 0 in
+  Memory-write (Memory-write m 460 capVersion3) 461 2
+
+unfoldable pub demoProcMetaTable : Table
+demoProcMetaTable = record demoTable {
+  current = record demoTable.current { memory = pmMem } }
+
+unfoldable pub callIoprioSetIdle : Call
+callIoprioSetIdle = record { number = 30; a0 = ioprioWhoProcess; a1 = zero;
+  a2 = 24576; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoprioSetBadWhich : Call
+callIoprioSetBadWhich = record { number = 30; a0 = zero; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoprioSetBadClass : Call
+callIoprioSetBadClass = record { number = 30; a0 = ioprioWhoProcess; a1 = zero;
+  a2 = 49152; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoprioSetMissing : Call
+callIoprioSetMissing = record { number = 30; a0 = ioprioWhoProcess; a1 = 99;
+  a2 = ioprioDefault; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoprioGet : Call
+callIoprioGet = record { number = 31; a0 = ioprioWhoProcess; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoprioGetPgrp : Call
+callIoprioGetPgrp = record { number = 31; a0 = ioprioWhoPgrp; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIoprioGetMissing : Call
+callIoprioGetMissing = record { number = 31; a0 = ioprioWhoProcess; a1 = 99;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callCapget : Call
+callCapget = record { number = 90; a0 = 400; a1 = 410;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callCapgetNullHdr : Call
+callCapgetNullHdr = record { number = 90; a0 = zero; a1 = 410;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callCapgetNullData : Call
+callCapgetNullData = record { number = 90; a0 = 400; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callCapgetBadVer : Call
+callCapgetBadVer = record { number = 90; a0 = 420; a1 = 410;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callCapset : Call
+callCapset = record { number = 91; a0 = 430; a1 = 440;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callCapsetBadSubset : Call
+callCapsetBadSubset = record { number = 91; a0 = 430; a1 = 450;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callCapsetBadPid : Call
+callCapsetBadPid = record { number = 91; a0 = 460; a1 = 440;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPersonalityGet : Call
+callPersonalityGet = record { number = 92; a0 = personalityGet; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPersonalitySet : Call
+callPersonalitySet = record { number = 92; a0 = 262144; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callPersonalityBad : Call
+callPersonalityBad = record { number = 92; a0 = 268435456; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+decode_ioprio_set : decodeSyscall 30 ≡ ioprioSet
+unfolding decodeSyscall natEq
+decode_ioprio_set = refl
+
+decode_ioprio_get : decodeSyscall 31 ≡ ioprioGet
+unfolding decodeSyscall natEq
+decode_ioprio_get = refl
+
+decode_capget : decodeSyscall 90 ≡ capget
+unfolding decodeSyscall natEq
+decode_capget = refl
+
+decode_capset : decodeSyscall 91 ≡ capset
+unfolding decodeSyscall natEq
+decode_capset = refl
+
+decode_personality : decodeSyscall 92 ≡ personality
+unfolding decodeSyscall natEq
+decode_personality = refl
+
+run_ioprio_set_code : (runSyscall demoProcMetaTable callIoprioSetIdle).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoprioSet Table-ioprioSetLoop
+  IoprioValid IoprioMatch Table-setProcess natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds pmMem callIoprioSetIdle
+run_ioprio_set_code = refl
+
+run_ioprio_set_value : (runSyscall demoProcMetaTable callIoprioSetIdle).0.current.ioPriority ≡ 24576
+unfolding runSyscall decodeSyscall dispatch SysIoprioSet Table-ioprioSetLoop
+  IoprioValid IoprioMatch Table-setProcess natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds pmMem callIoprioSetIdle
+run_ioprio_set_value = refl
+
+run_ioprio_get_default : (runSyscall demoProcMetaTable callIoprioGet).1 ≡ ioprioDefault
+unfolding runSyscall decodeSyscall dispatch SysIoprioGet Table-ioprioGetLoop
+  IoprioMatch natEq natLe errnoValue demoProcMetaTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds pmMem callIoprioGet
+run_ioprio_get_default = refl
+
+run_ioprio_get_pgrp : (runSyscall demoProcMetaTable callIoprioGetPgrp).1 ≡ ioprioDefault
+unfolding runSyscall decodeSyscall dispatch SysIoprioGet Table-ioprioGetLoop
+  IoprioMatch natEq natLe errnoValue demoProcMetaTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds pmMem callIoprioGetPgrp
+run_ioprio_get_pgrp = refl
+
+run_ioprio_set_bad_which : (runSyscall demoProcMetaTable callIoprioSetBadWhich).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoprioSet IoprioValid IoprioMatch
+  natEq natLe errnoValue demoProcMetaTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds pmMem callIoprioSetBadWhich
+run_ioprio_set_bad_which = refl
+
+run_ioprio_set_bad_class : (runSyscall demoProcMetaTable callIoprioSetBadClass).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoprioSet IoprioValid IoprioMatch
+  natEq natLe errnoValue demoProcMetaTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds pmMem callIoprioSetBadClass
+run_ioprio_set_bad_class = refl
+
+run_ioprio_set_missing : (runSyscall demoProcMetaTable callIoprioSetMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysIoprioSet Table-ioprioSetLoop
+  IoprioValid IoprioMatch natEq natLe errnoValue demoProcMetaTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds pmMem callIoprioSetMissing
+run_ioprio_set_missing = refl
+
+run_ioprio_get_missing : (runSyscall demoProcMetaTable callIoprioGetMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysIoprioGet Table-ioprioGetLoop
+  IoprioMatch natEq natLe errnoValue demoProcMetaTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds pmMem callIoprioGetMissing
+run_ioprio_get_missing = refl
+
+run_capget_code : (runSyscall demoProcMetaTable callCapget).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCapget CapabilityWords CapabilityWrite
+  CapabilityLow CapabilityHigh Memory-read Memory-write Table-processExists
+  Table-targetProcess Table-putCurrent Process-setMemory natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  pmMem callCapget
+run_capget_code = refl
+
+run_capget_eff_low : Memory-read (runSyscall demoProcMetaTable callCapget).0.current.memory 410 ≡ 4294967295
+unfolding runSyscall decodeSyscall dispatch SysCapget CapabilityWords CapabilityWrite
+  CapabilityLow CapabilityHigh Memory-read Memory-write Table-processExists
+  Table-targetProcess Table-putCurrent Process-setMemory natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  pmMem callCapget
+run_capget_eff_low = refl
+
+run_capget_perm_high : Memory-read (runSyscall demoProcMetaTable callCapget).0.current.memory 414 ≡ 511
+unfolding runSyscall decodeSyscall dispatch SysCapget CapabilityWords CapabilityWrite
+  CapabilityLow CapabilityHigh Memory-read Memory-write Table-processExists
+  Table-targetProcess Table-putCurrent Process-setMemory natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  pmMem callCapget
+run_capget_perm_high = refl
+
+run_capget_null_hdr : (runSyscall demoProcMetaTable callCapgetNullHdr).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysCapget natEq errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds pmMem callCapgetNullHdr
+run_capget_null_hdr = refl
+
+run_capget_null_data : (runSyscall demoProcMetaTable callCapgetNullData).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysCapget CapabilityWords Memory-read
+  natEq natLe errnoValue demoProcMetaTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds pmMem callCapgetNullData Memory-write
+run_capget_null_data = refl
+
+run_capget_bad_ver : (runSyscall demoProcMetaTable callCapgetBadVer).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysCapget CapabilityWords Memory-read
+  Memory-write Table-putCurrent Process-setMemory natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  pmMem callCapgetBadVer
+run_capget_bad_ver = refl
+
+run_capget_bad_ver_update : Memory-read (runSyscall demoProcMetaTable callCapgetBadVer).0.current.memory 420 ≡ capVersion3
+unfolding runSyscall decodeSyscall dispatch SysCapget CapabilityWords Memory-read
+  Memory-write Table-putCurrent Process-setMemory natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  pmMem callCapgetBadVer
+run_capget_bad_ver_update = refl
+
+run_capset_code : (runSyscall demoProcMetaTable callCapset).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysCapset CapabilityWords CapabilityRead
+  CapabilityLow natEq natLe errnoValue demoProcMetaTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds pmMem callCapset Memory-read Memory-write
+run_capset_code = refl
+
+run_capset_eff : (runSyscall demoProcMetaTable callCapset).0.current.capEffective ≡ 1
+unfolding runSyscall decodeSyscall dispatch SysCapset CapabilityWords CapabilityRead
+  CapabilityLow Table-putCurrent natEq natLe errnoValue demoProcMetaTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds pmMem callCapset Memory-read Memory-write
+run_capset_eff = refl
+
+run_capset_perm : (runSyscall demoProcMetaTable callCapset).0.current.capPermitted ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysCapset CapabilityWords CapabilityRead
+  CapabilityLow Table-putCurrent natEq natLe errnoValue demoProcMetaTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds pmMem callCapset Memory-read Memory-write
+run_capset_perm = refl
+
+run_capset_bad_subset : (runSyscall demoProcMetaTable callCapsetBadSubset).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysCapset CapabilityWords CapabilityRead
+  CapabilityLow natEq natLe errnoValue demoProcMetaTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds pmMem callCapsetBadSubset Memory-read Memory-write
+run_capset_bad_subset = refl
+
+run_capset_bad_pid : (runSyscall demoProcMetaTable callCapsetBadPid).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysCapset CapabilityWords Memory-read
+  natEq natLe errnoValue demoProcMetaTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds pmMem callCapsetBadPid Memory-write
+run_capset_bad_pid = refl
+
+run_personality_get : (runSyscall demoProcMetaTable callPersonalityGet).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPersonality natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds pmMem callPersonalityGet
+run_personality_get = refl
+
+run_personality_set_code : (runSyscall demoProcMetaTable callPersonalitySet).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPersonality Table-putCurrent natEq
+  natLe errnoValue demoProcMetaTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds pmMem callPersonalitySet
+run_personality_set_code = refl
+
+run_personality_set_value : (runSyscall demoProcMetaTable callPersonalitySet).0.current.personality ≡ 262144
+unfolding runSyscall decodeSyscall dispatch SysPersonality Table-putCurrent natEq
+  natLe errnoValue demoProcMetaTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds pmMem callPersonalitySet
+run_personality_set_value = refl
+
+run_personality_bad : (runSyscall demoProcMetaTable callPersonalityBad).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPersonality natEq natLe errnoValue
+  demoProcMetaTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds pmMem callPersonalityBad
+run_personality_bad = refl

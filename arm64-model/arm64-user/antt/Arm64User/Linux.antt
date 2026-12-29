@@ -1918,3 +1918,50 @@ abbrev pub mpolMFMoveAll : ℕ
 mpolMFMoveAll = 4
 abbrev pub mpolMFSupportedFlagsMask : ℕ
 mpolMFSupportedFlagsMask = 7
+
+abbrev pub sysIoprioSet : ℕ
+sysIoprioSet = 30
+abbrev pub sysIoprioGet : ℕ
+sysIoprioGet = 31
+abbrev pub ioprioClassShift : ℕ
+ioprioClassShift = 13
+abbrev pub ioprioClassMask : ℕ
+ioprioClassMask = 7
+abbrev pub ioprioPrioMask : ℕ
+ioprioPrioMask = 8191
+abbrev pub ioprioClassNone : ℕ
+ioprioClassNone = 0
+abbrev pub ioprioClassRt : ℕ
+ioprioClassRt = 1
+abbrev pub ioprioClassBe : ℕ
+ioprioClassBe = 2
+abbrev pub ioprioClassIdle : ℕ
+ioprioClassIdle = 3
+abbrev pub ioprioWhoProcess : ℕ
+ioprioWhoProcess = 1
+abbrev pub ioprioWhoPgrp : ℕ
+ioprioWhoPgrp = 2
+abbrev pub ioprioWhoUser : ℕ
+ioprioWhoUser = 3
+abbrev pub ioprioLevelMask : ℕ
+ioprioLevelMask = 7
+abbrev pub ioprioDefault : ℕ
+ioprioDefault = 16388
+abbrev pub sysCapget : ℕ
+sysCapget = 90
+abbrev pub sysCapset : ℕ
+sysCapset = 91
+abbrev pub capVersion1 : ℕ
+capVersion1 = 429392688
+abbrev pub capVersion2 : ℕ
+capVersion2 = 537333798
+abbrev pub capVersion3 : ℕ
+capVersion3 = 537396514
+abbrev pub capabilityFullMask : ℕ
+capabilityFullMask = 2199023255551
+abbrev pub sysPersonality : ℕ
+sysPersonality = 92
+abbrev pub personalityGet : ℕ
+personalityGet = 4294967295
+abbrev pub personalitySupportedMask : ℕ
+personalitySupportedMask = 268304639

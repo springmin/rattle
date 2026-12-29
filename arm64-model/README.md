@@ -11,7 +11,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
 | `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6041 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
-| `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (3934 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
+| `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (4068 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, ioprio_set/get priority and capability word-format/personality transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/process_meta/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
 | `arm64-demo` | Postfix expression -> AArch64 ELF64 compiler (`compile` executable) | Working demo + model-run proof examples |
 | `arm64-examples` | Assembly and clang -O2/-O3 C examples (integer, array, FP/FMA, SIMD clamp/scale/select) and larger freestanding C validation (quicksort/CRC32/SHA-256/matmul) executed through `arm64-run` | Phase 1/3/7 validation |
@@ -1595,6 +1595,11 @@ Implemented in `arm64/lean`:
   `setresuid`/`getresuid`/`setreuid`/`setresgid`/`getresgid`/`setregid`,
   `setuid`/`setgid`/`setfsuid`/`setfsgid`, privilege checks and supplementary
   `getgroups`/`setgroups`, tested in `Arm64Example/UserCred.lean`;
+  process metadata core `ioprio_set(30)`/`ioprio_get(31)` class/level/which
+  validation, process/pgrp/user matching and priority selection,
+  `capget(90)`/`capset(91)` version1/2/3 word formats, bit-range/subset
+  permission checks and capability-set updates, and `personality(92)`
+  query/set/flag validation, tested in `Arm64Example/UserProcessMeta.lean`;
   Linux shebang parsing
   (256-byte line,
   optional argument trimming, interpreter token), argv rewriting, recursive
@@ -1801,7 +1806,7 @@ Implemented in `arm64/lean`:
   Linux ABI extras, robust-list/rseq,
   prlimit64, fd/pipe and file/mmap tests (`arm64-examples/syscalls/linux_abi.S`,
   `robust_rseq.S`, `membarrier.S`, `prlimit64.S`, `fd_pipe.S`, `file_map.S`, `dir_path.S`,
-  `shebang_main.S`/`shebang_interp.S`, `execveat.S`, `pidfd.S`, `copy_file_range.S`, `process_vm.S`, `process_madvise.S`, `rlimit.S`, `futex_waitv.S`, `futex2.S`, `landlock.S`, `io_uring.S`, `mount_api.S`, `statmount.S`, `lsm.S`, `memory_extras.S`, `mempolicy.S`, `flock.S`, `memfd_secret.S`, `mincore.S`, `mremap.S`, `file_meta.S`, `pread_pwrite.S`,
+  `shebang_main.S`/`shebang_interp.S`, `execveat.S`, `pidfd.S`, `copy_file_range.S`, `process_vm.S`, `process_madvise.S`, `rlimit.S`, `futex_waitv.S`, `futex2.S`, `landlock.S`, `io_uring.S`, `mount_api.S`, `statmount.S`, `lsm.S`, `memory_extras.S`, `mempolicy.S`, `process_meta.S`, `flock.S`, `memfd_secret.S`, `mincore.S`, `mremap.S`, `file_meta.S`, `pread_pwrite.S`,
   `preadv_pwritev.S`, `preadv2.S`, `ioctl.S`, `file_advice.S`, `sendfile_sync.S`,
   `splice.S`, `inotify.S`, `posix_timer.S`, `xattr.S`, `utsname.S`, `cwd_faccessat.S`,
   `fchdir_fstat.S`, `file_perm.S`, `fchown.S`, `chip/chip_id.S`, `memops/prfm.S`,
@@ -2013,8 +2018,8 @@ Implemented in `arm64/lean`:
   core, `statmount`/`listmount` mount metadata/listing core, LSM
   get/set self attr and list modules core, memory-management
   `process_mrelease`/`set_mempolicy_home_node`/`cachestat`/`map_shadow_stack`
-  core, `mbind`/`get_mempolicy`/`set_mempolicy` core, Landlock
-  create_ruleset/add_rule/restrict_self
+  core, `mbind`/`get_mempolicy`/`set_mempolicy` core, process metadata
+  ioprio/capability/personality core, Landlock create_ruleset/add_rule/restrict_self
   core, `vmsplice`/`splice`/`tee`
   pipe-and-file zero-copy style transfers with iovec handling, explicit
   offset pointers, flag/mode validation and EOF/EAGAIN semantics,
@@ -2026,13 +2031,15 @@ Implemented in `arm64/lean`:
   `sendfile_sync.S`, `copy_file_range.S`, `process_vm.S`, `flock.S`,
   `memfd_secret.S`, `mincore.S`, `mremap.S`, `process_madvise.S`, `rlimit.S`,
   `futex_waitv.S`, `futex2.S`, `landlock.S`, `io_uring.S`, `mount_api.S`,
-  `statmount.S`, `lsm.S`, `memory_extras.S`, `mempolicy.S`, `splice.S` and
-  `xattr.S` (`preadv2.S`, `process_vm.S`, `memfd_secret.S`,
+  `statmount.S`, `lsm.S`, `memory_extras.S`, `mempolicy.S`, `process_meta.S`,
+  `splice.S` and `xattr.S` (`preadv2.S`, `process_vm.S`, `memfd_secret.S`,
   `process_madvise.S`, `futex_waitv.S`, `futex2.S`, `landlock.S`, `io_uring.S`,
-  `mount_api.S`, `statmount.S`, `lsm.S`, `memory_extras.S` and `mempolicy.S`
-  self-skip on ENOSYS because QEMU 8.2 user mode lacks syscalls 286/287,
-  270/271, 447, 440, 449, 454–456, 444–446, 425–427, 428–433/442, 457–458,
-  459–461, 448/450–451/453 and 235–237;
+  `mount_api.S`, `statmount.S`, `lsm.S`, `memory_extras.S`, `mempolicy.S` and
+  `process_meta.S` self-skip on ENOSYS because QEMU 8.2 user mode lacks
+  syscalls 286/287, 270/271, 447, 440, 449, 454–456, 444–446, 425–427,
+  428–433/442, 457–458, 459–461, 448/450–451/453 and 235–237, and
+  `process_meta.S` also self-skips when QEMU's initial capability set differs
+  from the model's full-set fixture;
   `copy_file_range.S` targets the model's copy semantics because QEMU 8.2
   reports 0 without copying; `mincore.S` tolerates QEMU's EFAULT on
   zero-length/NULL-vec and `mremap.S` tolerates QEMU's ENOMEM/EPERM edge

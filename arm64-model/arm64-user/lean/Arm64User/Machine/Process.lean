@@ -143,6 +143,11 @@ structure Process where
   mbindMode : UInt64 := 0
   mbindNodes : UInt64 := 0
   mbindFlags : UInt64 := 0
+  ioPriority : UInt64 := ioprioDefault
+  capEffective : UInt64 := capabilityFullMask
+  capPermitted : UInt64 := capabilityFullMask
+  capInheritable : UInt64 := 0
+  personality : UInt64 := 0
 deriving Inhabited
 
 /-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
@@ -8575,6 +8580,179 @@ def ProcessTable.mbindSyscall (t : ProcessTable) (pid addr len mode nodemask max
                                 mbindFlags := flags }
             (t.replaceProcess pid p', 0)
 
+def ioprioValid (v : UInt64) : Bool :=
+  if v > 0xFFFF then false
+  else
+    let cls := (v >>> ioprioClassShift) &&& ioprioClassMask
+    if cls > ioprioClassIdle then false
+    else if cls == ioprioClassNone then v == 0
+    else if cls == ioprioClassIdle then (v &&& ioprioPrioMask) == 0
+    else true
+
+def ioprioClassRank (c : UInt64) : Nat :=
+  if c == ioprioClassRt then 3
+  else if c == ioprioClassBe then 2
+  else if c == ioprioClassNone then 1
+  else 0
+
+def ioprioBetter (a b : UInt64) : Bool :=
+  let ca := (a >>> ioprioClassShift) &&& ioprioClassMask
+  let cb := (b >>> ioprioClassShift) &&& ioprioClassMask
+  if ioprioClassRank ca != ioprioClassRank cb then
+    ioprioClassRank ca > ioprioClassRank cb
+  else if ca == ioprioClassRt || ca == ioprioClassBe then
+    (a &&& ioprioLevelMask) < (b &&& ioprioLevelMask)
+  else false
+
+def ProcessTable.ioprioSetSyscall (t : ProcessTable) (pid which who ioprio : UInt64) :
+    ProcessTable × UInt64 :=
+  if which != ioprioWhoProcess && which != ioprioWhoPgrp && which != ioprioWhoUser then
+    (t, errnoValue einval)
+  else if !ioprioValid ioprio then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some caller =>
+        let matchPred : Process → Bool :=
+          if which == ioprioWhoProcess then
+            fun p => p.pid == (if who == 0 then pid else who)
+          else if which == ioprioWhoPgrp then
+            fun p => p.pgid == (if who == 0 then caller.pgid else who)
+          else fun p => p.uid == (if who == 0 then caller.uid else who)
+        if !t.entries.any (fun e => matchPred e.2) then (t, errnoValue esrch)
+        else
+          let entries' := t.entries.map (fun e =>
+            if matchPred e.2 then (e.1, { e.2 with ioPriority := ioprio }) else e)
+          ({ t with entries := entries' }, 0)
+
+def ProcessTable.ioprioGetSyscall (t : ProcessTable) (pid which who : UInt64) :
+    ProcessTable × UInt64 :=
+  if which != ioprioWhoProcess && which != ioprioWhoPgrp && which != ioprioWhoUser then
+    (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some caller =>
+        let matchPred : Process → Bool :=
+          if which == ioprioWhoProcess then
+            fun p => p.pid == (if who == 0 then pid else who)
+          else if which == ioprioWhoPgrp then
+            fun p => p.pgid == (if who == 0 then caller.pgid else who)
+          else fun p => p.uid == (if who == 0 then caller.uid else who)
+        let matched := (t.entries.filter (fun e => matchPred e.2)).map (·.2)
+        match matched with
+        | [] => (t, errnoValue esrch)
+        | p0 :: rest =>
+            let best := rest.foldl (fun acc p =>
+              if ioprioBetter p.ioPriority acc then p.ioPriority else acc) p0.ioPriority
+            (t, best)
+
+def capWordsForVersion : UInt64 → Option Nat
+  | v => if v == capVersion1 then some 1
+         else if v == capVersion2 || v == capVersion3 then some 2
+         else none
+
+private def capWriteSet (mem : Memory) (base eff perm inh : UInt64) (words : Nat) : Memory :=
+  let lo := 0xFFFFFFFF
+  let m := (mem.write32 base (eff &&& lo).toUInt32)
+  let m := (m.write32 (base + 4) (perm &&& lo).toUInt32)
+  let m := (m.write32 (base + 8) (inh &&& lo).toUInt32)
+  if words <= 1 then m
+  else
+    let m := (m.write32 (base + 12) ((eff >>> 32).toUInt32))
+    let m := (m.write32 (base + 16) ((perm >>> 32).toUInt32))
+    m.write32 (base + 20) ((inh >>> 32).toUInt32)
+
+private def capReadSet (mem : Memory) (base : UInt64) (words : Nat) : UInt64 × UInt64 × UInt64 :=
+  let e0 := (mem.read32 base).toUInt64
+  let p0 := (mem.read32 (base + 4)).toUInt64
+  let i0 := (mem.read32 (base + 8)).toUInt64
+  if words <= 1 then (e0 &&& 0xFFFFFFFF, p0 &&& 0xFFFFFFFF, i0 &&& 0xFFFFFFFF)
+  else
+    let e1 := (mem.read32 (base + 12)).toUInt64
+    let p1 := (mem.read32 (base + 16)).toUInt64
+    let i1 := (mem.read32 (base + 20)).toUInt64
+    (e0 ||| (e1 <<< 32), p0 ||| (p1 <<< 32), i0 ||| (i1 <<< 32))
+
+def ProcessTable.capgetSyscall (t : ProcessTable) (pid hdrp datap : UInt64) :
+    ProcessTable × UInt64 :=
+  if hdrp == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let version := (mem.read32 hdrp).toUInt64
+        match capWordsForVersion version with
+        | none =>
+            let mem' := mem.write32 hdrp capVersion3.toUInt32
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem' } } }
+            (t.replaceProcess pid p', errnoValue einval)
+        | some words =>
+            if datap == 0 then (t, errnoValue efault)
+            else
+              let hdrPid := (mem.read32 (hdrp + 4)).toUInt64
+              if hdrPid > 0x7FFFFFFF then (t, errnoValue einval)
+              else
+                let targetPid := if hdrPid == 0 then pid else hdrPid
+                match t.find? targetPid with
+                | none => (t, errnoValue esrch)
+                | some target =>
+                    let mem' := capWriteSet mem datap target.capEffective
+                      target.capPermitted target.capInheritable words
+                    let p' := { p with machine := { p.machine with
+                      cpu := { p.machine.cpu with mem := mem' } } }
+                    (t.replaceProcess pid p', 0)
+
+def ProcessTable.capsetSyscall (t : ProcessTable) (pid hdrp datap : UInt64) :
+    ProcessTable × UInt64 :=
+  if hdrp == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let version := (mem.read32 hdrp).toUInt64
+        match capWordsForVersion version with
+        | none =>
+            let mem' := mem.write32 hdrp capVersion3.toUInt32
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem' } } }
+            (t.replaceProcess pid p', errnoValue einval)
+        | some words =>
+            if datap == 0 then (t, errnoValue efault)
+            else
+              let hdrPid := (mem.read32 (hdrp + 4)).toUInt64
+              if hdrPid != 0 && hdrPid != p.tid && hdrPid != p.pid then
+                (t, errnoValue eperm)
+              else
+                let (eff, perm, inh) := capReadSet mem datap words
+                if (eff ||| perm ||| inh) &&& ~~~capabilityFullMask != 0 then
+                  (t, errnoValue einval)
+                else if (eff &&& ~~~perm) != 0 then (t, errnoValue eperm)
+                else if (perm &&& ~~~p.capPermitted) != 0 then
+                  (t, errnoValue eperm)
+                else if (inh &&& ~~~(p.capInheritable ||| p.capPermitted)) != 0 then
+                  (t, errnoValue eperm)
+                else
+                  let p' := { p with capEffective := eff, capPermitted := perm,
+                                     capInheritable := inh }
+                  (t.replaceProcess pid p', 0)
+
+def ProcessTable.personalitySyscall (t : ProcessTable) (pid persona : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if persona == personalityGet then (t, p.personality)
+      else if (persona &&& ~~~personalitySupportedMask) != 0 then
+        (t, errnoValue einval)
+      else
+        let old := p.personality
+        let p' := { p with personality := persona }
+        (t.replaceProcess pid p', old)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -8942,6 +9120,16 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .setdomainname ptr len => t.setDomainnameSyscall pid ptr len
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
+      | .unknown nr a0 a1 a2 =>
+          if nr == sysIoprioSet then t.ioprioSetSyscall pid a0 a1 a2
+          else if nr == sysIoprioGet then t.ioprioGetSyscall pid a0 a1
+          else if nr == sysCapget then t.capgetSyscall pid a0 a1
+          else if nr == sysCapset then t.capsetSyscall pid a0 a1
+          else if nr == sysPersonality then t.personalitySyscall pid a0
+          else
+            let (p', r) := p.applySyscall sys
+            let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
+            ({ t with entries := entries' }, r)
       | _ =>
           let (p', r) := p.applySyscall sys
           let entries' := t.entries.map (fun e => if e.1 == pid then (e.1, p') else e)
