@@ -2232,3 +2232,44 @@ abbrev pub adjOffsetSsRead : ℕ
 adjOffsetSsRead = 40961
 abbrev pub adjBasicModesMask : ℕ
 adjBasicModesMask = 29119
+
+abbrev pub sysAdjtimex : ℕ
+sysAdjtimex = 171
+abbrev pub sysAddKey : ℕ
+sysAddKey = 217
+abbrev pub sysRequestKey : ℕ
+sysRequestKey = 218
+abbrev pub sysKeyctl : ℕ
+sysKeyctl = 219
+abbrev pub sysNameToHandleAt : ℕ
+sysNameToHandleAt = 264
+abbrev pub sysOpenByHandleAt : ℕ
+sysOpenByHandleAt = 265
+abbrev pub keyMaxPayload : ℕ
+keyMaxPayload = 32767
+abbrev pub keyctlUpdate : ℕ
+keyctlUpdate = 2
+abbrev pub keyctlRevoke : ℕ
+keyctlRevoke = 3
+abbrev pub keyctlClear : ℕ
+keyctlClear = 7
+abbrev pub keyctlLink : ℕ
+keyctlLink = 8
+abbrev pub keyctlUnlink : ℕ
+keyctlUnlink = 9
+abbrev pub keyctlRead : ℕ
+keyctlRead = 11
+abbrev pub enokey : ℕ
+enokey = 126
+abbrev pub ekeyrevoked : ℕ
+ekeyrevoked = 128
+abbrev pub nameToHandleSupportedFlagsMask : ℕ
+nameToHandleSupportedFlagsMask = 5632
+abbrev pub maxHandleSz : ℕ
+maxHandleSz = 128
+abbrev pub fileHandleType : ℕ
+fileHandleType = 1
+abbrev pub fileHandleRequiredSize : ℕ
+fileHandleRequiredSize = 8
+abbrev pub estale : ℕ
+estale = 116

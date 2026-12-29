@@ -403,6 +403,46 @@ abbrev pub sysPkeyMprotect : ℕ
 sysPkeyMprotect = 288
 abbrev pub sysPkeyAlloc : ℕ
 sysPkeyAlloc = 289
+abbrev pub sysAdjtimex : ℕ
+sysAdjtimex = 171
+abbrev pub sysAddKey : ℕ
+sysAddKey = 217
+abbrev pub sysRequestKey : ℕ
+sysRequestKey = 218
+abbrev pub sysKeyctl : ℕ
+sysKeyctl = 219
+abbrev pub sysNameToHandleAt : ℕ
+sysNameToHandleAt = 264
+abbrev pub sysOpenByHandleAt : ℕ
+sysOpenByHandleAt = 265
+abbrev pub keyMaxPayload : ℕ
+keyMaxPayload = 32767
+abbrev pub keyctlUpdate : ℕ
+keyctlUpdate = 2
+abbrev pub keyctlRevoke : ℕ
+keyctlRevoke = 3
+abbrev pub keyctlClear : ℕ
+keyctlClear = 7
+abbrev pub keyctlLink : ℕ
+keyctlLink = 8
+abbrev pub keyctlUnlink : ℕ
+keyctlUnlink = 9
+abbrev pub keyctlRead : ℕ
+keyctlRead = 11
+abbrev pub enokey : ℕ
+enokey = 126
+abbrev pub ekeyrevoked : ℕ
+ekeyrevoked = 128
+abbrev pub nameToHandleSupportedFlagsMask : ℕ
+nameToHandleSupportedFlagsMask = 5632
+abbrev pub maxHandleSz : ℕ
+maxHandleSz = 128
+abbrev pub fileHandleType : ℕ
+fileHandleType = 1
+abbrev pub fileHandleRequiredSize : ℕ
+fileHandleRequiredSize = 8
+abbrev pub estale : ℕ
+estale = 116
 abbrev pub sysLookupDcookie : ℕ
 sysLookupDcookie = 18
 abbrev pub sysUmount2 : ℕ
@@ -1036,6 +1076,19 @@ pub record InotifyState : Type 0 where
 unfoldable pub InotifyState-empty : InotifyState
 InotifyState-empty = record { nonblock = false; watches = noWatch; events = noEvent }
 
+pub record KeyState : Type 0 where
+  present : Bool
+  keyType : ℕ
+  keyDesc : ℕ
+  keyring : ℕ
+  revoked : Bool
+  payloadLen : ℕ
+
+unfoldable pub KeyState-empty : KeyState
+KeyState-empty = record {
+  present = false; keyType = zero; keyDesc = zero; keyring = zero;
+  revoked = false; payloadLen = zero }
+
 pub record AioEvent : Type 0 where
   dat : ℕ
   obj : ℕ
@@ -1254,6 +1307,11 @@ pub record Table : Type 0 where
   timexModes : ℕ
   timexOffset : ℕ
   timexStatus : ℕ
+  keys : (keyId : ℕ) → KeyState
+  keyData : (keyId : ℕ) → Memory
+  nextKeyId : ℕ
+  handles : (handleId : ℕ) → ℕ
+  nextHandleId : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1302,7 +1360,12 @@ Table-empty = record {
   nextAioId = one;
   timexModes = zero;
   timexOffset = zero;
-  timexStatus = zero }
+  timexStatus = zero;
+  keys = λ _. KeyState-empty;
+  keyData = λ _. Memory-empty;
+  nextKeyId = one;
+  handles = λ _. zero;
+  nextHandleId = one }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1351,7 +1414,12 @@ Table-initial = record {
   nextAioId = one;
   timexModes = zero;
   timexOffset = zero;
-  timexStatus = zero }
+  timexStatus = zero;
+  keys = λ _. KeyState-empty;
+  keyData = λ _. Memory-empty;
+  nextKeyId = one;
+  handles = λ _. zero;
+  nextHandleId = one }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -1573,6 +1641,12 @@ pub data SyscallName : Type 0 where
   restartSyscall : SyscallName
   clockAdjtime : SyscallName
   kcmp : SyscallName
+  adjtimex : SyscallName
+  addKey : SyscallName
+  requestKey : SyscallName
+  keyctl : SyscallName
+  nameToHandleAt : SyscallName
+  openByHandleAt : SyscallName
   unknown : SyscallName
 
 
@@ -1710,7 +1784,13 @@ decodeSyscall number =
   (cond (natEq number 128) restartSyscall
   (cond (natEq number 266) clockAdjtime
   (cond (natEq number 272) kcmp
-  (cond (natEq number 405) clockAdjtime unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 405) clockAdjtime
+  (cond (natEq number 171) adjtimex
+  (cond (natEq number 217) addKey
+  (cond (natEq number 218) requestKey
+  (cond (natEq number 219) keyctl
+  (cond (natEq number 264) nameToHandleAt
+  (cond (natEq number 265) openByHandleAt unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -4885,6 +4965,209 @@ SysClockAdjtime t c =
          (t, errnoValue 22)))
     (t, errnoValue 22)
 
+unfoldable pub Table-keySet : (t : Table) (keyId : ℕ) (k : KeyState) → Table
+Table-keySet t keyId k =
+  record t { keys = λ x. cond (natEq x keyId) k (t.keys x) }
+
+unfoldable pub Table-keyDataSet : (t : Table) (keyId : ℕ) (m : Memory) → Table
+Table-keyDataSet t keyId m =
+  record t { keyData = λ x. cond (natEq x keyId) m (t.keyData x) }
+
+unfoldable pub KeyFindByKeyring : (t : Table) (typ desc keyring fuel id : ℕ) → ℕ
+KeyFindByKeyring t typ desc keyring zero id = zero
+KeyFindByKeyring t typ desc keyring (suc k) id =
+  let key = t.keys id in
+  cond key.present
+    (cond (cond (natEq key.keyType typ) (natEq key.keyDesc desc) false)
+      (cond (natEq key.keyring keyring) id
+        (KeyFindByKeyring t typ desc keyring k (id + one)))
+      (KeyFindByKeyring t typ desc keyring k (id + one)))
+    (KeyFindByKeyring t typ desc keyring k (id + one))
+
+unfoldable pub KeyFindByDesc : (t : Table) (typ desc fuel id : ℕ) → ℕ
+KeyFindByDesc t typ desc zero id = zero
+KeyFindByDesc t typ desc (suc k) id =
+  let key = t.keys id in
+  cond key.present
+    (cond (cond (natEq key.keyType typ) (natEq key.keyDesc desc) false)
+      (cond key.revoked (KeyFindByDesc t typ desc k (id + one)) id)
+      (KeyFindByDesc t typ desc k (id + one)))
+    (KeyFindByDesc t typ desc k (id + one))
+
+unfoldable pub KeyHasKeyring : (t : Table) (keyring fuel id : ℕ) → Bool
+KeyHasKeyring t keyring zero id = false
+KeyHasKeyring t keyring (suc k) id =
+  let key = t.keys id in
+  cond key.present
+    (cond (natEq key.keyring keyring) true
+      (KeyHasKeyring t keyring k (id + one)))
+    (KeyHasKeyring t keyring k (id + one))
+
+unfoldable pub Table-clearKeyring : (t : Table) (keyring fuel id : ℕ) → Table
+Table-clearKeyring t keyring zero id = t
+Table-clearKeyring t keyring (suc k) id =
+  let key = t.keys id in
+  let t1 = cond key.present
+    (cond (natEq key.keyring keyring) (Table-keySet t id KeyState-empty) t) t in
+  Table-clearKeyring t1 keyring k (id + one)
+
+unfoldable pub SysAddKey : (t : Table) (c : Call) → Table × ℕ
+SysAddKey t c =
+  cond (cond (natEq c.a0 zero) true (natEq c.a1 zero)) (t, errnoValue 14)
+    (cond (natLe c.a3 keyMaxPayload)
+      (cond (cond (natEq c.a3 zero) false (natEq c.a2 zero)) (t, errnoValue 14)
+        (let existing = KeyFindByKeyring t c.a0 c.a1 c.a4 t.nextKeyId one in
+         cond (natEq existing zero)
+           (let id = t.nextKeyId in
+            let k : KeyState = record KeyState-empty {
+              present = true; keyType = c.a0; keyDesc = c.a1;
+              keyring = c.a4; payloadLen = c.a3 } in
+            let t1 = Table-keySet t id k in
+            let t1 = Table-keyDataSet t1 id
+              (Memory-copy t.current.memory c.a2 Memory-empty zero c.a3) in
+            (record t1 { nextKeyId = id + one }, id))
+           (let old = t.keys existing in
+            cond old.revoked (t, errnoValue 128)
+              (let old' = record old { payloadLen = c.a3 } in
+               let t1 = Table-keySet t existing old' in
+               let t1 = Table-keyDataSet t1 existing
+                 (Memory-copy t.current.memory c.a2 Memory-empty zero c.a3) in
+               (t1, existing)))))
+      (t, errnoValue 22))
+
+unfoldable pub SysRequestKey : (t : Table) (c : Call) → Table × ℕ
+SysRequestKey t c =
+  cond (cond (natEq c.a0 zero) true (natEq c.a1 zero)) (t, errnoValue 14)
+    (let id = KeyFindByDesc t c.a0 c.a1 t.nextKeyId one in
+     cond (natEq id zero) (t, errnoValue 126) (t, id))
+
+unfoldable pub SysKeyctl : (t : Table) (c : Call) → Table × ℕ
+SysKeyctl t c =
+  cond (natEq c.a0 keyctlUpdate)
+    (let key = t.keys c.a1 in
+     cond key.present
+       (cond key.revoked (t, errnoValue 128)
+         (cond (natLe c.a3 keyMaxPayload)
+           (cond (cond (natEq c.a3 zero) false (natEq c.a2 zero))
+             (t, errnoValue 14)
+             (let key' = record key { payloadLen = c.a3 } in
+              let t1 = Table-keySet t c.a1 key' in
+              let t1 = Table-keyDataSet t1 c.a1
+                (Memory-copy t.current.memory c.a2 Memory-empty zero c.a3) in
+              (t1, zero)))
+           (t, errnoValue 22)))
+       (t, errnoValue 126))
+    (cond (natEq c.a0 keyctlRevoke)
+      (let key = t.keys c.a1 in
+       cond key.present
+         (Table-keySet t c.a1 (record key { revoked = true }), zero)
+         (t, errnoValue 126))
+      (cond (natEq c.a0 keyctlRead)
+        (let key = t.keys c.a1 in
+         cond key.present
+           (cond key.revoked (t, errnoValue 128)
+             (cond (natEq c.a2 zero) (t, key.payloadLen)
+               (cond (natLe key.payloadLen c.a3)
+                 (let mem = Memory-copy (t.keyData c.a1) zero
+                    t.current.memory c.a2 key.payloadLen in
+                  let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+                  (t1, key.payloadLen))
+                 (t, errnoValue 34))))
+           (t, errnoValue 126))
+        (cond (natEq c.a0 keyctlLink)
+          (let key = t.keys c.a1 in
+           cond key.present
+             (Table-keySet t c.a1 (record key { keyring = c.a2 }), zero)
+             (t, errnoValue 126))
+          (cond (natEq c.a0 keyctlUnlink)
+            (let key = t.keys c.a1 in
+             cond key.present
+               (cond (natEq key.keyring c.a2)
+                 (Table-keySet t c.a1 (record key { keyring = zero }), zero)
+                 (t, errnoValue 126))
+               (t, errnoValue 126))
+            (cond (natEq c.a0 keyctlClear)
+              (cond (KeyHasKeyring t c.a1 t.nextKeyId one)
+                (Table-clearKeyring t c.a1 t.nextKeyId one, zero)
+                (t, errnoValue 126))
+              (t, errnoValue 95))))))
+
+unfoldable pub Table-findHandleByPath : (t : Table) (path fuel id : ℕ) → ℕ
+Table-findHandleByPath t path zero id = zero
+Table-findHandleByPath t path (suc k) id =
+  cond (natEq (t.handles id) path) id
+    (Table-findHandleByPath t path k (id + one))
+
+unfoldable pub SysNameToHandleAt : (t : Table) (c : Call) → Table × ℕ
+SysNameToHandleAt t c =
+  cond (natEq (bit_and c.a4 (18446744073709551615 - nameToHandleSupportedFlagsMask)) zero)
+    (cond (cond (natEq c.a1 zero) true
+            (cond (natEq c.a2 zero) true (natEq c.a3 zero)))
+      (t, errnoValue 14)
+      (let cap = Memory-read t.current.memory c.a2 in
+       cond (natLe cap maxHandleSz)
+         (cond (natLe fileHandleRequiredSize cap)
+           (let existing = Table-findHandleByPath t c.a1 t.nextHandleId one in
+            let id = cond (natEq existing zero) t.nextHandleId existing in
+            let t1 = cond (natEq existing zero)
+              (let hs' : (x : ℕ) → ℕ =
+                 λ x. cond (natEq x id) c.a1 (t.handles x) in
+               record t { handles = hs'; nextHandleId = id + one })
+              t in
+            let mem = Memory-write (Memory-write (Memory-write t.current.memory
+              c.a2 fileHandleRequiredSize) (c.a2 + one) fileHandleType)
+              (c.a2 + 2) id in
+            let mem = Memory-write mem c.a3 one in
+            let t2 = Table-putCurrent t1 (Process-setMemory t.current mem) in
+            (t2, zero))
+           (let mem = Memory-write (Memory-write t.current.memory
+             c.a2 fileHandleRequiredSize) c.a3 one in
+            let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+            (t1, errnoValue 75)))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
+unfoldable pub Table-handlePath : (t : Table) (hid fuel id : ℕ) → ℕ
+Table-handlePath t hid zero id = zero
+Table-handlePath t hid (suc k) id =
+  cond (natEq id hid) (t.handles id)
+    (Table-handlePath t hid k (id + one))
+
+unfoldable pub SysOpenByHandleAt : (t : Table) (c : Call) → Table × ℕ
+SysOpenByHandleAt t c =
+  cond (natEq c.a1 zero) (t, errnoValue 14)
+    (let bytes = Memory-read t.current.memory c.a1 in
+     let htype = Memory-read t.current.memory (c.a1 + one) in
+     let hid = Memory-read t.current.memory (c.a1 + 2) in
+     cond (cond (natLe fileHandleRequiredSize bytes) (natEq htype fileHandleType) false)
+       (cond (natEq c.a2 zero)
+         (cond (cond (natEq c.a0 atFdcwd) true
+                 (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a0).kind) zero) false true))
+           (cond (natEq (Table-handlePath t hid t.nextHandleId one) zero)
+             (t, errnoValue 116)
+             (let fds = t.current.fds in
+              let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+              let entry : FdEntry = record { kind = file t.nextFileId; cloexec = false } in
+              let fds' = FdTable-set fds fd entry in
+              let p' = Process-setFds t.current fds' in
+              let ofs' : (x : ℕ) → OpenFile =
+                λ x. cond (natEq x t.nextFileId) (OpenFile-default t.nextFileId)
+                  (t.openFiles x) in
+              let fdsData' : (x : ℕ) → Memory =
+                λ x. cond (natEq x t.nextFileId) Memory-empty (t.fileData x) in
+              let t1 = record t { openFiles = ofs'; fileData = fdsData';
+                nextFileId = t.nextFileId + one } in
+              (Table-putCurrent t1 p', fd)))
+           (t, errnoValue 9))
+         (t, errnoValue 22))
+       (t, errnoValue 22))
+
+unfoldable pub SysAdjtimex : (t : Table) (c : Call) → Table × ℕ
+SysAdjtimex t c =
+  SysClockAdjtime t (record {
+    number = c.number; a0 = clockRealtime; a1 = c.a0; a2 = c.a1;
+    a3 = c.a2; a4 = c.a3; a5 = c.a4 })
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -5000,6 +5283,12 @@ dispatch t c mountLegacy = SysMountLegacy t c
 dispatch t c restartSyscall = SysRestart t c
 dispatch t c clockAdjtime = SysClockAdjtime t c
 dispatch t c kcmp = SysKcmp t c
+dispatch t c adjtimex = SysAdjtimex t c
+dispatch t c addKey = SysAddKey t c
+dispatch t c requestKey = SysRequestKey t c
+dispatch t c keyctl = SysKeyctl t c
+dispatch t c nameToHandleAt = SysNameToHandleAt t c
+dispatch t c openByHandleAt = SysOpenByHandleAt t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -25160,3 +25449,319 @@ unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
   errnoValue demoM2KcmpPermTable demoM2NonRootTable demoM2Table demoTable
   Table-initial Process-initial Process-empty s0 demoFds demoM2Memory callM2KcmpPerm
 run_m2_kcmp_perm = refl
+
+unfoldable pub demoKhMemory : Memory
+demoKhMemory =
+  let m = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+    (Memory-write s0 300 300) 301 301) 302 302) 303 303) 304 304) 305 305 in
+  let m = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+    (Memory-write m 400 one) 401 2) 402 3) 405 7) 406 8) 407 9 in
+  let m = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+    (Memory-write m 500 zero) 501 zero) 502 zero) 600 zero) 601 zero) 602 zero in
+  let m = Memory-write (Memory-write m 610 zero) 700 zero in
+  Memory-write (Memory-write m 701 zero) 702 zero
+
+unfoldable pub demoKhTable : Table
+demoKhTable = record demoTable {
+  current = record demoTable.current { memory = demoKhMemory } }
+
+unfoldable pub demoKhSetMemory : Memory
+demoKhSetMemory =
+  Memory-write (Memory-write (Memory-write s0 700 17) 701 555) 702 3
+
+unfoldable pub demoKhSetTable : Table
+demoKhSetTable = record demoTable {
+  current = record demoTable.current { memory = demoKhSetMemory } }
+
+unfoldable pub callKhAddKey : Call
+callKhAddKey = record { number = 217; a0 = 300; a1 = 301; a2 = 400;
+  a3 = 3; a4 = 5; a5 = zero }
+
+unfoldable pub callKhRequestKey : Call
+callKhRequestKey = record { number = 218; a0 = 300; a1 = 301; a2 = zero;
+  a3 = 5; a4 = zero; a5 = zero }
+
+unfoldable pub callKhRequestMissing : Call
+callKhRequestMissing = record { number = 218; a0 = 300; a1 = 302; a2 = zero;
+  a3 = 5; a4 = zero; a5 = zero }
+
+unfoldable pub callKhKeyctlUpdate : Call
+callKhKeyctlUpdate = record { number = 219; a0 = 2; a1 = one; a2 = 405;
+  a3 = 2; a4 = zero; a5 = zero }
+
+unfoldable pub callKhKeyctlRead : Call
+callKhKeyctlRead = record { number = 219; a0 = 11; a1 = one; a2 = 500;
+  a3 = 4; a4 = zero; a5 = zero }
+
+unfoldable pub callKhKeyctlReadLen : Call
+callKhKeyctlReadLen = record { number = 219; a0 = 11; a1 = one; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhKeyctlRevoke : Call
+callKhKeyctlRevoke = record { number = 219; a0 = 3; a1 = one; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhKeyctlLink : Call
+callKhKeyctlLink = record { number = 219; a0 = 8; a1 = one; a2 = 6;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhKeyctlClear : Call
+callKhKeyctlClear = record { number = 219; a0 = 7; a1 = 5; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhKeyctlBadOp : Call
+callKhKeyctlBadOp = record { number = 219; a0 = 99; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhNameHandleOverflow : Call
+callKhNameHandleOverflow = record { number = 264; a0 = atFdcwd; a1 = 304;
+  a2 = 600; a3 = 610; a4 = zero; a5 = zero }
+
+unfoldable pub callKhNameHandle : Call
+callKhNameHandle = record { number = 264; a0 = atFdcwd; a1 = 304; a2 = 600;
+  a3 = 610; a4 = zero; a5 = zero }
+
+unfoldable pub callKhNameHandleBadFlags : Call
+callKhNameHandleBadFlags = record { number = 264; a0 = atFdcwd; a1 = 304;
+  a2 = 600; a3 = 610; a4 = one; a5 = zero }
+
+unfoldable pub callKhNameHandleNull : Call
+callKhNameHandleNull = record { number = 264; a0 = atFdcwd; a1 = zero;
+  a2 = 600; a3 = 610; a4 = zero; a5 = zero }
+
+unfoldable pub callKhOpenHandle : Call
+callKhOpenHandle = record { number = 265; a0 = atFdcwd; a1 = 600; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhOpenHandleBadMount : Call
+callKhOpenHandleBadMount = record { number = 265; a0 = 99; a1 = 600; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhAdjtimexQuery : Call
+callKhAdjtimexQuery = record { number = 171; a0 = 700; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callKhAdjtimexSet : Call
+callKhAdjtimexSet = record { number = 171; a0 = 700; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterKhAddKey : Table
+afterKhAddKey = (runSyscall demoKhTable callKhAddKey).0
+
+unfoldable pub afterKhUpdate : Table
+afterKhUpdate = (runSyscall afterKhAddKey callKhKeyctlUpdate).0
+
+unfoldable pub afterKhOverflow : Table
+afterKhOverflow = (runSyscall demoKhTable callKhNameHandleOverflow).0
+
+unfoldable pub afterKhHandle : Table
+afterKhHandle = (runSyscall afterKhOverflow callKhNameHandle).0
+
+unfoldable pub demoKhStaleTable : Table
+demoKhStaleTable = record afterKhHandle { handles = λ _. zero }
+
+decode_kh_adjtimex : decodeSyscall 171 ≡ adjtimex
+unfolding decodeSyscall natEq
+decode_kh_adjtimex = refl
+
+decode_kh_add_key : decodeSyscall 217 ≡ addKey
+unfolding decodeSyscall natEq
+decode_kh_add_key = refl
+
+decode_kh_request_key : decodeSyscall 218 ≡ requestKey
+unfolding decodeSyscall natEq
+decode_kh_request_key = refl
+
+decode_kh_keyctl : decodeSyscall 219 ≡ keyctl
+unfolding decodeSyscall natEq
+decode_kh_keyctl = refl
+
+decode_kh_name_to_handle : decodeSyscall 264 ≡ nameToHandleAt
+unfolding decodeSyscall natEq
+decode_kh_name_to_handle = refl
+
+decode_kh_open_by_handle : decodeSyscall 265 ≡ openByHandleAt
+unfolding decodeSyscall natEq
+decode_kh_open_by_handle = refl
+
+run_kh_add_key_id : (runSyscall demoKhTable callKhAddKey).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysAddKey KeyFindByKeyring
+  Table-keySet Table-keyDataSet Memory-copy Memory-empty natEq natLe errnoValue
+  demoKhTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoKhMemory callKhAddKey KeyState-empty
+run_kh_add_key_id = refl
+
+run_kh_add_key_payload : Memory-read ((runSyscall demoKhTable callKhAddKey).0.keyData one) zero ≡ one
+unfolding runSyscall decodeSyscall dispatch SysAddKey KeyFindByKeyring
+  Table-keySet Table-keyDataSet Memory-copy Memory-empty Memory-read natEq natLe
+  errnoValue demoKhTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds demoKhMemory callKhAddKey KeyState-empty Memory-write
+run_kh_add_key_payload = refl
+
+run_kh_request_key_found : (runSyscall afterKhAddKey callKhRequestKey).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysRequestKey SysAddKey
+  KeyFindByDesc KeyFindByKeyring Table-keySet Table-keyDataSet Memory-copy
+  Memory-empty natEq natLe errnoValue demoKhTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoKhMemory callKhRequestKey
+  afterKhAddKey callKhAddKey KeyState-empty
+run_kh_request_key_found = refl
+
+run_kh_request_key_missing : (runSyscall afterKhAddKey callKhRequestMissing).1 ≡ errnoValue 126
+unfolding runSyscall decodeSyscall dispatch SysRequestKey SysAddKey
+  KeyFindByDesc KeyFindByKeyring Table-keySet Table-keyDataSet Memory-copy
+  Memory-empty natEq natLe errnoValue demoKhTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoKhMemory callKhRequestMissing
+  afterKhAddKey callKhAddKey KeyState-empty
+run_kh_request_key_missing = refl
+
+run_kh_keyctl_update : (runSyscall afterKhAddKey callKhKeyctlUpdate).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  Table-keySet Table-keyDataSet Memory-copy Memory-empty natEq natLe errnoValue
+  demoKhTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoKhMemory callKhKeyctlUpdate afterKhAddKey callKhAddKey KeyState-empty
+run_kh_keyctl_update = refl
+
+run_kh_keyctl_read_len : (runSyscall afterKhAddKey callKhKeyctlReadLen).1 ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  Table-keySet Table-keyDataSet Memory-copy Memory-empty natEq natLe errnoValue
+  demoKhTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoKhMemory callKhKeyctlReadLen afterKhAddKey callKhAddKey KeyState-empty
+run_kh_keyctl_read_len = refl
+
+run_kh_keyctl_read_code : (runSyscall afterKhUpdate callKhKeyctlRead).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  KeyFindByDesc Table-keySet Table-keyDataSet Table-putCurrent Process-setMemory
+  Memory-copy Memory-empty natEq natLe errnoValue demoKhTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoKhMemory
+  callKhKeyctlRead afterKhUpdate callKhKeyctlUpdate afterKhAddKey callKhAddKey KeyState-empty
+run_kh_keyctl_read_code = refl
+
+run_kh_keyctl_read_data : Memory-read (runSyscall afterKhUpdate callKhKeyctlRead).0.current.memory 500 ≡ 7
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  Table-keySet Table-keyDataSet Table-putCurrent Process-setMemory Memory-copy
+  Memory-empty Memory-read natEq natLe errnoValue demoKhTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoKhMemory
+  callKhKeyctlRead afterKhUpdate callKhKeyctlUpdate afterKhAddKey callKhAddKey KeyState-empty Memory-write
+run_kh_keyctl_read_data = refl
+
+run_kh_keyctl_revoke : ((runSyscall afterKhAddKey callKhKeyctlRevoke).0.keys one).revoked ≡ true
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  Table-keySet Table-keyDataSet Memory-copy Memory-empty natEq natLe errnoValue
+  demoKhTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoKhMemory callKhKeyctlRevoke afterKhAddKey callKhAddKey KeyState-empty
+run_kh_keyctl_revoke = refl
+
+run_kh_keyctl_link : ((runSyscall afterKhAddKey callKhKeyctlLink).0.keys one).keyring ≡ 6
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  Table-keySet Table-keyDataSet Memory-copy Memory-empty natEq natLe errnoValue
+  demoKhTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoKhMemory callKhKeyctlLink afterKhAddKey callKhAddKey KeyState-empty
+run_kh_keyctl_link = refl
+
+run_kh_keyctl_clear : ((runSyscall afterKhAddKey callKhKeyctlClear).0.keys one).present ≡ false
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  KeyHasKeyring Table-clearKeyring Table-keySet Table-keyDataSet Memory-copy
+  Memory-empty natEq natLe errnoValue demoKhTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoKhMemory callKhKeyctlClear
+  afterKhAddKey callKhAddKey KeyState-empty
+run_kh_keyctl_clear = refl
+
+run_kh_keyctl_bad_op : (runSyscall demoKhTable callKhKeyctlBadOp).1 ≡ errnoValue 95
+unfolding runSyscall decodeSyscall dispatch SysKeyctl SysAddKey KeyFindByKeyring
+  KeyHasKeyring Table-clearKeyring Table-keySet Table-keyDataSet Memory-copy
+  Memory-empty natEq natLe errnoValue demoKhTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoKhMemory callKhKeyctlBadOp KeyState-empty
+run_kh_keyctl_bad_op = refl
+
+run_kh_handle_overflow_code : (runSyscall demoKhTable callKhNameHandleOverflow).1 ≡ errnoValue 75
+unfolding runSyscall decodeSyscall dispatch SysNameToHandleAt Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoKhTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoKhMemory
+  callKhNameHandleOverflow
+run_kh_handle_overflow_code = refl
+
+run_kh_handle_overflow_cap : Memory-read (runSyscall demoKhTable callKhNameHandleOverflow).0.current.memory 600 ≡ fileHandleRequiredSize
+unfolding runSyscall decodeSyscall dispatch SysNameToHandleAt Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoKhTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoKhMemory
+  callKhNameHandleOverflow
+run_kh_handle_overflow_cap = refl
+
+run_kh_name_handle_code : (runSyscall afterKhOverflow callKhNameHandle).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysNameToHandleAt Table-findHandleByPath
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe
+  errnoValue demoKhTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds demoKhMemory callKhNameHandle afterKhOverflow callKhNameHandleOverflow
+run_kh_name_handle_code = refl
+
+run_kh_name_handle_id : ((runSyscall afterKhOverflow callKhNameHandle).0.handles one) ≡ 304
+unfolding runSyscall decodeSyscall dispatch SysNameToHandleAt Table-findHandleByPath
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe
+  errnoValue demoKhTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds demoKhMemory callKhNameHandle afterKhOverflow callKhNameHandleOverflow
+run_kh_name_handle_id = refl
+
+run_kh_name_handle_bad_flags : (runSyscall demoKhTable callKhNameHandleBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysNameToHandleAt Table-findHandleByPath
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe
+  errnoValue demoKhTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds demoKhMemory callKhNameHandleBadFlags
+run_kh_name_handle_bad_flags = refl
+
+run_kh_name_handle_null : (runSyscall demoKhTable callKhNameHandleNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysNameToHandleAt Table-findHandleByPath
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe
+  errnoValue demoKhTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds demoKhMemory callKhNameHandleNull
+run_kh_name_handle_null = refl
+
+run_kh_open_handle_fd : (runSyscall afterKhHandle callKhOpenHandle).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch Table-handlePath SysOpenByHandleAt SysNameToHandleAt
+  Table-findHandleByPath Table-putCurrent Process-setMemory Process-setFds
+  FdTable-lookup FdTable-lowestFreeFrom FdTable-set FdKind-tag FdEntry-closed
+  OpenFile-default Memory-read Memory-write natEq natLe errnoValue demoKhTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoKhMemory
+  callKhOpenHandle afterKhHandle callKhNameHandle afterKhOverflow
+  callKhNameHandleOverflow FdTable-initial
+run_kh_open_handle_fd = refl
+
+run_kh_open_handle_stale : (runSyscall demoKhStaleTable callKhOpenHandle).1 ≡ errnoValue 116
+unfolding runSyscall decodeSyscall dispatch Table-handlePath SysOpenByHandleAt SysNameToHandleAt
+  Table-findHandleByPath Table-putCurrent Process-setMemory Process-setFds
+  FdTable-lookup FdTable-lowestFreeFrom FdTable-set FdKind-tag FdEntry-closed
+  OpenFile-default Memory-read Memory-write natEq natLe errnoValue demoKhTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoKhMemory
+  callKhOpenHandle afterKhHandle callKhNameHandle afterKhOverflow
+  callKhNameHandleOverflow demoKhStaleTable FdTable-initial
+run_kh_open_handle_stale = refl
+
+run_kh_open_handle_bad_mount : (runSyscall afterKhHandle callKhOpenHandleBadMount).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch Table-handlePath SysOpenByHandleAt SysNameToHandleAt
+  Table-findHandleByPath Table-putCurrent Process-setMemory Process-setFds
+  FdTable-lookup FdTable-lowestFreeFrom FdTable-set FdKind-tag FdEntry-closed
+  OpenFile-default Memory-read Memory-write natEq natLe errnoValue demoKhTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoKhMemory
+  callKhOpenHandleBadMount afterKhHandle callKhNameHandle afterKhOverflow
+  callKhNameHandleOverflow FdTable-initial
+run_kh_open_handle_bad_mount = refl
+
+run_kh_adjtimex_query_time : Memory-read (runSyscall demoKhTable callKhAdjtimexQuery).0.current.memory 703 ≡ 1700000000
+unfolding runSyscall decodeSyscall dispatch SysAdjtimex SysClockAdjtime
+  ClockIdAdjSupported AdjModeSupported Table-clockNow Memory-read Memory-write
+  Process-setMemory natEq natLe errnoValue demoKhTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoKhMemory callKhAdjtimexQuery
+run_kh_adjtimex_query_time = refl
+
+run_kh_adjtimex_set_offset : (runSyscall demoKhSetTable callKhAdjtimexSet).0.timexOffset ≡ 555
+unfolding runSyscall decodeSyscall dispatch SysAdjtimex SysClockAdjtime
+  ClockIdAdjSupported AdjModeSupported Table-clockNow Memory-read Memory-write
+  Process-setMemory natEq natLe errnoValue demoKhSetTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoKhSetMemory callKhAdjtimexSet
+run_kh_adjtimex_set_offset = refl
+
+run_kh_adjtimex_set_status : (runSyscall demoKhSetTable callKhAdjtimexSet).0.timexStatus ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysAdjtimex SysClockAdjtime
+  ClockIdAdjSupported AdjModeSupported Table-clockNow Memory-read Memory-write
+  Process-setMemory natEq natLe errnoValue demoKhSetTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoKhSetMemory callKhAdjtimexSet
+run_kh_adjtimex_set_status = refl

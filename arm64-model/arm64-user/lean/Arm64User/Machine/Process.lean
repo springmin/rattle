@@ -46,6 +46,15 @@ structure FutexWaiter where
 deriving DecidableEq, Repr, Inhabited
 
 /-- A blocked wait4 waiter (parent pid, child filter, status/rusage user buffers). -/
+structure KeyRecord where
+  id : UInt64 := 0
+  keyType : String := ""
+  description : String := ""
+  payload : List UInt8 := []
+  keyring : UInt64 := 0
+  revoked : Bool := false
+deriving Inhabited
+
 structure AioEvent where
   data : UInt64 := 0
   obj : UInt64 := 0
@@ -1203,6 +1212,10 @@ structure ProcessTable where
   timexModes : UInt64 := 0
   timexOffset : UInt64 := 0
   timexStatus : UInt64 := 0
+  keys : List KeyRecord := []
+  nextKeyId : UInt64 := 1
+  handles : List (UInt64 × String) := []
+  nextHandleId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -9438,6 +9451,193 @@ def ProcessTable.clockAdjtimeSyscall (t : ProcessTable) (pid clockId buf : UInt6
                               timexStatus := status' }
           (t1.replaceProcess pid p', 0)
 
+private def readUserBytesAt (mem : Memory) (addr : UInt64) (len : UInt64) : List UInt8 :=
+  (List.range (min len keyMaxPayload).toNat).map
+    (fun i => mem.read8 (addr + UInt64.ofNat i))
+
+def ProcessTable.addKeySyscall (t : ProcessTable) (pid typePtr descPtr payloadPtr plen
+    keyring : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if typePtr == 0 || descPtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem typePtr,
+              readCStringAt p.machine.cpu.mem descPtr with
+        | none, _ => (t, errnoValue efault)
+        | _, none => (t, errnoValue efault)
+        | some keyType, some descStr =>
+            if keyType == "" || descStr == "" then (t, errnoValue einval)
+            else if plen > keyMaxPayload then (t, errnoValue einval)
+            else if plen != 0 && payloadPtr == 0 then (t, errnoValue efault)
+            else
+              let payload := readUserBytesAt p.machine.cpu.mem payloadPtr plen
+              match t.keys.find? (fun k =>
+                  k.keyType == keyType && k.description == descStr && k.keyring == keyring) with
+              | some k =>
+                  if k.revoked then (t, errnoValue ekeyrevoked)
+                  else
+                    let k' := { k with payload := payload }
+                    let keys' := t.keys.map (fun e => if e.id == k.id then k' else e)
+                    ({ t with keys := keys' }, k.id)
+              | none =>
+                  let id := t.nextKeyId
+                  let k : KeyRecord := {
+                    id := id
+                    keyType := keyType
+                    description := descStr
+                    payload := payload
+                    keyring := keyring
+                    revoked := false }
+                  ({ t with keys := t.keys ++ [k], nextKeyId := id + 1 }, id)
+
+def ProcessTable.requestKeySyscall (t : ProcessTable) (pid typePtr descPtr calloutPtr
+    destKeyring : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := destKeyring
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if typePtr == 0 || descPtr == 0 then (t, errnoValue efault)
+      else if calloutPtr != 0 && (readCStringAt p.machine.cpu.mem calloutPtr).isNone then
+        (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem typePtr,
+              readCStringAt p.machine.cpu.mem descPtr with
+        | none, _ => (t, errnoValue efault)
+        | _, none => (t, errnoValue efault)
+        | some keyType, some descStr =>
+            if keyType == "" || descStr == "" then (t, errnoValue einval)
+            else
+              match t.keys.find? (fun k =>
+                  k.keyType == keyType && k.description == descStr && !k.revoked) with
+              | some k => (t, k.id)
+              | none => (t, errnoValue enokey)
+
+def ProcessTable.keyctlSyscall (t : ProcessTable) (pid op arg2 arg3 arg4 arg5 : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := arg5
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if op == keyctlUpdate then
+        match t.keys.find? (fun k => k.id == arg2) with
+        | none => (t, errnoValue enokey)
+        | some k =>
+            if k.revoked then (t, errnoValue ekeyrevoked)
+            else if arg4 > keyMaxPayload then (t, errnoValue einval)
+            else if arg4 != 0 && arg3 == 0 then (t, errnoValue efault)
+            else
+              let payload := readUserBytesAt p.machine.cpu.mem arg3 arg4
+              let k' := { k with payload := payload }
+              ({ t with keys := t.keys.map (fun e => if e.id == k.id then k' else e) }, 0)
+      else if op == keyctlRevoke then
+        match t.keys.find? (fun k => k.id == arg2) with
+        | none => (t, errnoValue enokey)
+        | some k =>
+            let k' := { k with revoked := true }
+            ({ t with keys := t.keys.map (fun e => if e.id == k.id then k' else e) }, 0)
+      else if op == keyctlRead then
+        match t.keys.find? (fun k => k.id == arg2) with
+        | none => (t, errnoValue enokey)
+        | some k =>
+            if k.revoked then (t, errnoValue ekeyrevoked)
+            else
+              let plen := UInt64.ofNat k.payload.length
+              if arg3 == 0 then (t, plen)
+              else if arg4 < plen then (t, errnoValue erange)
+              else
+                let mem := fdWriteBytesAt p.machine.cpu.mem arg3 k.payload
+                let p' := { p with machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem } } }
+                (t.replaceProcess pid p', plen)
+      else if op == keyctlLink then
+        match t.keys.find? (fun k => k.id == arg2) with
+        | none => (t, errnoValue enokey)
+        | some k =>
+            let k' := { k with keyring := arg3 }
+            ({ t with keys := t.keys.map (fun e => if e.id == k.id then k' else e) }, 0)
+      else if op == keyctlUnlink then
+        match t.keys.find? (fun k => k.id == arg2) with
+        | none => (t, errnoValue enokey)
+        | some k =>
+            if k.keyring != arg3 then (t, errnoValue enokey)
+            else
+              let k' := { k with keyring := 0 }
+              ({ t with keys := t.keys.map (fun e => if e.id == k.id then k' else e) }, 0)
+      else if op == keyctlClear then
+        if (t.keys.find? (fun k => k.keyring == arg2)).isNone then
+          (t, errnoValue enokey)
+        else ({ t with keys := t.keys.filter (fun k => k.keyring != arg2) }, 0)
+      else (t, errnoValue eopnotsupp)
+
+def ProcessTable.nameToHandleAtSyscall (t : ProcessTable) (pid dirfd pathPtr handlePtr
+    mountPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := dirfd
+  if (flags &&& ~~~nameToHandleSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if pathPtr == 0 || handlePtr == 0 || mountPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let path := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+            if path == "" then (t, errnoValue enoent)
+            else if !t.pathExists path then (t, errnoValue enoent)
+            else
+              let mem := p.machine.cpu.mem
+              let cap := (mem.read32 handlePtr).toUInt64
+              if cap > maxHandleSz then (t, errnoValue einval)
+              else
+                let mem1 := mem.write32 mountPtr (1 : UInt32)
+                if cap < fileHandleRequiredSize then
+                  let mem2 := mem1.write32 handlePtr fileHandleRequiredSize.toUInt32
+                  let p' := { p with machine := { p.machine with
+                    cpu := { p.machine.cpu with mem := mem2 } } }
+                  (t.replaceProcess pid p', errnoValue eoverflow)
+                else
+                  let existing := t.handles.find? (fun e => e.2 == path)
+                  let (id, t1) :=
+                    match existing with
+                    | some (hid, _) => (hid, t)
+                    | none =>
+                        (t.nextHandleId,
+                         { t with handles := t.handles ++ [(t.nextHandleId, path)],
+                                  nextHandleId := t.nextHandleId + 1 })
+                  let mem2 := mem1.write32 handlePtr fileHandleRequiredSize.toUInt32
+                  let mem3 := mem2.write32 (handlePtr + 4) fileHandleType.toUInt32
+                  let mem4 := mem3.write64 (handlePtr + 8) id
+                  let p' := { p with machine := { p.machine with
+                    cpu := { p.machine.cpu with mem := mem4 } } }
+                  (t1.replaceProcess pid p', 0)
+
+def ProcessTable.openByHandleAtSyscall (t : ProcessTable) (pid mountFd handlePtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if handlePtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let bytes := (mem.read32 handlePtr).toUInt64
+        let htype := (mem.read32 (handlePtr + 4)).toUInt64
+        let hid := mem.read64 (handlePtr + 8)
+        if bytes < fileHandleRequiredSize || htype != fileHandleType then
+          (t, errnoValue einval)
+        else if !openatFlagsValid flags then (t, errnoValue einval)
+        else if mountFd != atFdcwd && (p.fds.lookup mountFd).isNone then
+          (t, errnoValue ebadf)
+        else
+          match t.handles.find? (fun e => e.1 == hid) with
+          | none => (t, errnoValue estale)
+          | some (_, path) =>
+              let resolved := resolvePathFollow p.cwd t.symlinks path
+              t.openResolvedSyscall pid p resolved flags 0
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -9806,7 +10006,16 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | .unknown nr a0 a1 a2 a3 a4 a5 =>
-          if nr == sysMount then
+          if nr == sysAddKey then t.addKeySyscall pid a0 a1 a2 a3 a4
+          else if nr == sysRequestKey then t.requestKeySyscall pid a0 a1 a2 a3
+          else if nr == sysKeyctl then t.keyctlSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysNameToHandleAt then
+            t.nameToHandleAtSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysOpenByHandleAt then
+            t.openByHandleAtSyscall pid a0 a1 a2
+          else if nr == sysAdjtimex then
+            t.clockAdjtimeSyscall pid clockRealtime a0
+          else if nr == sysMount then
             t.mountLegacySyscall pid a0 a1 a2 a3 a4
           else if nr == sysUmount2 then t.umount2Syscall pid a0 a1
           else if nr == sysLookupDcookie then t.lookupDcookieSyscall pid a1 a2

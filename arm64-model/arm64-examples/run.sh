@@ -706,6 +706,12 @@ set +e; "$runner" "$tmp/misc2"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "misc2 failed: exit=$rc" >&2; exit 1; }
 echo "ok misc2: exit=$rc"
 
+# keys_handles: add_key/request_key/keyctl, name_to_handle_at/open_by_handle_at, adjtimex core
+build "$here/syscalls/keys_handles.S" "$tmp/keys_handles"
+set +e; "$runner" "$tmp/keys_handles"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "keys_handles failed: exit=$rc" >&2; exit 1; }
+echo "ok keys_handles: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

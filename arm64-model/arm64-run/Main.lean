@@ -273,6 +273,10 @@ private def adjModeSupportedR (modes : UInt64) : Bool :=
   else if (modes &&& ~~~Linux.adjBasicModesMask) != 0 then false
   else true
 
+private def readUserBytesR (mem : Memory) (addr len : UInt64) : List UInt8 :=
+  (List.range (min len Linux.keyMaxPayload).toNat).map
+    (fun i => mem.read8 (addr + UInt64.ofNat i))
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -990,6 +994,10 @@ private structure RunnerProcess where
   timexModes : UInt64 := 0
   timexOffset : UInt64 := 0
   timexStatus : UInt64 := 0
+  keys : List KeyRecord := []
+  nextKeyId : UInt64 := 1
+  handles : List (UInt64 × String) := []
+  nextHandleId : UInt64 := 1
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -9600,6 +9608,269 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               if !clockIdSupported clockId then
                 st := s'.setReg (x 0) (errnoValue einval)
               else if buf == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let modes := (s'.mem.read32 buf).toUInt64
+                if !adjModeSupportedR modes then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if (modes &&& Linux.adjMicro) != 0 &&
+                    (modes &&& Linux.adjNano) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if modes != 0 && modes != Linux.adjOffsetSsRead &&
+                    proc.euid != 0 then
+                  st := s'.setReg (x 0) (errnoValue eperm)
+                else
+                  let offset := s'.mem.read64 (buf + 8)
+                  let status := (s'.mem.read32 (buf + 40)).toUInt64
+                  let offset' :=
+                    if modes == Linux.adjOffsetSingleshot ||
+                        (modes &&& Linux.adjOffset) != 0 then offset
+                    else proc.timexOffset
+                  let status' :=
+                    if (modes &&& Linux.adjStatus) != 0 then status
+                    else proc.timexStatus
+                  let now := clockNowNsWith realtimeBaseNs Linux.clockRealtime virtualNs
+                  let mem := s'.mem.write64 (buf + 8) offset'
+                  let mem := mem.write32 (buf + 40) status'.toUInt32
+                  let mem := mem.write64 (buf + 72) (now / Linux.nanosPerSec)
+                  let mem := mem.write64 (buf + 80) ((now % Linux.nanosPerSec) / 1000)
+                  proc := { proc with timexModes := modes, timexOffset := offset',
+                                       timexStatus := status' }
+                  st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysAddKey then
+              let typePtr := s'.getReg (x 0)
+              let descPtr := s'.getReg (x 1)
+              let payloadPtr := s'.getReg (x 2)
+              let plen := s'.getReg (x 3)
+              let keyring := s'.getReg (x 4)
+              if typePtr == 0 || descPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem typePtr, readCStringMem s'.mem descPtr with
+                | some keyType, some keyDesc =>
+                    if keyType == "" || keyDesc == "" then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if plen > Linux.keyMaxPayload then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if plen != 0 && payloadPtr == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let payload := readUserBytesR s'.mem payloadPtr plen
+                      match proc.keys.find? (fun keyEntry =>
+                          keyEntry.keyType == keyType && keyEntry.description == keyDesc &&
+                            keyEntry.keyring == keyring) with
+                      | some keyEntry =>
+                          if keyEntry.revoked then
+                            st := s'.setReg (x 0) (errnoValue ekeyrevoked)
+                          else
+                            proc := { proc with keys := proc.keys.map (fun e =>
+                              if e.id == keyEntry.id then { keyEntry with payload := payload } else e) }
+                            st := s'.setReg (x 0) keyEntry.id
+                      | none =>
+                          let id := proc.nextKeyId
+                          let keyEntry : KeyRecord := {
+                            id := id
+                            keyType := keyType
+                            description := keyDesc
+                            payload := payload
+                            keyring := keyring
+                            revoked := false }
+                          proc := { proc with keys := proc.keys ++ [keyEntry], nextKeyId := id + 1 }
+                          st := s'.setReg (x 0) id
+                | _, _ => st := s'.setReg (x 0) (errnoValue efault)
+            else if nr == Linux.sysRequestKey then
+              let typePtr := s'.getReg (x 0)
+              let descPtr := s'.getReg (x 1)
+              let calloutPtr := s'.getReg (x 2)
+              if typePtr == 0 || descPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if calloutPtr != 0 && (readCStringMem s'.mem calloutPtr).isNone then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem typePtr, readCStringMem s'.mem descPtr with
+                | some keyType, some keyDesc =>
+                    if keyType == "" || keyDesc == "" then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      match proc.keys.find? (fun keyEntry =>
+                          keyEntry.keyType == keyType && keyEntry.description == keyDesc &&
+                            !keyEntry.revoked) with
+                      | some keyEntry => st := s'.setReg (x 0) keyEntry.id
+                      | none => st := s'.setReg (x 0) (errnoValue enokey)
+                | _, _ => st := s'.setReg (x 0) (errnoValue efault)
+            else if nr == Linux.sysKeyctl then
+              let op := s'.getReg (x 0)
+              let arg2 := s'.getReg (x 1)
+              let arg3 := s'.getReg (x 2)
+              let arg4 := s'.getReg (x 3)
+              if op == Linux.keyctlUpdate then
+                match proc.keys.find? (fun keyEntry => keyEntry.id == arg2) with
+                | none => st := s'.setReg (x 0) (errnoValue enokey)
+                | some keyEntry =>
+                    if keyEntry.revoked then
+                      st := s'.setReg (x 0) (errnoValue ekeyrevoked)
+                    else if arg4 > Linux.keyMaxPayload then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if arg4 != 0 && arg3 == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let payload := readUserBytesR s'.mem arg3 arg4
+                      proc := { proc with keys := proc.keys.map (fun e =>
+                        if e.id == keyEntry.id then { keyEntry with payload := payload } else e) }
+                      st := s'.setReg (x 0) 0
+              else if op == Linux.keyctlRevoke then
+                match proc.keys.find? (fun keyEntry => keyEntry.id == arg2) with
+                | none => st := s'.setReg (x 0) (errnoValue enokey)
+                | some keyEntry =>
+                    proc := { proc with keys := proc.keys.map (fun e =>
+                      if e.id == keyEntry.id then { keyEntry with revoked := true } else e) }
+                    st := s'.setReg (x 0) 0
+              else if op == Linux.keyctlRead then
+                match proc.keys.find? (fun keyEntry => keyEntry.id == arg2) with
+                | none => st := s'.setReg (x 0) (errnoValue enokey)
+                | some keyEntry =>
+                    if keyEntry.revoked then
+                      st := s'.setReg (x 0) (errnoValue ekeyrevoked)
+                    else
+                      let plen := UInt64.ofNat keyEntry.payload.length
+                      if arg3 == 0 then
+                        st := s'.setReg (x 0) plen
+                      else if arg4 < plen then
+                        st := s'.setReg (x 0) (errnoValue erange)
+                      else
+                        let mem := writeBytesAtMem s'.mem arg3 keyEntry.payload
+                        st := { (s'.setReg (x 0) plen) with mem := mem }
+              else if op == Linux.keyctlLink then
+                match proc.keys.find? (fun keyEntry => keyEntry.id == arg2) with
+                | none => st := s'.setReg (x 0) (errnoValue enokey)
+                | some keyEntry =>
+                    proc := { proc with keys := proc.keys.map (fun e =>
+                      if e.id == keyEntry.id then { keyEntry with keyring := arg3 } else e) }
+                    st := s'.setReg (x 0) 0
+              else if op == Linux.keyctlUnlink then
+                match proc.keys.find? (fun keyEntry => keyEntry.id == arg2) with
+                | none => st := s'.setReg (x 0) (errnoValue enokey)
+                | some keyEntry =>
+                    if keyEntry.keyring != arg3 then
+                      st := s'.setReg (x 0) (errnoValue enokey)
+                    else
+                      proc := { proc with keys := proc.keys.map (fun e =>
+                        if e.id == keyEntry.id then { keyEntry with keyring := 0 } else e) }
+                      st := s'.setReg (x 0) 0
+              else if op == Linux.keyctlClear then
+                if !(proc.keys.any (fun keyEntry => keyEntry.keyring == arg2)) then
+                  st := s'.setReg (x 0) (errnoValue enokey)
+                else
+                  proc := { proc with keys := proc.keys.filter (fun keyEntry => keyEntry.keyring != arg2) }
+                  st := s'.setReg (x 0) 0
+              else
+                st := s'.setReg (x 0) (errnoValue eopnotsupp)
+            else if nr == Linux.sysNameToHandleAt then
+              let pathPtr := s'.getReg (x 1)
+              let handlePtr := s'.getReg (x 2)
+              let mountPtr := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              if (flags &&& ~~~Linux.nameToHandleSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if pathPtr == 0 || handlePtr == 0 || mountPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let path := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if path == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if !pathExistsForDir fsFiles dirs symlinks path then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let cap := (s'.mem.read32 handlePtr).toUInt64
+                      if cap > Linux.maxHandleSz then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else
+                        let mem1 := s'.mem.write32 mountPtr 1
+                        if cap < Linux.fileHandleRequiredSize then
+                          let mem2 := mem1.write32 handlePtr
+                            Linux.fileHandleRequiredSize.toUInt32
+                          st := { (s'.setReg (x 0) (errnoValue eoverflow)) with mem := mem2 }
+                        else
+                          match proc.handles.find? (fun e => e.2 == path) with
+                          | some (hid, _) =>
+                              let mem2 := mem1.write32 handlePtr
+                                Linux.fileHandleRequiredSize.toUInt32
+                              let mem3 := mem2.write32 (handlePtr + 4)
+                                Linux.fileHandleType.toUInt32
+                              let mem4 := mem3.write64 (handlePtr + 8) hid
+                              st := { (s'.setReg (x 0) 0) with mem := mem4 }
+                          | none =>
+                              let hid := proc.nextHandleId
+                              proc := { proc with
+                                handles := proc.handles ++ [(hid, path)],
+                                nextHandleId := hid + 1 }
+                              let mem2 := mem1.write32 handlePtr
+                                Linux.fileHandleRequiredSize.toUInt32
+                              let mem3 := mem2.write32 (handlePtr + 4)
+                                Linux.fileHandleType.toUInt32
+                              let mem4 := mem3.write64 (handlePtr + 8) hid
+                              st := { (s'.setReg (x 0) 0) with mem := mem4 }
+            else if nr == Linux.sysOpenByHandleAt then
+              let mountFd := s'.getReg (x 0)
+              let handlePtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if handlePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let bytes := (s'.mem.read32 handlePtr).toUInt64
+                let htype := (s'.mem.read32 (handlePtr + 4)).toUInt64
+                let hid := s'.mem.read64 (handlePtr + 8)
+                if bytes < Linux.fileHandleRequiredSize ||
+                    htype != Linux.fileHandleType then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if !openatFlagsValid flags then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if mountFd != Linux.atFdcwd &&
+                    (proc.fds.lookup mountFd).isNone then
+                  st := s'.setReg (x 0) (errnoValue ebadf)
+                else
+                  match proc.handles.find? (fun e => e.1 == hid) with
+                  | none => st := s'.setReg (x 0) (errnoValue estale)
+                  | some (_, path) =>
+                      let resolved := resolvePathR proc.cwd symlinks path
+                      let access := flags &&& oAccmode
+                      let readable := access == oRdonly || access == oRdwr
+                      let writable := access == oWronly || access == oRdwr
+                      let cloexec := (flags &&& oCloexec) != 0
+                      let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                      if dirExistsR dirs resolved then
+                        if access != oRdonly then
+                          st := s'.setReg (x 0) (errnoValue eisdir)
+                        else
+                          match proc.fds.alloc limit (.file nextFileId) cloexec with
+                          | none => st := s'.setReg (x 0) (errnoValue emfile)
+                          | some (fd, fds1) =>
+                              openFiles := openFiles.push (nextFileId,
+                                { path := resolved, offset := 0, readable := true,
+                                  writable := false, isDir := true,
+                                  statusFlags := oRdonly ||| oDirectory })
+                              nextFileId := nextFileId + 1
+                              proc := { proc with fds := fds1 }
+                              st := s'.setReg (x 0) fd
+                      else if (fsFind? fsFiles resolved).isNone then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        match proc.fds.alloc limit (.file nextFileId) cloexec with
+                        | none => st := s'.setReg (x 0) (errnoValue emfile)
+                        | some (fd, fds1) =>
+                            openFiles := openFiles.push (nextFileId,
+                              { path := resolved, offset := 0, readable := readable,
+                                writable := writable,
+                                statusFlags := access ||| (flags &&& (oAppend ||| oNonblock)) })
+                            nextFileId := nextFileId + 1
+                            proc := { proc with fds := fds1 }
+                            st := s'.setReg (x 0) fd
+            else if nr == Linux.sysAdjtimex then
+              let buf := s'.getReg (x 0)
+              if buf == 0 then
                 st := s'.setReg (x 0) (errnoValue efault)
               else
                 let modes := (s'.mem.read32 buf).toUInt64
