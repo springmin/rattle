@@ -6090,7 +6090,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 let (mem, count) := writeEpollEventsR s'.mem eventsPtr 0 maxN selected
                                 st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
                         | _ => st := s'.setReg (x 0) (errnoValue einval)
-            else if nr == Linux.sysPpoll then
+            else if nr == Linux.sysPpoll || nr == Linux.sysPpollTime64 then
               let fdsPtr := s'.getReg (x 0)
               let nfds := s'.getReg (x 1)
               let timeout := s'.getReg (x 2)
@@ -6131,7 +6131,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       signalfds (threadSignals.pending ||| proc.groupPending) timerfds openFiles
                       proc s'.mem fdsPtr nfds.toNat virtualNs realtimeBaseNs
                     st := { (s'.setReg (x 0) count2) with mem := mem2 }
-            else if nr == Linux.sysPselect6 then
+            else if nr == Linux.sysPselect6 || nr == Linux.sysPselect6Time64 then
               let nfds := s'.getReg (x 0)
               let readfds := s'.getReg (x 1)
               let writefds := s'.getReg (x 2)
@@ -6679,7 +6679,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 sockets := curSocks
                 st := { (s'.setReg (x 0)
                   (if errRes != 0 then errRes else UInt64.ofNat count)) with mem := mem }
-            else if nr == Linux.sysRecvmmsg then
+            else if nr == Linux.sysRecvmmsg || nr == Linux.sysRecvmmsgTime64 then
               let fd := s'.getReg (x 0)
               let msgvec := s'.getReg (x 1)
               let vlen := min (s'.getReg (x 2)).toNat iovMaxCount.toNat
@@ -6750,7 +6750,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     timerfds := timerfds.push (nextTimerFdId, stT)
                     nextTimerFdId := nextTimerFdId + 1
                     st := s'.setReg (x 0) fd
-            else if nr == Linux.sysTimerfdSettime then
+            else if nr == Linux.sysTimerfdSettime || nr == Linux.sysTimerfdSettime64 then
               let fd := s'.getReg (x 0)
               let flags := s'.getReg (x 1)
               let newValue := s'.getReg (x 2)
@@ -6794,7 +6794,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 st := { (s'.setReg (x 0) 0) with mem := mem }
                             | _, _ => st := s'.setReg (x 0) (errnoValue einval)
                   | _ => st := s'.setReg (x 0) (errnoValue ebadf)
-            else if nr == Linux.sysTimerfdGettime then
+            else if nr == Linux.sysTimerfdGettime || nr == Linux.sysTimerfdGettime64 then
               let fd := s'.getReg (x 0)
               let currValue := s'.getReg (x 1)
               match proc.fds.lookup fd with
@@ -6844,7 +6844,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     posixTimers := proc.posixTimers ++ [(timerId, stT)],
                     nextPosixTimerId := timerId + 1 }
                   st := { (s'.setReg (x 0) 0) with mem := mem }
-            else if nr == Linux.sysTimerSettime then
+            else if nr == Linux.sysTimerSettime || nr == Linux.sysTimerSettime64 then
               let timerid := s'.getReg (x 0)
               let flags := s'.getReg (x 1)
               let newPtr := s'.getReg (x 2)
@@ -6880,7 +6880,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                           if e.1 == timerid then (e.1, stT') else e) }
                         st := { (s'.setReg (x 0) 0) with mem := mem2 }
                     | _, _ => st := s'.setReg (x 0) (errnoValue einval)
-            else if nr == Linux.sysTimerGettime then
+            else if nr == Linux.sysTimerGettime || nr == Linux.sysTimerGettime64 then
               let timerid := s'.getReg (x 0)
               let currPtr := s'.getReg (x 1)
               match proc.posixTimers.find? (fun e => e.1 == timerid) with
@@ -7179,7 +7179,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               match schedPolicyPriorityMin? policy with
               | some v => st := s'.setReg (x 0) v
               | none => st := s'.setReg (x 0) (errnoValue einval)
-            else if nr == Linux.sysSchedRrGetInterval then
+            else if nr == Linux.sysSchedRrGetInterval || nr == Linux.sysSchedRrGetIntervalTime64 then
               let pidArg := s'.getReg (x 0)
               let intervalPtr := s'.getReg (x 1)
               let targetPid := if pidArg == 0 then t0.pid else pidArg
@@ -8997,7 +8997,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     waitOn := some (firstAddr, 0xFFFFFFFF)
                     threadRestartPc := some (s'.pc - 4)
                     st := s'
-            else if nr == Linux.sysFutex then
+            else if nr == Linux.sysFutex || nr == Linux.sysFutexTime64 then
               let addr := s'.getReg (x 0)
               let op := futexCmd (s'.getReg (x 1))
               let val := s'.getReg (x 2)
@@ -9214,7 +9214,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 let pending := (threadSignals.pending ||| proc.groupPending) &&& threadSignals.blocked
                 let mem := s'.mem.write64 setPtr pending
                 st := { (s'.setReg (x 0) 0) with mem := mem }
-            else if nr == Linux.sysRtSigtimedwait then
+            else if nr == Linux.sysRtSigtimedwait || nr == Linux.sysRtSigtimedwaitTime64 then
               let setPtr := s'.getReg (x 0)
               let infoPtr := s'.getReg (x 1)
               let timeoutPtr := s'.getReg (x 2)
@@ -9327,7 +9327,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               else
                 let mem := if tz != 0 then s'.mem.write64 tz 0 else s'.mem
                 st := { (s'.setReg (x 0) 0) with mem := mem }
-            else if nr == Linux.sysClockSettime then
+            else if nr == Linux.sysClockSettime || nr == Linux.sysClockSettime64 then
               let clockid := s'.getReg (x 0)
               let ts := s'.getReg (x 1)
               if proc.euid != 0 then
@@ -9354,7 +9354,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 else s'.mem
               let mem := if tz != 0 then mem.write64 tz 0 else mem
               st := { (s'.setReg (x 0) 0) with mem := mem }
-            else if nr == Linux.sysClockGettime then
+            else if nr == Linux.sysClockGettime || nr == Linux.sysClockGettime64 then
               let clockid := s'.getReg (x 0)
               let ts := s'.getReg (x 1)
               if !clockIdSupported clockid then
@@ -9366,7 +9366,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 let mem := s'.mem.write64 ts (now / nanosPerSec)
                 let mem := mem.write64 (ts + 8) (now % nanosPerSec)
                 st := { (s'.setReg (x 0) 0) with mem := mem }
-            else if nr == Linux.sysClockGetres then
+            else if nr == Linux.sysClockGetres || nr == Linux.sysClockGetresTime64 then
               let clockid := s'.getReg (x 0)
               let res := s'.getReg (x 1)
               if !clockIdSupported clockid then
@@ -9377,7 +9377,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     (s'.mem.write64 res 0).write64 (res + 8) clockResolutionNs
                   else s'.mem
                 st := { (s'.setReg (x 0) 0) with mem := mem }
-            else if nr == Linux.sysClockNanosleep then
+            else if nr == Linux.sysClockNanosleep || nr == Linux.sysClockNanosleepTime64 then
               let clockid := s'.getReg (x 0)
               let flags := s'.getReg (x 1)
               let req := s'.getReg (x 2)

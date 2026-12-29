@@ -676,6 +676,12 @@ set +e; "$runner" "$tmp/process_meta"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "process_meta failed: exit=$rc" >&2; exit 1; }
 echo "ok process_meta: exit=$rc"
 
+# time64: aliases 403-423 for supported 64-bit-time handlers (QEMU self-skip)
+build "$here/syscalls/time64.S" "$tmp/time64"
+set +e; "$runner" "$tmp/time64"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "time64 failed: exit=$rc" >&2; exit 1; }
+echo "ok time64: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

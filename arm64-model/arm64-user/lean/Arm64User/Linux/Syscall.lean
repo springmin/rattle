@@ -506,6 +506,20 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 433 => .fspick a0 a1 a2
   | 442 => .mountSetattr a0 a1 a2 a3 a4
   | 164 => .setrlimit a0 a1
+  | 403 => .clockGettime a0 a1
+  | 404 => .clockSettime a0 a1
+  | 406 => .clockGetres a0 a1
+  | 407 => .clockNanosleep a0 a1 a2 a3
+  | 408 => .timerGettime a0 a1
+  | 409 => .timerSettime a0 a1 a2 a3
+  | 410 => .timerfdGettime a0 a1
+  | 411 => .timerfdSettime a0 a1 a2 a3
+  | 413 => .pselect6 a0 a1 a2 a3 a4 a5
+  | 414 => .ppoll a0 a1 a2 a3 a4
+  | 417 => .recvmmsg a0 a1 a2 a3 a4
+  | 421 => .rtSigtimedwait a0 a1 a2 a3
+  | 422 => .futex a0 a1 a2 a3 a4 a5
+  | 423 => .schedRrGetInterval a0 a1
   | _ => .unknown nr a0 a1 a2
 
 end Arm64User.Linux

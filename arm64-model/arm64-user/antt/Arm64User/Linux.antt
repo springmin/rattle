@@ -1965,3 +1965,32 @@ abbrev pub personalityGet : ℕ
 personalityGet = 4294967295
 abbrev pub personalitySupportedMask : ℕ
 personalitySupportedMask = 268304639
+
+abbrev pub sysClockGettime64 : ℕ
+sysClockGettime64 = 403
+abbrev pub sysClockSettime64 : ℕ
+sysClockSettime64 = 404
+abbrev pub sysClockGetresTime64 : ℕ
+sysClockGetresTime64 = 406
+abbrev pub sysClockNanosleepTime64 : ℕ
+sysClockNanosleepTime64 = 407
+abbrev pub sysTimerGettime64 : ℕ
+sysTimerGettime64 = 408
+abbrev pub sysTimerSettime64 : ℕ
+sysTimerSettime64 = 409
+abbrev pub sysTimerfdGettime64 : ℕ
+sysTimerfdGettime64 = 410
+abbrev pub sysTimerfdSettime64 : ℕ
+sysTimerfdSettime64 = 411
+abbrev pub sysPselect6Time64 : ℕ
+sysPselect6Time64 = 413
+abbrev pub sysPpollTime64 : ℕ
+sysPpollTime64 = 414
+abbrev pub sysRecvmmsgTime64 : ℕ
+sysRecvmmsgTime64 = 417
+abbrev pub sysRtSigtimedwaitTime64 : ℕ
+sysRtSigtimedwaitTime64 = 421
+abbrev pub sysFutexTime64 : ℕ
+sysFutexTime64 = 422
+abbrev pub sysSchedRrGetIntervalTime64 : ℕ
+sysSchedRrGetIntervalTime64 = 423
