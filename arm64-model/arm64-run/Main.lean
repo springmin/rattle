@@ -268,6 +268,11 @@ private def aioWriteEventsR (mem : Memory) (base : UInt64) (idx : Nat) :
       let m := m.write64 (off + 24) e.res2
       aioWriteEventsR m base (idx + 1) rest
 
+private def adjModeSupportedR (modes : UInt64) : Bool :=
+  if modes == Linux.adjOffsetSingleshot || modes == Linux.adjOffsetSsRead then true
+  else if (modes &&& ~~~Linux.adjBasicModesMask) != 0 then false
+  else true
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -982,6 +987,9 @@ private structure RunnerProcess where
   migrateOldMask : UInt64 := 0
   migrateNewMask : UInt64 := 0
   migrateMaxNode : UInt64 := 0
+  timexModes : UInt64 := 0
+  timexOffset : UInt64 := 0
+  timexStatus : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -9469,6 +9477,158 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     aioContexts := aioContexts.set! idx
                       (ctxId, { ctx with events := rest })
                     st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
+            else if nr == Linux.sysLookupDcookie then
+              let buffer := s'.getReg (x 1)
+              let len := s'.getReg (x 2)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if buffer == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if len == 0 then
+                st := s'.setReg (x 0) (errnoValue erange)
+              else
+                st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysRestartSyscall then
+              st := s'.setReg (x 0) (errnoValue eintr)
+            else if nr == Linux.sysMount then
+              let sourcePtr := s'.getReg (x 0)
+              let targetPtr := s'.getReg (x 1)
+              let fstypePtr := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              let dataPtr := s'.getReg (x 4)
+              if (flags &&& ~~~Linux.mountLegacySupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if sourcePtr == 0 || targetPtr == 0 || fstypePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem sourcePtr,
+                      readCStringMem s'.mem targetPtr,
+                      readCStringMem s'.mem fstypePtr with
+                | some source, some targetRaw, some fsType =>
+                    let dataOk :=
+                      if dataPtr == 0 then true
+                      else (readCStringMem s'.mem dataPtr).isSome
+                    if !dataOk then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let target := stripTrailingSlash (resolvePathWithCwd proc.cwd targetRaw)
+                      if target == "" then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else if !dirExistsR dirs target then
+                        if pathExistsForDir fsFiles dirs symlinks target then
+                          st := s'.setReg (x 0) (errnoValue enotdir)
+                        else
+                          st := s'.setReg (x 0) (errnoValue enoent)
+                      else if fsType == "" then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else if (flags &&& Linux.mountRemountFlag) != 0 then
+                        match mountFindAttached? mounts target with
+                        | none => st := s'.setReg (x 0) (errnoValue einval)
+                        | some (mid, m) =>
+                            mounts := mountSet mounts mid { m with mountAttr := flags }
+                            st := s'.setReg (x 0) 0
+                      else
+                        let m : RunnerMountState := {
+                          sourcePath := source, fsType := fsType,
+                          mountAttr := flags, attached := true,
+                          attachedPath := target }
+                        mounts := mounts.push (nextMountId, m)
+                        nextMountId := nextMountId + 1
+                        st := s'.setReg (x 0) 0
+                | _, _, _ => st := s'.setReg (x 0) (errnoValue efault)
+            else if nr == Linux.sysUmount2 then
+              let targetPtr := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if (flags &&& ~~~Linux.umount2SupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if targetPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem targetPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    let target := stripTrailingSlash (resolvePathWithCwd proc.cwd raw)
+                    if target == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      match mountFindAttached? mounts target with
+                      | none => st := s'.setReg (x 0) (errnoValue einval)
+                      | some (mid, _) =>
+                          mounts := mounts.filter (fun e => e.1 != mid)
+                          st := s'.setReg (x 0) 0
+            else if nr == Linux.sysKcmp then
+              let pid1 := s'.getReg (x 0)
+              let pid2 := s'.getReg (x 1)
+              let typ := s'.getReg (x 2)
+              let idx1 := s'.getReg (x 3)
+              let idx2 := s'.getReg (x 4)
+              match findProcessIndex? processes pid1,
+                    findProcessIndex? processes pid2 with
+              | some i1, some i2 =>
+                  let p1 := if pid1 == t0.pid then proc else processes[i1]!
+                  let p2 := if pid2 == t0.pid then proc else processes[i2]!
+                  if typ > Linux.kcmpEpollTfd then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if typ == Linux.kcmpEpollTfd then
+                    st := s'.setReg (x 0) (errnoValue eopnotsupp)
+                  else if proc.euid != 0 &&
+                      (p1.uid != proc.uid || p2.uid != proc.uid) then
+                    st := s'.setReg (x 0) (errnoValue eperm)
+                  else if typ == Linux.kcmpFile then
+                    match p1.fds.lookup idx1, p2.fds.lookup idx2 with
+                    | some e1, some e2 =>
+                        st := s'.setReg (x 0)
+                          (if e1.kind == e2.kind then 0 else 3)
+                    | _, _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  else if typ == Linux.kcmpVm then
+                    st := s'.setReg (x 0)
+                      (if p1.pid == p2.pid ||
+                          (p1.vmId != 0 && p1.vmId == p2.vmId) then 0 else 3)
+                  else if typ == Linux.kcmpFiles then
+                    st := s'.setReg (x 0)
+                      (if p1.pid == p2.pid || p1.fds == p2.fds then 0 else 3)
+                  else if typ == Linux.kcmpFs then
+                    st := s'.setReg (x 0)
+                      (if p1.pid == p2.pid ||
+                          (p1.cwd == p2.cwd && p1.umask == p2.umask) then 0 else 3)
+                  else
+                    st := s'.setReg (x 0) (if p1.pid == p2.pid then 0 else 3)
+              | _, _ => st := s'.setReg (x 0) (errnoValue esrch)
+            else if nr == Linux.sysClockAdjtime || nr == Linux.sysClockAdjtime64 then
+              let clockId := s'.getReg (x 0)
+              let buf := s'.getReg (x 1)
+              if !clockIdSupported clockId then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if buf == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let modes := (s'.mem.read32 buf).toUInt64
+                if !adjModeSupportedR modes then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if (modes &&& Linux.adjMicro) != 0 &&
+                    (modes &&& Linux.adjNano) != 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if modes != 0 && modes != Linux.adjOffsetSsRead &&
+                    proc.euid != 0 then
+                  st := s'.setReg (x 0) (errnoValue eperm)
+                else
+                  let offset := s'.mem.read64 (buf + 8)
+                  let status := (s'.mem.read32 (buf + 40)).toUInt64
+                  let offset' :=
+                    if modes == Linux.adjOffsetSingleshot ||
+                        (modes &&& Linux.adjOffset) != 0 then offset
+                    else proc.timexOffset
+                  let status' :=
+                    if (modes &&& Linux.adjStatus) != 0 then status
+                    else proc.timexStatus
+                  let now := clockNowNsWith realtimeBaseNs Linux.clockRealtime virtualNs
+                  let mem := s'.mem.write64 (buf + 8) offset'
+                  let mem := mem.write32 (buf + 40) status'.toUInt32
+                  let mem := mem.write64 (buf + 72) (now / Linux.nanosPerSec)
+                  let mem := mem.write64 (buf + 80) ((now % Linux.nanosPerSec) / 1000)
+                  proc := { proc with timexModes := modes, timexOffset := offset',
+                                       timexStatus := status' }
+                  st := { (s'.setReg (x 0) 0) with mem := mem }
             else if nr == Linux.sysSetMempolicy then
               let mode := s'.getReg (x 0)
               let nodemask := s'.getReg (x 1)

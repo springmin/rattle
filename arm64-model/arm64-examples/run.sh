@@ -700,6 +700,12 @@ set +e; "$runner" "$tmp/aio"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "aio failed: exit=$rc" >&2; exit 1; }
 echo "ok aio: exit=$rc"
 
+# misc2: lookup_dcookie/mount/umount2/restart/clock_adjtime/kcmp core
+build "$here/syscalls/misc2.S" "$tmp/misc2"
+set +e; "$runner" "$tmp/misc2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "misc2 failed: exit=$rc" >&2; exit 1; }
+echo "ok misc2: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

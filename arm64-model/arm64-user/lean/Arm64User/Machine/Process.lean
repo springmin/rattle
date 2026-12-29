@@ -1200,6 +1200,9 @@ structure ProcessTable where
   acctPath : String := ""
   aioContexts : List (UInt64 × AioContext) := []
   nextAioId : UInt64 := 1
+  timexModes : UInt64 := 0
+  timexOffset : UInt64 := 0
+  timexStatus : UInt64 := 0
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -9296,6 +9299,145 @@ def ProcessTable.ioGeteventsSyscall (t : ProcessTable) (pid ctxId minNr nr
             let t1 := t.replaceProcess pid p'
             (t1.aioSet ctxId { ctx with events := rest }, UInt64.ofNat count)
 
+def adjModeSupported (modes : UInt64) : Bool :=
+  if modes == adjOffsetSingleshot || modes == adjOffsetSsRead then true
+  else if (modes &&& ~~~adjBasicModesMask) != 0 then false
+  else true
+
+def ProcessTable.mountLegacySyscall (t : ProcessTable) (pid sourcePtr targetPtr
+    fstypePtr flags dataPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~mountLegacySupportedFlagsMask) != 0 then
+    (t, errnoValue einval)
+  else if sourcePtr == 0 || targetPtr == 0 || fstypePtr == 0 then
+    (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        match readCStringAt mem sourcePtr, readCStringAt mem targetPtr,
+              readCStringAt mem fstypePtr, readCStringAt mem dataPtr with
+        | none, _, _, _ => (t, errnoValue efault)
+        | _, none, _, _ => (t, errnoValue efault)
+        | _, _, none, _ => (t, errnoValue efault)
+        | _, _, _, none => (t, errnoValue efault)
+        | some source, some targetRaw, some fsType, some _data =>
+            let target := stripTrailingSlash (resolvePathWithCwd p.cwd targetRaw)
+            if target == "" then (t, errnoValue enoent)
+            else if !t.isDirPath target then
+              if t.pathExists target then (t, errnoValue enotdir)
+              else (t, errnoValue enoent)
+            else if fsType == "" then (t, errnoValue einval)
+            else if (flags &&& mountRemountFlag) != 0 then
+              match t.mountFindAttached? target with
+              | none => (t, errnoValue einval)
+              | some (mid, m) =>
+                  let m' := { m with mountAttr := flags }
+                  (t.mountSet mid m', 0)
+            else
+              let m : MountState := {
+                sourcePath := source, fsType := fsType, mountAttr := flags,
+                attached := true, attachedPath := target }
+              ({ t with mounts := t.mounts ++ [(t.nextMountId, m)],
+                             nextMountId := t.nextMountId + 1 }, 0)
+
+def ProcessTable.umount2Syscall (t : ProcessTable) (pid targetPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~umount2SupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if targetPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match readCStringAt p.machine.cpu.mem targetPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            let target := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+            if target == "" then (t, errnoValue enoent)
+            else
+              match t.mountFindAttached? target with
+              | none => (t, errnoValue einval)
+              | some (mid, _) =>
+                  ({ t with mounts := t.mounts.filter (fun e => e.1 != mid) }, 0)
+
+def ProcessTable.lookupDcookieSyscall (t : ProcessTable) (pid buffer len : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if buffer == 0 then (t, errnoValue efault)
+      else if len == 0 then (t, errnoValue erange)
+      else (t, errnoValue einval)
+
+def ProcessTable.restartSyscall (t : ProcessTable) (pid : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ => (t, errnoValue eintr)
+
+def ProcessTable.kcmpSyscall (t : ProcessTable) (pid pid1 pid2 typ idx1 idx2 : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid, t.find? pid1, t.find? pid2 with
+  | none, _, _ => (t, errnoValue esrch)
+  | _, none, _ => (t, errnoValue esrch)
+  | _, _, none => (t, errnoValue esrch)
+  | some caller, some p1, some p2 =>
+      if typ > kcmpEpollTfd then (t, errnoValue einval)
+      else if typ == kcmpEpollTfd then (t, errnoValue eopnotsupp)
+      else if caller.euid != 0 && (p1.uid != caller.uid || p2.uid != caller.uid) then
+        (t, errnoValue eperm)
+      else if typ == kcmpFile then
+        match p1.fds.lookup idx1, p2.fds.lookup idx2 with
+        | none, _ => (t, errnoValue ebadf)
+        | _, none => (t, errnoValue ebadf)
+        | some e1, some e2 =>
+            (t, if e1.kind == e2.kind then 0 else 3)
+      else if typ == kcmpVm then
+        (t, if p1.pid == p2.pid || (p1.vmId != 0 && p1.vmId == p2.vmId)
+          then 0 else 3)
+      else if typ == kcmpFiles then
+        (t, if p1.pid == p2.pid || p1.fds == p2.fds then 0 else 3)
+      else if typ == kcmpFs then
+        (t, if p1.pid == p2.pid || (p1.cwd == p2.cwd && p1.umask == p2.umask)
+          then 0 else 3)
+      else (t, if p1.pid == p2.pid then 0 else 3)
+
+def ProcessTable.clockAdjtimeSyscall (t : ProcessTable) (pid clockId buf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if !clockIdSupported clockId then (t, errnoValue einval)
+      else if buf == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem
+        let modes := (mem.read32 buf).toUInt64
+        if !adjModeSupported modes then (t, errnoValue einval)
+        else if (modes &&& adjMicro) != 0 && (modes &&& adjNano) != 0 then
+          (t, errnoValue einval)
+        else if modes != 0 && modes != adjOffsetSsRead && p.euid != 0 then
+          (t, errnoValue eperm)
+        else
+          let offset := mem.read64 (buf + 8)
+          let status := (mem.read32 (buf + 40)).toUInt64
+          let offset' :=
+            if modes == adjOffsetSingleshot || (modes &&& adjOffset) != 0 then offset
+            else t.timexOffset
+          let status' :=
+            if (modes &&& adjStatus) != 0 then status else t.timexStatus
+          let now := clockNowNsWith t.realtimeBaseNs clockRealtime t.virtualNs
+          let mem := mem.write64 (buf + 8) offset'
+          let mem := mem.write32 (buf + 40) status'.toUInt32
+          let mem := mem.write64 (buf + 72) (now / nanosPerSec)
+          let mem := mem.write64 (buf + 80) ((now % nanosPerSec) / 1000)
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem } } }
+          let t1 := { t with timexModes := modes, timexOffset := offset',
+                              timexStatus := status' }
+          (t1.replaceProcess pid p', 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -9664,7 +9806,15 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | .unknown nr a0 a1 a2 a3 a4 a5 =>
-          if nr == sysIoSetup then t.ioSetupSyscall pid a0 a1
+          if nr == sysMount then
+            t.mountLegacySyscall pid a0 a1 a2 a3 a4
+          else if nr == sysUmount2 then t.umount2Syscall pid a0 a1
+          else if nr == sysLookupDcookie then t.lookupDcookieSyscall pid a1 a2
+          else if nr == sysRestartSyscall then t.restartSyscall pid
+          else if nr == sysKcmp then t.kcmpSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysClockAdjtime || nr == sysClockAdjtime64 then
+            t.clockAdjtimeSyscall pid a0 a1
+          else if nr == sysIoSetup then t.ioSetupSyscall pid a0 a1
           else if nr == sysIoDestroy then t.ioDestroySyscall a0
           else if nr == sysIoSubmit then t.ioSubmitSyscall pid a0 a1 a2
           else if nr == sysIoCancel then t.ioCancelSyscall pid a0 a1 a2

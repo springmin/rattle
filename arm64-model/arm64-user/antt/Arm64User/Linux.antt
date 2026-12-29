@@ -2167,3 +2167,68 @@ abbrev pub iocbSupportedFlagsMask : ℕ
 iocbSupportedFlagsMask = 3
 abbrev pub aioEventSize : ℕ
 aioEventSize = 32
+
+abbrev pub sysLookupDcookie : ℕ
+sysLookupDcookie = 18
+abbrev pub sysUmount2 : ℕ
+sysUmount2 = 39
+abbrev pub sysMount : ℕ
+sysMount = 40
+abbrev pub sysRestartSyscall : ℕ
+sysRestartSyscall = 128
+abbrev pub sysClockAdjtime : ℕ
+sysClockAdjtime = 266
+abbrev pub sysClockAdjtime64 : ℕ
+sysClockAdjtime64 = 405
+abbrev pub sysKcmp : ℕ
+sysKcmp = 272
+abbrev pub mountLegacySupportedFlagsMask : ℕ
+mountLegacySupportedFlagsMask = 52431935
+abbrev pub mountRemountFlag : ℕ
+mountRemountFlag = 32
+abbrev pub umount2SupportedFlagsMask : ℕ
+umount2SupportedFlagsMask = 15
+abbrev pub kcmpFile : ℕ
+kcmpFile = 0
+abbrev pub kcmpVm : ℕ
+kcmpVm = 1
+abbrev pub kcmpFiles : ℕ
+kcmpFiles = 2
+abbrev pub kcmpFs : ℕ
+kcmpFs = 3
+abbrev pub kcmpSighand : ℕ
+kcmpSighand = 4
+abbrev pub kcmpIo : ℕ
+kcmpIo = 5
+abbrev pub kcmpSysvsem : ℕ
+kcmpSysvsem = 6
+abbrev pub kcmpEpollTfd : ℕ
+kcmpEpollTfd = 7
+abbrev pub adjOffset : ℕ
+adjOffset = 1
+abbrev pub adjFrequency : ℕ
+adjFrequency = 2
+abbrev pub adjMaxerror : ℕ
+adjMaxerror = 4
+abbrev pub adjEsterror : ℕ
+adjEsterror = 8
+abbrev pub adjStatus : ℕ
+adjStatus = 16
+abbrev pub adjTimeconst : ℕ
+adjTimeconst = 32
+abbrev pub adjTai : ℕ
+adjTai = 128
+abbrev pub adjSetoffset : ℕ
+adjSetoffset = 256
+abbrev pub adjMicro : ℕ
+adjMicro = 4096
+abbrev pub adjNano : ℕ
+adjNano = 8192
+abbrev pub adjTick : ℕ
+adjTick = 16384
+abbrev pub adjOffsetSingleshot : ℕ
+adjOffsetSingleshot = 32769
+abbrev pub adjOffsetSsRead : ℕ
+adjOffsetSsRead = 40961
+abbrev pub adjBasicModesMask : ℕ
+adjBasicModesMask = 29119

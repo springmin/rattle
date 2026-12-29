@@ -403,6 +403,70 @@ abbrev pub sysPkeyMprotect : ℕ
 sysPkeyMprotect = 288
 abbrev pub sysPkeyAlloc : ℕ
 sysPkeyAlloc = 289
+abbrev pub sysLookupDcookie : ℕ
+sysLookupDcookie = 18
+abbrev pub sysUmount2 : ℕ
+sysUmount2 = 39
+abbrev pub sysMount : ℕ
+sysMount = 40
+abbrev pub sysRestartSyscall : ℕ
+sysRestartSyscall = 128
+abbrev pub sysClockAdjtime : ℕ
+sysClockAdjtime = 266
+abbrev pub sysClockAdjtime64 : ℕ
+sysClockAdjtime64 = 405
+abbrev pub sysKcmp : ℕ
+sysKcmp = 272
+abbrev pub mountLegacySupportedFlagsMask : ℕ
+mountLegacySupportedFlagsMask = 52431935
+abbrev pub mountRemountFlag : ℕ
+mountRemountFlag = 32
+abbrev pub umount2SupportedFlagsMask : ℕ
+umount2SupportedFlagsMask = 15
+abbrev pub kcmpFile : ℕ
+kcmpFile = 0
+abbrev pub kcmpVm : ℕ
+kcmpVm = 1
+abbrev pub kcmpFiles : ℕ
+kcmpFiles = 2
+abbrev pub kcmpFs : ℕ
+kcmpFs = 3
+abbrev pub kcmpSighand : ℕ
+kcmpSighand = 4
+abbrev pub kcmpIo : ℕ
+kcmpIo = 5
+abbrev pub kcmpSysvsem : ℕ
+kcmpSysvsem = 6
+abbrev pub kcmpEpollTfd : ℕ
+kcmpEpollTfd = 7
+abbrev pub adjOffset : ℕ
+adjOffset = 1
+abbrev pub adjFrequency : ℕ
+adjFrequency = 2
+abbrev pub adjMaxerror : ℕ
+adjMaxerror = 4
+abbrev pub adjEsterror : ℕ
+adjEsterror = 8
+abbrev pub adjStatus : ℕ
+adjStatus = 16
+abbrev pub adjTimeconst : ℕ
+adjTimeconst = 32
+abbrev pub adjTai : ℕ
+adjTai = 128
+abbrev pub adjSetoffset : ℕ
+adjSetoffset = 256
+abbrev pub adjMicro : ℕ
+adjMicro = 4096
+abbrev pub adjNano : ℕ
+adjNano = 8192
+abbrev pub adjTick : ℕ
+adjTick = 16384
+abbrev pub adjOffsetSingleshot : ℕ
+adjOffsetSingleshot = 32769
+abbrev pub adjOffsetSsRead : ℕ
+adjOffsetSsRead = 40961
+abbrev pub adjBasicModesMask : ℕ
+adjBasicModesMask = 29119
 abbrev pub sysIoSetup : ℕ
 sysIoSetup = 0
 abbrev pub sysIoDestroy : ℕ
@@ -1187,6 +1251,9 @@ pub record Table : Type 0 where
   acctPath : ℕ
   aioContexts : (ctxId : ℕ) → AioState
   nextAioId : ℕ
+  timexModes : ℕ
+  timexOffset : ℕ
+  timexStatus : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1232,7 +1299,10 @@ Table-empty = record {
   fileMtimes = λ _. zero;
   acctPath = zero;
   aioContexts = λ _. AioState-empty;
-  nextAioId = one }
+  nextAioId = one;
+  timexModes = zero;
+  timexOffset = zero;
+  timexStatus = zero }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1278,7 +1348,10 @@ Table-initial = record {
   fileMtimes = λ _. zero;
   acctPath = zero;
   aioContexts = λ _. AioState-empty;
-  nextAioId = one }
+  nextAioId = one;
+  timexModes = zero;
+  timexOffset = zero;
+  timexStatus = zero }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -1494,6 +1567,12 @@ pub data SyscallName : Type 0 where
   ioCancel : SyscallName
   ioGetevents : SyscallName
   ioPgetevents : SyscallName
+  lookupDcookie : SyscallName
+  umount2 : SyscallName
+  mountLegacy : SyscallName
+  restartSyscall : SyscallName
+  clockAdjtime : SyscallName
+  kcmp : SyscallName
   unknown : SyscallName
 
 
@@ -1624,7 +1703,14 @@ decodeSyscall number =
   (cond (natEq number 3) ioCancel
   (cond (natEq number 4) ioGetevents
   (cond (natEq number 292) ioPgetevents
-  (cond (natEq number 416) ioPgetevents unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 416) ioPgetevents
+  (cond (natEq number 18) lookupDcookie
+  (cond (natEq number 39) umount2
+  (cond (natEq number 40) mountLegacy
+  (cond (natEq number 128) restartSyscall
+  (cond (natEq number 266) clockAdjtime
+  (cond (natEq number 272) kcmp
+  (cond (natEq number 405) clockAdjtime unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -4671,6 +4757,134 @@ SysIoGetevents t c =
              (Table-aioSet t1 c.a0 ctx', count))))))
     (t, errnoValue 22)
 
+unfoldable pub AdjModeSupported : (modes : ℕ) → Bool
+AdjModeSupported modes =
+  cond (natEq modes adjOffsetSingleshot) true
+    (cond (natEq modes adjOffsetSsRead) true
+      (natEq (bit_and modes (18446744073709551615 - adjBasicModesMask)) zero))
+
+unfoldable pub ClockIdAdjSupported : (clockId : ℕ) → Bool
+ClockIdAdjSupported clockId =
+  cond (natEq clockId clockRealtime) true
+    (cond (natEq clockId clockMonotonic) true (natEq clockId 7))
+
+unfoldable pub SysLookupDcookie : (t : Table) (c : Call) → Table × ℕ
+SysLookupDcookie t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (cond (natEq c.a2 zero) (t, errnoValue 34)
+        (t, errnoValue 22)))
+    (t, errnoValue 1)
+
+unfoldable pub SysRestart : (t : Table) (c : Call) → Table × ℕ
+SysRestart t c = (t, errnoValue 4)
+
+unfoldable pub SysMountLegacy : (t : Table) (c : Call) → Table × ℕ
+SysMountLegacy t c =
+  cond (natEq (bit_and c.a3 (18446744073709551615 - mountLegacySupportedFlagsMask)) zero)
+    (cond (cond (natEq c.a0 zero) true (cond (natEq c.a1 zero) true (natEq c.a2 zero)))
+      (t, errnoValue 14)
+      (cond (natEq (bit_and c.a3 mountRemountFlag) mountRemountFlag)
+        (let id = Table-findMountAttached t c.a1 in
+         cond (natEq id zero) (t, errnoValue 22)
+           (let old = t.mounts id in
+            (Table-mountSet t id (record old { mountAttr = c.a3 }), zero)))
+        (let m : MountState = record MountState-empty {
+           present = true; sourcePath = c.a0; fsType = c.a2;
+           mountAttr = c.a3; attached = true; attachedPath = c.a1 } in
+         let ms' : (x : ℕ) → MountState =
+           λ x. cond (natEq x t.nextMountId) m (t.mounts x) in
+         (record t { mounts = ms'; nextMountId = t.nextMountId + one }, zero))))
+    (t, errnoValue 22)
+
+unfoldable pub SysUmount2 : (t : Table) (c : Call) → Table × ℕ
+SysUmount2 t c =
+  cond (natEq (bit_and c.a1 (18446744073709551615 - umount2SupportedFlagsMask)) zero)
+    (cond (natEq c.a0 zero) (t, errnoValue 14)
+      (let id = Table-findMountAttached t c.a0 in
+       cond (natEq id zero) (t, errnoValue 22)
+         (Table-mountSet t id MountState-empty, zero)))
+    (t, errnoValue 22)
+
+unfoldable pub FdKind-arg : (k : FdKind) → ℕ
+FdKind-arg closed = zero
+FdKind-arg stdin = zero
+FdKind-arg stdout = zero
+FdKind-arg stderr = zero
+FdKind-arg (file id) = id
+FdKind-arg (pipeRead id) = id
+FdKind-arg (pipeWrite id) = id
+FdKind-arg (inotify id) = id
+FdKind-arg (pidfd id) = id
+FdKind-arg (timerfd id) = id
+FdKind-arg (socket id) = id
+FdKind-arg (llruleset id) = id
+FdKind-arg (eventfd id) = id
+FdKind-arg (ioUring id) = id
+FdKind-arg (fsContext id) = id
+FdKind-arg (mount id) = id
+
+unfoldable pub FdKind-same : (a b : FdKind) → Bool
+FdKind-same a b =
+  cond (natEq (FdKind-tag a) (FdKind-tag b))
+    (natEq (FdKind-arg a) (FdKind-arg b)) false
+
+unfoldable pub SysKcmp : (t : Table) (c : Call) → Table × ℕ
+SysKcmp t c =
+  cond (Table-processExists t c.a0)
+    (cond (Table-processExists t c.a1)
+      (let p1 = Table-targetProcess t c.a0 in
+       let p2 = Table-targetProcess t c.a1 in
+       cond (natLe 8 c.a2) (t, errnoValue 22)
+         (cond (natEq c.a2 kcmpEpollTfd) (t, errnoValue 95)
+           (cond (cond (natEq t.current.euid zero) false
+                  (cond (natEq p1.uid t.current.uid)
+                    (cond (natEq p2.uid t.current.uid) false true) true))
+             (t, errnoValue 1)
+             (cond (natEq c.a2 kcmpFile)
+               (let e1 = FdTable-lookup p1.fds c.a3 in
+                let e2 = FdTable-lookup p2.fds c.a4 in
+                cond (cond (natEq (FdKind-tag e1.kind) zero) true
+                       (natEq (FdKind-tag e2.kind) zero))
+                  (t, errnoValue 9)
+                  (t, cond (FdKind-same e1.kind e2.kind) zero 3))
+               (t, cond (natEq p1.pid p2.pid) zero 3)))))
+      (t, errnoValue 3))
+    (t, errnoValue 3)
+
+unfoldable pub SysClockAdjtime : (t : Table) (c : Call) → Table × ℕ
+SysClockAdjtime t c =
+  cond (ClockIdAdjSupported c.a0)
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (let mem = t.current.memory in
+       let modes = Memory-read mem c.a1 in
+       cond (AdjModeSupported modes)
+         (cond (cond (natEq (bit_and modes adjMicro) zero) false
+                (cond (natEq (bit_and modes adjNano) zero) false true))
+           (t, errnoValue 22)
+           (cond (cond (natEq modes zero) true
+                  (cond (natEq modes adjOffsetSsRead) true
+                    (natEq t.current.euid zero)))
+             (let offset = Memory-read mem (c.a1 + one) in
+              let status = Memory-read mem (c.a1 + 2) in
+              let offset' = cond (cond (natEq modes adjOffsetSingleshot) true
+                    (cond (natEq (bit_and modes adjOffset) zero) false true))
+                  offset t.timexOffset in
+              let status' = cond (natEq (bit_and modes adjStatus) zero)
+                  t.timexStatus status in
+              let now = Table-clockNow t clockRealtime in
+              let mem1 = Memory-write (Memory-write mem (c.a1 + one) offset')
+                    (c.a1 + 2) status' in
+              let mem2 = Memory-write (Memory-write mem1 (c.a1 + 3)
+                    (now / nanosPerSec)) (c.a1 + 4) ((now % nanosPerSec) / 1000) in
+              let t1 = record t {
+                current = Process-setMemory t.current mem2;
+                timexModes = modes; timexOffset = offset'; timexStatus = status' } in
+              (t1, zero))
+             (t, errnoValue 1)))
+         (t, errnoValue 22)))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -4780,6 +4994,12 @@ dispatch t c ioSubmit = SysIoSubmit t c
 dispatch t c ioCancel = SysIoCancel t c
 dispatch t c ioGetevents = SysIoGetevents t c
 dispatch t c ioPgetevents = SysIoGetevents t c
+dispatch t c lookupDcookie = SysLookupDcookie t c
+dispatch t c umount2 = SysUmount2 t c
+dispatch t c mountLegacy = SysMountLegacy t c
+dispatch t c restartSyscall = SysRestart t c
+dispatch t c clockAdjtime = SysClockAdjtime t c
+dispatch t c kcmp = SysKcmp t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -24524,3 +24744,419 @@ unfolding runSyscall decodeSyscall dispatch SysIoDestroy SysIoGetevents SysIoSub
   demoFds demoAioMemory callAioDestroy afterAioGetevents callAioGetevents afterAioSubmit
   callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
 run_aio_destroy_present = refl
+
+unfoldable pub demoM2Memory : Memory
+demoM2Memory =
+  Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+    (Memory-write (Memory-write (Memory-write s0 400 zero) 401 zero) 402 zero)
+    403 zero) 404 zero) 300 zero) 301 zero) 302 zero
+
+unfoldable pub demoM2SetMemory : Memory
+demoM2SetMemory =
+  Memory-write (Memory-write (Memory-write (Memory-write (Memory-write s0 400 4113) 401 12345) 402 7) 403 zero) 404 zero
+
+unfoldable pub demoM2BadModeMemory : Memory
+demoM2BadModeMemory = Memory-write (Memory-write s0 400 12288) 401 zero
+
+unfoldable pub demoM2UnsupportedMemory : Memory
+demoM2UnsupportedMemory = Memory-write (Memory-write s0 400 1048576) 401 zero
+
+unfoldable pub demoM2UserSetMemory : Memory
+demoM2UserSetMemory = Memory-write (Memory-write s0 400 adjOffset) 401 zero
+
+unfoldable pub demoM2Table : Table
+demoM2Table = record demoTable {
+  current = record demoTable.current {
+    uid = zero; euid = zero; memory = demoM2Memory } }
+
+unfoldable pub demoM2SetTable : Table
+demoM2SetTable = record demoM2Table {
+  current = record demoM2Table.current { memory = demoM2SetMemory } }
+
+unfoldable pub demoM2BadModeTable : Table
+demoM2BadModeTable = record demoM2Table {
+  current = record demoM2Table.current { memory = demoM2BadModeMemory } }
+
+unfoldable pub demoM2UnsupportedTable : Table
+demoM2UnsupportedTable = record demoM2Table {
+  current = record demoM2Table.current { memory = demoM2UnsupportedMemory } }
+
+unfoldable pub demoM2NonRootTable : Table
+demoM2NonRootTable = record demoM2Table {
+  current = record demoM2Table.current { uid = 1000; euid = 1000 } }
+
+unfoldable pub demoM2UserSetTable : Table
+demoM2UserSetTable = record demoM2NonRootTable {
+  current = record demoM2NonRootTable.current { memory = demoM2UserSetMemory } }
+
+unfoldable pub demoM2KcmpPermTable : Table
+demoM2KcmpPermTable = record demoM2NonRootTable {
+  processes = λ pid. cond (natEq pid one) demoM2NonRootTable.current
+    (cond (natEq pid 2) (record Process-empty { pid = 2; uid = zero; euid = zero })
+      Process-empty) }
+
+unfoldable pub callM2Lookup : Call
+callM2Lookup = record { number = 18; a0 = 1; a1 = 300; a2 = 16;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2LookupNull : Call
+callM2LookupNull = record { number = 18; a0 = 1; a1 = zero; a2 = 16;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2LookupZeroLen : Call
+callM2LookupZeroLen = record { number = 18; a0 = 1; a1 = 300; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2Restart : Call
+callM2Restart = record { number = 128; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2Mount : Call
+callM2Mount = record { number = 40; a0 = 301; a1 = 300; a2 = 302;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2Remount : Call
+callM2Remount = record { number = 40; a0 = 301; a1 = 300; a2 = 302;
+  a3 = mountRemountFlag; a4 = zero; a5 = zero }
+
+unfoldable pub callM2MountBadFlags : Call
+callM2MountBadFlags = record { number = 40; a0 = 301; a1 = 300; a2 = 302;
+  a3 = 1073741824; a4 = zero; a5 = zero }
+
+unfoldable pub callM2MountNull : Call
+callM2MountNull = record { number = 40; a0 = zero; a1 = 300; a2 = 302;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2Umount : Call
+callM2Umount = record { number = 39; a0 = 300; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2UmountBadFlags : Call
+callM2UmountBadFlags = record { number = 39; a0 = 300; a1 = 16; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2UmountNull : Call
+callM2UmountNull = record { number = 39; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2ClockQuery : Call
+callM2ClockQuery = record { number = 266; a0 = zero; a1 = 400; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2ClockSet : Call
+callM2ClockSet = record { number = 266; a0 = zero; a1 = 400; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2ClockAlias : Call
+callM2ClockAlias = record { number = 405; a0 = zero; a1 = 400; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2ClockBadClock : Call
+callM2ClockBadClock = record { number = 266; a0 = 99; a1 = 400; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2ClockNull : Call
+callM2ClockNull = record { number = 266; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2KcmpSame : Call
+callM2KcmpSame = record { number = 272; a0 = one; a1 = one; a2 = kcmpVm;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2KcmpMissing : Call
+callM2KcmpMissing = record { number = 272; a0 = one; a1 = 99; a2 = kcmpVm;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2KcmpFileSame : Call
+callM2KcmpFileSame = record { number = 272; a0 = one; a1 = one; a2 = kcmpFile;
+  a3 = 3; a4 = 3; a5 = zero }
+
+unfoldable pub callM2KcmpFileDiff : Call
+callM2KcmpFileDiff = record { number = 272; a0 = one; a1 = one; a2 = kcmpFile;
+  a3 = 3; a4 = zero; a5 = zero }
+
+unfoldable pub callM2KcmpFileBad : Call
+callM2KcmpFileBad = record { number = 272; a0 = one; a1 = one; a2 = kcmpFile;
+  a3 = 99; a4 = zero; a5 = zero }
+
+unfoldable pub callM2KcmpBadType : Call
+callM2KcmpBadType = record { number = 272; a0 = one; a1 = one; a2 = 8;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2KcmpEpoll : Call
+callM2KcmpEpoll = record { number = 272; a0 = one; a1 = one; a2 = kcmpEpollTfd;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callM2KcmpPerm : Call
+callM2KcmpPerm = record { number = 272; a0 = one; a1 = 2; a2 = kcmpVm;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterM2Mount : Table
+afterM2Mount = (runSyscall demoM2Table callM2Mount).0
+
+decode_m2_lookup : decodeSyscall 18 ≡ lookupDcookie
+unfolding decodeSyscall natEq
+decode_m2_lookup = refl
+
+decode_m2_umount2 : decodeSyscall 39 ≡ umount2
+unfolding decodeSyscall natEq
+decode_m2_umount2 = refl
+
+decode_m2_mount : decodeSyscall 40 ≡ mountLegacy
+unfolding decodeSyscall natEq
+decode_m2_mount = refl
+
+decode_m2_restart : decodeSyscall 128 ≡ restartSyscall
+unfolding decodeSyscall natEq
+decode_m2_restart = refl
+
+decode_m2_clock : decodeSyscall 266 ≡ clockAdjtime
+unfolding decodeSyscall natEq
+decode_m2_clock = refl
+
+decode_m2_kcmp : decodeSyscall 272 ≡ kcmp
+unfolding decodeSyscall natEq
+decode_m2_kcmp = refl
+
+decode_m2_clock64 : decodeSyscall 405 ≡ clockAdjtime
+unfolding decodeSyscall natEq
+decode_m2_clock64 = refl
+
+run_m2_lookup : (runSyscall demoM2Table callM2Lookup).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysLookupDcookie natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2Lookup
+run_m2_lookup = refl
+
+run_m2_lookup_null : (runSyscall demoM2Table callM2LookupNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysLookupDcookie natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2LookupNull
+run_m2_lookup_null = refl
+
+run_m2_lookup_zero_len : (runSyscall demoM2Table callM2LookupZeroLen).1 ≡ errnoValue 34
+unfolding runSyscall decodeSyscall dispatch SysLookupDcookie natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2LookupZeroLen
+run_m2_lookup_zero_len = refl
+
+run_m2_lookup_nonroot : (runSyscall demoM2NonRootTable callM2Lookup).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysLookupDcookie natEq errnoValue
+  demoM2NonRootTable demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2Memory callM2Lookup
+run_m2_lookup_nonroot = refl
+
+run_m2_restart : (runSyscall demoM2Table callM2Restart).1 ≡ errnoValue 4
+unfolding runSyscall decodeSyscall dispatch SysRestart errnoValue demoM2Table
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoM2Memory
+  callM2Restart natEq
+run_m2_restart = refl
+
+run_m2_mount_code : (runSyscall demoM2Table callM2Mount).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMountLegacy natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2Mount
+run_m2_mount_code = refl
+
+run_m2_mount_attached : ((runSyscall demoM2Table callM2Mount).0.mounts one).present ≡ true
+unfolding runSyscall decodeSyscall dispatch SysMountLegacy natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2Mount
+run_m2_mount_attached = refl
+
+run_m2_mount_source : ((runSyscall demoM2Table callM2Mount).0.mounts one).sourcePath ≡ 301
+unfolding runSyscall decodeSyscall dispatch SysMountLegacy natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2Mount
+run_m2_mount_source = refl
+
+run_m2_mount_bad_flags : (runSyscall demoM2Table callM2MountBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMountLegacy natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2MountBadFlags
+run_m2_mount_bad_flags = refl
+
+run_m2_mount_null : (runSyscall demoM2Table callM2MountNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysMountLegacy natEq errnoValue
+  demoM2Table demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoM2Memory callM2MountNull
+run_m2_mount_null = refl
+
+run_m2_remount_code : (runSyscall afterM2Mount callM2Remount).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMountLegacy
+  Table-findMountAttached Table-mountFindAttachedFuel Table-mountSet natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2Memory callM2Remount afterM2Mount callM2Mount
+  MountState-empty
+run_m2_remount_code = refl
+
+run_m2_remount_attr : ((runSyscall afterM2Mount callM2Remount).0.mounts one).mountAttr ≡ mountRemountFlag
+unfolding runSyscall decodeSyscall dispatch SysMountLegacy Table-findMountAttached
+  Table-mountFindAttachedFuel Table-mountSet natEq natLe errnoValue demoM2Table
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoM2Memory
+  callM2Remount afterM2Mount callM2Mount MountState-empty
+run_m2_remount_attr = refl
+
+run_m2_umount_code : (runSyscall afterM2Mount callM2Umount).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysUmount2 SysMountLegacy
+  Table-findMountAttached Table-mountFindAttachedFuel Table-mountSet natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2Memory callM2Umount afterM2Mount callM2Mount
+run_m2_umount_code = refl
+
+run_m2_umount_cleared : ((runSyscall afterM2Mount callM2Umount).0.mounts one).present ≡ false
+unfolding runSyscall decodeSyscall dispatch SysUmount2 SysMountLegacy
+  Table-findMountAttached Table-mountFindAttachedFuel Table-mountSet natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2Memory callM2Umount afterM2Mount callM2Mount
+  MountState-empty
+run_m2_umount_cleared = refl
+
+run_m2_umount_bad_flags : (runSyscall afterM2Mount callM2UmountBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysUmount2 SysMountLegacy
+  Table-findMountAttached Table-mountFindAttachedFuel Table-mountSet natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2Memory callM2UmountBadFlags afterM2Mount
+  callM2Mount
+run_m2_umount_bad_flags = refl
+
+run_m2_umount_null : (runSyscall afterM2Mount callM2UmountNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysUmount2 SysMountLegacy
+  Table-findMountAttached Table-mountFindAttachedFuel Table-mountSet natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2Memory callM2UmountNull afterM2Mount callM2Mount
+run_m2_umount_null = refl
+
+run_m2_clock_query_time : Memory-read (runSyscall demoM2Table callM2ClockQuery).0.current.memory 403 ≡ 1700000000
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2ClockQuery
+run_m2_clock_query_time = refl
+
+run_m2_clock_set_code : (runSyscall demoM2SetTable callM2ClockSet).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2SetTable demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2SetMemory callM2ClockSet
+run_m2_clock_set_code = refl
+
+run_m2_clock_set_offset : (runSyscall demoM2SetTable callM2ClockSet).0.timexOffset ≡ 12345
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2SetTable demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2SetMemory callM2ClockSet
+run_m2_clock_set_offset = refl
+
+run_m2_clock_set_status : (runSyscall demoM2SetTable callM2ClockSet).0.timexStatus ≡ 7
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2SetTable demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2SetMemory callM2ClockSet
+run_m2_clock_set_status = refl
+
+run_m2_clock_alias_code : (runSyscall demoM2SetTable callM2ClockAlias).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2SetTable demoM2Table demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoM2SetMemory callM2ClockAlias
+run_m2_clock_alias_code = refl
+
+run_m2_clock_bad_clock : (runSyscall demoM2Table callM2ClockBadClock).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2ClockBadClock
+run_m2_clock_bad_clock = refl
+
+run_m2_clock_null : (runSyscall demoM2Table callM2ClockNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2ClockNull
+run_m2_clock_null = refl
+
+run_m2_clock_bad_mode : (runSyscall demoM2BadModeTable callM2ClockSet).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2BadModeTable demoM2Table demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoM2BadModeMemory callM2ClockSet
+run_m2_clock_bad_mode = refl
+
+run_m2_clock_unsupported : (runSyscall demoM2UnsupportedTable callM2ClockSet).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2UnsupportedTable demoM2Table demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoM2UnsupportedMemory callM2ClockSet
+run_m2_clock_unsupported = refl
+
+run_m2_clock_nonroot_set : (runSyscall demoM2UserSetTable callM2ClockSet).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2UserSetTable demoM2NonRootTable demoM2Table demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoM2UserSetMemory
+  callM2ClockSet
+run_m2_clock_nonroot_set = refl
+
+run_m2_clock_nonroot_query : (runSyscall demoM2NonRootTable callM2ClockQuery).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysClockAdjtime ClockIdAdjSupported
+  AdjModeSupported Table-clockNow Memory-read Memory-write Process-setMemory natEq
+  natLe errnoValue demoM2NonRootTable demoM2Table demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoM2Memory callM2ClockQuery
+run_m2_clock_nonroot_query = refl
+
+run_m2_kcmp_same : (runSyscall demoM2Table callM2KcmpSame).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2KcmpSame
+run_m2_kcmp_same = refl
+
+run_m2_kcmp_missing : (runSyscall demoM2Table callM2KcmpMissing).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2KcmpMissing
+run_m2_kcmp_missing = refl
+
+run_m2_kcmp_file_same : (runSyscall demoM2Table callM2KcmpFileSame).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2KcmpFileSame FdTable-set FdTable-initial FdEntry-closed
+run_m2_kcmp_file_same = refl
+
+run_m2_kcmp_file_diff : (runSyscall demoM2Table callM2KcmpFileDiff).1 ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2KcmpFileDiff FdTable-set FdTable-initial
+run_m2_kcmp_file_diff = refl
+
+run_m2_kcmp_file_bad : (runSyscall demoM2Table callM2KcmpFileBad).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2KcmpFileBad FdTable-set FdTable-initial FdEntry-closed
+run_m2_kcmp_file_bad = refl
+
+run_m2_kcmp_bad_type : (runSyscall demoM2Table callM2KcmpBadType).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2KcmpBadType
+run_m2_kcmp_bad_type = refl
+
+run_m2_kcmp_epoll : (runSyscall demoM2Table callM2KcmpEpoll).1 ≡ errnoValue 95
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2Table demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoM2Memory callM2KcmpEpoll
+run_m2_kcmp_epoll = refl
+
+run_m2_kcmp_perm : (runSyscall demoM2KcmpPermTable callM2KcmpPerm).1 ≡ errnoValue 1
+unfolding runSyscall decodeSyscall dispatch SysKcmp FdKind-same FdKind-arg
+  FdKind-tag FdTable-lookup Table-processExists Table-targetProcess natEq natLe
+  errnoValue demoM2KcmpPermTable demoM2NonRootTable demoM2Table demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoM2Memory callM2KcmpPerm
+run_m2_kcmp_perm = refl
