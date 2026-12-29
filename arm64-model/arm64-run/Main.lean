@@ -83,6 +83,27 @@ private def lsmWriteCtxR (m : Memory) (base id : UInt64) (ctx : List UInt8) : Me
     (fun mm i => mm.write8
       (base + UInt64.ofNat (Linux.lsmCtxHeaderSize + ctxLen + i)) 0) m
 
+private def mempolicyAllowedMaskR (maxnode : UInt64) : UInt64 :=
+  if maxnode >= Linux.mempolicyMaxNode then 0xFFFFFFFFFFFFFFFF
+  else UInt64.ofNat ((1 <<< maxnode.toNat) - 1)
+
+private def mempolicyModeValidR (mode : UInt64) : Bool :=
+  if (mode &&& ~~~(Linux.mpolModeFlagsMask ||| 7)) != 0 then false
+  else (mode &&& 7) < Linux.mpolMax
+
+private def mempolicyNodesForR (mem : Memory) (mode nodemask maxnode : UInt64) :
+    Except UInt64 UInt64 :=
+  let baseMode := mode &&& 7
+  if baseMode == Linux.mpolDefault || baseMode == Linux.mpolLocal then
+    if nodemask == 0 && maxnode == 0 then .ok 0 else .error Linux.einval
+  else if maxnode == 0 || maxnode > Linux.mempolicyMaxNode then .error Linux.einval
+  else if nodemask == 0 then .error Linux.efault
+  else
+    let mask := mem.read64 nodemask
+    if mask == 0 || (mask &&& ~~~mempolicyAllowedMaskR maxnode) != 0 then
+      .error Linux.einval
+    else .ok mask
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -778,6 +799,13 @@ private structure RunnerProcess where
   mempolicyStart : UInt64 := 0
   mempolicyLen : UInt64 := 0
   mempolicyHomeNode : UInt64 := 0
+  mempolicyMode : UInt64 := 0
+  mempolicyNodes : UInt64 := 0
+  mbindStart : UInt64 := 0
+  mbindLen : UInt64 := 0
+  mbindMode : UInt64 := 0
+  mbindNodes : UInt64 := 0
+  mbindFlags : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -8676,6 +8704,65 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   let next := if base + size > proc.mmapNext then base + size else proc.mmapNext
                   proc := { proc with mmapNext := next }
                   st := s'.setReg (x 0) base
+            else if nr == Linux.sysSetMempolicy then
+              let mode := s'.getReg (x 0)
+              let nodemask := s'.getReg (x 1)
+              let maxnode := s'.getReg (x 2)
+              if !mempolicyModeValidR mode then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match mempolicyNodesForR s'.mem mode nodemask maxnode with
+                | .error e => st := s'.setReg (x 0) (errnoValue e)
+                | .ok mask =>
+                    proc := { proc with mempolicyMode := mode,
+                                          mempolicyNodes := mask }
+                    st := s'.setReg (x 0) 0
+            else if nr == Linux.sysGetMempolicy then
+              let modePtr := s'.getReg (x 0)
+              let nodemaskPtr := s'.getReg (x 1)
+              let maxnode := s'.getReg (x 2)
+              let flags := s'.getReg (x 4)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if modePtr == 0 && nodemaskPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if nodemaskPtr != 0 &&
+                  (maxnode == 0 || maxnode > Linux.mempolicyMaxNode) then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if nodemaskPtr == 0 && maxnode != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let mem := s'.mem
+                let mem :=
+                  if modePtr != 0 then mem.write32 modePtr proc.mempolicyMode.toUInt32
+                  else mem
+                let mem :=
+                  if nodemaskPtr != 0 then
+                    mem.write64 nodemaskPtr
+                      (proc.mempolicyNodes &&& mempolicyAllowedMaskR maxnode)
+                  else mem
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysMbind then
+              let addr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let mode := s'.getReg (x 2)
+              let nodemask := s'.getReg (x 3)
+              let maxnode := s'.getReg (x 4)
+              let flags := s'.getReg (x 5)
+              if (addr &&& 0xFFF) != 0 || len == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if (flags &&& ~~~Linux.mpolMFSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if !mempolicyModeValidR mode then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match mempolicyNodesForR s'.mem mode nodemask maxnode with
+                | .error e => st := s'.setReg (x 0) (errnoValue e)
+                | .ok mask =>
+                    proc := { proc with mbindStart := addr, mbindLen := len,
+                                          mbindMode := mode, mbindNodes := mask,
+                                          mbindFlags := flags }
+                    st := s'.setReg (x 0) 0
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)

@@ -664,6 +664,12 @@ set +e; "$runner" "$tmp/memory_extras"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "memory_extras failed: exit=$rc" >&2; exit 1; }
 echo "ok memory_extras: exit=$rc"
 
+# mempolicy: mbind/get_mempolicy/set_mempolicy core (QEMU self-skip)
+build "$here/syscalls/mempolicy.S" "$tmp/mempolicy"
+set +e; "$runner" "$tmp/mempolicy"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mempolicy failed: exit=$rc" >&2; exit 1; }
+echo "ok mempolicy: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

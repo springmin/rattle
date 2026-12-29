@@ -1882,3 +1882,39 @@ abbrev pub shadowStackSetMarker : ℕ
 shadowStackSetMarker = 2
 abbrev pub shadowStackSupportedFlagsMask : ℕ
 shadowStackSupportedFlagsMask = 3
+abbrev pub sysMbind : ℕ
+sysMbind = 235
+abbrev pub sysGetMempolicy : ℕ
+sysGetMempolicy = 236
+abbrev pub sysSetMempolicy : ℕ
+sysSetMempolicy = 237
+abbrev pub mpolDefault : ℕ
+mpolDefault = 0
+abbrev pub mpolPreferred : ℕ
+mpolPreferred = 1
+abbrev pub mpolBind : ℕ
+mpolBind = 2
+abbrev pub mpolInterleave : ℕ
+mpolInterleave = 3
+abbrev pub mpolLocal : ℕ
+mpolLocal = 4
+abbrev pub mpolPreferredMany : ℕ
+mpolPreferredMany = 5
+abbrev pub mpolMax : ℕ
+mpolMax = 6
+abbrev pub mpolFStaticNodes : ℕ
+mpolFStaticNodes = 32768
+abbrev pub mpolFRelativeNodes : ℕ
+mpolFRelativeNodes = 16384
+abbrev pub mpolFNumaBalancing : ℕ
+mpolFNumaBalancing = 8192
+abbrev pub mpolModeFlagsMask : ℕ
+mpolModeFlagsMask = 57344
+abbrev pub mpolMFStrict : ℕ
+mpolMFStrict = 1
+abbrev pub mpolMFMove : ℕ
+mpolMFMove = 2
+abbrev pub mpolMFMoveAll : ℕ
+mpolMFMoveAll = 4
+abbrev pub mpolMFSupportedFlagsMask : ℕ
+mpolMFSupportedFlagsMask = 7

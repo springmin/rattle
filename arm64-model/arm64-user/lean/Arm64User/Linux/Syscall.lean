@@ -46,6 +46,9 @@ inductive Syscall where
   | setMempolicyHomeNode (start len homeNode flags : UInt64)
   | cachestat (fd rangePtr statPtr flags : UInt64)
   | mapShadowStack (addr size flags : UInt64)
+  | mbind (addr len mode nodemask maxnode flags : UInt64)
+  | getMempolicy (modePtr nodemaskPtr maxnode addr flags : UInt64)
+  | setMempolicy (mode nodemask maxnode : UInt64)
   | landlockCreateRuleset (attr size flags : UInt64)
   | landlockAddRule (rulesetFd ruleType ruleAttr flags : UInt64)
   | landlockRestrictSelf (rulesetFd flags : UInt64)
@@ -486,6 +489,9 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 450 => .setMempolicyHomeNode a0 a1 a2 a3
   | 451 => .cachestat a0 a1 a2 a3
   | 453 => .mapShadowStack a0 a1 a2
+  | 235 => .mbind a0 a1 a2 a3 a4 a5
+  | 236 => .getMempolicy a0 a1 a2 a3 a4
+  | 237 => .setMempolicy a0 a1 a2
   | 444 => .landlockCreateRuleset a0 a1 a2
   | 445 => .landlockAddRule a0 a1 a2 a3
   | 446 => .landlockRestrictSelf a0 a1

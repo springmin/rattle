@@ -271,6 +271,36 @@ abbrev pub shadowStackSetMarker : ℕ
 shadowStackSetMarker = 2
 abbrev pub shadowStackSupportedFlagsMask : ℕ
 shadowStackSupportedFlagsMask = 3
+abbrev pub mpolDefault : ℕ
+mpolDefault = 0
+abbrev pub mpolPreferred : ℕ
+mpolPreferred = 1
+abbrev pub mpolBind : ℕ
+mpolBind = 2
+abbrev pub mpolInterleave : ℕ
+mpolInterleave = 3
+abbrev pub mpolLocal : ℕ
+mpolLocal = 4
+abbrev pub mpolPreferredMany : ℕ
+mpolPreferredMany = 5
+abbrev pub mpolMax : ℕ
+mpolMax = 6
+abbrev pub mpolFStaticNodes : ℕ
+mpolFStaticNodes = 32768
+abbrev pub mpolFRelativeNodes : ℕ
+mpolFRelativeNodes = 16384
+abbrev pub mpolFNumaBalancing : ℕ
+mpolFNumaBalancing = 8192
+abbrev pub mpolModeFlagsMask : ℕ
+mpolModeFlagsMask = 57344
+abbrev pub mpolMFStrict : ℕ
+mpolMFStrict = 1
+abbrev pub mpolMFMove : ℕ
+mpolMFMove = 2
+abbrev pub mpolMFMoveAll : ℕ
+mpolMFMoveAll = 4
+abbrev pub mpolMFSupportedFlagsMask : ℕ
+mpolMFSupportedFlagsMask = 7
 abbrev pub futexWaitvStride : ℕ
 futexWaitvStride = 4
 abbrev pub landlockCreateRulesetVersion : ℕ
@@ -736,6 +766,13 @@ pub record Process : Type 0 where
   mempolicyStart : ℕ
   mempolicyLen : ℕ
   mempolicyHomeNode : ℕ
+  mempolicyMode : ℕ
+  mempolicyNodes : ℕ
+  mbindStart : ℕ
+  mbindLen : ℕ
+  mbindMode : ℕ
+  mbindNodes : ℕ
+  mbindFlags : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -763,7 +800,14 @@ Process-empty = record {
   memReleased = false;
   mempolicyStart = zero;
   mempolicyLen = zero;
-  mempolicyHomeNode = zero }
+  mempolicyHomeNode = zero;
+  mempolicyMode = zero;
+  mempolicyNodes = zero;
+  mbindStart = zero;
+  mbindLen = zero;
+  mbindMode = zero;
+  mbindNodes = zero;
+  mbindFlags = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -1071,6 +1115,9 @@ pub data SyscallName : Type 0 where
   setMempolicyHomeNode : SyscallName
   cachestat : SyscallName
   mapShadowStack : SyscallName
+  mbind : SyscallName
+  getMempolicy : SyscallName
+  setMempolicy : SyscallName
   landlockCreateRuleset : SyscallName
   landlockAddRule : SyscallName
   landlockRestrictSelf : SyscallName
@@ -1167,6 +1214,9 @@ decodeSyscall number =
   (cond (natEq number 450) setMempolicyHomeNode
   (cond (natEq number 451) cachestat
   (cond (natEq number 453) mapShadowStack
+  (cond (natEq number 235) mbind
+  (cond (natEq number 236) getMempolicy
+  (cond (natEq number 237) setMempolicy
   (cond (natEq number 444) landlockCreateRuleset
   (cond (natEq number 445) landlockAddRule
   (cond (natEq number 446) landlockRestrictSelf
@@ -1189,7 +1239,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -3021,6 +3071,84 @@ SysMapShadowStack t c =
       (t, errnoValue 22))
     (t, errnoValue 22)
 
+unfoldable pub TwoPow : (n : ℕ) → ℕ
+TwoPow zero = one
+TwoPow (suc k) = 2 * TwoPow k
+
+unfoldable pub MempolicyAllowedMask : (maxnode : ℕ) → ℕ
+MempolicyAllowedMask maxnode =
+  cond (natLe mempolicyMaxNode maxnode) 18446744073709551615
+    (TwoPow maxnode - one)
+
+unfoldable pub MempolicyModeValid : (mode : ℕ) → Bool
+MempolicyModeValid mode =
+  cond (natEq (bit_and mode (bit_or mpolModeFlagsMask 7)) mode)
+    (natLe (bit_and mode 7) mpolPreferredMany)
+    false
+
+unfoldable pub MempolicyNodes : (mem : Memory) (mode nodemask maxnode : ℕ) → ℕ × ℕ
+MempolicyNodes mem mode nodemask maxnode =
+  let base = bit_and mode 7 in
+  cond (cond (natEq base mpolDefault) true (natEq base mpolLocal))
+    (cond (cond (natEq nodemask zero) (natEq maxnode zero) false)
+      (zero, zero) (22, zero))
+    (cond (cond (natEq maxnode zero) true (natLe (mempolicyMaxNode + one) maxnode))
+      (22, zero)
+      (cond (natEq nodemask zero) (14, zero)
+        (let mask = Memory-read mem nodemask in
+         let allowed = MempolicyAllowedMask maxnode in
+         cond (cond (natEq mask zero) true
+                (natEq (bit_and mask (18446744073709551615 - allowed)) zero))
+           (cond (natEq mask zero) (22, zero) (zero, mask))
+           (22, zero))))
+
+unfoldable pub SysSetMempolicy : (t : Table) (c : Call) → Table × ℕ
+SysSetMempolicy t c =
+  cond (MempolicyModeValid c.a0)
+    (let res = MempolicyNodes t.current.memory c.a0 c.a1 c.a2 in
+     cond (natEq res.0 zero)
+       (let p' = record t.current {
+         mempolicyMode = c.a0; mempolicyNodes = res.1 } in
+        (Table-putCurrent t p', zero))
+       (t, errnoValue res.0))
+    (t, errnoValue 22)
+
+unfoldable pub SysGetMempolicy : (t : Table) (c : Call) → Table × ℕ
+SysGetMempolicy t c =
+  cond (natEq c.a4 zero)
+    (cond (cond (natEq c.a0 zero) (natEq c.a1 zero) false)
+      (t, errnoValue 14)
+      (cond (cond (natEq c.a1 zero) false
+              (cond (natEq c.a2 zero) true
+                (natLe (mempolicyMaxNode + one) c.a2)))
+        (t, errnoValue 22)
+        (cond (cond (natEq c.a1 zero) (cond (natEq c.a2 zero) false true) false)
+          (t, errnoValue 22)
+          (let mem = t.current.memory in
+           let m1 = cond (natEq c.a0 zero) mem
+             (Memory-write mem c.a0 t.current.mempolicyMode) in
+           let nm = bit_and t.current.mempolicyNodes (MempolicyAllowedMask c.a2) in
+           let m2 = cond (natEq c.a1 zero) m1 (Memory-write m1 c.a1 nm) in
+           (Table-putCurrent t (Process-setMemory t.current m2), zero)))))
+    (t, errnoValue 22)
+
+unfoldable pub SysMbind : (t : Table) (c : Call) → Table × ℕ
+SysMbind t c =
+  cond (natEq (bit_and c.a0 4095) zero)
+    (cond (natEq c.a1 zero) (t, errnoValue 22)
+      (cond (natEq (bit_and c.a5 mpolMFSupportedFlagsMask) c.a5)
+        (cond (MempolicyModeValid c.a2)
+          (let res = MempolicyNodes t.current.memory c.a2 c.a3 c.a4 in
+           cond (natEq res.0 zero)
+             (let p' = record t.current {
+               mbindStart = c.a0; mbindLen = c.a1;
+               mbindMode = c.a2; mbindNodes = res.1; mbindFlags = c.a5 } in
+              (Table-putCurrent t p', zero))
+             (t, errnoValue res.0))
+          (t, errnoValue 22))
+        (t, errnoValue 22)))
+    (t, errnoValue 22)
+
 unfoldable pub SysLandlockCreateRuleset : (t : Table) (c : Call) → Table × ℕ
 SysLandlockCreateRuleset t c =
   cond (natEq c.a2 landlockCreateRulesetVersion)
@@ -3593,6 +3721,9 @@ dispatch t c processMrelease = SysProcessMrelease t c
 dispatch t c setMempolicyHomeNode = SysSetMempolicyHomeNode t c
 dispatch t c cachestat = SysCachestat t c
 dispatch t c mapShadowStack = SysMapShadowStack t c
+dispatch t c mbind = SysMbind t c
+dispatch t c getMempolicy = SysGetMempolicy t c
+dispatch t c setMempolicy = SysSetMempolicy t c
 dispatch t c landlockCreateRuleset = SysLandlockCreateRuleset t c
 dispatch t c landlockAddRule = SysLandlockAddRule t c
 dispatch t c landlockRestrictSelf = SysLandlockRestrictSelf t c
@@ -5768,6 +5899,132 @@ callShadowStackBadSize = record { number = 453; a0 = zero; a1 = 4097; a2 = zero;
 unfoldable pub callShadowStackBadAddr : Call
 callShadowStackBadAddr = record { number = 453; a0 = one; a1 = 4096; a2 = zero;
   a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub mpolMem : Memory
+mpolMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (s0) 300 3) 301 4) 302 0) 303 16) 310 0) 311 0
+
+unfoldable pub demoMpolTable : Table
+demoMpolTable = record demoTable {
+  current = record demoTable.current { memory = mpolMem } }
+
+unfoldable pub callSetMpolBind : Call
+callSetMpolBind = record { number = 237; a0 = mpolBind; a1 = 300; a2 = 64;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolDefault : Call
+callSetMpolDefault = record { number = 237; a0 = mpolDefault; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolFlagged : Call
+callSetMpolFlagged = record { number = 237; a0 = 32770; a1 = 300; a2 = 64;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolBadMode : Call
+callSetMpolBadMode = record { number = 237; a0 = 6; a1 = 300; a2 = 64;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolBadFlag : Call
+callSetMpolBadFlag = record { number = 237; a0 = 4096; a1 = 300; a2 = 64;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolNullMask : Call
+callSetMpolNullMask = record { number = 237; a0 = mpolBind; a1 = zero; a2 = 64;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolZeroMax : Call
+callSetMpolZeroMax = record { number = 237; a0 = mpolBind; a1 = 300; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolBigMax : Call
+callSetMpolBigMax = record { number = 237; a0 = mpolBind; a1 = 300; a2 = 65;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolEmpty : Call
+callSetMpolEmpty = record { number = 237; a0 = mpolBind; a1 = 302; a2 = 64;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolBadMask : Call
+callSetMpolBadMask = record { number = 237; a0 = mpolBind; a1 = 303; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callSetMpolDefaultMask : Call
+callSetMpolDefaultMask = record { number = 237; a0 = mpolDefault; a1 = 300; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterMpolBind : Table
+afterMpolBind = (runSyscall demoMpolTable callSetMpolBind).0
+
+unfoldable pub callGetMpol : Call
+callGetMpol = record { number = 236; a0 = 310; a1 = 311; a2 = 64; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callGetMpolMaskOnly : Call
+callGetMpolMaskOnly = record { number = 236; a0 = zero; a1 = 311; a2 = 64; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callGetMpolModeOnly : Call
+callGetMpolModeOnly = record { number = 236; a0 = 310; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callGetMpolMax1 : Call
+callGetMpolMax1 = record { number = 236; a0 = 310; a1 = 311; a2 = one; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callGetMpolNull : Call
+callGetMpolNull = record { number = 236; a0 = zero; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callGetMpolBadFlags : Call
+callGetMpolBadFlags = record { number = 236; a0 = 310; a1 = 311; a2 = 64; a3 = zero;
+  a4 = one; a5 = zero }
+
+unfoldable pub callGetMpolZeroMax : Call
+callGetMpolZeroMax = record { number = 236; a0 = 310; a1 = 311; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callGetMpolBigMax : Call
+callGetMpolBigMax = record { number = 236; a0 = 310; a1 = 311; a2 = 65; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callGetMpolNullMaskMax : Call
+callGetMpolNullMaskMax = record { number = 236; a0 = 310; a1 = zero; a2 = 64; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMbind : Call
+callMbind = record { number = 235; a0 = 4096; a1 = 8192; a2 = mpolInterleave;
+  a3 = 300; a4 = 64; a5 = 3 }
+
+unfoldable pub callMbindDefault : Call
+callMbindDefault = record { number = 235; a0 = 4096; a1 = 8192; a2 = mpolDefault;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callMbindBadAddr : Call
+callMbindBadAddr = record { number = 235; a0 = 4097; a1 = 8192; a2 = mpolBind;
+  a3 = 300; a4 = 64; a5 = zero }
+
+unfoldable pub callMbindZeroLen : Call
+callMbindZeroLen = record { number = 235; a0 = 4096; a1 = zero; a2 = mpolBind;
+  a3 = 300; a4 = 64; a5 = zero }
+
+unfoldable pub callMbindBadFlags : Call
+callMbindBadFlags = record { number = 235; a0 = 4096; a1 = 8192; a2 = mpolBind;
+  a3 = 300; a4 = 64; a5 = 8 }
+
+unfoldable pub callMbindBadMode : Call
+callMbindBadMode = record { number = 235; a0 = 4096; a1 = 8192; a2 = 6;
+  a3 = 300; a4 = 64; a5 = zero }
+
+unfoldable pub callMbindNullMask : Call
+callMbindNullMask = record { number = 235; a0 = 4096; a1 = 8192; a2 = mpolBind;
+  a3 = zero; a4 = 64; a5 = zero }
+
+unfoldable pub callMbindEmptyMask : Call
+callMbindEmptyMask = record { number = 235; a0 = 4096; a1 = 8192; a2 = mpolBind;
+  a3 = 302; a4 = 64; a5 = zero }
+
+unfoldable pub callMbindBadMask : Call
+callMbindBadMask = record { number = 235; a0 = 4096; a1 = 8192; a2 = mpolBind;
+  a3 = 303; a4 = 4; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -21353,3 +21610,591 @@ unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHo
   callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
   callShadowStackBadAddr
 run_shadowstack_bad_addr = refl
+
+-- ## mbind/get_mempolicy/set_mempolicy state transition theorems
+
+decode_mbind : decodeSyscall 235 ≡ mbind
+unfolding decodeSyscall natEq
+decode_mbind = refl
+
+decode_get_mempolicy : decodeSyscall 236 ≡ getMempolicy
+unfolding decodeSyscall natEq
+decode_get_mempolicy = refl
+
+decode_set_mempolicy : decodeSyscall 237 ≡ setMempolicy
+unfolding decodeSyscall natEq
+decode_set_mempolicy = refl
+
+run_setmpol_bind_code : (runSyscall demoMpolTable callSetMpolBind).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_bind_code = refl
+
+run_setmpol_bind_mode : (runSyscall demoMpolTable callSetMpolBind).0.current.mempolicyMode ≡ mpolBind
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_bind_mode = refl
+
+run_setmpol_bind_nodes : (runSyscall demoMpolTable callSetMpolBind).0.current.mempolicyNodes ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_bind_nodes = refl
+
+run_setmpol_default_mode : (runSyscall demoMpolTable callSetMpolDefault).0.current.mempolicyMode ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_default_mode = refl
+
+run_setmpol_default_nodes : (runSyscall demoMpolTable callSetMpolDefault).0.current.mempolicyNodes ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_default_nodes = refl
+
+run_setmpol_flagged_mode : (runSyscall demoMpolTable callSetMpolFlagged).0.current.mempolicyMode ≡ 32770
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_flagged_mode = refl
+
+run_setmpol_bad_mode : (runSyscall demoMpolTable callSetMpolBadMode).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_bad_mode = refl
+
+run_setmpol_bad_flag : (runSyscall demoMpolTable callSetMpolBadFlag).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_bad_flag = refl
+
+run_setmpol_null_mask : (runSyscall demoMpolTable callSetMpolNullMask).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_null_mask = refl
+
+run_setmpol_zero_max : (runSyscall demoMpolTable callSetMpolZeroMax).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_zero_max = refl
+
+run_setmpol_big_max : (runSyscall demoMpolTable callSetMpolBigMax).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_big_max = refl
+
+run_setmpol_empty_mask : (runSyscall demoMpolTable callSetMpolEmpty).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_empty_mask = refl
+
+run_setmpol_bad_mask : (runSyscall demoMpolTable callSetMpolBadMask).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_bad_mask = refl
+
+run_setmpol_default_mask : (runSyscall demoMpolTable callSetMpolDefaultMask).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_setmpol_default_mask = refl
+
+run_getmpol_code : (runSyscall afterMpolBind callGetMpol).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_code = refl
+
+run_getmpol_mode : Memory-read (runSyscall afterMpolBind callGetMpol).0.current.memory 310 ≡ mpolBind
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_mode = refl
+
+run_getmpol_nodes : Memory-read (runSyscall afterMpolBind callGetMpol).0.current.memory 311 ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_nodes = refl
+
+run_getmpol_mask_only : Memory-read (runSyscall afterMpolBind callGetMpolMaskOnly).0.current.memory 311 ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_mask_only = refl
+
+run_getmpol_mode_only : Memory-read (runSyscall afterMpolBind callGetMpolModeOnly).0.current.memory 310 ≡ mpolBind
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_mode_only = refl
+
+run_getmpol_max1_code : (runSyscall afterMpolBind callGetMpolMax1).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_max1_code = refl
+
+run_getmpol_max1_mask : Memory-read (runSyscall afterMpolBind callGetMpolMax1).0.current.memory 311 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_max1_mask = refl
+
+run_getmpol_null : (runSyscall afterMpolBind callGetMpolNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_null = refl
+
+run_getmpol_bad_flags : (runSyscall afterMpolBind callGetMpolBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_bad_flags = refl
+
+run_getmpol_zero_max : (runSyscall afterMpolBind callGetMpolZeroMax).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_zero_max = refl
+
+run_getmpol_big_max : (runSyscall afterMpolBind callGetMpolBigMax).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_big_max = refl
+
+run_getmpol_null_mask_max : (runSyscall afterMpolBind callGetMpolNullMaskMax).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_getmpol_null_mask_max = refl
+
+run_mbind_code : (runSyscall demoMpolTable callMbind).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_code = refl
+
+run_mbind_start : (runSyscall demoMpolTable callMbind).0.current.mbindStart ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_start = refl
+
+run_mbind_len : (runSyscall demoMpolTable callMbind).0.current.mbindLen ≡ 8192
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_len = refl
+
+run_mbind_mode : (runSyscall demoMpolTable callMbind).0.current.mbindMode ≡ mpolInterleave
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_mode = refl
+
+run_mbind_nodes : (runSyscall demoMpolTable callMbind).0.current.mbindNodes ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_nodes = refl
+
+run_mbind_flags : (runSyscall demoMpolTable callMbind).0.current.mbindFlags ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_flags = refl
+
+run_mbind_default_code : (runSyscall demoMpolTable callMbindDefault).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_default_code = refl
+
+run_mbind_default_mode : (runSyscall demoMpolTable callMbindDefault).0.current.mbindMode ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_default_mode = refl
+
+run_mbind_bad_addr : (runSyscall demoMpolTable callMbindBadAddr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_bad_addr = refl
+
+run_mbind_zero_len : (runSyscall demoMpolTable callMbindZeroLen).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_zero_len = refl
+
+run_mbind_bad_flags : (runSyscall demoMpolTable callMbindBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_bad_flags = refl
+
+run_mbind_bad_mode : (runSyscall demoMpolTable callMbindBadMode).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_bad_mode = refl
+
+run_mbind_null_mask : (runSyscall demoMpolTable callMbindNullMask).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_null_mask = refl
+
+run_mbind_empty_mask : (runSyscall demoMpolTable callMbindEmptyMask).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_empty_mask = refl
+
+run_mbind_bad_mask : (runSyscall demoMpolTable callMbindBadMask).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSetMempolicy SysGetMempolicy SysMbind
+  MempolicyNodes MempolicyModeValid MempolicyAllowedMask TwoPow Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty Table-putCurrent Process-setMemory mpolMem demoMpolTable
+  callSetMpolBind callSetMpolDefault callSetMpolFlagged callSetMpolBadMode
+  callSetMpolBadFlag callSetMpolNullMask callSetMpolZeroMax callSetMpolBigMax
+  callSetMpolEmpty callSetMpolBadMask callSetMpolDefaultMask afterMpolBind callGetMpol
+  callGetMpolMaskOnly callGetMpolModeOnly callGetMpolMax1 callGetMpolNull
+  callGetMpolBadFlags callGetMpolZeroMax callGetMpolBigMax callGetMpolNullMaskMax
+  callMbind callMbindDefault callMbindBadAddr callMbindZeroLen callMbindBadFlags
+  callMbindBadMode callMbindNullMask callMbindEmptyMask callMbindBadMask
+run_mbind_bad_mask = refl

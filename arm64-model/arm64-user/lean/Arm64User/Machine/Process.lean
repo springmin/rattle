@@ -136,6 +136,13 @@ structure Process where
   mempolicyStart : UInt64 := 0
   mempolicyLen : UInt64 := 0
   mempolicyHomeNode : UInt64 := 0
+  mempolicyMode : UInt64 := 0
+  mempolicyNodes : UInt64 := 0
+  mbindStart : UInt64 := 0
+  mbindLen : UInt64 := 0
+  mbindMode : UInt64 := 0
+  mbindNodes : UInt64 := 0
+  mbindFlags : UInt64 := 0
 deriving Inhabited
 
 /-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
@@ -8494,6 +8501,80 @@ def ProcessTable.mapShadowStackSyscall (t : ProcessTable) (pid addr size flags :
           let p' := { p with mmapNext := next }
           (t.replaceProcess pid p', base)
 
+def mempolicyAllowedMask (maxnode : UInt64) : UInt64 :=
+  if maxnode >= mempolicyMaxNode then 0xFFFFFFFFFFFFFFFF
+  else UInt64.ofNat ((1 <<< maxnode.toNat) - 1)
+
+def mempolicyModeValid (mode : UInt64) : Bool :=
+  if (mode &&& ~~~(mpolModeFlagsMask ||| 7)) != 0 then false
+  else (mode &&& 7) < mpolMax
+
+def mempolicyNodesFor (mem : Memory) (mode nodemask maxnode : UInt64) :
+    Except UInt64 UInt64 :=
+  let baseMode := mode &&& 7
+  if baseMode == mpolDefault || baseMode == mpolLocal then
+    if nodemask == 0 && maxnode == 0 then .ok 0 else .error einval
+  else if maxnode == 0 || maxnode > mempolicyMaxNode then .error einval
+  else if nodemask == 0 then .error efault
+  else
+    let mask := mem.read64 nodemask
+    if mask == 0 || (mask &&& ~~~mempolicyAllowedMask maxnode) != 0 then
+      .error einval
+    else .ok mask
+
+def ProcessTable.setMempolicySyscall (t : ProcessTable) (pid mode nodemask maxnode : UInt64) :
+    ProcessTable × UInt64 :=
+  if !mempolicyModeValid mode then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match mempolicyNodesFor p.machine.cpu.mem mode nodemask maxnode with
+        | .error e => (t, errnoValue e)
+        | .ok mask =>
+            let p' := { p with mempolicyMode := mode, mempolicyNodes := mask }
+            (t.replaceProcess pid p', 0)
+
+def ProcessTable.getMempolicySyscall (t : ProcessTable) (pid modePtr nodemaskPtr maxnode
+    addr flags : UInt64) : ProcessTable × UInt64 :=
+  let _ := addr
+  if flags != 0 then (t, errnoValue einval)
+  else if modePtr == 0 && nodemaskPtr == 0 then (t, errnoValue efault)
+  else if nodemaskPtr != 0 && (maxnode == 0 || maxnode > mempolicyMaxNode) then
+    (t, errnoValue einval)
+  else if nodemaskPtr == 0 && maxnode != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let mem := p.machine.cpu.mem
+        let mem1 :=
+          if modePtr != 0 then mem.write32 modePtr p.mempolicyMode.toUInt32 else mem
+        let mem2 :=
+          if nodemaskPtr != 0 then
+            mem1.write64 nodemaskPtr (p.mempolicyNodes &&& mempolicyAllowedMask maxnode)
+          else mem1
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem2 } } }
+        (t.replaceProcess pid p', 0)
+
+def ProcessTable.mbindSyscall (t : ProcessTable) (pid addr len mode nodemask maxnode
+    flags : UInt64) : ProcessTable × UInt64 :=
+  if (addr &&& 0xFFF) != 0 || len == 0 then (t, errnoValue einval)
+  else if (flags &&& ~~~mpolMFSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if !mempolicyModeValid mode then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match mempolicyNodesFor p.machine.cpu.mem mode nodemask maxnode with
+        | .error e => (t, errnoValue e)
+        | .ok mask =>
+            let p' := { p with mbindStart := addr, mbindLen := len,
+                                mbindMode := mode, mbindNodes := mask,
+                                mbindFlags := flags }
+            (t.replaceProcess pid p', 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -8760,6 +8841,12 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.cachestatSyscall pid fd rangePtr statPtr flags
       | .mapShadowStack addr size flags =>
           t.mapShadowStackSyscall pid addr size flags
+      | .mbind addr len mode nodemask maxnode flags =>
+          t.mbindSyscall pid addr len mode nodemask maxnode flags
+      | .getMempolicy modePtr nodemaskPtr maxnode addr flags =>
+          t.getMempolicySyscall pid modePtr nodemaskPtr maxnode addr flags
+      | .setMempolicy mode nodemask maxnode =>
+          t.setMempolicySyscall pid mode nodemask maxnode
       | .landlockCreateRuleset attr size flags =>
           t.landlockCreateRulesetSyscall pid attr size flags
       | .landlockAddRule rulesetFd ruleType ruleAttr flags =>
