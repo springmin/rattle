@@ -261,6 +261,16 @@ abbrev pub lsmCtxEntryWords : ℕ
 lsmCtxEntryWords = 5
 abbrev pub lsmListModulesWords : ℕ
 lsmListModulesWords = 2
+abbrev pub mempolicyMaxNode : ℕ
+mempolicyMaxNode = 64
+abbrev pub cachestatPageSize : ℕ
+cachestatPageSize = 4096
+abbrev pub shadowStackSetToken : ℕ
+shadowStackSetToken = 1
+abbrev pub shadowStackSetMarker : ℕ
+shadowStackSetMarker = 2
+abbrev pub shadowStackSupportedFlagsMask : ℕ
+shadowStackSupportedFlagsMask = 3
 abbrev pub futexWaitvStride : ℕ
 futexWaitvStride = 4
 abbrev pub landlockCreateRulesetVersion : ℕ
@@ -722,6 +732,10 @@ pub record Process : Type 0 where
   lsmAttrSet : ℕ
   lsmCtxId : ℕ
   lsmCtxLen : ℕ
+  memReleased : Bool
+  mempolicyStart : ℕ
+  mempolicyLen : ℕ
+  mempolicyHomeNode : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -745,7 +759,11 @@ Process-empty = record {
   landlockDomains = zero;
   lsmAttrSet = zero;
   lsmCtxId = zero;
-  lsmCtxLen = zero }
+  lsmCtxLen = zero;
+  memReleased = false;
+  mempolicyStart = zero;
+  mempolicyLen = zero;
+  mempolicyHomeNode = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -1049,6 +1067,10 @@ pub data SyscallName : Type 0 where
   lsmGetSelfAttr : SyscallName
   lsmSetSelfAttr : SyscallName
   lsmListModules : SyscallName
+  processMrelease : SyscallName
+  setMempolicyHomeNode : SyscallName
+  cachestat : SyscallName
+  mapShadowStack : SyscallName
   landlockCreateRuleset : SyscallName
   landlockAddRule : SyscallName
   landlockRestrictSelf : SyscallName
@@ -1141,6 +1163,10 @@ decodeSyscall number =
   (cond (natEq number 459) lsmGetSelfAttr
   (cond (natEq number 460) lsmSetSelfAttr
   (cond (natEq number 461) lsmListModules
+  (cond (natEq number 448) processMrelease
+  (cond (natEq number 450) setMempolicyHomeNode
+  (cond (natEq number 451) cachestat
+  (cond (natEq number 453) mapShadowStack
   (cond (natEq number 444) landlockCreateRuleset
   (cond (natEq number 445) landlockAddRule
   (cond (natEq number 446) landlockRestrictSelf
@@ -1163,7 +1189,7 @@ decodeSyscall number =
   (cond (natEq number 203) connect
   (cond (natEq number 206) sendto
   (cond (natEq number 207) recvfrom
-  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 210) shutdown unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2924,6 +2950,77 @@ SysLsmSetSelfAttr t c =
       (t, errnoValue 22))
     (t, errnoValue 22)
 
+unfoldable pub SysProcessMrelease : (t : Table) (c : Call) → Table × ℕ
+SysProcessMrelease t c =
+  cond (natEq c.a1 zero)
+    (let e = FdTable-lookup t.current.fds c.a0 in
+     cond (natEq (FdKind-tag e.kind) 8)
+       (let targetPid = FdKind-pidfdTarget e.kind in
+        cond (Table-processExists t targetPid)
+          (let target = Table-targetProcess t targetPid in
+           cond target.exited
+             (Table-setProcess t targetPid (record target { memReleased = true }), zero)
+             (t, errnoValue 22))
+          (t, errnoValue 3))
+       (t, errnoValue 9))
+    (t, errnoValue 22)
+
+unfoldable pub SysSetMempolicyHomeNode : (t : Table) (c : Call) → Table × ℕ
+SysSetMempolicyHomeNode t c =
+  cond (natEq c.a3 zero)
+    (cond (natEq (bit_and c.a0 4095) zero)
+      (cond (cond (natEq c.a1 zero) false true)
+        (cond (natLe (c.a2 + one) mempolicyMaxNode)
+          (let p' = record t.current {
+            mempolicyStart = c.a0;
+            mempolicyLen = c.a1;
+            mempolicyHomeNode = c.a2 } in
+           (Table-putCurrent t p', zero))
+          (t, errnoValue 22))
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysCachestat : (t : Table) (c : Call) → Table × ℕ
+SysCachestat t c =
+  cond (natEq c.a3 zero)
+    (cond (cond (natEq c.a1 zero) true (natEq c.a2 zero))
+      (t, errnoValue 14)
+      (let e = FdTable-lookup t.current.fds c.a0 in
+       cond (natEq (FdKind-tag e.kind) one)
+         (let fileId = FdKind-fileId e.kind in
+          let of = t.openFiles fileId in
+          let mem = t.current.memory in
+          let off = Memory-read mem c.a1 in
+          let len = Memory-read mem (c.a1 + one) in
+          cond (natEq (bit_and off 4095) zero)
+            (cond (natEq len zero) (t, errnoValue 22)
+              (let rangePages = (len + 4095) / cachestatPageSize in
+               let avail = cond (natLe of.size off) zero (of.size - off) in
+               let filePages = (avail + 4095) / cachestatPageSize in
+               let nr = cond (natLe rangePages filePages) rangePages filePages in
+               let w = Memory-write (Memory-write (Memory-write (Memory-write
+                   (Memory-write mem c.a2 nr) (c.a2 + one) zero)
+                   (c.a2 + 2) zero) (c.a2 + 3) zero) (c.a2 + 4) zero in
+               (Table-putCurrent t (Process-setMemory t.current w), zero)))
+            (t, errnoValue 22))
+         (t, errnoValue 9)))
+    (t, errnoValue 22)
+
+unfoldable pub SysMapShadowStack : (t : Table) (c : Call) → Table × ℕ
+SysMapShadowStack t c =
+  cond (natEq (bit_and c.a2 shadowStackSupportedFlagsMask) c.a2)
+    (cond (cond (natEq c.a1 zero) false (natEq (bit_and c.a1 4095) zero))
+      (cond (cond (natEq c.a0 zero) true (natEq (bit_and c.a0 4095) zero))
+        (let alignedNext = ((t.current.mmapNext + 4095) / 4096) * 4096 in
+         let base = cond (natEq c.a0 zero) alignedNext c.a0 in
+         let next = max t.current.mmapNext (base + c.a1) in
+         let p' = record t.current { mmapNext = next } in
+         (Table-putCurrent t p', base))
+        (t, errnoValue 22))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
 unfoldable pub SysLandlockCreateRuleset : (t : Table) (c : Call) → Table × ℕ
 SysLandlockCreateRuleset t c =
   cond (natEq c.a2 landlockCreateRulesetVersion)
@@ -3492,6 +3589,10 @@ dispatch t c listmount = SysListmount t c
 dispatch t c lsmGetSelfAttr = SysLsmGetSelfAttr t c
 dispatch t c lsmSetSelfAttr = SysLsmSetSelfAttr t c
 dispatch t c lsmListModules = SysLsmListModules t c
+dispatch t c processMrelease = SysProcessMrelease t c
+dispatch t c setMempolicyHomeNode = SysSetMempolicyHomeNode t c
+dispatch t c cachestat = SysCachestat t c
+dispatch t c mapShadowStack = SysMapShadowStack t c
 dispatch t c landlockCreateRuleset = SysLandlockCreateRuleset t c
 dispatch t c landlockAddRule = SysLandlockAddRule t c
 dispatch t c landlockRestrictSelf = SysLandlockRestrictSelf t c
@@ -5536,6 +5637,137 @@ callLsmSetNullCtx = record { number = 460; a0 = lsmAttrCurrent; a1 = zero;
 unfoldable pub callLsmSetSmallSize : Call
 callLsmSetSmallSize = record { number = 460; a0 = lsmAttrCurrent; a1 = 500;
   a2 = 3; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub memxMem : Memory
+memxMem = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (s0) 800 0) 801 4096) 802 4096) 803 4096) 804 1) 805 4096) 806 0) 807 0
+
+unfoldable pub demoMemxTable : Table
+demoMemxTable = record demoTable {
+  current = record demoTable.current { memory = memxMem } }
+
+unfoldable pub mrelFds : FdTable
+mrelFds = FdTable-set (FdTable-set (FdTable-set demoFds 4
+  (record { kind = pidfd 2; cloexec = true })) 5
+  (record { kind = pidfd 99; cloexec = true })) 6
+  (record { kind = pidfd one; cloexec = true })
+
+unfoldable pub mrelProcs : (pid : ℕ) → Process
+mrelProcs pid = cond (natEq pid 2)
+  (record Process-empty { pid = 2; tid = 2; ppid = one; exited = true })
+  (demoTable.processes pid)
+
+unfoldable pub demoMreleaseTable : Table
+demoMreleaseTable = record demoTable {
+  current = record demoTable.current { fds = mrelFds };
+  processes = mrelProcs }
+
+unfoldable pub callMrel : Call
+callMrel = record { number = 448; a0 = 4; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMrelSelf : Call
+callMrelSelf = record { number = 448; a0 = 6; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMrelMissingPid : Call
+callMrelMissingPid = record { number = 448; a0 = 5; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMrelWrongFd : Call
+callMrelWrongFd = record { number = 448; a0 = 3; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMrelBadFd : Call
+callMrelBadFd = record { number = 448; a0 = 99; a1 = zero; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMrelBadFlags : Call
+callMrelBadFlags = record { number = 448; a0 = 4; a1 = one; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMempolicy : Call
+callMempolicy = record { number = 450; a0 = 4096; a1 = 8192; a2 = 3; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMempolicyBadFlags : Call
+callMempolicyBadFlags = record { number = 450; a0 = 4096; a1 = 8192; a2 = 3; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMempolicyBadStart : Call
+callMempolicyBadStart = record { number = 450; a0 = 4097; a1 = 8192; a2 = 3; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMempolicyZeroLen : Call
+callMempolicyZeroLen = record { number = 450; a0 = 4096; a1 = zero; a2 = 3; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callMempolicyBadNode : Call
+callMempolicyBadNode = record { number = 450; a0 = 4096; a1 = 8192; a2 = 64; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestat : Call
+callCachestat = record { number = 451; a0 = 3; a1 = 800; a2 = 820; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatBeyond : Call
+callCachestatBeyond = record { number = 451; a0 = 3; a1 = 802; a2 = 820; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatMisaligned : Call
+callCachestatMisaligned = record { number = 451; a0 = 3; a1 = 804; a2 = 820; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatZeroLen : Call
+callCachestatZeroLen = record { number = 451; a0 = 3; a1 = 806; a2 = 820; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatNullRange : Call
+callCachestatNullRange = record { number = 451; a0 = 3; a1 = zero; a2 = 820; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatNullStat : Call
+callCachestatNullStat = record { number = 451; a0 = 3; a1 = 800; a2 = zero; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatBadFlags : Call
+callCachestatBadFlags = record { number = 451; a0 = 3; a1 = 800; a2 = 820; a3 = one;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatBadFd : Call
+callCachestatBadFd = record { number = 451; a0 = 0; a1 = 800; a2 = 820; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callCachestatMissingFd : Call
+callCachestatMissingFd = record { number = 451; a0 = 99; a1 = 800; a2 = 820; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callShadowStack : Call
+callShadowStack = record { number = 453; a0 = zero; a1 = 4096; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShadowStackHint : Call
+callShadowStackHint = record { number = 453; a0 = 805306368; a1 = 8192; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShadowStackBoth : Call
+callShadowStackBoth = record { number = 453; a0 = zero; a1 = 4096; a2 = 3;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShadowStackBadFlags : Call
+callShadowStackBadFlags = record { number = 453; a0 = zero; a1 = 4096; a2 = 4;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShadowStackZeroSize : Call
+callShadowStackZeroSize = record { number = 453; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShadowStackBadSize : Call
+callShadowStackBadSize = record { number = 453; a0 = zero; a1 = 4097; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callShadowStackBadAddr : Call
+callShadowStackBadAddr = record { number = 453; a0 = one; a1 = 4096; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
 
 -- ## Decoding and dispatcher theorems
 
@@ -20440,3 +20672,684 @@ unfolding runSyscall decodeSyscall dispatch SysLsmGetSelfAttr SysLsmSetSelfAttr
   callLsmSetBadLenSmall callLsmSetLenBig callLsmSetBadCtxLen callLsmSetHugeCtx
   callLsmSetNullCtx callLsmSetSmallSize
 run_lsm_set_small_size = refl
+
+-- ## process_mrelease/set_mempolicy_home_node/cachestat/map_shadow_stack theorems
+
+decode_process_mrelease : decodeSyscall 448 ≡ processMrelease
+unfolding decodeSyscall natEq
+decode_process_mrelease = refl
+
+decode_set_mempolicy_home_node : decodeSyscall 450 ≡ setMempolicyHomeNode
+unfolding decodeSyscall natEq
+decode_set_mempolicy_home_node = refl
+
+decode_cachestat : decodeSyscall 451 ≡ cachestat
+unfolding decodeSyscall natEq
+decode_cachestat = refl
+
+decode_map_shadow_stack : decodeSyscall 453 ≡ mapShadowStack
+unfolding decodeSyscall natEq
+decode_map_shadow_stack = refl
+
+run_mrel_code : (runSyscall demoMreleaseTable callMrel).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mrel_code = refl
+
+run_mrel_released : ((runSyscall demoMreleaseTable callMrel).0.processes 2).memReleased ≡ true
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mrel_released = refl
+
+run_mrel_self : (runSyscall demoMreleaseTable callMrelSelf).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mrel_self = refl
+
+run_mrel_missing_pid : (runSyscall demoMreleaseTable callMrelMissingPid).1 ≡ errnoValue 3
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mrel_missing_pid = refl
+
+run_mrel_wrong_fd : (runSyscall demoMreleaseTable callMrelWrongFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mrel_wrong_fd = refl
+
+run_mrel_bad_fd : (runSyscall demoMreleaseTable callMrelBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mrel_bad_fd = refl
+
+run_mrel_bad_flags : (runSyscall demoMreleaseTable callMrelBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mrel_bad_flags = refl
+
+run_mempolicy_code : (runSyscall demoTable callMempolicy).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_code = refl
+
+run_mempolicy_start : (runSyscall demoTable callMempolicy).0.current.mempolicyStart ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_start = refl
+
+run_mempolicy_len : (runSyscall demoTable callMempolicy).0.current.mempolicyLen ≡ 8192
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_len = refl
+
+run_mempolicy_node : (runSyscall demoTable callMempolicy).0.current.mempolicyHomeNode ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_node = refl
+
+run_mempolicy_bad_flags : (runSyscall demoTable callMempolicyBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_bad_flags = refl
+
+run_mempolicy_bad_start : (runSyscall demoTable callMempolicyBadStart).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_bad_start = refl
+
+run_mempolicy_zero_len : (runSyscall demoTable callMempolicyZeroLen).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_zero_len = refl
+
+run_mempolicy_bad_node : (runSyscall demoTable callMempolicyBadNode).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_mempolicy_bad_node = refl
+
+run_cachestat_code : (runSyscall demoMemxTable callCachestat).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_code = refl
+
+run_cachestat_nr_cache : Memory-read (runSyscall demoMemxTable callCachestat).0.current.memory 820 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_nr_cache = refl
+
+run_cachestat_dirty : Memory-read (runSyscall demoMemxTable callCachestat).0.current.memory 821 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_dirty = refl
+
+run_cachestat_writeback : Memory-read (runSyscall demoMemxTable callCachestat).0.current.memory 822 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_writeback = refl
+
+run_cachestat_evicted : Memory-read (runSyscall demoMemxTable callCachestat).0.current.memory 823 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_evicted = refl
+
+run_cachestat_recent : Memory-read (runSyscall demoMemxTable callCachestat).0.current.memory 824 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_recent = refl
+
+run_cachestat_beyond_code : (runSyscall demoMemxTable callCachestatBeyond).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_beyond_code = refl
+
+run_cachestat_beyond_nr : Memory-read (runSyscall demoMemxTable callCachestatBeyond).0.current.memory 820 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_beyond_nr = refl
+
+run_cachestat_misaligned : (runSyscall demoMemxTable callCachestatMisaligned).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_misaligned = refl
+
+run_cachestat_zero_len : (runSyscall demoMemxTable callCachestatZeroLen).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_zero_len = refl
+
+run_cachestat_null_range : (runSyscall demoMemxTable callCachestatNullRange).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_null_range = refl
+
+run_cachestat_null_stat : (runSyscall demoMemxTable callCachestatNullStat).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_null_stat = refl
+
+run_cachestat_bad_flags : (runSyscall demoMemxTable callCachestatBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_bad_flags = refl
+
+run_cachestat_bad_fd : (runSyscall demoMemxTable callCachestatBadFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_bad_fd = refl
+
+run_cachestat_missing_fd : (runSyscall demoMemxTable callCachestatMissingFd).1 ≡ errnoValue 9
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_cachestat_missing_fd = refl
+
+run_shadowstack_code : (runSyscall demoTable callShadowStack).1 ≡ 536870912
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_code = refl
+
+run_shadowstack_next : (runSyscall demoTable callShadowStack).0.current.mmapNext ≡ 536875008
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_next = refl
+
+run_shadowstack_hint_code : (runSyscall demoTable callShadowStackHint).1 ≡ 805306368
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_hint_code = refl
+
+run_shadowstack_hint_next : (runSyscall demoTable callShadowStackHint).0.current.mmapNext ≡ 805314560
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_hint_next = refl
+
+run_shadowstack_both_code : (runSyscall demoTable callShadowStackBoth).1 ≡ 536870912
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_both_code = refl
+
+run_shadowstack_bad_flags : (runSyscall demoTable callShadowStackBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_bad_flags = refl
+
+run_shadowstack_zero_size : (runSyscall demoTable callShadowStackZeroSize).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_zero_size = refl
+
+run_shadowstack_bad_size : (runSyscall demoTable callShadowStackBadSize).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_bad_size = refl
+
+run_shadowstack_bad_addr : (runSyscall demoTable callShadowStackBadAddr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysProcessMrelease SysSetMempolicyHomeNode
+  SysCachestat SysMapShadowStack FdTable-lookup FdTable-set FdTable-initial FdKind-tag
+  FdKind-pidfdTarget FdKind-fileId Table-processExists Table-targetProcess
+  Table-setProcess Table-putCurrent Process-setMemory Memory-read Memory-write
+  Memory-empty natEq natLe errnoValue demoTable demoFds s0 file1 Table-initial
+  Process-initial Process-empty FdEntry-closed memxMem demoMemxTable mrelFds mrelProcs
+  demoMreleaseTable callMrel callMrelSelf callMrelMissingPid callMrelWrongFd
+  callMrelBadFd callMrelBadFlags callMempolicy callMempolicyBadFlags
+  callMempolicyBadStart callMempolicyZeroLen callMempolicyBadNode callCachestat
+  callCachestatBeyond callCachestatMisaligned callCachestatZeroLen
+  callCachestatNullRange callCachestatNullStat callCachestatBadFlags callCachestatBadFd
+  callCachestatMissingFd callShadowStack callShadowStackHint callShadowStackBoth
+  callShadowStackBadFlags callShadowStackZeroSize callShadowStackBadSize
+  callShadowStackBadAddr
+run_shadowstack_bad_addr = refl

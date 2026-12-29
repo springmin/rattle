@@ -774,6 +774,10 @@ private structure RunnerProcess where
   lsmAttrSet : UInt64 := 0
   lsmCtxId : UInt64 := 0
   lsmCtxLen : UInt64 := 0
+  memReleased : Bool := false
+  mempolicyStart : UInt64 := 0
+  mempolicyLen : UInt64 := 0
+  mempolicyHomeNode : UInt64 := 0
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -8573,6 +8577,105 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   proc := { proc with lsmAttrSet := attr, lsmCtxId := id,
                                         lsmCtxLen := ctxLen }
                   st := s'.setReg (x 0) 0
+            else if nr == Linux.sysProcessMrelease then
+              let pidfd := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup pidfd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .pidfd targetPid =>
+                        match findProcess? processes targetPid with
+                        | none => st := s'.setReg (x 0) (errnoValue esrch)
+                        | some target =>
+                            if target.exitCode.isNone then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              processes := updateProcess processes
+                                { target with memReleased := true }
+                              st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysSetMempolicyHomeNode then
+              let start := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let homeNode := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if flags != 0 || (start &&& 0xFFF) != 0 || len == 0 ||
+                  homeNode >= Linux.mempolicyMaxNode then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if start + len < start then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                proc := { proc with mempolicyStart := start,
+                                      mempolicyLen := len,
+                                      mempolicyHomeNode := homeNode }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysCachestat then
+              let fd := s'.getReg (x 0)
+              let rangePtr := s'.getReg (x 1)
+              let statPtr := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if flags != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if rangePtr == 0 || statPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            let off := s'.mem.read64 rangePtr
+                            let len := s'.mem.read64 (rangePtr + 8)
+                            if (off &&& 0xFFF) != 0 || len == 0 then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else if off + len < off then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              match fsFind? fsFiles desc.path with
+                              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                              | some content =>
+                                  let fileLen := UInt64.ofNat content.size
+                                  let avail := if fileLen > off then fileLen - off else 0
+                                  let rangePages := len / Linux.cachestatPageSize +
+                                    (if len % Linux.cachestatPageSize == 0 then 0 else 1)
+                                  let filePages := avail / Linux.cachestatPageSize +
+                                    (if avail % Linux.cachestatPageSize == 0 then 0 else 1)
+                                  let nrCache :=
+                                    if rangePages < filePages then rangePages else filePages
+                                  let mem := s'.mem.write64 statPtr nrCache
+                                  let mem := mem.write64 (statPtr + 8) 0
+                                  let mem := mem.write64 (statPtr + 16) 0
+                                  let mem := mem.write64 (statPtr + 24) 0
+                                  let mem := mem.write64 (statPtr + 32) 0
+                                  st := { (s'.setReg (x 0) 0) with mem := mem }
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysMapShadowStack then
+              let addr := s'.getReg (x 0)
+              let size := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if (flags &&& ~~~Linux.shadowStackSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if size == 0 || (size &&& 0xFFF) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if addr != 0 && (addr &&& 0xFFF) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let base :=
+                  if addr != 0 then addr
+                  else (proc.mmapNext + 4095) &&& ~~~(4095 : UInt64)
+                if base + size < base then
+                  st := s'.setReg (x 0) (errnoValue enomem)
+                else
+                  let next := if base + size > proc.mmapNext then base + size else proc.mmapNext
+                  proc := { proc with mmapNext := next }
+                  st := s'.setReg (x 0) base
             else if nr == Linux.sysFutexWaitv then
               let waiters := s'.getReg (x 0)
               let count := s'.getReg (x 1)

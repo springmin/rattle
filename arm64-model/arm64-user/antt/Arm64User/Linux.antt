@@ -1860,3 +1860,25 @@ abbrev pub lsmCtxEntrySize : ℕ
 lsmCtxEntrySize = 48
 abbrev pub lsmListModulesSize : ℕ
 lsmListModulesSize = 16
+abbrev pub sysProcessMrelease : ℕ
+sysProcessMrelease = 448
+abbrev pub sysSetMempolicyHomeNode : ℕ
+sysSetMempolicyHomeNode = 450
+abbrev pub sysCachestat : ℕ
+sysCachestat = 451
+abbrev pub sysMapShadowStack : ℕ
+sysMapShadowStack = 453
+abbrev pub mempolicyMaxNode : ℕ
+mempolicyMaxNode = 64
+abbrev pub cachestatPageSize : ℕ
+cachestatPageSize = 4096
+abbrev pub cachestatRangeSize : ℕ
+cachestatRangeSize = 16
+abbrev pub cachestatSize : ℕ
+cachestatSize = 40
+abbrev pub shadowStackSetToken : ℕ
+shadowStackSetToken = 1
+abbrev pub shadowStackSetMarker : ℕ
+shadowStackSetMarker = 2
+abbrev pub shadowStackSupportedFlagsMask : ℕ
+shadowStackSupportedFlagsMask = 3

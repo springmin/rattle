@@ -394,6 +394,17 @@ abbrev lsmFlagSingle : UInt64 := 1
 abbrev lsmCtxHeaderSize : Nat := 32
 abbrev lsmCtxEntrySize : Nat := 48
 abbrev lsmListModulesSize : Nat := 16
+abbrev sysProcessMrelease : UInt64 := 448
+abbrev sysSetMempolicyHomeNode : UInt64 := 450
+abbrev sysCachestat : UInt64 := 451
+abbrev sysMapShadowStack : UInt64 := 453
+abbrev mempolicyMaxNode : UInt64 := 64
+abbrev cachestatPageSize : UInt64 := 4096
+abbrev cachestatRangeSize : Nat := 16
+abbrev cachestatSize : Nat := 40
+abbrev shadowStackSetToken : UInt64 := 1
+abbrev shadowStackSetMarker : UInt64 := 2
+abbrev shadowStackSupportedFlagsMask : UInt64 := 3
 abbrev etimedout : UInt64 := 110
 
 def futexCmd (op : UInt64) : UInt64 :=

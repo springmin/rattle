@@ -658,6 +658,12 @@ set +e; "$runner" "$tmp/lsm"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "lsm failed: exit=$rc" >&2; exit 1; }
 echo "ok lsm: exit=$rc"
 
+# memory extras: process_mrelease/set_mempolicy_home_node/cachestat/map_shadow_stack core (QEMU self-skip)
+build "$here/syscalls/memory_extras.S" "$tmp/memory_extras"
+set +e; "$runner" "$tmp/memory_extras"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "memory_extras failed: exit=$rc" >&2; exit 1; }
+echo "ok memory_extras: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

@@ -132,6 +132,10 @@ structure Process where
   lsmAttrSet : UInt64 := 0
   lsmCtxId : UInt64 := 0
   lsmCtxLen : UInt64 := 0
+  memReleased : Bool := false
+  mempolicyStart : UInt64 := 0
+  mempolicyLen : UInt64 := 0
+  mempolicyHomeNode : UInt64 := 0
 deriving Inhabited
 
 /-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
@@ -8398,6 +8402,98 @@ def ProcessTable.lsmSetSelfAttrSyscall (t : ProcessTable) (pid attr ctxPtr size 
             lsmAttrSet := attr, lsmCtxId := id, lsmCtxLen := ctxLen }
           (t.replaceProcess pid p', 0)
 
+def ProcessTable.processMreleaseSyscall (t : ProcessTable) (pid pidfd flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup pidfd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .pidfd targetPid =>
+                match t.find? targetPid with
+                | none => (t, errnoValue esrch)
+                | some target =>
+                    if target.exitCode.isNone then (t, errnoValue einval)
+                    else
+                      let target' := { target with memReleased := true }
+                      (t.replaceProcess targetPid target', 0)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.setMempolicyHomeNodeSyscall (t : ProcessTable) (pid start len homeNode
+    flags : UInt64) : ProcessTable × UInt64 :=
+  if flags != 0 || (start &&& 0xFFF) != 0 || len == 0 ||
+      homeNode >= mempolicyMaxNode then (t, errnoValue einval)
+  else if start + len < start then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let p' := { p with mempolicyStart := start, mempolicyLen := len,
+                            mempolicyHomeNode := homeNode }
+        (t.replaceProcess pid p', 0)
+
+def ProcessTable.cachestatSyscall (t : ProcessTable) (pid fd rangePtr statPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if flags != 0 then (t, errnoValue einval)
+  else if rangePtr == 0 || statPtr == 0 then (t, errnoValue efault)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some desc =>
+                    let mem := p.machine.cpu.mem
+                    let off := mem.read64 rangePtr
+                    let len := mem.read64 (rangePtr + 8)
+                    if (off &&& 0xFFF) != 0 || len == 0 then (t, errnoValue einval)
+                    else if off + len < off then (t, errnoValue einval)
+                    else
+                      match t.fsFind? desc.path with
+                      | none => (t, errnoValue ebadf)
+                      | some content =>
+                          let fileLen := UInt64.ofNat content.length
+                          let avail := if fileLen > off then fileLen - off else 0
+                          let rangePages := len / cachestatPageSize +
+                            (if len % cachestatPageSize == 0 then 0 else 1)
+                          let filePages := avail / cachestatPageSize +
+                            (if avail % cachestatPageSize == 0 then 0 else 1)
+                          let nrCache := if rangePages < filePages then rangePages else filePages
+                          let mem1 := mem.write64 statPtr nrCache
+                          let mem1 := mem1.write64 (statPtr + 8) 0
+                          let mem1 := mem1.write64 (statPtr + 16) 0
+                          let mem1 := mem1.write64 (statPtr + 24) 0
+                          let mem1 := mem1.write64 (statPtr + 32) 0
+                          let p' := { p with machine := { p.machine with
+                            cpu := { p.machine.cpu with mem := mem1 } } }
+                          (t.replaceProcess pid p', 0)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.mapShadowStackSyscall (t : ProcessTable) (pid addr size flags : UInt64) :
+    ProcessTable × UInt64 :=
+  if (flags &&& ~~~shadowStackSupportedFlagsMask) != 0 then (t, errnoValue einval)
+  else if size == 0 || (size &&& 0xFFF) != 0 then (t, errnoValue einval)
+  else if addr != 0 && (addr &&& 0xFFF) != 0 then (t, errnoValue einval)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let base := if addr != 0 then addr else pageAlignUp p.mmapNext
+        if base + size < base then (t, errnoValue enomem)
+        else
+          let next := if base + size > p.mmapNext then base + size else p.mmapNext
+          let p' := { p with mmapNext := next }
+          (t.replaceProcess pid p', base)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -8656,6 +8752,14 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
           t.lsmSetSelfAttrSyscall pid attr ctx size flags
       | .lsmListModules ids size flags =>
           t.lsmListModulesSyscall pid ids size flags
+      | .processMrelease pidfd flags =>
+          t.processMreleaseSyscall pid pidfd flags
+      | .setMempolicyHomeNode start len homeNode flags =>
+          t.setMempolicyHomeNodeSyscall pid start len homeNode flags
+      | .cachestat fd rangePtr statPtr flags =>
+          t.cachestatSyscall pid fd rangePtr statPtr flags
+      | .mapShadowStack addr size flags =>
+          t.mapShadowStackSyscall pid addr size flags
       | .landlockCreateRuleset attr size flags =>
           t.landlockCreateRulesetSyscall pid attr size flags
       | .landlockAddRule rulesetFd ruleType ruleAttr flags =>

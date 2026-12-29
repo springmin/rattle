@@ -42,6 +42,10 @@ inductive Syscall where
   | lsmGetSelfAttr (attr ctx size flags : UInt64)
   | lsmSetSelfAttr (attr ctx size flags : UInt64)
   | lsmListModules (ids size flags : UInt64)
+  | processMrelease (pidfd flags : UInt64)
+  | setMempolicyHomeNode (start len homeNode flags : UInt64)
+  | cachestat (fd rangePtr statPtr flags : UInt64)
+  | mapShadowStack (addr size flags : UInt64)
   | landlockCreateRuleset (attr size flags : UInt64)
   | landlockAddRule (rulesetFd ruleType ruleAttr flags : UInt64)
   | landlockRestrictSelf (rulesetFd flags : UInt64)
@@ -478,6 +482,10 @@ def decodeSyscall (s : Arm64.State) : Syscall :=
   | 459 => .lsmGetSelfAttr a0 a1 a2 a3
   | 460 => .lsmSetSelfAttr a0 a1 a2 a3
   | 461 => .lsmListModules a0 a1 a2
+  | 448 => .processMrelease a0 a1
+  | 450 => .setMempolicyHomeNode a0 a1 a2 a3
+  | 451 => .cachestat a0 a1 a2 a3
+  | 453 => .mapShadowStack a0 a1 a2
   | 444 => .landlockCreateRuleset a0 a1 a2
   | 445 => .landlockAddRule a0 a1 a2 a3
   | 446 => .landlockRestrictSelf a0 a1
