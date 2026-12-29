@@ -46,6 +46,18 @@ structure FutexWaiter where
 deriving DecidableEq, Repr, Inhabited
 
 /-- A blocked wait4 waiter (parent pid, child filter, status/rusage user buffers). -/
+structure AioEvent where
+  data : UInt64 := 0
+  obj : UInt64 := 0
+  res : UInt64 := 0
+  res2 : UInt64 := 0
+deriving Inhabited
+
+structure AioContext where
+  maxEvents : UInt64 := 0
+  events : List AioEvent := []
+deriving Inhabited
+
 structure Wait4Waiter where
   pid : UInt64 := 0
   callerPgid : UInt64 := 0
@@ -1186,6 +1198,8 @@ structure ProcessTable where
   atimes : List (String × UInt64) := []
   mtimes : List (String × UInt64) := []
   acctPath : String := ""
+  aioContexts : List (UInt64 × AioContext) := []
+  nextAioId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -9119,6 +9133,169 @@ def ProcessTable.migratePagesSyscall (t : ProcessTable) (pid targetPid maxnode
                   migrateMaxNode := maxnode }
                 (t.replaceProcess tid target', 0)
 
+def ProcessTable.aioFind? (t : ProcessTable) (ctxId : UInt64) : Option AioContext :=
+  (t.aioContexts.find? (fun e => e.1 == ctxId)).map (·.2)
+
+def ProcessTable.aioSet (t : ProcessTable) (ctxId : UInt64) (ctx : AioContext) :
+    ProcessTable :=
+  { t with aioContexts := (t.aioContexts.filter (fun e => e.1 != ctxId)) ++ [(ctxId, ctx)] }
+
+def aioOpcodeValid (op : UInt64) : Bool :=
+  op == iocbCmdPread || op == iocbCmdPwrite || op == iocbCmdFsync ||
+  op == iocbCmdFdsync || op == iocbCmdPoll || op == iocbCmdNoop ||
+  op == iocbCmdPreadv || op == iocbCmdPwritev
+
+private def aioUsesBuffer (op : UInt64) : Bool :=
+  op == iocbCmdPread || op == iocbCmdPwrite ||
+  op == iocbCmdPreadv || op == iocbCmdPwritev
+
+private def aioEventOfIocb (mem : Memory) (ptr : UInt64) : Except UInt64 AioEvent :=
+  let opcode := (mem.read32 (ptr + 16)).toUInt64 &&& 0xFFFF
+  let flags := (mem.read32 (ptr + 56)).toUInt64
+  if !aioOpcodeValid opcode then .error einval
+  else if (flags &&& ~~~iocbSupportedFlagsMask) != 0 then .error einval
+  else
+    let buf := mem.read64 (ptr + 24)
+    let nbytes := mem.read64 (ptr + 32)
+    if aioUsesBuffer opcode && nbytes != 0 && buf == 0 then .error efault
+    else
+      let res := if aioUsesBuffer opcode then nbytes else 0
+      .ok { data := mem.read64 ptr, obj := ptr, res := res, res2 := 0 }
+
+private def aioBuildEvents (mem : Memory) (iocbpp : UInt64) :
+    Nat → Nat → Nat → Except UInt64 (List AioEvent)
+  | 0, _, _ => .ok []
+  | fuel + 1, nr, i =>
+      if i >= nr then .ok []
+      else
+        let ptr := mem.read64 (iocbpp + UInt64.ofNat (i * 8))
+        if ptr == 0 then .error efault
+        else
+          match aioEventOfIocb mem ptr with
+          | .error e => .error e
+          | .ok ev =>
+              match aioBuildEvents mem iocbpp fuel nr (i + 1) with
+              | .error e => .error e
+              | .ok rest => .ok (ev :: rest)
+
+private def aioCancelFind (events : List AioEvent) (obj : UInt64) :
+    Option (AioEvent × List AioEvent) :=
+  match events with
+  | [] => none
+  | e :: rest =>
+      if e.obj == obj then some (e, rest)
+      else
+        match aioCancelFind rest obj with
+        | some (ev, rest') => some (ev, e :: rest')
+        | none => none
+
+private def aioWriteEvents (mem : Memory) (base : UInt64) (idx : Nat) :
+    List AioEvent → Memory
+  | [] => mem
+  | e :: rest =>
+      let off := base + UInt64.ofNat (idx * 32)
+      let m := mem.write64 off e.data
+      let m := m.write64 (off + 8) e.obj
+      let m := m.write64 (off + 16) e.res
+      let m := m.write64 (off + 24) e.res2
+      aioWriteEvents m base (idx + 1) rest
+
+def ProcessTable.ioSetupSyscall (t : ProcessTable) (pid nrEvents ctxPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if ctxPtr == 0 then (t, errnoValue efault)
+      else if nrEvents == 0 || nrEvents > aioMaxEvents then (t, errnoValue einval)
+      else
+        let mem := p.machine.cpu.mem
+        if mem.read64 ctxPtr != 0 then (t, errnoValue einval)
+        else
+          let id := t.nextAioId
+          let mem' := mem.write64 ctxPtr id
+          let p' := { p with machine := { p.machine with
+            cpu := { p.machine.cpu with mem := mem' } } }
+          let t1 := t.replaceProcess pid p'
+          ({ t1 with
+            aioContexts := t1.aioContexts ++ [(id, { maxEvents := nrEvents, events := [] })],
+            nextAioId := id + 1 }, 0)
+
+def ProcessTable.ioDestroySyscall (t : ProcessTable) (ctxId : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.aioFind? ctxId with
+  | none => (t, errnoValue einval)
+  | some _ =>
+      ({ t with aioContexts := t.aioContexts.filter (fun e => e.1 != ctxId) }, 0)
+
+def ProcessTable.ioSubmitSyscall (t : ProcessTable) (pid ctxId nr iocbpp : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.aioFind? ctxId with
+      | none => (t, errnoValue einval)
+      | some ctx =>
+          if nr == 0 then (t, 0)
+          else if iocbpp == 0 then (t, errnoValue efault)
+          else if nr > aioMaxEvents then (t, errnoValue einval)
+          else
+            match aioBuildEvents p.machine.cpu.mem iocbpp nr.toNat nr.toNat 0 with
+            | .error e => (t, errnoValue e)
+            | .ok evs =>
+                let ctx' := { ctx with events := ctx.events ++ evs }
+                (t.aioSet ctxId ctx', nr)
+
+def ProcessTable.ioCancelSyscall (t : ProcessTable) (pid ctxId iocbPtr resultPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if iocbPtr == 0 || resultPtr == 0 then (t, errnoValue efault)
+      else
+        match t.aioFind? ctxId with
+        | none => (t, errnoValue einval)
+        | some ctx =>
+            match aioCancelFind ctx.events iocbPtr with
+            | none => (t, errnoValue eagain)
+            | some (ev, rest) =>
+                let mem := p.machine.cpu.mem
+                let mem := mem.write64 resultPtr ev.data
+                let mem := mem.write64 (resultPtr + 8) ev.obj
+                let mem := mem.write64 (resultPtr + 16) ev.res
+                let mem := mem.write64 (resultPtr + 24) ev.res2
+                let p' := { p with machine := { p.machine with
+                  cpu := { p.machine.cpu with mem := mem } } }
+                let t1 := t.replaceProcess pid p'
+                (t1.aioSet ctxId { ctx with events := rest }, 0)
+
+def ProcessTable.ioGeteventsSyscall (t : ProcessTable) (pid ctxId minNr nr
+    eventsPtr timeoutPtr sigPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := sigPtr
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.aioFind? ctxId with
+      | none => (t, errnoValue einval)
+      | some ctx =>
+          if minNr > nr then (t, errnoValue einval)
+          else if nr == 0 then (t, 0)
+          else if eventsPtr == 0 then (t, errnoValue efault)
+          else if timeoutPtr != 0 &&
+              (match timespecToNs (p.machine.cpu.mem.read64 timeoutPtr)
+                  (p.machine.cpu.mem.read64 (timeoutPtr + 8)) with
+               | some _ => false
+               | none => true) then (t, errnoValue einval)
+          else
+            let count := min nr.toNat ctx.events.length
+            let taken := ctx.events.take count
+            let rest := ctx.events.drop count
+            let mem := aioWriteEvents p.machine.cpu.mem eventsPtr 0 taken
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem } } }
+            let t1 := t.replaceProcess pid p'
+            (t1.aioSet ctxId { ctx with events := rest }, UInt64.ofNat count)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -9487,7 +9664,14 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | .unknown nr a0 a1 a2 a3 a4 a5 =>
-          if nr == sysVhangup then t.vhangupSyscall pid
+          if nr == sysIoSetup then t.ioSetupSyscall pid a0 a1
+          else if nr == sysIoDestroy then t.ioDestroySyscall a0
+          else if nr == sysIoSubmit then t.ioSubmitSyscall pid a0 a1 a2
+          else if nr == sysIoCancel then t.ioCancelSyscall pid a0 a1 a2
+          else if nr == sysIoGetevents || nr == sysIoPgetevents ||
+              nr == sysIoPgeteventsTime64 then
+            t.ioGeteventsSyscall pid a0 a1 a2 a3 a4 a5
+          else if nr == sysVhangup then t.vhangupSyscall pid
           else if nr == sysUnshare then t.unshareSyscall pid a0
           else if nr == sysReboot then t.rebootSyscall pid a0 a1 a2
           else if nr == sysSwapon then t.swaponSyscall pid a0 a1

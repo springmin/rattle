@@ -185,6 +185,89 @@ private def fileTimeSetR (arr : Array (String × UInt64)) (path : String)
     (v : UInt64) : Array (String × UInt64) :=
   (arr.filter (fun e => e.1 != path)).push (path, v)
 
+private structure RunnerAioEventR where
+  data : UInt64 := 0
+  obj : UInt64 := 0
+  res : UInt64 := 0
+  res2 : UInt64 := 0
+deriving Inhabited
+
+private structure RunnerAioContextR where
+  maxEvents : UInt64 := 0
+  events : List RunnerAioEventR := []
+deriving Inhabited
+
+private def aioContextIndex? (arr : Array (UInt64 × RunnerAioContextR))
+    (ctxId : UInt64) : Option Nat := Id.run do
+  let mut res : Option Nat := none
+  for i in [:arr.size] do
+    if res.isNone && arr[i]!.1 == ctxId then
+      res := some i
+  return res
+
+private def aioOpcodeValidR (op : UInt64) : Bool :=
+  op == Linux.iocbCmdPread || op == Linux.iocbCmdPwrite ||
+  op == Linux.iocbCmdFsync || op == Linux.iocbCmdFdsync ||
+  op == Linux.iocbCmdPoll || op == Linux.iocbCmdNoop ||
+  op == Linux.iocbCmdPreadv || op == Linux.iocbCmdPwritev
+
+private def aioUsesBufferR (op : UInt64) : Bool :=
+  op == Linux.iocbCmdPread || op == Linux.iocbCmdPwrite ||
+  op == Linux.iocbCmdPreadv || op == Linux.iocbCmdPwritev
+
+private def aioEventOfIocbR (mem : Memory) (ptr : UInt64) :
+    Except UInt64 RunnerAioEventR :=
+  let opcode := (mem.read32 (ptr + 16)).toUInt64 &&& 0xFFFF
+  let flags := (mem.read32 (ptr + 56)).toUInt64
+  if !aioOpcodeValidR opcode then .error Linux.einval
+  else if (flags &&& ~~~Linux.iocbSupportedFlagsMask) != 0 then .error Linux.einval
+  else
+    let buf := mem.read64 (ptr + 24)
+    let nbytes := mem.read64 (ptr + 32)
+    if aioUsesBufferR opcode && nbytes != 0 && buf == 0 then .error Linux.efault
+    else
+      let res := if aioUsesBufferR opcode then nbytes else 0
+      .ok { data := mem.read64 ptr, obj := ptr, res := res, res2 := 0 }
+
+private def aioBuildEventsR (mem : Memory) (iocbpp : UInt64) (nr : Nat) :
+    Nat → Nat → Except UInt64 (List RunnerAioEventR)
+  | 0, i =>
+      if i >= nr then .ok [] else .error Linux.einval
+  | fuel + 1, i =>
+      if i >= nr then .ok []
+      else
+        let ptr := mem.read64 (iocbpp + UInt64.ofNat (i * 8))
+        if ptr == 0 then .error Linux.efault
+        else
+          match aioEventOfIocbR mem ptr with
+          | .error e => .error e
+          | .ok ev =>
+              match aioBuildEventsR mem iocbpp nr fuel (i + 1) with
+              | .error e => .error e
+              | .ok rest => .ok (ev :: rest)
+
+private def aioCancelFindR (events : List RunnerAioEventR) (obj : UInt64) :
+    Option (RunnerAioEventR × List RunnerAioEventR) :=
+  match events with
+  | [] => none
+  | e :: rest =>
+      if e.obj == obj then some (e, rest)
+      else
+        match aioCancelFindR rest obj with
+        | some (ev, rest') => some (ev, e :: rest')
+        | none => none
+
+private def aioWriteEventsR (mem : Memory) (base : UInt64) (idx : Nat) :
+    List RunnerAioEventR → Memory
+  | [] => mem
+  | e :: rest =>
+      let off := base + UInt64.ofNat (idx * 32)
+      let m := mem.write64 off e.data
+      let m := m.write64 (off + 8) e.obj
+      let m := m.write64 (off + 16) e.res
+      let m := m.write64 (off + 24) e.res2
+      aioWriteEventsR m base (idx + 1) rest
+
 private def readStringVectorMem (mem : Memory) (vecAddr : UInt64) : List String :=
   if vecAddr == 0 then []
   else Id.run do
@@ -2513,6 +2596,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let mut fsAtimes : Array (String × UInt64) := #[]
   let mut fsMtimes : Array (String × UInt64) := #[]
   let mut acctPath : String := ""
+  let mut aioContexts : Array (UInt64 × RunnerAioContextR) := #[]
+  let mut nextAioId : UInt64 := 1
   let mut fsModes : Array (String × UInt32) := #[]
   let mut fsXattrs : XattrTable := []
   let mut fsOwners : Array (String × UInt64 × UInt64) := #[]
@@ -9288,6 +9373,102 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
             else if nr == Linux.sysNfsservctl ||
                 nr == Linux.sysArchSpecificSyscall then
               st := s'.setReg (x 0) (errnoValue enosys)
+            else if nr == Linux.sysIoSetup then
+              let nrEvents := s'.getReg (x 0)
+              let ctxPtr := s'.getReg (x 1)
+              if ctxPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if nrEvents == 0 || nrEvents > Linux.aioMaxEvents then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if s'.mem.read64 ctxPtr != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let id := nextAioId
+                let mem := s'.mem.write64 ctxPtr id
+                aioContexts := aioContexts.push (id, { maxEvents := nrEvents })
+                nextAioId := id + 1
+                st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysIoDestroy then
+              let ctxId := s'.getReg (x 0)
+              match aioContextIndex? aioContexts ctxId with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some _ =>
+                  aioContexts := aioContexts.filter (fun e => e.1 != ctxId)
+                  st := s'.setReg (x 0) 0
+            else if nr == Linux.sysIoSubmit then
+              let ctxId := s'.getReg (x 0)
+              let nrCount := s'.getReg (x 1)
+              let iocbpp := s'.getReg (x 2)
+              match aioContextIndex? aioContexts ctxId with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some idx =>
+                  if nrCount == 0 then
+                    st := s'.setReg (x 0) 0
+                  else if iocbpp == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else if nrCount > Linux.aioMaxEvents then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    match aioBuildEventsR s'.mem iocbpp nrCount.toNat nrCount.toNat 0 with
+                    | .error e => st := s'.setReg (x 0) (errnoValue e)
+                    | .ok evs =>
+                        let ctx := aioContexts[idx]!.2
+                        aioContexts := aioContexts.set! idx
+                          (ctxId, { ctx with events := ctx.events ++ evs })
+                        st := s'.setReg (x 0) nrCount
+            else if nr == Linux.sysIoCancel then
+              let ctxId := s'.getReg (x 0)
+              let iocbPtr := s'.getReg (x 1)
+              let resultPtr := s'.getReg (x 2)
+              if iocbPtr == 0 || resultPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match aioContextIndex? aioContexts ctxId with
+                | none => st := s'.setReg (x 0) (errnoValue einval)
+                | some idx =>
+                    let ctx := aioContexts[idx]!.2
+                    match aioCancelFindR ctx.events iocbPtr with
+                    | none => st := s'.setReg (x 0) (errnoValue eagain)
+                    | some (ev, rest) =>
+                        let mem := s'.mem
+                        let mem := mem.write64 resultPtr ev.data
+                        let mem := mem.write64 (resultPtr + 8) ev.obj
+                        let mem := mem.write64 (resultPtr + 16) ev.res
+                        let mem := mem.write64 (resultPtr + 24) ev.res2
+                        aioContexts := aioContexts.set! idx
+                          (ctxId, { ctx with events := rest })
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysIoGetevents || nr == Linux.sysIoPgetevents ||
+                nr == Linux.sysIoPgeteventsTime64 then
+              let ctxId := s'.getReg (x 0)
+              let minNr := s'.getReg (x 1)
+              let nrCount := s'.getReg (x 2)
+              let eventsPtr := s'.getReg (x 3)
+              let timeoutPtr := s'.getReg (x 4)
+              match aioContextIndex? aioContexts ctxId with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some idx =>
+                  if minNr > nrCount then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if nrCount == 0 then
+                    st := s'.setReg (x 0) 0
+                  else if eventsPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else if timeoutPtr != 0 &&
+                      (match timespecNsR (s'.mem.read64 timeoutPtr)
+                          (s'.mem.read64 (timeoutPtr + 8)) with
+                       | some _ => false
+                       | none => true) then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let ctx := aioContexts[idx]!.2
+                    let count := min nrCount.toNat ctx.events.length
+                    let taken := ctx.events.take count
+                    let rest := ctx.events.drop count
+                    let mem := aioWriteEventsR s'.mem eventsPtr 0 taken
+                    aioContexts := aioContexts.set! idx
+                      (ctxId, { ctx with events := rest })
+                    st := { (s'.setReg (x 0) (UInt64.ofNat count)) with mem := mem }
             else if nr == Linux.sysSetMempolicy then
               let mode := s'.getReg (x 0)
               let nodemask := s'.getReg (x 1)

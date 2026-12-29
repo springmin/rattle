@@ -403,6 +403,46 @@ abbrev pub sysPkeyMprotect : ℕ
 sysPkeyMprotect = 288
 abbrev pub sysPkeyAlloc : ℕ
 sysPkeyAlloc = 289
+abbrev pub sysIoSetup : ℕ
+sysIoSetup = 0
+abbrev pub sysIoDestroy : ℕ
+sysIoDestroy = 1
+abbrev pub sysIoSubmit : ℕ
+sysIoSubmit = 2
+abbrev pub sysIoCancel : ℕ
+sysIoCancel = 3
+abbrev pub sysIoGetevents : ℕ
+sysIoGetevents = 4
+abbrev pub sysIoPgetevents : ℕ
+sysIoPgetevents = 292
+abbrev pub sysIoPgeteventsTime64 : ℕ
+sysIoPgeteventsTime64 = 416
+abbrev pub aioMaxEvents : ℕ
+aioMaxEvents = 65536
+abbrev pub iocbCmdPread : ℕ
+iocbCmdPread = 0
+abbrev pub iocbCmdPwrite : ℕ
+iocbCmdPwrite = 1
+abbrev pub iocbCmdFsync : ℕ
+iocbCmdFsync = 2
+abbrev pub iocbCmdFdsync : ℕ
+iocbCmdFdsync = 3
+abbrev pub iocbCmdPoll : ℕ
+iocbCmdPoll = 5
+abbrev pub iocbCmdNoop : ℕ
+iocbCmdNoop = 6
+abbrev pub iocbCmdPreadv : ℕ
+iocbCmdPreadv = 7
+abbrev pub iocbCmdPwritev : ℕ
+iocbCmdPwritev = 8
+abbrev pub iocbFlagResfd : ℕ
+iocbFlagResfd = 1
+abbrev pub iocbFlagIoprio : ℕ
+iocbFlagIoprio = 2
+abbrev pub iocbSupportedFlagsMask : ℕ
+iocbSupportedFlagsMask = 3
+abbrev pub aioEventSize : ℕ
+aioEventSize = 32
 abbrev pub sysPkeyFree : ℕ
 sysPkeyFree = 290
 abbrev pub cloneNewTime : ℕ
@@ -932,6 +972,27 @@ pub record InotifyState : Type 0 where
 unfoldable pub InotifyState-empty : InotifyState
 InotifyState-empty = record { nonblock = false; watches = noWatch; events = noEvent }
 
+pub record AioEvent : Type 0 where
+  dat : ℕ
+  obj : ℕ
+  res : ℕ
+  res2 : ℕ
+
+unfoldable pub AioEvent-empty : AioEvent
+AioEvent-empty = record { dat = zero; obj = zero; res = zero; res2 = zero }
+
+pub data AioEventList : Type 0 where
+  noAioEvent : AioEventList
+  aioEventHere : (event : AioEvent) → AioEventList → AioEventList
+
+pub record AioState : Type 0 where
+  present : Bool
+  maxEvents : ℕ
+  events : AioEventList
+
+unfoldable pub AioState-empty : AioState
+AioState-empty = record { present = false; maxEvents = zero; events = noAioEvent }
+
 -- Pending signal list attached to a process.
 pub data SignalList : Type 0 where
   noSignal : SignalList
@@ -1124,6 +1185,8 @@ pub record Table : Type 0 where
   fileAtimes : (pathId : ℕ) → ℕ
   fileMtimes : (pathId : ℕ) → ℕ
   acctPath : ℕ
+  aioContexts : (ctxId : ℕ) → AioState
+  nextAioId : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1167,7 +1230,9 @@ Table-empty = record {
   fileModes = λ _. zero;
   fileAtimes = λ _. zero;
   fileMtimes = λ _. zero;
-  acctPath = zero }
+  acctPath = zero;
+  aioContexts = λ _. AioState-empty;
+  nextAioId = one }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1211,7 +1276,9 @@ Table-initial = record {
   fileModes = λ _. zero;
   fileAtimes = λ _. zero;
   fileMtimes = λ _. zero;
-  acctPath = zero }
+  acctPath = zero;
+  aioContexts = λ _. AioState-empty;
+  nextAioId = one }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -1421,6 +1488,12 @@ pub data SyscallName : Type 0 where
   remapFilePages : SyscallName
   migratePages : SyscallName
   archSpecific : SyscallName
+  ioSetup : SyscallName
+  ioDestroy : SyscallName
+  ioSubmit : SyscallName
+  ioCancel : SyscallName
+  ioGetevents : SyscallName
+  ioPgetevents : SyscallName
   unknown : SyscallName
 
 
@@ -1544,7 +1617,14 @@ decodeSyscall number =
   (cond (natEq number 234) remapFilePages
   (cond (natEq number 238) migratePages
   (cond (natEq number 244) archSpecific
-  (cond (natEq number 412) utimensat unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 412) utimensat
+  (cond (natEq number 0) ioSetup
+  (cond (natEq number 1) ioDestroy
+  (cond (natEq number 2) ioSubmit
+  (cond (natEq number 3) ioCancel
+  (cond (natEq number 4) ioGetevents
+  (cond (natEq number 292) ioPgetevents
+  (cond (natEq number 416) ioPgetevents unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -4428,6 +4508,169 @@ SysMigratePages t c =
        (t, errnoValue 3))
     (t, errnoValue 1)
 
+unfoldable pub AioEventList-length : (es : AioEventList) → ℕ
+AioEventList-length noAioEvent = zero
+AioEventList-length (aioEventHere _ rest) = AioEventList-length rest + one
+
+unfoldable pub AioEventList-append : (es add : AioEventList) → AioEventList
+AioEventList-append noAioEvent add = add
+AioEventList-append (aioEventHere e rest) add =
+  aioEventHere e (AioEventList-append rest add)
+
+unfoldable pub AioEventList-take : (n : ℕ) (es : AioEventList) → AioEventList
+AioEventList-take zero es = noAioEvent
+AioEventList-take (suc k) noAioEvent = noAioEvent
+AioEventList-take (suc k) (aioEventHere e rest) =
+  aioEventHere e (AioEventList-take k rest)
+
+unfoldable pub AioEventList-drop : (n : ℕ) (es : AioEventList) → AioEventList
+AioEventList-drop zero es = es
+AioEventList-drop (suc k) noAioEvent = noAioEvent
+AioEventList-drop (suc k) (aioEventHere _ rest) = AioEventList-drop k rest
+
+pub record AioCancelResult : Type 0 where
+  events : AioEventList
+  found : Bool
+  ev : AioEvent
+
+unfoldable pub AioCancelResult-empty : AioCancelResult
+AioCancelResult-empty = record { events = noAioEvent; found = false; ev = AioEvent-empty }
+
+unfoldable pub AioCancelFind : (es : AioEventList) (obj : ℕ) → AioCancelResult
+AioCancelFind noAioEvent obj = AioCancelResult-empty
+AioCancelFind (aioEventHere e rest) obj =
+  cond (natEq e.obj obj)
+    (record { events = rest; found = true; ev = e })
+    (let r = AioCancelFind rest obj in
+     record { events = aioEventHere e r.events; found = r.found; ev = r.ev })
+
+unfoldable pub AioWriteEvents : (mem : Memory) (base idx : ℕ) (es : AioEventList) → Memory
+AioWriteEvents mem base idx noAioEvent = mem
+AioWriteEvents mem base idx (aioEventHere e rest) =
+  let off = base + idx * 4 in
+  let m = Memory-write (Memory-write (Memory-write (Memory-write mem off e.dat)
+    (off + one) e.obj) (off + 2) e.res) (off + 3) e.res2 in
+  AioWriteEvents m base (idx + one) rest
+
+unfoldable pub AioOpcodeValid : (op : ℕ) → Bool
+AioOpcodeValid op =
+  cond (natEq op iocbCmdPread) true
+    (cond (natEq op iocbCmdPwrite) true
+      (cond (natEq op iocbCmdFsync) true
+        (cond (natEq op iocbCmdFdsync) true
+          (cond (natEq op iocbCmdPoll) true
+            (cond (natEq op iocbCmdNoop) true
+              (cond (natEq op iocbCmdPreadv) true
+                (natEq op iocbCmdPwritev)))))))
+
+unfoldable pub AioUsesBuffer : (op : ℕ) → Bool
+AioUsesBuffer op =
+  cond (natEq op iocbCmdPread) true
+    (cond (natEq op iocbCmdPwrite) true
+      (cond (natEq op iocbCmdPreadv) true (natEq op iocbCmdPwritev)))
+
+unfoldable pub AioBuildEvents : (mem : Memory) (iocbpp nr fuel i : ℕ) → AioEventList × ℕ
+AioBuildEvents mem iocbpp nr zero i = (noAioEvent, zero)
+AioBuildEvents mem iocbpp nr (suc k) i =
+  cond (natLe nr i) (noAioEvent, zero)
+    (let ptr = Memory-read mem (iocbpp + i) in
+     cond (natEq ptr zero) (noAioEvent, 14)
+       (let op = bit_and (Memory-read mem (ptr + one)) 65535 in
+        cond (AioOpcodeValid op)
+          (cond (natEq (bit_and (Memory-read mem (ptr + 7))
+                        (18446744073709551615 - iocbSupportedFlagsMask)) zero)
+            (let buf = Memory-read mem (ptr + 3) in
+             let nbytes = Memory-read mem (ptr + 4) in
+             cond (cond (AioUsesBuffer op) (natEq buf zero) false)
+               (cond (natEq nbytes zero) (noAioEvent, 0) (noAioEvent, 14))
+               (let rest = AioBuildEvents mem iocbpp nr k (i + one) in
+                cond (natEq rest.1 zero)
+                  (let ev : AioEvent = record { dat = Memory-read mem ptr;
+                     obj = ptr; res = cond (AioUsesBuffer op) nbytes zero; res2 = zero } in
+                   (aioEventHere ev rest.0, zero))
+                  rest))
+            (noAioEvent, 22))
+          (noAioEvent, 22)))
+
+unfoldable pub Table-aioSet : (t : Table) (ctxId : ℕ) (ctx : AioState) → Table
+Table-aioSet t ctxId ctx =
+  record t { aioContexts = λ x. cond (natEq x ctxId) ctx (t.aioContexts x) }
+
+unfoldable pub SysIoSetup : (t : Table) (c : Call) → Table × ℕ
+SysIoSetup t c =
+  cond (natEq c.a1 zero) (t, errnoValue 14)
+    (cond (cond (natEq c.a0 zero) true (natLe 65537 c.a0))
+      (t, errnoValue 22)
+      (cond (natEq (Memory-read t.current.memory c.a1) zero)
+        (let id = t.nextAioId in
+         let ctx : AioState = record AioState-empty {
+           present = true; maxEvents = c.a0 } in
+         let mem = Memory-write t.current.memory c.a1 id in
+         let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+         (record (Table-aioSet t1 id ctx) { nextAioId = id + one }, zero))
+        (t, errnoValue 22)))
+
+unfoldable pub SysIoDestroy : (t : Table) (c : Call) → Table × ℕ
+SysIoDestroy t c =
+  cond (t.aioContexts c.a0).present
+    (Table-aioSet t c.a0 AioState-empty, zero)
+    (t, errnoValue 22)
+
+unfoldable pub SysIoSubmit : (t : Table) (c : Call) → Table × ℕ
+SysIoSubmit t c =
+  let ctx = t.aioContexts c.a0 in
+  cond ctx.present
+    (cond (natEq c.a1 zero) (t, zero)
+      (cond (natEq c.a2 zero) (t, errnoValue 14)
+        (cond (natLe 65537 c.a1) (t, errnoValue 22)
+          (let res = AioBuildEvents t.current.memory c.a2 c.a1 c.a1 zero in
+           cond (natEq res.1 zero)
+             (let ctx' = record ctx {
+               events = AioEventList-append ctx.events res.0 } in
+              (Table-aioSet t c.a0 ctx', c.a1))
+             (t, errnoValue res.1)))))
+    (t, errnoValue 22)
+
+unfoldable pub SysIoCancel : (t : Table) (c : Call) → Table × ℕ
+SysIoCancel t c =
+  cond (cond (natEq c.a1 zero) true (natEq c.a2 zero))
+    (t, errnoValue 14)
+    (let ctx = t.aioContexts c.a0 in
+     cond ctx.present
+       (let r = AioCancelFind ctx.events c.a1 in
+        cond r.found
+          (let mem = AioWriteEvents t.current.memory c.a2 zero
+             (aioEventHere r.ev noAioEvent) in
+           let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+           let ctx' = record ctx { events = r.events } in
+           (Table-aioSet t1 c.a0 ctx', zero))
+          (t, errnoValue 11))
+       (t, errnoValue 22))
+
+unfoldable pub AioMin : (a b : ℕ) → ℕ
+AioMin zero b = zero
+AioMin (suc a) zero = zero
+AioMin (suc a) (suc b) = suc (AioMin a b)
+
+unfoldable pub SysIoGetevents : (t : Table) (c : Call) → Table × ℕ
+SysIoGetevents t c =
+  let ctx = t.aioContexts c.a0 in
+  cond ctx.present
+    (cond (natLe (c.a2 + one) c.a1) (t, errnoValue 22)
+      (cond (natEq c.a2 zero) (t, zero)
+        (cond (natEq c.a3 zero) (t, errnoValue 14)
+          (cond (cond (natEq c.a4 zero) false
+                 (natLe 1000000000 (Memory-read t.current.memory (c.a4 + one))))
+            (t, errnoValue 22)
+            (let count = AioMin c.a2 (AioEventList-length ctx.events) in
+             let taken = AioEventList-take count ctx.events in
+             let rest = AioEventList-drop count ctx.events in
+             let mem = AioWriteEvents t.current.memory c.a3 zero taken in
+             let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+             let ctx' = record ctx { events = rest } in
+             (Table-aioSet t1 c.a0 ctx', count))))))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -4531,6 +4774,12 @@ dispatch t c acct = SysAcct t c
 dispatch t c remapFilePages = SysRemapFilePages t c
 dispatch t c migratePages = SysMigratePages t c
 dispatch t c archSpecific = (t, errnoValue 38)
+dispatch t c ioSetup = SysIoSetup t c
+dispatch t c ioDestroy = SysIoDestroy t c
+dispatch t c ioSubmit = SysIoSubmit t c
+dispatch t c ioCancel = SysIoCancel t c
+dispatch t c ioGetevents = SysIoGetevents t c
+dispatch t c ioPgetevents = SysIoGetevents t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -23964,3 +24213,314 @@ unfolding runSyscall decodeSyscall dispatch natEq errnoValue demoFsMiscTable
   demoTable Table-initial Process-initial Process-empty s0 demoFds demoFsMiscMemory
   callArchSpecific
 run_arch_specific_enosys = refl
+
+unfoldable pub demoAioMemory : Memory
+demoAioMemory =
+  let m = Memory-write (Memory-write (Memory-write s0 500 zero) 501 zero) 502 zero in
+  let m = Memory-write (Memory-write (Memory-write (Memory-write (Memory-write (Memory-write
+    (Memory-write (Memory-write m 600 4369) 601 zero) 602 3) 603 16384) 604 128) 605 zero)
+    606 zero) 607 zero in
+  let m = Memory-write (Memory-write (Memory-write m 610 8738) 611 6) 612 zero in
+  let m = Memory-write (Memory-write (Memory-write m 620 13107) 621 4) 622 zero in
+  let m = Memory-write (Memory-write (Memory-write m 630 17476) 631 zero) 637 8 in
+  let m = Memory-write (Memory-write (Memory-write m 640 21845) 641 zero) 644 16 in
+  let m = Memory-write (Memory-write m 700 600) 701 610 in
+  let m = Memory-write (Memory-write (Memory-write (Memory-write m 710 zero) 711 620) 712 630) 713 640 in
+  let m = Memory-write (Memory-write m 730 zero) 731 zero in
+  let m = Memory-write (Memory-write m 732 one) 733 1000000000 in
+  m
+
+unfoldable pub demoAioTable : Table
+demoAioTable = record demoTable {
+  current = record demoTable.current { memory = demoAioMemory } }
+
+unfoldable pub callAioSetup : Call
+callAioSetup = record { number = 0; a0 = 8; a1 = 500; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioSetupNull : Call
+callAioSetupNull = record { number = 0; a0 = 8; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioSubmit : Call
+callAioSubmit = record { number = 2; a0 = one; a1 = 2; a2 = 700;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioSubmitOne : Call
+callAioSubmitOne = record { number = 2; a0 = one; a1 = one; a2 = 700;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioSubmitNull : Call
+callAioSubmitNull = record { number = 2; a0 = one; a1 = one; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioSubmitBadOp : Call
+callAioSubmitBadOp = record { number = 2; a0 = one; a1 = one; a2 = 711;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioSubmitBadFlags : Call
+callAioSubmitBadFlags = record { number = 2; a0 = one; a1 = one; a2 = 712;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioSubmitBadBuf : Call
+callAioSubmitBadBuf = record { number = 2; a0 = one; a1 = one; a2 = 713;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioGetevents : Call
+callAioGetevents = record { number = 4; a0 = one; a1 = zero; a2 = 2; a3 = 720;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callAioGeteventsBadTimeout : Call
+callAioGeteventsBadTimeout = record { number = 4; a0 = one; a1 = zero; a2 = one;
+  a3 = 720; a4 = 732; a5 = zero }
+
+unfoldable pub callAioGeteventsMinGtNr : Call
+callAioGeteventsMinGtNr = record { number = 4; a0 = one; a1 = 3; a2 = 2;
+  a3 = 720; a4 = zero; a5 = zero }
+
+unfoldable pub callAioPgetevents : Call
+callAioPgetevents = record { number = 292; a0 = one; a1 = zero; a2 = one;
+  a3 = 720; a4 = zero; a5 = zero }
+
+unfoldable pub callAioCancel : Call
+callAioCancel = record { number = 3; a0 = one; a1 = 600; a2 = 740;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAioDestroy : Call
+callAioDestroy = record { number = 1; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterAioSetup : Table
+afterAioSetup = (runSyscall demoAioTable callAioSetup).0
+
+unfoldable pub afterAioSubmit : Table
+afterAioSubmit = (runSyscall afterAioSetup callAioSubmit).0
+
+unfoldable pub afterAioSubmitOne : Table
+afterAioSubmitOne = (runSyscall afterAioSetup callAioSubmitOne).0
+
+unfoldable pub afterAioGetevents : Table
+afterAioGetevents = (runSyscall afterAioSubmit callAioGetevents).0
+
+decode_aio_setup : decodeSyscall 0 ≡ ioSetup
+unfolding decodeSyscall natEq
+decode_aio_setup = refl
+
+decode_aio_destroy : decodeSyscall 1 ≡ ioDestroy
+unfolding decodeSyscall natEq
+decode_aio_destroy = refl
+
+decode_aio_submit : decodeSyscall 2 ≡ ioSubmit
+unfolding decodeSyscall natEq
+decode_aio_submit = refl
+
+decode_aio_cancel : decodeSyscall 3 ≡ ioCancel
+unfolding decodeSyscall natEq
+decode_aio_cancel = refl
+
+decode_aio_getevents : decodeSyscall 4 ≡ ioGetevents
+unfolding decodeSyscall natEq
+decode_aio_getevents = refl
+
+decode_aio_pgetevents : decodeSyscall 292 ≡ ioPgetevents
+unfolding decodeSyscall natEq
+decode_aio_pgetevents = refl
+
+decode_aio_pgetevents64 : decodeSyscall 416 ≡ ioPgetevents
+unfolding decodeSyscall natEq
+decode_aio_pgetevents64 = refl
+
+run_aio_setup_code : (runSyscall demoAioTable callAioSetup).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoSetup Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_setup_code = refl
+
+run_aio_setup_ctx : Memory-read (runSyscall demoAioTable callAioSetup).0.current.memory 500 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysIoSetup Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_setup_ctx = refl
+
+run_aio_setup_again : (runSyscall afterAioSetup callAioSetup).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoSetup Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSetup afterAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_setup_again = refl
+
+run_aio_setup_null : (runSyscall demoAioTable callAioSetupNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysIoSetup Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSetupNull Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_setup_null = refl
+
+run_aio_submit_code : (runSyscall afterAioSetup callAioSubmit).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysIoSubmit SysIoSetup AioBuildEvents
+  AioOpcodeValid AioUsesBuffer AioEventList-append Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty AioEventList-length AioMin
+run_aio_submit_code = refl
+
+run_aio_submit_count : AioEventList-length ((runSyscall afterAioSetup callAioSubmit).0.aioContexts one).events ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysIoSubmit SysIoSetup AioBuildEvents
+  AioOpcodeValid AioUsesBuffer AioEventList-append Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty AioEventList-length AioMin
+run_aio_submit_count = refl
+
+run_aio_submit_null : (runSyscall afterAioSetup callAioSubmitNull).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysIoSubmit SysIoSetup AioBuildEvents
+  AioOpcodeValid AioUsesBuffer Table-aioSet Table-putCurrent Process-setMemory
+  Memory-read Memory-write natEq natLe errnoValue demoAioTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoAioMemory callAioSubmitNull
+  afterAioSetup callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_submit_null = refl
+
+run_aio_submit_bad_op : (runSyscall afterAioSetup callAioSubmitBadOp).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoSubmit SysIoSetup AioBuildEvents
+  AioOpcodeValid AioUsesBuffer Table-aioSet Table-putCurrent Process-setMemory
+  Memory-read Memory-write natEq natLe errnoValue demoAioTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSubmitBadOp afterAioSetup callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_submit_bad_op = refl
+
+run_aio_submit_bad_flags : (runSyscall afterAioSetup callAioSubmitBadFlags).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoSubmit SysIoSetup AioBuildEvents
+  AioOpcodeValid AioUsesBuffer Table-aioSet Table-putCurrent Process-setMemory
+  Memory-read Memory-write natEq natLe errnoValue demoAioTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSubmitBadFlags afterAioSetup callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_submit_bad_flags = refl
+
+run_aio_submit_bad_buf : (runSyscall afterAioSetup callAioSubmitBadBuf).1 ≡ errnoValue 14
+unfolding runSyscall decodeSyscall dispatch SysIoSubmit SysIoSetup AioBuildEvents
+  AioOpcodeValid AioUsesBuffer Table-aioSet Table-putCurrent Process-setMemory
+  Memory-read Memory-write natEq natLe errnoValue demoAioTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioSubmitBadBuf afterAioSetup callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_submit_bad_buf = refl
+
+run_aio_getevents_code : (runSyscall afterAioSubmit callAioGetevents).1 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioGetevents afterAioSubmit callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_getevents_code = refl
+
+run_aio_getevents_first_data : Memory-read (runSyscall afterAioSubmit callAioGetevents).0.current.memory 720 ≡ 4369
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioGetevents afterAioSubmit callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_getevents_first_data = refl
+
+run_aio_getevents_first_obj : Memory-read (runSyscall afterAioSubmit callAioGetevents).0.current.memory 721 ≡ 600
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioGetevents afterAioSubmit callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_getevents_first_obj = refl
+
+run_aio_getevents_second_data : Memory-read (runSyscall afterAioSubmit callAioGetevents).0.current.memory 724 ≡ 8738
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioGetevents afterAioSubmit callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_getevents_second_data = refl
+
+run_aio_getevents_empty : AioEventList-length ((runSyscall afterAioSubmit callAioGetevents).0.aioContexts one).events ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioGetevents afterAioSubmit callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_getevents_empty = refl
+
+run_aio_getevents_bad_timeout : (runSyscall afterAioSubmit callAioGeteventsBadTimeout).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioGeteventsBadTimeout afterAioSubmit callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_getevents_bad_timeout = refl
+
+run_aio_getevents_min_gt_nr : (runSyscall afterAioSubmit callAioGeteventsMinGtNr).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioGeteventsMinGtNr afterAioSubmit callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_getevents_min_gt_nr = refl
+
+run_aio_pgetevents_code : (runSyscall afterAioSubmitOne callAioPgetevents).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysIoGetevents SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length AioEventList-take
+  AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe AioMin errnoValue demoAioTable
+  demoTable Table-initial Process-initial Process-empty s0 demoFds demoAioMemory
+  callAioPgetevents afterAioSubmitOne callAioSubmitOne afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_pgetevents_code = refl
+
+run_aio_cancel_code : (runSyscall afterAioSubmitOne callAioCancel).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoCancel SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioCancelFind AioWriteEvents
+  Table-aioSet Table-putCurrent Process-setMemory Memory-read Memory-write natEq
+  natLe errnoValue demoAioTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAioMemory callAioCancel afterAioSubmitOne callAioSubmitOne afterAioSetup
+  callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_cancel_code = refl
+
+run_aio_cancel_data : Memory-read (runSyscall afterAioSubmitOne callAioCancel).0.current.memory 740 ≡ 4369
+unfolding runSyscall decodeSyscall dispatch SysIoCancel SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioCancelFind AioWriteEvents
+  Table-aioSet Table-putCurrent Process-setMemory Memory-read Memory-write natEq
+  natLe errnoValue demoAioTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAioMemory callAioCancel afterAioSubmitOne callAioSubmitOne afterAioSetup
+  callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_cancel_data = refl
+
+run_aio_cancel_events_empty : AioEventList-length ((runSyscall afterAioSubmitOne callAioCancel).0.aioContexts one).events ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoCancel SysIoSubmit SysIoSetup
+  AioBuildEvents AioOpcodeValid AioUsesBuffer AioCancelFind AioWriteEvents
+  Table-aioSet Table-putCurrent Process-setMemory Memory-read Memory-write natEq
+  natLe errnoValue demoAioTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAioMemory callAioCancel afterAioSubmitOne callAioSubmitOne afterAioSetup
+  callAioSetup Memory-empty AioState-empty AioEventList-length AioEventList-append AioMin
+run_aio_cancel_events_empty = refl
+
+run_aio_destroy_code : (runSyscall afterAioGetevents callAioDestroy).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysIoDestroy SysIoGetevents SysIoSubmit
+  SysIoSetup AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length
+  AioEventList-take AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe AioMin
+  errnoValue demoAioTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds demoAioMemory callAioDestroy afterAioGetevents callAioGetevents afterAioSubmit
+  callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_destroy_code = refl
+
+run_aio_destroy_present : ((runSyscall afterAioGetevents callAioDestroy).0.aioContexts one).present ≡ false
+unfolding runSyscall decodeSyscall dispatch SysIoDestroy SysIoGetevents SysIoSubmit
+  SysIoSetup AioBuildEvents AioOpcodeValid AioUsesBuffer AioEventList-length
+  AioEventList-take AioEventList-drop AioEventList-append AioWriteEvents Table-aioSet
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe AioMin
+  errnoValue demoAioTable demoTable Table-initial Process-initial Process-empty s0
+  demoFds demoAioMemory callAioDestroy afterAioGetevents callAioGetevents afterAioSubmit
+  callAioSubmit afterAioSetup callAioSetup Memory-empty AioState-empty
+run_aio_destroy_present = refl

@@ -694,6 +694,12 @@ set +e; "$runner" "$tmp/fs_misc"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fs_misc failed: exit=$rc" >&2; exit 1; }
 echo "ok fs_misc: exit=$rc"
 
+# aio: legacy AIO setup/submit/cancel/getevents/pgetevents core (QEMU self-skip)
+build "$here/syscalls/aio.S" "$tmp/aio"
+set +e; "$runner" "$tmp/aio"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "aio failed: exit=$rc" >&2; exit 1; }
+echo "ok aio: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

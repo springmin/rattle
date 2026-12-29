@@ -2126,3 +2126,44 @@ abbrev pub statSIFBlk : ℕ
 statSIFBlk = 24576
 abbrev pub statSIFSock : ℕ
 statSIFSock = 49152
+
+abbrev pub sysIoSetup : ℕ
+sysIoSetup = 0
+abbrev pub sysIoDestroy : ℕ
+sysIoDestroy = 1
+abbrev pub sysIoSubmit : ℕ
+sysIoSubmit = 2
+abbrev pub sysIoCancel : ℕ
+sysIoCancel = 3
+abbrev pub sysIoGetevents : ℕ
+sysIoGetevents = 4
+abbrev pub sysIoPgetevents : ℕ
+sysIoPgetevents = 292
+abbrev pub sysIoPgeteventsTime64 : ℕ
+sysIoPgeteventsTime64 = 416
+abbrev pub aioMaxEvents : ℕ
+aioMaxEvents = 65536
+abbrev pub iocbCmdPread : ℕ
+iocbCmdPread = 0
+abbrev pub iocbCmdPwrite : ℕ
+iocbCmdPwrite = 1
+abbrev pub iocbCmdFsync : ℕ
+iocbCmdFsync = 2
+abbrev pub iocbCmdFdsync : ℕ
+iocbCmdFdsync = 3
+abbrev pub iocbCmdPoll : ℕ
+iocbCmdPoll = 5
+abbrev pub iocbCmdNoop : ℕ
+iocbCmdNoop = 6
+abbrev pub iocbCmdPreadv : ℕ
+iocbCmdPreadv = 7
+abbrev pub iocbCmdPwritev : ℕ
+iocbCmdPwritev = 8
+abbrev pub iocbFlagResfd : ℕ
+iocbFlagResfd = 1
+abbrev pub iocbFlagIoprio : ℕ
+iocbFlagIoprio = 2
+abbrev pub iocbSupportedFlagsMask : ℕ
+iocbSupportedFlagsMask = 3
+abbrev pub aioEventSize : ℕ
+aioEventSize = 32
