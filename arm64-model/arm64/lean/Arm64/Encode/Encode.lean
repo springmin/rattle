@@ -862,18 +862,37 @@ def encode (i : Instr) : UInt32 :=
           | .sturSized bits rt rn imm9 =>
               let base : UInt32 := if bits == 8 then 0x38000000 else 0x78000000
               base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
-          | .structSingle isLoad numRegs size isPost rm rt rn =>
-              let opcode : UInt32 :=
-                if numRegs == 1 then 0x7000
-                else if numRegs == 2 then 0xA000
-                else if numRegs == 3 then 0x6000
-                else 0x2000
-              let base : UInt32 := (0x0C000000 : UInt32) ||| vecSizeQBit size
-                ||| (if isLoad then (0x00400000 : UInt32) else 0)
-                ||| (if isPost then (0x00800000 : UInt32) else 0)
-              base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
-                ||| opcode ||| (vecSizeField size <<< 10)
-                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+          | .structSingle isLoad numRegs hasLane lane size isPost rm rt rn =>
+              if hasLane then
+                let qBit : UInt32 :=
+                  match size with
+                  | .b8 | .b16 => if (lane &&& 8) != 0 then 0x40000000 else 0
+                  | .h4 | .h8 => if (lane &&& 4) != 0 then 0x40000000 else 0
+                  | .s2 | .s4 => if (lane &&& 2) != 0 then 0x40000000 else 0
+                  | .d2 => if (lane &&& 1) != 0 then 0x40000000 else 0
+                let sizeIndex : UInt32 :=
+                  match size with
+                  | .b8 | .b16 => (lane &&& 7) <<< 10
+                  | .h4 | .h8 => (0x4000 : UInt32) ||| ((lane &&& 3) <<< 11)
+                  | .s2 | .s4 => (0x8000 : UInt32) ||| ((lane &&& 1) <<< 12)
+                  | .d2 => (0x8400 : UInt32)
+                let base : UInt32 := (0x0D000000 : UInt32) ||| qBit
+                  ||| (if isLoad then (0x00400000 : UInt32) else 0)
+                  ||| (if isPost then (0x00800000 : UInt32) else 0)
+                base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
+                  ||| sizeIndex ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              else
+                let opcode : UInt32 :=
+                  if numRegs == 1 then 0x7000
+                  else if numRegs == 2 then 0xA000
+                  else if numRegs == 3 then 0x6000
+                  else 0x2000
+                let base : UInt32 := (0x0C000000 : UInt32) ||| vecSizeQBit size
+                  ||| (if isLoad then (0x00400000 : UInt32) else 0)
+                  ||| (if isPost then (0x00800000 : UInt32) else 0)
+                base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
+                  ||| opcode ||| (vecSizeField size <<< 10)
+                  ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
           | .structPair isLoad size isPost rm rt rn =>
               let base : UInt32 := (0x0C000000 : UInt32) ||| vecSizeQBit size
                 ||| (if isLoad then (0x00400000 : UInt32) else 0)

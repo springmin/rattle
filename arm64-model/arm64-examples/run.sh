@@ -1261,6 +1261,12 @@ set +e; "$runner" "$tmp/fp_pair"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_pair failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_pair: exit=$rc"
 
+# ld1_lane: LD1/ST1 single-structure lane B/H/S/D no-offset/post-index immediate/register
+build "$here/memops/ld1_lane.S" "$tmp/ld1_lane"
+set +e; "$runner" "$tmp/ld1_lane"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "ld1_lane failed: exit=$rc" >&2; exit 1; }
+echo "ok ld1_lane: exit=$rc"
+
 # prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
 build "$here/memops/prfm.S" "$tmp/prfm"
 set +e; "$runner" "$tmp/prfm"; rc=$?; set -e

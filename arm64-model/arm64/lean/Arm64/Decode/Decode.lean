@@ -6225,6 +6225,30 @@ def decode? (w : UInt32) : Option Instr :=
       (w &&& 0xFFC00000) = 0x1FC00000 ||
       (w &&& 0xFFC00000) = 0x9EC00000 then
     decodeScalarH? w
+  else if (w &&& 0xBF200000) = 0x0D000000 &&
+      ((field w 13 3) == 0 || (field w 13 3) == 2 || (field w 13 3) == 4) then
+    let sizeCode := field w 13 3
+    let bit10 := ((w >>> 10) &&& (1 : UInt32)) != 0
+    let size? : Option VecSize :=
+      if sizeCode == 0 then some .b8
+      else if sizeCode == 2 then some .h4
+      else if sizeCode == 4 then (if bit10 then some .d2 else some .s2)
+      else none
+    match size? with
+    | none => none
+    | some size =>
+        let q := field w 30 1
+        let lane : UInt32 :=
+          if size == .b8 then (q <<< 3) ||| field w 10 3
+          else if size == .h4 then (q <<< 2) ||| field w 11 2
+          else if size == .s2 then (q <<< 1) ||| field w 12 1
+          else q
+        let isLoad := ((w >>> 22) &&& (1 : UInt32)) != 0
+        let isPost := ((w >>> 23) &&& (1 : UInt32)) != 0
+        let rm := regField w 16
+        let rt := regField w 0
+        let rn := regField w 5
+        some (.vFp (.misc (.structSingle isLoad 1 true lane size isPost rm rt rn)))
   else if (w &&& 0xBF200000) = 0x0C000000 then
     let q := field w 30 1
     let sz := field w 10 2
@@ -6238,13 +6262,13 @@ def decode? (w : UInt32) : Option Instr :=
         let rt := regField w 0
         let rn := regField w 5
         if opcode = 7 then
-          some (.vFp (.misc (.structSingle isLoad 1 vs isPost rm rt rn)))
+          some (.vFp (.misc (.structSingle isLoad 1 false 0 vs isPost rm rt rn)))
         else if opcode = 10 then
-          some (.vFp (.misc (.structSingle isLoad 2 vs isPost rm rt rn)))
+          some (.vFp (.misc (.structSingle isLoad 2 false 0 vs isPost rm rt rn)))
         else if opcode = 6 then
-          some (.vFp (.misc (.structSingle isLoad 3 vs isPost rm rt rn)))
+          some (.vFp (.misc (.structSingle isLoad 3 false 0 vs isPost rm rt rn)))
         else if opcode = 2 then
-          some (.vFp (.misc (.structSingle isLoad 4 vs isPost rm rt rn)))
+          some (.vFp (.misc (.structSingle isLoad 4 false 0 vs isPost rm rt rn)))
         else if opcode = 8 then
           some (.vFp (.misc (.structPair isLoad vs isPost rm rt rn)))
         else if opcode = 4 then

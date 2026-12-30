@@ -11061,7 +11061,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .pairwiseLong _ _ _ _ _ _ => true
   | .cnt _ _ _ => true
   | .revBlock _ _ _ _ => true
-  | .structSingle _ _ _ _ _ _ _ => true
+  | .structSingle _ _ _ _ _ _ _ _ _ => true
   | .structPair _ _ _ _ _ _ => true
   | .structGroup _ _ _ _ _ _ _ => true
   | .structReplicate _ _ _ _ _ _ => true
@@ -14701,23 +14701,46 @@ def execCore (s : State) (i : Instr) : Outcome :=
                 let mem' := writeLeAux s.mem addr (s.getReg rt &&& mask) bytes 0
                 .running { next1 with mem := mem' }
               else .running next1
-          | .structSingle isLoad numRegs size isPost rm rt rn =>
+          | .structSingle isLoad numRegs hasLane lane size isPost rm rt rn =>
               let base := s.getReg rn true
-              let q := vecSizeIsQ size
-              let regBytes := if q then 16 else 8
-              let total := regBytes * numRegs.toNat
-              let nextAddr :=
-                if rm.val = 31 then base + UInt64.ofNat total else base + s.getReg rm
-              if isLoad then
-                let fp' := structLoadSingle s.fp s.mem base size numRegs.toNat rt
-                let next1 := { next with fp := fp' }
-                let next2 := if isPost then next1.setReg rn nextAddr true else next1
-                .running next2
+              if hasLane then
+                let bits := vecSizeBits size
+                let ebBytes := bits / 8
+                let idx := lane.toNat
+                let lanes := 128 / bits
+                let nextAddr :=
+                  if rm.val = 31 then base + UInt64.ofNat ebBytes
+                  else base + s.getReg rm
+                if isLoad then
+                  let raw := readLeAux s.mem base ebBytes 0
+                  let v := s.fp.getV rt
+                  let v' := if idx >= lanes then v else setVecLane v bits idx raw
+                  let next1 := { next with fp := s.fp.setV rt v' }
+                  let next2 := if isPost then next1.setReg rn nextAddr true else next1
+                  .running next2
+                else
+                  let raw :=
+                    if idx >= lanes then 0 else vecLaneFlat (s.fp.getV rt) bits idx
+                  let mem' := writeLeAux s.mem base raw ebBytes 0
+                  let next1 := { next with mem := mem' }
+                  let next2 := if isPost then next1.setReg rn nextAddr true else next1
+                  .running next2
               else
-                let mem' := structStoreSingle s.fp s.mem base size numRegs.toNat rt
-                let next1 := { next with mem := mem' }
-                let next2 := if isPost then next1.setReg rn nextAddr true else next1
-                .running next2
+                let q := vecSizeIsQ size
+                let regBytes := if q then 16 else 8
+                let total := regBytes * numRegs.toNat
+                let nextAddr :=
+                  if rm.val = 31 then base + UInt64.ofNat total else base + s.getReg rm
+                if isLoad then
+                  let fp' := structLoadSingle s.fp s.mem base size numRegs.toNat rt
+                  let next1 := { next with fp := fp' }
+                  let next2 := if isPost then next1.setReg rn nextAddr true else next1
+                  .running next2
+                else
+                  let mem' := structStoreSingle s.fp s.mem base size numRegs.toNat rt
+                  let next1 := { next with mem := mem' }
+                  let next2 := if isPost then next1.setReg rn nextAddr true else next1
+                  .running next2
           | .structGroup isLoad numRegs size isPost rm rt rn =>
               let base := s.getReg rn true
               let regBytes := if vecSizeIsQ size then 16 else 8

@@ -1194,6 +1194,8 @@ def instrWatchAccess? (s : State) (i : Instr) : Option (UInt64 × Nat × Bool) :
         else 4
       let addr := s.getReg rn true + lsl64 ext amount
       some (addr, if bits == 128 then 16 else bits.toNat / 8, !isLoad)
+  | .vFp (.misc (.structSingle isLoad _ true _ size _ _ _ rn)) =>
+      some (s.getReg rn true, vecSizeBits size / 8, !isLoad)
   | .vFp (.misc (.pairQLoad bits mode _ _ rn imm7)) =>
       let base := s.getReg rn true
       let addr := pairAddressBits base bits imm7

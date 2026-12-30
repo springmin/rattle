@@ -1048,43 +1048,43 @@ theorem rev16_16b_roundtrip :
       some (.vFp (.misc (.revBlock 16 .b16 (x 0) (x 1)))) := by decide +kernel
 
 theorem ld1_16b_encodes :
-    encode (.vFp (.misc (.structSingle true 1 .b16 false (x 0) (x 0) (x 1)))) = 0x4C407020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 1 false 0 .b16 false (x 0) (x 0) (x 1)))) = 0x4C407020 := by decide +kernel
 theorem st1_16b_encodes :
-    encode (.vFp (.misc (.structSingle false 1 .b16 false (x 0) (x 0) (x 1)))) = 0x4C007020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 1 false 0 .b16 false (x 0) (x 0) (x 1)))) = 0x4C007020 := by decide +kernel
 theorem ld1_8b_encodes :
-    encode (.vFp (.misc (.structSingle true 1 .b8 false (x 0) (x 0) (x 1)))) = 0x0C407020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 1 false 0 .b8 false (x 0) (x 0) (x 1)))) = 0x0C407020 := by decide +kernel
 theorem st1_8b_encodes :
-    encode (.vFp (.misc (.structSingle false 1 .b8 false (x 0) (x 0) (x 1)))) = 0x0C007020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 1 false 0 .b8 false (x 0) (x 0) (x 1)))) = 0x0C007020 := by decide +kernel
 theorem ld1_4h_encodes :
-    encode (.vFp (.misc (.structSingle true 1 .h4 false (x 0) (x 0) (x 1)))) = 0x0C407420 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 1 false 0 .h4 false (x 0) (x 0) (x 1)))) = 0x0C407420 := by decide +kernel
 theorem st1_8h_encodes :
-    encode (.vFp (.misc (.structSingle false 1 .h8 false (x 0) (x 0) (x 1)))) = 0x4C007420 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 1 false 0 .h8 false (x 0) (x 0) (x 1)))) = 0x4C007420 := by decide +kernel
 theorem ld1_2s_encodes :
-    encode (.vFp (.misc (.structSingle true 1 .s2 false (x 0) (x 0) (x 1)))) = 0x0C407820 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 1 false 0 .s2 false (x 0) (x 0) (x 1)))) = 0x0C407820 := by decide +kernel
 theorem st1_4s_encodes :
-    encode (.vFp (.misc (.structSingle false 1 .s4 false (x 0) (x 0) (x 1)))) = 0x4C007820 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 1 false 0 .s4 false (x 0) (x 0) (x 1)))) = 0x4C007820 := by decide +kernel
 theorem ld1_2d_encodes :
-    encode (.vFp (.misc (.structSingle true 1 .d2 false (x 0) (x 0) (x 1)))) = 0x4C407C20 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 1 false 0 .d2 false (x 0) (x 0) (x 1)))) = 0x4C407C20 := by decide +kernel
 theorem st1_2d_encodes :
-    encode (.vFp (.misc (.structSingle false 1 .d2 false (x 0) (x 0) (x 1)))) = 0x4C007C20 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 1 false 0 .d2 false (x 0) (x 0) (x 1)))) = 0x4C007C20 := by decide +kernel
 theorem ld1_2regs_encodes :
-    encode (.vFp (.misc (.structSingle true 2 .b16 false (x 0) (x 0) (x 1)))) = 0x4C40A020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 2 false 0 .b16 false (x 0) (x 0) (x 1)))) = 0x4C40A020 := by decide +kernel
 theorem st1_2regs_encodes :
-    encode (.vFp (.misc (.structSingle false 2 .b16 false (x 0) (x 0) (x 1)))) = 0x4C00A020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 2 false 0 .b16 false (x 0) (x 0) (x 1)))) = 0x4C00A020 := by decide +kernel
 theorem ld1_3regs_encodes :
-    encode (.vFp (.misc (.structSingle true 3 .b16 false (x 0) (x 0) (x 1)))) = 0x4C406020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 3 false 0 .b16 false (x 0) (x 0) (x 1)))) = 0x4C406020 := by decide +kernel
 theorem ld1_4regs_encodes :
-    encode (.vFp (.misc (.structSingle true 4 .b16 false (x 0) (x 0) (x 1)))) = 0x4C402020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 4 false 0 .b16 false (x 0) (x 0) (x 1)))) = 0x4C402020 := by decide +kernel
 theorem ld1_post16_encodes :
-    encode (.vFp (.misc (.structSingle true 1 .b16 true (x 31) (x 0) (x 1)))) = 0x4CDF7020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 1 false 0 .b16 true (x 31) (x 0) (x 1)))) = 0x4CDF7020 := by decide +kernel
 theorem st1_post16_encodes :
-    encode (.vFp (.misc (.structSingle false 1 .b16 true (x 31) (x 0) (x 1)))) = 0x4C9F7020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 1 false 0 .b16 true (x 31) (x 0) (x 1)))) = 0x4C9F7020 := by decide +kernel
 theorem ld1_2regs_post32_encodes :
-    encode (.vFp (.misc (.structSingle true 2 .b16 true (x 31) (x 0) (x 1)))) = 0x4CDFA020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 2 false 0 .b16 true (x 31) (x 0) (x 1)))) = 0x4CDFA020 := by decide +kernel
 theorem ld1_reg_post_encodes :
-    encode (.vFp (.misc (.structSingle true 1 .b16 true (x 2) (x 0) (x 1)))) = 0x4CC27020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle true 1 false 0 .b16 true (x 2) (x 0) (x 1)))) = 0x4CC27020 := by decide +kernel
 theorem st1_reg_post_encodes :
-    encode (.vFp (.misc (.structSingle false 1 .b16 true (x 2) (x 0) (x 1)))) = 0x4C827020 := by decide +kernel
+    encode (.vFp (.misc (.structSingle false 1 false 0 .b16 true (x 2) (x 0) (x 1)))) = 0x4C827020 := by decide +kernel
 theorem ld2_16b_encodes :
     encode (.vFp (.misc (.structPair true .b16 false (x 0) (x 0) (x 1)))) = 0x4C408020 := by decide +kernel
 theorem st2_16b_encodes :
@@ -1101,26 +1101,26 @@ theorem st2_post32_encodes :
     encode (.vFp (.misc (.structPair false .b16 true (x 31) (x 0) (x 1)))) = 0x4C9F8020 := by decide +kernel
 
 theorem ld1_16b_roundtrip :
-    decode? (encode (.vFp (.misc (.structSingle true 1 .b16 false (x 0) (x 0) (x 1))))) =
-      some (.vFp (.misc (.structSingle true 1 .b16 false (x 0) (x 0) (x 1)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.structSingle true 1 false 0 .b16 false (x 0) (x 0) (x 1))))) =
+      some (.vFp (.misc (.structSingle true 1 false 0 .b16 false (x 0) (x 0) (x 1)))) := by decide +kernel
 theorem st1_8h_roundtrip :
-    decode? (encode (.vFp (.misc (.structSingle false 1 .h8 false (x 0) (x 0) (x 1))))) =
-      some (.vFp (.misc (.structSingle false 1 .h8 false (x 0) (x 0) (x 1)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.structSingle false 1 false 0 .h8 false (x 0) (x 0) (x 1))))) =
+      some (.vFp (.misc (.structSingle false 1 false 0 .h8 false (x 0) (x 0) (x 1)))) := by decide +kernel
 theorem ld1_2regs_roundtrip :
-    decode? (encode (.vFp (.misc (.structSingle true 2 .b16 false (x 0) (x 0) (x 1))))) =
-      some (.vFp (.misc (.structSingle true 2 .b16 false (x 0) (x 0) (x 1)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.structSingle true 2 false 0 .b16 false (x 0) (x 0) (x 1))))) =
+      some (.vFp (.misc (.structSingle true 2 false 0 .b16 false (x 0) (x 0) (x 1)))) := by decide +kernel
 theorem ld1_4regs_roundtrip :
-    decode? (encode (.vFp (.misc (.structSingle true 4 .b16 false (x 0) (x 0) (x 1))))) =
-      some (.vFp (.misc (.structSingle true 4 .b16 false (x 0) (x 0) (x 1)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.structSingle true 4 false 0 .b16 false (x 0) (x 0) (x 1))))) =
+      some (.vFp (.misc (.structSingle true 4 false 0 .b16 false (x 0) (x 0) (x 1)))) := by decide +kernel
 theorem ld1_post16_roundtrip :
-    decode? (encode (.vFp (.misc (.structSingle true 1 .b16 true (x 31) (x 0) (x 1))))) =
-      some (.vFp (.misc (.structSingle true 1 .b16 true (x 31) (x 0) (x 1)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.structSingle true 1 false 0 .b16 true (x 31) (x 0) (x 1))))) =
+      some (.vFp (.misc (.structSingle true 1 false 0 .b16 true (x 31) (x 0) (x 1)))) := by decide +kernel
 theorem st1_post16_roundtrip :
-    decode? (encode (.vFp (.misc (.structSingle false 1 .b16 true (x 31) (x 0) (x 1))))) =
-      some (.vFp (.misc (.structSingle false 1 .b16 true (x 31) (x 0) (x 1)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.structSingle false 1 false 0 .b16 true (x 31) (x 0) (x 1))))) =
+      some (.vFp (.misc (.structSingle false 1 false 0 .b16 true (x 31) (x 0) (x 1)))) := by decide +kernel
 theorem ld1_reg_post_roundtrip :
-    decode? (encode (.vFp (.misc (.structSingle true 1 .b16 true (x 2) (x 0) (x 1))))) =
-      some (.vFp (.misc (.structSingle true 1 .b16 true (x 2) (x 0) (x 1)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.structSingle true 1 false 0 .b16 true (x 2) (x 0) (x 1))))) =
+      some (.vFp (.misc (.structSingle true 1 false 0 .b16 true (x 2) (x 0) (x 1)))) := by decide +kernel
 theorem ld2_16b_roundtrip :
     decode? (encode (.vFp (.misc (.structPair true .b16 false (x 0) (x 0) (x 1))))) =
       some (.vFp (.misc (.structPair true .b16 false (x 0) (x 0) (x 1)))) := by decide +kernel
