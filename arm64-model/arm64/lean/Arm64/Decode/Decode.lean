@@ -3559,6 +3559,18 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.dcSetWay 16 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7EA0 then
     some (.vFp (.misc (.dcSetWay 17 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7A60 then
+    some (.vFp (.misc (.dcSetWay 18 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7AA0 then
+    some (.vFp (.misc (.dcSetWay 19 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7C60 then
+    some (.vFp (.misc (.dcSetWay 20 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7CA0 then
+    some (.vFp (.misc (.dcSetWay 21 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7D60 then
+    some (.vFp (.misc (.dcSetWay 22 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7DA0 then
+    some (.vFp (.misc (.dcSetWay 23 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7C20 then
     some (.vFp (.misc (.dcSetWay 7 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7D20 then

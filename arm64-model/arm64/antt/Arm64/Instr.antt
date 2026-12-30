@@ -3065,6 +3065,18 @@ abbrev pub dcCacheCigvacBase : ℕ
 dcCacheCigvacBase = 0xD50B7E60
 abbrev pub dcCacheCigdvacBase : ℕ
 dcCacheCigdvacBase = 0xD50B7EA0
+abbrev pub dcCacheCgvacBase : ℕ
+dcCacheCgvacBase = 0xD50B7A60
+abbrev pub dcCacheCgdvacBase : ℕ
+dcCacheCgdvacBase = 0xD50B7AA0
+abbrev pub dcCacheCgvapBase : ℕ
+dcCacheCgvapBase = 0xD50B7C60
+abbrev pub dcCacheCgdvapBase : ℕ
+dcCacheCgdvapBase = 0xD50B7CA0
+abbrev pub dcCacheCgvadpBase : ℕ
+dcCacheCgvadpBase = 0xD50B7D60
+abbrev pub dcCacheCgdvadpBase : ℕ
+dcCacheCgdvadpBase = 0xD50B7DA0
 abbrev pub dcCacheCvapBase : ℕ
 dcCacheCvapBase = 0xD50B7C20
 abbrev pub dcCacheCvadpBase : ℕ

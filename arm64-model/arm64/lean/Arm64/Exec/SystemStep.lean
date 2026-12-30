@@ -224,7 +224,8 @@ def dcSetWayTrapsToEl2 (m : MachineState) : Bool :=
 
 /-- Cache maintenance operations classified by architectural trap bit. -/
 def dcCacheIsPoc (op : UInt32) : Bool :=
-  op == 3 || op == 4 || op == 6 || op == 7 || op == 8 || op == 16 || op == 17
+  op == 3 || op == 4 || op == 6 || op == 7 || op == 8 ||
+    (op >= 16 && op <= 23)
 
 def dcCacheIsPou (op : UInt32) : Bool :=
   op == 5 || op == 9 || op == 10 || op == 11
@@ -255,6 +256,12 @@ def dcCacheTrapFields (op : UInt32) : UInt32 × UInt32 × UInt32 :=
   | 15 => (3, 4, 4)
   | 16 => (3, 14, 3)
   | 17 => (3, 14, 5)
+  | 18 => (3, 10, 3)
+  | 19 => (3, 10, 5)
+  | 20 => (3, 12, 3)
+  | 21 => (3, 12, 5)
+  | 22 => (3, 13, 3)
+  | 23 => (3, 13, 5)
   | _ => (0, 0, 0)
 
 /-- ESR_EL2 value for a cache-maintenance SYS instruction trapped to EL2. -/
@@ -284,6 +291,12 @@ def dcCacheFgtBit (op : UInt32) : Nat :=
   | 15 => 11
   | 16 => 10
   | 17 => 10
+  | 18 => 54
+  | 19 => 54
+  | 20 => 8
+  | 21 => 8
+  | 22 => 9
+  | 23 => 9
   | _ => 0
 
 /-- Execute DC/IC cache maintenance. Set/way ops trap EL0 to EL1 and use
