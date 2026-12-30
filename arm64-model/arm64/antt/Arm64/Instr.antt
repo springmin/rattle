@@ -5676,3 +5676,26 @@ abbrev pub atS12e0rEncoding : ℕ
 atS12e0rEncoding = 0xD50C78C0
 abbrev pub atS12e0wEncoding : ℕ
 atS12e0wEncoding = 0xD50C78E0
+
+abbrev pub smaxXEncoding : ℕ
+smaxXEncoding = 0x9AC26020
+abbrev pub sminXEncoding : ℕ
+sminXEncoding = 0x9AC26820
+abbrev pub umaxXEncoding : ℕ
+umaxXEncoding = 0x9AC26420
+abbrev pub uminXEncoding : ℕ
+uminXEncoding = 0x9AC26C20
+abbrev pub smaxWEncoding : ℕ
+smaxWEncoding = 0x1AC26020
+abbrev pub smaxImmXEncoding : ℕ
+smaxImmXEncoding = 0x91C04420
+abbrev pub uminImmXEncoding : ℕ
+uminImmXEncoding = 0x91CC4420
+abbrev pub absXEncoding : ℕ
+absXEncoding = 0xDAC02020
+abbrev pub cntXEncoding : ℕ
+cntXEncoding = 0xDAC01C20
+abbrev pub ctzXEncoding : ℕ
+ctzXEncoding = 0xDAC01820
+abbrev pub cntWEncoding : ℕ
+cntWEncoding = 0x5AC01C20

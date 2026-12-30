@@ -665,6 +665,26 @@ def encode (i : Instr) : UInt32 :=
             | .asrv => 10
             | .rorv => 11
           dp2EncodeW opcode rd rn rm
+      | .scalarMinMaxReg is64 op rd rn rm =>
+          let opc : UInt32 :=
+            match op with
+            | .smax => 24
+            | .umax => 25
+            | .smin => 26
+            | .umin => 27
+          let sf : UInt32 := if is64 then (0x80000000 : UInt32) else 0
+          sf ||| (0x1AC00000 : UInt32) ||| (rm.val.toUInt32 <<< 16) |||
+            (opc <<< 10) ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+      | .scalarMinMaxImm is64 op rd rn imm8 =>
+          let opc : UInt32 :=
+            match op with
+            | .smax => 0
+            | .umax => 1
+            | .smin => 2
+            | .umin => 3
+          let base : UInt32 := if is64 then 0x91C00000 else 0x11C00000
+          base ||| (opc <<< 18) ||| ((imm8 &&& 0xFF) <<< 10) |||
+            (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
       | .crc32 kind rd rn rm =>
           let opcode : UInt32 :=
             match kind with
@@ -832,12 +852,18 @@ def encode (i : Instr) : UInt32 :=
                 | true, .rev16 => 0xDAC00400
                 | true, .rev32 => 0xDAC00800
                 | true, .rev => 0xDAC00C00
+                | true, .cnt => 0xDAC01C00
+                | true, .ctz => 0xDAC01800
+                | true, .abs => 0xDAC02000
                 | false, .clz => 0x5AC01000
                 | false, .cls => 0x5AC01400
                 | false, .rbit => 0x5AC00000
                 | false, .rev16 => 0x5AC00400
                 | false, .rev32 => 0x5AC00800
                 | false, .rev => 0x5AC00800
+                | false, .cnt => 0x5AC01C00
+                | false, .ctz => 0x5AC01800
+                | false, .abs => 0x5AC02000
               base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
           | .ldp32 mode rt rt2 rn imm7 =>
               let base : UInt32 :=

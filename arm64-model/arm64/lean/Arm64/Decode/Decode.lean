@@ -6986,6 +6986,10 @@ def decode? (w : UInt32) : Option Instr :=
     else if op = 9 then some (.lsrv rd rn rm)
     else if op = 10 then some (.asrv rd rn rm)
     else if op = 11 then some (.rorv rd rn rm)
+    else if op = 24 then some (.vFp (.scalarMinMaxReg true .smax rd rn rm))
+    else if op = 25 then some (.vFp (.scalarMinMaxReg true .umax rd rn rm))
+    else if op = 26 then some (.vFp (.scalarMinMaxReg true .smin rd rn rm))
+    else if op = 27 then some (.vFp (.scalarMinMaxReg true .umin rd rn rm))
     else if op = 19 then some (.vFp (.crc32 .crc32x rd rn rm))
     else if op = 23 then some (.vFp (.crc32 .crc32cx rd rn rm))
     else none
@@ -7001,6 +7005,10 @@ def decode? (w : UInt32) : Option Instr :=
     else if op = 9 then wrap .lsrv
     else if op = 10 then wrap .asrv
     else if op = 11 then wrap .rorv
+    else if op = 24 then some (.vFp (.scalarMinMaxReg false .smax rd rn rm))
+    else if op = 25 then some (.vFp (.scalarMinMaxReg false .umax rd rn rm))
+    else if op = 26 then some (.vFp (.scalarMinMaxReg false .smin rd rn rm))
+    else if op = 27 then some (.vFp (.scalarMinMaxReg false .umin rd rn rm))
     else if op = 16 then some (.vFp (.crc32 .crc32b rd rn rm))
     else if op = 17 then some (.vFp (.crc32 .crc32h rd rn rm))
     else if op = 18 then some (.vFp (.crc32 .crc32w rd rn rm))
@@ -7008,6 +7016,19 @@ def decode? (w : UInt32) : Option Instr :=
     else if op = 21 then some (.vFp (.crc32 .crc32ch rd rn rm))
     else if op = 22 then some (.vFp (.crc32 .crc32cw rd rn rm))
     else none
+  else if (w &&& 0xFFF00000) = 0x91C00000 ||
+      (w &&& 0xFFF00000) = 0x11C00000 then
+    let is64 := (w &&& 0xFFF00000) = 0x91C00000
+    let opc := field w 18 2
+    let rd := regField w 0
+    let rn := regField w 5
+    let imm8 := field w 10 8
+    let mk (op : VMinMaxKind) :=
+      some (.vFp (.scalarMinMaxImm is64 op rd rn imm8))
+    if opc = 0 then mk .smax
+    else if opc = 1 then mk .umax
+    else if opc = 2 then mk .smin
+    else mk .umin
   else if (w &&& 0xFFFFFC00) = 0xDAC00000 then
     some (.rbit (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0xDAC00400 then
@@ -7020,6 +7041,12 @@ def decode? (w : UInt32) : Option Instr :=
     some (.clz (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0xDAC01400 then
     some (.vFp (.misc (.bitsOp true .cls (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0xDAC01800 then
+    some (.vFp (.misc (.bitsOp true .ctz (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0xDAC01C00 then
+    some (.vFp (.misc (.bitsOp true .cnt (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0xDAC02000 then
+    some (.vFp (.misc (.bitsOp true .abs (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x5AC00000 then
     some (.vFp (.misc (.bitsOp false .rbit (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x5AC00400 then
@@ -7030,6 +7057,12 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.bitsOp false .clz (regField w 0) (regField w 5))))
   else if (w &&& 0xFFFFFC00) = 0x5AC01400 then
     some (.vFp (.misc (.bitsOp false .cls (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC01800 then
+    some (.vFp (.misc (.bitsOp false .ctz (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC01C00 then
+    some (.vFp (.misc (.bitsOp false .cnt (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFFFFC00) = 0x5AC02000 then
+    some (.vFp (.misc (.bitsOp false .abs (regField w 0) (regField w 5))))
   else if (w &&& 0xFFE0FC00) = 0x9BC07C00 then
     some (.umulh (regField w 0) (regField w 5) (regField w 16))
   else if (w &&& 0xFFE0FC00) = 0x9B407C00 then

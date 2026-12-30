@@ -205,6 +205,17 @@ def clzAux (x : UInt64) : Nat → Nat → UInt64
 
 def clz64 (x : UInt64) : UInt64 := clzAux x 64 0
 
+def ctzAux (x : UInt64) (width : Nat) : Nat → Nat → UInt64
+  | 0, i => UInt64.ofNat width
+  | fuel + 1, i =>
+      if ((x >>> UInt64.ofNat i) &&& 1) != 0 then UInt64.ofNat i
+      else ctzAux x width fuel (i + 1)
+
+def ctz64Val (x : UInt64) : UInt64 := ctzAux x 64 64 0
+
+def ctz32Val (x : UInt32) : UInt64 :=
+  if x == 0 then 32 else ctzAux x.toUInt64 32 32 0
+
 def clz32Val (x : UInt32) : UInt64 :=
   if x == 0 then 32 else clz64 (x.toUInt64 <<< 32)
 
@@ -2343,6 +2354,35 @@ def popcount8Aux (x : UInt64) : Nat → UInt64 → UInt64
       popcount8Aux x n (acc + ((x >>> UInt64.ofNat n) &&& 1))
 
 def popcount8 (x : UInt64) : UInt64 := popcount8Aux (x &&& 0xFF) 8 0
+
+def popcount64Val (x : UInt64) : UInt64 :=
+  popcount8 x + popcount8 (x >>> 8) + popcount8 (x >>> 16) +
+  popcount8 (x >>> 24) + popcount8 (x >>> 32) + popcount8 (x >>> 40) +
+  popcount8 (x >>> 48) + popcount8 (x >>> 56)
+
+def popcount32Val (x : UInt32) : UInt64 :=
+  popcount64Val (x.toUInt64 &&& 0xFFFFFFFF)
+
+/-- Scalar SMAX/SMIN/UMAX/UMIN operation for CSSC register and immediate forms. -/
+def scalarMinMaxValue (is64 : Bool) (op : VMinMaxKind) (a b : UInt64) : UInt64 :=
+  if is64 then
+    match op with
+    | .smax => if u64ToInt a >= u64ToInt b then a else b
+    | .smin => if u64ToInt a <= u64ToInt b then a else b
+    | .umax => if a >= b then a else b
+    | .umin => if a <= b then a else b
+  else
+    let a32 := a &&& 0xFFFFFFFF
+    let b32 := b &&& 0xFFFFFFFF
+    let sa := u64ToInt (signExtend32 a32)
+    let sb := u64ToInt (signExtend32 b32)
+    let r :=
+      match op with
+      | .smax => if sa >= sb then a32 else b32
+      | .smin => if sa <= sb then a32 else b32
+      | .umax => if a32 >= b32 then a32 else b32
+      | .umin => if a32 <= b32 then a32 else b32
+    r &&& 0xFFFFFFFF
 
 def vecCntApply (size : VecSize) (v : VReg) : VReg :=
   vecMap1 size (fun x => popcount8 x) v
@@ -12264,6 +12304,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
             | .asrv => asr32 a ((b &&& 31).toNat)
             | .rorv => ror32 a ((b &&& 31).toNat)
           .running (next.setReg rd res.toUInt64)
+      | .scalarMinMaxReg is64 op rd rn rm =>
+          let res := scalarMinMaxValue is64 op (s.getReg rn) (s.getReg rm)
+          .running (next.setReg rd res)
+      | .scalarMinMaxImm is64 op rd rn imm8 =>
+          let raw := (imm8 &&& 0xFF).toUInt64
+          let b :=
+            match op with
+            | .smax | .smin =>
+                if is64 then signExtend8 raw
+                else signExtend32 (signExtend8 raw)
+            | .umax | .umin => raw
+          let res := scalarMinMaxValue is64 op (s.getReg rn) b
+          .running (next.setReg rd res)
       | .crc32 kind rd rn rm =>
           let a := (s.getReg rn).toUInt32
           let m := s.getReg rm
@@ -12453,6 +12506,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   | .rev16 => rev16_64 v
                   | .rev32 => rev32_64 v
                   | .rev => rev64 v
+                  | .cnt => popcount64Val v
+                  | .ctz => ctz64Val v
+                  | .abs =>
+                      let si := u64ToInt v
+                      if si < 0 then intToU64 (-si) else v
                 else
                   let x := v.toUInt32
                   match op with
@@ -12462,6 +12520,12 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   | .rev16 => rev16_64 x.toUInt64 &&& 0xFFFFFFFF
                   | .rev32 => rev32_64 x.toUInt64 &&& 0xFFFFFFFF
                   | .rev => rev32_64 x.toUInt64 &&& 0xFFFFFFFF
+                  | .cnt => popcount32Val x
+                  | .ctz => ctz32Val x
+                  | .abs =>
+                      let si := u64ToInt (signExtend32 x.toUInt64)
+                      let r := if si < 0 then -si else si
+                      (intToU64 r).toUInt32.toUInt64
               .running (next.setReg rd res)
           | .ldp32 mode rt rt2 rn imm7 =>
               let base := s.getReg rn true

@@ -105,6 +105,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive BitOpKind where
   | clz | cls | rbit | rev16 | rev32 | rev
+  | cnt | ctz | abs
 deriving DecidableEq, Repr, Inhabited
 
 inductive BarrierKind where
@@ -1084,6 +1085,8 @@ inductive VecFpOp where
   | vMinMaxP (size : VecSize) (op : VMinMaxKind) (rd rn rm : Reg)
   | vHAddSub (kind : VHAddSubKind) (size : VecSize) (rd rn rm : Reg)
   | dp2W (kind : Dp2WKind) (rd rn rm : Reg)
+  | scalarMinMaxReg (is64 : Bool) (op : VMinMaxKind) (rd rn rm : Reg)
+  | scalarMinMaxImm (is64 : Bool) (op : VMinMaxKind) (rd rn : Reg) (imm8 : UInt32)
   | crc32 (kind : Crc32Kind) (rd rn rm : Reg)
   | misc (op : MiscOp)
 deriving DecidableEq, Repr, Inhabited

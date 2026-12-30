@@ -1255,6 +1255,12 @@ set +e; "$runner" "$tmp/flagm"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "flagm failed: exit=$rc" >&2; exit 1; }
 echo "ok flagm: exit=$rc"
 
+# cssc: FEAT_CSSC scalar ABS/CNT/CTZ and SMAX/SMIN/UMAX/UMIN register/immediate
+build "$here/arith/cssc.S" "$tmp/cssc"
+set +e; "$runner" "$tmp/cssc"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "cssc failed: exit=$rc" >&2; exit 1; }
+echo "ok cssc: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
