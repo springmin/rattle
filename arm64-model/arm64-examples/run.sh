@@ -1285,6 +1285,12 @@ set +e; "$runner" "$tmp/rng"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "rng failed: exit=$rc" >&2; exit 1; }
 echo "ok rng: exit=$rc"
 
+# hbc: FEAT_HBC BC.<cond> hinted conditional branches
+build "$here/arith/hbc.S" "$tmp/hbc"
+set +e; "$runner" "$tmp/hbc"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "hbc failed: exit=$rc" >&2; exit 1; }
+echo "ok hbc: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

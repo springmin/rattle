@@ -15517,7 +15517,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
       let target := s.getReg rn
       .running { (next.setReg (x 30) (s.pc + 4)) with
         pc := target, btype := 2 }
-  | .bCond cond imm19 =>
+  | .bCond cond imm19 _ =>
       if cond.holds s.flags then
         .running { next with pc := branchTarget s.pc imm19 19 }
       else

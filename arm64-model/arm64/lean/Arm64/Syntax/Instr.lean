@@ -1692,7 +1692,7 @@ inductive Instr where
   | bl (imm26 : UInt32)
   | br (rn : Reg)
   | blr (rn : Reg)
-  | bCond (cond : Cond) (imm19 : UInt32)
+  | bCond (cond : Cond) (imm19 : UInt32) (consistent : Bool)
   | cbz (rt : Reg) (imm19 : UInt32)
   | cbnz (rt : Reg) (imm19 : UInt32)
   | cbz32 (rt : Reg) (imm19 : UInt32)

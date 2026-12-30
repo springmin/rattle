@@ -7188,9 +7188,13 @@ def decode? (w : UInt32) : Option Instr :=
     some (.br (regField w 5))
   else if (w &&& 0xFFFFFC1F) = 0xD63F0000 then
     some (.blr (regField w 5))
+  else if (w &&& 0xFF000010) = 0x54000010 then
+    match condOfNat? (field w 0 4).toNat with
+    | some c => some (.bCond c (field w 5 19) true)
+    | none => none
   else if (w &&& 0xFF000010) = 0x54000000 then
     match condOfNat? (field w 0 4).toNat with
-    | some c => some (.bCond c (field w 5 19))
+    | some c => some (.bCond c (field w 5 19) false)
     | none => none
   else if (w &&& 0xFF000000) = 0xB4000000 then
     some (.cbz (regField w 0) (field w 5 19))

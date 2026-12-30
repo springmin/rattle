@@ -5819,3 +5819,19 @@ abbrev pub rndrValue : ℕ
 rndrValue = 0x4D595DF4D0F33173
 abbrev pub rndrrsValue : ℕ
 rndrrsValue = 0x9E3779B97F4A7C15
+
+-- FEAT_HBC hinted conditional branch BC.<cond> encodings.
+abbrev pub hbcBcondBase : ℕ
+hbcBcondBase = 0x54000000
+abbrev pub hbcBcBase : ℕ
+hbcBcBase = 0x54000010
+abbrev pub hbcCondMask : ℕ
+hbcCondMask = 0xFF000010
+abbrev pub hbcEq8Encoding : ℕ
+hbcEq8Encoding = 0x54000050
+abbrev pub hbcNe8Encoding : ℕ
+hbcNe8Encoding = 0x54000051
+abbrev pub hbcHi8Encoding : ℕ
+hbcHi8Encoding = 0x54000058
+abbrev pub bEq8Encoding : ℕ
+bEq8Encoding = 0x54000040

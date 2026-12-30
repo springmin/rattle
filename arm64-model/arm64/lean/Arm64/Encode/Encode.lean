@@ -6181,8 +6181,9 @@ def encode (i : Instr) : UInt32 :=
   | .bl imm26 => (0x94000000 : UInt32) ||| (imm26 &&& 0x03FFFFFF)
   | .br rn => (0xD61F0000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
   | .blr rn => (0xD63F0000 : UInt32) ||| (rn.val.toUInt32 <<< 5)
-  | .bCond cond imm19 =>
-      (0x54000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| condBits cond
+  | .bCond cond imm19 consistent =>
+      (0x54000000 : UInt32) ||| (if consistent then (0x10 : UInt32) else 0) |||
+        ((imm19 &&& 0x7FFFF) <<< 5) ||| condBits cond
   | .cbz rt imm19 =>
       (0xB4000000 : UInt32) ||| ((imm19 &&& 0x7FFFF) <<< 5) ||| rt.val.toUInt32
   | .cbnz rt imm19 =>
