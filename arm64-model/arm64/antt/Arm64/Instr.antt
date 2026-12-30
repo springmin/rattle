@@ -5877,3 +5877,15 @@ abbrev pub scrEntp2Bit : ℕ
 scrEntp2Bit = 0x20000000000
 abbrev pub sctlrEntp2Bit : ℕ
 sctlrEntp2Bit = 0x1000000000000000
+
+-- FEAT_SME SMPRI_EL1 / SMPRIMAP_EL2 encodings, FGT bit and NV2 offset.
+abbrev pub smpriEl1Code : ℕ
+smpriEl1Code = 0xD5381280
+abbrev pub smprimapEl2Code : ℕ
+smprimapEl2Code = 0xD53C12A0
+abbrev pub smpriWritableMask : ℕ
+smpriWritableMask = 0xF
+abbrev pub smpriFgtBit : ℕ
+smpriFgtBit = 54
+abbrev pub smprimapNv2Offset : ℕ
+smprimapNv2Offset = 0x1F8

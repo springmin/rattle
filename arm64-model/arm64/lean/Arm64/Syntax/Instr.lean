@@ -1106,7 +1106,7 @@ deriving DecidableEq, Repr, Inhabited
 inductive SysRegId where
   | actlrEl1
   | parEl1
-  | ttbr0El1 | ttbr1El1 | sctlrEl1 | sctlr2El1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
+  | ttbr0El1 | ttbr1El1 | sctlrEl1 | sctlr2El1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1 | smpriEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | zcrEl2 | zcrEl3 | tfsrEl1
   | accdataEl1
@@ -1141,7 +1141,7 @@ inductive SysRegId where
   | erxAddrEl1 | erxMisc0El1 | erxMisc1El1 | erxMisc2El1 | erxMisc3El1
   | erxPfGfEl1 | erxPfGctlEl1 | erxPfGcdnEl1
   | ctrEl0 | ccsidrEl1 | clidrEl1 | ccsidr2El1 | csselrEl1
-  | hcrEl2 | vttbrEl2 | vncrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2
+  | hcrEl2 | vttbrEl2 | vncrEl2 | vtcrEl2 | vbarEl2 | elrEl2 | spsrEl2 | cptrEl2 | smcrEl2 | smprimapEl2
   | sctlr2El2
   | esrEl2 | farEl2 | spEl2
   | tpidrEl2 | vmpidrEl2 | cntpoffEl2 | hcrxEl2 | hstrEl2 | tfsrEl2 | mdcrEl2
@@ -1207,6 +1207,7 @@ def SysRegId.code : SysRegId → UInt32
   | .mairEl1 => 0xD538A200
   | .cpacrEl1 => 0xD5381040
   | .smcrEl1 => 0xD53812C0
+  | .smpriEl1 => 0xD5381280
   | .vbarEl1 => 0xD538C000
   | .elrEl1 => 0xD5384020
   | .spsrEl1 => 0xD5384000
@@ -1327,6 +1328,7 @@ def SysRegId.code : SysRegId → UInt32
   | .hcrEl2 => 0xD53C1100
   | .cptrEl2 => 0xD53C1140
   | .smcrEl2 => 0xD53C12C0
+  | .smprimapEl2 => 0xD53C12A0
   | .vncrEl2 => 0xD53C2200
   | .vttbrEl2 => 0xD53C2100
   | .vtcrEl2 => 0xD53C2140
