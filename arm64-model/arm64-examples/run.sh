@@ -1291,6 +1291,12 @@ set +e; "$runner" "$tmp/dc_gva"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "dc_gva failed: exit=$rc" >&2; exit 1; }
 echo "ok dc_gva: exit=$rc"
 
+# dc_cigvac: DC CIGVAC/DC CIGDVAC preserve data and MTE tags
+build_arch armv8.5-a+memtag "$here/memops/dc_cigvac.S" "$tmp/dc_cigvac"
+set +e; "$runner" "$tmp/dc_cigvac"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "dc_cigvac failed: exit=$rc" >&2; exit 1; }
+echo "ok dc_cigvac: exit=$rc"
+
 # gmid: GMID_EL1 system register read and default MTE block behavior
 build_arch armv8.5-a+memtag "$here/memops/gmid.S" "$tmp/gmid"
 set +e; "$runner" "$tmp/gmid"; rc=$?; set -e

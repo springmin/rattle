@@ -5988,6 +5988,8 @@ def encode (i : Instr) : UInt32 :=
                 else if op == 13 then 0xD5087F20
                 else if op == 14 then 0xD50B7460
                 else if op == 15 then 0xD50B7480
+                else if op == 16 then 0xD50B7E60
+                else if op == 17 then 0xD50B7EA0
                 else 0
               if op == 10 || op == 11 || op == 12 then base
               else base ||| (rt.val.toUInt32 &&& 31)

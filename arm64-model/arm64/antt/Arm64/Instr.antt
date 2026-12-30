@@ -3061,6 +3061,10 @@ abbrev pub dcCacheCvauBase : ℕ
 dcCacheCvauBase = 0xD50B7B20
 abbrev pub dcCacheCivacBase : ℕ
 dcCacheCivacBase = 0xD50B7E20
+abbrev pub dcCacheCigvacBase : ℕ
+dcCacheCigvacBase = 0xD50B7E60
+abbrev pub dcCacheCigdvacBase : ℕ
+dcCacheCigdvacBase = 0xD50B7EA0
 abbrev pub dcCacheCvapBase : ℕ
 dcCacheCvapBase = 0xD50B7C20
 abbrev pub dcCacheCvadpBase : ℕ
