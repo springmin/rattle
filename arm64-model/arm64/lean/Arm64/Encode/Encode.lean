@@ -436,6 +436,17 @@ def encode (i : Instr) : UInt32 :=
                 | .fmaxnm => 0x0E20C400
                 | .fminnm => 0x0EA0C400
               vecFp3SameEncode base size rd rn rm
+      | .famaxMin isMax size rd rn rm =>
+          match size with
+          | .h4 | .h8 =>
+              let base : UInt32 :=
+                if isMax then 0x0EC01C00 else 0x2EC01C00
+              base ||| vecSizeQBit size ||| (rm.val.toUInt32 <<< 16)
+                ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+          | _ =>
+              let base : UInt32 :=
+                if isMax then 0x0EA0DC00 else 0x2EA0DC00
+              vecFp3SameEncode base size rd rn rm
       | .unary size kind rd rn =>
           match size with
           | .h4 | .h8 =>

@@ -5901,3 +5901,17 @@ abbrev pub rprfm31X1X2Encoding : ℕ
 rprfm31X1X2Encoding = 0xF8A1785F
 abbrev pub rprfmIdIsar2Bit : ℕ
 rprfmIdIsar2Bit = 48
+
+-- AdvSIMD FEAT_FAMINMAX FAMAX/FAMIN encodings.
+abbrev pub vFamaxH8Encoding : ℕ
+vFamaxH8Encoding = 0x4EC21C20
+abbrev pub vFaminH4Encoding : ℕ
+vFaminH4Encoding = 0x2EC21C20
+abbrev pub vFamaxS4Encoding : ℕ
+vFamaxS4Encoding = 0x4EA2DC20
+abbrev pub vFaminS2Encoding : ℕ
+vFaminS2Encoding = 0x2EA2DC20
+abbrev pub vFamaxD2Encoding : ℕ
+vFamaxD2Encoding = 0x4EE2DC20
+abbrev pub vFaminD2Encoding : ℕ
+vFaminD2Encoding = 0x6EE2DC20

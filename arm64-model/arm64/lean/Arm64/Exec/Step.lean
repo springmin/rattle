@@ -582,6 +582,37 @@ private def fpMaxMinLane (bits : Nat) (op : VecFpBinKind)
     else if isNaN y then x
     else fpMaxMinNumeric bits op x y
 
+private def fpFamaxMinLane (bits : Nat) (isMax : Bool) (x y : UInt64) : UInt64 :=
+  let fullMask :=
+    if bits >= 64 then 0xFFFFFFFFFFFFFFFF
+    else ((1 : UInt64) <<< UInt64.ofNat bits) - 1
+  let x := x &&& fullMask
+  let y := y &&& fullMask
+  let expBits := if bits == 16 then 5 else if bits == 32 then 8 else 11
+  let fracBits := if bits == 16 then 10 else if bits == 32 then 23 else 52
+  let expMask := ((1 : UInt64) <<< UInt64.ofNat expBits) - 1
+  let fracMask := ((1 : UInt64) <<< UInt64.ofNat fracBits) - 1
+  let isNaN (v : UInt64) : Bool :=
+    ((v >>> UInt64.ofNat fracBits) &&& expMask) == expMask &&
+      (v &&& fracMask) != 0
+  if isNaN x || isNaN y then
+    (if bits == 16 then 0x7E00
+     else if bits == 32 then 0x7FC00000
+     else 0x7FF8000000000000) &&& fullMask
+  else
+    let signMask := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+    let ax := x &&& ~~~signMask
+    let ay := y &&& ~~~signMask
+    (if isMax then (if ax > ay then ax else ay)
+     else (if ax < ay then ax else ay)) &&& fullMask
+
+def vecFamaxMinLane (size : VecSize) (isMax : Bool)
+    (x y : UInt64) : UInt64 :=
+  match size with
+  | .h4 | .h8 => fpFamaxMinLane 16 isMax x y
+  | .d2 => fpFamaxMinLane 64 isMax x y
+  | _ => fpFamaxMinLane 32 isMax x y
+
 def vecFpBinLane (size : VecSize) (op : VecFpBinKind) (x y : UInt64) : UInt64 :=
   match size with
   | .s4 | .s2 =>
@@ -12238,6 +12269,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
       match op with
       | .bin size kind rd rn rm =>
           let r := vecMap2 size (vecFpBinLane size kind) (s.fp.getV rn) (s.fp.getV rm)
+          .running { next with fp := s.fp.setV rd r }
+      | .famaxMin isMax size rd rn rm =>
+          let r := vecMap2 size (vecFamaxMinLane size isMax)
+            (s.fp.getV rn) (s.fp.getV rm)
           .running { next with fp := s.fp.setV rd r }
       | .unary size kind rd rn =>
           let r := vecMap1 size (vecFpUnaryLane size kind) (s.fp.getV rn)

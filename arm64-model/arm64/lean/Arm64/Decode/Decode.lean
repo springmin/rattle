@@ -1610,7 +1610,7 @@ private def isVecFpHBinKey (key : UInt32) : Bool :=
   match key with
   | 0x0E401400 | 0x0EC01400 | 0x2E401C00 | 0x2E403C00
   | 0x0E403400 | 0x0EC03400 | 0x0E400400 | 0x0EC00400
-  | 0x0E400C00 | 0x0EC00C00 => true
+  | 0x0EC01C00 | 0x2EC01C00 | 0x0E400C00 | 0x0EC00C00 => true
   | _ => false
 
 private def decodeVecFpHBin? (w : UInt32) : Option Instr :=
@@ -1631,6 +1631,10 @@ private def decodeVecFpHBin? (w : UInt32) : Option Instr :=
   | 0x0EC03400 => mk .fmin
   | 0x0E400400 => mk .fmaxnm
   | 0x0EC00400 => mk .fminnm
+  | 0x0EC01C00 =>
+      some (.vFp (.famaxMin true size rd rn rm))
+  | 0x2EC01C00 =>
+      some (.vFp (.famaxMin false size rd rn rm))
   | 0x0E400C00 => some (.vFp (.mla size false rd rn rm))
   | 0x0EC00C00 => some (.vFp (.mla size true rd rn rm))
   | _ => none
@@ -6719,6 +6723,16 @@ def decode? (w : UInt32) : Option Instr :=
     vecFpBinDecode w .fmul
   else if (w &&& 0xBFA0FC00) = 0x2E20FC00 then
     vecFpBinDecode w .fdiv
+  else if (w &&& 0xBFA0FC00) = 0x0EA0DC00 then
+    match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+    | some vs => some (.vFp (.famaxMin true vs
+        (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
+  else if (w &&& 0xBFA0FC00) = 0x2EA0DC00 then
+    match vecFpSizeOf? (field w 30 1) (field w 22 1) with
+    | some vs => some (.vFp (.famaxMin false vs
+        (regField w 0) (regField w 5) (regField w 16)))
+    | none => none
   else if (w &&& 0xBFA0FC00) = 0x0E20F400 then
     vecFpBinDecode w .fmax
   else if (w &&& 0xBFA0FC00) = 0x0EA0F400 then

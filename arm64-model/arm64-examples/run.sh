@@ -1321,6 +1321,12 @@ set +e; "$runner" "$tmp/rprfm"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "rprfm failed: exit=$rc" >&2; exit 1; }
 echo "ok rprfm: exit=$rc"
 
+# famax_famin: AdvSIMD FEAT_FAMINMAX absolute max/min H/S/D vectors
+build "$here/vector/famax_famin.S" "$tmp/famax_famin"
+set +e; "$runner" "$tmp/famax_famin"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "famax_famin failed: exit=$rc" >&2; exit 1; }
+echo "ok famax_famin: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

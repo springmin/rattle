@@ -1082,6 +1082,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive VecFpOp where
   | bin (size : VecSize) (op : VecFpBinKind) (rd rn rm : Reg)
+  | famaxMin (isMax : Bool) (size : VecSize) (rd rn rm : Reg)
   | unary (size : VecSize) (op : VecFpUnaryKind) (rd rn : Reg)
   | mla (size : VecSize) (sub : Bool) (rd rn rm : Reg)
   | cvt (size : VecSize) (op : VecFpCvtKind) (rd rn : Reg)

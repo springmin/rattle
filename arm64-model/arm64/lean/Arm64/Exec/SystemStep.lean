@@ -1351,6 +1351,7 @@ def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
       let needsFa64 : Bool :=
         match op with
         | .bin _ _ _ _ _ => true
+        | .famaxMin _ _ _ _ _ => true
         | .unary _ _ _ _ => true
         | .mla _ _ _ _ _ => true
         | .cvt _ _ _ _ => true
