@@ -11438,7 +11438,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.prefetchLiteral _ _) => false
   | .smeZtOp (.ldrLiteralFp _ _ _) => false
   | .smeZtOp (.ldrLiteralSw _ _) => false
-  | .smeZtOp (.unprivMem _ _ _ _ _ _ _) => false
+  | .smeZtOp (.unprivMem _ _ _ _ _ _ _ _ _ _) => false
   | .smeZtOp (.mops _ _ _ _ _ _) => false
   | .smeZtOp (.casp _ _ _ _ _ _) => false
   | .smeZtOp (.ldxp _ _ _ _ _) => false
@@ -13268,39 +13268,52 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   | .dit => .running { next with dit := bit }
                   | .ssbs => .running { next with ssbs := bit }
                   | .allint => .running { next with allint := bit }
-              | .unprivMem isLoad bits signed dest64 rt rn imm9 =>
-                  let addr := se9Address (s.getReg rn true) imm9
-                  if isLoad then
-                    let raw : UInt64 :=
-                      if bits == 8 then (s.mem.read8 addr).toUInt64
-                      else if bits == 16 then
-                        let lo := (s.mem.read8 addr).toUInt64
-                        let hi := (s.mem.read8 (addr + 1)).toUInt64
-                        lo ||| (hi <<< 8)
-                      else if bits == 32 then (s.mem.read32 addr).toUInt64
-                      else s.mem.read64 addr
-                    let loaded : UInt64 :=
-                      if !signed then raw
-                      else if bits == 8 then
-                        if dest64 then signExtend8 raw else signExtend8 raw &&& 0xFFFFFFFF
-                      else if bits == 16 then
-                        if dest64 then signExtend16 raw else signExtend16 raw &&& 0xFFFFFFFF
-                      else signExtend32 raw
-                    .running (next.setReg rt loaded)
+              | .unprivMem isLoad bits signed dest64 pauth authKeyB wb rt rn imm9 =>
+                  if pauth then
+                    let base := s.getReg rn true
+                    let op : PauthOp := if authKeyB then .autdb else .autda
+                    match s.pauth.execPauthResult op base 0 0 with
+                    | .pacFail syndrome => .pacFail next syndrome
+                    | .ok authBase =>
+                        let offset := UInt64.ofInt (sextBits (imm9 &&& 0x3FF) 10 * 8)
+                        let addr := authBase + offset
+                        let loaded := s.mem.read64 addr
+                        let next1 := next.setReg rt loaded
+                        let next2 := if wb then next1.setReg rn addr true else next1
+                        .running next2
                   else
-                    let v := s.getReg rt
-                    if bits == 8 then
-                      .running { next with mem :=
-                        (s.mem.write8 addr (UInt8.ofNat (v &&& 0xFF).toNat)) }
-                    else if bits == 16 then
-                      let lo := UInt8.ofNat (v &&& 0xFF).toNat
-                      let hi := UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat
-                      .running { next with mem :=
-                        (s.mem.write8 addr lo).write8 (addr + 1) hi }
-                    else if bits == 32 then
-                      .running { next with mem := (s.mem.write32 addr v.toUInt32) }
+                    let addr := se9Address (s.getReg rn true) imm9
+                    if isLoad then
+                      let raw : UInt64 :=
+                        if bits == 8 then (s.mem.read8 addr).toUInt64
+                        else if bits == 16 then
+                          let lo := (s.mem.read8 addr).toUInt64
+                          let hi := (s.mem.read8 (addr + 1)).toUInt64
+                          lo ||| (hi <<< 8)
+                        else if bits == 32 then (s.mem.read32 addr).toUInt64
+                        else s.mem.read64 addr
+                      let loaded : UInt64 :=
+                        if !signed then raw
+                        else if bits == 8 then
+                          if dest64 then signExtend8 raw else signExtend8 raw &&& 0xFFFFFFFF
+                        else if bits == 16 then
+                          if dest64 then signExtend16 raw else signExtend16 raw &&& 0xFFFFFFFF
+                        else signExtend32 raw
+                      .running (next.setReg rt loaded)
                     else
-                      .running { next with mem := (s.mem.write64 addr v) }
+                      let v := s.getReg rt
+                      if bits == 8 then
+                        .running { next with mem :=
+                          (s.mem.write8 addr (UInt8.ofNat (v &&& 0xFF).toNat)) }
+                      else if bits == 16 then
+                        let lo := UInt8.ofNat (v &&& 0xFF).toNat
+                        let hi := UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat
+                        .running { next with mem :=
+                          (s.mem.write8 addr lo).write8 (addr + 1) hi }
+                      else if bits == 32 then
+                        .running { next with mem := (s.mem.write32 addr v.toUInt32) }
+                      else
+                        .running { next with mem := (s.mem.write64 addr v) }
               | .mops kind stage options rd rs rn =>
                   match mopsBuildPlan kind stage options rd rs rn
                       (next.getReg rd) (next.getReg rs) (next.getReg rn)

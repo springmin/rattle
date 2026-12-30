@@ -706,7 +706,7 @@ pub data Instr : Type 0 where
   pauthRet : Bool → Bool → Instr
   msrTcoImm : ℕ → Instr
   msrPstateImm : PstateImmField → ℕ → Instr
-  unprivMem : Bool → ℕ → Bool → Bool → Reg → Reg → ℕ → Instr
+  unprivMem : Bool → ℕ → Bool → Bool → Bool → Bool → Bool → Reg → Reg → ℕ → Instr
   mops : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   casp : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   ldxp : ℕ → Bool → Reg → Reg → Reg → Instr
@@ -5554,3 +5554,19 @@ abbrev pub ld1LaneRnShift : ℕ
 ld1LaneRnShift = 5
 abbrev pub ld1LaneImmRm : ℕ
 ld1LaneImmRm = 31
+abbrev pub ldraMask : ℕ
+ldraMask = 0xFF200400
+abbrev pub ldraBase : ℕ
+ldraBase = 0xF8200400
+abbrev pub ldraKeyBMask : ℕ
+ldraKeyBMask = 0x00800000
+abbrev pub ldraImmSignShift : ℕ
+ldraImmSignShift = 22
+abbrev pub ldraImmLowShift : ℕ
+ldraImmLowShift = 12
+abbrev pub ldraImmLowMask : ℕ
+ldraImmLowMask = 0x1FF
+abbrev pub ldraWritebackMask : ℕ
+ldraWritebackMask = 0x800
+abbrev pub ldraRnShift : ℕ
+ldraRnShift = 5

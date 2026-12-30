@@ -562,7 +562,12 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
               ((0xD501401F : UInt32) ||| ((imm &&& 1) <<< 8))
             some { kind := .systemRegisterTrap esr, target := .el2 }
           else none
-      | .unprivMem _ _ _ _ _ _ _ => none
+      | .unprivMem _ _ _ _ true authKeyB _ _ _ _ =>
+          let op : PauthOp := if authKeyB then .autdb else .autda
+          match pauthTrapTarget? m op with
+          | some target => some { kind := .pacTrap, target := target }
+          | none => none
+      | .unprivMem _ _ _ _ false _ _ _ _ _ => none
       | .mops kind _ _ rd rs rn =>
           let valid :=
             match kind with
@@ -1168,8 +1173,18 @@ def instrWatchAccess? (s : State) (i : Instr) : Option (UInt64 × Nat × Bool) :
       some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, false)
   | .vFp (.misc (.sturSized bits _ rn imm9)) =>
       some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, true)
-  | .vFp (.misc (.smeZtOp (.unprivMem isLoad bits _ _ _ rn imm9))) =>
-      some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, !isLoad)
+  | .vFp (.misc (.smeZtOp (.unprivMem isLoad bits _ _ pauth authKeyB _ _ rn imm9))) =>
+      if pauth then
+        let base := s.getReg rn true
+        let op : PauthOp := if authKeyB then .autdb else .autda
+        let authBase :=
+          match s.pauth.execPauthResult op base 0 0 with
+          | .ok v => v
+          | .pacFail _ => base
+        let addr := authBase + UInt64.ofInt (sextBits (imm9 &&& 0x3FF) 10 * 8)
+        some (addr, 8, false)
+      else
+        some (se9Address (s.getReg rn true) imm9, bits.toNat / 8, !isLoad)
   | .vFp (.misc (.fpLoad isDouble mode _ rn imm9)) =>
       let base := s.getReg rn true
       let offset := UInt64.ofInt (sextBits imm9 9)

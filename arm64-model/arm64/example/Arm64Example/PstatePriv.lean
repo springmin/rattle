@@ -16,7 +16,7 @@ abbrev msrPstate (field : PstateImmField) (imm : UInt32) : Instr :=
 
 abbrev unprivInstr (isLoad : Bool) (bits : UInt32) (signed dest64 : Bool)
     (rt rn : Reg) (imm9 : UInt32 := 0) : Instr :=
-  .vFp (.misc (.smeZtOp (.unprivMem isLoad bits signed dest64 rt rn imm9)))
+  .vFp (.misc (.smeZtOp (.unprivMem isLoad bits signed dest64 false false false rt rn imm9)))
 
 theorem pstate_reg_encodings :
     encode (.mrs (x 0) .pan) = 0xD5384260 ∧

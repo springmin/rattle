@@ -1267,6 +1267,12 @@ set +e; "$runner" "$tmp/ld1_lane"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "ld1_lane failed: exit=$rc" >&2; exit 1; }
 echo "ok ld1_lane: exit=$rc"
 
+# ldra: LDRA/LDRAB signed offset loads, negative offset and writeback
+build_arch armv8.6-a+pauth "$here/memops/ldra.S" "$tmp/ldra"
+set +e; "$runner" "$tmp/ldra"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "ldra failed: exit=$rc" >&2; exit 1; }
+echo "ok ldra: exit=$rc"
+
 # prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
 build "$here/memops/prfm.S" "$tmp/prfm"
 set +e; "$runner" "$tmp/prfm"; rc=$?; set -e

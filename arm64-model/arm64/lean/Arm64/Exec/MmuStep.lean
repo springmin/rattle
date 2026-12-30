@@ -381,25 +381,39 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
         match mmuStore32Cached m va (m.cpu.getReg rt) with
         | .ok _ m' => mmuNextOk m' pc
         | .fault m' _ => .running m'
-    | some (.vFp (.misc (.smeZtOp (.unprivMem isLoad bits signed dest64 rt rn imm9)))) =>
-        let va := se9Address (m.cpu.getReg rn true) imm9
-        let priv := unprivAccessPrivilege m
-        if isLoad then
-          match mmuLoadSizedPriv m va (bits.toNat / 8) priv with
-          | .ok raw m' =>
-              let loaded : UInt64 :=
-                if !signed then raw
-                else if bits == 8 then
-                  if dest64 then signExtend8 raw else signExtend8 raw &&& 0xFFFFFFFF
-                else if bits == 16 then
-                  if dest64 then signExtend16 raw else signExtend16 raw &&& 0xFFFFFFFF
-                else signExtend32 raw
-              mmuNextOk (m'.setReg rt loaded) pc
-          | .fault m' _ => .running m'
+    | some (.vFp (.misc (.smeZtOp (.unprivMem isLoad bits signed dest64 pauth authKeyB wb rt rn imm9)))) =>
+        if pauth then
+          let base := m.cpu.getReg rn true
+          let op : PauthOp := if authKeyB then .autdb else .autda
+          match m.cpu.pauth.execPauthResult op base 0 0 with
+          | .pacFail _ => stepSystemWithSysRegs m takeSvc
+          | .ok authBase =>
+              let va := authBase + UInt64.ofInt (sextBits (imm9 &&& 0x3FF) 10 * 8)
+              match mmuLoadSizedPriv m va 8 (dataAccessPrivilege m) with
+              | .ok raw m' =>
+                  let m1 := m'.setReg rt raw
+                  let m2 := if wb then m1.setReg rn va true else m1
+                  mmuNextOk m2 pc
+              | .fault m' _ => .running m'
         else
-          match mmuStoreSizedPriv m va (m.cpu.getReg rt) (bits.toNat / 8) priv with
-          | .ok _ m' => mmuNextOk m' pc
-          | .fault m' _ => .running m'
+          let va := se9Address (m.cpu.getReg rn true) imm9
+          let priv := unprivAccessPrivilege m
+          if isLoad then
+            match mmuLoadSizedPriv m va (bits.toNat / 8) priv with
+            | .ok raw m' =>
+                let loaded : UInt64 :=
+                  if !signed then raw
+                  else if bits == 8 then
+                    if dest64 then signExtend8 raw else signExtend8 raw &&& 0xFFFFFFFF
+                  else if bits == 16 then
+                    if dest64 then signExtend16 raw else signExtend16 raw &&& 0xFFFFFFFF
+                  else signExtend32 raw
+                mmuNextOk (m'.setReg rt loaded) pc
+            | .fault m' _ => .running m'
+          else
+            match mmuStoreSizedPriv m va (m.cpu.getReg rt) (bits.toNat / 8) priv with
+            | .ok _ m' => mmuNextOk m' pc
+            | .fault m' _ => .running m'
     | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
         match mopsExecStageMmu m kind stage options rd rs rn with
         | .ok m' =>

@@ -609,7 +609,7 @@ inductive SmeZtOp where
   | msrTcoImm (imm : UInt32)
   | msrPstateImm (field : PstateImmField) (imm : UInt32)
   | unprivMem (isLoad : Bool) (bits : UInt32) (signed : Bool) (dest64 : Bool)
-      (rt rn : Reg) (imm9 : UInt32)
+      (pauth authKeyB wb : Bool) (rt rn : Reg) (imm9 : UInt32)
   | mops (kind : MopsKind) (stage : MopsStage) (options : UInt32)
       (rd rs rn : Reg)
   | casp (is64 acquire release : Bool) (rs rt rn : Reg)
