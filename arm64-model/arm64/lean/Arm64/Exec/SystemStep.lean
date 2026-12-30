@@ -803,7 +803,21 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .condFlag _ => none
       | .atOp _ _ => none
       | .msrPstateImm field imm =>
-          if m.sys.currentEl == .el0 &&
+          if field == .daifset || field == .daifclr then
+            let sctlr :=
+              if elIsInHost m .el0 then m.sys.sctlrEl2 else m.sys.sctlrEl1
+            if m.sys.currentEl == .el0 && (sctlr &&& sctlrUmaBit) == 0 then
+              let target : ExceptionLevel :=
+                if effectiveTge m then .el2 else .el1
+              some { kind := .systemRegisterTrap
+                       (esrForDaifImmTrap (field == .daifclr) imm),
+                     target := target }
+            else none
+          else if field == .spsel && m.sys.currentEl == .el0 then
+            let target : ExceptionLevel :=
+              if effectiveTge m then .el2 else .el1
+            some { kind := .undefinedInstruction, target := target }
+          else if m.sys.currentEl == .el0 &&
               (field == .pan || field == .uao || field == .allint) then
             let target : ExceptionLevel :=
               if effectiveTge m then .el2 else .el1

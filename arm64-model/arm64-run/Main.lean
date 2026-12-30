@@ -2925,27 +2925,65 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
     | none =>
         match step st with
         | .running s' =>
-            proc := { proc with mem := s'.mem }
-            processes := propagateVm processes proc
-            threads := threads.set! idx { threads[idx]! with
-              cpu := s'
-              clearTid := threadClearTid
-              robustListHead := threadRobustHead
-              robustListLen := threadRobustLen
-              rseqArea := threadRseqArea
-              tpidrEl0 := threadTpidrEl0
-              rseqLen := threadRseqLen
-              rseqSig := threadRseqSig
-              signals := threadSignals
-              sigMeta := threadSigMeta
-              sigQueue := threadSigQueue
-              altStack := threadAlt
-              waitingFutex := threadWaiting
-              waitingWait4 := threadWait4
-              waitingWaitid := threadWaitid
-              waitingPipeRead := threadPipeRead
-              restartPc := threadRestartPc }
-            current := (idx + 1) % threads.size
+            let w := st.instructionWord
+            let masked := w &&& 0xFFFFF0FF
+            let privPstateImm :=
+              masked == 0xD50340DF || masked == 0xD50340FF ||
+                masked == 0xD50040BF
+            if privPstateImm then
+              let info : SigInfo := {
+                code := 1
+                addr := st.pc
+                hasAddr := true
+                esr := (0x02000000 : UInt64) }
+              let signo := Linux.sigIll
+              threadSignals := { threadSignals with
+                pending := threadSignals.pending ||| sigBit signo
+                blocked := threadSignals.blocked &&& ~~~(sigBit signo) }
+              threadSigMeta := installSigInfo threadSigMeta signo info
+              proc := { proc with mem := st.mem }
+              processes := propagateVm processes proc
+              threads := threads.set! idx { threads[idx]! with
+                cpu := st
+                clearTid := threadClearTid
+                robustListHead := threadRobustHead
+                robustListLen := threadRobustLen
+                rseqArea := threadRseqArea
+                tpidrEl0 := threadTpidrEl0
+                rseqLen := threadRseqLen
+                rseqSig := threadRseqSig
+                signals := threadSignals
+                sigMeta := threadSigMeta
+                sigQueue := threadSigQueue
+                altStack := threadAlt
+                waitingFutex := threadWaiting
+                waitingWait4 := threadWait4
+                waitingWaitid := threadWaitid
+                waitingPipeRead := threadPipeRead
+                restartPc := threadRestartPc }
+              current := (idx + 1) % threads.size
+            else
+              proc := { proc with mem := s'.mem }
+              processes := propagateVm processes proc
+              threads := threads.set! idx { threads[idx]! with
+                cpu := s'
+                clearTid := threadClearTid
+                robustListHead := threadRobustHead
+                robustListLen := threadRobustLen
+                rseqArea := threadRseqArea
+                tpidrEl0 := threadTpidrEl0
+                rseqLen := threadRseqLen
+                rseqSig := threadRseqSig
+                signals := threadSignals
+                sigMeta := threadSigMeta
+                sigQueue := threadSigQueue
+                altStack := threadAlt
+                waitingFutex := threadWaiting
+                waitingWait4 := threadWait4
+                waitingWaitid := threadWaitid
+                waitingPipeRead := threadPipeRead
+                restartPc := threadRestartPc }
+              current := (idx + 1) % threads.size
         | .halted c => return c.toNat.toUInt32
         | .fault _ | .atOp _ _ _ =>
             let info : SigInfo := {

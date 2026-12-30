@@ -2647,6 +2647,12 @@ set +e; "$runner" "$tmp/spsel_el0"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "spsel_el0 failed: exit=$rc" >&2; exit 1; }
 echo "ok spsel_el0: exit=$rc"
 
+# msr_imm_el0: EL0 MSR DAIFSet/DAIFClr (UMA=0) and SPSel immediate are SIGILL
+build_arch armv8.5-a "$here/signals/msr_imm_el0.S" "$tmp/msr_imm_el0"
+set +e; "$runner" "$tmp/msr_imm_el0"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "msr_imm_el0 failed: exit=$rc" >&2; exit 1; }
+echo "ok msr_imm_el0: exit=$rc"
+
 # thread_futex: clone threads + futex WAIT/WAKE + CLEAR_TID
 build "$here/threads/thread_futex.S" "$tmp/thread_futex"
 set +e; "$runner" "$tmp/thread_futex"; rc=$?; set -e

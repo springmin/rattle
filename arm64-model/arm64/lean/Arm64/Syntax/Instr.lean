@@ -447,6 +447,9 @@ inductive PstateImmField where
   | dit
   | ssbs
   | allint
+  | daifset
+  | daifclr
+  | spsel
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_FlagM / FEAT_FlagM2 condition-flag manipulation instructions. -/

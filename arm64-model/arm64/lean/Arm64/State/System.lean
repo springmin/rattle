@@ -735,6 +735,14 @@ def esrForSysInstrTrapWord (w : UInt32) : UInt32 :=
     (op1 <<< 14) ||| (crn <<< 10) ||| (rt <<< 5) |||
     (crm <<< 1) ||| dir
 
+/-- ESR_ELx for an EL0 MSR DAIFSet/DAIFClr trap when SCTLR_EL1.UMA=0.
+    EC=0x18 with Op0=0, Op1=6/7, CRn=4, CRm=imm4, Rt=31. -/
+def esrForDaifImmTrap (isClr : Bool) (imm : UInt32) : UInt32 :=
+  let op1 : UInt32 := if isClr then 7 else 6
+  (0x62000000 : UInt32) ||| ((3 : UInt32) <<< 17) |||
+    (op1 <<< 14) ||| ((4 : UInt32) <<< 10) |||
+    ((31 : UInt32) <<< 5) ||| ((imm &&& 0xF) <<< 1)
+
 def esrForGcsPushmTrap (rt : Reg) : UInt32 :=
   esrForSysInstrTrapWord ((0xD50B7700 : UInt32) ||| (rt.val.toUInt32 &&& 31))
 def esrForGcsPushxTrap : UInt32 :=
@@ -937,6 +945,9 @@ def hcrNv2Bit : UInt64 := (1 : UInt64) <<< 45
 
 /-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
 def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
+
+/-- SCTLR_EL1.UMA permits EL0 MSR DAIFSet/DAIFClr immediate writes. -/
+def sctlrUmaBit : UInt64 := (1 : UInt64) <<< 9
 
 /-- SCTLR_EL1.UCI controls EL0 access to cache maintenance instructions. -/
 def sctlrUciBit : UInt64 := (1 : UInt64) <<< 26
@@ -2080,18 +2091,31 @@ def syncBtiFromCpu (m : MachineState) : MachineState :=
       pstate := { m.sys.pstate with btype := m.cpu.btype &&& (3 : UInt32) } } }
 
 /-- Copy PAN/UAO/DIT/SSBS PSTATE bits into the pure CPU state. -/
+def pstateDaifBits (p : PState) : UInt32 :=
+  (if p.d then (0x200 : UInt32) else 0) |||
+  (if p.a then (0x100 : UInt32) else 0) |||
+  (if p.i then (0x80 : UInt32) else 0) |||
+  (if p.f then (0x40 : UInt32) else 0)
+
 def syncPstateToCpu (m : MachineState) : MachineState :=
   { m with cpu := { m.cpu with
       pan := m.sys.pstate.pan
       uao := m.sys.pstate.uao
       dit := m.sys.pstate.dit
       ssbs := m.sys.pstate.ssbs
-      allint := m.sys.pstate.allint } }
+      allint := m.sys.pstate.allint
+      daif := pstateDaifBits m.sys.pstate
+      spSel := m.sys.pstate.spSel } }
 
-/-- Commit PAN/UAO/DIT/SSBS from the pure CPU state back to PSTATE. -/
+/-- Commit PAN/UAO/DIT/SSBS/DAIF/SPSel from the pure CPU state back to PSTATE. -/
 def syncPstateFromCpu (m : MachineState) : MachineState :=
   { m with sys := { m.sys with
       pstate := { m.sys.pstate with
+        d := (m.cpu.daif &&& (0x200 : UInt32)) != 0
+        a := (m.cpu.daif &&& (0x100 : UInt32)) != 0
+        i := (m.cpu.daif &&& (0x80 : UInt32)) != 0
+        f := (m.cpu.daif &&& (0x40 : UInt32)) != 0
+        spSel := m.cpu.spSel
         pan := m.cpu.pan
         uao := m.cpu.uao
         dit := m.cpu.dit

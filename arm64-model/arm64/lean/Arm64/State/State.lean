@@ -253,6 +253,10 @@ structure State where
   ssbs : Bool := false
   /-- PSTATE.ALLINT (synced from SystemRegs.pstate.allint). -/
   allint : Bool := false
+  /-- PSTATE DAIF bits [9:6] (synced from SystemRegs.pstate). -/
+  daif : UInt32 := 0
+  /-- PSTATE.SPSel (synced from SystemRegs.pstate.spSel). -/
+  spSel : Bool := false
   /-- PSTATE.BTYPE carried into the next instruction for FEAT_BTI. -/
   btype : UInt32 := 0
   /-- Whether the current instruction was fetched from a guarded page (GP). -/

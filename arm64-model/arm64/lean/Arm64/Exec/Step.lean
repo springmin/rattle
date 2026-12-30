@@ -13375,6 +13375,13 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   | .dit => .running { next with dit := bit }
                   | .ssbs => .running { next with ssbs := bit }
                   | .allint => .running { next with allint := bit }
+                  | .daifset =>
+                      let mask : UInt32 := (imm &&& 0xF) <<< 6
+                      .running { next with daif := next.daif ||| mask }
+                  | .daifclr =>
+                      let mask : UInt32 := (imm &&& 0xF) <<< 6
+                      .running { next with daif := next.daif &&& ~~~mask }
+                  | .spsel => .running { next with spSel := bit }
               | .unprivMem isLoad bits signed dest64 pauth authKeyB wb rt rn imm9 =>
                   if pauth then
                     let base := s.getReg rn true

@@ -322,6 +322,9 @@ pub data PstateImmField : Type 0 where
   dit : PstateImmField
   ssbs : PstateImmField
   allint : PstateImmField
+  daifset : PstateImmField
+  daifclr : PstateImmField
+  spsel : PstateImmField
 
 pub data CondFlagOp : Type 0 where
   cfinv : CondFlagOp
@@ -4611,6 +4614,16 @@ abbrev pub pstateMsrImmMask : ℕ
 pstateMsrImmMask = 0xFFFFFEFF
 abbrev pub pstateMsrImmShift : ℕ
 pstateMsrImmShift = 8
+
+-- MSR DAIFSet/DAIFClr/SPSel (immediate) encodings.
+abbrev pub daifsetMsrImmBase : ℕ
+daifsetMsrImmBase = 0xD50340DF
+abbrev pub daifclrMsrImmBase : ℕ
+daifclrMsrImmBase = 0xD50340FF
+abbrev pub spselMsrImmBase : ℕ
+spselMsrImmBase = 0xD50040BF
+abbrev pub daifMsrImmMask : ℕ
+daifMsrImmMask = 0xFFFFF0FF
 
 -- Unprivileged load/store (LDTR/STTR family) encodings.
 abbrev pub unprivMemBase : ℕ
