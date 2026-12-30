@@ -22,7 +22,23 @@ theorem tlbi_range_encodings :
     decode? 0xD5088620 = some (.vFp (.misc (.tlbiOp 0x121 false (x 0)))) ∧
     decode? 0xD50886E0 = some (.vFp (.misc (.tlbiOp 0x127 false (x 0)))) ∧
     decode? (encode (tlbiRangeInstr 0x101 (x 5))) =
-      some (tlbiRangeInstr 0x101 (x 5)) := by
+      some (tlbiRangeInstr 0x101 (x 5)) ∧
+    encode (tlbiRangeInstr 0x201 (x 0)) = 0xD50C8220 ∧
+    encode (tlbiRangeInstr 0x205 (x 0)) = 0xD50C82A0 ∧
+    encode (tlbiRangeInstr 0x211 (x 0)) = 0xD50C8520 ∧
+    encode (tlbiRangeInstr 0x221 (x 0)) = 0xD50C8620 ∧
+    encode (tlbiRangeInstr 0x302 (x 0)) = 0xD50C8040 ∧
+    encode (tlbiRangeInstr 0x306 (x 0)) = 0xD50C80C0 ∧
+    encode (tlbiRangeInstr 0x342 (x 0)) = 0xD50C8440 ∧
+    encode (tlbiRangeInstr 0x343 (x 0)) = 0xD50C8460 ∧
+    encode (tlbiRangeInstr 0x347 (x 0)) = 0xD50C84E0 ∧
+    decode? 0xD50C8220 = some (.vFp (.misc (.tlbiOp 0x201 true (x 0)))) ∧
+    decode? 0xD50C8520 = some (.vFp (.misc (.tlbiOp 0x211 false (x 0)))) ∧
+    decode? 0xD50C8620 = some (.vFp (.misc (.tlbiOp 0x221 false (x 0)))) ∧
+    decode? 0xD50C8040 = some (.vFp (.misc (.tlbiOp 0x302 true (x 0)))) ∧
+    decode? 0xD50C8440 = some (.vFp (.misc (.tlbiOp 0x342 false (x 0)))) ∧
+    decode? (encode (.vFp (.misc (.tlbiOp 0x342 false (x 5))))) =
+      some (.vFp (.misc (.tlbiOp 0x342 false (x 5)))) := by
   decide +kernel
 
 def tlbiRangeState (el : ExceptionLevel) (instr : Instr) (value : UInt64)
@@ -87,4 +103,19 @@ theorem tlbi_range_traps :
     fgt.sys.currentEl = .el2 ∧
     fgt.cpu.pc = 0x800400 ∧
     fgt.sys.esrEl2 = esrForTlbiOpTrap 0x101 true (x 0) := by
+  native_decide
+
+theorem tlbi_range_el2_and_ripas2 :
+    let rvae2 := tlbiRangeRun (tlbiRangeState .el2 (tlbiRangeInstr 0x221 (x 0))
+      tlbiRangeVal2Pages tlbiRangeTlb)
+    let ripas2 := tlbiRangeRun (tlbiRangeState .el2 (tlbiRangeInstr 0x342 (x 0))
+      tlbiRangeVal2Pages tlbiRangeTlb)
+    let el1Denied := tlbiRangeRun (tlbiRangeState .el1 (tlbiRangeInstr 0x221 (x 0))
+      tlbiRangeVal2Pages tlbiRangeTlb)
+    rvae2.tlb.entries.map (fun e => e.vaPage) = [0x3000, 0x4000] ∧
+    ripas2.tlb.entries.map (fun e => e.vaPage) = [0x3000, 0x4000] ∧
+    el1Denied.sys.currentEl = .el1 ∧
+    el1Denied.cpu.pc = 0x400000 ∧
+    el1Denied.sys.esrEl1 = esrForUndefinedInstruction ∧
+    el1Denied.tlb.entries.length = 4 := by
   native_decide

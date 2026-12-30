@@ -2323,17 +2323,28 @@ private def atOpOfWord? (w : UInt32) : Option AtOp :=
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 
 private def decodeTlbiRange? (w : UInt32) : Option Instr :=
-  if (w &&& 0xFFFFF000) != 0xD5088000 then none
+  let base := w &&& 0xFFFFF000
+  if base != 0xD5088000 && base != 0xD50C8000 then none
   else
     let crm := field w 8 4
     let op2 := field w 5 3
-    let isRangeCrm := crm == 2 || crm == 5 || crm == 6
-    let isRangeOp2 := op2 == 1 || op2 == 3 || op2 == 5 || op2 == 7
-    if isRangeCrm && isRangeOp2 then
-      let share : UInt32 := if crm == 2 then 0 else if crm == 5 then 1 else 2
-      let code : UInt32 := (0x100 : UInt32) + share * 16 + op2
-      some (.vFp (.misc (.tlbiOp code (share == 0) (regField w 0))))
-    else none
+    let mk (code : UInt32) (isInner : Bool) : Option Instr :=
+      some (.vFp (.misc (.tlbiOp code isInner (regField w 0))))
+    if base == 0xD5088000 then
+      let isCrm := crm == 2 || crm == 5 || crm == 6
+      let isOp := op2 == 1 || op2 == 3 || op2 == 5 || op2 == 7
+      if isCrm && isOp then
+        let share : UInt32 := if crm == 2 then 0 else if crm == 5 then 1 else 2
+        mk ((0x100 : UInt32) + share * 16 + op2) (share == 0)
+      else none
+    else
+      if (crm == 2 || crm == 5 || crm == 6) && (op2 == 1 || op2 == 5) then
+        let share : UInt32 := if crm == 2 then 0 else if crm == 5 then 1 else 2
+        mk ((0x200 : UInt32) + share * 16 + op2) (share == 0)
+      else if (crm == 0 || crm == 4) &&
+          (op2 == 2 || op2 == 3 || op2 == 6 || op2 == 7) then
+        mk ((0x300 : UInt32) + crm * 16 + op2) (crm == 0)
+      else none
 
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
@@ -3573,6 +3584,9 @@ def decode? (w : UInt32) : Option Instr :=
     | none => none
   else if (w &&& 0xFFFFF000) = 0xD5088000 &&
       (let crm := field w 8 4; crm == 2 || crm == 5 || crm == 6) then
+    decodeTlbiRange? w
+  else if (w &&& 0xFFFFF000) = 0xD50C8000 &&
+      (let crm := field w 8 4; crm == 0 || crm == 2 || crm == 4 || crm == 5 || crm == 6) then
     decodeTlbiRange? w
   else if (w &&& 0xFFFFFB00) = 0xD5088300 &&
       (field w 5 3 == 0 || field w 5 3 == 1) then

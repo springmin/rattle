@@ -5933,3 +5933,15 @@ abbrev pub tlbiRangeFgtOsBaseBit : ℕ
 tlbiRangeFgtOsBaseBit = 23
 abbrev pub tlbiRangeFgtNsBaseBit : ℕ
 tlbiRangeFgtNsBaseBit = 37
+
+-- FEAT_TLBIRANGE EL2 and RIPAS2 encodings.
+abbrev pub tlbiRvae2IsEncoding : ℕ
+tlbiRvae2IsEncoding = 0xD50C8220
+abbrev pub tlbiRvae2OsEncoding : ℕ
+tlbiRvae2OsEncoding = 0xD50C8520
+abbrev pub tlbiRvae2Encoding : ℕ
+tlbiRvae2Encoding = 0xD50C8620
+abbrev pub tlbiRipas2E1IsEncoding : ℕ
+tlbiRipas2E1IsEncoding = 0xD50C8040
+abbrev pub tlbiRipas2E1Encoding : ℕ
+tlbiRipas2E1Encoding = 0xD50C8440
