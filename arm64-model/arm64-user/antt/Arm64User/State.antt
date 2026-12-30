@@ -507,6 +507,139 @@ abbrev pub adjOffsetSsRead : ℕ
 adjOffsetSsRead = 40961
 abbrev pub adjBasicModesMask : ℕ
 adjBasicModesMask = 29119
+
+abbrev pub eio : ℕ
+eio = 5
+abbrev pub sysPivotRoot : ℕ
+sysPivotRoot = 41
+abbrev pub sysChroot : ℕ
+sysChroot = 51
+abbrev pub sysQuotactl : ℕ
+sysQuotactl = 60
+abbrev pub sysKexecLoad : ℕ
+sysKexecLoad = 104
+abbrev pub sysInitModule : ℕ
+sysInitModule = 105
+abbrev pub sysDeleteModule : ℕ
+sysDeleteModule = 106
+abbrev pub sysSyslog : ℕ
+sysSyslog = 116
+abbrev pub sysPtrace : ℕ
+sysPtrace = 117
+abbrev pub sysMovePages : ℕ
+sysMovePages = 239
+abbrev pub sysSetns : ℕ
+sysSetns = 268
+abbrev pub sysKexecFileLoad : ℕ
+sysKexecFileLoad = 294
+abbrev pub sysFinitModule : ℕ
+sysFinitModule = 313
+abbrev pub ptraceTraceme : ℕ
+ptraceTraceme = 0
+abbrev pub ptracePeekText : ℕ
+ptracePeekText = 1
+abbrev pub ptracePeekData : ℕ
+ptracePeekData = 2
+abbrev pub ptracePokeText : ℕ
+ptracePokeText = 4
+abbrev pub ptracePokeData : ℕ
+ptracePokeData = 5
+abbrev pub ptraceCont : ℕ
+ptraceCont = 7
+abbrev pub ptraceKill : ℕ
+ptraceKill = 8
+abbrev pub ptraceAttach : ℕ
+ptraceAttach = 16
+abbrev pub ptraceDetach : ℕ
+ptraceDetach = 17
+abbrev pub ptraceSeize : ℕ
+ptraceSeize = 16902
+abbrev pub syslogActionClose : ℕ
+syslogActionClose = 0
+abbrev pub syslogActionOpen : ℕ
+syslogActionOpen = 1
+abbrev pub syslogActionRead : ℕ
+syslogActionRead = 2
+abbrev pub syslogActionReadAll : ℕ
+syslogActionReadAll = 3
+abbrev pub syslogActionReadClear : ℕ
+syslogActionReadClear = 4
+abbrev pub syslogActionClear : ℕ
+syslogActionClear = 5
+abbrev pub syslogActionConsoleOff : ℕ
+syslogActionConsoleOff = 6
+abbrev pub syslogActionConsoleOn : ℕ
+syslogActionConsoleOn = 7
+abbrev pub syslogActionConsoleLevel : ℕ
+syslogActionConsoleLevel = 8
+abbrev pub syslogActionSizeUnread : ℕ
+syslogActionSizeUnread = 9
+abbrev pub syslogActionSizeBuffer : ℕ
+syslogActionSizeBuffer = 10
+abbrev pub syslogBufferCapacity : ℕ
+syslogBufferCapacity = 4096
+abbrev pub syslogDefaultLength : ℕ
+syslogDefaultLength = 23
+abbrev pub quotaSync : ℕ
+quotaSync = 8388609
+abbrev pub quotaOn : ℕ
+quotaOn = 8388610
+abbrev pub quotaOff : ℕ
+quotaOff = 8388611
+abbrev pub quotaGetInfo : ℕ
+quotaGetInfo = 8388613
+abbrev pub quotaSetInfo : ℕ
+quotaSetInfo = 8388614
+abbrev pub quotaGetQuota : ℕ
+quotaGetQuota = 8388615
+abbrev pub quotaSetQuota : ℕ
+quotaSetQuota = 8388616
+abbrev pub quotaGetNextQuota : ℕ
+quotaGetNextQuota = 8388617
+abbrev pub quotaCmdShift : ℕ
+quotaCmdShift = 8
+abbrev pub quotaTypeMask : ℕ
+quotaTypeMask = 255
+abbrev pub quotaMaxType : ℕ
+quotaMaxType = 2
+abbrev pub kexecArchMask : ℕ
+kexecArchMask = 4294901760
+abbrev pub kexecArchAarch64 : ℕ
+kexecArchAarch64 = 12058624
+abbrev pub kexecLoadFlagsMask : ℕ
+kexecLoadFlagsMask = 7
+abbrev pub kexecMaxSegments : ℕ
+kexecMaxSegments = 64
+abbrev pub kexecFileSupportedFlagsMask : ℕ
+kexecFileSupportedFlagsMask = 7
+abbrev pub moduleInitIgnoreModversions : ℕ
+moduleInitIgnoreModversions = 1
+abbrev pub moduleInitIgnoreVermagic : ℕ
+moduleInitIgnoreVermagic = 2
+abbrev pub moduleInitCompressedFile : ℕ
+moduleInitCompressedFile = 4
+abbrev pub moduleInitSupportedFlagsMask : ℕ
+moduleInitSupportedFlagsMask = 7
+abbrev pub deleteModuleONonblock : ℕ
+deleteModuleONonblock = 2048
+abbrev pub deleteModuleOTrunc : ℕ
+deleteModuleOTrunc = 512
+abbrev pub deleteModuleSupportedFlagsMask : ℕ
+deleteModuleSupportedFlagsMask = 2560
+abbrev pub moduleNameMaxLen : ℕ
+moduleNameMaxLen = 64
+abbrev pub movePagesMFMove : ℕ
+movePagesMFMove = 2
+abbrev pub movePagesMFMoveAll : ℕ
+movePagesMFMoveAll = 4
+abbrev pub movePagesSupportedFlagsMask : ℕ
+movePagesSupportedFlagsMask = 6
+abbrev pub movePagesMaxCount : ℕ
+movePagesMaxCount = 1024
+abbrev pub movePagesMaxNode : ℕ
+movePagesMaxNode = 64
+abbrev pub statSIFDir : ℕ
+statSIFDir = 16384
 abbrev pub sysIoSetup : ℕ
 sysIoSetup = 0
 abbrev pub sysIoDestroy : ℕ
@@ -1171,6 +1304,8 @@ pub record Process : Type 0 where
   migrateOldMask : ℕ
   migrateNewMask : ℕ
   migrateMaxNode : ℕ
+  chrootPath : ℕ
+  ptraceTracer : ℕ
 
 unfoldable pub Process-empty : Process
 Process-empty = record {
@@ -1219,7 +1354,9 @@ Process-empty = record {
   seccompFlags = zero;
   migrateOldMask = zero;
   migrateNewMask = zero;
-  migrateMaxNode = zero }
+  migrateMaxNode = zero;
+  chrootPath = zero;
+  ptraceTracer = zero }
 
 unfoldable pub Process-initial : Process
 Process-initial = record Process-empty {
@@ -1312,6 +1449,14 @@ pub record Table : Type 0 where
   nextKeyId : ℕ
   handles : (handleId : ℕ) → ℕ
   nextHandleId : ℕ
+  syslogUnread : ℕ
+  consoleLevel : ℕ
+  quotaEnabled : Bool
+  quotaId : ℕ
+  kexecLoaded : Bool
+  kexecFileLoaded : Bool
+  modules : (nameId : ℕ) → ℕ
+  nextModuleId : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1365,7 +1510,15 @@ Table-empty = record {
   keyData = λ _. Memory-empty;
   nextKeyId = one;
   handles = λ _. zero;
-  nextHandleId = one }
+  nextHandleId = one;
+  syslogUnread = syslogDefaultLength;
+  consoleLevel = 7;
+  quotaEnabled = false;
+  quotaId = zero;
+  kexecLoaded = false;
+  kexecFileLoaded = false;
+  modules = λ _. zero;
+  nextModuleId = one }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1419,7 +1572,15 @@ Table-initial = record {
   keyData = λ _. Memory-empty;
   nextKeyId = one;
   handles = λ _. zero;
-  nextHandleId = one }
+  nextHandleId = one;
+  syslogUnread = syslogDefaultLength;
+  consoleLevel = 7;
+  quotaEnabled = false;
+  quotaId = zero;
+  kexecLoaded = false;
+  kexecFileLoaded = false;
+  modules = λ _. zero;
+  nextModuleId = one }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -1647,6 +1808,18 @@ pub data SyscallName : Type 0 where
   keyctl : SyscallName
   nameToHandleAt : SyscallName
   openByHandleAt : SyscallName
+  chroot : SyscallName
+  pivotRoot : SyscallName
+  setns : SyscallName
+  ptrace : SyscallName
+  syslog : SyscallName
+  quotactl : SyscallName
+  kexecLoad : SyscallName
+  kexecFileLoad : SyscallName
+  initModule : SyscallName
+  finitModule : SyscallName
+  deleteModule : SyscallName
+  movePages : SyscallName
   unknown : SyscallName
 
 
@@ -1790,7 +1963,19 @@ decodeSyscall number =
   (cond (natEq number 218) requestKey
   (cond (natEq number 219) keyctl
   (cond (natEq number 264) nameToHandleAt
-  (cond (natEq number 265) openByHandleAt unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 265) openByHandleAt
+  (cond (natEq number 51) chroot
+  (cond (natEq number 41) pivotRoot
+  (cond (natEq number 268) setns
+  (cond (natEq number 117) ptrace
+  (cond (natEq number 116) syslog
+  (cond (natEq number 60) quotactl
+  (cond (natEq number 104) kexecLoad
+  (cond (natEq number 294) kexecFileLoad
+  (cond (natEq number 105) initModule
+  (cond (natEq number 313) finitModule
+  (cond (natEq number 106) deleteModule
+  (cond (natEq number 239) movePages unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -5168,6 +5353,281 @@ SysAdjtimex t c =
     number = c.number; a0 = clockRealtime; a1 = c.a0; a2 = c.a1;
     a3 = c.a2; a4 = c.a3; a5 = c.a4 })
 
+unfoldable pub PtraceRequestValid : (req : ℕ) → Bool
+PtraceRequestValid req =
+  cond (natEq req ptraceTraceme) true
+    (cond (natEq req ptracePeekText) true
+      (cond (natEq req ptracePeekData) true
+        (cond (natEq req ptracePokeText) true
+          (cond (natEq req ptracePokeData) true
+            (cond (natEq req ptraceCont) true
+              (cond (natEq req ptraceKill) true
+                (cond (natEq req ptraceAttach) true
+                  (cond (natEq req ptraceDetach) true
+                    (cond (natEq req ptraceSeize) true false)))))))))
+
+unfoldable pub SyslogActionValid : (action : ℕ) → Bool
+SyslogActionValid action = natLe action syslogActionSizeBuffer
+
+unfoldable pub QuotaCmdBase : (cmd : ℕ) → ℕ
+QuotaCmdBase cmd = cmd / 256
+
+unfoldable pub QuotaCmdValid : (cmd : ℕ) → Bool
+QuotaCmdValid cmd =
+  let base = QuotaCmdBase cmd in
+  cond (natLe (bit_and cmd quotaTypeMask) quotaMaxType)
+    (cond (natEq base quotaSync) true
+      (cond (natEq base quotaOn) true
+        (cond (natEq base quotaOff) true
+          (cond (natEq base quotaGetInfo) true
+            (cond (natEq base quotaSetInfo) true
+              (cond (natEq base quotaGetQuota) true
+                (cond (natEq base quotaSetQuota) true
+                  (cond (natEq base quotaGetNextQuota) true false))))))))
+    false
+
+unfoldable pub MovePagesNodesValid : (mem : Memory) (nodes i fuel : ℕ) → Bool
+MovePagesNodesValid mem nodes i zero = true
+MovePagesNodesValid mem nodes i (suc k) =
+  cond (natLe (Memory-read mem (nodes + i)) 63)
+    (MovePagesNodesValid mem nodes (i + one) k)
+    false
+
+unfoldable pub MovePagesZeroStatus : (mem : Memory) (status fuel i : ℕ) → Memory
+MovePagesZeroStatus mem status zero i = mem
+MovePagesZeroStatus mem status (suc k) i =
+  let rest = MovePagesZeroStatus mem status k (i + one) in
+  Memory-write rest (status + i) zero
+
+unfoldable pub SysChroot : (t : Table) (c : Call) → Table × ℕ
+SysChroot t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq c.a0 zero) (t, errnoValue 14)
+      (let ft = t.fileTypes c.a0 in
+       cond (natEq ft zero) (t, errnoValue 2)
+         (cond (natEq ft statSIFDir)
+           (Table-putCurrent t (record t.current { chrootPath = c.a0 }), zero)
+           (t, errnoValue 20))))
+    (t, errnoValue 1)
+
+unfoldable pub SysPivotRoot : (t : Table) (c : Call) → Table × ℕ
+SysPivotRoot t c =
+  cond (natEq t.current.euid zero)
+    (cond (cond (natEq c.a0 zero) true (natEq c.a1 zero)) (t, errnoValue 14)
+      (cond (natEq c.a0 c.a1) (t, errnoValue 22)
+        (let ftNew = t.fileTypes c.a0 in
+         let ftOld = t.fileTypes c.a1 in
+         cond (natEq ftNew zero) (t, errnoValue 2)
+           (cond (natEq ftNew statSIFDir)
+             (cond (natEq ftOld zero) (t, errnoValue 2)
+               (cond (natEq ftOld statSIFDir)
+                 (Table-putCurrent t (record t.current { chrootPath = c.a0 }), zero)
+                 (t, errnoValue 20)))
+             (t, errnoValue 20)))))
+    (t, errnoValue 1)
+
+unfoldable pub SysSetns : (t : Table) (c : Call) → Table × ℕ
+SysSetns t c =
+  cond (natEq t.current.euid zero)
+    (cond (cond (natEq c.a1 zero) false
+            (cond (natEq (bit_and c.a1 (18446744073709551615 - unshareSupportedNsMask)) zero) false true))
+      (t, errnoValue 22)
+      (cond (cond (natEq c.a1 zero) false
+              (cond (natEq (bit_and c.a1 (c.a1 - one)) zero) false true))
+        (t, errnoValue 22)
+        (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a0).kind) zero)
+          (t, errnoValue 9)
+          (Table-putCurrent t (record t.current {
+            nsMask = bit_or t.current.nsMask c.a1 }), zero))))
+    (t, errnoValue 1)
+
+unfoldable pub SysPtrace : (t : Table) (c : Call) → Table × ℕ
+SysPtrace t c =
+  cond (PtraceRequestValid c.a0)
+    (cond (natEq c.a0 ptraceTraceme)
+      (Table-putCurrent t (record t.current {
+        ptraceTracer = cond (natEq t.current.ppid zero) t.current.pid t.current.ppid }), zero)
+      (cond (natEq c.a1 zero) (t, errnoValue 3)
+        (cond (Table-processExists t c.a1)
+          (let target = Table-targetProcess t c.a1 in
+           cond (cond (natEq t.current.euid zero) false
+                  (cond (natEq t.current.euid target.euid) false
+                    (cond (natEq target.ptraceTracer t.current.pid) false true)))
+             (t, errnoValue 1)
+             (cond (cond (natEq c.a0 ptraceAttach) true (natEq c.a0 ptraceSeize))
+               (cond (natEq c.a1 t.current.pid) (t, errnoValue 1)
+                 (Table-setProcess t c.a1 (record target { ptraceTracer = t.current.pid }), zero))
+               (cond (natEq c.a0 ptraceDetach)
+                 (cond (natEq target.ptraceTracer t.current.pid)
+                   (Table-setProcess t c.a1 (record target { ptraceTracer = zero }), zero)
+                   (t, errnoValue 3))
+                 (cond (cond (natEq c.a0 ptraceCont) true (natEq c.a0 ptraceKill))
+                   (cond (natEq target.ptraceTracer t.current.pid)
+                     (cond (natEq c.a0 ptraceKill)
+                       (Table-setProcess t c.a1 (record target { ptraceTracer = zero }), zero)
+                       (t, zero))
+                     (t, errnoValue 3))
+                   (cond (cond (natEq c.a0 ptracePeekText) true (natEq c.a0 ptracePeekData))
+                     (cond (natEq target.ptraceTracer t.current.pid)
+                       (cond (natEq (bit_and c.a2 7) zero)
+                         (t, Memory-read target.memory c.a2)
+                         (t, errnoValue 5))
+                       (t, errnoValue 3))
+                     (cond (natEq target.ptraceTracer t.current.pid)
+                       (cond (natEq (bit_and c.a2 7) zero)
+                         (Table-setProcess t c.a1 (record target {
+                           memory = Memory-write target.memory c.a2 c.a3 }), zero)
+                         (t, errnoValue 5))
+                       (t, errnoValue 3)))))))
+          (t, errnoValue 3))))
+    (t, errnoValue 5)
+
+unfoldable pub SysSyslog : (t : Table) (c : Call) → Table × ℕ
+SysSyslog t c =
+  cond (natEq t.current.euid zero)
+    (cond (SyslogActionValid c.a0)
+      (cond (natEq c.a0 syslogActionClose) (t, zero)
+        (cond (natEq c.a0 syslogActionOpen) (t, zero)
+          (cond (natEq c.a0 syslogActionConsoleOff)
+            (record t { consoleLevel = zero }, zero)
+            (cond (natEq c.a0 syslogActionConsoleOn)
+              (record t { consoleLevel = 7 }, zero)
+              (cond (natEq c.a0 syslogActionConsoleLevel)
+                (cond (natLe one c.a2)
+                  (cond (natLe c.a2 8)
+                    (record t { consoleLevel = c.a2 }, zero)
+                    (t, errnoValue 22))
+                  (t, errnoValue 22))
+                (cond (natEq c.a0 syslogActionClear)
+                  (record t { syslogUnread = zero }, zero)
+                  (cond (natEq c.a0 syslogActionSizeUnread)
+                    (t, t.syslogUnread)
+                    (cond (natEq c.a0 syslogActionSizeBuffer)
+                      (t, syslogBufferCapacity)
+                      (cond (cond (natEq c.a1 zero) (natLe one c.a2) false)
+                        (t, errnoValue 14)
+                        (let n = min c.a2 t.syslogUnread in
+                         cond (natEq c.a0 syslogActionReadAll)
+                           (t, n)
+                           (cond (natEq c.a0 syslogActionReadClear)
+                             (record t { syslogUnread = zero }, n)
+                             (record t { syslogUnread = t.syslogUnread - n }, n))))))))))))
+      (t, errnoValue 22))
+    (t, errnoValue 1)
+
+unfoldable pub SysQuotactl : (t : Table) (c : Call) → Table × ℕ
+SysQuotactl t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (cond (QuotaCmdValid c.a0)
+        (let base = QuotaCmdBase c.a0 in
+         cond (natEq base quotaSync) (t, zero)
+           (cond (natEq base quotaOn)
+             (record t { quotaEnabled = true; quotaId = c.a2 }, zero)
+             (cond (natEq base quotaOff)
+               (record t { quotaEnabled = false }, zero)
+               (cond (cond (natEq base quotaGetInfo) true (natEq base quotaSetInfo))
+                 (cond (natEq c.a3 zero) (t, errnoValue 14) (t, zero))
+                 (cond (natEq base quotaSetQuota)
+                   (cond (natEq c.a3 zero) (t, errnoValue 14)
+                     (record t { quotaId = Memory-read t.current.memory c.a3 }, zero))
+                   (cond (natEq c.a3 zero) (t, errnoValue 14)
+                     (let mem = Memory-write (Memory-write t.current.memory c.a3 t.quotaId)
+                       (c.a3 + one) (cond t.quotaEnabled one zero) in
+                      (Table-putCurrent t (Process-setMemory t.current mem), zero))))))))
+        (t, errnoValue 22)))
+    (t, errnoValue 1)
+
+unfoldable pub SysKexecLoad : (t : Table) (c : Call) → Table × ℕ
+SysKexecLoad t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq (bit_and c.a3 (18446744073709551615 - bit_or kexecLoadFlagsMask kexecArchMask)) zero)
+      (let arch = bit_and c.a3 kexecArchMask in
+       cond (cond (natEq arch zero) true (natEq arch kexecArchAarch64))
+         (cond (cond (natEq c.a1 zero) true (natLe (kexecMaxSegments + one) c.a1))
+           (t, errnoValue 22)
+           (cond (natEq c.a2 zero) (t, errnoValue 14)
+             (cond (natEq c.a0 zero) (t, errnoValue 22)
+               (record t { kexecLoaded = true }, zero))))
+         (t, errnoValue 22))
+      (t, errnoValue 22))
+    (t, errnoValue 1)
+
+unfoldable pub SysKexecFileLoad : (t : Table) (c : Call) → Table × ℕ
+SysKexecFileLoad t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq (bit_and c.a4 (18446744073709551615 - kexecFileSupportedFlagsMask)) zero)
+      (cond (natEq (bit_and c.a0 9223372036854775808) zero)
+        (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a0).kind) zero)
+          (t, errnoValue 9)
+          (cond (cond (natEq c.a1 18446744073709551615) true
+                  (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a1).kind) zero) false true))
+            (cond (cond (natEq c.a2 zero) false (natEq c.a3 zero))
+              (t, errnoValue 14)
+              (record t { kexecFileLoaded = true }, zero))
+            (t, errnoValue 9)))
+        (t, errnoValue 9))
+      (t, errnoValue 22))
+    (t, errnoValue 1)
+
+unfoldable pub SysInitModule : (t : Table) (c : Call) → Table × ℕ
+SysInitModule t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq c.a0 zero) (t, errnoValue 14)
+      (cond (natEq c.a1 zero) (t, errnoValue 22)
+        (let id = t.nextModuleId in
+         let mods' : (x : ℕ) → ℕ = λ x. cond (natEq x id) one (t.modules x) in
+         (record t { modules = mods'; nextModuleId = id + one }, zero))))
+    (t, errnoValue 1)
+
+unfoldable pub SysFinitModule : (t : Table) (c : Call) → Table × ℕ
+SysFinitModule t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq (bit_and c.a2 (18446744073709551615 - moduleInitSupportedFlagsMask)) zero)
+      (let fileId = FdKind-fileId (FdTable-lookup t.current.fds c.a0).kind in
+       cond (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a0).kind) zero) true
+              (natEq fileId zero))
+         (t, errnoValue 9)
+         (cond (natEq (t.modules fileId) zero)
+           (let mods' : (x : ℕ) → ℕ = λ x.
+              cond (natEq x fileId) (c.a2 + one) (t.modules x) in
+            (record t { modules = mods' }, zero))
+           (t, errnoValue 17)))
+      (t, errnoValue 22))
+    (t, errnoValue 1)
+
+unfoldable pub SysDeleteModule : (t : Table) (c : Call) → Table × ℕ
+SysDeleteModule t c =
+  cond (natEq t.current.euid zero)
+    (cond (natEq (bit_and c.a1 (18446744073709551615 - deleteModuleSupportedFlagsMask)) zero)
+      (cond (natEq c.a0 zero) (t, errnoValue 14)
+        (cond (natEq (t.modules c.a0) zero) (t, errnoValue 2)
+          (let mods' : (x : ℕ) → ℕ = λ x. cond (natEq x c.a0) zero (t.modules x) in
+           (record t { modules = mods' }, zero))))
+      (t, errnoValue 22))
+    (t, errnoValue 1)
+
+unfoldable pub SysMovePages : (t : Table) (c : Call) → Table × ℕ
+SysMovePages t c =
+  cond (natEq (bit_and c.a5 (18446744073709551615 - movePagesSupportedFlagsMask)) zero)
+    (let tid = cond (natEq c.a0 zero) t.current.pid c.a0 in
+     cond (Table-processExists t tid)
+       (let target = Table-targetProcess t tid in
+        cond (cond (natEq t.current.euid zero) false
+               (cond (natEq t.current.euid target.euid) false true))
+          (t, errnoValue 1)
+          (cond (natLe c.a1 movePagesMaxCount)
+            (cond (natEq c.a1 zero) (t, zero)
+              (cond (cond (natEq c.a2 zero) true (natEq c.a4 zero)) (t, errnoValue 14)
+                (cond (cond (natEq c.a3 zero) true
+                        (MovePagesNodesValid t.current.memory c.a3 zero c.a1))
+                  (let mem' = MovePagesZeroStatus t.current.memory c.a4 c.a1 zero in
+                   (Table-putCurrent t (Process-setMemory t.current mem'), zero))
+                  (t, errnoValue 22))))
+            (t, errnoValue 22)))
+       (t, errnoValue 3))
+    (t, errnoValue 22)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -5289,6 +5749,18 @@ dispatch t c requestKey = SysRequestKey t c
 dispatch t c keyctl = SysKeyctl t c
 dispatch t c nameToHandleAt = SysNameToHandleAt t c
 dispatch t c openByHandleAt = SysOpenByHandleAt t c
+dispatch t c chroot = SysChroot t c
+dispatch t c pivotRoot = SysPivotRoot t c
+dispatch t c setns = SysSetns t c
+dispatch t c ptrace = SysPtrace t c
+dispatch t c syslog = SysSyslog t c
+dispatch t c quotactl = SysQuotactl t c
+dispatch t c kexecLoad = SysKexecLoad t c
+dispatch t c kexecFileLoad = SysKexecFileLoad t c
+dispatch t c initModule = SysInitModule t c
+dispatch t c finitModule = SysFinitModule t c
+dispatch t c deleteModule = SysDeleteModule t c
+dispatch t c movePages = SysMovePages t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -25765,3 +26237,347 @@ unfolding runSyscall decodeSyscall dispatch SysAdjtimex SysClockAdjtime
   Process-setMemory natEq natLe errnoValue demoKhSetTable demoTable Table-initial
   Process-initial Process-empty s0 demoFds demoKhSetMemory callKhAdjtimexSet
 run_kh_adjtimex_set_status = refl
+
+unfoldable pub demoAdMemory : Memory
+demoAdMemory =
+  let m = Memory-write s0 512 4660 in
+  let m = Memory-write m 610 777 in
+  let m = Memory-write m 700 99 in
+  let m = Memory-write m 701 99 in
+  let m = Memory-write m 710 1 in
+  let m = Memory-write m 711 2 in
+  let m = Memory-write m 720 64 in
+  let m = Memory-write m 620 0 in
+  Memory-write m 621 0
+
+unfoldable pub demoAdTable : Table
+demoAdTable = record demoTable {
+  current = record demoTable.current { memory = demoAdMemory };
+  fileTypes = λ x. cond (natEq x 100) statSIFDir
+    (cond (natEq x 101) statSIFDir
+      (cond (natEq x 102) statSIFReg zero));
+  processes = λ pid. cond (natEq pid one)
+    (record Process-initial { memory = demoAdMemory; fds = demoFds })
+    (cond (natEq pid 2)
+      (record Process-empty { pid = 2; tid = 2; ppid = one; euid = zero;
+        memory = demoAdMemory; fds = demoFds })
+      Process-empty) }
+
+unfoldable pub callAdChroot : Call
+callAdChroot = record { number = 51; a0 = 100; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdChrootFile : Call
+callAdChrootFile = record { number = 51; a0 = 102; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdPivot : Call
+callAdPivot = record { number = 41; a0 = 100; a1 = 101; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdPivotSame : Call
+callAdPivotSame = record { number = 41; a0 = 100; a1 = 100; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdSetns : Call
+callAdSetns = record { number = 268; a0 = 3; a1 = cloneNewUts; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdPtraceTraceme : Call
+callAdPtraceTraceme = record { number = 117; a0 = ptraceTraceme; a1 = zero;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdPtraceAttach : Call
+callAdPtraceAttach = record { number = 117; a0 = ptraceAttach; a1 = 2;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdPtracePeek : Call
+callAdPtracePeek = record { number = 117; a0 = ptracePeekData; a1 = 2;
+  a2 = 512; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdPtraceBadReq : Call
+callAdPtraceBadReq = record { number = 117; a0 = 99; a1 = 2; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdSyslogBuffer : Call
+callAdSyslogBuffer = record { number = 116; a0 = syslogActionSizeBuffer;
+  a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdSyslogUnread : Call
+callAdSyslogUnread = record { number = 116; a0 = syslogActionSizeUnread;
+  a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdSyslogLevel : Call
+callAdSyslogLevel = record { number = 116; a0 = syslogActionConsoleLevel;
+  a1 = zero; a2 = 3; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdSyslogClear : Call
+callAdSyslogClear = record { number = 116; a0 = syslogActionClear;
+  a1 = zero; a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdQuotaOn : Call
+callAdQuotaOn = record { number = 60; a0 = 2147484160; a1 = 300; a2 = 1000;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdQuotaSet : Call
+callAdQuotaSet = record { number = 60; a0 = 2147485696; a1 = 300; a2 = zero;
+  a3 = 610; a4 = zero; a5 = zero }
+
+unfoldable pub callAdQuotaGet : Call
+callAdQuotaGet = record { number = 60; a0 = 2147485440; a1 = 300; a2 = zero;
+  a3 = 620; a4 = zero; a5 = zero }
+
+unfoldable pub callAdKexec : Call
+callAdKexec = record { number = 104; a0 = 4000; a1 = one; a2 = 500;
+  a3 = kexecArchAarch64; a4 = zero; a5 = zero }
+
+unfoldable pub callAdKexecFile : Call
+callAdKexecFile = record { number = 294; a0 = 3; a1 = 18446744073709551615;
+  a2 = zero; a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdInitMod : Call
+callAdInitMod = record { number = 105; a0 = 4000; a1 = 16; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdFinitMod : Call
+callAdFinitMod = record { number = 313; a0 = 3; a1 = zero; a2 = one;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdDeleteMod : Call
+callAdDeleteMod = record { number = 106; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callAdMovePages : Call
+callAdMovePages = record { number = 239; a0 = zero; a1 = 2; a2 = 500;
+  a3 = 710; a4 = 700; a5 = zero }
+
+unfoldable pub callAdMoveBadNode : Call
+callAdMoveBadNode = record { number = 239; a0 = zero; a1 = one; a2 = 500;
+  a3 = 720; a4 = 700; a5 = zero }
+
+unfoldable pub afterAdChroot : Table
+afterAdChroot = (runSyscall demoAdTable callAdChroot).0
+
+unfoldable pub afterAdPtraceAttach : Table
+afterAdPtraceAttach = (runSyscall demoAdTable callAdPtraceAttach).0
+
+unfoldable pub afterAdQuotaSet : Table
+afterAdQuotaSet = (runSyscall demoAdTable callAdQuotaSet).0
+
+unfoldable pub afterAdQuotaGet : Table
+afterAdQuotaGet = (runSyscall afterAdQuotaSet callAdQuotaGet).0
+
+unfoldable pub afterAdInitMod : Table
+afterAdInitMod = (runSyscall demoAdTable callAdInitMod).0
+
+unfoldable pub afterAdFinitMod : Table
+afterAdFinitMod = (runSyscall demoAdTable callAdFinitMod).0
+
+decode_ad_chroot : decodeSyscall 51 ≡ chroot
+unfolding decodeSyscall natEq
+decode_ad_chroot = refl
+
+decode_ad_pivot : decodeSyscall 41 ≡ pivotRoot
+unfolding decodeSyscall natEq
+decode_ad_pivot = refl
+
+decode_ad_setns : decodeSyscall 268 ≡ setns
+unfolding decodeSyscall natEq
+decode_ad_setns = refl
+
+decode_ad_ptrace : decodeSyscall 117 ≡ ptrace
+unfolding decodeSyscall natEq
+decode_ad_ptrace = refl
+
+decode_ad_syslog : decodeSyscall 116 ≡ syslog
+unfolding decodeSyscall natEq
+decode_ad_syslog = refl
+
+decode_ad_quotactl : decodeSyscall 60 ≡ quotactl
+unfolding decodeSyscall natEq
+decode_ad_quotactl = refl
+
+decode_ad_kexec : decodeSyscall 104 ≡ kexecLoad
+unfolding decodeSyscall natEq
+decode_ad_kexec = refl
+
+decode_ad_kexec_file : decodeSyscall 294 ≡ kexecFileLoad
+unfolding decodeSyscall natEq
+decode_ad_kexec_file = refl
+
+decode_ad_init_module : decodeSyscall 105 ≡ initModule
+unfolding decodeSyscall natEq
+decode_ad_init_module = refl
+
+decode_ad_finit_module : decodeSyscall 313 ≡ finitModule
+unfolding decodeSyscall natEq
+decode_ad_finit_module = refl
+
+decode_ad_delete_module : decodeSyscall 106 ≡ deleteModule
+unfolding decodeSyscall natEq
+decode_ad_delete_module = refl
+
+decode_ad_move_pages : decodeSyscall 239 ≡ movePages
+unfolding decodeSyscall natEq
+decode_ad_move_pages = refl
+
+run_ad_chroot_code : (runSyscall demoAdTable callAdChroot).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysChroot Table-putCurrent natEq
+  errnoValue demoAdTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAdMemory callAdChroot
+run_ad_chroot_code = refl
+
+run_ad_chroot_path : (runSyscall demoAdTable callAdChroot).0.current.chrootPath ≡ 100
+unfolding runSyscall decodeSyscall dispatch SysChroot Table-putCurrent natEq
+  errnoValue demoAdTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAdMemory callAdChroot
+run_ad_chroot_path = refl
+
+run_ad_chroot_file : (runSyscall demoAdTable callAdChrootFile).1 ≡ errnoValue 20
+unfolding runSyscall decodeSyscall dispatch SysChroot natEq errnoValue
+  demoAdTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoAdMemory callAdChrootFile
+run_ad_chroot_file = refl
+
+run_ad_pivot_code : (runSyscall demoAdTable callAdPivot).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysPivotRoot Table-putCurrent natEq
+  errnoValue demoAdTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAdMemory callAdPivot
+run_ad_pivot_code = refl
+
+run_ad_pivot_same : (runSyscall demoAdTable callAdPivotSame).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysPivotRoot natEq errnoValue
+  demoAdTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoAdMemory callAdPivotSame
+run_ad_pivot_same = refl
+
+run_ad_setns_code : (runSyscall demoAdTable callAdSetns).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSetns FdTable-lookup FdKind-tag
+  Table-putCurrent natEq natLe errnoValue demoAdTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoAdMemory callAdSetns FdTable-set
+run_ad_setns_code = refl
+
+run_ad_setns_mask : (runSyscall demoAdTable callAdSetns).0.current.nsMask ≡ cloneNewUts
+unfolding runSyscall decodeSyscall dispatch SysSetns FdTable-lookup FdKind-tag
+  Table-putCurrent natEq natLe errnoValue demoAdTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoAdMemory callAdSetns FdTable-set
+run_ad_setns_mask = refl
+
+run_ad_ptrace_traceme : ((runSyscall demoAdTable callAdPtraceTraceme).0.current).ptraceTracer ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPtrace PtraceRequestValid
+  Table-putCurrent natEq errnoValue demoAdTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoAdMemory callAdPtraceTraceme
+run_ad_ptrace_traceme = refl
+
+run_ad_ptrace_attach : ((runSyscall demoAdTable callAdPtraceAttach).0.processes 2).ptraceTracer ≡ one
+unfolding runSyscall decodeSyscall dispatch SysPtrace PtraceRequestValid
+  Table-processExists Table-targetProcess Table-setProcess natEq errnoValue
+  demoAdTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoAdMemory callAdPtraceAttach
+run_ad_ptrace_attach = refl
+
+run_ad_ptrace_peek : (runSyscall afterAdPtraceAttach callAdPtracePeek).1 ≡ 4660
+unfolding runSyscall decodeSyscall dispatch SysPtrace PtraceRequestValid
+  Table-processExists Table-targetProcess Table-setProcess Memory-read natEq
+  errnoValue demoAdTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAdMemory afterAdPtraceAttach callAdPtraceAttach
+  callAdPtracePeek Memory-write
+run_ad_ptrace_peek = refl
+
+run_ad_ptrace_bad_req : (runSyscall demoAdTable callAdPtraceBadReq).1 ≡ errnoValue 5
+unfolding runSyscall decodeSyscall dispatch SysPtrace PtraceRequestValid natEq
+  errnoValue demoAdTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAdMemory callAdPtraceBadReq
+run_ad_ptrace_bad_req = refl
+
+run_ad_syslog_buffer : (runSyscall demoAdTable callAdSyslogBuffer).1 ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysSyslog SyslogActionValid natEq
+  natLe errnoValue demoAdTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoAdMemory callAdSyslogBuffer
+run_ad_syslog_buffer = refl
+
+run_ad_syslog_unread : (runSyscall demoAdTable callAdSyslogUnread).1 ≡ 23
+unfolding runSyscall decodeSyscall dispatch SysSyslog SyslogActionValid natEq
+  natLe errnoValue demoAdTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoAdMemory callAdSyslogUnread
+run_ad_syslog_unread = refl
+
+run_ad_syslog_level : (runSyscall demoAdTable callAdSyslogLevel).0.consoleLevel ≡ 3
+unfolding runSyscall decodeSyscall dispatch SysSyslog SyslogActionValid natEq
+  natLe errnoValue demoAdTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoAdMemory callAdSyslogLevel
+run_ad_syslog_level = refl
+
+run_ad_syslog_clear : (runSyscall demoAdTable callAdSyslogClear).0.syslogUnread ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSyslog SyslogActionValid natEq
+  natLe errnoValue demoAdTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoAdMemory callAdSyslogClear
+run_ad_syslog_clear = refl
+
+run_ad_quota_on : ((runSyscall demoAdTable callAdQuotaOn).0).quotaId ≡ 1000
+unfolding runSyscall decodeSyscall dispatch SysQuotactl QuotaCmdValid QuotaCmdBase
+  natEq natLe errnoValue demoAdTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoAdMemory callAdQuotaOn
+run_ad_quota_on = refl
+
+run_ad_quota_set : ((runSyscall demoAdTable callAdQuotaSet).0).quotaId ≡ 777
+unfolding runSyscall decodeSyscall dispatch SysQuotactl QuotaCmdValid QuotaCmdBase
+  Memory-read natEq natLe errnoValue demoAdTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoAdMemory callAdQuotaSet Memory-write
+run_ad_quota_set = refl
+
+run_ad_quota_get : Memory-read (runSyscall afterAdQuotaSet callAdQuotaGet).0.current.memory 620 ≡ 777
+unfolding runSyscall decodeSyscall dispatch SysQuotactl QuotaCmdValid QuotaCmdBase
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe
+  errnoValue demoAdTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoAdMemory afterAdQuotaSet callAdQuotaSet
+  callAdQuotaGet
+run_ad_quota_get = refl
+
+run_ad_kexec : (runSyscall demoAdTable callAdKexec).0.kexecLoaded ≡ true
+unfolding runSyscall decodeSyscall dispatch SysKexecLoad natEq natLe
+  errnoValue demoAdTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoAdMemory callAdKexec
+run_ad_kexec = refl
+
+run_ad_kexec_file : (runSyscall demoAdTable callAdKexecFile).0.kexecFileLoaded ≡ true
+unfolding runSyscall decodeSyscall dispatch SysKexecFileLoad FdTable-lookup
+  FdKind-tag natEq natLe errnoValue demoAdTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoAdMemory callAdKexecFile FdTable-set
+run_ad_kexec_file = refl
+
+run_ad_init_module : (runSyscall demoAdTable callAdInitMod).0.nextModuleId ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysInitModule natEq errnoValue
+  demoAdTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoAdMemory callAdInitMod
+run_ad_init_module = refl
+
+run_ad_finit_module : (runSyscall demoAdTable callAdFinitMod).0.modules one ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysFinitModule FdTable-lookup
+  FdKind-tag FdKind-fileId natEq natLe errnoValue demoAdTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoAdMemory
+  callAdFinitMod FdTable-set
+run_ad_finit_module = refl
+
+run_ad_delete_module : ((runSyscall afterAdFinitMod callAdDeleteMod).0.modules one) ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysDeleteModule SysFinitModule
+  FdTable-lookup FdKind-tag FdKind-fileId natEq natLe errnoValue
+  demoAdTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoAdMemory afterAdFinitMod callAdFinitMod callAdDeleteMod FdTable-set
+run_ad_delete_module = refl
+
+run_ad_move_pages : Memory-read (runSyscall demoAdTable callAdMovePages).0.current.memory 700 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMovePages
+  MovePagesNodesValid MovePagesZeroStatus Memory-read Memory-write
+  Table-processExists Table-targetProcess Table-putCurrent Process-setMemory
+  natEq natLe errnoValue demoAdTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoAdMemory callAdMovePages
+run_ad_move_pages = refl
+
+run_ad_move_bad_node : (runSyscall demoAdTable callAdMoveBadNode).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysMovePages
+  MovePagesNodesValid MovePagesZeroStatus Memory-read Memory-write
+  Table-processExists Table-targetProcess Table-putCurrent Process-setMemory
+  natEq natLe errnoValue demoAdTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoAdMemory callAdMoveBadNode
+run_ad_move_bad_node = refl

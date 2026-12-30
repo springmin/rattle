@@ -176,6 +176,8 @@ structure Process where
   migrateOldMask : UInt64 := 0
   migrateNewMask : UInt64 := 0
   migrateMaxNode : UInt64 := 0
+  chrootPath : String := ""
+  ptraceTracer : UInt64 := 0
 deriving Inhabited
 
 /-- Current per-process file-descriptor limit from RLIMIT_NOFILE. -/
@@ -1216,6 +1218,14 @@ structure ProcessTable where
   nextKeyId : UInt64 := 1
   handles : List (UInt64 × String) := []
   nextHandleId : UInt64 := 1
+  syslogData : List UInt8 := syslogDefaultMessage.toUTF8.toList
+  consoleLevel : UInt64 := 7
+  quotaEnabled : Bool := false
+  quotaId : UInt64 := 0
+  kexecLoaded : Bool := false
+  kexecFileLoaded : Bool := false
+  modules : List (String × UInt64) := []
+  nextModuleId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -9638,6 +9648,318 @@ def ProcessTable.openByHandleAtSyscall (t : ProcessTable) (pid mountFd handlePtr
               let resolved := resolvePathFollow p.cwd t.symlinks path
               t.openResolvedSyscall pid p resolved flags 0
 
+def ProcessTable.chrootSyscall (t : ProcessTable) (pid pathPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if pathPtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem pathPtr with
+        | none => (t, errnoValue efault)
+        | some raw =>
+            if raw == "" then (t, errnoValue enoent)
+            else
+              let resolved := stripTrailingSlash (resolvePathWithCwd p.cwd raw)
+              if resolved == "" then (t, errnoValue enoent)
+              else if t.isDirPath resolved then
+                (t.replaceProcess pid { p with chrootPath := resolved }, 0)
+              else if t.pathExists resolved then (t, errnoValue enotdir)
+              else (t, errnoValue enoent)
+
+def ProcessTable.pivotRootSyscall (t : ProcessTable) (pid newRootPtr putOldPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if newRootPtr == 0 || putOldPtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem newRootPtr,
+              readCStringAt p.machine.cpu.mem putOldPtr with
+        | none, _ => (t, errnoValue efault)
+        | _, none => (t, errnoValue efault)
+        | some newRaw, some oldRaw =>
+            if newRaw == "" || oldRaw == "" then (t, errnoValue enoent)
+            else
+              let newPath := stripTrailingSlash (resolvePathWithCwd p.cwd newRaw)
+              let oldPath := stripTrailingSlash (resolvePathWithCwd p.cwd oldRaw)
+              if newPath == "" || oldPath == "" then (t, errnoValue enoent)
+              else if newPath == oldPath then (t, errnoValue einval)
+              else if !t.isDirPath newPath then
+                if t.pathExists newPath then (t, errnoValue enotdir)
+                else (t, errnoValue enoent)
+              else if !t.isDirPath oldPath then
+                if t.pathExists oldPath then (t, errnoValue enotdir)
+                else (t, errnoValue enoent)
+              else (t.replaceProcess pid { p with chrootPath := newPath }, 0)
+
+def ProcessTable.setnsSyscall (t : ProcessTable) (pid fd flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if flags != 0 && (flags &&& ~~~unshareSupportedNsMask) != 0 then
+        (t, errnoValue einval)
+      else if flags != 0 && (flags &&& (flags - 1)) != 0 then
+        (t, errnoValue einval)
+      else
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some _ =>
+            (t.replaceProcess pid { p with nsMask := p.nsMask ||| flags }, 0)
+
+def ProcessTable.ptraceSyscall (t : ProcessTable) (pid req targetPid addr data : UInt64) :
+    ProcessTable × UInt64 :=
+  if !ptraceRequestValid req then (t, errnoValue eio)
+  else if req == ptraceTraceme then
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some p =>
+        let tracer := if p.parentPid == 0 then p.pid else p.parentPid
+        (t.replaceProcess pid { p with ptraceTracer := tracer }, 0)
+  else
+    match t.find? pid with
+    | none => (t, errnoValue esrch)
+    | some caller =>
+        if targetPid == 0 then (t, errnoValue esrch)
+        else
+          match t.find? targetPid with
+          | none => (t, errnoValue esrch)
+          | some target =>
+              if caller.euid != 0 && caller.euid != target.euid &&
+                  target.ptraceTracer != pid then
+                (t, errnoValue eperm)
+              else if req == ptraceAttach || req == ptraceSeize then
+                if targetPid == pid then (t, errnoValue eperm)
+                else
+                  (t.replaceProcess targetPid
+                    { target with ptraceTracer := pid }, 0)
+              else if req == ptraceDetach then
+                if target.ptraceTracer != pid then (t, errnoValue esrch)
+                else
+                  (t.replaceProcess targetPid
+                    { target with ptraceTracer := 0 }, 0)
+              else if req == ptraceCont || req == ptraceKill then
+                if target.ptraceTracer != pid then (t, errnoValue esrch)
+                else if req == ptraceKill then
+                  (t.replaceProcess targetPid
+                    { target with ptraceTracer := 0 }, 0)
+                else (t, 0)
+              else if req == ptracePeekText || req == ptracePeekData then
+                if target.ptraceTracer != pid then (t, errnoValue esrch)
+                else if (addr &&& 7) != 0 then (t, errnoValue eio)
+                else (t, target.machine.cpu.mem.read64 addr)
+              else
+                if target.ptraceTracer != pid then (t, errnoValue esrch)
+                else if (addr &&& 7) != 0 then (t, errnoValue eio)
+                else
+                  let mem := target.machine.cpu.mem.write64 addr data
+                  let target' := { target with machine := { target.machine with
+                    cpu := { target.machine.cpu with mem := mem } } }
+                  (t.replaceProcess targetPid target', 0)
+
+def ProcessTable.syslogSyscall (t : ProcessTable) (pid action buf len : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if !syslogActionValid action then (t, errnoValue einval)
+      else if action == syslogActionClose || action == syslogActionOpen then (t, 0)
+      else if action == syslogActionConsoleOff then
+        ({ t with consoleLevel := 0 }, 0)
+      else if action == syslogActionConsoleOn then
+        ({ t with consoleLevel := 7 }, 0)
+      else if action == syslogActionConsoleLevel then
+        if len < 1 || len > 8 then (t, errnoValue einval)
+        else ({ t with consoleLevel := len }, 0)
+      else if action == syslogActionClear then
+        ({ t with syslogData := [] }, 0)
+      else if action == syslogActionSizeUnread then
+        (t, UInt64.ofNat t.syslogData.length)
+      else if action == syslogActionSizeBuffer then
+        (t, syslogBufferCapacity)
+      else if buf == 0 && len > 0 then (t, errnoValue efault)
+      else
+        let n := min len (UInt64.ofNat t.syslogData.length)
+        let chunk := t.syslogData.take n.toNat
+        let mem := fdWriteBytesAt p.machine.cpu.mem buf chunk
+        let p' := { p with machine := { p.machine with
+          cpu := { p.machine.cpu with mem := mem } } }
+        let t1 := t.replaceProcess pid p'
+        let data' :=
+          if action == syslogActionReadAll then t.syslogData
+          else if action == syslogActionReadClear then []
+          else t.syslogData.drop n.toNat
+        ({ t1 with syslogData := data' }, n)
+
+def ProcessTable.quotactlSyscall (t : ProcessTable) (pid cmd specialPtr id addr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if specialPtr == 0 then (t, errnoValue efault)
+      else if !quotaCmdValid cmd then (t, errnoValue einval)
+      else
+        let base := cmd >>> quotaCmdShift
+        let mem := p.machine.cpu.mem
+        if base == quotaSync then (t, 0)
+        else if base == quotaOn then ({ t with quotaEnabled := true, quotaId := id }, 0)
+        else if base == quotaOff then ({ t with quotaEnabled := false }, 0)
+        else if base == quotaGetInfo || base == quotaSetInfo then
+          if addr == 0 then (t, errnoValue efault) else (t, 0)
+        else if base == quotaSetQuota then
+          if addr == 0 then (t, errnoValue efault)
+          else ({ t with quotaId := mem.read64 addr }, 0)
+        else
+          if addr == 0 then (t, errnoValue efault)
+          else
+            let mem1 := (mem.write64 addr t.quotaId).write64 (addr + 8)
+              (if t.quotaEnabled then 1 else 0)
+            let p' := { p with machine := { p.machine with
+              cpu := { p.machine.cpu with mem := mem1 } } }
+            (t.replaceProcess pid p', 0)
+
+def ProcessTable.kexecLoadSyscall (t : ProcessTable) (pid entry nrSegments segments
+    flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if (flags &&& ~~~(kexecLoadFlagsMask ||| kexecArchMask)) != 0 then
+        (t, errnoValue einval)
+      else
+        let arch := flags &&& kexecArchMask
+        if arch != 0 && arch != kexecArchAarch64 then (t, errnoValue einval)
+        else if nrSegments == 0 || nrSegments > kexecMaxSegments then
+          (t, errnoValue einval)
+        else if segments == 0 then (t, errnoValue efault)
+        else if entry == 0 then (t, errnoValue einval)
+        else ({ t with kexecLoaded := true }, 0)
+
+def ProcessTable.kexecFileLoadSyscall (t : ProcessTable) (pid kernelFd initrdFd
+    cmdlineLen cmdlinePtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if (flags &&& ~~~kexecFileSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else if kernelFd >= 0x8000000000000000 then (t, errnoValue ebadf)
+      else
+        match p.fds.lookup kernelFd with
+        | none => (t, errnoValue ebadf)
+        | some _ =>
+            let initrdOk := initrdFd == 0xFFFFFFFFFFFFFFFF ||
+              (p.fds.lookup initrdFd).isSome
+            if !initrdOk then (t, errnoValue ebadf)
+            else if cmdlineLen != 0 && cmdlinePtr == 0 then (t, errnoValue efault)
+            else ({ t with kexecFileLoaded := true }, 0)
+
+def ProcessTable.initModuleSyscall (t : ProcessTable) (pid imagePtr len paramPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if imagePtr == 0 then (t, errnoValue efault)
+      else if len == 0 then (t, errnoValue einval)
+      else if paramPtr != 0 &&
+          (readCStringAt p.machine.cpu.mem paramPtr).isNone then
+        (t, errnoValue efault)
+      else
+        let name := "module" ++ toString t.nextModuleId
+        ({ t with modules := t.modules ++ [(name, 0)],
+                  nextModuleId := t.nextModuleId + 1 }, 0)
+
+def ProcessTable.finitModuleSyscall (t : ProcessTable) (pid fd paramPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if (flags &&& ~~~moduleInitSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else if paramPtr != 0 &&
+          (readCStringAt p.machine.cpu.mem paramPtr).isNone then
+        (t, errnoValue efault)
+      else
+        match p.fds.lookup fd with
+        | none => (t, errnoValue ebadf)
+        | some entry =>
+            match entry.kind with
+            | .file fileId =>
+                match t.openFiles.lookup fileId with
+                | none => (t, errnoValue ebadf)
+                | some desc =>
+                    if desc.path == "" then (t, errnoValue enoent)
+                    else if (t.modules.any (fun e => e.1 == desc.path)) then
+                      (t, errnoValue eexist)
+                    else ({ t with modules := t.modules ++ [(desc.path, flags)] }, 0)
+            | _ => (t, errnoValue ebadf)
+
+def ProcessTable.deleteModuleSyscall (t : ProcessTable) (pid namePtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if p.euid != 0 then (t, errnoValue eperm)
+      else if (flags &&& ~~~deleteModuleSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else if namePtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem namePtr with
+        | none => (t, errnoValue efault)
+        | some name =>
+            if name == "" then (t, errnoValue einval)
+            else if !(t.modules.any (fun e => e.1 == name)) then
+              (t, errnoValue enoent)
+            else
+              ({ t with modules := t.modules.filter (fun e => e.1 != name) }, 0)
+
+def ProcessTable.movePagesSyscall (t : ProcessTable) (pid targetPid count pagesPtr
+    nodesPtr statusPtr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some caller =>
+      if (flags &&& ~~~movePagesSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else
+        let tid := if targetPid == 0 then pid else targetPid
+        match t.find? tid with
+        | none => (t, errnoValue esrch)
+        | some target =>
+            if caller.euid != 0 && caller.euid != target.euid then
+              (t, errnoValue eperm)
+            else if count > movePagesMaxCount then (t, errnoValue einval)
+            else if count == 0 then (t, 0)
+            else if pagesPtr == 0 || statusPtr == 0 then (t, errnoValue efault)
+            else
+              let mem := caller.machine.cpu.mem
+              let result := (List.range count.toNat).foldl (fun acc i =>
+                match acc with
+                | none => none
+                | some mem' =>
+                    if nodesPtr != 0 &&
+                        (mem.read32 (nodesPtr + UInt64.ofNat (i * 4))).toUInt64 >=
+                          movePagesMaxNode then
+                      none
+                    else some (mem'.write32 (statusPtr + UInt64.ofNat (i * 4)) 0))
+                (some mem)
+              match result with
+              | none => (t, errnoValue einval)
+              | some mem' =>
+                  let caller' := { caller with machine := { caller.machine with
+                    cpu := { caller.machine.cpu with mem := mem' } } }
+                  (t.replaceProcess pid caller', 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -10006,7 +10328,25 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | .unknown nr a0 a1 a2 a3 a4 a5 =>
-          if nr == sysAddKey then t.addKeySyscall pid a0 a1 a2 a3 a4
+          if nr == sysChroot then t.chrootSyscall pid a0
+          else if nr == sysPivotRoot then t.pivotRootSyscall pid a0 a1
+          else if nr == sysSetns then t.setnsSyscall pid a0 a1
+          else if nr == sysPtrace then t.ptraceSyscall pid a0 a1 a2 a3
+          else if nr == sysSyslog then t.syslogSyscall pid a0 a1 a2
+          else if nr == sysQuotactl then t.quotactlSyscall pid a0 a1 a2 a3
+          else if nr == sysKexecLoad then
+            t.kexecLoadSyscall pid a0 a1 a2 a3
+          else if nr == sysKexecFileLoad then
+            t.kexecFileLoadSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysInitModule then
+            t.initModuleSyscall pid a0 a1 a2
+          else if nr == sysFinitModule then
+            t.finitModuleSyscall pid a0 a1 a2
+          else if nr == sysDeleteModule then
+            t.deleteModuleSyscall pid a0 a1
+          else if nr == sysMovePages then
+            t.movePagesSyscall pid a0 a1 a2 a3 a4 a5
+          else if nr == sysAddKey then t.addKeySyscall pid a0 a1 a2 a3 a4
           else if nr == sysRequestKey then t.requestKeySyscall pid a0 a1 a2 a3
           else if nr == sysKeyctl then t.keyctlSyscall pid a0 a1 a2 a3 a4
           else if nr == sysNameToHandleAt then

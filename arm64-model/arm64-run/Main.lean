@@ -998,6 +998,16 @@ private structure RunnerProcess where
   nextKeyId : UInt64 := 1
   handles : List (UInt64 × String) := []
   nextHandleId : UInt64 := 1
+  chrootPath : String := ""
+  ptraceTracer : UInt64 := 0
+  syslogData : List UInt8 := Linux.syslogDefaultMessage.toUTF8.toList
+  consoleLevel : UInt64 := 7
+  quotaEnabled : Bool := false
+  quotaId : UInt64 := 0
+  kexecLoaded : Bool := false
+  kexecFileLoaded : Bool := false
+  modules : List (String × UInt64) := []
+  nextModuleId : UInt64 := 1
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -9900,6 +9910,387 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   proc := { proc with timexModes := modes, timexOffset := offset',
                                        timexStatus := status' }
                   st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysChroot then
+              let pathPtr := s'.getReg (x 0)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if pathPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem pathPtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some raw =>
+                    if raw == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let resolved := resolvePathR proc.cwd symlinks raw
+                      if resolved == "" then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else if dirExistsR dirs resolved then
+                        proc := { proc with chrootPath := resolved }
+                        st := s'.setReg (x 0) 0
+                      else if pathExistsForDir fsFiles dirs symlinks resolved then
+                        st := s'.setReg (x 0) (errnoValue enotdir)
+                      else
+                        st := s'.setReg (x 0) (errnoValue enoent)
+            else if nr == Linux.sysPivotRoot then
+              let newRootPtr := s'.getReg (x 0)
+              let putOldPtr := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if newRootPtr == 0 || putOldPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem newRootPtr,
+                      readCStringMem s'.mem putOldPtr with
+                | some newRaw, some oldRaw =>
+                    if newRaw == "" || oldRaw == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let newPath := resolvePathR proc.cwd symlinks newRaw
+                      let oldPath := resolvePathR proc.cwd symlinks oldRaw
+                      if newPath == "" || oldPath == "" then
+                        st := s'.setReg (x 0) (errnoValue enoent)
+                      else if newPath == oldPath then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else if !dirExistsR dirs newPath then
+                        if pathExistsForDir fsFiles dirs symlinks newPath then
+                          st := s'.setReg (x 0) (errnoValue enotdir)
+                        else st := s'.setReg (x 0) (errnoValue enoent)
+                      else if !dirExistsR dirs oldPath then
+                        if pathExistsForDir fsFiles dirs symlinks oldPath then
+                          st := s'.setReg (x 0) (errnoValue enotdir)
+                        else st := s'.setReg (x 0) (errnoValue enoent)
+                      else
+                        proc := { proc with chrootPath := newPath }
+                        st := s'.setReg (x 0) 0
+                | _, _ => st := s'.setReg (x 0) (errnoValue efault)
+            else if nr == Linux.sysSetns then
+              let fd := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if flags != 0 &&
+                  (flags &&& ~~~Linux.unshareSupportedNsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if flags != 0 && (flags &&& (flags - 1)) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some _ =>
+                    proc := { proc with nsMask := proc.nsMask ||| flags }
+                    st := s'.setReg (x 0) 0
+            else if nr == Linux.sysPtrace then
+              let req := s'.getReg (x 0)
+              let targetPid := s'.getReg (x 1)
+              let addr := s'.getReg (x 2)
+              let data := s'.getReg (x 3)
+              if !Linux.ptraceRequestValid req then
+                st := s'.setReg (x 0) (errnoValue eio)
+              else if req == Linux.ptraceTraceme then
+                let tracer := if proc.parentPid == 0 then proc.pid else proc.parentPid
+                proc := { proc with ptraceTracer := tracer }
+                st := s'.setReg (x 0) 0
+              else if targetPid == 0 then
+                st := s'.setReg (x 0) (errnoValue esrch)
+              else
+                match findProcess? processes targetPid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some target =>
+                    if proc.euid != 0 && proc.euid != target.euid &&
+                        target.ptraceTracer != proc.pid then
+                      st := s'.setReg (x 0) (errnoValue eperm)
+                    else if req == Linux.ptraceAttach ||
+                        req == Linux.ptraceSeize then
+                      if targetPid == proc.pid then
+                        st := s'.setReg (x 0) (errnoValue eperm)
+                      else
+                        processes := propagateVm processes
+                          { target with ptraceTracer := proc.pid }
+                        st := s'.setReg (x 0) 0
+                    else if req == Linux.ptraceDetach then
+                      if target.ptraceTracer != proc.pid then
+                        st := s'.setReg (x 0) (errnoValue esrch)
+                      else if targetPid == proc.pid then
+                        proc := { proc with ptraceTracer := 0 }
+                        st := s'.setReg (x 0) 0
+                      else
+                        processes := propagateVm processes
+                          { target with ptraceTracer := 0 }
+                        st := s'.setReg (x 0) 0
+                    else if req == Linux.ptraceCont || req == Linux.ptraceKill then
+                      if target.ptraceTracer != proc.pid then
+                        st := s'.setReg (x 0) (errnoValue esrch)
+                      else if req == Linux.ptraceKill then
+                        if targetPid == proc.pid then
+                          proc := { proc with ptraceTracer := 0 }
+                        else
+                          processes := propagateVm processes
+                            { target with ptraceTracer := 0 }
+                        st := s'.setReg (x 0) 0
+                      else
+                        st := s'.setReg (x 0) 0
+                    else if req == Linux.ptracePeekText ||
+                        req == Linux.ptracePeekData then
+                      if target.ptraceTracer != proc.pid then
+                        st := s'.setReg (x 0) (errnoValue esrch)
+                      else if (addr &&& 7) != 0 then
+                        st := s'.setReg (x 0) (errnoValue eio)
+                      else
+                        let readMem := if targetPid == proc.pid then s'.mem else target.mem
+                        st := s'.setReg (x 0) (readMem.read64 addr)
+                    else
+                      if target.ptraceTracer != proc.pid then
+                        st := s'.setReg (x 0) (errnoValue esrch)
+                      else if (addr &&& 7) != 0 then
+                        st := s'.setReg (x 0) (errnoValue eio)
+                      else if targetPid == proc.pid then
+                        let mem := st.mem.write64 addr data
+                        st := { (s'.setReg (x 0) 0) with mem := mem }
+                      else
+                        let mem := target.mem.write64 addr data
+                        processes := propagateVm processes { target with mem := mem }
+                        st := s'.setReg (x 0) 0
+            else if nr == Linux.sysSyslog then
+              let action := s'.getReg (x 0)
+              let buf := s'.getReg (x 1)
+              let len := s'.getReg (x 2)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if !Linux.syslogActionValid action then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if action == Linux.syslogActionClose ||
+                  action == Linux.syslogActionOpen then
+                st := s'.setReg (x 0) 0
+              else if action == Linux.syslogActionConsoleOff then
+                proc := { proc with consoleLevel := 0 }
+                st := s'.setReg (x 0) 0
+              else if action == Linux.syslogActionConsoleOn then
+                proc := { proc with consoleLevel := 7 }
+                st := s'.setReg (x 0) 0
+              else if action == Linux.syslogActionConsoleLevel then
+                if len < 1 || len > 8 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  proc := { proc with consoleLevel := len }
+                  st := s'.setReg (x 0) 0
+              else if action == Linux.syslogActionClear then
+                proc := { proc with syslogData := [] }
+                st := s'.setReg (x 0) 0
+              else if action == Linux.syslogActionSizeUnread then
+                st := s'.setReg (x 0) (UInt64.ofNat proc.syslogData.length)
+              else if action == Linux.syslogActionSizeBuffer then
+                st := s'.setReg (x 0) Linux.syslogBufferCapacity
+              else if buf == 0 && len > 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let n := min len (UInt64.ofNat proc.syslogData.length)
+                let chunk := proc.syslogData.take n.toNat
+                let mem := writeBytesAtMem s'.mem buf chunk
+                let data' :=
+                  if action == Linux.syslogActionReadAll then proc.syslogData
+                  else if action == Linux.syslogActionReadClear then []
+                  else proc.syslogData.drop n.toNat
+                proc := { proc with syslogData := data' }
+                st := { (s'.setReg (x 0) n) with mem := mem }
+            else if nr == Linux.sysQuotactl then
+              let cmd := s'.getReg (x 0)
+              let specialPtr := s'.getReg (x 1)
+              let id := s'.getReg (x 2)
+              let addr := s'.getReg (x 3)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if specialPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if !Linux.quotaCmdValid cmd then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let base := cmd >>> Linux.quotaCmdShift
+                if base == Linux.quotaSync then
+                  st := s'.setReg (x 0) 0
+                else if base == Linux.quotaOn then
+                  proc := { proc with
+                    quotaEnabled := true
+                    quotaId := id }
+                  st := s'.setReg (x 0) 0
+                else if base == Linux.quotaOff then
+                  proc := { proc with quotaEnabled := false }
+                  st := s'.setReg (x 0) 0
+                else if base == Linux.quotaGetInfo ||
+                    base == Linux.quotaSetInfo then
+                  if addr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else st := s'.setReg (x 0) 0
+                else if base == Linux.quotaSetQuota then
+                  if addr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    proc := { proc with quotaId := s'.mem.read64 addr }
+                    st := s'.setReg (x 0) 0
+                else
+                  if addr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let mem := (s'.mem.write64 addr proc.quotaId).write64
+                      (addr + 8) (if proc.quotaEnabled then 1 else 0)
+                    st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysKexecLoad then
+              let entry := s'.getReg (x 0)
+              let nrSegments := s'.getReg (x 1)
+              let segments := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if (flags &&& ~~~(Linux.kexecLoadFlagsMask |||
+                  Linux.kexecArchMask)) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let arch := flags &&& Linux.kexecArchMask
+                if arch != 0 && arch != Linux.kexecArchAarch64 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if nrSegments == 0 || nrSegments > Linux.kexecMaxSegments then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if segments == 0 then
+                  st := s'.setReg (x 0) (errnoValue efault)
+                else if entry == 0 then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  proc := { proc with kexecLoaded := true }
+                  st := s'.setReg (x 0) 0
+            else if nr == Linux.sysKexecFileLoad then
+              let kernelFd := s'.getReg (x 0)
+              let initrdFd := s'.getReg (x 1)
+              let cmdlineLen := s'.getReg (x 2)
+              let cmdlinePtr := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if (flags &&& ~~~Linux.kexecFileSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if kernelFd >= 0x8000000000000000 then
+                st := s'.setReg (x 0) (errnoValue ebadf)
+              else
+                match proc.fds.lookup kernelFd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some _ =>
+                    let initrdOk := initrdFd == 0xFFFFFFFFFFFFFFFF ||
+                      (proc.fds.lookup initrdFd).isSome
+                    if !initrdOk then
+                      st := s'.setReg (x 0) (errnoValue ebadf)
+                    else if cmdlineLen != 0 && cmdlinePtr == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      proc := { proc with kexecFileLoaded := true }
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysInitModule then
+              let imagePtr := s'.getReg (x 0)
+              let len := s'.getReg (x 1)
+              let paramPtr := s'.getReg (x 2)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if imagePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if len == 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if paramPtr != 0 && (readCStringMem s'.mem paramPtr).isNone then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                let name := s!"module{proc.nextModuleId}"
+                proc := { proc with
+                  modules := proc.modules ++ [(name, 0)]
+                  nextModuleId := proc.nextModuleId + 1 }
+                st := s'.setReg (x 0) 0
+            else if nr == Linux.sysFinitModule then
+              let fd := s'.getReg (x 0)
+              let paramPtr := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if (flags &&& ~~~Linux.moduleInitSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if paramPtr != 0 && (readCStringMem s'.mem paramPtr).isNone then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match proc.fds.lookup fd with
+                | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                | some entry =>
+                    match entry.kind with
+                    | .file fileId =>
+                        match openFileLookup? openFiles fileId with
+                        | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                        | some desc =>
+                            if desc.path == "" then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else if proc.modules.any (fun e => e.1 == desc.path) then
+                              st := s'.setReg (x 0) (errnoValue eexist)
+                            else
+                              let modules' := proc.modules ++ [(desc.path, flags)]
+                              proc := { proc with modules := modules' }
+                              st := s'.setReg (x 0) 0
+                    | _ => st := s'.setReg (x 0) (errnoValue ebadf)
+            else if nr == Linux.sysDeleteModule then
+              let namePtr := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if proc.euid != 0 then
+                st := s'.setReg (x 0) (errnoValue eperm)
+              else if (flags &&& ~~~Linux.deleteModuleSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else if namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem namePtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some name =>
+                    if name == "" then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if !(proc.modules.any (fun e => e.1 == name)) then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let modules' := proc.modules.filter (fun e => e.1 != name)
+                      proc := { proc with modules := modules' }
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMovePages then
+              let targetPid := s'.getReg (x 0)
+              let count := s'.getReg (x 1)
+              let pagesPtr := s'.getReg (x 2)
+              let nodesPtr := s'.getReg (x 3)
+              let statusPtr := s'.getReg (x 4)
+              let flags := s'.getReg (x 5)
+              if (flags &&& ~~~Linux.movePagesSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let tid := if targetPid == 0 then proc.pid else targetPid
+                match findProcess? processes tid with
+                | none => st := s'.setReg (x 0) (errnoValue esrch)
+                | some target =>
+                    if proc.euid != 0 && proc.euid != target.euid then
+                      st := s'.setReg (x 0) (errnoValue eperm)
+                    else if count > Linux.movePagesMaxCount then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if count == 0 then
+                      st := s'.setReg (x 0) 0
+                    else if pagesPtr == 0 || statusPtr == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let result := (List.range count.toNat).foldl
+                        (fun (acc : Option Memory) (i : Nat) =>
+                          match acc with
+                          | none => none
+                          | some mem =>
+                              if nodesPtr != 0 &&
+                                  (s'.mem.read32
+                                    (nodesPtr + UInt64.ofNat (i * 4))).toUInt64 >=
+                                      Linux.movePagesMaxNode then
+                                none
+                              else
+                                some (mem.write32
+                                  (statusPtr + UInt64.ofNat (i * 4)) 0))
+                        (some s'.mem)
+                      match result with
+                      | none => st := s'.setReg (x 0) (errnoValue einval)
+                      | some mem' =>
+                          st := { (s'.setReg (x 0) 0) with mem := mem' }
             else if nr == Linux.sysSetMempolicy then
               let mode := s'.getReg (x 0)
               let nodemask := s'.getReg (x 1)

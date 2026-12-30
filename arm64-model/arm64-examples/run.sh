@@ -712,6 +712,12 @@ set +e; "$runner" "$tmp/keys_handles"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "keys_handles failed: exit=$rc" >&2; exit 1; }
 echo "ok keys_handles: exit=$rc"
 
+# admin: chroot/pivot_root/setns/ptrace/syslog/quotactl/kexec/modules/move_pages core
+build "$here/syscalls/admin.S" "$tmp/admin"
+set +e; "$runner" "$tmp/admin"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "admin failed: exit=$rc" >&2; exit 1; }
+echo "ok admin: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

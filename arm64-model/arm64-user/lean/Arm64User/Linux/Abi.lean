@@ -1291,4 +1291,96 @@ def waitidArgError? (idtype selectId infop options : UInt64) : Option UInt64 :=
 
 def errnoOf (v : UInt64) : UInt64 := 0 - v
 
+
+/-- chroot/pivot_root/setns/ptrace/syslog/quotactl/kexec/module/move_pages core ABI. -/
+abbrev eio : UInt64 := 5
+abbrev sysPivotRoot : UInt64 := 41
+abbrev sysChroot : UInt64 := 51
+abbrev sysQuotactl : UInt64 := 60
+abbrev sysKexecLoad : UInt64 := 104
+abbrev sysInitModule : UInt64 := 105
+abbrev sysDeleteModule : UInt64 := 106
+abbrev sysSyslog : UInt64 := 116
+abbrev sysPtrace : UInt64 := 117
+abbrev sysMovePages : UInt64 := 239
+abbrev sysSetns : UInt64 := 268
+abbrev sysKexecFileLoad : UInt64 := 294
+abbrev sysFinitModule : UInt64 := 313
+
+abbrev ptraceTraceme : UInt64 := 0
+abbrev ptracePeekText : UInt64 := 1
+abbrev ptracePeekData : UInt64 := 2
+abbrev ptracePokeText : UInt64 := 4
+abbrev ptracePokeData : UInt64 := 5
+abbrev ptraceCont : UInt64 := 7
+abbrev ptraceKill : UInt64 := 8
+abbrev ptraceAttach : UInt64 := 16
+abbrev ptraceDetach : UInt64 := 17
+abbrev ptraceSeize : UInt64 := 16902
+
+def ptraceRequestValid (req : UInt64) : Bool :=
+  req == ptraceTraceme || req == ptracePeekText || req == ptracePeekData ||
+  req == ptracePokeText || req == ptracePokeData || req == ptraceCont ||
+  req == ptraceKill || req == ptraceAttach || req == ptraceDetach ||
+  req == ptraceSeize
+
+abbrev syslogActionClose : UInt64 := 0
+abbrev syslogActionOpen : UInt64 := 1
+abbrev syslogActionRead : UInt64 := 2
+abbrev syslogActionReadAll : UInt64 := 3
+abbrev syslogActionReadClear : UInt64 := 4
+abbrev syslogActionClear : UInt64 := 5
+abbrev syslogActionConsoleOff : UInt64 := 6
+abbrev syslogActionConsoleOn : UInt64 := 7
+abbrev syslogActionConsoleLevel : UInt64 := 8
+abbrev syslogActionSizeUnread : UInt64 := 9
+abbrev syslogActionSizeBuffer : UInt64 := 10
+abbrev syslogBufferCapacity : UInt64 := 4096
+abbrev syslogDefaultLength : UInt64 := 23
+abbrev syslogDefaultMessage : String := "arm64-model kernel log\n"
+
+def syslogActionValid (action : UInt64) : Bool :=
+  action <= syslogActionSizeBuffer
+
+abbrev quotaSync : UInt64 := 0x800001
+abbrev quotaOn : UInt64 := 0x800002
+abbrev quotaOff : UInt64 := 0x800003
+abbrev quotaGetInfo : UInt64 := 0x800005
+abbrev quotaSetInfo : UInt64 := 0x800006
+abbrev quotaGetQuota : UInt64 := 0x800007
+abbrev quotaSetQuota : UInt64 := 0x800008
+abbrev quotaGetNextQuota : UInt64 := 0x800009
+abbrev quotaCmdShift : UInt64 := 8
+abbrev quotaTypeMask : UInt64 := 0xFF
+abbrev quotaMaxType : UInt64 := 2
+
+def quotaCmdValid (cmd : UInt64) : Bool :=
+  let base := cmd >>> quotaCmdShift
+  let qtype := cmd &&& quotaTypeMask
+  qtype <= quotaMaxType &&
+    (base == quotaSync || base == quotaOn || base == quotaOff ||
+     base == quotaGetInfo || base == quotaSetInfo || base == quotaGetQuota ||
+     base == quotaSetQuota || base == quotaGetNextQuota)
+
+abbrev kexecArchMask : UInt64 := 0xFFFF0000
+abbrev kexecArchAarch64 : UInt64 := 0x00B70000
+abbrev kexecLoadFlagsMask : UInt64 := 0x00000007
+abbrev kexecMaxSegments : UInt64 := 64
+abbrev kexecFileSupportedFlagsMask : UInt64 := 0x00000007
+
+abbrev moduleInitIgnoreModversions : UInt64 := 1
+abbrev moduleInitIgnoreVermagic : UInt64 := 2
+abbrev moduleInitCompressedFile : UInt64 := 4
+abbrev moduleInitSupportedFlagsMask : UInt64 := 7
+abbrev deleteModuleONonblock : UInt64 := 0x800
+abbrev deleteModuleOTrunc : UInt64 := 0x200
+abbrev deleteModuleSupportedFlagsMask : UInt64 := 0xA00
+abbrev moduleNameMaxLen : UInt64 := 64
+
+abbrev movePagesMFMove : UInt64 := 2
+abbrev movePagesMFMoveAll : UInt64 := 4
+abbrev movePagesSupportedFlagsMask : UInt64 := 6
+abbrev movePagesMaxCount : UInt64 := 1024
+abbrev movePagesMaxNode : UInt64 := 64
+
 end Arm64User.Linux

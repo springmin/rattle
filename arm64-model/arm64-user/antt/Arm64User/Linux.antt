@@ -2273,3 +2273,134 @@ abbrev pub fileHandleRequiredSize : ℕ
 fileHandleRequiredSize = 8
 abbrev pub estale : ℕ
 estale = 116
+
+abbrev pub eio : ℕ
+eio = 5
+abbrev pub sysPivotRoot : ℕ
+sysPivotRoot = 41
+abbrev pub sysChroot : ℕ
+sysChroot = 51
+abbrev pub sysQuotactl : ℕ
+sysQuotactl = 60
+abbrev pub sysKexecLoad : ℕ
+sysKexecLoad = 104
+abbrev pub sysInitModule : ℕ
+sysInitModule = 105
+abbrev pub sysDeleteModule : ℕ
+sysDeleteModule = 106
+abbrev pub sysSyslog : ℕ
+sysSyslog = 116
+abbrev pub sysPtrace : ℕ
+sysPtrace = 117
+abbrev pub sysMovePages : ℕ
+sysMovePages = 239
+abbrev pub sysSetns : ℕ
+sysSetns = 268
+abbrev pub sysKexecFileLoad : ℕ
+sysKexecFileLoad = 294
+abbrev pub sysFinitModule : ℕ
+sysFinitModule = 313
+abbrev pub ptraceTraceme : ℕ
+ptraceTraceme = 0
+abbrev pub ptracePeekText : ℕ
+ptracePeekText = 1
+abbrev pub ptracePeekData : ℕ
+ptracePeekData = 2
+abbrev pub ptracePokeText : ℕ
+ptracePokeText = 4
+abbrev pub ptracePokeData : ℕ
+ptracePokeData = 5
+abbrev pub ptraceCont : ℕ
+ptraceCont = 7
+abbrev pub ptraceKill : ℕ
+ptraceKill = 8
+abbrev pub ptraceAttach : ℕ
+ptraceAttach = 16
+abbrev pub ptraceDetach : ℕ
+ptraceDetach = 17
+abbrev pub ptraceSeize : ℕ
+ptraceSeize = 16902
+abbrev pub syslogActionClose : ℕ
+syslogActionClose = 0
+abbrev pub syslogActionOpen : ℕ
+syslogActionOpen = 1
+abbrev pub syslogActionRead : ℕ
+syslogActionRead = 2
+abbrev pub syslogActionReadAll : ℕ
+syslogActionReadAll = 3
+abbrev pub syslogActionReadClear : ℕ
+syslogActionReadClear = 4
+abbrev pub syslogActionClear : ℕ
+syslogActionClear = 5
+abbrev pub syslogActionConsoleOff : ℕ
+syslogActionConsoleOff = 6
+abbrev pub syslogActionConsoleOn : ℕ
+syslogActionConsoleOn = 7
+abbrev pub syslogActionConsoleLevel : ℕ
+syslogActionConsoleLevel = 8
+abbrev pub syslogActionSizeUnread : ℕ
+syslogActionSizeUnread = 9
+abbrev pub syslogActionSizeBuffer : ℕ
+syslogActionSizeBuffer = 10
+abbrev pub syslogBufferCapacity : ℕ
+syslogBufferCapacity = 4096
+abbrev pub syslogDefaultLength : ℕ
+syslogDefaultLength = 23
+abbrev pub quotaSync : ℕ
+quotaSync = 8388609
+abbrev pub quotaOn : ℕ
+quotaOn = 8388610
+abbrev pub quotaOff : ℕ
+quotaOff = 8388611
+abbrev pub quotaGetInfo : ℕ
+quotaGetInfo = 8388613
+abbrev pub quotaSetInfo : ℕ
+quotaSetInfo = 8388614
+abbrev pub quotaGetQuota : ℕ
+quotaGetQuota = 8388615
+abbrev pub quotaSetQuota : ℕ
+quotaSetQuota = 8388616
+abbrev pub quotaGetNextQuota : ℕ
+quotaGetNextQuota = 8388617
+abbrev pub quotaCmdShift : ℕ
+quotaCmdShift = 8
+abbrev pub quotaTypeMask : ℕ
+quotaTypeMask = 255
+abbrev pub quotaMaxType : ℕ
+quotaMaxType = 2
+abbrev pub kexecArchMask : ℕ
+kexecArchMask = 4294901760
+abbrev pub kexecArchAarch64 : ℕ
+kexecArchAarch64 = 12058624
+abbrev pub kexecLoadFlagsMask : ℕ
+kexecLoadFlagsMask = 7
+abbrev pub kexecMaxSegments : ℕ
+kexecMaxSegments = 64
+abbrev pub kexecFileSupportedFlagsMask : ℕ
+kexecFileSupportedFlagsMask = 7
+abbrev pub moduleInitIgnoreModversions : ℕ
+moduleInitIgnoreModversions = 1
+abbrev pub moduleInitIgnoreVermagic : ℕ
+moduleInitIgnoreVermagic = 2
+abbrev pub moduleInitCompressedFile : ℕ
+moduleInitCompressedFile = 4
+abbrev pub moduleInitSupportedFlagsMask : ℕ
+moduleInitSupportedFlagsMask = 7
+abbrev pub deleteModuleONonblock : ℕ
+deleteModuleONonblock = 2048
+abbrev pub deleteModuleOTrunc : ℕ
+deleteModuleOTrunc = 512
+abbrev pub deleteModuleSupportedFlagsMask : ℕ
+deleteModuleSupportedFlagsMask = 2560
+abbrev pub moduleNameMaxLen : ℕ
+moduleNameMaxLen = 64
+abbrev pub movePagesMFMove : ℕ
+movePagesMFMove = 2
+abbrev pub movePagesMFMoveAll : ℕ
+movePagesMFMoveAll = 4
+abbrev pub movePagesSupportedFlagsMask : ℕ
+movePagesSupportedFlagsMask = 6
+abbrev pub movePagesMaxCount : ℕ
+movePagesMaxCount = 1024
+abbrev pub movePagesMaxNode : ℕ
+movePagesMaxNode = 64
