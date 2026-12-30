@@ -1092,8 +1092,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       .running (tickAndService (executeDcSetWay m s op rt) 1)
   | .atOp s op rt =>
       .running (tickAndService (executeAtOp m s op rt) 1)
-  | .wait s isWfe =>
-      .running (tickAndService (executeWait m s isWfe) 1)
+  | .wait s kind timeout =>
+      .running (tickAndService (executeWait m s kind timeout) 1)
   | .gcs s op =>
       .running (tickAndService (executeGcs m s op) 1)
 

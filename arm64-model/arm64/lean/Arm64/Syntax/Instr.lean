@@ -110,6 +110,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive BarrierKind where
   | dmb | dsb | isb | sb
+  | wfet | wfit
 deriving DecidableEq, Repr, Inhabited
 
 inductive LogicImmKind where

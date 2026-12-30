@@ -30,7 +30,7 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .dcZva s' rt => run? (dcZvaState s' rt) n
     | .dcSetWay s' _ _ => run? s' n
     | .atOp _ _ _ => .fault "AT requires the system-state executor"
-    | .wait s' _ => run? s' n
+    | .wait s' _ _ => run? s' n
     | .gcs _ _ => .fault "GCS requires the system-state executor"
     | .svc s' _ =>
         let nr := s'.getReg (x 8)

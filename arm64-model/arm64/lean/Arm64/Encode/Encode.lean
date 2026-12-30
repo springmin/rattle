@@ -5836,6 +5836,8 @@ def encode (i : Instr) : UInt32 :=
               | .dsb => (0xD503309F : UInt32) ||| ((option &&& 0xF) <<< 8)
               | .isb => (0xD50330DF : UInt32) ||| ((option &&& 0xF) <<< 8)
               | .sb => (0xD50330FF : UInt32)
+              | .wfet => (0xD5031000 : UInt32) ||| (option &&& 31)
+              | .wfit => (0xD5031020 : UInt32) ||| (option &&& 31)
           | .clrex imm =>
               (0xD503305F : UInt32) ||| ((imm &&& 0xF) <<< 8)
           | .hint imm =>

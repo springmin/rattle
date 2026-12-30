@@ -1267,6 +1267,12 @@ set +e; "$runner" "$tmp/cssc"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "cssc failed: exit=$rc" >&2; exit 1; }
 echo "ok cssc: exit=$rc"
 
+# wfxt: FEAT_WFxT WFET/WFIT timed wait instructions are sequential no-ops
+build_arch armv8.7-a "$here/arith/wfxt.S" "$tmp/wfxt"
+set +e; "$runner" "$tmp/wfxt"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "wfxt failed: exit=$rc" >&2; exit 1; }
+echo "ok wfxt: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

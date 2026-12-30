@@ -3481,6 +3481,10 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.barrierOp .sb 0)))
   else if (w &&& 0xFFFFF0FF) = 0xD503305F then
     some (.vFp (.misc (.clrex (field w 8 4))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5031000 then
+    some (.vFp (.misc (.barrierOp .wfet (field w 0 5))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5031020 then
+    some (.vFp (.misc (.barrierOp .wfit (field w 0 5))))
   else if w = 0xD500401F then
     some (.vFp (.misc (.smeZtOp (.condFlag .cfinv))))
   else if w = 0xD500405F then

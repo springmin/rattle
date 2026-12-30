@@ -44,6 +44,8 @@ pub data BarrierKind : Type 0 where
   dsb : BarrierKind
   isb : BarrierKind
   sb : BarrierKind
+  wfet : BarrierKind
+  wfit : BarrierKind
 
 pub data LogicImmKind : Type 0 where
   and : LogicImmKind
@@ -5712,3 +5714,21 @@ abbrev pub ctzXEncoding : ℕ
 ctzXEncoding = 0xDAC01820
 abbrev pub cntWEncoding : ℕ
 cntWEncoding = 0x5AC01C20
+
+-- FEAT_WFxT WFET/WFIT encodings and WFx trap ESR.
+abbrev pub wfetBase : ℕ
+wfetBase = 0xD5031000
+abbrev pub wfitBase : ℕ
+wfitBase = 0xD5031020
+abbrev pub wfxtMask : ℕ
+wfxtMask = 0xFFFFFFE0
+abbrev pub wfetX5Encoding : ℕ
+wfetX5Encoding = 0xD5031005
+abbrev pub wfitX5Encoding : ℕ
+wfitX5Encoding = 0xD5031025
+abbrev pub wfetXzrEncoding : ℕ
+wfetXzrEncoding = 0xD503101F
+abbrev pub wfitXzrEncoding : ℕ
+wfitXzrEncoding = 0xD503103F
+abbrev pub wfxtEsrBase : ℕ
+wfxtEsrBase = 0x07E00000

@@ -3312,7 +3312,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 waitingPipeRead := threadPipeRead
                 restartPc := threadRestartPc }
               current := (idx + 1) % threads.size
-        | .wait s' _ =>
+        | .wait s' _ _ =>
             proc := { proc with mem := s'.mem }
             processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with

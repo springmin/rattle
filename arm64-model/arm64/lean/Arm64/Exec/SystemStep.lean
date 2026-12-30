@@ -132,14 +132,31 @@ def executeTlbi (m : MachineState) (s : State) (isVa isInner : Bool)
 /-- ESR_EL2 value for a trapped WFI/WFE instruction (EC=0x01). -/
 def esrForWaitTrap : UInt32 := 0x06000000
 
-/-- Execute a WFI/WFE instruction, applying the EL1/EL2/EL3 trap matrix. -/
-def executeWait (m : MachineState) (s : State) (isWfe : Bool) : MachineState :=
+/-- ESR_ELx for a trapped WFET/WFIT: EC=0x01, IL=1, CV=1, COND=0xE,
+    RV=1, RN=Xt and TI=3 (WFET) or 2 (WFIT). -/
+def esrForWfxtTrap (isWfe : Bool) (rt : Reg) : UInt32 :=
+  (0x07E00000 : UInt32) ||| (if isWfe then (3 : UInt32) else 2) |||
+    ((1 : UInt32) <<< 2) ||| ((rt.val.toUInt32 &&& 31) <<< 5)
+
+/-- Execute a WFI/WFE or timed WFET/WFIT instruction, applying the
+    EL1/EL2/EL3 trap matrix. WFxT instructions that have already reached
+    their timeout value complete without trapping. -/
+def executeWait (m : MachineState) (s : State) (kind : WaitKind)
+    (timeout : UInt64) : MachineState :=
   let m' := { m with cpu := s }
-  match waitTrapTarget m' isWfe with
-  | .none => m'
-  | .toEl1 => takeException m' .synchronous .lowerA64 esrForWaitTrap
-  | .toEl2 => takeExceptionToEl2 m' .synchronous .lowerA64 esrForWaitTrap
-  | .toEl3 => takeExceptionToEl3 m' .synchronous .lowerA64 esrForWaitTrap
+  let isWfe := kind.isWfe
+  let timed := kind.rn?.isSome
+  if timed && m'.vtimer.cntpct >= timeout then m'
+  else
+    let esr : UInt32 :=
+      match kind.rn? with
+      | some rt => esrForWfxtTrap isWfe rt
+      | none => esrForWaitTrap
+    match waitTrapTarget m' isWfe with
+    | .none => m'
+    | .toEl1 => takeException m' .synchronous .lowerA64 esr
+    | .toEl2 => takeExceptionToEl2 m' .synchronous .lowerA64 esr
+    | .toEl3 => takeExceptionToEl3 m' .synchronous .lowerA64 esr
 
 /-- ESR_EL2 value for an extended TLBI operation trapped by HCR_EL2.TTLB. -/
 def esrForTlbiOpTrap (op2 : UInt32) (isInner : Bool) (rt : Reg) : UInt32 :=
@@ -1817,8 +1834,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
       .running (advance (executeDcSetWay m s op rt))
   | .atOp s op rt =>
       .running (advance (executeAtOp m s op rt))
-  | .wait s isWfe =>
-      .running (advance (executeWait m s isWfe))
+  | .wait s kind timeout =>
+      .running (advance (executeWait m s kind timeout))
   | .gcs s op =>
       .running (advance (executeGcs m s op))
   | .svc s imm =>

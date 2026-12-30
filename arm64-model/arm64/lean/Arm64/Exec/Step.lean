@@ -7,6 +7,19 @@ import Arm64.Crypto.Sm4
 
 namespace Arm64
 
+inductive WaitKind where
+  | wfi | wfe
+  | wfit (rt : Reg) | wfet (rt : Reg)
+deriving DecidableEq, Repr, Inhabited
+
+def WaitKind.isWfe : WaitKind → Bool
+  | .wfe | .wfet _ => true
+  | _ => false
+
+def WaitKind.rn? : WaitKind → Option Reg
+  | .wfit rt | .wfet rt => some rt
+  | _ => none
+
 inductive Outcome where
   | running (s : State)
   | halted (code : Int)
@@ -24,7 +37,7 @@ inductive Outcome where
   | dcZva (s : State) (rt : Reg)
   | dcSetWay (s : State) (op : UInt32) (rt : Reg)
   | atOp (s : State) (op : AtOp) (rt : Reg)
-  | wait (s : State) (isWfe : Bool)
+  | wait (s : State) (kind : WaitKind) (timeout : UInt64)
   | gcs (s : State) (op : GcsOp)
 
 /-- Default DC ZVA block size (DCZID_EL0.BS = 4 gives 64 bytes). -/
@@ -11567,7 +11580,8 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
   | .dcZva s rt => .dcZva { s with sve := { s.sve with vl := vl } } rt
   | .dcSetWay s op rt => .dcSetWay { s with sve := { s.sve with vl := vl } } op rt
   | .atOp s op rt => .atOp { s with sve := { s.sve with vl := vl } } op rt
-  | .wait s isWfe => .wait { s with sve := { s.sve with vl := vl } } isWfe
+  | .wait s kind timeout =>
+      .wait { s with sve := { s.sve with vl := vl } } kind timeout
   | .gcs s op => .gcs { s with sve := { s.sve with vl := vl } } op
 
 /-- BTypeNext for an indirect BR/BRAA-family instruction. -/
@@ -15003,11 +15017,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let next2 :=
                 if mode == .offset then next1 else next1.setReg rn addr true
               .running next2
-          | .barrierOp _ _ => .running next
+          | .barrierOp kind option =>
+              match kind with
+              | .wfet =>
+                  let rt := x option.toNat
+                  .wait next (.wfet rt) (s.getReg rt)
+              | .wfit =>
+                  let rt := x option.toNat
+                  .wait next (.wfit rt) (s.getReg rt)
+              | _ => .running next
           | .clrex _ => .running { next with exclusive := none }
           | .hint imm =>
-              if imm == 3 then .wait next false
-              else if imm == 2 then .wait next true
+              if imm == 3 then .wait next .wfi 0
+              else if imm == 2 then .wait next .wfe 0
               else .running next
           | .hvc imm16 => .hvc next imm16
           | .smc imm16 => .smc next imm16
