@@ -267,6 +267,7 @@ pub data SysRegId : Type 0 where
   gmidEl1 : SysRegId
   parEl1 : SysRegId
   midrEl1 : SysRegId
+  mpidrEl1 : SysRegId
   idAa64Pfr0El1 : SysRegId
   idAa64Mmfr0El1 : SysRegId
   idAa64Isar0El1 : SysRegId
@@ -356,6 +357,7 @@ sysRegCode dczidEl0 = 0xD53B00E0
 sysRegCode gmidEl1 = 0xD5390080
 sysRegCode parEl1 = 0xD5387400
 sysRegCode midrEl1 = 0xD5380000
+sysRegCode mpidrEl1 = 0xD53800A0
 sysRegCode idAa64Pfr0El1 = 0xD5380400
 sysRegCode idAa64Mmfr0El1 = 0xD5380700
 sysRegCode idAa64Isar0El1 = 0xD5380600

@@ -211,6 +211,7 @@ def Chip.applyToMachine (c : Chip) (m : MachineState) : MachineState :=
 def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
   match id with
   | .midrEl1 => some c.midr
+  | .mpidrEl1 => some 0x80000000
   | .idAa64Pfr0El1 => some c.idAa64Pfr0El1
   | .idAa64Mmfr0El1 => some c.idAa64Mmfr0El1
   | .idAa64Isar0El1 => some c.idAa64Isar0El1

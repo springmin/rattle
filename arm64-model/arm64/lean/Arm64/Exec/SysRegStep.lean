@@ -102,6 +102,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .parEl1 => m.sys.fgt2.parEl1
   | .gmidEl1 => m.sys.mte.gmidEl1
   | .midrEl1 => m.sys.fgt2.midrEl1
+  | .mpidrEl1 => m.sys.fgt2.mpidrEl1
   | .idAa64Pfr0El1 => m.sys.idAa64Pfr0El1
   | .idAa64Mmfr0El1 => m.sys.idAa64Mmfr0El1
   | .idAa64Isar0El1 => m.sys.idAa64Isar0El1
@@ -596,7 +597,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
   | .parEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with parEl1 := v } } }
-  | .dczidEl0 | .gmidEl1 | .midrEl1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
+  | .dczidEl0 | .gmidEl1 | .midrEl1 | .mpidrEl1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
   | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1

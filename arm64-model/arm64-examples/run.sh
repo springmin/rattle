@@ -400,6 +400,12 @@ set +e; "$runner" "$tmp/user_sysreg"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "user_sysreg failed: exit=$rc" >&2; exit 1; }
 echo "ok user_sysreg: exit=$rc"
 
+# mpidr: MRS MPIDR_EL1 returns the emulated UP/MT identifier value
+build "$here/syscalls/mpidr.S" "$tmp/mpidr"
+set +e; "$runner" "$tmp/mpidr"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mpidr failed: exit=$rc" >&2; exit 1; }
+echo "ok mpidr: exit=$rc"
+
 # prctl: PR_SET/GET_NAME, PDEATHSIG, DUMPABLE option/value validation
 build "$here/syscalls/prctl.S" "$tmp/prctl"
 set +e; "$runner" "$tmp/prctl"; rc=$?; set -e
@@ -2622,6 +2628,12 @@ build_arch armv8.5-a+memtag "$here/signals/dc_priv_el0.S" "$tmp/dc_priv_el0"
 set +e; "$runner" "$tmp/dc_priv_el0"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "dc_priv_el0 failed: exit=$rc" >&2; exit 1; }
 echo "ok dc_priv_el0: exit=$rc"
+
+# spsel_el0: EL0 MRS/MSR SPSel is UNDEFINED/SIGILL (EL1-only register)
+build_arch armv8.5-a "$here/signals/spsel_el0.S" "$tmp/spsel_el0"
+set +e; "$runner" "$tmp/spsel_el0"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "spsel_el0 failed: exit=$rc" >&2; exit 1; }
+echo "ok spsel_el0: exit=$rc"
 
 # thread_futex: clone threads + futex WAIT/WAKE + CLEAR_TID
 build "$here/threads/thread_futex.S" "$tmp/thread_futex"

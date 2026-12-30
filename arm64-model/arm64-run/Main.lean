@@ -2987,13 +2987,83 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
             IO.eprintln "arm64-run: PACFail exception encountered"
             return 1
         | .sysRead s' rd id =>
-            match runnerReadSysReg? chip s' threadTpidrEl0 id with
-            | some v =>
-                let s'' := s'.setReg rd v
-                proc := { proc with mem := s''.mem }
+            if id == .spsel then
+              let info : SigInfo := {
+                code := 1
+                addr := st.pc
+                hasAddr := true
+                esr := (0x02000000 : UInt64) }
+              let signo := Linux.sigIll
+              threadSignals := { threadSignals with
+                pending := threadSignals.pending ||| sigBit signo
+                blocked := threadSignals.blocked &&& ~~~(sigBit signo) }
+              threadSigMeta := installSigInfo threadSigMeta signo info
+              proc := { proc with mem := st.mem }
+              processes := propagateVm processes proc
+              threads := threads.set! idx { threads[idx]! with
+                cpu := st
+                clearTid := threadClearTid
+                robustListHead := threadRobustHead
+                robustListLen := threadRobustLen
+                rseqArea := threadRseqArea
+                tpidrEl0 := threadTpidrEl0
+                rseqLen := threadRseqLen
+                rseqSig := threadRseqSig
+                signals := threadSignals
+                sigMeta := threadSigMeta
+                sigQueue := threadSigQueue
+                altStack := threadAlt
+                waitingFutex := threadWaiting
+                waitingWait4 := threadWait4
+                waitingWaitid := threadWaitid
+                waitingPipeRead := threadPipeRead
+                restartPc := threadRestartPc }
+              current := (idx + 1) % threads.size
+            else
+              match runnerReadSysReg? chip s' threadTpidrEl0 id with
+              | some v =>
+                  let s'' := s'.setReg rd v
+                  proc := { proc with mem := s''.mem }
+                  processes := propagateVm processes proc
+                  threads := threads.set! idx { threads[idx]! with
+                    cpu := s''
+                    clearTid := threadClearTid
+                    robustListHead := threadRobustHead
+                    robustListLen := threadRobustLen
+                    rseqArea := threadRseqArea
+                    tpidrEl0 := threadTpidrEl0
+                    rseqLen := threadRseqLen
+                    rseqSig := threadRseqSig
+                    signals := threadSignals
+                    sigMeta := threadSigMeta
+                    sigQueue := threadSigQueue
+                    altStack := threadAlt
+                    waitingFutex := threadWaiting
+                    waitingWait4 := threadWait4
+                    waitingWaitid := threadWaitid
+                    waitingPipeRead := threadPipeRead
+                    restartPc := threadRestartPc }
+                  current := (idx + 1) % threads.size
+              | none =>
+                  IO.eprintln s!"arm64-run: unsupported MRS system register {repr id}"
+                  return 1
+        | .sysWrite s' id rn =>
+            match id with
+            | .spsel =>
+                let info : SigInfo := {
+                  code := 1
+                  addr := st.pc
+                  hasAddr := true
+                  esr := (0x02000000 : UInt64) }
+                let signo := Linux.sigIll
+                threadSignals := { threadSignals with
+                  pending := threadSignals.pending ||| sigBit signo
+                  blocked := threadSignals.blocked &&& ~~~(sigBit signo) }
+                threadSigMeta := installSigInfo threadSigMeta signo info
+                proc := { proc with mem := st.mem }
                 processes := propagateVm processes proc
                 threads := threads.set! idx { threads[idx]! with
-                  cpu := s''
+                  cpu := st
                   clearTid := threadClearTid
                   robustListHead := threadRobustHead
                   robustListLen := threadRobustLen
@@ -3011,11 +3081,6 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   waitingPipeRead := threadPipeRead
                   restartPc := threadRestartPc }
                 current := (idx + 1) % threads.size
-            | none =>
-                IO.eprintln s!"arm64-run: unsupported MRS system register {repr id}"
-                return 1
-        | .sysWrite s' id rn =>
-            match id with
             | .nzcv =>
                 let s'' := { s' with flags := unpackRunnerFlags (s'.getReg rn) }
                 proc := { proc with mem := s''.mem }

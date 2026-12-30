@@ -1114,7 +1114,7 @@ inductive SysRegId where
   | cntpTvalEl02 | cntpCtlEl02 | cntpCvalEl02
   | cntvTvalEl02 | cntvCtlEl02 | cntvCvalEl02
   | dczidEl0
-  | midrEl1
+  | midrEl1 | mpidrEl1
   | idAa64Pfr0El1 | idAa64Mmfr0El1 | idAa64Isar0El1
   | idAa64Pfr1El1 | idAa64Dfr0El1 | idAa64Isar1El1 | idAa64Isar2El1
   | idAa64Mmfr1El1 | idAa64Mmfr2El1 | idAa64Zfr0El1 | idAa64Smfr0El1
@@ -1262,6 +1262,7 @@ def SysRegId.code : SysRegId → UInt32
   | .cntvCvalEl02 => 0xD53DE340
   | .dczidEl0 => 0xD53B00E0
   | .midrEl1 => 0xD5380000
+  | .mpidrEl1 => 0xD53800A0
   | .idAa64Pfr0El1 => 0xD5380400
   | .idAa64Mmfr0El1 => 0xD5380700
   | .idAa64Isar0El1 => 0xD5380600

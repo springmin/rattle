@@ -104,6 +104,8 @@ deriving DecidableEq, Repr, Inhabited
 structure Fgt2Regs where
   /-- MIDR_EL1 provisioned by the active chip profile. -/
   midrEl1 : UInt64 := 0x410FD490
+  /-- MPIDR_EL1 reset/emulated value (UP, multi-threading bit set). -/
+  mpidrEl1 : UInt64 := 0x80000000
   pfarEl1 : UInt64 := 0
   /-- PAR_EL1 physical address translation result. -/
   parEl1 : UInt64 := 0
@@ -2877,7 +2879,7 @@ inductive SysRegClass where
 deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
-  | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl | .spsel
+  | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl
   | .svcr | .fpmr | .tco | .dit | .ssbs | .porEl0
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
@@ -2888,7 +2890,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0
   | .gmidEl1 | .parEl1 => .el1
-  | .midrEl1
+  | .midrEl1 | .mpidrEl1 | .spsel
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1
   | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Isar1El1 | .idAa64Isar2El1
   | .idAa64Mmfr1El1 | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
@@ -3229,6 +3231,8 @@ def fgtReadBit? : SysRegId → Option Nat
   | .lorNEl1 => some 22
   | .lorSaEl1 => some 23
   | .mairEl1 => some 24
+  | .midrEl1 => some 25
+  | .mpidrEl1 => some 26
   | .revidrEl1 => some 28
   | .sctlrEl1 | .sctlr2El1 => some 29
   | .accdataEl1 => some 50
