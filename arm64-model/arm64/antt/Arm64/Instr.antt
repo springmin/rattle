@@ -38,6 +38,7 @@ pub data PairMode : Type 0 where
   offset : PairMode
   pre : PairMode
   post : PairMode
+  noAlloc : PairMode
 
 pub data BarrierKind : Type 0 where
   dmb : BarrierKind
@@ -5732,3 +5733,23 @@ abbrev pub wfitXzrEncoding : ℕ
 wfitXzrEncoding = 0xD503103F
 abbrev pub wfxtEsrBase : ℕ
 wfxtEsrBase = 0x07E00000
+
+-- Integer LDNP/STNP no-allocate pair load/store encodings.
+abbrev pub ldnp32Base : ℕ
+ldnp32Base = 0x28400000
+abbrev pub stnp32Base : ℕ
+stnp32Base = 0x28000000
+abbrev pub ldnp64Base : ℕ
+ldnp64Base = 0xA8400000
+abbrev pub stnp64Base : ℕ
+stnp64Base = 0xA8000000
+abbrev pub ldnpIntMask : ℕ
+ldnpIntMask = 0xFFC00000
+abbrev pub ldnpWEncoding : ℕ
+ldnpWEncoding = 0x28410861
+abbrev pub stnpWEncoding : ℕ
+stnpWEncoding = 0x28010861
+abbrev pub ldnpXEncoding : ℕ
+ldnpXEncoding = 0xA8410861
+abbrev pub stnpXEncoding : ℕ
+stnpXEncoding = 0xA8010861

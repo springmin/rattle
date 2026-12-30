@@ -266,20 +266,27 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
         match mmuStore32Cached m va (m.cpu.fp.getS rt).toUInt64 with
         | .ok _ m' => mmuNextOk m' pc
         | .fault m' _ => .running m'
-    | some (.ldp64 rt rt2 rn imm7) =>
-        let va := pairAddress (m.cpu.getReg rn true) imm7
+    | some (.ldp64 mode rt rt2 rn imm7) =>
+        let base := m.cpu.getReg rn true
+        let va := if mode == .post then base else pairAddress base imm7
         match mmuLoad64Cached m va with
         | .ok v1 m1 =>
             match mmuLoad64Cached m1 (va + 8) with
-            | .ok v2 m2 => mmuNextOk ((m2.setReg rt v1).setReg rt2 v2) pc
+            | .ok v2 m2 =>
+                let m3 := (m2.setReg rt v1).setReg rt2 v2
+                if mode == .offset || mode == .noAlloc then mmuNextOk m3 pc
+                else mmuNextOk (m3.setReg rn (pairAddress base imm7) true) pc
             | .fault m2 _ => .running m2
         | .fault m1 _ => .running m1
-    | some (.stp64 rt rt2 rn imm7) =>
-        let va := pairAddress (m.cpu.getReg rn true) imm7
+    | some (.stp64 mode rt rt2 rn imm7) =>
+        let base := m.cpu.getReg rn true
+        let va := if mode == .post then base else pairAddress base imm7
         match mmuStore64Cached m va (m.cpu.getReg rt) with
         | .ok _ m1 =>
             match mmuStore64Cached m1 (va + 8) (m.cpu.getReg rt2) with
-            | .ok _ m2 => mmuNextOk m2 pc
+            | .ok _ m2 =>
+                if mode == .offset || mode == .noAlloc then mmuNextOk m2 pc
+                else mmuNextOk (m2.setReg rn (pairAddress base imm7) true) pc
             | .fault m2 _ => .running m2
         | .fault m1 _ => .running m1
     | some (.ldr64 rt rn imm12) =>

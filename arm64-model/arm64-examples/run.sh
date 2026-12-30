@@ -1279,6 +1279,12 @@ set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "memops2 failed: exit=$rc" >&2; exit 1; }
 echo "ok memops2: exit=$rc"
 
+# ldnp_stnp: integer LDNP/STNP W/X no-allocate pair loads/stores
+build "$here/memops/ldnp_stnp.S" "$tmp/ldnp_stnp"
+set +e; "$runner" "$tmp/ldnp_stnp"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "ldnp_stnp failed: exit=$rc" >&2; exit 1; }
+echo "ok ldnp_stnp: exit=$rc"
+
 # signed_loads: LDRSB/LDRSH W/X and LDRSW immediate/register-offset forms
 build "$here/memops/signed_loads.S" "$tmp/signed_loads"
 set +e; "$runner" "$tmp/signed_loads"; rc=$?; set -e

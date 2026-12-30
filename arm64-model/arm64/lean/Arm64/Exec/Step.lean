@@ -12549,7 +12549,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let v2 := (s.mem.read32 (loadAddr + 4)).toUInt64
               let next1 := (next.setReg rt v1).setReg rt2 v2
               let next2 :=
-                if mode == .offset then next1 else next1.setReg rn addr true
+                if mode == .offset || mode == .noAlloc then next1 else next1.setReg rn addr true
               .running next2
           | .stp32 mode rt rt2 rn imm7 =>
               let base := s.getReg rn true
@@ -12558,7 +12558,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let mem1 := s.mem.write32 storeAddr (s.getReg rt).toUInt32
               let mem2 := mem1.write32 (storeAddr + 4) (s.getReg rt2).toUInt32
               let next1 :=
-                if mode == .offset then next else next.setReg rn addr true
+                if mode == .offset || mode == .noAlloc then next else next.setReg rn addr true
               .running { next1 with mem := mem2 }
           | .ldurSigned bits rt rn imm9 =>
               let addr := se9Address (s.getReg rn true) imm9
@@ -15015,7 +15015,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let v2 := signExtend32 (s.mem.read32 (loadAddr + 4)).toUInt64
               let next1 := (next.setReg rt v1).setReg rt2 v2
               let next2 :=
-                if mode == .offset then next1 else next1.setReg rn addr true
+                if mode == .offset || mode == .noAlloc then next1 else next1.setReg rn addr true
               .running next2
           | .barrierOp kind option =>
               match kind with
@@ -15720,14 +15720,24 @@ def execCore (s : State) (i : Instr) : Outcome :=
       let mem1 := mem1.write64 (addr + 8) v1.hi
       let mem1 := mem1.write64 (addr + 16) v2.lo
       .running { next with mem := mem1.write64 (addr + 24) v2.hi }
-  | .ldp64 rt rt2 rn imm7 =>
-      let addr := pairAddress (s.getReg rn true) imm7
-      let next1 := next.setReg rt (s.mem.read64 addr)
-      .running (next1.setReg rt2 (s.mem.read64 (addr + 8)))
-  | .stp64 rt rt2 rn imm7 =>
-      let addr := pairAddress (s.getReg rn true) imm7
-      let mem1 := s.mem.write64 addr (s.getReg rt)
-      .running { next with mem := mem1.write64 (addr + 8) (s.getReg rt2) }
+  | .ldp64 mode rt rt2 rn imm7 =>
+      let base := s.getReg rn true
+      let addr := pairAddress base imm7
+      let loadAddr := if mode == .post then base else addr
+      let next1 := next.setReg rt (s.mem.read64 loadAddr)
+      let next2 := next1.setReg rt2 (s.mem.read64 (loadAddr + 8))
+      if mode == .offset || mode == .noAlloc then .running next2
+      else .running (next2.setReg rn addr true)
+  | .stp64 mode rt rt2 rn imm7 =>
+      let base := s.getReg rn true
+      let addr := pairAddress base imm7
+      let storeAddr := if mode == .post then base else addr
+      let mem1 := s.mem.write64 storeAddr (s.getReg rt)
+      let mem2 := mem1.write64 (storeAddr + 8) (s.getReg rt2)
+      if mode == .offset || mode == .noAlloc then
+        .running { next with mem := mem2 }
+      else
+        .running { (next.setReg rn addr true) with mem := mem2 }
   | .ldp64Pre rt rt2 rn imm7 =>
       let addr := pairAddress (s.getReg rn true) imm7
       let next1 := next.setReg rt (s.mem.read64 addr)

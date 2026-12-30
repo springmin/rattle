@@ -9,13 +9,13 @@ theorem adrp_encodes : encode (.adrp (x 1) 1) = 0xB0000001 := by decide +kernel
 theorem ldr_lit_encodes : encode (.ldrLiteral64 (x 2) 4) = 0x58000082 := by decide +kernel
 theorem movn_encodes : encode (.movn (x 0) 5 1) = 0x92A000A0 := by decide +kernel
 theorem stp_encodes :
-    encode (.stp64 (x 29) (x 30) sp 0x7E) = 0xA93F7BFD := by decide +kernel
+    encode (.stp64 .offset (x 29) (x 30) sp 0x7E) = 0xA93F7BFD := by decide +kernel
 theorem stp_pre_encodes :
     encode (.stp64Pre (x 29) (x 30) sp 0x7E) = 0xA9BF7BFD := by decide +kernel
 theorem ldp_post_encodes :
     encode (.ldp64Post (x 29) (x 30) sp 2) = 0xA8C17BFD := by decide +kernel
 theorem ldp_encodes :
-    encode (.ldp64 (x 29) (x 30) sp 2) = 0xA9417BFD := by decide +kernel
+    encode (.ldp64 .offset (x 29) (x 30) sp 2) = 0xA9417BFD := by decide +kernel
 theorem ldur_encodes : encode (.ldur64 (x 0) (x 1) 0x1F8) = 0xF85F8020 := by decide +kernel
 theorem stur_encodes : encode (.stur64 (x 0) (x 1) 0x1F8) = 0xF81F8020 := by decide +kernel
 theorem ldrb_encodes : encode (.ldrb (x 0) (x 1) 3) = 0x39400C20 := by decide +kernel
@@ -58,10 +58,10 @@ theorem adr_roundtrip : decode? (encode (.adr (x 0) 8)) = some (.adr (x 0) 8) :=
 theorem adrp_roundtrip : decode? (encode (.adrp (x 1) 1)) = some (.adrp (x 1) 1) := by
   decide +kernel
 theorem stp_roundtrip :
-    decode? (encode (.stp64 (x 29) (x 30) sp 0x7E)) = some (.stp64 (x 29) (x 30) sp 0x7E) := by
+    decode? (encode (.stp64 .offset (x 29) (x 30) sp 0x7E)) = some (.stp64 .offset (x 29) (x 30) sp 0x7E) := by
   decide +kernel
 theorem ldp_roundtrip :
-    decode? (encode (.ldp64 (x 29) (x 30) sp 2)) = some (.ldp64 (x 29) (x 30) sp 2) := by
+    decode? (encode (.ldp64 .offset (x 29) (x 30) sp 2)) = some (.ldp64 .offset (x 29) (x 30) sp 2) := by
   decide +kernel
 theorem csel_roundtrip :
     decode? (encode (.csel (x 0) (x 1) (x 2) .eq)) = some (.csel (x 0) (x 1) (x 2) .eq) := by

@@ -7473,6 +7473,10 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.ldpsw .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0xFFC00000) = 0x68C00000 then
     some (.vFp (.misc (.ldpsw .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x28000000 then
+    some (.vFp (.misc (.stp32 .noAlloc (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0xFFC00000) = 0x28400000 then
+    some (.vFp (.misc (.ldp32 .noAlloc (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0xFFC00000) = 0x29000000 then
     some (.vFp (.misc (.stp32 .offset (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0xFFC00000) = 0x29400000 then
@@ -7517,9 +7521,13 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFC00000) = 0xA8800000 then
     some (.stp64Post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
   else if (w &&& 0xFFC00000) = 0xA9400000 then
-    some (.ldp64 (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+    some (.ldp64 .offset (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
   else if (w &&& 0xFFC00000) = 0xA9000000 then
-    some (.stp64 (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+    some (.stp64 .offset (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA8400000 then
+    some (.ldp64 .noAlloc (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xA8000000 then
+    some (.stp64 .noAlloc (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
   else if (w &&& 0xFFE0001F) = 0xD4000001 then
     some (.svc (field w 5 16))
   else if (w &&& 0xFFE0001F) = 0xD4000002 then

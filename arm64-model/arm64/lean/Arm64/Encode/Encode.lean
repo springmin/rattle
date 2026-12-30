@@ -871,6 +871,7 @@ def encode (i : Instr) : UInt32 :=
                 | .offset => 0x29400000
                 | .pre => 0x29C00000
                 | .post => 0x28C00000
+                | .noAlloc => 0x28400000
               pairPrefix base rt rt2 rn imm7
           | .stp32 mode rt rt2 rn imm7 =>
               let base : UInt32 :=
@@ -878,6 +879,7 @@ def encode (i : Instr) : UInt32 :=
                 | .offset => 0x29000000
                 | .pre => 0x29800000
                 | .post => 0x28800000
+                | .noAlloc => 0x28000000
               pairPrefix base rt rt2 rn imm7
           | .ldurSigned bits rt rn imm9 =>
               let base : UInt32 :=
@@ -5829,6 +5831,7 @@ def encode (i : Instr) : UInt32 :=
                 | .offset => 0x69400000
                 | .pre => 0x69C00000
                 | .post => 0x68C00000
+                | .noAlloc => 0
               pairPrefix base rt rt2 rn imm7
           | .barrierOp kind option =>
               match kind with
@@ -6272,8 +6275,20 @@ def encode (i : Instr) : UInt32 :=
       (0xB8000000 : UInt32) ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
   | .ldpQ rt rt2 rn imm7 => pairPrefix (0xAD400000 : UInt32) rt rt2 rn imm7
   | .stpQ rt rt2 rn imm7 => pairPrefix (0xAD000000 : UInt32) rt rt2 rn imm7
-  | .ldp64 rt rt2 rn imm7 => pairPrefix (0xA9400000 : UInt32) rt rt2 rn imm7
-  | .stp64 rt rt2 rn imm7 => pairPrefix (0xA9000000 : UInt32) rt rt2 rn imm7
+  | .ldp64 mode rt rt2 rn imm7 =>
+      let base : UInt32 :=
+        match mode with
+        | .offset => 0xA9400000
+        | .noAlloc => 0xA8400000
+        | _ => 0xA9400000
+      pairPrefix base rt rt2 rn imm7
+  | .stp64 mode rt rt2 rn imm7 =>
+      let base : UInt32 :=
+        match mode with
+        | .offset => 0xA9000000
+        | .noAlloc => 0xA8000000
+        | _ => 0xA9000000
+      pairPrefix base rt rt2 rn imm7
   | .ldp64Pre rt rt2 rn imm7 => pairPrefix (0xA9C00000 : UInt32) rt rt2 rn imm7
   | .stp64Pre rt rt2 rn imm7 => pairPrefix (0xA9800000 : UInt32) rt rt2 rn imm7
   | .ldp64Post rt rt2 rn imm7 => pairPrefix (0xA8C00000 : UInt32) rt rt2 rn imm7

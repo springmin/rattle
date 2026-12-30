@@ -100,7 +100,7 @@ inductive FpMemMode where
 deriving DecidableEq, Repr, Inhabited
 
 inductive PairMode where
-  | offset | pre | post
+  | offset | pre | post | noAlloc
 deriving DecidableEq, Repr, Inhabited
 
 inductive BitOpKind where
@@ -1747,8 +1747,8 @@ inductive Instr where
   | stur32 (rt rn : Reg) (imm9 : UInt32)
   | ldpQ (rt rt2 rn : Reg) (imm7 : UInt32)
   | stpQ (rt rt2 rn : Reg) (imm7 : UInt32)
-  | ldp64 (rt rt2 rn : Reg) (imm7 : UInt32)
-  | stp64 (rt rt2 rn : Reg) (imm7 : UInt32)
+  | ldp64 (mode : PairMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | stp64 (mode : PairMode) (rt rt2 rn : Reg) (imm7 : UInt32)
   | ldp64Pre (rt rt2 rn : Reg) (imm7 : UInt32)
   | stp64Pre (rt rt2 rn : Reg) (imm7 : UInt32)
   | ldp64Post (rt rt2 rn : Reg) (imm7 : UInt32)

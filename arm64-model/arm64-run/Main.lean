@@ -598,9 +598,9 @@ private def precheckMemFault? (regions : List MemRegion) (st : State) :
           faultCheck regions (st.getReg rn true + UInt64.ofInt (imm9off imm9)) 4 false
       | .stur32 _ rn imm9 =>
           faultCheck regions (st.getReg rn true + UInt64.ofInt (imm9off imm9)) 4 true
-      | .ldp64 _ _ rn imm7 =>
+      | .ldp64 _ _ _ rn imm7 =>
           faultCheck regions (st.getReg rn true + UInt64.ofInt (sextBits imm7 7 * 8)) 16 false
-      | .stp64 _ _ rn imm7 =>
+      | .stp64 _ _ _ rn imm7 =>
           faultCheck regions (st.getReg rn true + UInt64.ofInt (sextBits imm7 7 * 8)) 16 true
       | .ldp64Pre _ _ rn imm7 =>
           faultCheck regions (st.getReg rn true + UInt64.ofInt (sextBits imm7 7 * 8)) 16 false

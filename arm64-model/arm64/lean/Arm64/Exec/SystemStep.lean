@@ -1436,8 +1436,12 @@ def instrWatchAccess? (s : State) (i : Instr) : Option (UInt64 × Nat × Bool) :
   | .stur32 _ rn imm9 => some (se9Address (s.getReg rn true) imm9, 4, true)
   | .ldpQ _ _ rn imm7 => some (pairAddressQ (s.getReg rn true) imm7, 32, false)
   | .stpQ _ _ rn imm7 => some (pairAddressQ (s.getReg rn true) imm7, 32, true)
-  | .ldp64 _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, false)
-  | .stp64 _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, true)
+  | .ldp64 mode _ _ rn imm7 =>
+      let base := s.getReg rn true
+      some ((if mode == .post then base else pairAddress base imm7), 16, false)
+  | .stp64 mode _ _ rn imm7 =>
+      let base := s.getReg rn true
+      some ((if mode == .post then base else pairAddress base imm7), 16, true)
   | .ldp64Pre _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, false)
   | .stp64Pre _ _ rn imm7 => some (pairAddress (s.getReg rn true) imm7, 16, true)
   | .ldp64Post _ _ rn _ => some (s.getReg rn true, 16, false)
