@@ -13572,6 +13572,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .bti _ => .running next
               | .gcs op => .gcs next op
               | .predRctx _ _ => .running next
+              | .rprfm _ _ _ => .running next
               | .ld64b rt rn =>
                   let addr := s.getReg rn true
                   .running (ls64LoadRegisters next addr s.mem rt)

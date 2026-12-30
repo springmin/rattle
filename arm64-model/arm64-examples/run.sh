@@ -1315,6 +1315,12 @@ set +e; "$runner" "$tmp/specres"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "specres failed: exit=$rc" >&2; exit 1; }
 echo "ok specres: exit=$rc"
 
+# rprfm: FEAT_RPRFM range prefetch instruction no-ops
+build "$here/memops/rprfm.S" "$tmp/rprfm"
+set +e; "$runner" "$tmp/rprfm"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "rprfm failed: exit=$rc" >&2; exit 1; }
+echo "ok rprfm: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

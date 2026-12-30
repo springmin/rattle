@@ -7227,6 +7227,11 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE00C00) = 0xF8800000 then
     some (.vFp (.misc (.smeZtOp (.prefetchUnscaled
       (field w 0 5) (regField w 5) (field w 12 9)))))
+  else if (w &&& 0xFFE0CC18) = 0xF8A04818 then
+    let prfop : UInt32 :=
+      (((w >>> 12) &&& 3) <<< 3) ||| (w &&& 7)
+    some (.vFp (.misc (.smeZtOp (.rprfm prfop
+      (regField w 16) (regField w 5)))))
   else if (w &&& 0xFFE00C00) = 0xF8A00800 then
     let option := field w 13 3
     let scaled := ((w >>> 12) &&& 1) != 0

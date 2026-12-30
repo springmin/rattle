@@ -30,8 +30,9 @@ def idExtProfileCheck : Bool :=
   n2.idAa64Pfr1El1 == 0x1000000100 &&
   n2.idAa64Dfr0El1 == 6 &&
   n2.idAa64Isar1El1 == 0x0010010001101110 &&
-  n2.idAa64Isar2El1 == 0x101110 &&
+  n2.idAa64Isar2El1 == 0x1000000101110 &&
   ((n2.idAa64Isar2El1 >>> 20) &&& 0xF) == 1 &&
+  ((n2.idAa64Isar2El1 >>> 48) &&& 0xF) == 1 &&
   n2.idAa64Mmfr1El1 == 0x11112 &&
   n2.idAa64Mmfr2El1 == 0x11102111111 &&
   n2.idAa64Zfr0El1 == 0x0010000100111112 &&

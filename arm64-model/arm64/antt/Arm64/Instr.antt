@@ -5889,3 +5889,15 @@ abbrev pub smpriFgtBit : ℕ
 smpriFgtBit = 54
 abbrev pub smprimapNv2Offset : ℕ
 smprimapNv2Offset = 0x1F8
+
+-- FEAT_RPRFM range-prefetch encoding space and ID field.
+abbrev pub rprfmMask : ℕ
+rprfmMask = 0xFFE0CC18
+abbrev pub rprfmBase : ℕ
+rprfmBase = 0xF8A04818
+abbrev pub rprfm0X0Encoding : ℕ
+rprfm0X0Encoding = 0xF8A04818
+abbrev pub rprfm31X1X2Encoding : ℕ
+rprfm31X1X2Encoding = 0xF8A1785F
+abbrev pub rprfmIdIsar2Bit : ℕ
+rprfmIdIsar2Bit = 48

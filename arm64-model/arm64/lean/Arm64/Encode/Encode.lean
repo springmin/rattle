@@ -3890,6 +3890,12 @@ def encode (i : Instr) : UInt32 :=
                   | .c => (0xD503245F : UInt32)
                   | .j => (0xD503249F : UInt32)
                   | .jc => (0xD50324DF : UInt32)
+              | .rprfm prfop xn xm =>
+                  (0xF8A04818 : UInt32) |||
+                    (((prfop >>> 3) &&& (3 : UInt32)) <<< 12) |||
+                    (prfop &&& (7 : UInt32)) |||
+                    (xn.val.toUInt32 <<< 16) |||
+                    (xm.val.toUInt32 <<< 5)
               | .predRctx kind rt =>
                   let base : UInt32 :=
                     match kind with

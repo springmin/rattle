@@ -666,6 +666,7 @@ inductive SmeZtOp where
   | bti (op : BtiOp)
   | gcs (op : GcsOp)
   | predRctx (kind : PredRctxKind) (rt : Reg)
+  | rprfm (prfop : UInt32) (xn xm : Reg)
   | ld64b (rt rn : Reg)
   | st64b (rt rn : Reg)
   | st64bv (rs rt rn : Reg)

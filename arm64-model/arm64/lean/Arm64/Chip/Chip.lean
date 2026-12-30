@@ -29,7 +29,7 @@ inductive ChipFeature where
   | sve | sve2 | sme | sme2
   | aes | sha1 | sha256 | sha512 | sha3 | sm3 | sm4 | crc32
   | atomics | dotprod | bf16 | i8mm
-  | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc
+  | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc | rprfm
 deriving DecidableEq, Repr, Inhabited
 
 def defaultChip : Chip := .neoverseN2
@@ -112,7 +112,7 @@ def Chip.features : Chip → List ChipFeature
   | .neoverseN2 =>
       [.fp16, .sve, .sve2, .aes, .sha1, .sha256, .sha512, .sha3, .sm3, .sm4,
        .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
-       .lse128, .mops, .fpmr, .rng, .hbc]
+       .lse128, .mops, .fpmr, .rng, .hbc, .rprfm]
   | .ampereAltra =>
       [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
   | .fujitsuA64fx =>
@@ -161,7 +161,7 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
     bit (has .atomics) 20 ||| bit (has .bf16) 40 |||
     bit (has .i8mm) 52
   let isar2 := (if has .pauth then bit true 4 ||| bit true 8 else 0) |||
-    bit (has .mops) 12 ||| bit (has .hbc) 20
+    bit (has .mops) 12 ||| bit (has .hbc) 20 ||| bit (has .rprfm) 48
   let zfr0 :=
     if !has .sve then 0
     else

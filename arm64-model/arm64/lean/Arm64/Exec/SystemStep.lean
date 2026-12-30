@@ -874,6 +874,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .stlur _ _ _ _ => none
       | .bti _ => none
       | .gcs _ => none
+      | .rprfm _ _ _ => none
       | .predRctx kind _ =>
           match predRctxTrapTarget m kind with
           | some target =>

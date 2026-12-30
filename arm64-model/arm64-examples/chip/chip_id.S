@@ -40,6 +40,7 @@ check_n2:
     mrs x1, id_aa64isar2_el1
     movz x2, #4368
     movk x2, #16, lsl #16
+    movk x2, #1, lsl #48
     cmp x1, x2
     b.ne fail
     mrs x1, id_aa64mmfr1_el1
