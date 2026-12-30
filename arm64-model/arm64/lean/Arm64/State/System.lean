@@ -2903,7 +2903,7 @@ inductive SysRegClass where
 deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
-  | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl
+  | .tpidrEl0 | .tpidrroEl0 | .nzcv | .daif
   | .fpcr | .fpsr
   | .svcr | .fpmr | .tco | .dit | .ssbs | .porEl0
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
@@ -2939,7 +2939,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .apgaKeyLoEl1 | .apgaKeyHiEl1
   | .iccIar1El1 | .iccEoir1El1 | .iccPmrEl1 | .iccSreEl1
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
-  | .iccHppir1El1 | .iccDirEl1 | .iccNmiar1El1 | .isrEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1
+  | .iccHppir1El1 | .iccDirEl1 | .iccNmiar1El1 | .isrEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 | .spEl0 | .currentEl
   | .iccIar0El1 | .iccEoir0El1 | .iccHppir0El1 | .iccBpr0El1 | .iccIgrpen0El1
   | .iccAp0r0El1 | .iccAp0r1El1 | .iccAp0r2El1 | .iccAp0r3El1
   | .iccAp1r0El1 | .iccAp1r1El1 | .iccAp1r2El1 | .iccAp1r3El1

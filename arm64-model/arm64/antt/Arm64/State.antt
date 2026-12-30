@@ -831,6 +831,8 @@ abbrev pub pacFailSyndromeMask : ℕ
 pacFailSyndromeMask = 3
 abbrev pub sctlrUciBit : ℕ
 sctlrUciBit = 0x4000000
+abbrev pub sctlrUmaBit : ℕ
+sctlrUmaBit = 0x200
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.
 abbrev pub hcrTswBit : ℕ
 hcrTswBit = 0x400000

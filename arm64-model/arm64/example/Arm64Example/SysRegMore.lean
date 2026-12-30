@@ -73,7 +73,7 @@ def sysMoreProgram : Memory :=
 def sysMoreStart : MachineState :=
   { cpu := { pc := 0x1000, mem := sysMoreProgram,
              regs := RegFile.zero.set (x 1) sysMoreLrRaw }
-    sys := { currentEl := .el2, pstate := { el := .el2 } } }
+    sys := { currentEl := .el2, pstate := { el := .el2, spSel := true } } }
 
 def sysMoreStep (m : MachineState) : MachineState :=
   match stepSystemWithSysRegs m with

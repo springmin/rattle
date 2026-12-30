@@ -3027,7 +3027,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
             IO.eprintln "arm64-run: PACFail exception encountered"
             return 1
         | .sysRead s' rd id =>
-            if id == .spsel then
+            if id == .spsel || id == .currentEl || id == .spEl0 || id == .daif then
               let info : SigInfo := {
                 code := 1
                 addr := st.pc
@@ -3089,7 +3089,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   return 1
         | .sysWrite s' id rn =>
             match id with
-            | .spsel =>
+            | .spsel | .currentEl | .spEl0 | .daif =>
                 let info : SigInfo := {
                   code := 1
                   addr := st.pc

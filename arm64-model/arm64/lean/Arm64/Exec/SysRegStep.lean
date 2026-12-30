@@ -941,6 +941,13 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=
   if (id == .pan || id == .uao || id == .allint) && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
+  else if id == .spEl0 && !m.sys.pstate.spSel then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if id == .daif && m.sys.currentEl == .el0 &&
+      ((if elIsInHost m .el0 then m.sys.sctlrEl2 else m.sys.sctlrEl1) &&&
+        sctlrUmaBit) == 0 then
+    some (takeException { m with cpu := s } .synchronous .lowerA64
+      (esrForSysRegTrap id isWrite rt) 0)
   else if (id == .isrEl1 || id == .iccNmiar1El1) && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .iccNmiar1El1 && !isWrite &&

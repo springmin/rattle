@@ -2659,6 +2659,12 @@ set +e; "$runner" "$tmp/msr_imm_el0"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "msr_imm_el0 failed: exit=$rc" >&2; exit 1; }
 echo "ok msr_imm_el0: exit=$rc"
 
+# sysreg_el0_priv: EL0 CurrentEL/SP_EL0/DAIF accesses are UNDEFINED/SIGILL
+build_arch armv8.5-a "$here/signals/sysreg_el0_priv.S" "$tmp/sysreg_el0_priv"
+set +e; "$runner" "$tmp/sysreg_el0_priv"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sysreg_el0_priv failed: exit=$rc" >&2; exit 1; }
+echo "ok sysreg_el0_priv: exit=$rc"
+
 # thread_futex: clone threads + futex WAIT/WAKE + CLEAR_TID
 build "$here/threads/thread_futex.S" "$tmp/thread_futex"
 set +e; "$runner" "$tmp/thread_futex"; rc=$?; set -e
