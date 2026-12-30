@@ -1158,6 +1158,7 @@ inductive SysRegId where
   | iccSgi0rEl1 | iccSgi1rEl1 | iccAsgi1rEl1
   | tpidrEl0 | tpidrEl1 | tpidrroEl0 | cntkctlEl1
   | spEl0 | spEl1 | nzcv | daif | currentEl | spsel | tco
+  | fpcr | fpsr
   | pan | uao | dit | ssbs | allint
   | cntvoffEl2 | cnthctlEl2
   | cnthpCtlEl2 | cnthpTvalEl2 | cnthpCvalEl2
@@ -1429,6 +1430,8 @@ def SysRegId.code : SysRegId → UInt32
   | .daif => 0xD53B4220
   | .currentEl => 0xD5384240
   | .spsel => 0xD5384200
+  | .fpcr => 0xD53B4400
+  | .fpsr => 0xD53B4420
   | .cntvoffEl2 => 0xD53CE060
   | .cnthctlEl2 => 0xD53CE100
   | .cnthpCtlEl2 => 0xD53CE220

@@ -2880,6 +2880,7 @@ deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
   | .tpidrEl0 | .tpidrroEl0 | .spEl0 | .nzcv | .daif | .currentEl
+  | .fpcr | .fpsr
   | .svcr | .fpmr | .tco | .dit | .ssbs | .porEl0
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0

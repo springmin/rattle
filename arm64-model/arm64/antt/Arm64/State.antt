@@ -205,6 +205,8 @@ pub data SysRegId : Type 0 where
   daif : SysRegId
   currentEl : SysRegId
   spsel : SysRegId
+  fpcr : SysRegId
+  fpsr : SysRegId
   cntvoffEl2 : SysRegId
   cnthctlEl2 : SysRegId
   cnthpCtlEl2 : SysRegId
@@ -527,6 +529,8 @@ sysRegCode nzcv = 0xD53B4200
 sysRegCode daif = 0xD53B4220
 sysRegCode currentEl = 0xD5384240
 sysRegCode spsel = 0xD5384200
+sysRegCode fpcr = 0xD53B4400
+sysRegCode fpsr = 0xD53B4420
 sysRegCode cntvoffEl2 = 0xD53CE060
 sysRegCode cnthctlEl2 = 0xD53CE100
 sysRegCode cnthpCtlEl2 = 0xD53CE220

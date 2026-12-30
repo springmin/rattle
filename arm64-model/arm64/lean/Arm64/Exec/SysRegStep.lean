@@ -364,6 +364,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ichLr15El2 => m.gic.getIchLr 15
   | .svcr => m.cpu.sme.svcr
   | .fpmr => m.cpu.fpmr &&& fpmrWritableMask
+  | .fpcr => m.cpu.fp.fpcr &&& fpcrWritableMask
+  | .fpsr => (m.cpu.fp.fpsr &&& fpsrWritableMask).toUInt64
   | .tco => if m.sys.pstate.tco then spsrTcoBit else 0
   | .pan => if m.sys.pstate.pan then spsrPanBit else 0
   | .uao => if m.sys.pstate.uao then spsrUaoBit else 0
@@ -878,6 +880,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .ichLr15El2 => { m with gic := m.gic.setIchLr 15 v }
   | .svcr => { m with cpu := m.cpu.writeSvcr v }
   | .fpmr => { m with cpu := { m.cpu with fpmr := v &&& fpmrWritableMask } }
+  | .fpcr => { m with cpu := { m.cpu with
+      fp := { m.cpu.fp with fpcr := v &&& fpcrWritableMask } } }
+  | .fpsr => { m with cpu := { m.cpu with
+      fp := { m.cpu.fp with fpsr := v.toUInt32 &&& fpsrWritableMask } } }
   | .scrEl3 =>
       let sec :=
         if m.sys.currentEl == .el3 then .secure
@@ -1019,7 +1025,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
               match trapSysRegAccess m s id false rd with
               | some trapped => .running (tickAndService trapped 1)
               | none =>
-                  match (if id == .fpmr then checkFpEnabledTarget m else none) with
+                  match (if id == .fpmr || id == .fpcr || id == .fpsr then
+                      checkFpEnabledTarget m else none) with
                   | some trap =>
                       .running (tickAndService
                         (takeAccessTrap { m with cpu := s } trap) 1)
@@ -1068,7 +1075,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
               match trapSysRegAccess m s id true rn with
               | some trapped => .running (tickAndService trapped 1)
               | none =>
-                  match (if id == .fpmr then checkFpEnabledTarget m else none) with
+                  match (if id == .fpmr || id == .fpcr || id == .fpsr then
+                      checkFpEnabledTarget m else none) with
                   | some trap =>
                       .running (tickAndService
                         (takeAccessTrap { m with cpu := s } trap) 1)

@@ -406,6 +406,12 @@ set +e; "$runner" "$tmp/mpidr"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mpidr failed: exit=$rc" >&2; exit 1; }
 echo "ok mpidr: exit=$rc"
 
+# fpcr_fpsr: MRS/MSR FPCR/FPSR with writable-mask readback
+build "$here/syscalls/fpcr_fpsr.S" "$tmp/fpcr_fpsr"
+set +e; "$runner" "$tmp/fpcr_fpsr"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fpcr_fpsr failed: exit=$rc" >&2; exit 1; }
+echo "ok fpcr_fpsr: exit=$rc"
+
 # prctl: PR_SET/GET_NAME, PDEATHSIG, DUMPABLE option/value validation
 build "$here/syscalls/prctl.S" "$tmp/prctl"
 set +e; "$runner" "$tmp/prctl"; rc=$?; set -e

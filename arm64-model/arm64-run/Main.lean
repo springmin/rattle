@@ -32,6 +32,8 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
     (id : SysRegId) : Option UInt64 :=
   match id with
   | .nzcv => some (packRunnerFlags st.flags)
+  | .fpcr => some (st.fp.fpcr &&& fpcrWritableMask)
+  | .fpsr => some ((st.fp.fpsr &&& fpsrWritableMask).toUInt64)
   | .ctrEl0 => some runnerCtrEl0
   | .dczidEl0 => some runnerDczidEl0
   | .gmidEl1 => some runnerGmidEl1
@@ -3083,6 +3085,54 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 current := (idx + 1) % threads.size
             | .nzcv =>
                 let s'' := { s' with flags := unpackRunnerFlags (s'.getReg rn) }
+                proc := { proc with mem := s''.mem }
+                processes := propagateVm processes proc
+                threads := threads.set! idx { threads[idx]! with
+                  cpu := s''
+                  clearTid := threadClearTid
+                  robustListHead := threadRobustHead
+                  robustListLen := threadRobustLen
+                  rseqArea := threadRseqArea
+                  tpidrEl0 := threadTpidrEl0
+                  rseqLen := threadRseqLen
+                  rseqSig := threadRseqSig
+                  signals := threadSignals
+                  sigMeta := threadSigMeta
+                  sigQueue := threadSigQueue
+                  altStack := threadAlt
+                  waitingFutex := threadWaiting
+                  waitingWait4 := threadWait4
+                  waitingWaitid := threadWaitid
+                  waitingPipeRead := threadPipeRead
+                  restartPc := threadRestartPc }
+                current := (idx + 1) % threads.size
+            | .fpcr =>
+                let s'' := { s' with fp := { s'.fp with
+                  fpcr := s'.getReg rn &&& fpcrWritableMask } }
+                proc := { proc with mem := s''.mem }
+                processes := propagateVm processes proc
+                threads := threads.set! idx { threads[idx]! with
+                  cpu := s''
+                  clearTid := threadClearTid
+                  robustListHead := threadRobustHead
+                  robustListLen := threadRobustLen
+                  rseqArea := threadRseqArea
+                  tpidrEl0 := threadTpidrEl0
+                  rseqLen := threadRseqLen
+                  rseqSig := threadRseqSig
+                  signals := threadSignals
+                  sigMeta := threadSigMeta
+                  sigQueue := threadSigQueue
+                  altStack := threadAlt
+                  waitingFutex := threadWaiting
+                  waitingWait4 := threadWait4
+                  waitingWaitid := threadWaitid
+                  waitingPipeRead := threadPipeRead
+                  restartPc := threadRestartPc }
+                current := (idx + 1) % threads.size
+            | .fpsr =>
+                let s'' := { s' with fp := { s'.fp with
+                  fpsr := (s'.getReg rn).toUInt32 &&& fpsrWritableMask } }
                 proc := { proc with mem := s''.mem }
                 processes := propagateVm processes proc
                 threads := threads.set! idx { threads[idx]! with

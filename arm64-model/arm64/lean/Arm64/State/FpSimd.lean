@@ -26,6 +26,13 @@ structure FpState where
   fpsr : UInt32 := 0
 deriving Inhabited
 
+/-- Writable/implemented FPCR fields (FIZ/AH/NEP, exception enables,
+    EBF, IDE, FZ16, RMode, FZ/DN/AHP). -/
+def fpcrWritableMask : UInt64 := 0x07C8BF07
+
+/-- Writable FPSR fields: NZCV, QC, cumulative exception flags. -/
+def fpsrWritableMask : UInt32 := 0xF800009F
+
 def FpState.getS (s : FpState) (r : Reg) : UInt32 := (s.regs.get r).lo.toUInt32
 
 def FpState.setS (s : FpState) (r : Reg) (x : UInt32) : FpState :=
