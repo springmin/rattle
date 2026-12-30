@@ -729,6 +729,12 @@ set +e; "$runner" "$tmp/sysv_ipc"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sysv_ipc failed: exit=$rc" >&2; exit 1; }
 echo "ok sysv_ipc: exit=$rc"
 
+# fd_suite: POSIX message queues, fanotify, userfaultfd, bpf and perf_event_open core
+build_wide "$here/syscalls/fd_suite.S" "$tmp/fd_suite"
+set +e; "$runner" "$tmp/fd_suite"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fd_suite failed: exit=$rc" >&2; exit 1; }
+echo "ok fd_suite: exit=$rc"
+
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"
 set +e; "$runner" "$tmp/utsname"; rc=$?; set -e

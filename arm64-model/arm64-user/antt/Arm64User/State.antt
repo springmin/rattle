@@ -734,6 +734,124 @@ abbrev pub shmAttachStride : ℕ
 shmAttachStride = 4096
 abbrev pub shmMaxSize : ℕ
 shmMaxSize = 268435456
+abbrev pub sysMqOpen : ℕ
+sysMqOpen = 180
+abbrev pub sysMqUnlink : ℕ
+sysMqUnlink = 181
+abbrev pub sysMqTimedsend : ℕ
+sysMqTimedsend = 182
+abbrev pub sysMqTimedreceive : ℕ
+sysMqTimedreceive = 183
+abbrev pub sysMqNotify : ℕ
+sysMqNotify = 184
+abbrev pub sysMqGetsetattr : ℕ
+sysMqGetsetattr = 185
+abbrev pub sysMqTimedsendTime64 : ℕ
+sysMqTimedsendTime64 = 418
+abbrev pub sysMqTimedreceiveTime64 : ℕ
+sysMqTimedreceiveTime64 = 419
+abbrev pub sysPerfEventOpen : ℕ
+sysPerfEventOpen = 241
+abbrev pub sysFanotifyInit : ℕ
+sysFanotifyInit = 262
+abbrev pub sysFanotifyMark : ℕ
+sysFanotifyMark = 263
+abbrev pub sysBpf : ℕ
+sysBpf = 280
+abbrev pub sysUserfaultfd : ℕ
+sysUserfaultfd = 282
+abbrev pub oExcl : ℕ
+oExcl = 128
+abbrev pub oCreat : ℕ
+oCreat = 64
+abbrev pub emsgsize : ℕ
+emsgsize = 90
+abbrev pub mqOpenSupportedFlagsMask : ℕ
+mqOpenSupportedFlagsMask = 526531
+abbrev pub mqMaxPriority : ℕ
+mqMaxPriority = 32768
+abbrev pub mqDefaultMaxmsg : ℕ
+mqDefaultMaxmsg = 10
+abbrev pub mqDefaultMsgsize : ℕ
+mqDefaultMsgsize = 8192
+abbrev pub mqMaxMsgsize : ℕ
+mqMaxMsgsize = 65536
+abbrev pub fanCloexec : ℕ
+fanCloexec = 1
+abbrev pub fanNonblock : ℕ
+fanNonblock = 2
+abbrev pub fanClassContent : ℕ
+fanClassContent = 4
+abbrev pub fanClassPreContent : ℕ
+fanClassPreContent = 8
+abbrev pub fanInitSupportedFlagsMask : ℕ
+fanInitSupportedFlagsMask = 63
+abbrev pub fanEventFlagsMask : ℕ
+fanEventFlagsMask = 559107
+abbrev pub fanMarkAdd : ℕ
+fanMarkAdd = 1
+abbrev pub fanMarkRemove : ℕ
+fanMarkRemove = 2
+abbrev pub fanMarkDontFollow : ℕ
+fanMarkDontFollow = 4
+abbrev pub fanMarkOnlydir : ℕ
+fanMarkOnlydir = 8
+abbrev pub fanMarkMount : ℕ
+fanMarkMount = 16
+abbrev pub fanMarkIgnoredMask : ℕ
+fanMarkIgnoredMask = 32
+abbrev pub fanMarkIgnoredSurvModify : ℕ
+fanMarkIgnoredSurvModify = 64
+abbrev pub fanMarkFlush : ℕ
+fanMarkFlush = 128
+abbrev pub fanMarkSupportedFlagsMask : ℕ
+fanMarkSupportedFlagsMask = 255
+abbrev pub uffdUserModeOnly : ℕ
+uffdUserModeOnly = 1
+abbrev pub userfaultfdSupportedFlagsMask : ℕ
+userfaultfdSupportedFlagsMask = 526337
+abbrev pub bpfMapCreate : ℕ
+bpfMapCreate = 0
+abbrev pub bpfMapLookupElem : ℕ
+bpfMapLookupElem = 1
+abbrev pub bpfMapUpdateElem : ℕ
+bpfMapUpdateElem = 2
+abbrev pub bpfMapDeleteElem : ℕ
+bpfMapDeleteElem = 3
+abbrev pub bpfMapGetNextKey : ℕ
+bpfMapGetNextKey = 4
+abbrev pub bpfProgLoad : ℕ
+bpfProgLoad = 5
+abbrev pub bpfMapFreeze : ℕ
+bpfMapFreeze = 22
+abbrev pub bpfUpdateAny : ℕ
+bpfUpdateAny = 0
+abbrev pub bpfUpdateNoexist : ℕ
+bpfUpdateNoexist = 1
+abbrev pub bpfUpdateExist : ℕ
+bpfUpdateExist = 2
+abbrev pub bpfUpdateSupportedFlagsMask : ℕ
+bpfUpdateSupportedFlagsMask = 3
+abbrev pub bpfMaxInsns : ℕ
+bpfMaxInsns = 4096
+abbrev pub bpfMaxEntries : ℕ
+bpfMaxEntries = 1024
+abbrev pub bpfMapTypeMax : ℕ
+bpfMapTypeMax = 6
+abbrev pub bpfProgTypeMax : ℕ
+bpfProgTypeMax = 30
+abbrev pub bpfMapAttrMinSize : ℕ
+bpfMapAttrMinSize = 32
+abbrev pub bpfProgAttrMinSize : ℕ
+bpfProgAttrMinSize = 72
+abbrev pub perfAttrMinSize : ℕ
+perfAttrMinSize = 64
+abbrev pub perfSupportedFlagsMask : ℕ
+perfSupportedFlagsMask = 15
+abbrev pub perfTypeMax : ℕ
+perfTypeMax = 30
+abbrev pub perfMaxCpu : ℕ
+perfMaxCpu = 1024
 abbrev pub sysIoSetup : ℕ
 sysIoSetup = 0
 abbrev pub sysIoDestroy : ℕ
@@ -1064,6 +1182,11 @@ pub data FdKind : Type 0 where
   ioUring : (ringId : ℕ) → FdKind
   fsContext : (contextId : ℕ) → FdKind
   mount : (mountId : ℕ) → FdKind
+  mqueue : (mqId : ℕ) → FdKind
+  fanotify : (instanceId : ℕ) → FdKind
+  userfaultfd : (contextId : ℕ) → FdKind
+  bpf : (objectId : ℕ) → FdKind
+  perf : (eventId : ℕ) → FdKind
 
 pub record FdEntry : Type 0 where
   kind : FdKind
@@ -1359,6 +1482,60 @@ pub record SemOpResult : Type 0 where
 unfoldable pub SemOpResult-empty : SemOpResult
 SemOpResult-empty = record { err = zero; vals = noSemVal }
 
+pub data MqMsgList : Type 0 where
+  noMqMsg : MqMsgList
+  mqMsgHere : (prio len : ℕ) → MqMsgList → MqMsgList
+
+pub record MqQueueState : Type 0 where
+  present : Bool
+  name : ℕ
+  flags : ℕ
+  maxmsg : ℕ
+  msgsize : ℕ
+  messages : MqMsgList
+
+unfoldable pub MqQueueState-empty : MqQueueState
+MqQueueState-empty = record { present = false; name = zero; flags = zero;
+  maxmsg = mqDefaultMaxmsg; msgsize = mqDefaultMsgsize; messages = noMqMsg }
+
+pub data BpfKVList : Type 0 where
+  noBpfKV : BpfKVList
+  bpfKV : (key value : ℕ) → BpfKVList → BpfKVList
+
+pub record BpfMapState : Type 0 where
+  present : Bool
+  mapType : ℕ
+  keySize : ℕ
+  valueSize : ℕ
+  maxEntries : ℕ
+  frozen : Bool
+  entries : BpfKVList
+
+unfoldable pub BpfMapState-empty : BpfMapState
+BpfMapState-empty = record { present = false; mapType = zero; keySize = zero;
+  valueSize = zero; maxEntries = zero; frozen = false; entries = noBpfKV }
+
+pub record BpfProgState : Type 0 where
+  present : Bool
+  progType : ℕ
+  insnCount : ℕ
+
+unfoldable pub BpfProgState-empty : BpfProgState
+BpfProgState-empty = record { present = false; progType = zero; insnCount = zero }
+
+pub record PerfEventState : Type 0 where
+  present : Bool
+  attrType : ℕ
+  attrSize : ℕ
+  config : ℕ
+  pid : ℕ
+  cpu : ℕ
+  flags : ℕ
+
+unfoldable pub PerfEventState-empty : PerfEventState
+PerfEventState-empty = record { present = false; attrType = zero;
+  attrSize = zero; config = zero; pid = zero; cpu = zero; flags = zero }
+
 pub record KeyState : Type 0 where
   present : Bool
   keyType : ℕ
@@ -1614,6 +1791,18 @@ pub record Table : Type 0 where
   shmSegs : (shmId : ℕ) → ShmSegState
   nextShmId : ℕ
   shmAttaches : (addr : ℕ) → ℕ
+  mqQueues : (mqId : ℕ) → MqQueueState
+  nextMqId : ℕ
+  fanotifyFlags : (instanceId : ℕ) → ℕ
+  fanotifyMarks : (instanceId : ℕ) → ℕ
+  nextFanotifyId : ℕ
+  uffdFlags : (contextId : ℕ) → ℕ
+  nextUffdId : ℕ
+  bpfMaps : (objectId : ℕ) → BpfMapState
+  bpfProgs : (objectId : ℕ) → BpfProgState
+  nextBpfId : ℕ
+  perfEvents : (eventId : ℕ) → PerfEventState
+  nextPerfId : ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1682,7 +1871,19 @@ Table-empty = record {
   nextSemId = one;
   shmSegs = λ _. ShmSegState-empty;
   nextShmId = one;
-  shmAttaches = λ _. zero }
+  shmAttaches = λ _. zero;
+  mqQueues = λ _. MqQueueState-empty;
+  nextMqId = one;
+  fanotifyFlags = λ _. zero;
+  fanotifyMarks = λ _. zero;
+  nextFanotifyId = one;
+  uffdFlags = λ _. zero;
+  nextUffdId = one;
+  bpfMaps = λ _. BpfMapState-empty;
+  bpfProgs = λ _. BpfProgState-empty;
+  nextBpfId = one;
+  perfEvents = λ _. PerfEventState-empty;
+  nextPerfId = one }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1751,7 +1952,19 @@ Table-initial = record {
   nextSemId = one;
   shmSegs = λ _. ShmSegState-empty;
   nextShmId = one;
-  shmAttaches = λ _. zero }
+  shmAttaches = λ _. zero;
+  mqQueues = λ _. MqQueueState-empty;
+  nextMqId = one;
+  fanotifyFlags = λ _. zero;
+  fanotifyMarks = λ _. zero;
+  nextFanotifyId = one;
+  uffdFlags = λ _. zero;
+  nextUffdId = one;
+  bpfMaps = λ _. BpfMapState-empty;
+  bpfProgs = λ _. BpfProgState-empty;
+  nextBpfId = one;
+  perfEvents = λ _. PerfEventState-empty;
+  nextPerfId = one }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -2003,6 +2216,17 @@ pub data SyscallName : Type 0 where
   shmctl : SyscallName
   shmat : SyscallName
   shmdt : SyscallName
+  mqOpen : SyscallName
+  mqUnlink : SyscallName
+  mqTimedsend : SyscallName
+  mqTimedreceive : SyscallName
+  mqNotify : SyscallName
+  mqGetsetattr : SyscallName
+  perfEventOpen : SyscallName
+  fanotifyInit : SyscallName
+  fanotifyMark : SyscallName
+  bpf : SyscallName
+  userfaultfd : SyscallName
   unknown : SyscallName
 
 
@@ -2171,7 +2395,20 @@ decodeSyscall number =
   (cond (natEq number 195) shmctl
   (cond (natEq number 196) shmat
   (cond (natEq number 197) shmdt
-  (cond (natEq number 420) semtimedop unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 420) semtimedop
+  (cond (natEq number 180) mqOpen
+  (cond (natEq number 181) mqUnlink
+  (cond (natEq number 182) mqTimedsend
+  (cond (natEq number 183) mqTimedreceive
+  (cond (natEq number 184) mqNotify
+  (cond (natEq number 185) mqGetsetattr
+  (cond (natEq number 418) mqTimedsend
+  (cond (natEq number 419) mqTimedreceive
+  (cond (natEq number 241) perfEventOpen
+  (cond (natEq number 262) fanotifyInit
+  (cond (natEq number 263) fanotifyMark
+  (cond (natEq number 280) bpf
+  (cond (natEq number 282) userfaultfd unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -2437,6 +2674,11 @@ SysRead-kind t c (eventfd _) = (t, errnoValue 9)
 SysRead-kind t c (ioUring _) = (t, errnoValue 9)
 SysRead-kind t c (fsContext _) = (t, errnoValue 9)
 SysRead-kind t c (mount _) = (t, errnoValue 9)
+SysRead-kind t c (mqueue _) = (t, errnoValue 9)
+SysRead-kind t c (fanotify _) = (t, errnoValue 9)
+SysRead-kind t c (userfaultfd _) = (t, errnoValue 9)
+SysRead-kind t c (bpf _) = (t, errnoValue 9)
+SysRead-kind t c (perf _) = (t, errnoValue 9)
 SysRead-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-putCurrentAndFileRead t c fileId)
@@ -2473,6 +2715,11 @@ SysWrite-kind t c (eventfd _) = (t, errnoValue 9)
 SysWrite-kind t c (ioUring _) = (t, errnoValue 9)
 SysWrite-kind t c (fsContext _) = (t, errnoValue 9)
 SysWrite-kind t c (mount _) = (t, errnoValue 9)
+SysWrite-kind t c (mqueue _) = (t, errnoValue 9)
+SysWrite-kind t c (fanotify _) = (t, errnoValue 9)
+SysWrite-kind t c (userfaultfd _) = (t, errnoValue 9)
+SysWrite-kind t c (bpf _) = (t, errnoValue 9)
+SysWrite-kind t c (perf _) = (t, errnoValue 9)
 SysWrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-writeFile t c fileId)
@@ -2504,6 +2751,11 @@ SysPread-kind t c (eventfd _) = (t, errnoValue 9)
 SysPread-kind t c (ioUring _) = (t, errnoValue 9)
 SysPread-kind t c (fsContext _) = (t, errnoValue 9)
 SysPread-kind t c (mount _) = (t, errnoValue 9)
+SysPread-kind t c (mqueue _) = (t, errnoValue 9)
+SysPread-kind t c (fanotify _) = (t, errnoValue 9)
+SysPread-kind t c (userfaultfd _) = (t, errnoValue 9)
+SysPread-kind t c (bpf _) = (t, errnoValue 9)
+SysPread-kind t c (perf _) = (t, errnoValue 9)
 SysPread-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadFile t c fileId)
@@ -2537,6 +2789,11 @@ SysPwrite-kind t c (eventfd _) = (t, errnoValue 9)
 SysPwrite-kind t c (ioUring _) = (t, errnoValue 9)
 SysPwrite-kind t c (fsContext _) = (t, errnoValue 9)
 SysPwrite-kind t c (mount _) = (t, errnoValue 9)
+SysPwrite-kind t c (mqueue _) = (t, errnoValue 9)
+SysPwrite-kind t c (fanotify _) = (t, errnoValue 9)
+SysPwrite-kind t c (userfaultfd _) = (t, errnoValue 9)
+SysPwrite-kind t c (bpf _) = (t, errnoValue 9)
+SysPwrite-kind t c (perf _) = (t, errnoValue 9)
 SysPwrite-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwriteFile t c fileId)
@@ -2569,6 +2826,11 @@ SysLseek-kind t c (eventfd _) = (t, errnoValue 9)
 SysLseek-kind t c (ioUring _) = (t, errnoValue 9)
 SysLseek-kind t c (fsContext _) = (t, errnoValue 9)
 SysLseek-kind t c (mount _) = (t, errnoValue 9)
+SysLseek-kind t c (mqueue _) = (t, errnoValue 9)
+SysLseek-kind t c (fanotify _) = (t, errnoValue 9)
+SysLseek-kind t c (userfaultfd _) = (t, errnoValue 9)
+SysLseek-kind t c (bpf _) = (t, errnoValue 9)
+SysLseek-kind t c (perf _) = (t, errnoValue 9)
 SysLseek-kind t c (file fileId) =
   cond (natEq c.a2 zero || natEq c.a2 one || natEq c.a2 2)
     (Table-lseekFile t c fileId)
@@ -2594,6 +2856,11 @@ SysClose-kind t c (eventfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (ioUring _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (fsContext _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 SysClose-kind t c (mount _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (mqueue _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (fanotify _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (userfaultfd _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (bpf _) = (Table-setFd t c.a0 FdEntry-closed, zero)
+SysClose-kind t c (perf _) = (Table-setFd t c.a0 FdEntry-closed, zero)
 
 unfoldable pub SysClose : (t : Table) (c : Call) → Table × ℕ
 SysClose t c = SysClose-kind t c (FdTable-lookup t.current.fds c.a0).kind
@@ -2642,6 +2909,11 @@ FdKind-tag (eventfd _) = 12
 FdKind-tag (ioUring _) = 13
 FdKind-tag (fsContext _) = 14
 FdKind-tag (mount _) = 15
+FdKind-tag (mqueue _) = 16
+FdKind-tag (fanotify _) = 17
+FdKind-tag (userfaultfd _) = 18
+FdKind-tag (bpf _) = 19
+FdKind-tag (perf _) = 20
 
 unfoldable pub FdKind-fileId : (k : FdKind) → ℕ
 FdKind-fileId (file fileId) = fileId
@@ -2703,6 +2975,11 @@ SysPreadv2-kind t c (eventfd _) = (t, errnoValue 9)
 SysPreadv2-kind t c (ioUring _) = (t, errnoValue 9)
 SysPreadv2-kind t c (fsContext _) = (t, errnoValue 9)
 SysPreadv2-kind t c (mount _) = (t, errnoValue 9)
+SysPreadv2-kind t c (mqueue _) = (t, errnoValue 9)
+SysPreadv2-kind t c (fanotify _) = (t, errnoValue 9)
+SysPreadv2-kind t c (userfaultfd _) = (t, errnoValue 9)
+SysPreadv2-kind t c (bpf _) = (t, errnoValue 9)
+SysPreadv2-kind t c (perf _) = (t, errnoValue 9)
 SysPreadv2-kind t c (file fileId) =
   cond (t.openFiles fileId).readable
     (Table-preadv2File t c fileId)
@@ -2745,6 +3022,11 @@ SysPwritev2-kind t c (eventfd _) = (t, errnoValue 9)
 SysPwritev2-kind t c (ioUring _) = (t, errnoValue 9)
 SysPwritev2-kind t c (fsContext _) = (t, errnoValue 9)
 SysPwritev2-kind t c (mount _) = (t, errnoValue 9)
+SysPwritev2-kind t c (mqueue _) = (t, errnoValue 9)
+SysPwritev2-kind t c (fanotify _) = (t, errnoValue 9)
+SysPwritev2-kind t c (userfaultfd _) = (t, errnoValue 9)
+SysPwritev2-kind t c (bpf _) = (t, errnoValue 9)
+SysPwritev2-kind t c (perf _) = (t, errnoValue 9)
 SysPwritev2-kind t c (file fileId) =
   cond (t.openFiles fileId).writable
     (Table-pwritev2File t c fileId)
@@ -2861,6 +3143,11 @@ SysExecveat-empty t c (eventfd _) = (t, errnoValue 13)
 SysExecveat-empty t c (ioUring _) = (t, errnoValue 9)
 SysExecveat-empty t c (fsContext _) = (t, errnoValue 9)
 SysExecveat-empty t c (mount _) = (t, errnoValue 9)
+SysExecveat-empty t c (mqueue _) = (t, errnoValue 13)
+SysExecveat-empty t c (fanotify _) = (t, errnoValue 13)
+SysExecveat-empty t c (userfaultfd _) = (t, errnoValue 13)
+SysExecveat-empty t c (bpf _) = (t, errnoValue 13)
+SysExecveat-empty t c (perf _) = (t, errnoValue 13)
 SysExecveat-empty t c (file fileId) =
   cond (t.openFiles fileId).isDir
     (t, errnoValue 13)
@@ -5284,6 +5571,11 @@ FdKind-arg (eventfd id) = id
 FdKind-arg (ioUring id) = id
 FdKind-arg (fsContext id) = id
 FdKind-arg (mount id) = id
+FdKind-arg (mqueue id) = id
+FdKind-arg (fanotify id) = id
+FdKind-arg (userfaultfd id) = id
+FdKind-arg (bpf id) = id
+FdKind-arg (perf id) = id
 
 unfoldable pub FdKind-same : (a b : FdKind) → Bool
 FdKind-same a b =
@@ -6168,6 +6460,498 @@ SysShmdt t c =
     (t, errnoValue 22)
     (Table-shmAttachSet t c.a0 zero, zero)
 
+unfoldable pub MqMsgList-count : (ms : MqMsgList) → ℕ
+MqMsgList-count noMqMsg = zero
+MqMsgList-count (mqMsgHere _ _ rest) = MqMsgList-count rest + one
+
+unfoldable pub MqMsgList-isEmpty : (ms : MqMsgList) → Bool
+MqMsgList-isEmpty noMqMsg = true
+MqMsgList-isEmpty (mqMsgHere _ _ _) = false
+
+unfoldable pub MqMsgList-headPrio : (ms : MqMsgList) → ℕ
+MqMsgList-headPrio noMqMsg = zero
+MqMsgList-headPrio (mqMsgHere p _ _) = p
+
+unfoldable pub MqMsgList-headLen : (ms : MqMsgList) → ℕ
+MqMsgList-headLen noMqMsg = zero
+MqMsgList-headLen (mqMsgHere _ l _) = l
+
+unfoldable pub MqMsgList-tail : (ms : MqMsgList) → MqMsgList
+MqMsgList-tail noMqMsg = noMqMsg
+MqMsgList-tail (mqMsgHere _ _ rest) = rest
+
+unfoldable pub MqMsgList-append : (ms add : MqMsgList) → MqMsgList
+MqMsgList-append noMqMsg add = add
+MqMsgList-append (mqMsgHere p l rest) add = mqMsgHere p l (MqMsgList-append rest add)
+
+unfoldable pub MqFindByName : (t : Table) (name fuel id : ℕ) → ℕ
+MqFindByName t name zero id = zero
+MqFindByName t name (suc k) id =
+  let q = t.mqQueues id in
+  cond q.present
+    (cond (cond (natEq q.name zero) false (natEq q.name name)) id
+      (MqFindByName t name k (id + one)))
+    (MqFindByName t name k (id + one))
+
+unfoldable pub Table-mqSet : (t : Table) (id : ℕ) (q : MqQueueState) → Table
+Table-mqSet t id q =
+  record t { mqQueues = λ x. cond (natEq x id) q (t.mqQueues x) }
+
+unfoldable pub Table-allocFd : (t : Table) (kind : FdKind) → Table × ℕ
+Table-allocFd t kind =
+  let fds = t.current.fds in
+  let fd = FdTable-lowestFreeFrom fds fds.limit zero in
+  let entry : FdEntry = record { kind = kind; cloexec = false } in
+  let fds' = FdTable-set fds fd entry in
+  let p' = Process-setFds t.current fds' in
+  (Table-putCurrent t p', fd)
+
+unfoldable pub FdKind-mqueueId : (k : FdKind) → ℕ
+FdKind-mqueueId (mqueue id) = id
+FdKind-mqueueId _ = zero
+
+unfoldable pub FdKind-fanotifyId : (k : FdKind) → ℕ
+FdKind-fanotifyId (fanotify id) = id
+FdKind-fanotifyId _ = zero
+
+unfoldable pub FdKind-uffdId : (k : FdKind) → ℕ
+FdKind-uffdId (userfaultfd id) = id
+FdKind-uffdId _ = zero
+
+unfoldable pub FdKind-bpfId : (k : FdKind) → ℕ
+FdKind-bpfId (bpf id) = id
+FdKind-bpfId _ = zero
+
+unfoldable pub FdKind-perfId : (k : FdKind) → ℕ
+FdKind-perfId (perf id) = id
+FdKind-perfId _ = zero
+
+unfoldable pub SysMqOpen : (t : Table) (c : Call) → Table × ℕ
+SysMqOpen t c =
+  cond (natEq c.a0 zero) (t, errnoValue 14)
+    (cond (natEq (bit_and c.a1 (18446744073709551615 - mqOpenSupportedFlagsMask)) zero)
+      (let existing = MqFindByName t c.a0 t.nextMqId one in
+       (cond (natEq existing zero)
+         (cond (natEq (bit_and c.a1 oCreat) zero) (t, errnoValue 2)
+           (let maxmsg = cond (natEq c.a3 zero) mqDefaultMaxmsg
+              (Memory-read t.current.memory c.a3) in
+            (let msgsize = cond (natEq c.a3 zero) mqDefaultMsgsize
+               (Memory-read t.current.memory (c.a3 + one)) in
+             (cond (cond (natEq maxmsg zero) true
+                     (cond (natEq msgsize zero) true
+                       (natLe (mqMaxMsgsize + one) msgsize)))
+               (t, errnoValue 22)
+               (let id = t.nextMqId in
+                (let q = record MqQueueState-empty {
+                   present = true; name = c.a0; flags = c.a1;
+                   maxmsg = maxmsg; msgsize = msgsize } in
+                 (let t1 = Table-mqSet (record t { nextMqId = id + one }) id q in
+                  Table-allocFd t1 (mqueue id))))))))
+         (cond (cond (natEq (bit_and c.a1 oCreat) zero) false
+                 (cond (natEq (bit_and c.a1 oExcl) zero) false true))
+           (t, errnoValue 17)
+           (Table-allocFd t (mqueue existing)))))
+      (t, errnoValue 22))
+
+unfoldable pub SysMqUnlink : (t : Table) (c : Call) → Table × ℕ
+SysMqUnlink t c =
+  cond (natEq c.a0 zero) (t, errnoValue 14)
+    (let id = MqFindByName t c.a0 t.nextMqId one in
+     cond (natEq id zero) (t, errnoValue 2)
+       (let q = t.mqQueues id in
+        (Table-mqSet t id (record q { name = zero }), zero)))
+
+unfoldable pub SysMqTimedsend : (t : Table) (c : Call) → Table × ℕ
+SysMqTimedsend t c =
+  let kind = (FdTable-lookup t.current.fds c.a0).kind in
+  cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+    (cond (natEq (FdKind-tag kind) 16)
+      (let id = FdKind-mqueueId kind in
+       let q = t.mqQueues id in
+       cond q.present
+         (cond (natEq c.a1 zero) (t, errnoValue 14)
+           (cond (natLe (q.msgsize + one) c.a2) (t, errnoValue 90)
+             (cond (natLe mqMaxPriority c.a3) (t, errnoValue 22)
+               (cond (natLe q.maxmsg (MqMsgList-count q.messages))
+                 (t, errnoValue 11)
+                 (let q' = record q { messages =
+                    MqMsgList-append q.messages (mqMsgHere c.a3 c.a2 noMqMsg) } in
+                  (Table-mqSet t id q', zero))))))
+         (t, errnoValue 22))
+      (t, errnoValue 22))
+unfoldable pub SysMqTimedreceive : (t : Table) (c : Call) → Table × ℕ
+SysMqTimedreceive t c =
+  let kind = (FdTable-lookup t.current.fds c.a0).kind in
+  cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+    (cond (natEq (FdKind-tag kind) 16)
+      (let id = FdKind-mqueueId kind in
+       let q = t.mqQueues id in
+       cond q.present
+         (cond (natEq c.a1 zero) (t, errnoValue 14)
+           (cond (MqMsgList-isEmpty q.messages) (t, errnoValue 11)
+             (let hlen = MqMsgList-headLen q.messages in
+              let hp = MqMsgList-headPrio q.messages in
+              cond (natLe (c.a2 + one) hlen) (t, errnoValue 90)
+                (let mem = cond (natEq c.a3 zero) t.current.memory
+                    (Memory-write t.current.memory c.a3 hp) in
+                 let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+                 let q' = record q { messages = MqMsgList-tail q.messages } in
+                 (Table-mqSet t1 id q', hlen)))))
+         (t, errnoValue 22))
+      (t, errnoValue 22))
+unfoldable pub SysMqNotify : (t : Table) (c : Call) → Table × ℕ
+SysMqNotify t c =
+  let kind = (FdTable-lookup t.current.fds c.a0).kind in
+  cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+    (cond (natEq (FdKind-tag kind) 16)
+      (let q = t.mqQueues (FdKind-mqueueId kind) in
+       cond q.present
+         (cond (natEq c.a1 zero) (t, zero)
+           (let notify = Memory-read t.current.memory c.a1 in
+            cond (cond (natEq notify zero) true (natEq notify one))
+              (t, zero)
+              (t, errnoValue 22)))
+         (t, errnoValue 22))
+      (t, errnoValue 22))
+unfoldable pub SysMqGetsetattr : (t : Table) (c : Call) → Table × ℕ
+SysMqGetsetattr t c =
+  let kind = (FdTable-lookup t.current.fds c.a0).kind in
+  cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+    (cond (natEq (FdKind-tag kind) 16)
+      (let id = FdKind-mqueueId kind in
+       let q = t.mqQueues id in
+       cond q.present
+         (let newMax = cond (natEq c.a1 zero) q.maxmsg
+            (Memory-read t.current.memory c.a1) in
+          let newSize = cond (natEq c.a1 zero) q.msgsize
+            (Memory-read t.current.memory (c.a1 + one)) in
+          cond (cond (natEq newMax zero) true
+                  (cond (natEq newSize zero) true
+                    (natLe (mqMaxMsgsize + one) newSize)))
+            (t, errnoValue 22)
+            (let mem = cond (natEq c.a2 zero) t.current.memory
+                (Memory-write (Memory-write t.current.memory c.a2 q.maxmsg)
+                  (c.a2 + one) q.msgsize) in
+             let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+             let q' = record q { maxmsg = newMax; msgsize = newSize } in
+             (Table-mqSet t1 id q', zero)))
+         (t, errnoValue 22))
+      (t, errnoValue 22))
+unfoldable pub Table-fanotifyFlagSet : (t : Table) (id value : ℕ) → Table
+Table-fanotifyFlagSet t id value =
+  record t { fanotifyFlags = λ x. cond (natEq x id) value (t.fanotifyFlags x) }
+
+unfoldable pub Table-fanotifyMarkSet : (t : Table) (id value : ℕ) → Table
+Table-fanotifyMarkSet t id value =
+  record t { fanotifyMarks = λ x. cond (natEq x id) value (t.fanotifyMarks x) }
+
+unfoldable pub Table-uffdFlagSet : (t : Table) (id value : ℕ) → Table
+Table-uffdFlagSet t id value =
+  record t { uffdFlags = λ x. cond (natEq x id) value (t.uffdFlags x) }
+
+unfoldable pub Table-perfSet : (t : Table) (id : ℕ) (ev : PerfEventState) → Table
+Table-perfSet t id ev =
+  record t { perfEvents = λ x. cond (natEq x id) ev (t.perfEvents x) }
+
+unfoldable pub SysFanotifyInit : (t : Table) (c : Call) → Table × ℕ
+SysFanotifyInit t c =
+  cond (natEq (bit_and c.a0 (18446744073709551615 - fanInitSupportedFlagsMask)) zero)
+    (cond (natEq (bit_and c.a1 (18446744073709551615 - fanEventFlagsMask)) zero)
+      (let id = t.nextFanotifyId in
+       let t1 = Table-fanotifyFlagSet (record t { nextFanotifyId = id + one }) id c.a0 in
+       let t2 = Table-fanotifyMarkSet t1 id zero in
+       Table-allocFd t2 (fanotify id))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysFanotifyMark : (t : Table) (c : Call) → Table × ℕ
+SysFanotifyMark t c =
+  let kind = (FdTable-lookup t.current.fds c.a0).kind in
+  cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+    (cond (natEq (FdKind-tag kind) 17)
+      (let id = FdKind-fanotifyId kind in
+       let oldMask = t.fanotifyMarks id in
+       cond (natEq (bit_and c.a1 (18446744073709551615 - fanMarkSupportedFlagsMask)) zero)
+         (cond (natEq c.a4 zero) (t, errnoValue 14)
+           (cond (cond (natEq c.a3 atFdcwd) false
+                   (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a3).kind) zero) true false))
+             (t, errnoValue 9)
+             (cond (natEq (t.fileTypes c.a4) zero) (t, errnoValue 2)
+               (cond (cond (natEq (bit_and c.a1 fanMarkAdd) zero) false
+                       (cond (natEq (bit_and c.a1 fanMarkRemove) zero) false true))
+                 (t, errnoValue 22)
+                 (cond (cond (natEq (bit_and c.a1 fanMarkFlush) zero) false true)
+                   (Table-fanotifyMarkSet t id zero, zero)
+                   (cond (natEq c.a2 zero) (t, errnoValue 22)
+                     (cond (cond (natEq (bit_and c.a1 fanMarkAdd) zero) false true)
+                       (Table-fanotifyMarkSet t id (bit_or oldMask c.a2), zero)
+                       (Table-fanotifyMarkSet t id
+                         (bit_and oldMask (18446744073709551615 - c.a2)), zero))))))))
+         (t, errnoValue 22))
+      (t, errnoValue 22))
+
+unfoldable pub SysUserfaultfd : (t : Table) (c : Call) → Table × ℕ
+SysUserfaultfd t c =
+  cond (natEq (bit_and c.a0 (18446744073709551615 - userfaultfdSupportedFlagsMask)) zero)
+    (let id = t.nextUffdId in
+     let t1 = Table-uffdFlagSet (record t { nextUffdId = id + one }) id c.a0 in
+     Table-allocFd t1 (userfaultfd id))
+    (t, errnoValue 22)
+
+unfoldable pub SysPerfEventOpen : (t : Table) (c : Call) → Table × ℕ
+SysPerfEventOpen t c =
+  cond (natEq c.a0 zero) (t, errnoValue 14)
+    (cond (natEq (bit_and c.a4 (18446744073709551615 - perfSupportedFlagsMask)) zero)
+      (let mem = t.current.memory in
+       let atype = Memory-read mem c.a0 in
+       let asize = Memory-read mem (c.a0 + one) in
+       let config = Memory-read mem (c.a0 + 2) in
+       cond (natLe asize (perfAttrMinSize - one)) (t, errnoValue 22)
+         (cond (natLe (perfTypeMax + one) atype) (t, errnoValue 22)
+           (cond (natLe (perfMaxCpu + one) c.a2) (t, errnoValue 22)
+             (cond (cond (natEq c.a3 18446744073709551615) false
+                     (cond (natEq (FdKind-tag (FdTable-lookup t.current.fds c.a3).kind) zero) true false))
+               (t, errnoValue 9)
+               (let id = t.nextPerfId in
+                let ev = record PerfEventState-empty {
+                  present = true; attrType = atype; attrSize = asize;
+                  config = config; pid = c.a1; cpu = c.a2; flags = c.a4 } in
+                let t1 = Table-perfSet (record t { nextPerfId = id + one }) id ev in
+                Table-allocFd t1 (perf id))))))
+      (t, errnoValue 22))
+
+pub record BpfNextResult : Type 0 where
+  found : Bool
+  key : ℕ
+
+unfoldable pub BpfNextResult-empty : BpfNextResult
+BpfNextResult-empty = record { found = false; key = zero }
+
+unfoldable pub BpfKVList-count : (es : BpfKVList) → ℕ
+BpfKVList-count noBpfKV = zero
+BpfKVList-count (bpfKV _ _ rest) = BpfKVList-count rest + one
+
+unfoldable pub BpfKVList-has : (es : BpfKVList) (key : ℕ) → Bool
+BpfKVList-has noBpfKV key = false
+BpfKVList-has (bpfKV k v rest) key =
+  cond (natEq k key) true (BpfKVList-has rest key)
+
+unfoldable pub BpfKVList-get : (es : BpfKVList) (key : ℕ) → ℕ
+BpfKVList-get noBpfKV key = zero
+BpfKVList-get (bpfKV k v rest) key =
+  cond (natEq k key) v (BpfKVList-get rest key)
+
+unfoldable pub BpfKVList-update : (es : BpfKVList) (key value : ℕ) → BpfKVList
+BpfKVList-update noBpfKV key value = bpfKV key value noBpfKV
+BpfKVList-update (bpfKV k v rest) key value =
+  cond (natEq k key)
+    (bpfKV key value rest)
+    (bpfKV k v (BpfKVList-update rest key value))
+
+unfoldable pub BpfKVList-delete : (es : BpfKVList) (key : ℕ) → BpfKVList
+BpfKVList-delete noBpfKV key = noBpfKV
+BpfKVList-delete (bpfKV k v rest) key =
+  cond (natEq k key) rest (bpfKV k v (BpfKVList-delete rest key))
+
+unfoldable pub BpfKVList-first : (es : BpfKVList) → BpfNextResult
+BpfKVList-first noBpfKV = BpfNextResult-empty
+BpfKVList-first (bpfKV k v rest) = record { found = true; key = k }
+
+unfoldable pub BpfKVList-after : (es : BpfKVList) (key : ℕ) (seen : Bool) → BpfNextResult
+BpfKVList-after noBpfKV key seen = BpfNextResult-empty
+BpfKVList-after (bpfKV k v rest) key seen =
+  cond seen
+    (record { found = true; key = k })
+    (cond (natEq k key)
+      (BpfKVList-after rest key true)
+      (BpfKVList-after rest key false))
+
+unfoldable pub Table-bpfMapSet : (t : Table) (id : ℕ) (m : BpfMapState) → Table
+Table-bpfMapSet t id m =
+  record t { bpfMaps = λ x. cond (natEq x id) m (t.bpfMaps x) }
+
+unfoldable pub Table-bpfProgSet : (t : Table) (id : ℕ) (p : BpfProgState) → Table
+Table-bpfProgSet t id p =
+  record t { bpfProgs = λ x. cond (natEq x id) p (t.bpfProgs x) }
+
+unfoldable pub SysBpfMapCreate : (t : Table) (c : Call) → Table × ℕ
+SysBpfMapCreate t c =
+  cond (natLe c.a2 (bpfMapAttrMinSize - one)) (t, errnoValue 22)
+    (let mem = t.current.memory in
+     let mapType = Memory-read mem c.a1 in
+     let keySize = Memory-read mem (c.a1 + one) in
+     let valueSize = Memory-read mem (c.a1 + 2) in
+     let maxEntries = Memory-read mem (c.a1 + 3) in
+     let mapFlags = Memory-read mem (c.a1 + 4) in
+     cond (cond (natEq mapType zero) true (natLe (bpfMapTypeMax + one) mapType))
+       (t, errnoValue 22)
+       (cond (cond (natEq keySize zero) true (natLe 9 keySize))
+         (t, errnoValue 22)
+         (cond (cond (natEq valueSize zero) true (natLe 9 valueSize))
+           (t, errnoValue 22)
+           (cond (cond (natEq maxEntries zero) true
+                   (natLe (bpfMaxEntries + one) maxEntries))
+             (t, errnoValue 22)
+             (cond (natEq mapFlags zero)
+               (let id = t.nextBpfId in
+                let m = record BpfMapState-empty {
+                  present = true; mapType = mapType; keySize = keySize;
+                  valueSize = valueSize; maxEntries = maxEntries } in
+                let t1 = Table-bpfMapSet (record t { nextBpfId = id + one }) id m in
+                let t2 = Table-bpfProgSet t1 id BpfProgState-empty in
+                Table-allocFd t2 (bpf id))
+               (t, errnoValue 22))))))
+
+unfoldable pub SysBpfProgLoad : (t : Table) (c : Call) → Table × ℕ
+SysBpfProgLoad t c =
+  cond (natLe c.a2 (bpfProgAttrMinSize - one)) (t, errnoValue 22)
+    (let mem = t.current.memory in
+     let progType = Memory-read mem c.a1 in
+     let insnCnt = Memory-read mem (c.a1 + one) in
+     let insnsPtr = Memory-read mem (c.a1 + 2) in
+     cond (cond (natEq progType zero) true (natLe (bpfProgTypeMax + one) progType))
+       (t, errnoValue 22)
+       (cond (cond (natEq insnCnt zero) true (natLe (bpfMaxInsns + one) insnCnt))
+         (t, errnoValue 22)
+         (cond (natEq insnsPtr zero) (t, errnoValue 14)
+           (let id = t.nextBpfId in
+            let pr = record BpfProgState-empty {
+              present = true; progType = progType; insnCount = insnCnt } in
+            let t1 = Table-bpfProgSet (record t { nextBpfId = id + one }) id pr in
+            let t2 = Table-bpfMapSet t1 id BpfMapState-empty in
+            Table-allocFd t2 (bpf id)))))
+
+unfoldable pub SysBpfMapFreeze : (t : Table) (c : Call) → Table × ℕ
+SysBpfMapFreeze t c =
+  cond (natLe c.a2 (bpfMapAttrMinSize - one)) (t, errnoValue 22)
+    (let mem = t.current.memory in
+     let mapFd = Memory-read mem c.a1 in
+     let kind = (FdTable-lookup t.current.fds mapFd).kind in
+     cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+       (cond (natEq (FdKind-tag kind) 19)
+         (let id = FdKind-bpfId kind in
+          let m = t.bpfMaps id in
+          cond m.present
+            (Table-bpfMapSet t id (record m { frozen = true }), zero)
+            (t, errnoValue 22))
+         (t, errnoValue 22)))
+
+unfoldable pub SysBpfMapLookup : (t : Table) (c : Call) → Table × ℕ
+SysBpfMapLookup t c =
+  cond (natLe c.a2 (bpfMapAttrMinSize - one)) (t, errnoValue 22)
+    (let mem = t.current.memory in
+     let mapFd = Memory-read mem c.a1 in
+     let kind = (FdTable-lookup t.current.fds mapFd).kind in
+     cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+       (cond (natEq (FdKind-tag kind) 19)
+         (let id = FdKind-bpfId kind in
+          let m = t.bpfMaps id in
+          cond m.present
+            (let keyPtr = Memory-read mem (c.a1 + one) in
+             let valPtr = Memory-read mem (c.a1 + 2) in
+             cond (cond (natEq keyPtr zero) true (natEq valPtr zero))
+               (t, errnoValue 14)
+               (let key = Memory-read mem keyPtr in
+                cond (BpfKVList-has m.entries key)
+                  (let val = BpfKVList-get m.entries key in
+                   let mem1 = Memory-write t.current.memory valPtr val in
+                   (Table-putCurrent t (Process-setMemory t.current mem1), zero))
+                  (t, errnoValue 2)))
+            (t, errnoValue 22))
+         (t, errnoValue 22)))
+
+unfoldable pub SysBpfMapUpdate : (t : Table) (c : Call) → Table × ℕ
+SysBpfMapUpdate t c =
+  cond (natLe c.a2 (bpfMapAttrMinSize - one)) (t, errnoValue 22)
+    (let mem = t.current.memory in
+     let mapFd = Memory-read mem c.a1 in
+     let kind = (FdTable-lookup t.current.fds mapFd).kind in
+     cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+       (cond (natEq (FdKind-tag kind) 19)
+         (let id = FdKind-bpfId kind in
+          let m = t.bpfMaps id in
+          cond m.present
+            (let keyPtr = Memory-read mem (c.a1 + one) in
+             let valPtr = Memory-read mem (c.a1 + 2) in
+             let flags = Memory-read mem (c.a1 + 3) in
+             cond (cond (natEq keyPtr zero) true (natEq valPtr zero))
+               (t, errnoValue 14)
+               (cond (natLe 3 flags) (t, errnoValue 22)
+                 (cond m.frozen (t, errnoValue 1)
+                   (let key = Memory-read mem keyPtr in
+                    let val = Memory-read mem valPtr in
+                    let has = BpfKVList-has m.entries key in
+                    cond (cond (natEq flags 1) has false)
+                      (t, errnoValue 17)
+                      (cond (cond (natEq flags 2) (cond has false true) false)
+                        (t, errnoValue 2)
+                        (cond (cond has false
+                                (natLe m.maxEntries (BpfKVList-count m.entries)))
+                          (t, errnoValue 28)
+                          (let m' = record m { entries = BpfKVList-update m.entries key val } in
+                           (Table-bpfMapSet t id m', zero))))))))
+            (t, errnoValue 22))
+         (t, errnoValue 22)))
+
+unfoldable pub SysBpfMapDelete : (t : Table) (c : Call) → Table × ℕ
+SysBpfMapDelete t c =
+  cond (natLe c.a2 (bpfMapAttrMinSize - one)) (t, errnoValue 22)
+    (let mem = t.current.memory in
+     let mapFd = Memory-read mem c.a1 in
+     let kind = (FdTable-lookup t.current.fds mapFd).kind in
+     cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+       (cond (natEq (FdKind-tag kind) 19)
+         (let id = FdKind-bpfId kind in
+          let m = t.bpfMaps id in
+          cond m.present
+            (let keyPtr = Memory-read mem (c.a1 + one) in
+             cond (natEq keyPtr zero) (t, errnoValue 14)
+               (cond m.frozen (t, errnoValue 1)
+                 (let key = Memory-read mem keyPtr in
+                  cond (BpfKVList-has m.entries key)
+                    (let m' = record m { entries = BpfKVList-delete m.entries key } in
+                     (Table-bpfMapSet t id m', zero))
+                    (t, errnoValue 2))))
+            (t, errnoValue 22))
+         (t, errnoValue 22)))
+
+unfoldable pub SysBpfMapGetNext : (t : Table) (c : Call) → Table × ℕ
+SysBpfMapGetNext t c =
+  cond (natLe c.a2 (bpfMapAttrMinSize - one)) (t, errnoValue 22)
+    (let mem = t.current.memory in
+     let mapFd = Memory-read mem c.a1 in
+     let kind = (FdTable-lookup t.current.fds mapFd).kind in
+     cond (natEq (FdKind-tag kind) zero) (t, errnoValue 9)
+       (cond (natEq (FdKind-tag kind) 19)
+         (let id = FdKind-bpfId kind in
+          let m = t.bpfMaps id in
+          cond m.present
+            (let keyPtr = Memory-read mem (c.a1 + one) in
+             let nextPtr = Memory-read mem (c.a1 + 2) in
+             cond (natEq nextPtr zero) (t, errnoValue 14)
+               (let res = cond (natEq keyPtr zero)
+                  (BpfKVList-first m.entries)
+                  (let key = Memory-read mem keyPtr in
+                   BpfKVList-after m.entries key false) in
+                cond res.found
+                  (let mem1 = Memory-write t.current.memory nextPtr res.key in
+                   (Table-putCurrent t (Process-setMemory t.current mem1), zero))
+                  (t, errnoValue 2)))
+            (t, errnoValue 22))
+         (t, errnoValue 22)))
+
+unfoldable pub SysBpf : (t : Table) (c : Call) → Table × ℕ
+SysBpf t c =
+  cond (natEq c.a1 zero) (t, errnoValue 14)
+    (cond (natEq c.a0 bpfMapCreate) (SysBpfMapCreate t c)
+      (cond (natEq c.a0 bpfProgLoad) (SysBpfProgLoad t c)
+        (cond (natEq c.a0 bpfMapFreeze) (SysBpfMapFreeze t c)
+          (cond (natEq c.a0 bpfMapLookupElem) (SysBpfMapLookup t c)
+            (cond (natEq c.a0 bpfMapUpdateElem) (SysBpfMapUpdate t c)
+              (cond (natEq c.a0 bpfMapDeleteElem) (SysBpfMapDelete t c)
+                (cond (natEq c.a0 bpfMapGetNextKey) (SysBpfMapGetNext t c)
+                  (t, errnoValue 22))))))))
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -6313,6 +7097,17 @@ dispatch t c shmget = SysShmget t c
 dispatch t c shmctl = SysShmctl t c
 dispatch t c shmat = SysShmat t c
 dispatch t c shmdt = SysShmdt t c
+dispatch t c mqOpen = SysMqOpen t c
+dispatch t c mqUnlink = SysMqUnlink t c
+dispatch t c mqTimedsend = SysMqTimedsend t c
+dispatch t c mqTimedreceive = SysMqTimedreceive t c
+dispatch t c mqNotify = SysMqNotify t c
+dispatch t c mqGetsetattr = SysMqGetsetattr t c
+dispatch t c perfEventOpen = SysPerfEventOpen t c
+dispatch t c fanotifyInit = SysFanotifyInit t c
+dispatch t c fanotifyMark = SysFanotifyMark t c
+dispatch t c bpf = SysBpf t c
+dispatch t c userfaultfd = SysUserfaultfd t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -27487,3 +28282,232 @@ unfolding runSyscall decodeSyscall dispatch SysShmget SysShmctl ShmFindByKey
   Process-initial Process-empty s0 demoFds demoIpcMemory afterIpcShmget
   callIpcShmget callIpcShmctlStat
 run_ipc_shmctl_size = refl
+
+unfoldable pub demoStep3Memory : Memory
+demoStep3Memory =
+  let m = Memory-write s0 200 2 in
+  let m = Memory-write m 201 512 in
+  let m = Memory-write m 240 0 in
+  let m = Memory-write m 250 1 in
+  let m = Memory-write m 251 64 in
+  let m = Memory-write m 252 123 in
+  let m = Memory-write m 300 1 in
+  let m = Memory-write m 301 4 in
+  let m = Memory-write m 302 4 in
+  let m = Memory-write m 303 8 in
+  let m = Memory-write m 304 0 in
+  let m = Memory-write m 310 4 in
+  let m = Memory-write m 311 400 in
+  let m = Memory-write m 312 410 in
+  let m = Memory-write m 313 0 in
+  let m = Memory-write m 320 4 in
+  let m = Memory-write m 321 400 in
+  let m = Memory-write m 322 420 in
+  let m = Memory-write m 323 0 in
+  let m = Memory-write m 330 4 in
+  let m = Memory-write m 331 0 in
+  let m = Memory-write m 332 430 in
+  let m = Memory-write m 340 4 in
+  let m = Memory-write m 341 400 in
+  let m = Memory-write m 350 4 in
+  let m = Memory-write m 360 1 in
+  let m = Memory-write m 361 2 in
+  let m = Memory-write m 362 370 in
+  let m = Memory-write m 370 1 in
+  let m = Memory-write m 400 11 in
+  let m = Memory-write m 410 77 in
+  let m = Memory-write m 420 0 in
+  let m = Memory-write m 430 0 in
+  m
+
+unfoldable pub demoStep3Table : Table
+demoStep3Table = record demoTable {
+  current = record demoTable.current { memory = demoStep3Memory };
+  fileTypes = λ x. cond (natEq x 100) statSIFReg zero }
+
+unfoldable pub callStep3MqOpen : Call
+callStep3MqOpen = record { number = 180; a0 = 100; a1 = 64; a2 = zero;
+  a3 = 200; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3MqSend : Call
+callStep3MqSend = record { number = 182; a0 = 4; a1 = 405; a2 = 5; a3 = 1;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callStep3MqRecv : Call
+callStep3MqRecv = record { number = 183; a0 = 4; a1 = 415; a2 = 16; a3 = 230;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callStep3MqGetattr : Call
+callStep3MqGetattr = record { number = 185; a0 = 4; a1 = zero; a2 = 220;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3MqNotify : Call
+callStep3MqNotify = record { number = 184; a0 = 4; a1 = 240; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3FanInit : Call
+callStep3FanInit = record { number = 262; a0 = 1; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3FanMark : Call
+callStep3FanMark = record { number = 263; a0 = 4; a1 = 1; a2 = 16;
+  a3 = atFdcwd; a4 = 100; a5 = zero }
+
+unfoldable pub callStep3Uffd : Call
+callStep3Uffd = record { number = 282; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3Perf : Call
+callStep3Perf = record { number = 241; a0 = 250; a1 = zero; a2 = zero;
+  a3 = 18446744073709551615; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3BpfCreate : Call
+callStep3BpfCreate = record { number = 280; a0 = 0; a1 = 300; a2 = 32;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3BpfUpdate : Call
+callStep3BpfUpdate = record { number = 280; a0 = 2; a1 = 310; a2 = 32;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3BpfLookup : Call
+callStep3BpfLookup = record { number = 280; a0 = 1; a1 = 320; a2 = 32;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3BpfNext : Call
+callStep3BpfNext = record { number = 280; a0 = 4; a1 = 330; a2 = 32;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3BpfDelete : Call
+callStep3BpfDelete = record { number = 280; a0 = 3; a1 = 340; a2 = 32;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3BpfFreeze : Call
+callStep3BpfFreeze = record { number = 280; a0 = 22; a1 = 350; a2 = 32;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callStep3BpfProg : Call
+callStep3BpfProg = record { number = 280; a0 = 5; a1 = 360; a2 = 72;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterStep3MqOpen : Table
+afterStep3MqOpen = (runSyscall demoStep3Table callStep3MqOpen).0
+
+unfoldable pub afterStep3MqSend : Table
+afterStep3MqSend = (runSyscall afterStep3MqOpen callStep3MqSend).0
+
+unfoldable pub afterStep3FanInit : Table
+afterStep3FanInit = (runSyscall demoStep3Table callStep3FanInit).0
+
+unfoldable pub afterStep3BpfCreate : Table
+afterStep3BpfCreate = (runSyscall demoStep3Table callStep3BpfCreate).0
+
+unfoldable pub afterStep3BpfUpdate : Table
+afterStep3BpfUpdate = (runSyscall afterStep3BpfCreate callStep3BpfUpdate).0
+
+decode_s3_mq_open : decodeSyscall 180 ≡ mqOpen
+unfolding decodeSyscall natEq
+decode_s3_mq_open = refl
+
+decode_s3_mq_unlink : decodeSyscall 181 ≡ mqUnlink
+unfolding decodeSyscall natEq
+decode_s3_mq_unlink = refl
+
+decode_s3_mq_send : decodeSyscall 182 ≡ mqTimedsend
+unfolding decodeSyscall natEq
+decode_s3_mq_send = refl
+
+decode_s3_mq_recv : decodeSyscall 183 ≡ mqTimedreceive
+unfolding decodeSyscall natEq
+decode_s3_mq_recv = refl
+
+decode_s3_mq_notify : decodeSyscall 184 ≡ mqNotify
+unfolding decodeSyscall natEq
+decode_s3_mq_notify = refl
+
+decode_s3_mq_getset : decodeSyscall 185 ≡ mqGetsetattr
+unfolding decodeSyscall natEq
+decode_s3_mq_getset = refl
+
+decode_s3_mq_send64 : decodeSyscall 418 ≡ mqTimedsend
+unfolding decodeSyscall natEq
+decode_s3_mq_send64 = refl
+
+decode_s3_mq_recv64 : decodeSyscall 419 ≡ mqTimedreceive
+unfolding decodeSyscall natEq
+decode_s3_mq_recv64 = refl
+
+decode_s3_perf : decodeSyscall 241 ≡ perfEventOpen
+unfolding decodeSyscall natEq
+decode_s3_perf = refl
+
+decode_s3_fan_init : decodeSyscall 262 ≡ fanotifyInit
+unfolding decodeSyscall natEq
+decode_s3_fan_init = refl
+
+decode_s3_fan_mark : decodeSyscall 263 ≡ fanotifyMark
+unfolding decodeSyscall natEq
+decode_s3_fan_mark = refl
+
+decode_s3_bpf : decodeSyscall 280 ≡ bpf
+unfolding decodeSyscall natEq
+decode_s3_bpf = refl
+
+decode_s3_uffd : decodeSyscall 282 ≡ userfaultfd
+unfolding decodeSyscall natEq
+decode_s3_uffd = refl
+
+run_s3_mq_open : (runSyscall demoStep3Table callStep3MqOpen).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysMqOpen MqFindByName Table-mqSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag Table-putCurrent Process-setFds MsgQueueState-empty Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3MqOpen MqQueueState-empty Memory-write FdTable-initial FdEntry-closed
+run_s3_mq_open = refl
+
+run_s3_mq_send : (runSyscall afterStep3MqOpen callStep3MqSend).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMqOpen SysMqTimedsend MqFindByName MqMsgList-count MqMsgList-append Table-mqSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag FdKind-mqueueId Table-putCurrent Process-setFds MsgQueueState-empty Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory afterStep3MqOpen callStep3MqOpen callStep3MqSend FdTable-lookup MqQueueState-empty Memory-write FdTable-initial FdEntry-closed
+run_s3_mq_send = refl
+
+run_s3_mq_recv : (runSyscall afterStep3MqSend callStep3MqRecv).1 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysMqOpen SysMqTimedsend SysMqTimedreceive MqFindByName MqMsgList-count MqMsgList-append MqMsgList-isEmpty MqMsgList-headLen MqMsgList-headPrio MqMsgList-tail Table-mqSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag FdKind-mqueueId Table-putCurrent Process-setFds Process-setMemory MsgQueueState-empty Memory-read Memory-write natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory afterStep3MqOpen afterStep3MqSend callStep3MqOpen callStep3MqSend callStep3MqRecv FdTable-lookup MqQueueState-empty FdTable-initial FdEntry-closed
+run_s3_mq_recv = refl
+
+run_s3_mq_getattr : Memory-read (runSyscall afterStep3MqOpen callStep3MqGetattr).0.current.memory 220 ≡ 2
+unfolding runSyscall decodeSyscall dispatch SysMqOpen SysMqGetsetattr MqFindByName Table-mqSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag FdKind-mqueueId Table-putCurrent Process-setFds Process-setMemory MsgQueueState-empty Memory-read Memory-write natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory afterStep3MqOpen callStep3MqOpen callStep3MqGetattr FdTable-lookup MqQueueState-empty FdTable-initial FdEntry-closed
+run_s3_mq_getattr = refl
+
+run_s3_fan_init : (runSyscall demoStep3Table callStep3FanInit).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysFanotifyInit Table-fanotifyFlagSet Table-fanotifyMarkSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag Table-putCurrent Process-setFds natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3FanInit FdTable-initial FdEntry-closed
+run_s3_fan_init = refl
+
+run_s3_fan_mark : (runSyscall afterStep3FanInit callStep3FanMark).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysFanotifyInit SysFanotifyMark Table-fanotifyFlagSet Table-fanotifyMarkSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag FdKind-fanotifyId Table-putCurrent Process-setFds Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3FanMark FdTable-lookup FdTable-initial FdEntry-closed callStep3FanInit afterStep3FanInit
+run_s3_fan_mark = refl
+
+run_s3_fan_mark_mask : (runSyscall afterStep3FanInit callStep3FanMark).0.fanotifyMarks one ≡ 16
+unfolding runSyscall decodeSyscall dispatch SysFanotifyMark Table-fanotifyMarkSet FdKind-tag FdKind-fanotifyId Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3FanMark FdTable-lookup callStep3FanInit afterStep3FanInit SysFanotifyInit Table-allocFd FdTable-lowestFreeFrom FdTable-set Table-putCurrent Process-setFds Table-fanotifyFlagSet FdTable-initial FdEntry-closed
+run_s3_fan_mark_mask = refl
+
+run_s3_uffd : (runSyscall demoStep3Table callStep3Uffd).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysUserfaultfd Table-uffdFlagSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag Table-putCurrent Process-setFds natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3Uffd FdTable-initial FdEntry-closed
+run_s3_uffd = refl
+
+run_s3_perf : (runSyscall demoStep3Table callStep3Perf).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysPerfEventOpen Table-perfSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag Table-putCurrent Process-setFds PerfEventState-empty Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3Perf Memory-write FdTable-initial FdEntry-closed FdTable-lookup
+run_s3_perf = refl
+
+run_s3_bpf_create : (runSyscall demoStep3Table callStep3BpfCreate).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysBpf Table-bpfMapSet Table-bpfProgSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag Table-putCurrent Process-setFds BpfMapState-empty BpfProgState-empty Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3BpfCreate SysBpfMapCreate Memory-write FdTable-initial FdEntry-closed
+run_s3_bpf_create = refl
+
+run_s3_bpf_update : (runSyscall afterStep3BpfCreate callStep3BpfUpdate).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysBpf SysBpfMapCreate SysBpfMapUpdate Table-bpfMapSet Table-bpfProgSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag FdKind-bpfId Table-putCurrent Process-setFds BpfMapState-empty BpfProgState-empty BpfKVList-has BpfKVList-count BpfKVList-update Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory afterStep3BpfCreate callStep3BpfCreate callStep3BpfUpdate FdTable-lookup Memory-write FdTable-initial FdEntry-closed
+run_s3_bpf_update = refl
+
+run_s3_bpf_lookup : Memory-read (runSyscall afterStep3BpfUpdate callStep3BpfLookup).0.current.memory 420 ≡ 77
+unfolding runSyscall decodeSyscall dispatch SysBpf SysBpfMapCreate SysBpfMapUpdate SysBpfMapLookup Table-bpfMapSet Table-bpfProgSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag FdKind-bpfId Table-putCurrent Process-setFds Process-setMemory BpfMapState-empty BpfProgState-empty BpfKVList-has BpfKVList-get BpfKVList-count BpfKVList-update Memory-read Memory-write natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory afterStep3BpfCreate afterStep3BpfUpdate callStep3BpfCreate callStep3BpfUpdate callStep3BpfLookup FdTable-lookup FdTable-initial FdEntry-closed
+run_s3_bpf_lookup = refl
+
+run_s3_bpf_next : Memory-read (runSyscall afterStep3BpfUpdate callStep3BpfNext).0.current.memory 430 ≡ 11
+unfolding runSyscall decodeSyscall dispatch SysBpf SysBpfMapCreate SysBpfMapUpdate SysBpfMapGetNext Table-bpfMapSet Table-bpfProgSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag FdKind-bpfId Table-putCurrent Process-setFds Process-setMemory BpfMapState-empty BpfProgState-empty BpfKVList-has BpfKVList-count BpfKVList-update BpfKVList-first BpfKVList-after BpfNextResult-empty Memory-read Memory-write natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory afterStep3BpfCreate afterStep3BpfUpdate callStep3BpfCreate callStep3BpfUpdate callStep3BpfNext FdTable-lookup FdTable-initial FdEntry-closed
+run_s3_bpf_next = refl
+
+run_s3_bpf_prog : (runSyscall demoStep3Table callStep3BpfProg).1 ≡ 4
+unfolding runSyscall decodeSyscall dispatch SysBpf SysBpfProgLoad Table-bpfMapSet Table-bpfProgSet Table-allocFd FdTable-lowestFreeFrom FdTable-set FdKind-tag Table-putCurrent Process-setFds BpfMapState-empty BpfProgState-empty Memory-read natEq natLe errnoValue demoStep3Table demoTable Table-initial Process-initial Process-empty s0 demoFds demoStep3Memory callStep3BpfProg Memory-write FdTable-initial FdEntry-closed
+run_s3_bpf_prog = refl

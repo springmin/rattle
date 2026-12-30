@@ -2499,3 +2499,120 @@ abbrev pub shmAttachStride : ℕ
 shmAttachStride = 4096
 abbrev pub shmMaxSize : ℕ
 shmMaxSize = 268435456
+
+abbrev pub sysMqOpen : ℕ
+sysMqOpen = 180
+abbrev pub sysMqUnlink : ℕ
+sysMqUnlink = 181
+abbrev pub sysMqTimedsend : ℕ
+sysMqTimedsend = 182
+abbrev pub sysMqTimedreceive : ℕ
+sysMqTimedreceive = 183
+abbrev pub sysMqNotify : ℕ
+sysMqNotify = 184
+abbrev pub sysMqGetsetattr : ℕ
+sysMqGetsetattr = 185
+abbrev pub sysMqTimedsendTime64 : ℕ
+sysMqTimedsendTime64 = 418
+abbrev pub sysMqTimedreceiveTime64 : ℕ
+sysMqTimedreceiveTime64 = 419
+abbrev pub sysPerfEventOpen : ℕ
+sysPerfEventOpen = 241
+abbrev pub sysFanotifyInit : ℕ
+sysFanotifyInit = 262
+abbrev pub sysFanotifyMark : ℕ
+sysFanotifyMark = 263
+abbrev pub sysBpf : ℕ
+sysBpf = 280
+abbrev pub sysUserfaultfd : ℕ
+sysUserfaultfd = 282
+abbrev pub oExcl : ℕ
+oExcl = 128
+abbrev pub emsgsize : ℕ
+emsgsize = 90
+abbrev pub mqOpenSupportedFlagsMask : ℕ
+mqOpenSupportedFlagsMask = 526531
+abbrev pub mqMaxPriority : ℕ
+mqMaxPriority = 32768
+abbrev pub mqDefaultMaxmsg : ℕ
+mqDefaultMaxmsg = 10
+abbrev pub mqDefaultMsgsize : ℕ
+mqDefaultMsgsize = 8192
+abbrev pub mqMaxMsgsize : ℕ
+mqMaxMsgsize = 65536
+abbrev pub fanCloexec : ℕ
+fanCloexec = 1
+abbrev pub fanNonblock : ℕ
+fanNonblock = 2
+abbrev pub fanClassContent : ℕ
+fanClassContent = 4
+abbrev pub fanClassPreContent : ℕ
+fanClassPreContent = 8
+abbrev pub fanInitSupportedFlagsMask : ℕ
+fanInitSupportedFlagsMask = 63
+abbrev pub fanEventFlagsMask : ℕ
+fanEventFlagsMask = 559107
+abbrev pub fanMarkAdd : ℕ
+fanMarkAdd = 1
+abbrev pub fanMarkRemove : ℕ
+fanMarkRemove = 2
+abbrev pub fanMarkDontFollow : ℕ
+fanMarkDontFollow = 4
+abbrev pub fanMarkOnlydir : ℕ
+fanMarkOnlydir = 8
+abbrev pub fanMarkMount : ℕ
+fanMarkMount = 16
+abbrev pub fanMarkIgnoredMask : ℕ
+fanMarkIgnoredMask = 32
+abbrev pub fanMarkIgnoredSurvModify : ℕ
+fanMarkIgnoredSurvModify = 64
+abbrev pub fanMarkFlush : ℕ
+fanMarkFlush = 128
+abbrev pub fanMarkSupportedFlagsMask : ℕ
+fanMarkSupportedFlagsMask = 255
+abbrev pub uffdUserModeOnly : ℕ
+uffdUserModeOnly = 1
+abbrev pub userfaultfdSupportedFlagsMask : ℕ
+userfaultfdSupportedFlagsMask = 526337
+abbrev pub bpfMapCreate : ℕ
+bpfMapCreate = 0
+abbrev pub bpfMapLookupElem : ℕ
+bpfMapLookupElem = 1
+abbrev pub bpfMapUpdateElem : ℕ
+bpfMapUpdateElem = 2
+abbrev pub bpfMapDeleteElem : ℕ
+bpfMapDeleteElem = 3
+abbrev pub bpfMapGetNextKey : ℕ
+bpfMapGetNextKey = 4
+abbrev pub bpfProgLoad : ℕ
+bpfProgLoad = 5
+abbrev pub bpfMapFreeze : ℕ
+bpfMapFreeze = 22
+abbrev pub bpfUpdateAny : ℕ
+bpfUpdateAny = 0
+abbrev pub bpfUpdateNoexist : ℕ
+bpfUpdateNoexist = 1
+abbrev pub bpfUpdateExist : ℕ
+bpfUpdateExist = 2
+abbrev pub bpfUpdateSupportedFlagsMask : ℕ
+bpfUpdateSupportedFlagsMask = 3
+abbrev pub bpfMaxInsns : ℕ
+bpfMaxInsns = 4096
+abbrev pub bpfMaxEntries : ℕ
+bpfMaxEntries = 1024
+abbrev pub bpfMapTypeMax : ℕ
+bpfMapTypeMax = 6
+abbrev pub bpfProgTypeMax : ℕ
+bpfProgTypeMax = 30
+abbrev pub bpfMapAttrMinSize : ℕ
+bpfMapAttrMinSize = 32
+abbrev pub bpfProgAttrMinSize : ℕ
+bpfProgAttrMinSize = 72
+abbrev pub perfAttrMinSize : ℕ
+perfAttrMinSize = 64
+abbrev pub perfSupportedFlagsMask : ℕ
+perfSupportedFlagsMask = 15
+abbrev pub perfTypeMax : ℕ
+perfTypeMax = 30
+abbrev pub perfMaxCpu : ℕ
+perfMaxCpu = 1024

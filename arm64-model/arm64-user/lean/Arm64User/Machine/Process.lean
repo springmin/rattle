@@ -77,6 +77,46 @@ structure ShmSeg where
   mode : UInt64 := 0
 deriving Inhabited
 
+structure MqMessage where
+  prio : UInt64 := 0
+  payload : List UInt8 := []
+deriving Inhabited
+
+structure MqQueue where
+  id : UInt64 := 0
+  name : String := ""
+  flags : UInt64 := 0
+  maxmsg : UInt64 := mqDefaultMaxmsg
+  msgsize : UInt64 := mqDefaultMsgsize
+  messages : List MqMessage := []
+deriving Inhabited
+
+structure BpfMapState where
+  id : UInt64 := 0
+  mapType : UInt64 := 0
+  keySize : UInt64 := 0
+  valueSize : UInt64 := 0
+  maxEntries : UInt64 := 0
+  frozen : Bool := false
+  entries : List (UInt64 × UInt64) := []
+deriving Inhabited
+
+structure BpfProgState where
+  id : UInt64 := 0
+  progType : UInt64 := 0
+  insnCount : UInt64 := 0
+deriving Inhabited
+
+structure PerfEventState where
+  id : UInt64 := 0
+  attrType : UInt64 := 0
+  attrSize : UInt64 := 0
+  config : UInt64 := 0
+  pid : UInt64 := 0
+  cpu : UInt64 := 0
+  flags : UInt64 := 0
+deriving Inhabited
+
 /-- A blocked wait4 waiter (parent pid, child filter, status/rusage user buffers). -/
 structure AioEvent where
   data : UInt64 := 0
@@ -1256,6 +1296,17 @@ structure ProcessTable where
   shmSegs : List ShmSeg := []
   nextShmId : UInt64 := 1
   shmAttaches : List (UInt64 × UInt64 × UInt64) := []
+  mqQueues : List MqQueue := []
+  nextMqId : UInt64 := 1
+  fanotifyInstances : List (UInt64 × UInt64 × UInt64) := []
+  nextFanotifyId : UInt64 := 1
+  userfaultfds : List (UInt64 × UInt64) := []
+  nextUffdId : UInt64 := 1
+  bpfMaps : List BpfMapState := []
+  bpfProgs : List BpfProgState := []
+  nextBpfId : UInt64 := 1
+  perfEvents : List PerfEventState := []
+  nextPerfId : UInt64 := 1
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -6089,7 +6140,13 @@ private def epollReadyMask (t : ProcessTable) (p : Process) (entry : FdEntry) : 
   | .ioUring _ => 0
   | .fsContext _ => 0
   | .mount _ => 0
+  | .mqueue _ => 0
+  | .fanotify _ => 0
+  | .userfaultfd _ => 0
+  | .bpf _ => 0
+  | .perf _ => 0
   | .socket socketId =>
+
       match t.socketFind? socketId with
       | none => 0
       | some st =>
@@ -6536,6 +6593,11 @@ def ProcessTable.fcntlSyscall (t : ProcessTable) (pid fd cmd arg : UInt64) :
                 | .ioUring _ => oRdonly
                 | .fsContext _ => oRdonly
                 | .mount _ => oRdonly
+                | .mqueue _ => oRdonly
+                | .fanotify _ => oRdonly
+                | .userfaultfd _ => oRdonly
+                | .bpf _ => oRdonly
+                | .perf _ => oRdonly
               (t, flags)
           | 4 =>
               match entry.kind with
@@ -7456,6 +7518,11 @@ def ProcessTable.readSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
           | .ioUring _ => (t, errnoValue ebadf)
           | .fsContext _ => (t, errnoValue ebadf)
           | .mount _ => (t, errnoValue ebadf)
+          | .mqueue _ => (t, errnoValue ebadf)
+          | .fanotify _ => (t, errnoValue ebadf)
+          | .userfaultfd _ => (t, errnoValue ebadf)
+          | .bpf _ => (t, errnoValue ebadf)
+          | .perf _ => (t, errnoValue ebadf)
           | .pipeRead pipeId =>
               if countNat == 0 then (t, 0)
               else
@@ -7535,6 +7602,11 @@ def ProcessTable.writeSyscall (t : ProcessTable) (pid fd buf count : UInt64) :
           | .ioUring _ => (t, errnoValue ebadf)
           | .fsContext _ => (t, errnoValue ebadf)
           | .mount _ => (t, errnoValue ebadf)
+          | .mqueue _ => (t, errnoValue ebadf)
+          | .fanotify _ => (t, errnoValue ebadf)
+          | .userfaultfd _ => (t, errnoValue ebadf)
+          | .bpf _ => (t, errnoValue ebadf)
+          | .perf _ => (t, errnoValue ebadf)
           | .socket socketId =>
               match t.socketFind? socketId with
               | none => (t, errnoValue ebadf)
@@ -10355,6 +10427,453 @@ def ProcessTable.shmdtSyscall (t : ProcessTable) (pid shmaddr : UInt64) :
           (fun e => !(e.1 == pid && e.2.1 == shmaddr))
         ({ t with shmAttaches := attaches' }, 0)
 
+private def bpfNextLoop (l : List (UInt64 × UInt64)) (prev : UInt64) (seen : Bool) :
+    Option UInt64 :=
+  match l with
+  | [] => none
+  | (k, _) :: rest =>
+      if seen then some k
+      else if k == prev then bpfNextLoop rest prev true
+      else bpfNextLoop rest prev false
+
+private def bpfNextKey? (entries : List (UInt64 × UInt64)) (prev : UInt64) : Option UInt64 :=
+  if prev == 0 then (entries.head?).map (·.1)
+  else bpfNextLoop entries prev false
+
+private def bpfEntryLookup? (entries : List (UInt64 × UInt64)) (key : UInt64) :
+    Option UInt64 :=
+  (entries.find? (fun e => e.1 == key)).map (·.2)
+
+private def bpfEntrySet (entries : List (UInt64 × UInt64)) (key value : UInt64) :
+    List (UInt64 × UInt64) :=
+  if entries.any (fun e => e.1 == key) then
+    entries.map (fun e => if e.1 == key then (key, value) else e)
+  else entries ++ [(key, value)]
+
+def ProcessTable.allocSpecialFd (t : ProcessTable) (pid : UInt64) (kind : FdKind) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.alloc p.fdLimit kind false with
+      | some (fd, fds') => (t.replaceProcess pid { p with fds := fds' }, fd)
+      | none => (t, errnoValue emfile)
+
+def ProcessTable.mqOpenSyscall (t : ProcessTable) (pid namePtr flags modeAttr attrPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := modeAttr
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if namePtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem namePtr with
+        | none => (t, errnoValue efault)
+        | some name =>
+            if name == "" then (t, errnoValue enoent)
+            else if (flags &&& ~~~mqOpenSupportedFlagsMask) != 0 then
+              (t, errnoValue einval)
+            else
+              match t.mqQueues.find? (fun q => q.name == name) with
+              | some q =>
+                  if (flags &&& oCreat) != 0 && (flags &&& oExcl) != 0 then
+                    (t, errnoValue eexist)
+                  else t.allocSpecialFd pid (.mqueue q.id)
+              | none =>
+                  if (flags &&& oCreat) == 0 then (t, errnoValue enoent)
+                  else
+                    let maxmsg := if attrPtr == 0 then mqDefaultMaxmsg
+                      else p.machine.cpu.mem.read64 (attrPtr + 8)
+                    let msgsize := if attrPtr == 0 then mqDefaultMsgsize
+                      else p.machine.cpu.mem.read64 (attrPtr + 16)
+                    if maxmsg == 0 || msgsize == 0 || msgsize > mqMaxMsgsize then
+                      (t, errnoValue einval)
+                    else
+                      let id := t.nextMqId
+                      let q : MqQueue := {
+                        id := id
+                        name := name
+                        flags := flags
+                        maxmsg := maxmsg
+                        msgsize := msgsize
+                        messages := [] }
+                      let t1 := { t with mqQueues := t.mqQueues ++ [q],
+                                          nextMqId := id + 1 }
+                      t1.allocSpecialFd pid (.mqueue id)
+
+def ProcessTable.mqUnlinkSyscall (t : ProcessTable) (pid namePtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if namePtr == 0 then (t, errnoValue efault)
+      else
+        match readCStringAt p.machine.cpu.mem namePtr with
+        | none => (t, errnoValue efault)
+        | some name =>
+            if name == "" then (t, errnoValue enoent)
+            else
+              match t.mqQueues.find? (fun q => q.name == name) with
+              | none => (t, errnoValue enoent)
+              | some q =>
+                  let q' := { q with name := "" }
+                  ({ t with mqQueues := t.mqQueues.map (fun e =>
+                      if e.id == q.id then q' else e) }, 0)
+
+def ProcessTable.mqTimedsendSyscall (t : ProcessTable) (pid fd msgPtr msgsz prio flags
+    timeoutPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := timeoutPtr
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .mqueue mqId =>
+              match t.mqQueues.find? (fun q => q.id == mqId) with
+              | none => (t, errnoValue einval)
+              | some q =>
+                  if msgPtr == 0 then (t, errnoValue efault)
+                  else if (flags &&& ~~~ipcNowait) != 0 then (t, errnoValue einval)
+                  else if msgsz > q.msgsize then (t, errnoValue emsgsize)
+                  else if prio >= mqMaxPriority then (t, errnoValue einval)
+                  else if q.messages.length >= q.maxmsg.toNat then (t, errnoValue eagain)
+                  else
+                    let payload := fdReadBytesAt p.machine.cpu.mem msgPtr msgsz.toNat
+                    let msg : MqMessage := { prio := prio, payload := payload }
+                    let q' := { q with messages := q.messages ++ [msg] }
+                    ({ t with mqQueues := t.mqQueues.map (fun e =>
+                        if e.id == mqId then q' else e) }, 0)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.mqTimedreceiveSyscall (t : ProcessTable) (pid fd msgPtr msgsz prioPtr flags
+    timeoutPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := timeoutPtr
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .mqueue mqId =>
+              match t.mqQueues.find? (fun q => q.id == mqId) with
+              | none => (t, errnoValue einval)
+              | some q =>
+                  if msgPtr == 0 then (t, errnoValue efault)
+                  else if (flags &&& ~~~ipcNowait) != 0 then (t, errnoValue einval)
+                  else
+                    match q.messages.head? with
+                    | none => (t, errnoValue eagain)
+                    | some msg =>
+                        if msgsz < UInt64.ofNat msg.payload.length then
+                          (t, errnoValue emsgsize)
+                        else
+                          let mem := p.machine.cpu.mem
+                          let mem := if prioPtr == 0 then mem
+                            else mem.write64 prioPtr msg.prio
+                          let mem := fdWriteBytesAt mem msgPtr msg.payload
+                          let p' := { p with machine := { p.machine with
+                            cpu := { p.machine.cpu with mem := mem } } }
+                          let t1 := t.replaceProcess pid p'
+                          let q' := { q with messages := q.messages.drop 1 }
+                          ({ t1 with mqQueues := t1.mqQueues.map (fun e =>
+                              if e.id == mqId then q' else e) },
+                           UInt64.ofNat msg.payload.length)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.mqNotifySyscall (t : ProcessTable) (pid fd sevp : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .mqueue mqId =>
+              match t.mqQueues.find? (fun q => q.id == mqId) with
+              | none => (t, errnoValue einval)
+              | some _ =>
+                  if sevp == 0 then (t, 0)
+                  else
+                    let notify := (p.machine.cpu.mem.read32 sevp).toUInt64
+                    if notify == 0 || notify == 1 then (t, 0)
+                    else (t, errnoValue einval)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.mqGetsetattrSyscall (t : ProcessTable) (pid fd newAttrPtr oldAttrPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .mqueue mqId =>
+              match t.mqQueues.find? (fun q => q.id == mqId) with
+              | none => (t, errnoValue einval)
+              | some q =>
+                  let mem := p.machine.cpu.mem
+                  let newMax := if newAttrPtr == 0 then q.maxmsg
+                    else mem.read64 (newAttrPtr + 8)
+                  let newSize := if newAttrPtr == 0 then q.msgsize
+                    else mem.read64 (newAttrPtr + 16)
+                  if newMax == 0 || newSize == 0 || newSize > mqMaxMsgsize then
+                    (t, errnoValue einval)
+                  else
+                    let mem1 := if oldAttrPtr == 0 then mem
+                      else
+                        let m := mem.write64 oldAttrPtr 0
+                        let m := m.write64 (oldAttrPtr + 8) q.maxmsg
+                        let m := m.write64 (oldAttrPtr + 16) q.msgsize
+                        m.write64 (oldAttrPtr + 24) (UInt64.ofNat q.messages.length)
+                    let p' := { p with machine := { p.machine with
+                      cpu := { p.machine.cpu with mem := mem1 } } }
+                    let t1 := t.replaceProcess pid p'
+                    let q' := { q with maxmsg := newMax, msgsize := newSize }
+                    ({ t1 with mqQueues := t1.mqQueues.map (fun e =>
+                        if e.id == mqId then q' else e) }, 0)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.fanotifyInitSyscall (t : ProcessTable) (pid flags eventFlags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ =>
+      if (flags &&& ~~~fanInitSupportedFlagsMask) != 0 ||
+          (eventFlags &&& ~~~fanEventFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else
+        let id := t.nextFanotifyId
+        let t1 := { t with
+          fanotifyInstances := t.fanotifyInstances ++ [(id, flags, 0)]
+          nextFanotifyId := id + 1 }
+        t1.allocSpecialFd pid (.fanotify id)
+
+def ProcessTable.fanotifyMarkSyscall (t : ProcessTable) (pid fd flags mask dfd pathPtr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match p.fds.lookup fd with
+      | none => (t, errnoValue ebadf)
+      | some entry =>
+          match entry.kind with
+          | .fanotify instId =>
+              if (flags &&& ~~~fanMarkSupportedFlagsMask) != 0 then (t, errnoValue einval)
+              else if pathPtr == 0 then (t, errnoValue efault)
+              else if dfd != atFdcwd && (p.fds.lookup dfd).isNone then
+                (t, errnoValue ebadf)
+              else
+                match readCStringAt p.machine.cpu.mem pathPtr with
+                | none => (t, errnoValue efault)
+                | some raw =>
+                    let path := resolvePathWithCwd p.cwd raw
+                    if path == "" then (t, errnoValue enoent)
+                    else if !t.pathExists path then (t, errnoValue enoent)
+                    else
+                      match t.fanotifyInstances.find? (fun e => e.1 == instId) with
+                      | none => (t, errnoValue einval)
+                      | some (iid, iflags, oldMark) =>
+                          if (flags &&& fanMarkFlush) != 0 then
+                            let insts' := t.fanotifyInstances.map (fun e =>
+                              if e.1 == iid then (iid, e.2.1, 0) else e)
+                            ({ t with fanotifyInstances := insts' }, 0)
+                          else if (flags &&& fanMarkAdd) != 0 &&
+                              (flags &&& fanMarkRemove) != 0 then
+                            (t, errnoValue einval)
+                          else if mask == 0 then (t, errnoValue einval)
+                          else if (flags &&& fanMarkAdd) != 0 then
+                            let insts' := t.fanotifyInstances.map (fun e =>
+                              if e.1 == iid then (iid, e.2.1, oldMark ||| mask) else e)
+                            ({ t with fanotifyInstances := insts' }, 0)
+                          else if (flags &&& fanMarkRemove) != 0 then
+                            let insts' := t.fanotifyInstances.map (fun e =>
+                              if e.1 == iid then (iid, e.2.1, oldMark &&& ~~~mask) else e)
+                            ({ t with fanotifyInstances := insts' }, 0)
+                          else (t, errnoValue einval)
+          | _ => (t, errnoValue einval)
+
+def ProcessTable.userfaultfdSyscall (t : ProcessTable) (pid flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ =>
+      if (flags &&& ~~~userfaultfdSupportedFlagsMask) != 0 then
+        (t, errnoValue einval)
+      else
+        let id := t.nextUffdId
+        let t1 := { t with
+          userfaultfds := t.userfaultfds ++ [(id, flags)]
+          nextUffdId := id + 1 }
+        t1.allocSpecialFd pid (.userfaultfd id)
+
+def ProcessTable.perfEventOpenSyscall (t : ProcessTable) (pid attrPtr pidArg cpu groupFd
+    flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if attrPtr == 0 then (t, errnoValue efault)
+      else if (flags &&& ~~~perfSupportedFlagsMask) != 0 then (t, errnoValue einval)
+      else
+        let mem := p.machine.cpu.mem
+        let attrType := (mem.read32 attrPtr).toUInt64
+        let attrSize := (mem.read32 (attrPtr + 4)).toUInt64
+        let config := mem.read64 (attrPtr + 8)
+        if attrSize < perfAttrMinSize then (t, errnoValue einval)
+        else if attrType > perfTypeMax then (t, errnoValue einval)
+        else if cpu > perfMaxCpu then (t, errnoValue einval)
+        else if groupFd != 0xFFFFFFFFFFFFFFFF && (p.fds.lookup groupFd).isNone then
+          (t, errnoValue ebadf)
+        else
+          let id := t.nextPerfId
+          let ev : PerfEventState := {
+            id := id
+            attrType := attrType
+            attrSize := attrSize
+            config := config
+            pid := pidArg
+            cpu := cpu
+            flags := flags }
+          let t1 := { t with perfEvents := t.perfEvents ++ [ev],
+                              nextPerfId := id + 1 }
+          t1.allocSpecialFd pid (.perf id)
+
+def ProcessTable.bpfSyscall (t : ProcessTable) (pid cmd attrPtr size : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      if attrPtr == 0 then (t, errnoValue efault)
+      else
+        let mem := p.machine.cpu.mem
+        if cmd == bpfMapCreate then
+          if size < bpfMapAttrMinSize then (t, errnoValue einval)
+          else
+            let mapType := (mem.read32 attrPtr).toUInt64
+            let keySize := (mem.read32 (attrPtr + 4)).toUInt64
+            let valueSize := (mem.read32 (attrPtr + 8)).toUInt64
+            let maxEntries := (mem.read32 (attrPtr + 12)).toUInt64
+            let mapFlags := (mem.read32 (attrPtr + 16)).toUInt64
+            if mapType == 0 || mapType > bpfMapTypeMax then (t, errnoValue einval)
+            else if keySize == 0 || keySize > 8 then (t, errnoValue einval)
+            else if valueSize == 0 || valueSize > 8 then (t, errnoValue einval)
+            else if maxEntries == 0 || maxEntries > bpfMaxEntries then (t, errnoValue einval)
+            else if mapFlags != 0 then (t, errnoValue einval)
+            else
+              let id := t.nextBpfId
+              let m : BpfMapState := {
+                id := id
+                mapType := mapType
+                keySize := keySize
+                valueSize := valueSize
+                maxEntries := maxEntries
+                frozen := false
+                entries := [] }
+              let t1 := { t with bpfMaps := t.bpfMaps ++ [m], nextBpfId := id + 1 }
+              t1.allocSpecialFd pid (.bpf id)
+        else if cmd == bpfProgLoad then
+          if size < bpfProgAttrMinSize then (t, errnoValue einval)
+          else
+            let progType := (mem.read32 attrPtr).toUInt64
+            let insnCnt := (mem.read32 (attrPtr + 4)).toUInt64
+            let insnsPtr := mem.read64 (attrPtr + 8)
+            if progType == 0 || progType > bpfProgTypeMax then (t, errnoValue einval)
+            else if insnCnt == 0 || insnCnt > bpfMaxInsns then (t, errnoValue einval)
+            else if insnsPtr == 0 then (t, errnoValue efault)
+            else
+              let id := t.nextBpfId
+              let pr : BpfProgState := {
+                id := id
+                progType := progType
+                insnCount := insnCnt }
+              let t1 := { t with bpfProgs := t.bpfProgs ++ [pr], nextBpfId := id + 1 }
+              t1.allocSpecialFd pid (.bpf id)
+        else if cmd == bpfMapLookupElem || cmd == bpfMapUpdateElem ||
+            cmd == bpfMapDeleteElem || cmd == bpfMapGetNextKey || cmd == bpfMapFreeze then
+          if size < bpfMapAttrMinSize then (t, errnoValue einval)
+          else
+            let mapFd := (mem.read32 attrPtr).toUInt64
+            match p.fds.lookup mapFd with
+            | none => (t, errnoValue ebadf)
+            | some fdEntry =>
+                match fdEntry.kind with
+                | .bpf id =>
+                    match t.bpfMaps.find? (fun m => m.id == id) with
+                    | none => (t, errnoValue einval)
+                    | some m =>
+                        if cmd == bpfMapFreeze then
+                          let m' := { m with frozen := true }
+                          ({ t with bpfMaps := t.bpfMaps.map (fun e =>
+                              if e.id == id then m' else e) }, 0)
+                        else if cmd == bpfMapLookupElem then
+                          let keyPtr := mem.read64 (attrPtr + 8)
+                          let valPtr := mem.read64 (attrPtr + 16)
+                          if keyPtr == 0 || valPtr == 0 then (t, errnoValue efault)
+                          else
+                            let key := mem.read64 keyPtr
+                            match bpfEntryLookup? m.entries key with
+                            | none => (t, errnoValue enoent)
+                            | some val =>
+                                let mem1 := mem.write64 valPtr val
+                                let p' := { p with machine := { p.machine with
+                                  cpu := { p.machine.cpu with mem := mem1 } } }
+                                (t.replaceProcess pid p', 0)
+                        else if cmd == bpfMapUpdateElem then
+                          let keyPtr := mem.read64 (attrPtr + 8)
+                          let valPtr := mem.read64 (attrPtr + 16)
+                          let uflags := mem.read64 (attrPtr + 24)
+                          if keyPtr == 0 || valPtr == 0 then (t, errnoValue efault)
+                          else if uflags > bpfUpdateSupportedFlagsMask || uflags == 3 then
+                            (t, errnoValue einval)
+                          else if m.frozen then (t, errnoValue eperm)
+                          else
+                            let key := mem.read64 keyPtr
+                            let val := mem.read64 valPtr
+                            let has := (bpfEntryLookup? m.entries key).isSome
+                            if uflags == bpfUpdateNoexist && has then (t, errnoValue eexist)
+                            else if uflags == bpfUpdateExist && !has then (t, errnoValue enoent)
+                            else if !has && m.entries.length >= m.maxEntries.toNat then
+                              (t, errnoValue enospc)
+                            else
+                              let m' := { m with entries := bpfEntrySet m.entries key val }
+                              ({ t with bpfMaps := t.bpfMaps.map (fun e =>
+                                  if e.id == id then m' else e) }, 0)
+                        else if cmd == bpfMapDeleteElem then
+                          let keyPtr := mem.read64 (attrPtr + 8)
+                          if keyPtr == 0 then (t, errnoValue efault)
+                          else if m.frozen then (t, errnoValue eperm)
+                          else
+                            let key := mem.read64 keyPtr
+                            if !(m.entries.any (fun e => e.1 == key)) then
+                              (t, errnoValue enoent)
+                            else
+                              let entries' := m.entries.filter (fun e => e.1 != key)
+                              let m' := { m with entries := entries' }
+                              ({ t with bpfMaps := t.bpfMaps.map (fun e =>
+                                  if e.id == id then m' else e) }, 0)
+                        else
+                          let keyPtr := mem.read64 (attrPtr + 8)
+                          let nextPtr := mem.read64 (attrPtr + 16)
+                          if nextPtr == 0 then (t, errnoValue efault)
+                          else
+                            let prev := if keyPtr == 0 then 0 else mem.read64 keyPtr
+                            match bpfNextKey? m.entries prev with
+                            | none => (t, errnoValue enoent)
+                            | some k =>
+                                let mem1 := mem.write64 nextPtr k
+                                let p' := { p with machine := { p.machine with
+                                  cpu := { p.machine.cpu with mem := mem1 } } }
+                                (t.replaceProcess pid p', 0)
+                | _ => (t, errnoValue einval)
+        else (t, errnoValue einval)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -10723,7 +11242,22 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | .unknown nr a0 a1 a2 a3 a4 a5 =>
-          if nr == sysMsgget then t.msgGetSyscall pid a0 a1
+          if nr == sysMqOpen then t.mqOpenSyscall pid a0 a1 a2 a3
+          else if nr == sysMqUnlink then t.mqUnlinkSyscall pid a0
+          else if nr == sysMqTimedsend || nr == sysMqTimedsendTime64 then
+            t.mqTimedsendSyscall pid a0 a1 a2 a3 a4 a5
+          else if nr == sysMqTimedreceive || nr == sysMqTimedreceiveTime64 then
+            t.mqTimedreceiveSyscall pid a0 a1 a2 a3 a4 a5
+          else if nr == sysMqNotify then t.mqNotifySyscall pid a0 a1
+          else if nr == sysMqGetsetattr then t.mqGetsetattrSyscall pid a0 a1 a2
+          else if nr == sysPerfEventOpen then
+            t.perfEventOpenSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysFanotifyInit then t.fanotifyInitSyscall pid a0 a1
+          else if nr == sysFanotifyMark then
+            t.fanotifyMarkSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysBpf then t.bpfSyscall pid a0 a1 a2
+          else if nr == sysUserfaultfd then t.userfaultfdSyscall pid a0
+          else if nr == sysMsgget then t.msgGetSyscall pid a0 a1
           else if nr == sysMsgctl then t.msgctlSyscall pid a0 a1 a2
           else if nr == sysMsgrcv then t.msgrcvSyscall pid a0 a1 a2 a3 a4
           else if nr == sysMsgsnd then t.msgsndSyscall pid a0 a1 a2 a3

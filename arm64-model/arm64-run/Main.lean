@@ -276,6 +276,29 @@ private def adjModeSupportedR (modes : UInt64) : Bool :=
 private def readBytesAtMemR (mem : Memory) (addr : UInt64) (n : Nat) : List UInt8 :=
   (List.range n).map (fun i => mem.read8 (addr + UInt64.ofNat i))
 
+private def bpfNextLoopR (l : List (UInt64 × UInt64)) (prev : UInt64) (seen : Bool) :
+    Option UInt64 :=
+  match l with
+  | [] => none
+  | (k, _) :: rest =>
+      if seen then some k
+      else if k == prev then bpfNextLoopR rest prev true
+      else bpfNextLoopR rest prev false
+
+private def bpfNextKeyR (entries : List (UInt64 × UInt64)) (prev : UInt64) : Option UInt64 :=
+  if prev == 0 then (entries.head?).map (·.1)
+  else bpfNextLoopR entries prev false
+
+private def bpfEntryLookupR (entries : List (UInt64 × UInt64)) (key : UInt64) :
+    Option UInt64 :=
+  (entries.find? (fun e => e.1 == key)).map (·.2)
+
+private def bpfEntrySetR (entries : List (UInt64 × UInt64)) (key value : UInt64) :
+    List (UInt64 × UInt64) :=
+  if entries.any (fun e => e.1 == key) then
+    entries.map (fun e => if e.1 == key then (key, value) else e)
+  else entries ++ [(key, value)]
+
 private def listSetAtR (l : List UInt64) (i : Nat) (v : UInt64) : List UInt64 :=
   match l, i with
   | [], _ => []
@@ -1045,6 +1068,17 @@ private structure RunnerProcess where
   shmSegs : List ShmSeg := []
   nextShmId : UInt64 := 1
   shmAttaches : List (UInt64 × UInt64 × UInt64) := []
+  mqQueues : List MqQueue := []
+  nextMqId : UInt64 := 1
+  fanotifyInstances : List (UInt64 × UInt64 × UInt64) := []
+  nextFanotifyId : UInt64 := 1
+  userfaultfds : List (UInt64 × UInt64) := []
+  nextUffdId : UInt64 := 1
+  bpfMaps : List BpfMapState := []
+  bpfProgs : List BpfProgState := []
+  nextBpfId : UInt64 := 1
+  perfEvents : List PerfEventState := []
+  nextPerfId : UInt64 := 1
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -2265,6 +2299,11 @@ private def runnerEpollReadyMask (ps : Array RunnerProcess)
   | .ioUring _ => 0
   | .fsContext _ => 0
   | .mount _ => 0
+  | .mqueue _ => 0
+  | .fanotify _ => 0
+  | .userfaultfd _ => 0
+  | .bpf _ => 0
+  | .perf _ => 0
   | .socket socketId =>
       match socketLookup? socks socketId with
       | none => 0
@@ -3632,6 +3671,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .mqueue _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .fanotify _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .userfaultfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .bpf _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .perf _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdout =>
                       writeFd 1 (ByteArray.mk (readMemBytes s'.mem buf count))
                       st := s'.setReg (x 0) (UInt64.ofNat count)
@@ -3739,6 +3783,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .mqueue _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .fanotify _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .userfaultfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .bpf _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .perf _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdout =>
                           writeFd 1 (ByteArray.mk bytes)
                           st := s'.setReg (x 0) (UInt64.ofNat bytes.size)
@@ -3792,6 +3841,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .mqueue _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .fanotify _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .userfaultfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .bpf _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                      | .perf _ => st := s'.setReg (x 0) (errnoValue ebadf)
                       | .stdin =>
                           do
                             let inp ← IO.getStdin
@@ -5894,6 +5948,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       | .ioUring _ => oRdonly
                       | .fsContext _ => oRdonly
                       | .mount _ => oRdonly
+                      | .mqueue _ => oRdonly
+                      | .fanotify _ => oRdonly
+                      | .userfaultfd _ => oRdonly
+                      | .bpf _ => oRdonly
+                      | .perf _ => oRdonly
                       | .pidfd _ => oRdonly
                     st := s'.setReg (x 0) flags
                   else if cmd == fSetFl then
@@ -9947,6 +10006,502 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   proc := { proc with timexModes := modes, timexOffset := offset',
                                        timexStatus := status' }
                   st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysMqOpen then
+              let namePtr := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let attrPtr := s'.getReg (x 3)
+              if namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem namePtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some name =>
+                    if name == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if (flags &&& ~~~Linux.mqOpenSupportedFlagsMask) != 0 then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      match proc.mqQueues.find? (fun q => q.name == name) with
+                      | some q =>
+                          if (flags &&& Linux.oCreat) != 0 &&
+                              (flags &&& Linux.oExcl) != 0 then
+                            st := s'.setReg (x 0) (errnoValue eexist)
+                          else
+                            let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                            match proc.fds.alloc limit (.mqueue q.id) false with
+                            | none => st := s'.setReg (x 0) (errnoValue emfile)
+                            | some (fd, fds') =>
+                                proc := { proc with fds := fds' }
+                                st := s'.setReg (x 0) fd
+                      | none =>
+                          if (flags &&& Linux.oCreat) == 0 then
+                            st := s'.setReg (x 0) (errnoValue enoent)
+                          else
+                            let maxmsg := if attrPtr == 0 then Linux.mqDefaultMaxmsg
+                              else s'.mem.read64 (attrPtr + 8)
+                            let msgsize := if attrPtr == 0 then Linux.mqDefaultMsgsize
+                              else s'.mem.read64 (attrPtr + 16)
+                            if maxmsg == 0 || msgsize == 0 ||
+                                msgsize > Linux.mqMaxMsgsize then
+                              st := s'.setReg (x 0) (errnoValue einval)
+                            else
+                              let id := proc.nextMqId
+                              let q : MqQueue := {
+                                id := id
+                                name := name
+                                flags := flags
+                                maxmsg := maxmsg
+                                msgsize := msgsize
+                                messages := [] }
+                              proc := { proc with
+                                mqQueues := proc.mqQueues ++ [q]
+                                nextMqId := id + 1 }
+                              let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                              match proc.fds.alloc limit (.mqueue id) false with
+                              | none => st := s'.setReg (x 0) (errnoValue emfile)
+                              | some (fd, fds') =>
+                                  proc := { proc with fds := fds' }
+                                  st := s'.setReg (x 0) fd
+            else if nr == Linux.sysMqUnlink then
+              let namePtr := s'.getReg (x 0)
+              if namePtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else
+                match readCStringMem s'.mem namePtr with
+                | none => st := s'.setReg (x 0) (errnoValue efault)
+                | some name =>
+                    if name == "" then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      match proc.mqQueues.find? (fun q => q.name == name) with
+                      | none => st := s'.setReg (x 0) (errnoValue enoent)
+                      | some q =>
+                          let q' := { q with name := "" }
+                          let mapMqQueues := proc.mqQueues.map
+                            (fun e => if e.id == q.id then q' else e)
+                          proc := { proc with mqQueues := mapMqQueues }
+                          st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMqTimedsend ||
+                nr == Linux.sysMqTimedsendTime64 then
+              let fd := s'.getReg (x 0)
+              let msgPtr := s'.getReg (x 1)
+              let msgsz := s'.getReg (x 2)
+              let prio := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .mqueue mqId =>
+                      match proc.mqQueues.find? (fun q => q.id == mqId) with
+                      | none => st := s'.setReg (x 0) (errnoValue einval)
+                      | some q =>
+                          if msgPtr == 0 then
+                            st := s'.setReg (x 0) (errnoValue efault)
+                          else if (flags &&& ~~~Linux.ipcNowait) != 0 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else if msgsz > q.msgsize then
+                            st := s'.setReg (x 0) (errnoValue emsgsize)
+                          else if prio >= Linux.mqMaxPriority then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else if q.messages.length >= q.maxmsg.toNat then
+                            st := s'.setReg (x 0) (errnoValue eagain)
+                          else
+                            let payload := readBytesAtMemR s'.mem msgPtr msgsz.toNat
+                            let msg : MqMessage := {
+                              prio := prio
+                              payload := payload }
+                            let q' := { q with messages := q.messages ++ [msg] }
+                            let mapMqQueues := proc.mqQueues.map
+                              (fun e => if e.id == mqId then q' else e)
+                            proc := { proc with mqQueues := mapMqQueues }
+                            st := s'.setReg (x 0) 0
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysMqTimedreceive ||
+                nr == Linux.sysMqTimedreceiveTime64 then
+              let fd := s'.getReg (x 0)
+              let msgPtr := s'.getReg (x 1)
+              let msgsz := s'.getReg (x 2)
+              let prioPtr := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .mqueue mqId =>
+                      match proc.mqQueues.find? (fun q => q.id == mqId) with
+                      | none => st := s'.setReg (x 0) (errnoValue einval)
+                      | some q =>
+                          if msgPtr == 0 then
+                            st := s'.setReg (x 0) (errnoValue efault)
+                          else if (flags &&& ~~~Linux.ipcNowait) != 0 then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            match q.messages.head? with
+                            | none => st := s'.setReg (x 0) (errnoValue eagain)
+                            | some msg =>
+                                if msgsz < UInt64.ofNat msg.payload.length then
+                                  st := s'.setReg (x 0) (errnoValue emsgsize)
+                                else
+                                  let mem := if prioPtr == 0 then s'.mem
+                                    else s'.mem.write64 prioPtr msg.prio
+                                  let mem := writeBytesAtMem mem msgPtr msg.payload
+                                  let q' := { q with messages := q.messages.drop 1 }
+                                  let mapMqQueues := proc.mqQueues.map
+                                    (fun e => if e.id == mqId then q' else e)
+                                  proc := { proc with mqQueues := mapMqQueues }
+                                  st := { (s'.setReg (x 0)
+                                      (UInt64.ofNat msg.payload.length)) with mem := mem }
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysMqNotify then
+              let fd := s'.getReg (x 0)
+              let sevp := s'.getReg (x 1)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .mqueue mqId =>
+                      match proc.mqQueues.find? (fun q => q.id == mqId) with
+                      | none => st := s'.setReg (x 0) (errnoValue einval)
+                      | some _ =>
+                          if sevp == 0 then
+                            st := s'.setReg (x 0) 0
+                          else
+                            let notify := (s'.mem.read32 sevp).toUInt64
+                            if notify == 0 || notify == 1 then
+                              st := s'.setReg (x 0) 0
+                            else st := s'.setReg (x 0) (errnoValue einval)
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysMqGetsetattr then
+              let fd := s'.getReg (x 0)
+              let newAttrPtr := s'.getReg (x 1)
+              let oldAttrPtr := s'.getReg (x 2)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .mqueue mqId =>
+                      match proc.mqQueues.find? (fun q => q.id == mqId) with
+                      | none => st := s'.setReg (x 0) (errnoValue einval)
+                      | some q =>
+                          let newMax := if newAttrPtr == 0 then q.maxmsg
+                            else s'.mem.read64 (newAttrPtr + 8)
+                          let newSize := if newAttrPtr == 0 then q.msgsize
+                            else s'.mem.read64 (newAttrPtr + 16)
+                          if newMax == 0 || newSize == 0 ||
+                              newSize > Linux.mqMaxMsgsize then
+                            st := s'.setReg (x 0) (errnoValue einval)
+                          else
+                            let mem := if oldAttrPtr == 0 then s'.mem
+                              else
+                                let m := s'.mem.write64 oldAttrPtr 0
+                                let m := m.write64 (oldAttrPtr + 8) q.maxmsg
+                                let m := m.write64 (oldAttrPtr + 16) q.msgsize
+                                m.write64 (oldAttrPtr + 24)
+                                  (UInt64.ofNat q.messages.length)
+                            let q' := { q with maxmsg := newMax, msgsize := newSize }
+                            let mapMqQueues := proc.mqQueues.map
+                              (fun e => if e.id == mqId then q' else e)
+                            proc := { proc with mqQueues := mapMqQueues }
+                            st := { (s'.setReg (x 0) 0) with mem := mem }
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysFanotifyInit then
+              let flags := s'.getReg (x 0)
+              let eventFlags := s'.getReg (x 1)
+              if (flags &&& ~~~Linux.fanInitSupportedFlagsMask) != 0 ||
+                  (eventFlags &&& ~~~Linux.fanEventFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let id := proc.nextFanotifyId
+                proc := { proc with
+                  fanotifyInstances := proc.fanotifyInstances ++ [(id, flags, 0)]
+                  nextFanotifyId := id + 1 }
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                match proc.fds.alloc limit (.fanotify id) false with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (fd, fds') =>
+                    proc := { proc with fds := fds' }
+                    st := s'.setReg (x 0) fd
+            else if nr == Linux.sysFanotifyMark then
+              let fd := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              let mask := s'.getReg (x 2)
+              let dfd := s'.getReg (x 3)
+              let pathPtr := s'.getReg (x 4)
+              match proc.fds.lookup fd with
+              | none => st := s'.setReg (x 0) (errnoValue ebadf)
+              | some entry =>
+                  match entry.kind with
+                  | .fanotify instId =>
+                      if (flags &&& ~~~Linux.fanMarkSupportedFlagsMask) != 0 then
+                        st := s'.setReg (x 0) (errnoValue einval)
+                      else if pathPtr == 0 then
+                        st := s'.setReg (x 0) (errnoValue efault)
+                      else if dfd != Linux.atFdcwd &&
+                          (proc.fds.lookup dfd).isNone then
+                        st := s'.setReg (x 0) (errnoValue ebadf)
+                      else
+                        match readCStringMem s'.mem pathPtr with
+                        | none => st := s'.setReg (x 0) (errnoValue efault)
+                        | some raw =>
+                            let path := resolvePathR proc.cwd symlinks raw
+                            if path == "" then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else if !pathExistsForDir fsFiles dirs symlinks path then
+                              st := s'.setReg (x 0) (errnoValue enoent)
+                            else
+                              match proc.fanotifyInstances.find? (fun e => e.1 == instId) with
+                              | none => st := s'.setReg (x 0) (errnoValue einval)
+                              | some (iid, iflags, oldMark) =>
+                                  if (flags &&& Linux.fanMarkFlush) != 0 then
+                                    let insts' := proc.fanotifyInstances.map (fun e =>
+                                      if e.1 == iid then (iid, e.2.1, 0) else e)
+                                    proc := { proc with fanotifyInstances := insts' }
+                                    st := s'.setReg (x 0) 0
+                                  else if (flags &&& Linux.fanMarkAdd) != 0 &&
+                                      (flags &&& Linux.fanMarkRemove) != 0 then
+                                    st := s'.setReg (x 0) (errnoValue einval)
+                                  else if mask == 0 then
+                                    st := s'.setReg (x 0) (errnoValue einval)
+                                  else if (flags &&& Linux.fanMarkAdd) != 0 then
+                                    let insts' := proc.fanotifyInstances.map (fun e =>
+                                      if e.1 == iid then (iid, e.2.1, oldMark ||| mask) else e)
+                                    proc := { proc with fanotifyInstances := insts' }
+                                    st := s'.setReg (x 0) 0
+                                  else if (flags &&& Linux.fanMarkRemove) != 0 then
+                                    let insts' := proc.fanotifyInstances.map (fun e =>
+                                      if e.1 == iid then (iid, e.2.1, oldMark &&& ~~~mask) else e)
+                                    proc := { proc with fanotifyInstances := insts' }
+                                    st := s'.setReg (x 0) 0
+                                  else
+                                    st := s'.setReg (x 0) (errnoValue einval)
+                  | _ => st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysUserfaultfd then
+              let flags := s'.getReg (x 0)
+              if (flags &&& ~~~Linux.userfaultfdSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let id := proc.nextUffdId
+                proc := { proc with
+                  userfaultfds := proc.userfaultfds ++ [(id, flags)]
+                  nextUffdId := id + 1 }
+                let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                match proc.fds.alloc limit (.userfaultfd id) false with
+                | none => st := s'.setReg (x 0) (errnoValue emfile)
+                | some (fd, fds') =>
+                    proc := { proc with fds := fds' }
+                    st := s'.setReg (x 0) fd
+            else if nr == Linux.sysPerfEventOpen then
+              let attrPtr := s'.getReg (x 0)
+              let pidArg := s'.getReg (x 1)
+              let cpu := s'.getReg (x 2)
+              let groupFd := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              if attrPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if (flags &&& ~~~Linux.perfSupportedFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let attrType := (s'.mem.read32 attrPtr).toUInt64
+                let attrSize := (s'.mem.read32 (attrPtr + 4)).toUInt64
+                let config := s'.mem.read64 (attrPtr + 8)
+                if attrSize < Linux.perfAttrMinSize then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if attrType > Linux.perfTypeMax then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if cpu > Linux.perfMaxCpu then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else if groupFd != 0xFFFFFFFFFFFFFFFF &&
+                    (proc.fds.lookup groupFd).isNone then
+                  st := s'.setReg (x 0) (errnoValue ebadf)
+                else
+                  let id := proc.nextPerfId
+                  let ev : PerfEventState := {
+                    id := id
+                    attrType := attrType
+                    attrSize := attrSize
+                    config := config
+                    pid := pidArg
+                    cpu := cpu
+                    flags := flags }
+                  proc := { proc with
+                    perfEvents := proc.perfEvents ++ [ev]
+                    nextPerfId := id + 1 }
+                  let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                  match proc.fds.alloc limit (.perf id) false with
+                  | none => st := s'.setReg (x 0) (errnoValue emfile)
+                  | some (fd, fds') =>
+                      proc := { proc with fds := fds' }
+                      st := s'.setReg (x 0) fd
+            else if nr == Linux.sysBpf then
+              let cmd := s'.getReg (x 0)
+              let attrPtr := s'.getReg (x 1)
+              let size := s'.getReg (x 2)
+              if attrPtr == 0 then
+                st := s'.setReg (x 0) (errnoValue efault)
+              else if cmd == Linux.bpfMapCreate then
+                if size < Linux.bpfMapAttrMinSize then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let mapType := (s'.mem.read32 attrPtr).toUInt64
+                  let keySize := (s'.mem.read32 (attrPtr + 4)).toUInt64
+                  let valueSize := (s'.mem.read32 (attrPtr + 8)).toUInt64
+                  let maxEntries := (s'.mem.read32 (attrPtr + 12)).toUInt64
+                  let mapFlags := (s'.mem.read32 (attrPtr + 16)).toUInt64
+                  if mapType == 0 || mapType > Linux.bpfMapTypeMax then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if keySize == 0 || keySize > 8 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if valueSize == 0 || valueSize > 8 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if maxEntries == 0 || maxEntries > Linux.bpfMaxEntries then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if mapFlags != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let id := proc.nextBpfId
+                    let m : BpfMapState := {
+                      id := id
+                      mapType := mapType
+                      keySize := keySize
+                      valueSize := valueSize
+                      maxEntries := maxEntries
+                      frozen := false
+                      entries := [] }
+                    proc := { proc with
+                      bpfMaps := proc.bpfMaps ++ [m]
+                      nextBpfId := id + 1 }
+                    let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                    match proc.fds.alloc limit (.bpf id) false with
+                    | none => st := s'.setReg (x 0) (errnoValue emfile)
+                    | some (fd, fds') =>
+                        proc := { proc with fds := fds' }
+                        st := s'.setReg (x 0) fd
+              else if cmd == Linux.bpfProgLoad then
+                if size < Linux.bpfProgAttrMinSize then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let progType := (s'.mem.read32 attrPtr).toUInt64
+                  let insnCnt := (s'.mem.read32 (attrPtr + 4)).toUInt64
+                  let insnsPtr := s'.mem.read64 (attrPtr + 8)
+                  if progType == 0 || progType > Linux.bpfProgTypeMax then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if insnCnt == 0 || insnCnt > Linux.bpfMaxInsns then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if insnsPtr == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let id := proc.nextBpfId
+                    let pr : BpfProgState := {
+                      id := id
+                      progType := progType
+                      insnCount := insnCnt }
+                    proc := { proc with
+                      bpfProgs := proc.bpfProgs ++ [pr]
+                      nextBpfId := id + 1 }
+                    let limit := (rlimitGet proc.rlimits rlimitNofile).cur.toNat
+                    match proc.fds.alloc limit (.bpf id) false with
+                    | none => st := s'.setReg (x 0) (errnoValue emfile)
+                    | some (fd, fds') =>
+                        proc := { proc with fds := fds' }
+                        st := s'.setReg (x 0) fd
+              else if cmd == Linux.bpfMapLookupElem ||
+                  cmd == Linux.bpfMapUpdateElem ||
+                  cmd == Linux.bpfMapDeleteElem ||
+                  cmd == Linux.bpfMapGetNextKey ||
+                  cmd == Linux.bpfMapFreeze then
+                if size < Linux.bpfMapAttrMinSize then
+                  st := s'.setReg (x 0) (errnoValue einval)
+                else
+                  let mapFd := (s'.mem.read32 attrPtr).toUInt64
+                  match proc.fds.lookup mapFd with
+                  | none => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | some fdEntry =>
+                      match fdEntry.kind with
+                      | .bpf id =>
+                          match proc.bpfMaps.find? (fun m => m.id == id) with
+                          | none => st := s'.setReg (x 0) (errnoValue einval)
+                          | some m =>
+                              if cmd == Linux.bpfMapFreeze then
+                                let m' := { m with frozen := true }
+                                let mapBpfMaps := proc.bpfMaps.map
+                                  (fun e => if e.id == id then m' else e)
+                                proc := { proc with bpfMaps := mapBpfMaps }
+                                st := s'.setReg (x 0) 0
+                              else if cmd == Linux.bpfMapLookupElem then
+                                let keyPtr := s'.mem.read64 (attrPtr + 8)
+                                let valPtr := s'.mem.read64 (attrPtr + 16)
+                                if keyPtr == 0 || valPtr == 0 then
+                                  st := s'.setReg (x 0) (errnoValue efault)
+                                else
+                                  let key := s'.mem.read64 keyPtr
+                                  match bpfEntryLookupR m.entries key with
+                                  | none => st := s'.setReg (x 0) (errnoValue enoent)
+                                  | some val =>
+                                      let mem := s'.mem.write64 valPtr val
+                                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                              else if cmd == Linux.bpfMapUpdateElem then
+                                let keyPtr := s'.mem.read64 (attrPtr + 8)
+                                let valPtr := s'.mem.read64 (attrPtr + 16)
+                                let uflags := s'.mem.read64 (attrPtr + 24)
+                                if keyPtr == 0 || valPtr == 0 then
+                                  st := s'.setReg (x 0) (errnoValue efault)
+                                else if uflags > Linux.bpfUpdateSupportedFlagsMask ||
+                                    uflags == 3 then
+                                  st := s'.setReg (x 0) (errnoValue einval)
+                                else if m.frozen then
+                                  st := s'.setReg (x 0) (errnoValue eperm)
+                                else
+                                  let key := s'.mem.read64 keyPtr
+                                  let val := s'.mem.read64 valPtr
+                                  let has := (bpfEntryLookupR m.entries key).isSome
+                                  if uflags == Linux.bpfUpdateNoexist && has then
+                                    st := s'.setReg (x 0) (errnoValue eexist)
+                                  else if uflags == Linux.bpfUpdateExist && !has then
+                                    st := s'.setReg (x 0) (errnoValue enoent)
+                                  else if !has &&
+                                      m.entries.length >= m.maxEntries.toNat then
+                                    st := s'.setReg (x 0) (errnoValue enospc)
+                                  else
+                                    let entries' := bpfEntrySetR m.entries key val
+                                    let m' := { m with entries := entries' }
+                                    let mapBpfMaps := proc.bpfMaps.map
+                                      (fun e => if e.id == id then m' else e)
+                                    proc := { proc with bpfMaps := mapBpfMaps }
+                                    st := s'.setReg (x 0) 0
+                              else if cmd == Linux.bpfMapDeleteElem then
+                                let keyPtr := s'.mem.read64 (attrPtr + 8)
+                                if keyPtr == 0 then
+                                  st := s'.setReg (x 0) (errnoValue efault)
+                                else if m.frozen then
+                                  st := s'.setReg (x 0) (errnoValue eperm)
+                                else
+                                  let key := s'.mem.read64 keyPtr
+                                  if !(m.entries.any (fun e => e.1 == key)) then
+                                    st := s'.setReg (x 0) (errnoValue enoent)
+                                  else
+                                    let entries' := m.entries.filter (fun e => e.1 != key)
+                                    let m' := { m with entries := entries' }
+                                    let mapBpfMaps := proc.bpfMaps.map
+                                      (fun e => if e.id == id then m' else e)
+                                    proc := { proc with bpfMaps := mapBpfMaps }
+                                    st := s'.setReg (x 0) 0
+                              else
+                                let keyPtr := s'.mem.read64 (attrPtr + 8)
+                                let nextPtr := s'.mem.read64 (attrPtr + 16)
+                                if nextPtr == 0 then
+                                  st := s'.setReg (x 0) (errnoValue efault)
+                                else
+                                  let prev := if keyPtr == 0 then 0
+                                    else s'.mem.read64 keyPtr
+                                  match bpfNextKeyR m.entries prev with
+                                  | none => st := s'.setReg (x 0) (errnoValue enoent)
+                                  | some nextKeyVal =>
+                                      let mem := s'.mem.write64 nextPtr nextKeyVal
+                                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                      | _ => st := s'.setReg (x 0) (errnoValue einval)
+              else
+                st := s'.setReg (x 0) (errnoValue einval)
             else if nr == Linux.sysMsgget then
               let key := s'.getReg (x 0)
               let flags := s'.getReg (x 1)
@@ -11458,6 +12013,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   | .ioUring _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .fsContext _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .mount _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .mqueue _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .fanotify _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .userfaultfd _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .bpf _ => st := s'.setReg (x 0) (errnoValue ebadf)
+                  | .perf _ => st := s'.setReg (x 0) (errnoValue ebadf)
                   | .stdin =>
                       do
                         let inp ← IO.getStdin

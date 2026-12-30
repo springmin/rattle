@@ -26,6 +26,11 @@ inductive FdKind where
   | ioUring (ringId : UInt64)
   | fsContext (contextId : UInt64)
   | mount (mountId : UInt64)
+  | mqueue (mqId : UInt64)
+  | fanotify (instanceId : UInt64)
+  | userfaultfd (contextId : UInt64)
+  | bpf (objectId : UInt64)
+  | perf (eventId : UInt64)
 deriving DecidableEq, Repr, Inhabited
 
 structure FdEntry where
