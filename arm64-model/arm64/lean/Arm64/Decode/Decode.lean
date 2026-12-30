@@ -2823,6 +2823,8 @@ def decode? (w : UInt32) : Option Instr :=
   else if w = 0xD503201F then some .nop
   else if (w &&& 0xFFE0001F) = 0xD4200000 then
     some (.vFp (.misc (.smeZtOp (.brk ((w >>> 5) &&& 0xFFFF)))))
+  else if (w &&& 0xFFE0001F) = 0xD4400000 then
+    some (.vFp (.misc (.smeZtOp (.brk ((0x10000 : UInt32) ||| ((w >>> 5) &&& 0xFFFF))))))
   else if (w &&& 0xFFFFE000) = 0xDAC10000 then
     let op : PauthOp :=
       match field w 10 3 with

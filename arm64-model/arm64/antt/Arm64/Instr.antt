@@ -5769,3 +5769,17 @@ abbrev pub fccmpDEncoding : ℕ
 fccmpDEncoding = 0x1E62042A
 abbrev pub fccmpESEncoding : ℕ
 fccmpESEncoding = 0x1E228435
+
+-- HLT #imm16 encodings (external halting debug disabled -> UNDEFINED).
+abbrev pub hltBase : ℕ
+hltBase = 0xD4400000
+abbrev pub hltMask : ℕ
+hltMask = 0xFFE0001F
+abbrev pub hltImmShift : ℕ
+hltImmShift = 5
+abbrev pub hltZeroEncoding : ℕ
+hltZeroEncoding = 0xD4400000
+abbrev pub hlt1234Encoding : ℕ
+hlt1234Encoding = 0xD4424680
+abbrev pub hltFFFFEncoding : ℕ
+hltFFFFEncoding = 0xD45FFFE0

@@ -2677,6 +2677,12 @@ set +e; "$runner" "$tmp/sysreg_el0_priv"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sysreg_el0_priv failed: exit=$rc" >&2; exit 1; }
 echo "ok sysreg_el0_priv: exit=$rc"
 
+# hlt_el0: HLT #imm16 is UNDEFINED/SIGILL when halting debug is disabled
+build_arch armv8.5-a "$here/signals/hlt_el0.S" "$tmp/hlt_el0"
+set +e; "$runner" "$tmp/hlt_el0"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "hlt_el0 failed: exit=$rc" >&2; exit 1; }
+echo "ok hlt_el0: exit=$rc"
+
 # thread_futex: clone threads + futex WAIT/WAKE + CLEAR_TID
 build "$here/threads/thread_futex.S" "$tmp/thread_futex"
 set +e; "$runner" "$tmp/thread_futex"; rc=$?; set -e

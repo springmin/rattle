@@ -1526,7 +1526,10 @@ def debugExceptionBeforeExecution? (m : MachineState) : Option MachineState :=
         else
           match i with
           | .vFp (.misc (.smeZtOp (.brk imm16))) =>
-              some (takeDebugException m (esrForBrk imm16))
+              if (imm16 &&& 0x10000) != 0 then
+                some (raiseUndefinedInstruction m)
+              else
+                some (takeDebugException m (esrForBrk (imm16 &&& 0xFFFF)))
           | _ =>
               match instrWatchAccess? m.cpu i with
               | some (addr, size, isWrite) =>

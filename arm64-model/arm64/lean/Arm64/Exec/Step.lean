@@ -13414,7 +13414,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let sve' := smeFp8WidenState kind s.sve.vl
                     zd.val zn.val s.fpmr s.sve
                   .running { next with sve := sve' }
-              | .brk _ => .running next
+              | .brk imm16 =>
+                  if (imm16 &&& 0x10000) != 0 then
+                    .fault "HLT undefined without halting debug"
+                  else .running next
               | .msrTcoImm imm =>
                   .running { next with tco := (imm &&& 1) != 0 }
               | .condFlag op =>

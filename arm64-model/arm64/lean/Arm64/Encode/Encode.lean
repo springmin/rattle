@@ -3832,7 +3832,9 @@ def encode (i : Instr) : UInt32 :=
                     base ||| (zm.val.toUInt32 <<< 16) |||
                       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .brk imm16 =>
-                  (0xD4200000 : UInt32) ||| ((imm16 &&& 0xFFFF) <<< 5)
+                  let base : UInt32 :=
+                    if (imm16 &&& 0x10000) != 0 then 0xD4400000 else 0xD4200000
+                  base ||| ((imm16 &&& 0xFFFF) <<< 5)
               | .msrTcoImm imm =>
                   (0xD503409F : UInt32) ||| ((imm &&& 1) <<< 8)
               | .unprivMem isLoad bits signed dest64 pauth authKeyB wb rt rn imm9 =>
