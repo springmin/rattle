@@ -5847,3 +5847,7 @@ abbrev pub tpidr2El0Code : ℕ
 tpidr2El0Code = 0xD53BD0A0
 abbrev pub hfgrtrTpidr2El0Bit : ℕ
 hfgrtrTpidr2El0Bit = 55
+
+-- TPIDR_EL3 thread identifier encoding.
+abbrev pub tpidrEl3Code : ℕ
+tpidrEl3Code = 0xD53ED040

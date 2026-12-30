@@ -139,6 +139,8 @@ structure Fgt2Regs where
   /-- FEAT_SME TPIDR2_EL0 thread identifier, grouped here to preserve
       SystemRegs top-level field arity. -/
   tpidr2El0 : UInt64 := 0
+  /-- TPIDR_EL3 EL3 thread identifier, grouped here for the same reason. -/
+  tpidrEl3 : UInt64 := 0
   /-- FEAT_GCS control and pointer registers. -/
   gcs : GcsRegs := {}
   /-- FEAT_S1PIE / FEAT_S1POE state. -/
@@ -2986,7 +2988,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
-  | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3
+  | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3
   | .pirEl3 | .porEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/

@@ -1185,7 +1185,7 @@ inductive SysRegId where
   | fpmr
   | scrEl3 | vbarEl3 | elrEl3 | spsrEl3 | esrEl3 | farEl3
   | sctlrEl3 | sctlr2El3 | ttbr0El3 | tcrEl3 | mairEl3 | cptrEl3 | smcrEl3
-  | tfsrEl3
+  | tfsrEl3 | tpidrEl3
   | fgwte3El3 | mdcrEl3
 deriving DecidableEq, Repr, Inhabited
 
@@ -1507,6 +1507,7 @@ def SysRegId.code : SysRegId → UInt32
   | .cptrEl3 => 0xD53E1140
   | .smcrEl3 => 0xD53E12C0
   | .tfsrEl3 => 0xD53E5600
+  | .tpidrEl3 => 0xD53ED040
   | .ttbr0El3 => 0xD53E2000
   | .tcrEl3 => 0xD53E2040
   | .mairEl3 => 0xD53EA200

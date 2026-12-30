@@ -1303,6 +1303,12 @@ set +e; "$runner" "$tmp/tpidr2"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "tpidr2 failed: exit=$rc" >&2; exit 1; }
 echo "ok tpidr2: exit=$rc"
 
+# user_fpregs: runner FPMR/SVCR/TCO/DIT/SSBS user-mode access
+build "$here/syscalls/user_fpregs.S" "$tmp/user_fpregs"
+set +e; "$runner" "$tmp/user_fpregs"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "user_fpregs failed: exit=$rc" >&2; exit 1; }
+echo "ok user_fpregs: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

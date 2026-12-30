@@ -377,6 +377,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .allint => if m.sys.pstate.allint then spsrAllintBit else 0
   | .scrEl3 => m.sys.scrEl3
   | .mdcrEl3 => m.sys.mdcrEl3
+  | .tpidrEl3 => m.sys.fgt2.tpidrEl3
   | .vbarEl3 => m.sys.vbarEl3
   | .elrEl3 => m.sys.elrEl3
   | .spsrEl3 => packPState m.sys.spsrEl3
@@ -896,6 +897,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       syncPhysicalTimerStatus
         { m with sys := { m.sys with scrEl3 := v, security := sec } }
   | .mdcrEl3 => { m with sys := { m.sys with mdcrEl3 := v } }
+  | .tpidrEl3 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with tpidrEl3 := v } } }
   | .vbarEl3 => { m with sys := { m.sys with vbarEl3 := v } }
   | .elrEl3 => { m with sys := { m.sys with elrEl3 := v } }
   | .spsrEl3 =>
