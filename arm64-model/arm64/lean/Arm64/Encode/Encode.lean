@@ -3815,6 +3815,11 @@ def encode (i : Instr) : UInt32 :=
                     (0x38000000 : UInt32) ||| (size <<< 30) ||| (opc <<< 22) |||
                       ((imm9 &&& 0x1FF) <<< 12) ||| (0x800 : UInt32) |||
                       (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .condFlag op =>
+                  match op with
+                  | .cfinv => (0xD500401F : UInt32)
+                  | .axflag => (0xD500405F : UInt32)
+                  | .xaflag => (0xD500403F : UInt32)
               | .msrPstateImm field imm =>
                   let base : UInt32 :=
                     match field with
@@ -5791,12 +5796,11 @@ def encode (i : Instr) : UInt32 :=
                 | .post => 0x68C00000
               pairPrefix base rt rt2 rn imm7
           | .barrierOp kind option =>
-              let base : UInt32 :=
-                match kind with
-                | .dmb => 0xD50330BF
-                | .dsb => 0xD503309F
-                | .isb => 0xD50330DF
-              base ||| ((option &&& 0xF) <<< 8)
+              match kind with
+              | .dmb => (0xD50330BF : UInt32) ||| ((option &&& 0xF) <<< 8)
+              | .dsb => (0xD503309F : UInt32) ||| ((option &&& 0xF) <<< 8)
+              | .isb => (0xD50330DF : UInt32) ||| ((option &&& 0xF) <<< 8)
+              | .sb => (0xD50330FF : UInt32)
           | .clrex imm =>
               (0xD503305F : UInt32) ||| ((imm &&& 0xF) <<< 8)
           | .hint imm =>

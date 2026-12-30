@@ -575,6 +575,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .ldrLiteralFp _ _ _ => none
       | .ldrLiteralSw _ _ => none
       | .msrTcoImm _ => none
+      | .condFlag _ => none
       | .msrPstateImm field imm =>
           if m.sys.currentEl == .el0 &&
               (field == .pan || field == .uao || field == .allint) then

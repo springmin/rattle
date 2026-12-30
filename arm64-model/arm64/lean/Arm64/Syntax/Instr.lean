@@ -108,7 +108,7 @@ inductive BitOpKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive BarrierKind where
-  | dmb | dsb | isb
+  | dmb | dsb | isb | sb
 deriving DecidableEq, Repr, Inhabited
 
 inductive LogicImmKind where
@@ -448,6 +448,11 @@ inductive PstateImmField where
   | allint
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_FlagM / FEAT_FlagM2 condition-flag manipulation instructions. -/
+inductive CondFlagOp where
+  | cfinv | axflag | xaflag
+deriving DecidableEq, Repr, Inhabited
+
 /-- FEAT_GCS instructions and SYS/SYSL aliases. -/
 inductive GcsOp where
   | barrier
@@ -608,6 +613,7 @@ inductive SmeZtOp where
   | brk (imm16 : UInt32)
   | msrTcoImm (imm : UInt32)
   | msrPstateImm (field : PstateImmField) (imm : UInt32)
+  | condFlag (op : CondFlagOp)
   | unprivMem (isLoad : Bool) (bits : UInt32) (signed : Bool) (dest64 : Bool)
       (pauth authKeyB wb : Bool) (rt rn : Reg) (imm9 : UInt32)
   | mops (kind : MopsKind) (stage : MopsStage) (options : UInt32)

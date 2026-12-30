@@ -11463,6 +11463,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.cpaMul _ _ _ _ _) => false
   | .smeZtOp (.msrTcoImm _) => false
   | .smeZtOp (.msrPstateImm _ _) => false
+  | .smeZtOp (.condFlag _) => false
   | .smeZtOp (.prefetchImm _ _ _) => false
   | .smeZtOp (.prefetchUnscaled _ _ _) => false
   | .smeZtOp (.prefetchReg _ _ _ _ _) => false
@@ -13291,6 +13292,13 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .brk _ => .running next
               | .msrTcoImm imm =>
                   .running { next with tco := (imm &&& 1) != 0 }
+              | .condFlag op =>
+                  let f :=
+                    match op with
+                    | .cfinv => next.flags.cfinv
+                    | .axflag => next.flags.axflag
+                    | .xaflag => next.flags.xaflag
+                  .running (next.setFlags f)
               | .msrPstateImm field imm =>
                   let bit := (imm &&& 1) != 0
                   match field with

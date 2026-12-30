@@ -41,6 +41,24 @@ def ofSub (a b : UInt64) : Flags :=
     c := a >= b
     v := ((a ^^^ b) >>> 63) != 0 && ((a ^^^ res) >>> 63) != 0 }
 
+/-- CFINV: invert PSTATE.C and leave N, Z and V unchanged. -/
+def cfinv (f : Flags) : Flags :=
+  { f with c := !f.c }
+
+/-- AXFLAG: convert condition flags from the AXFLAG input format. -/
+def axflag (f : Flags) : Flags :=
+  { n := !f.c && !f.z
+    z := f.c && f.z
+    c := f.c || f.z
+    v := f.z && !f.c }
+
+/-- XAFLAG: inverse conversion of AXFLAG; clears N and V. -/
+def xaflag (f : Flags) : Flags :=
+  { n := false
+    z := f.z || f.v
+    c := f.c && !f.v
+    v := false }
+
 end Flags
 
 def Cond.holds (c : Cond) (f : Flags) : Bool :=

@@ -3455,8 +3455,16 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.barrierOp .dsb (field w 8 4))))
   else if (w &&& 0xFFFFF0FF) = 0xD50330DF then
     some (.vFp (.misc (.barrierOp .isb (field w 8 4))))
+  else if w = 0xD50330FF then
+    some (.vFp (.misc (.barrierOp .sb 0)))
   else if (w &&& 0xFFFFF0FF) = 0xD503305F then
     some (.vFp (.misc (.clrex (field w 8 4))))
+  else if w = 0xD500401F then
+    some (.vFp (.misc (.smeZtOp (.condFlag .cfinv))))
+  else if w = 0xD500405F then
+    some (.vFp (.misc (.smeZtOp (.condFlag .axflag))))
+  else if w = 0xD500403F then
+    some (.vFp (.misc (.smeZtOp (.condFlag .xaflag))))
   else if w = 0xD503225F then
     some (.vFp (.misc (.dcSetWay 12 (x 31))))
   else if (w &&& 0xFFFFFEFF) = 0xD503409F then

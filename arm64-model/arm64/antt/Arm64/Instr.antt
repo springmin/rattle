@@ -43,6 +43,7 @@ pub data BarrierKind : Type 0 where
   dmb : BarrierKind
   dsb : BarrierKind
   isb : BarrierKind
+  sb : BarrierKind
 
 pub data LogicImmKind : Type 0 where
   and : LogicImmKind
@@ -321,6 +322,11 @@ pub data PstateImmField : Type 0 where
   dit : PstateImmField
   ssbs : PstateImmField
   allint : PstateImmField
+
+pub data CondFlagOp : Type 0 where
+  cfinv : CondFlagOp
+  axflag : CondFlagOp
+  xaflag : CondFlagOp
 
 pub data GcsOp : Type 0 where
   barrier : GcsOp
@@ -706,6 +712,7 @@ pub data Instr : Type 0 where
   pauthRet : Bool → Bool → Instr
   msrTcoImm : ℕ → Instr
   msrPstateImm : PstateImmField → ℕ → Instr
+  condFlag : CondFlagOp → Instr
   unprivMem : Bool → ℕ → Bool → Bool → Bool → Bool → Bool → Reg → Reg → ℕ → Instr
   mops : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   casp : Bool → Bool → Bool → Reg → Reg → Reg → Instr
@@ -5584,3 +5591,11 @@ abbrev pub dcGvaBase : ℕ
 dcGvaBase = 0xD50B7460
 abbrev pub dcGzvaBase : ℕ
 dcGzvaBase = 0xD50B7480
+abbrev pub sbEncoding : ℕ
+sbEncoding = 0xD50330FF
+abbrev pub cfinvEncoding : ℕ
+cfinvEncoding = 0xD500401F
+abbrev pub axflagEncoding : ℕ
+axflagEncoding = 0xD500405F
+abbrev pub xaflagEncoding : ℕ
+xaflagEncoding = 0xD500403F

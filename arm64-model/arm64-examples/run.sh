@@ -1243,6 +1243,12 @@ set +e; "$runner" "$tmp/carry"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "carry failed: exit=$rc" >&2; exit 1; }
 echo "ok carry: exit=$rc"
 
+# flagm: SB, CFINV, AXFLAG/XAFLAG condition-flag transformations
+build_arch armv8.6-a+flagm "$here/arith/flagm.S" "$tmp/flagm"
+set +e; "$runner" "$tmp/flagm"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "flagm failed: exit=$rc" >&2; exit 1; }
+echo "ok flagm: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
