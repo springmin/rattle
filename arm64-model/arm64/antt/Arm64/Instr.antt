@@ -5851,3 +5851,23 @@ hfgrtrTpidr2El0Bit = 55
 -- TPIDR_EL3 thread identifier encoding.
 abbrev pub tpidrEl3Code : ℕ
 tpidrEl3Code = 0xD53ED040
+
+-- FEAT_SPECRES / FEAT_SPECRES2 prediction-restriction SYS encodings and traps.
+abbrev pub specresMask : ℕ
+specresMask = 0xFFFFFFE0
+abbrev pub cfprctxBase : ℕ
+cfprctxBase = 0xD50B7380
+abbrev pub dvprctxBase : ℕ
+dvprctxBase = 0xD50B73A0
+abbrev pub cpprctxBase : ℕ
+cpprctxBase = 0xD50B73E0
+abbrev pub cosprctxBase : ℕ
+cosprctxBase = 0xD50B73C0
+abbrev pub specresFgtCfpBit : ℕ
+specresFgtCfpBit = 48
+abbrev pub specresFgtDvpBit : ℕ
+specresFgtDvpBit = 49
+abbrev pub specresFgtCppBit : ℕ
+specresFgtCppBit = 50
+abbrev pub specresFgtCospBit : ℕ
+specresFgtCospBit = 60

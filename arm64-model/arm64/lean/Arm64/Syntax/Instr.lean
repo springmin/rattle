@@ -524,6 +524,11 @@ inductive VFpRecpKind where
   | fmulx | frecps | frsqrts
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_SPECRES / FEAT_SPECRES2 prediction-restriction SYS aliases. -/
+inductive PredRctxKind where
+  | cfp | dvp | cpp | cosp
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtOp where
   | loadMem (rn : Reg)
   | storeMem (rn : Reg)
@@ -660,6 +665,7 @@ inductive SmeZtOp where
   | stlur (bits : UInt32) (rt rn : Reg) (imm9 : UInt32)
   | bti (op : BtiOp)
   | gcs (op : GcsOp)
+  | predRctx (kind : PredRctxKind) (rt : Reg)
   | ld64b (rt rn : Reg)
   | st64b (rt rn : Reg)
   | st64bv (rs rt rn : Reg)

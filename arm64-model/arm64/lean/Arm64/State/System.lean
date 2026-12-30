@@ -765,6 +765,16 @@ def esrForGcsPushxTrap : UInt32 :=
 def esrForGcsPopcxTrap : UInt32 :=
   esrForSysInstrTrapWord 0xD50877BF
 
+/-- SCTLR_EL1/EL2.EnRCTX: enable EL0 execution of FEAT_SPECRES
+    prediction-restriction SYS instructions. -/
+def sctlrEnRctxBit : UInt64 := (1 : UInt64) <<< 10
+
+def predRctxFgtBit : PredRctxKind → Nat
+  | .cfp => 48
+  | .dvp => 49
+  | .cpp => 50
+  | .cosp => 60
+
 /-- SCTLR_ELx.TCF/TCF0 tag check fault mode fields ([41:40] / [39:38]). -/
 def sctlrTcf0Shift : Nat := 38
 def sctlrTcfShift : Nat := 40
@@ -1080,6 +1090,24 @@ def hfgitrBit (m : MachineState) (bit : Nat) : Bool :=
 /-- Whether a fine-grained HFGITR_EL2 bit traps the current instruction to EL2. -/
 def hfgitrTrapsToEl2 (m : MachineState) (bit : Nat) : Bool :=
   fgtActive m && hfgitrBit m bit
+
+/-- Access trap target for CFPRCTX/DVPRCTX/CPPRCTX/COSPRCTX. -/
+def predRctxTrapTarget (m : MachineState) (kind : PredRctxKind) :
+    Option ExceptionLevel :=
+  let el := m.sys.currentEl
+  let fgtBit := predRctxFgtBit kind
+  if el == .el0 then
+    let host := elIsInHost m .el0
+    let sctlr := if host then m.sys.sctlrEl2 else m.sys.sctlrEl1
+    if (sctlr &&& sctlrEnRctxBit) == 0 then
+      some (if host || effectiveTge m then .el2 else .el1)
+    else if hfgitrTrapsToEl2 m fgtBit then some .el2
+    else none
+  else if el == .el1 then
+    if hfgitrTrapsToEl2 m fgtBit then some .el2
+    else if (m.sys.hcrEl2 &&& hcrNvBit) != 0 then some .el2
+    else none
+  else none
 
 /-- One bit in HFGITR2_EL2. -/
 def hfgitr2Bit (m : MachineState) (bit : Nat) : Bool :=

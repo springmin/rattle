@@ -3531,6 +3531,14 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.gcs .chkfeat))))
   else if (w &&& 0xFFFFF01F) = 0xD503201F then
     some (.vFp (.misc (.hint (field w 5 7))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7380 then
+    some (.vFp (.misc (.smeZtOp (.predRctx .cfp (regField w 0)))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B73A0 then
+    some (.vFp (.misc (.smeZtOp (.predRctx .dvp (regField w 0)))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B73C0 then
+    some (.vFp (.misc (.smeZtOp (.predRctx .cosp (regField w 0)))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B73E0 then
+    some (.vFp (.misc (.smeZtOp (.predRctx .cpp (regField w 0)))))
   else if (w &&& 0xFFF00000) = 0xD5300000 then
     match sysRegIdOfCode? w with
     | some id => some (.mrs (regField w 0) id)

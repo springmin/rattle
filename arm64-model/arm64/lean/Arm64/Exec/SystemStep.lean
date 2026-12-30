@@ -874,6 +874,13 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .stlur _ _ _ _ => none
       | .bti _ => none
       | .gcs _ => none
+      | .predRctx kind _ =>
+          match predRctxTrapTarget m kind with
+          | some target =>
+              some { kind := .systemRegisterTrap
+                       (esrForSysInstrTrapWord m.instructionWord),
+                     target := target }
+          | none => none
       | .ld64b _ _ => ls64AccessTrap? m 0
       | .st64b _ _ => ls64AccessTrap? m 0
       | .st64bv _ _ _ => ls64AccessTrap? m 1

@@ -3890,6 +3890,14 @@ def encode (i : Instr) : UInt32 :=
                   | .c => (0xD503245F : UInt32)
                   | .j => (0xD503249F : UInt32)
                   | .jc => (0xD50324DF : UInt32)
+              | .predRctx kind rt =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .cfp => 0xD50B7380
+                    | .dvp => 0xD50B73A0
+                    | .cosp => 0xD50B73C0
+                    | .cpp => 0xD50B73E0
+                  base ||| (rt.val.toUInt32 &&& 31)
               | .gcs op =>
                   match op with
                   | .barrier => (0xD503227F : UInt32)

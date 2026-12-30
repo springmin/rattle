@@ -1309,6 +1309,12 @@ set +e; "$runner" "$tmp/user_fpregs"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "user_fpregs failed: exit=$rc" >&2; exit 1; }
 echo "ok user_fpregs: exit=$rc"
 
+# specres: runner accepts FEAT_SPECRES prediction-restriction no-ops
+build "$here/syscalls/specres.S" "$tmp/specres"
+set +e; "$runner" "$tmp/specres"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "specres failed: exit=$rc" >&2; exit 1; }
+echo "ok specres: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
