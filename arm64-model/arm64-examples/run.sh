@@ -1279,6 +1279,12 @@ set +e; "$runner" "$tmp/fp_compare"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fp_compare failed: exit=$rc" >&2; exit 1; }
 echo "ok fp_compare: exit=$rc"
 
+# rng: FEAT_RNG RNDR/RNDRRS MRS reads and success flags
+build "$here/syscalls/rng.S" "$tmp/rng"
+set +e; "$runner" "$tmp/rng"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "rng failed: exit=$rc" >&2; exit 1; }
+echo "ok rng: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

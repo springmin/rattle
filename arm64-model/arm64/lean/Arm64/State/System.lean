@@ -215,7 +215,7 @@ structure SystemRegs where
   dczidEl0 : UInt64 := 0x4
   idAa64Pfr0El1 : UInt64 := 0x0000000101111111
   idAa64Mmfr0El1 : UInt64 := 0x0000000000000026
-  idAa64Isar0El1 : UInt64 := 0x0000011110111110
+  idAa64Isar0El1 : UInt64 := 0x1000011110111110
   revidrEl1 : UInt64 := 0
   aidrEl1 : UInt64 := 0
   smidrEl1 : UInt64 := 0
@@ -660,6 +660,7 @@ def scrFgten2Bit : UInt64 := (1 : UInt64) <<< 59
 def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
 def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
 def scrGcsenBit : UInt64 := (1 : UInt64) <<< 39
+def scrTrndrBit : UInt64 := (1 : UInt64) <<< 40
 def scrD128enBit : UInt64 := (1 : UInt64) <<< 47
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 
@@ -678,6 +679,15 @@ def sctlrEnAlsBit : UInt64 := (1 : UInt64) <<< 56
 def sctlrMscenBit : UInt64 := (1 : UInt64) <<< 33
 def esrForMopsMismatchBase : UInt32 := 0x9E000000
 def otherInstrTrapEsrBase : UInt32 := 0x2A000000
+
+/-- FEAT_RNG deterministic model values and feature query.  Architecturally
+    RNDR/RNDRRS return an unpredictable 64-bit value; the model uses fixed
+    non-zero values and reports success with PSTATE.NZCV = 0b0100. -/
+def rndrValue : UInt64 := 0x4D595DF4D0F33173
+def rndrrsValue : UInt64 := 0x9E3779B97F4A7C15
+
+def featRngImplemented (m : MachineState) : Bool :=
+  ((m.sys.idAa64Isar0El1 >>> 60) &&& 0xF) != 0
 
 /-- FEAT_GCS register field bits, valid masks, FGT bits and exception syndromes. -/
 def gcscrPcrselBit : UInt64 := 1
@@ -2913,7 +2923,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0 => .el0
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
-  | .dczidEl0 | .ctrEl0 => .el0
+  | .dczidEl0 | .ctrEl0 | .rndr | .rndrrs => .el0
   | .gmidEl1 | .parEl1 => .el1
   | .midrEl1 | .mpidrEl1 | .spsel
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1

@@ -99,6 +99,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
       (m.vtimer.cntpCval - m.vtimer.cntpct) &&& 0xFFFFFFFF
   | .cntfrqEl0 => m.timer.cntfrqEl0
   | .dczidEl0 => m.sys.dczidEl0
+  | .rndr => rndrValue
+  | .rndrrs => rndrrsValue
   | .parEl1 => m.sys.fgt2.parEl1
   | .gmidEl1 => m.sys.mte.gmidEl1
   | .midrEl1 => m.sys.fgt2.midrEl1
@@ -599,7 +601,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
   | .parEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with parEl1 := v } } }
-  | .dczidEl0 | .gmidEl1 | .midrEl1 | .mpidrEl1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
+  | .dczidEl0 | .rndr | .rndrrs | .gmidEl1 | .midrEl1 | .mpidrEl1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
   | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
@@ -941,6 +943,16 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     (isWrite : Bool) (rt : Reg) : Option MachineState :=
   if (id == .pan || id == .uao || id == .allint) && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
+  else if id == .rndr || id == .rndrrs then
+    if isWrite then
+      some (raiseUndefinedInstruction { m with cpu := s })
+    else if m.sys.currentEl != .el3 &&
+        (m.sys.scrEl3 &&& scrTrndrBit) != 0 then
+      some (takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
+        (esrForSysRegTrap id false rt) 0)
+    else if !featRngImplemented m then
+      some (raiseUndefinedInstruction { m with cpu := s })
+    else none
   else if id == .spEl0 && !m.sys.pstate.spSel then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .daif && m.sys.currentEl == .el0 &&
@@ -1066,6 +1078,11 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                         let v : UInt64 :=
                           match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
                         finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
+                      else if id == .rndr || id == .rndrrs then
+                        let v := if id == .rndr then rndrValue else rndrrsValue
+                        let s' := { (s.setReg rd v) with
+                          flags := { n := false, z := true, c := false, v := false } }
+                        finishNormalStep m { m with cpu := s' }
                       else
                         finishNormalStep m { m with cpu := s.setReg rd (readSysReg m id) }
   | .sysWrite s id rn =>

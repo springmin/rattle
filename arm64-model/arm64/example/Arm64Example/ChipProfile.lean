@@ -40,7 +40,7 @@ def chipFeatureCheck : Bool :=
   n2.hasFeature .sve && n2.hasFeature .sve2 &&
   n2.hasFeature .sha3 && n2.hasFeature .sm4 &&
   n2.hasFeature .mte && n2.hasFeature .gcs &&
-  n2.hasFeature .lse128 && n2.hasFeature .mops &&
+  n2.hasFeature .lse128 && n2.hasFeature .mops && n2.hasFeature .rng &&
   !n2.hasFeature .sme &&
   a64fx.hasFeature .sve && !a64fx.hasFeature .sve2 &&
   n2.cacheLineBytes == 64 && a53.cacheLineBytes == 64 &&
@@ -49,7 +49,7 @@ def chipFeatureCheck : Bool :=
   a53.maxSveVlBits == 0 &&
   n2.idAa64Pfr0El1 == 0x0000000101111111 &&
   a53.idAa64Pfr0El1 == 0x0000000001111111 &&
-  n2.idAa64Isar0El1 == 0x0000011110111110 &&
+  n2.idAa64Isar0El1 == 0x1000011110111110 &&
   a53.idAa64Isar0El1 == 0x0000000000011110 &&
   n2.idAa64Mmfr0El1 == 0x26 && a53.idAa64Mmfr0El1 == 0x25 &&
   ((n2.idAa64Pfr0El1 >>> 32) &&& 0xF) == 1 &&
@@ -60,7 +60,7 @@ def chipFeatureCheck : Bool :=
   (n2.idAa64Mmfr0El1 &&& 0xF) == 6 &&
   (a53.idAa64Mmfr0El1 &&& 0xF) == 5 &&
   n2.readSysReg? .midrEl1 == some 0x410FD490 &&
-  n2.readSysReg? .idAa64Isar0El1 == some 0x0000011110111110 &&
+  n2.readSysReg? .idAa64Isar0El1 == some 0x1000011110111110 &&
   a53.readSysReg? .sctlrEl1 == none
 
 theorem chip_features_id_registers : chipFeatureCheck = true := by
@@ -90,10 +90,10 @@ def chipMrsCheck : Bool :=
   r.cpu.getReg (x 0) == 0x410FD490 &&
   r.cpu.getReg (x 1) == 0x0000000101111111 &&
   r.cpu.getReg (x 2) == 0x0000000000000026 &&
-  r.cpu.getReg (x 3) == 0x0000011110111110 &&
+  r.cpu.getReg (x 3) == 0x1000011110111110 &&
   r.sys.fgt2.midrEl1 == 0x410FD490 &&
   r.sys.idAa64Pfr0El1 == 0x0000000101111111 &&
-  r.sys.idAa64Isar0El1 == 0x0000011110111110 &&
+  r.sys.idAa64Isar0El1 == 0x1000011110111110 &&
   SysRegId.code .midrEl1 == 0xD5380000 &&
   decode? (encode (.mrs (x 5) .midrEl1)) == some (.mrs (x 5) .midrEl1)
 

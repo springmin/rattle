@@ -36,6 +36,8 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
   | .fpsr => some ((st.fp.fpsr &&& fpsrWritableMask).toUInt64)
   | .ctrEl0 => some runnerCtrEl0
   | .dczidEl0 => some runnerDczidEl0
+  | .rndr => if chip.hasFeature .rng then some rndrValue else none
+  | .rndrrs => if chip.hasFeature .rng then some rndrrsValue else none
   | .gmidEl1 => some runnerGmidEl1
   | .tpidrEl0 => some tpidrEl0
   | .tpidrroEl0 => some 0
@@ -3027,7 +3029,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
             IO.eprintln "arm64-run: PACFail exception encountered"
             return 1
         | .sysRead s' rd id =>
-            if id == .spsel || id == .currentEl || id == .spEl0 || id == .daif then
+            if id == .spsel || id == .currentEl || id == .spEl0 || id == .daif ||
+                ((id == .rndr || id == .rndrrs) && !chip.hasFeature .rng) then
               let info : SigInfo := {
                 code := 1
                 addr := st.pc
@@ -3063,6 +3066,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               match runnerReadSysReg? chip s' threadTpidrEl0 id with
               | some v =>
                   let s'' := s'.setReg rd v
+                  let s'' :=
+                    if id == .rndr || id == .rndrrs then
+                      { s'' with flags :=
+                          { n := false, z := true, c := false, v := false } }
+                    else s''
                   proc := { proc with mem := s''.mem }
                   processes := propagateVm processes proc
                   threads := threads.set! idx { threads[idx]! with
@@ -3089,7 +3097,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   return 1
         | .sysWrite s' id rn =>
             match id with
-            | .spsel | .currentEl | .spEl0 | .daif =>
+            | .spsel | .currentEl | .spEl0 | .daif | .rndr | .rndrrs =>
                 let info : SigInfo := {
                   code := 1
                   addr := st.pc

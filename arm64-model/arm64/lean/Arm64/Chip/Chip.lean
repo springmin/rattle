@@ -29,7 +29,7 @@ inductive ChipFeature where
   | sve | sve2 | sme | sme2
   | aes | sha1 | sha256 | sha512 | sha3 | sm3 | sm4 | crc32
   | atomics | dotprod | bf16 | i8mm
-  | pauth | mte | gcs | lse128 | mops | fpmr
+  | pauth | mte | gcs | lse128 | mops | fpmr | rng
 deriving DecidableEq, Repr, Inhabited
 
 def defaultChip : Chip := .neoverseN2
@@ -112,7 +112,7 @@ def Chip.features : Chip → List ChipFeature
   | .neoverseN2 =>
       [.fp16, .sve, .sve2, .aes, .sha1, .sha256, .sha512, .sha3, .sm3, .sm4,
        .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
-       .lse128, .mops, .fpmr]
+       .lse128, .mops, .fpmr, .rng]
   | .ampereAltra =>
       [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
   | .fujitsuA64fx =>
@@ -143,7 +143,7 @@ def Chip.idAa64Isar0El1 (c : Chip) : UInt64 :=
     if c.hasFeature feat then (1 : UInt64) <<< UInt64.ofNat shift else 0
   f .aes 4 ||| f .sha1 8 ||| f .sha256 12 ||| f .crc32 16 |||
     f .atomics 20 ||| f .sha3 28 ||| f .sm3 32 ||| f .sm4 36 |||
-    f .dotprod 40
+    f .dotprod 40 ||| f .rng 60
 
 /-- Computed ID_AA64MMFR0_EL1 value: PARange and 16-bit ASID support. -/
 def Chip.idAa64Mmfr0El1 (c : Chip) : UInt64 :=

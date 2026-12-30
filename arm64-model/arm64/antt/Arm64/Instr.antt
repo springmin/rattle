@@ -5807,3 +5807,15 @@ abbrev pub ldlarHEncoding : ℕ
 ldlarHEncoding = 0x48DF7C20
 abbrev pub stllrHEncoding : ℕ
 stllrHEncoding = 0x489F7C20
+
+-- FEAT_RNG RNDR/RNDRRS system-register encodings, TRNDR bit and model values.
+abbrev pub rndrCode : ℕ
+rndrCode = 0xD53B2400
+abbrev pub rndrrsCode : ℕ
+rndrrsCode = 0xD53B2420
+abbrev pub scrTrndrBit : ℕ
+scrTrndrBit = 0x10000000000
+abbrev pub rndrValue : ℕ
+rndrValue = 0x4D595DF4D0F33173
+abbrev pub rndrrsValue : ℕ
+rndrrsValue = 0x9E3779B97F4A7C15
