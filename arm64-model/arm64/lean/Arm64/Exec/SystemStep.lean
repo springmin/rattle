@@ -160,18 +160,33 @@ def executeWait (m : MachineState) (s : State) (kind : WaitKind)
 
 /-- ESR_EL2 value for an extended TLBI operation trapped by HCR_EL2.TTLB. -/
 def esrForTlbiOpTrap (op2 : UInt32) (isInner : Bool) (rt : Reg) : UInt32 :=
-  let crm : UInt32 := if isInner then 3 else 7
+  let isRange := op2 >= 0x100
+  let idx := if isRange then op2 - 0x100 else op2
+  let share := if isRange then idx / 16 else 0
+  let variant := if isRange then idx % 16 else op2
+  let crm : UInt32 :=
+    if isRange then (if share == 0 then 2 else if share == 1 then 5 else 6)
+    else if isInner then 3 else 7
   let iss : UInt32 :=
     (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
-    ((8 : UInt32) <<< 14) ||| (crm <<< 10) ||| ((op2 &&& 7) <<< 7) |||
+    ((8 : UInt32) <<< 14) ||| (crm <<< 10) ||| ((variant &&& 7) <<< 7) |||
     rt.val.toUInt32
   (0x62000000 : UInt32) ||| iss
 
 /-- HFGITR_EL2 bit for TLBI ASIDE1/VAAE1/VALE1/VAALE1 inline and IS variants. -/
 def tlbiOpFgtBit (op2 : UInt32) (isInner : Bool) : Nat :=
-  let base := if op2 == 2 then 44 else if op2 == 3 then 45
-    else if op2 == 5 then 46 else 47
-  if isInner then base - 14 else base
+  if op2 >= 0x100 then
+    let idx := op2 - 0x100
+    let share := idx / 16
+    let variant := idx % 16
+    let rank : Nat := ((variant + 1) / 2).toNat
+    if share == 0 then 33 + rank
+    else if share == 1 then 23 + rank
+    else 37 + rank
+  else
+    let base := if op2 == 2 then 44 else if op2 == 3 then 45
+      else if op2 == 5 then 46 else 47
+    if isInner then base - 14 else base
 
 /-- Execute an extended TLBI operation (ASIDE1/VAAE1/VALE1/VAALE1 variants). -/
 def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
@@ -182,6 +197,17 @@ def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
   else if ttlbTrapsToEl2 m' ||
       hfgitrTrapsToEl2 m' (tlbiOpFgtBit op2 isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
+  else if op2 >= 0x100 then
+    let value := s.getReg rt
+    let tg := (value >>> 46) &&& 3
+    if tg != 1 then m'
+    else
+      let num := (value >>> 39) &&& 0x1F
+      let scale := (value >>> 44) &&& 3
+      let base := (value &&& 0x1FFFFFFFFF) <<< 12
+      let shift : UInt64 := UInt64.ofNat (5 * scale.toNat + 13)
+      let length : UInt64 := (num + 1) <<< shift
+      { m' with tlb := m'.tlb.invalidateRange base length }
   else if op2 == 2 then
     let asid := (s.getReg rt >>> 48) &&& 0xFFFF
     tlbiAside1 m' asid

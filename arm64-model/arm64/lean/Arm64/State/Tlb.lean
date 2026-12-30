@@ -39,6 +39,11 @@ def TlbState.invalidatePage (t : TlbState) (va : UInt64) : TlbState :=
 def TlbState.invalidateAsid (t : TlbState) (asid : UInt64) : TlbState :=
   { entries := t.entries.filter (fun x => x.asid != asid) }
 
+/-- FEAT_TLBIRANGE invalidate all 4K-page entries in [base, base+length). -/
+def TlbState.invalidateRange (t : TlbState) (base length : UInt64) : TlbState :=
+  { entries := t.entries.filter (fun x =>
+      x.vaPage < base || x.vaPage >= base + length) }
+
 theorem tlb_lookup_same_page :
     let t := ({} : TlbState).insert 0x1234 0x8000 0x403
     (t.lookup 0x1ABC).map (fun e => e.paPage) = some 0x8000 := by

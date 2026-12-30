@@ -6046,9 +6046,18 @@ def encode (i : Instr) : UInt32 :=
                 (if isInner then (0 : UInt32) else (1 : UInt32) <<< 10) |||
                 (if isVa then rt.val.toUInt32 else 31)
           | .tlbiOp op2 isInner rt =>
-              (0xD5088300 : UInt32) ||| ((op2 &&& 7) <<< 5) |||
-                (if isInner then (0 : UInt32) else (1 : UInt32) <<< 10) |||
-                rt.val.toUInt32
+              if op2 >= 0x100 then
+                let idx := op2 - 0x100
+                let share := idx / 16
+                let variant := idx % 16
+                let crm : UInt32 :=
+                  if share == 0 then 2 else if share == 1 then 5 else 6
+                (0xD5088000 : UInt32) ||| ((crm &&& 0xF) <<< 8) |||
+                  ((variant &&& 7) <<< 5) ||| rt.val.toUInt32
+              else
+                (0xD5088300 : UInt32) ||| ((op2 &&& 7) <<< 5) |||
+                  (if isInner then (0 : UInt32) else (1 : UInt32) <<< 10) |||
+                  rt.val.toUInt32
           | .dcZva rt =>
               (0xD50B7420 : UInt32) ||| (rt.val.toUInt32 &&& 31)
           | .dcSetWay op rt =>

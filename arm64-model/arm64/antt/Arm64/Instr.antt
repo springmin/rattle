@@ -5915,3 +5915,21 @@ abbrev pub vFamaxD2Encoding : ℕ
 vFamaxD2Encoding = 0x4EE2DC20
 abbrev pub vFaminD2Encoding : ℕ
 vFaminD2Encoding = 0x6EE2DC20
+
+-- FEAT_TLBIRANGE range TLBI encodings and HFGITR range trap bit bases.
+abbrev pub tlbiRvae1IsEncoding : ℕ
+tlbiRvae1IsEncoding = 0xD5088220
+abbrev pub tlbiRvaale1IsEncoding : ℕ
+tlbiRvaale1IsEncoding = 0xD50882E0
+abbrev pub tlbiRvae1OsEncoding : ℕ
+tlbiRvae1OsEncoding = 0xD5088520
+abbrev pub tlbiRvae1Encoding : ℕ
+tlbiRvae1Encoding = 0xD5088620
+abbrev pub tlbiRvaale1Encoding : ℕ
+tlbiRvaale1Encoding = 0xD50886E0
+abbrev pub tlbiRangeFgtIsBaseBit : ℕ
+tlbiRangeFgtIsBaseBit = 33
+abbrev pub tlbiRangeFgtOsBaseBit : ℕ
+tlbiRangeFgtOsBaseBit = 23
+abbrev pub tlbiRangeFgtNsBaseBit : ℕ
+tlbiRangeFgtNsBaseBit = 37

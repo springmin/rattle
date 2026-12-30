@@ -2321,6 +2321,20 @@ private def atOpOfWord? (w : UInt32) : Option AtOp :=
   else none
 
 /-- Decode one A64 instruction word in little-endian encoding order. -/
+
+private def decodeTlbiRange? (w : UInt32) : Option Instr :=
+  if (w &&& 0xFFFFF000) != 0xD5088000 then none
+  else
+    let crm := field w 8 4
+    let op2 := field w 5 3
+    let isRangeCrm := crm == 2 || crm == 5 || crm == 6
+    let isRangeOp2 := op2 == 1 || op2 == 3 || op2 == 5 || op2 == 7
+    if isRangeCrm && isRangeOp2 then
+      let share : UInt32 := if crm == 2 then 0 else if crm == 5 then 1 else 2
+      let code : UInt32 := (0x100 : UInt32) + share * 16 + op2
+      some (.vFp (.misc (.tlbiOp code (share == 0) (regField w 0))))
+    else none
+
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
   else if (w &&& 0x8FFFFC00) = 0x0EF9D800 then
@@ -3557,6 +3571,9 @@ def decode? (w : UInt32) : Option Instr :=
     match atOpOfWord? w with
     | some op => some (.vFp (.misc (.smeZtOp (.atOp op (regField w 0)))))
     | none => none
+  else if (w &&& 0xFFFFF000) = 0xD5088000 &&
+      (let crm := field w 8 4; crm == 2 || crm == 5 || crm == 6) then
+    decodeTlbiRange? w
   else if (w &&& 0xFFFFFB00) = 0xD5088300 &&
       (field w 5 3 == 0 || field w 5 3 == 1) then
     let op2 := field w 5 3
