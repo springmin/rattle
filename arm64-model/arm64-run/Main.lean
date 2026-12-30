@@ -29,7 +29,7 @@ private def unpackRunnerFlags (v : UInt64) : Flags :=
 /-- Read a user-mode system register: NZCV/CTR_EL0/DCZID_EL0 from runner
     state, and chip identification registers from the Chip profile. -/
 private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
-    (id : SysRegId) : Option UInt64 :=
+    (virtualNs : UInt64) (id : SysRegId) : Option UInt64 :=
   match id with
   | .nzcv => some (packRunnerFlags st.flags)
   | .fpcr => some (st.fp.fpcr &&& fpcrWritableMask)
@@ -38,6 +38,8 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
   | .dczidEl0 => some runnerDczidEl0
   | .rndr => if chip.hasFeature .rng then some rndrValue else none
   | .rndrrs => if chip.hasFeature .rng then some rndrrsValue else none
+  | .cntpctEl0 | .cntpctssEl0 | .cntvctEl0 | .cntvctssEl0 => some virtualNs
+  | .cntfrqEl0 => some 1000000000
   | .gmidEl1 => some runnerGmidEl1
   | .tpidrEl0 => some tpidrEl0
   | .tpidrroEl0 => some 0
@@ -3063,7 +3065,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 restartPc := threadRestartPc }
               current := (idx + 1) % threads.size
             else
-              match runnerReadSysReg? chip s' threadTpidrEl0 id with
+              match runnerReadSysReg? chip s' threadTpidrEl0 virtualNs id with
               | some v =>
                   let s'' := s'.setReg rd v
                   let s'' :=

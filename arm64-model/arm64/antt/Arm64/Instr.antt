@@ -5835,3 +5835,9 @@ abbrev pub hbcHi8Encoding : ℕ
 hbcHi8Encoding = 0x54000058
 abbrev pub bEq8Encoding : ℕ
 bEq8Encoding = 0x54000040
+
+-- FEAT_ECV self-synchronizing counter system-register encodings.
+abbrev pub cntpctssEl0Code : ℕ
+cntpctssEl0Code = 0xD53BE0A0
+abbrev pub cntvctssEl0Code : ℕ
+cntvctssEl0Code = 0xD53BE0C0

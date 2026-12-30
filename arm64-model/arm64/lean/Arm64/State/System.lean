@@ -2921,8 +2921,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmccfiltrEl0 | .pmuserenrEl0
   | .pmicntrEl0 | .pmicfiltrEl0
   | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0 => .el0
-  | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
-  | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
+  | .cntpctEl0 | .cntpctssEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
+  | .cntvctEl0 | .cntvctssEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 | .rndr | .rndrrs => .el0
   | .gmidEl1 | .parEl1 => .el1
   | .midrEl1 | .mpidrEl1 | .spsel
@@ -2992,8 +2992,8 @@ def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
 /-- Whether an EL0 access to a timer/counter register is permitted by CNTKCTL_EL1. -/
 def el0TimerAccessAllowed (sys : SystemRegs) (id : SysRegId) (isWrite : Bool) : Bool :=
   match id with
-  | .cntpctEl0 => (sys.cntkctlEl1 &&& cntkctlEl0PctenBit) != 0
-  | .cntvctEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VctenBit) != 0
+  | .cntpctEl0 | .cntpctssEl0 => (sys.cntkctlEl1 &&& cntkctlEl0PctenBit) != 0
+  | .cntvctEl0 | .cntvctssEl0 => (sys.cntkctlEl1 &&& cntkctlEl0VctenBit) != 0
   | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0 =>
       (sys.cntkctlEl1 &&& cntkctlEl0PtenBit) != 0
   | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 =>
@@ -3006,8 +3006,8 @@ def el0TimerAccessAllowed (sys : SystemRegs) (id : SysRegId) (isWrite : Bool) : 
 def hostEl0TimerAccessAllowed (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : Bool :=
   match id with
-  | .cntpctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0PctenBit) != 0
-  | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0VctenBit) != 0
+  | .cntpctEl0 | .cntpctssEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0PctenBit) != 0
+  | .cntvctEl0 | .cntvctssEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl0VctenBit) != 0
   | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0 =>
       (m.sys.cnthctlEl2 &&& cnthctlEl0PtenBit) != 0
   | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 =>
@@ -3615,10 +3615,10 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
         let el2Trap :=
           if hvm && (el == .el0 || el == .el1) then
             match id with
-            | .cntpctEl0 => (m.sys.cnthctlEl2 &&& physCounterBit) == 0
+            | .cntpctEl0 | .cntpctssEl0 => (m.sys.cnthctlEl2 &&& physCounterBit) == 0
             | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0 =>
                 (m.sys.cnthctlEl2 &&& physTimerBit) == 0
-            | .cntvctEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1TvctBit) != 0
+            | .cntvctEl0 | .cntvctssEl0 => (m.sys.cnthctlEl2 &&& cnthctlEl1TvctBit) != 0
             | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 =>
                 (m.sys.cnthctlEl2 &&& cnthctlEl1TvtBit) != 0
             | .cntfrqEl0 => false

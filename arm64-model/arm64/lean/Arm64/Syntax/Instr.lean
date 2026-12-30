@@ -1118,8 +1118,8 @@ inductive SysRegId where
   | apiaKeyLoEl1 | apiaKeyHiEl1 | apibKeyLoEl1 | apibKeyHiEl1
   | apdaKeyLoEl1 | apdaKeyHiEl1 | apdbKeyLoEl1 | apdbKeyHiEl1
   | apgaKeyLoEl1 | apgaKeyHiEl1
-  | cntpctEl0 | cntpCvalEl0 | cntpCtlEl0 | cntpTvalEl0
-  | cntvctEl0 | cntvCvalEl0 | cntvCtlEl0 | cntvTvalEl0 | cntfrqEl0
+  | cntpctEl0 | cntpctssEl0 | cntpCvalEl0 | cntpCtlEl0 | cntpTvalEl0
+  | cntvctEl0 | cntvctssEl0 | cntvCvalEl0 | cntvCtlEl0 | cntvTvalEl0 | cntfrqEl0
   | cntpTvalEl02 | cntpCtlEl02 | cntpCvalEl02
   | cntvTvalEl02 | cntvCtlEl02 | cntvCvalEl02
   | dczidEl0
@@ -1257,10 +1257,12 @@ def SysRegId.code : SysRegId → UInt32
   | .apgaKeyLoEl1 => 0xD5382300
   | .apgaKeyHiEl1 => 0xD5382320
   | .cntpctEl0 => 0xD53BE020
+  | .cntpctssEl0 => 0xD53BE0A0
   | .cntpCvalEl0 => 0xD53BE240
   | .cntpCtlEl0 => 0xD53BE220
   | .cntpTvalEl0 => 0xD53BE200
   | .cntvctEl0 => 0xD53BE040
+  | .cntvctssEl0 => 0xD53BE0C0
   | .cntvCvalEl0 => 0xD53BE340
   | .cntvCtlEl0 => 0xD53BE320
   | .cntvTvalEl0 => 0xD53BE300

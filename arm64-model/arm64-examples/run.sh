@@ -1291,6 +1291,12 @@ set +e; "$runner" "$tmp/hbc"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "hbc failed: exit=$rc" >&2; exit 1; }
 echo "ok hbc: exit=$rc"
 
+# cntss: FEAT_ECV self-synchronizing counter read aliases
+build "$here/syscalls/cntss.S" "$tmp/cntss"
+set +e; "$runner" "$tmp/cntss"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "cntss failed: exit=$rc" >&2; exit 1; }
+echo "ok cntss: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

@@ -87,12 +87,12 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .apdbKeyHiEl1 => m.cpu.pauth.apdbHi
   | .apgaKeyLoEl1 => m.cpu.pauth.apgaLo
   | .apgaKeyHiEl1 => m.cpu.pauth.apgaHi
-  | .cntpctEl0 => physicalCounterValue m
+  | .cntpctEl0 | .cntpctssEl0 => physicalCounterValue m
   | .cntpCvalEl0 | .cntpCvalEl02 => m.timer.cntpCval
   | .cntpCtlEl0 | .cntpCtlEl02 => m.timer.cntpCtl
   | .cntpTvalEl0 | .cntpTvalEl02 =>
       (m.timer.cntpCval - physicalCounterValue m) &&& 0xFFFFFFFF
-  | .cntvctEl0 => m.vtimer.cntpct
+  | .cntvctEl0 | .cntvctssEl0 => m.vtimer.cntpct
   | .cntvCvalEl0 | .cntvCvalEl02 => m.vtimer.cntpCval
   | .cntvCtlEl0 | .cntvCtlEl02 => m.vtimer.cntpCtl
   | .cntvTvalEl0 | .cntvTvalEl02 =>
@@ -575,7 +575,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       pauth := { m.cpu.pauth with apgaLo := v } } }
   | .apgaKeyHiEl1 => { m with cpu := { m.cpu with
       pauth := { m.cpu.pauth with apgaHi := v } } }
-  | .cntpctEl0 =>
+  | .cntpctEl0 | .cntpctssEl0 =>
       syncPhysicalTimerStatus
         { m with timer := { m.timer with cntpct := v } }
   | .cntpCvalEl0 | .cntpCvalEl02 =>
@@ -588,7 +588,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       let t := { m.timer with
         cntpCval := physicalCounterValue m + signExtend32 (v &&& 0xFFFFFFFF) }
       syncPhysicalTimerStatus { m with timer := t }
-  | .cntvctEl0 => m
+  | .cntvctEl0 | .cntvctssEl0 => m
   | .cntvCvalEl0 | .cntvCvalEl02 =>
       let t := { m.vtimer with cntpCval := v }
       { m with vtimer := t.withIstatus }
