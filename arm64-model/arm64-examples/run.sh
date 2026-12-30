@@ -2599,6 +2599,12 @@ set +e; "$runner" "$tmp/fault_signal"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "fault_signal failed: exit=$rc" >&2; exit 1; }
 echo "ok fault_signal: exit=$rc"
 
+# at_el0: privileged AT instructions are UNDEFINED/SIGILL at EL0
+build_arch armv8.7-a "$here/signals/at_el0.S" "$tmp/at_el0"
+set +e; "$runner" "$tmp/at_el0"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "at_el0 failed: exit=$rc" >&2; exit 1; }
+echo "ok at_el0: exit=$rc"
+
 # thread_futex: clone threads + futex WAIT/WAKE + CLEAR_TID
 build "$here/threads/thread_futex.S" "$tmp/thread_futex"
 set +e; "$runner" "$tmp/thread_futex"; rc=$?; set -e

@@ -453,6 +453,31 @@ inductive CondFlagOp where
   | cfinv | axflag | xaflag
 deriving DecidableEq, Repr, Inhabited
 
+/-- AArch64 address-translation (AT) system instructions. -/
+inductive AtOp where
+  | s1e1r | s1e1w | s1e1rp | s1e1wp
+  | s1e0r | s1e0w
+  | s1e2r | s1e2w
+  | s1e3r | s1e3w
+  | s12e1r | s12e1w | s12e0r | s12e0w
+deriving DecidableEq, Repr, Inhabited
+
+def AtOp.toEncoding : AtOp → UInt32
+  | .s1e1r => 0xD5087800
+  | .s1e1w => 0xD5087820
+  | .s1e0r => 0xD5087840
+  | .s1e0w => 0xD5087860
+  | .s1e1rp => 0xD5087900
+  | .s1e1wp => 0xD5087920
+  | .s1e2r => 0xD50C7800
+  | .s1e2w => 0xD50C7820
+  | .s1e3r => 0xD50E7800
+  | .s1e3w => 0xD50E7820
+  | .s12e1r => 0xD50C7880
+  | .s12e1w => 0xD50C78A0
+  | .s12e0r => 0xD50C78C0
+  | .s12e0w => 0xD50C78E0
+
 /-- FEAT_GCS instructions and SYS/SYSL aliases. -/
 inductive GcsOp where
   | barrier
@@ -614,6 +639,7 @@ inductive SmeZtOp where
   | msrTcoImm (imm : UInt32)
   | msrPstateImm (field : PstateImmField) (imm : UInt32)
   | condFlag (op : CondFlagOp)
+  | atOp (op : AtOp) (rt : Reg)
   | unprivMem (isLoad : Bool) (bits : UInt32) (signed : Bool) (dest64 : Bool)
       (pauth authKeyB wb : Bool) (rt rn : Reg) (imm9 : UInt32)
   | mops (kind : MopsKind) (stage : MopsStage) (options : UInt32)
@@ -1064,6 +1090,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive SysRegId where
   | actlrEl1
+  | parEl1
   | ttbr0El1 | ttbr1El1 | sctlrEl1 | sctlr2El1 | tcrEl1 | mairEl1 | cpacrEl1 | smcrEl1
   | vbarEl1 | elrEl1 | spsrEl1 | esrEl1 | farEl1
   | contextidrEl1 | afsr0El1 | afsr1El1 | amairEl1 | zcrEl1 | zcrEl2 | zcrEl3 | tfsrEl1
@@ -1153,6 +1180,7 @@ deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
   | .actlrEl1 => 0xD5381020
+  | .parEl1 => 0xD5387400
   | .gmidEl1 => 0xD5390080
   | .ttbr0El1 => 0xD5382000
   | .ttbr1El1 => 0xD5382020

@@ -347,6 +347,180 @@ def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
     else m'
 
+/-! ## Address translation (AT) and PAR_EL1 -/
+
+def parEl1LpaeBit : UInt64 := (1 : UInt64) <<< 11
+def parEl1NsBit : UInt64 := (1 : UInt64) <<< 9
+def parEl1S2FaultBit : UInt64 := (1 : UInt64) <<< 9
+def parEl1PtwBit : UInt64 := (1 : UInt64) <<< 8
+
+/-- Translate a TranslationFault to its long-descriptor FSC value for PAR_EL1. -/
+def parEl1Fsc (f : TranslationFault) : UInt32 :=
+  let leveled (base neg2 neg1 : UInt32) (level : Int) : UInt32 :=
+    if level == -2 then neg2
+    else if level == -1 then neg1
+    else if level < 0 then base
+    else base ||| UInt32.ofNat (level.toNat % 4)
+  match f with
+  | .invalidDescriptor => 0x04
+  | .accessFlag => 0x08
+  | .permission => 0x0F
+  | .addressSize => 0x00
+  | .externalAbort => 0x10
+  | .tagCheck => 0x11
+  | .alignment => 0x21
+  | .translationAt level => leveled 0x04 0x2A 0x2B level
+  | .addressSizeAt level => leveled 0x00 0x2C 0x29 level
+  | .accessFlagAt level => leveled 0x08 0x08 0x08 level
+  | .permissionAt level => leveled 0x0C 0x0C 0x0C level
+
+/-- PAR_EL1 value for a successful AT translation. -/
+def parEl1SuccessValue (m : MachineState) (mair pa attrs : UInt64) : UInt64 :=
+  let effMair := if attrs == 0 then 0 else mair
+  let attr := mairByte effMair (decodeMemAttributes attrs).attrIndx.toNat
+  let sh : UInt64 :=
+    if (attr &&& (0xF0 : UInt8)) == (0 : UInt8) ||
+        attr == (0x44 : UInt8) || attr == (0x40 : UInt8) then 2
+    else (attrs >>> 8) &&& 3
+  let ns : UInt64 := if m.sys.security != .secure then parEl1NsBit else 0
+  parEl1LpaeBit ||| (pa &&& (0x0000FFFFFFFFF000 : UInt64)) ||| ns |||
+    (attr.toUInt64 <<< 56) ||| (sh <<< 7)
+
+/-- PAR_EL1 value for a faulting AT translation (including stage-2 S bit). -/
+def parEl1FaultValue (f : TranslationFault) (isStage2 : Bool) : UInt64 :=
+  let fs := (parEl1Fsc f &&& (0x3F : UInt32)).toUInt64
+  parEl1LpaeBit ||| (1 : UInt64) ||| (fs <<< 1) |||
+    (if isStage2 then parEl1S2FaultBit else 0)
+
+/-- Stage-1 translation for AT at an explicit target EL, with optional PAN. -/
+def translateAtStage1Update (m : MachineState) (targetEl : ExceptionLevel)
+    (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
+    (panVariant : Bool) : TranslationResult × Memory :=
+  let mS1 : MachineState := { m with sys := { m.sys with currentEl := targetEl } }
+  let sctlr := if targetEl == .el3 then m.sys.sctlrEl3
+               else if targetEl == .el2 then m.sys.sctlrEl2
+               else m.sys.sctlrEl1
+  if !mmuEnabled sctlr then
+    (.ok va 0, m.cpu.mem)
+  else
+    let (ha, hd, haft) := stage1HafControls mS1
+    let pan := panVariant && m.sys.pstate.pan && targetEl == .el1
+    let epan := pan && (sctlr &&& sctlrEpanBit) != 0
+    let nv1 := nv1Stage1Enabled m
+    let cfg := s1PermConfig mS1
+    if d128Enabled mS1 then
+      match stage1D128Setup mS1 with
+      | some (g, ttbr, w) =>
+          translateAccessD128WithHwUpdate g ttbr m.cpu.mem va access priv
+            nv1 pan epan cfg w ha hd haft
+      | none => (.fault (.translationAt 0), m.cpu.mem)
+    else
+      let tcr := if targetEl == .el3 then m.sys.tcrEl3
+                 else if targetEl == .el2 then m.sys.tcrEl2
+                 else m.sys.tcrEl1
+      let ttbr := if targetEl == .el3 then m.sys.ttbr0El3
+                  else if targetEl == .el2 then m.sys.ttbr0El2
+                  else m.sys.ttbr0El1
+      let g := (decodeTcrGranule tcr).getD .g4k
+      translateAccessWithConfigHwUpdate g ttbr m.cpu.mem va access priv
+        nv1 pan epan cfg ha hd haft
+
+/-- Stage-1+stage-2 AT stage-2 translation using VTTBR_EL2/VTCR_EL2. -/
+def translateAtStage2Update (m : MachineState) (gpa : UInt64)
+    (access : AccessType) (priv : AccessPrivilege) : TranslationResult × Memory :=
+  if !((m.sys.hcrEl2 &&& hcrVmBit) != 0 && m.sys.vttbrEl2 != 0) then
+    (.ok gpa 0, m.cpu.mem)
+  else
+    let vtcr := m.sys.vtcrEl2
+    let cfg := s2PermConfig m
+    match decodeTcrGranule vtcr with
+    | none => (.fault (.translationAt 0), m.cpu.mem)
+    | some g =>
+        if (vtcr &&& vtcrEl2D128Bit) != 0 then
+          let iaBits := 64 - (vtcr &&& 0x3F).toNat
+          let skl := ttbrPrimarySkl m.sys.vttbrEl2
+          let startLevel := d128StartLevel g iaBits skl
+          let paBits := paBitsFromPs ((vtcr >>> 16) &&& 7).toNat
+          let w : D128WalkConfig :=
+            { startLevel := startLevel, disch := false
+              iaBits := iaBits, paBits := paBits }
+          translateStage2AccessD128WithHwUpdate g m.sys.vttbrEl2 m.cpu.mem
+            vtcr gpa access priv cfg w
+        else
+          translateStage2AccessWithHwUpdate g m.sys.vttbrEl2 m.cpu.mem
+            vtcr gpa access priv cfg
+
+def AtOp.isWrite : AtOp → Bool
+  | .s1e1r | .s1e1rp | .s1e0r | .s1e2r | .s1e3r | .s12e1r | .s12e0r => false
+  | _ => true
+
+def AtOp.requiredEl : AtOp → ExceptionLevel
+  | .s1e3r | .s1e3w => .el3
+  | .s1e2r | .s1e2w | .s12e1r | .s12e1w | .s12e0r | .s12e0w => .el2
+  | _ => .el1
+
+def AtOp.targetEl : AtOp → ExceptionLevel
+  | .s1e2r | .s1e2w => .el2
+  | .s1e3r | .s1e3w => .el3
+  | _ => .el1
+
+def AtOp.priv : AtOp → AccessPrivilege
+  | .s1e0r | .s1e0w | .s12e0r | .s12e0w => .user
+  | _ => .kernel
+
+def AtOp.usesPan : AtOp → Bool
+  | .s1e1rp | .s1e1wp => true
+  | _ => false
+
+def AtOp.usesStage2 : AtOp → Bool
+  | .s12e1r | .s12e1w | .s12e0r | .s12e0w => true
+  | _ => false
+
+def elRank : ExceptionLevel → Nat
+  | .el0 => 0 | .el1 => 1 | .el2 => 2 | .el3 => 3
+
+/-- Execute AT <op>, writing the translation result or fault status to PAR_EL1. -/
+def executeAtOp (m : MachineState) (s : State) (op : AtOp) (rt : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  let req := op.requiredEl
+  if elRank m.sys.currentEl < elRank req then
+    let w := op.toEncoding ||| (rt.val.toUInt32 &&& 31)
+    match req with
+    | .el1 => raiseUndefinedInstruction m'
+    | .el2 =>
+        takeExceptionToEl2 m' .synchronous .lowerA64 (esrForSysInstrTrapWord w)
+    | .el3 =>
+        takeExceptionToEl3 m' .synchronous .lowerA64 (esrForSysInstrTrapWord w)
+    | .el0 => raiseUndefinedInstruction m'
+  else
+    let va := s.getReg rt
+    let access : AccessType := if op.isWrite then .write else .read
+    let priv := op.priv
+    let targetEl := op.targetEl
+    let (tr1, mem1) := translateAtStage1Update m' targetEl va access priv op.usesPan
+    let m1 := { m' with cpu := { s with mem := mem1 } }
+    match tr1 with
+    | .fault f =>
+        { m1 with sys := { m1.sys with
+            fgt2 := { m1.sys.fgt2 with parEl1 := parEl1FaultValue f false } } }
+    | .ok gpa attrs1 =>
+        let mair := if targetEl == .el3 then m1.sys.mairEl3
+                    else if targetEl == .el2 then m1.sys.mairEl2
+                    else m1.sys.mairEl1
+        if !op.usesStage2 then
+          { m1 with sys := { m1.sys with fgt2 := { m1.sys.fgt2 with
+              parEl1 := parEl1SuccessValue m1 mair gpa attrs1 } } }
+        else
+          let (tr2, mem2) := translateAtStage2Update m1 gpa access priv
+          let m2 := { m1 with cpu := { m1.cpu with mem := mem2 } }
+          match tr2 with
+          | .fault f2 =>
+              { m2 with sys := { m2.sys with fgt2 := { m2.sys.fgt2 with
+                  parEl1 := parEl1FaultValue f2 true } } }
+          | .ok pa _ =>
+              { m2 with sys := { m2.sys with fgt2 := { m2.sys.fgt2 with
+                  parEl1 := parEl1SuccessValue m2 mair pa attrs1 } } }
+
 /-- Per-instruction non-streaming SVE classification: some true when an SVE
     `MiscOp` requires CheckNonStreamingSVEEnabled (FA64 in streaming mode),
     some false for CheckSVEEnabled-only instructions, none for non-SVE ops. -/
@@ -576,6 +750,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .ldrLiteralSw _ _ => none
       | .msrTcoImm _ => none
       | .condFlag _ => none
+      | .atOp _ _ => none
       | .msrPstateImm field imm =>
           if m.sys.currentEl == .el0 &&
               (field == .pan || field == .uao || field == .allint) then
@@ -1573,6 +1748,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
       .running (advance (executeDcZva m s rt))
   | .dcSetWay s op rt =>
       .running (advance (executeDcSetWay m s op rt))
+  | .atOp s op rt =>
+      .running (advance (executeAtOp m s op rt))
   | .wait s isWfe =>
       .running (advance (executeWait m s isWfe))
   | .gcs s op =>

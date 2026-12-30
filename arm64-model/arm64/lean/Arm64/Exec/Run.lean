@@ -29,6 +29,7 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .tlbiOp _ _ _ _ => .fault "TLBI requires the system-state executor"
     | .dcZva s' rt => run? (dcZvaState s' rt) n
     | .dcSetWay s' _ _ => run? s' n
+    | .atOp _ _ _ => .fault "AT requires the system-state executor"
     | .wait s' _ => run? s' n
     | .gcs _ _ => .fault "GCS requires the system-state executor"
     | .svc s' _ =>

@@ -23,6 +23,7 @@ inductive Outcome where
   | tlbiOp (s : State) (op2 : UInt32) (isInner : Bool) (rt : Reg)
   | dcZva (s : State) (rt : Reg)
   | dcSetWay (s : State) (op : UInt32) (rt : Reg)
+  | atOp (s : State) (op : AtOp) (rt : Reg)
   | wait (s : State) (isWfe : Bool)
   | gcs (s : State) (op : GcsOp)
 
@@ -11464,6 +11465,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.msrTcoImm _) => false
   | .smeZtOp (.msrPstateImm _ _) => false
   | .smeZtOp (.condFlag _) => false
+  | .smeZtOp (.atOp _ _) => false
   | .smeZtOp (.prefetchImm _ _ _) => false
   | .smeZtOp (.prefetchUnscaled _ _ _) => false
   | .smeZtOp (.prefetchReg _ _ _ _ _) => false
@@ -11524,6 +11526,7 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
       .tlbiOp { s with sve := { s.sve with vl := vl } } op2 isInner rt
   | .dcZva s rt => .dcZva { s with sve := { s.sve with vl := vl } } rt
   | .dcSetWay s op rt => .dcSetWay { s with sve := { s.sve with vl := vl } } op rt
+  | .atOp s op rt => .atOp { s with sve := { s.sve with vl := vl } } op rt
   | .wait s isWfe => .wait { s with sve := { s.sve with vl := vl } } isWfe
   | .gcs s op => .gcs { s with sve := { s.sve with vl := vl } } op
 
@@ -13299,6 +13302,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     | .axflag => next.flags.axflag
                     | .xaflag => next.flags.xaflag
                   .running (next.setFlags f)
+              | .atOp op rt => .atOp next op rt
               | .msrPstateImm field imm =>
                   let bit := (imm &&& 1) != 0
                   match field with

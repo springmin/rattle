@@ -105,6 +105,8 @@ structure Fgt2Regs where
   /-- MIDR_EL1 provisioned by the active chip profile. -/
   midrEl1 : UInt64 := 0x410FD490
   pfarEl1 : UInt64 := 0
+  /-- PAR_EL1 physical address translation result. -/
+  parEl1 : UInt64 := 0
   erxgsrEl1 : UInt64 := 0
   rcwSmaskEl1 : UInt64 := 0
   cpacrmaskEl1 : UInt64 := 0
@@ -2885,7 +2887,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0
-  | .gmidEl1 => .el1
+  | .gmidEl1 | .parEl1 => .el1
   | .midrEl1
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1
   | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Isar1El1 | .idAa64Isar2El1

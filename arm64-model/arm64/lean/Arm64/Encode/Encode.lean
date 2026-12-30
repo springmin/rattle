@@ -3820,6 +3820,8 @@ def encode (i : Instr) : UInt32 :=
                   | .cfinv => (0xD500401F : UInt32)
                   | .axflag => (0xD500405F : UInt32)
                   | .xaflag => (0xD500403F : UInt32)
+              | .atOp op rt =>
+                  op.toEncoding ||| (rt.val.toUInt32 &&& 31)
               | .msrPstateImm field imm =>
                   let base : UInt32 :=
                     match field with

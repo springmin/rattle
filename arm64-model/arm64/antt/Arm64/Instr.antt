@@ -328,6 +328,22 @@ pub data CondFlagOp : Type 0 where
   axflag : CondFlagOp
   xaflag : CondFlagOp
 
+pub data AtOp : Type 0 where
+  s1e1r : AtOp
+  s1e1w : AtOp
+  s1e1rp : AtOp
+  s1e1wp : AtOp
+  s1e0r : AtOp
+  s1e0w : AtOp
+  s1e2r : AtOp
+  s1e2w : AtOp
+  s1e3r : AtOp
+  s1e3w : AtOp
+  s12e1r : AtOp
+  s12e1w : AtOp
+  s12e0r : AtOp
+  s12e0w : AtOp
+
 pub data GcsOp : Type 0 where
   barrier : GcsOp
   chkfeat : GcsOp
@@ -713,6 +729,7 @@ pub data Instr : Type 0 where
   msrTcoImm : ℕ → Instr
   msrPstateImm : PstateImmField → ℕ → Instr
   condFlag : CondFlagOp → Instr
+  atOp : AtOp → Reg → Instr
   unprivMem : Bool → ℕ → Bool → Bool → Bool → Bool → Bool → Reg → Reg → ℕ → Instr
   mops : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   casp : Bool → Bool → Bool → Reg → Reg → Reg → Instr
@@ -5599,3 +5616,31 @@ abbrev pub axflagEncoding : ℕ
 axflagEncoding = 0xD500405F
 abbrev pub xaflagEncoding : ℕ
 xaflagEncoding = 0xD500403F
+abbrev pub atS1e1rEncoding : ℕ
+atS1e1rEncoding = 0xD5087800
+abbrev pub atS1e1wEncoding : ℕ
+atS1e1wEncoding = 0xD5087820
+abbrev pub atS1e0rEncoding : ℕ
+atS1e0rEncoding = 0xD5087840
+abbrev pub atS1e0wEncoding : ℕ
+atS1e0wEncoding = 0xD5087860
+abbrev pub atS1e1rpEncoding : ℕ
+atS1e1rpEncoding = 0xD5087900
+abbrev pub atS1e1wpEncoding : ℕ
+atS1e1wpEncoding = 0xD5087920
+abbrev pub atS1e2rEncoding : ℕ
+atS1e2rEncoding = 0xD50C7800
+abbrev pub atS1e2wEncoding : ℕ
+atS1e2wEncoding = 0xD50C7820
+abbrev pub atS1e3rEncoding : ℕ
+atS1e3rEncoding = 0xD50E7800
+abbrev pub atS1e3wEncoding : ℕ
+atS1e3wEncoding = 0xD50E7820
+abbrev pub atS12e1rEncoding : ℕ
+atS12e1rEncoding = 0xD50C7880
+abbrev pub atS12e1wEncoding : ℕ
+atS12e1wEncoding = 0xD50C78A0
+abbrev pub atS12e0rEncoding : ℕ
+atS12e0rEncoding = 0xD50C78C0
+abbrev pub atS12e0wEncoding : ℕ
+atS12e0wEncoding = 0xD50C78E0

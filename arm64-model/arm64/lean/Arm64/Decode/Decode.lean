@@ -1038,6 +1038,7 @@ private def decodeIccAp? (base : UInt32) : Option SysRegId :=
 private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   let base := w &&& 0xFFFFFFE0
   if base = 0xD5381020 then some .actlrEl1
+  else if base = 0xD5387400 then some .parEl1
   else if base = 0xD5382000 then some .ttbr0El1
   else if base = 0xD5382020 then some .ttbr1El1
   else if base = 0xD5381000 then some .sctlrEl1
@@ -2286,6 +2287,24 @@ def decodeFpByElemScalar? (w : UInt32) (isFmulx : Bool) : Option Instr :=
     else if opBits == 2 then build .fmul
     else none
 
+private def atOpOfWord? (w : UInt32) : Option AtOp :=
+  let base := w &&& 0xFFFFFFE0
+  if base = 0xD5087800 then some .s1e1r
+  else if base = 0xD5087820 then some .s1e1w
+  else if base = 0xD5087840 then some .s1e0r
+  else if base = 0xD5087860 then some .s1e0w
+  else if base = 0xD5087900 then some .s1e1rp
+  else if base = 0xD5087920 then some .s1e1wp
+  else if base = 0xD50C7800 then some .s1e2r
+  else if base = 0xD50C7820 then some .s1e2w
+  else if base = 0xD50E7800 then some .s1e3r
+  else if base = 0xD50E7820 then some .s1e3w
+  else if base = 0xD50C7880 then some .s12e1r
+  else if base = 0xD50C78A0 then some .s12e1w
+  else if base = 0xD50C78C0 then some .s12e0r
+  else if base = 0xD50C78E0 then some .s12e0w
+  else none
+
 /-- Decode one A64 instruction word in little-endian encoding order. -/
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
@@ -3498,6 +3517,10 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFF00000) = 0xD5100000 then
     match sysRegIdOfCode? (w ||| 0x00200000) with
     | some id => some (.msr id (regField w 0))
+    | none => none
+  else if (w &&& 0xFFF9FE00) = 0xD5087800 then
+    match atOpOfWord? w with
+    | some op => some (.vFp (.misc (.smeZtOp (.atOp op (regField w 0)))))
     | none => none
   else if (w &&& 0xFFFFFB00) = 0xD5088300 &&
       (field w 5 3 == 0 || field w 5 3 == 1) then
