@@ -33,6 +33,10 @@ def dcZvaBlockBytes : Nat := 64
 def dcZvaBlockBytesOf (dczid : UInt64) : Nat :=
   4 <<< ((dczid &&& 0xF).toNat)
 
+/-- Translate GMID_EL1.BS into the LDGM/STGM block size in bytes. -/
+def gmidBlockBytesOf (gmid : UInt64) : Nat :=
+  4 <<< ((gmid &&& 0xF).toNat)
+
 /-- Apply DC ZVA with an explicit block size to a CPU state. -/
 def dcZvaStateWith (blockBytes : Nat) (s : State) (rt : Reg) : State :=
   let alignMask : UInt64 := ~~~(UInt64.ofNat (blockBytes - 1))
@@ -14074,24 +14078,33 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       let res := mteAddressWithTag old tag
                       .running (next.setReg rt res false)
                   | .ldgm =>
-                      let aligned := base &&& ~~~(0x3F : UInt64)
-                      let slice := ((aligned >>> 6) &&& (3 : UInt64)).toNat
-                      let word := (s.getMteTag aligned) |||
-                        ((s.getMteTag (aligned + 16)) <<< 4) |||
-                        ((s.getMteTag (aligned + 32)) <<< 8) |||
-                        ((s.getMteTag (aligned + 48)) <<< 12)
-                      let res := word <<< UInt64.ofNat (slice * 16)
+                      let blockBytes := gmidBlockBytesOf s.gmidEl1
+                      let granules := blockBytes / 16
+                      let aligned := base &&& ~~~(UInt64.ofNat (blockBytes - 1))
+                      let shiftBits :=
+                        (((aligned >>> 4) &&& (0xF : UInt64)).toNat) * 4
+                      let rec pack : Nat → Nat → UInt64 → UInt64
+                        | 0, _, acc => acc
+                        | n + 1, i, acc =>
+                            let tag := s.getMteTag (aligned + UInt64.ofNat (i * 16))
+                            pack n (i + 1) (acc ||| (tag <<< UInt64.ofNat (i * 4)))
+                      let word := pack granules 0 0
+                      let res := word <<< UInt64.ofNat shiftBits
                       .running (next.setReg rt res false)
                   | .stgm =>
-                      let aligned := base &&& ~~~(0x3F : UInt64)
-                      let slice := ((aligned >>> 6) &&& (3 : UInt64)).toNat
-                      let word :=
-                        (s.getReg rt false >>> UInt64.ofNat (slice * 16)) &&& 0xFFFF
-                      let st0 := next.setMteTag aligned (word &&& 0xF)
-                      let st1 := st0.setMteTag (aligned + 16) ((word >>> 4) &&& 0xF)
-                      let st2 := st1.setMteTag (aligned + 32) ((word >>> 8) &&& 0xF)
-                      let st3 := st2.setMteTag (aligned + 48) ((word >>> 12) &&& 0xF)
-                      .running st3
+                      let blockBytes := gmidBlockBytesOf s.gmidEl1
+                      let granules := blockBytes / 16
+                      let aligned := base &&& ~~~(UInt64.ofNat (blockBytes - 1))
+                      let shiftBits :=
+                        (((aligned >>> 4) &&& (0xF : UInt64)).toNat) * 4
+                      let word := s.getReg rt false
+                      let rec writeTags : Nat → Nat → State → State
+                        | 0, _, acc => acc
+                        | n + 1, i, acc =>
+                            let tag := (word >>> UInt64.ofNat (shiftBits + i * 4)) &&& 0xF
+                            writeTags n (i + 1)
+                              (acc.setMteTag (aligned + UInt64.ofNat (i * 16)) tag)
+                      .running (writeTags granules 0 next)
                   | .stzgm =>
                       let aligned := base &&& ~~~(0x3F : UInt64)
                       let tag := (s.getReg rt false) &&& 0xF

@@ -158,6 +158,7 @@ deriving DecidableEq, Repr, Inhabited
 structure MteRegs where
   gcrEl1 : UInt64 := 0x1FFFF
   rgsrEl1 : UInt64 := 0
+  gmidEl1 : UInt64 := 4
   tfsrEl1 : UInt64 := 0
   tfsrEl0 : UInt64 := 0
   tfsrEl3 : UInt64 := 0
@@ -1599,7 +1600,8 @@ def syncMteToCpu (m : MachineState) : MachineState :=
       mteEnabled := mteEnabledAt m
       tco := m.sys.pstate.tco
       gcrEl1Exclude := m.sys.mte.gcrEl1 &&& 0xFFFF
-      rgsrEl1Tag := m.sys.mte.rgsrEl1 &&& 0xF } }
+      rgsrEl1Tag := m.sys.mte.rgsrEl1 &&& 0xF
+      gmidEl1 := m.sys.mte.gmidEl1 &&& 0xF } }
 
 def syncMteFromCpu (m : MachineState) : MachineState :=
   { m with sys := { m.sys with
@@ -2883,6 +2885,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpctEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 => .el0
+  | .gmidEl1 => .el1
   | .midrEl1
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1
   | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Isar1El1 | .idAa64Isar2El1

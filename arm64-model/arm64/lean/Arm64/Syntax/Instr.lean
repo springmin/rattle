@@ -1072,7 +1072,7 @@ inductive SysRegId where
   | gcscre0El1 | gcscrEl1 | gcscrEl2 | gcscrEl3 | gcscrEl12
   | gcsprEl0 | gcsprEl1 | gcsprEl2 | gcsprEl3 | gcsprEl12
   | tfsre0El1
-  | gcrEl1 | rgsrEl1
+  | gcrEl1 | rgsrEl1 | gmidEl1
   | apiaKeyLoEl1 | apiaKeyHiEl1 | apibKeyLoEl1 | apibKeyHiEl1
   | apdaKeyLoEl1 | apdaKeyHiEl1 | apdbKeyLoEl1 | apdbKeyHiEl1
   | apgaKeyLoEl1 | apgaKeyHiEl1
@@ -1147,6 +1147,7 @@ deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
   | .actlrEl1 => 0xD5381020
+  | .gmidEl1 => 0xD5390080
   | .ttbr0El1 => 0xD5382000
   | .ttbr1El1 => 0xD5382020
   | .sctlrEl1 => 0xD5381000

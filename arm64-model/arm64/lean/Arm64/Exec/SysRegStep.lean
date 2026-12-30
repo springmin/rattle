@@ -99,6 +99,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
       (m.vtimer.cntpCval - m.vtimer.cntpct) &&& 0xFFFFFFFF
   | .cntfrqEl0 => m.timer.cntfrqEl0
   | .dczidEl0 => m.sys.dczidEl0
+  | .gmidEl1 => m.sys.mte.gmidEl1
   | .midrEl1 => m.sys.fgt2.midrEl1
   | .idAa64Pfr0El1 => m.sys.idAa64Pfr0El1
   | .idAa64Mmfr0El1 => m.sys.idAa64Mmfr0El1
@@ -593,7 +594,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         cntpCval := m.vtimer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) }
       { m with vtimer := t.withIstatus }
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
-  | .dczidEl0 | .midrEl1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
+  | .dczidEl0 | .gmidEl1 | .midrEl1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
   | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1

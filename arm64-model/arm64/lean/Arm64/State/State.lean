@@ -243,6 +243,8 @@ structure State where
   gcrEl1Exclude : UInt64 := 0
   /-- Modeled RGSR_EL1.TAG deterministic selection state for IRG. -/
   rgsrEl1Tag : UInt64 := 0
+  /-- Modeled GMID_EL1.BS (LDGM/STGM granule-block size). -/
+  gmidEl1 : UInt64 := 4
   /-- PAuth keys and SCTLR_ELx.EnIA/EnIB/EnDA/EnDB enable state. -/
   pauth : PauthState := {}
   /-- Effective SCTLR2_ELx.CPTA/CPTM checked-pointer controls. -/

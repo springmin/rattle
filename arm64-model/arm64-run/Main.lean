@@ -11,6 +11,9 @@ private def runnerCtrEl0 : UInt64 := 0x8444C004
 /-- Modeled user-visible DCZID_EL0 value: 64-byte DC ZVA block size. -/
 private def runnerDczidEl0 : UInt64 := 4
 
+/-- Modeled GMID_EL1.BS value: 64-byte LDGM/STGM blocks. -/
+private def runnerGmidEl1 : UInt64 := 4
+
 private def packRunnerFlags (f : Flags) : UInt64 :=
   (if f.n then (1 : UInt64) <<< 31 else 0) |||
   (if f.z then (1 : UInt64) <<< 30 else 0) |||
@@ -31,6 +34,7 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
   | .nzcv => some (packRunnerFlags st.flags)
   | .ctrEl0 => some runnerCtrEl0
   | .dczidEl0 => some runnerDczidEl0
+  | .gmidEl1 => some runnerGmidEl1
   | .tpidrEl0 => some tpidrEl0
   | .tpidrroEl0 => some 0
   | _ => chip.readSysReg? id

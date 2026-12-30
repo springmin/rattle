@@ -1285,6 +1285,12 @@ set +e; "$runner" "$tmp/dc_gva"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "dc_gva failed: exit=$rc" >&2; exit 1; }
 echo "ok dc_gva: exit=$rc"
 
+# gmid: GMID_EL1 system register read and default MTE block behavior
+build_arch armv8.5-a+memtag "$here/memops/gmid.S" "$tmp/gmid"
+set +e; "$runner" "$tmp/gmid"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "gmid failed: exit=$rc" >&2; exit 1; }
+echo "ok gmid: exit=$rc"
+
 # prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
 build "$here/memops/prfm.S" "$tmp/prfm"
 set +e; "$runner" "$tmp/prfm"; rc=$?; set -e

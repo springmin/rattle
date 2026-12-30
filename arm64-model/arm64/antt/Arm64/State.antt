@@ -51,6 +51,7 @@ pub record SystemRegs : Type 0 where
   vbarEl1 : ℕ
   sctlrEl1 : ℕ
   dczidEl0 : ℕ
+  gmidEl1 : ℕ
   actlrEl1 : ℕ
   ttbr0El1 : ℕ
   ttbr1El1 : ℕ
@@ -262,6 +263,7 @@ pub data SysRegId : Type 0 where
   sctlr2El2 : SysRegId
   sctlr2El3 : SysRegId
   dczidEl0 : SysRegId
+  gmidEl1 : SysRegId
   midrEl1 : SysRegId
   idAa64Pfr0El1 : SysRegId
   idAa64Mmfr0El1 : SysRegId
@@ -349,6 +351,7 @@ abbrev pub sysRegCode : SysRegId → ℕ
 sysRegCode actlrEl1 = 0xD5381020
 sysRegCode sctlr2El1 = 0xD5381060
 sysRegCode dczidEl0 = 0xD53B00E0
+sysRegCode gmidEl1 = 0xD5390080
 sysRegCode midrEl1 = 0xD5380000
 sysRegCode idAa64Pfr0El1 = 0xD5380400
 sysRegCode idAa64Mmfr0El1 = 0xD5380700
