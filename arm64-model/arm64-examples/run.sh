@@ -2617,6 +2617,12 @@ set +e; "$runner" "$tmp/at_el0"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "at_el0 failed: exit=$rc" >&2; exit 1; }
 echo "ok at_el0: exit=$rc"
 
+# dc_priv_el0: privileged tagged DC instructions are UNDEFINED/SIGILL at EL0
+build_arch armv8.5-a+memtag "$here/signals/dc_priv_el0.S" "$tmp/dc_priv_el0"
+set +e; "$runner" "$tmp/dc_priv_el0"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "dc_priv_el0 failed: exit=$rc" >&2; exit 1; }
+echo "ok dc_priv_el0: exit=$rc"
+
 # thread_futex: clone threads + futex WAIT/WAKE + CLEAR_TID
 build "$here/threads/thread_futex.S" "$tmp/thread_futex"
 set +e; "$runner" "$tmp/thread_futex"; rc=$?; set -e

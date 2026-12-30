@@ -208,13 +208,31 @@ def executeDcZva (m : MachineState) (s : State) (rt : Reg) : MachineState :=
     let addr := s.getReg rt &&& alignMask
     dcZvaMmuZero m' addr (blockBytes / 4)
 
-/-- ESR_EL2 value for a trapped DC ISW/CSW/CISW system instruction (EC=0x18).
-    Op0=1, Op1=0, CRn=7, CRm=6/10/14, Op2=2. -/
+/-- Whether an operation number denotes an EL1-only set/way cache op. -/
+def dcIsSetWayOp (op : UInt32) : Bool :=
+  op <= 2 || (op >= 26 && op <= 31)
+
+/-- ESR CRm/op2 fields for a set/way DC operation. -/
+def dcSetWayTrapFields (op : UInt32) : UInt32 × UInt32 :=
+  match op with
+  | 0 => (6, 2)
+  | 1 => (10, 2)
+  | 2 => (14, 2)
+  | 26 => (6, 4)
+  | 27 => (6, 6)
+  | 28 => (10, 4)
+  | 29 => (10, 6)
+  | 30 => (14, 4)
+  | 31 => (14, 6)
+  | _ => (0, 0)
+
+/-- ESR_EL2 value for a trapped DC ISW/CSW/CISW or tagged set/way system
+    instruction (EC=0x18). Op0=1, Op1=0, CRn=7. -/
 def esrForDcSetWayTrap (op : UInt32) (rt : Reg) : UInt32 :=
-  let crm : UInt32 := if op == 0 then 6 else if op == 1 then 10 else 14
+  let (crm, op2) := dcSetWayTrapFields op
   let iss : UInt32 :=
     (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
-    ((7 : UInt32) <<< 14) ||| (crm <<< 10) ||| ((2 : UInt32) <<< 7) |||
+    ((7 : UInt32) <<< 14) ||| (crm <<< 10) ||| (op2 <<< 7) |||
     rt.val.toUInt32
   (0x62000000 : UInt32) ||| iss
 
@@ -225,13 +243,13 @@ def dcSetWayTrapsToEl2 (m : MachineState) : Bool :=
 /-- Cache maintenance operations classified by architectural trap bit. -/
 def dcCacheIsPoc (op : UInt32) : Bool :=
   op == 3 || op == 4 || op == 6 || op == 7 || op == 8 ||
-    (op >= 16 && op <= 23)
+    (op >= 16 && op <= 25)
 
 def dcCacheIsPou (op : UInt32) : Bool :=
   op == 5 || op == 9 || op == 10 || op == 11
 
 def dcCacheEl0Privileged (op : UInt32) : Bool :=
-  op == 3 || op == 10 || op == 11
+  op == 3 || op == 10 || op == 11 || op == 24 || op == 25
 
 /-- ESR_ELx value for an Other instruction trap (EC=0x0A, IL=1, ISS). -/
 def esrForOtherInstrTrap (iss : UInt32) : UInt32 :=
@@ -262,6 +280,14 @@ def dcCacheTrapFields (op : UInt32) : UInt32 × UInt32 × UInt32 :=
   | 21 => (3, 12, 5)
   | 22 => (3, 13, 3)
   | 23 => (3, 13, 5)
+  | 24 => (0, 6, 3)
+  | 25 => (0, 6, 5)
+  | 26 => (0, 6, 4)
+  | 27 => (0, 6, 6)
+  | 28 => (0, 10, 4)
+  | 29 => (0, 10, 6)
+  | 30 => (0, 14, 4)
+  | 31 => (0, 14, 6)
   | _ => (0, 0, 0)
 
 /-- ESR_EL2 value for a cache-maintenance SYS instruction trapped to EL2. -/
@@ -297,6 +323,14 @@ def dcCacheFgtBit (op : UInt32) : Nat :=
   | 21 => 8
   | 22 => 9
   | 23 => 9
+  | 24 => 10
+  | 25 => 10
+  | 26 => 4
+  | 27 => 4
+  | 28 => 5
+  | 29 => 5
+  | 30 => 6
+  | 31 => 6
   | _ => 0
 
 /-- Execute DC/IC cache maintenance. Set/way ops trap EL0 to EL1 and use
@@ -344,7 +378,7 @@ def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
     else if fgt2Active m' && !(hfgitr2Bit m' hfgitr2NdccivapsBit) then
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
     else m'
-  else if op <= 2 then
+  else if dcIsSetWayOp op then
     if m'.sys.currentEl == .el0 then
       takeException m' .synchronous .lowerA64 (esrForDcSetWayTrap op rt)
     else if dcSetWayTrapsToEl2 m' || hfgitrTrapsToEl2 m' (dcCacheFgtBit op) then

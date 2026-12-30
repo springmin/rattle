@@ -3571,6 +3571,22 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.dcSetWay 22 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7DA0 then
     some (.vFp (.misc (.dcSetWay 23 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087660 then
+    some (.vFp (.misc (.dcSetWay 24 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50876A0 then
+    some (.vFp (.misc (.dcSetWay 25 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087680 then
+    some (.vFp (.misc (.dcSetWay 26 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50876C0 then
+    some (.vFp (.misc (.dcSetWay 27 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087A80 then
+    some (.vFp (.misc (.dcSetWay 28 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087AC0 then
+    some (.vFp (.misc (.dcSetWay 29 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087E80 then
+    some (.vFp (.misc (.dcSetWay 30 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD5087EC0 then
+    some (.vFp (.misc (.dcSetWay 31 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7C20 then
     some (.vFp (.misc (.dcSetWay 7 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7D20 then

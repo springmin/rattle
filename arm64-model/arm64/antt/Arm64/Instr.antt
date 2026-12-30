@@ -3049,12 +3049,28 @@ abbrev pub dcSetWayCswBase : ℕ
 dcSetWayCswBase = 0xD5087A40
 abbrev pub dcSetWayCiswBase : ℕ
 dcSetWayCiswBase = 0xD5087E40
+abbrev pub dcSetWayIgswBase : ℕ
+dcSetWayIgswBase = 0xD5087680
+abbrev pub dcSetWayIgdswBase : ℕ
+dcSetWayIgdswBase = 0xD50876C0
+abbrev pub dcSetWayCgswBase : ℕ
+dcSetWayCgswBase = 0xD5087A80
+abbrev pub dcSetWayCgdswBase : ℕ
+dcSetWayCgdswBase = 0xD5087AC0
+abbrev pub dcSetWayCigswBase : ℕ
+dcSetWayCigswBase = 0xD5087E80
+abbrev pub dcSetWayCigdswBase : ℕ
+dcSetWayCigdswBase = 0xD5087EC0
 abbrev pub dcSetWayMask : ℕ
 dcSetWayMask = 0xFFFFFFE0
 abbrev pub dcCacheMask : ℕ
 dcCacheMask = 0xFFFFFFE0
 abbrev pub dcCacheIvacBase : ℕ
 dcCacheIvacBase = 0xD5087620
+abbrev pub dcCacheIgvacBase : ℕ
+dcCacheIgvacBase = 0xD5087660
+abbrev pub dcCacheIgdvacBase : ℕ
+dcCacheIgdvacBase = 0xD50876A0
 abbrev pub dcCacheCvacBase : ℕ
 dcCacheCvacBase = 0xD50B7A20
 abbrev pub dcCacheCvauBase : ℕ
