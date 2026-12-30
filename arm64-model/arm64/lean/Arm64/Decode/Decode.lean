@@ -6180,9 +6180,19 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fnegS (regField w 0) (regField w 5))
   else if (w &&& 0xFFFFFC00) = 0x1E21C000 then
     some (.fsqrtS (regField w 0) (regField w 5))
+  else if (w &&& 0xFFE00C00) = 0x1E200400 then
+    match condOfNat? (field w 12 4).toNat with
+    | none => none
+    | some c =>
+        some (.vFp (.fccmp false (((w >>> 4) &&& (1 : UInt32)) != 0)
+          (regField w 5) (regField w 16) (field w 0 4) c))
+  else if (w &&& 0xFFFFFC1F) = 0x1E202018 then
+    some (.vFp (.fcmpE false true (regField w 5) (x 0)))
+  else if (w &&& 0xFFE0FC1F) = 0x1E202010 then
+    some (.vFp (.fcmpE false false (regField w 5) (regField w 16)))
   else if (w &&& 0xFFFFFC1F) = 0x1E202008 then
     some (.fcmpZeroS (regField w 5))
-  else if (w &&& 0xFFE0FC00) = 0x1E202000 then
+  else if (w &&& 0xFFE0FC1F) = 0x1E202000 then
     some (.fcmpS (regField w 5) (regField w 16))
   else if (w &&& 0xFFFFFC00) = 0x9E220000 then
     some (.scvtfS (regField w 0) (regField w 5))
@@ -6268,9 +6278,19 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fnmaddS (regField w 0) (regField w 5) (regField w 16) (regField w 10))
   else if (w &&& 0xFFE08000) = 0x1F208000 then
     some (.fnmsubS (regField w 0) (regField w 5) (regField w 16) (regField w 10))
+  else if (w &&& 0xFFE00C00) = 0x1E600400 then
+    match condOfNat? (field w 12 4).toNat with
+    | none => none
+    | some c =>
+        some (.vFp (.fccmp true (((w >>> 4) &&& (1 : UInt32)) != 0)
+          (regField w 5) (regField w 16) (field w 0 4) c))
+  else if (w &&& 0xFFFFFC1F) = 0x1E602018 then
+    some (.vFp (.fcmpE true true (regField w 5) (x 0)))
+  else if (w &&& 0xFFE0FC1F) = 0x1E602010 then
+    some (.vFp (.fcmpE true false (regField w 5) (regField w 16)))
   else if (w &&& 0xFFFFFC1F) = 0x1E602008 then
     some (.fcmpZero (regField w 5))
-  else if (w &&& 0xFFE0FC00) = 0x1E602000 then
+  else if (w &&& 0xFFE0FC1F) = 0x1E602000 then
     some (.fcmp (regField w 5) (regField w 16))
   else if (w &&& 0xFFFFFC00) = 0x1E604000 then
     some (.fmovReg (regField w 0) (regField w 5))

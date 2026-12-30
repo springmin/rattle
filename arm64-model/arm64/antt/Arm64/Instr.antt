@@ -5753,3 +5753,19 @@ abbrev pub ldnpXEncoding : ℕ
 ldnpXEncoding = 0xA8410861
 abbrev pub stnpXEncoding : ℕ
 stnpXEncoding = 0xA8010861
+
+-- FEAT_FP scalar compare/conditional-compare encodings.
+abbrev pub fcmpeS1S2Encoding : ℕ
+fcmpeS1S2Encoding = 0x1E222030
+abbrev pub fcmpeSZeroEncoding : ℕ
+fcmpeSZeroEncoding = 0x1E202038
+abbrev pub fcmpeD1D2Encoding : ℕ
+fcmpeD1D2Encoding = 0x1E622030
+abbrev pub fcmpeDZeroEncoding : ℕ
+fcmpeDZeroEncoding = 0x1E602038
+abbrev pub fcmpS1S2Encoding : ℕ
+fcmpS1S2Encoding = 0x1E222020
+abbrev pub fccmpDEncoding : ℕ
+fccmpDEncoding = 0x1E62042A
+abbrev pub fccmpESEncoding : ℕ
+fccmpESEncoding = 0x1E228435

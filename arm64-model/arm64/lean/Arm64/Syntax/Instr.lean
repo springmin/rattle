@@ -1091,6 +1091,8 @@ inductive VecFpOp where
   | dp2W (kind : Dp2WKind) (rd rn rm : Reg)
   | scalarMinMaxReg (is64 : Bool) (op : VMinMaxKind) (rd rn rm : Reg)
   | scalarMinMaxImm (is64 : Bool) (op : VMinMaxKind) (rd rn : Reg) (imm8 : UInt32)
+  | fcmpE (isDouble isZero : Bool) (rn rm : Reg)
+  | fccmp (isDouble signaling : Bool) (rn rm : Reg) (nzcv : UInt32) (cond : Cond)
   | crc32 (kind : Crc32Kind) (rd rn rm : Reg)
   | misc (op : MiscOp)
 deriving DecidableEq, Repr, Inhabited

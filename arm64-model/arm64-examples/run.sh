@@ -1273,6 +1273,12 @@ set +e; "$runner" "$tmp/wfxt"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "wfxt failed: exit=$rc" >&2; exit 1; }
 echo "ok wfxt: exit=$rc"
 
+# fp_compare: FCMPE/FCCMP/FCCMPE scalar compare forms and FPSR.IOC
+build "$here/arith/fp_compare.S" "$tmp/fp_compare"
+set +e; "$runner" "$tmp/fp_compare"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_compare failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_compare: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

@@ -685,6 +685,18 @@ def encode (i : Instr) : UInt32 :=
           let base : UInt32 := if is64 then 0x91C00000 else 0x11C00000
           base ||| (opc <<< 18) ||| ((imm8 &&& 0xFF) <<< 10) |||
             (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+      | .fcmpE isDouble isZero rn rm =>
+          let base : UInt32 :=
+            (if isDouble then (0x1E602000 : UInt32) else 0x1E202000) |||
+              (0x10 : UInt32)
+          if isZero then base ||| (8 : UInt32) ||| (rn.val.toUInt32 <<< 5)
+          else base ||| (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
+      | .fccmp isDouble signaling rn rm nzcv cond =>
+          let base : UInt32 :=
+            (if isDouble then (0x1E600400 : UInt32) else 0x1E200400) |||
+              (if signaling then (0x10 : UInt32) else 0)
+          base ||| (rm.val.toUInt32 <<< 16) ||| (condBits cond <<< 12) |||
+            (rn.val.toUInt32 <<< 5) ||| (nzcv &&& 0xF)
       | .crc32 kind rd rn rm =>
           let opcode : UInt32 :=
             match kind with

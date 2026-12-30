@@ -218,6 +218,26 @@ def clzAux (x : UInt64) : Nat → Nat → UInt64
 
 def clz64 (x : UInt64) : UInt64 := clzAux x 64 0
 
+/-- Scalar floating-point compare flags for D or S operands. -/
+def fpScalarCompareFlags (isDouble : Bool) (a b : UInt64) : Flags :=
+  if isDouble then
+    let f := fpCompareFlags a b
+    { n := f.n, z := f.z, c := f.c, v := f.v }
+  else
+    let aBits := float32Bits a.toUInt32
+    let bBits := float32Bits b.toUInt32
+    let fa := Float32.toFloat aBits
+    let fb := Float32.toFloat bBits
+    if Float32.isNaN aBits || Float32.isNaN bBits then
+      { n := false, z := false, c := true, v := true }
+    else if fa == fb then { n := false, z := true, c := true, v := false }
+    else if fa < fb then { n := true, z := false, c := false, v := false }
+    else { n := false, z := false, c := true, v := false }
+
+def fpScalarIsNaN (isDouble : Bool) (x : UInt64) : Bool :=
+  if isDouble then Float.isNaN (floatBits x)
+  else Float32.isNaN (float32Bits x.toUInt32)
+
 def ctzAux (x : UInt64) (width : Nat) : Nat → Nat → UInt64
   | 0, i => UInt64.ofNat width
   | fuel + 1, i =>
@@ -12331,6 +12351,30 @@ def execCore (s : State) (i : Instr) : Outcome :=
             | .umax | .umin => raw
           let res := scalarMinMaxValue is64 op (s.getReg rn) b
           .running (next.setReg rd res)
+      | .fcmpE isDouble isZero rn rm =>
+          let a := if isDouble then s.fp.getD rn else (s.fp.getS rn).toUInt64
+          let b :=
+            if isZero then 0
+            else if isDouble then s.fp.getD rm else (s.fp.getS rm).toUInt64
+          let flags := fpScalarCompareFlags isDouble a b
+          let fp' :=
+            if fpScalarIsNaN isDouble a || fpScalarIsNaN isDouble b then
+              { s.fp with fpsr := s.fp.fpsr ||| (1 : UInt32) }
+            else s.fp
+          .running { next with flags := flags, fp := fp' }
+      | .fccmp isDouble signaling rn rm nzcv cond =>
+          if cond.holds s.flags then
+            let a := if isDouble then s.fp.getD rn else (s.fp.getS rn).toUInt64
+            let b := if isDouble then s.fp.getD rm else (s.fp.getS rm).toUInt64
+            let flags := fpScalarCompareFlags isDouble a b
+            let fp' :=
+              if signaling &&
+                  (fpScalarIsNaN isDouble a || fpScalarIsNaN isDouble b) then
+                { s.fp with fpsr := s.fp.fpsr ||| (1 : UInt32) }
+              else s.fp
+            .running { next with flags := flags, fp := fp' }
+          else
+            .running { next with flags := flagsOfNzcv nzcv }
       | .crc32 kind rd rn rm =>
           let a := (s.getReg rn).toUInt32
           let m := s.getReg rm

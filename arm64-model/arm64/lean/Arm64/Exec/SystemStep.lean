@@ -1359,6 +1359,8 @@ def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
         | .dp2W _ _ _ _ => false
         | .scalarMinMaxReg _ _ _ _ _ => false
         | .scalarMinMaxImm _ _ _ _ _ => false
+        | .fcmpE _ _ _ _ => false
+        | .fccmp _ _ _ _ _ _ => false
         | .crc32 _ _ _ _ => false
         | .misc op => miscNeedsFa64 op
       if needsFa64 then checkFa64StreamingTarget m else none
