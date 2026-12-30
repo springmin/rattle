@@ -1309,6 +1309,12 @@ set +e; "$runner" "$tmp/user_fpregs"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "user_fpregs failed: exit=$rc" >&2; exit 1; }
 echo "ok user_fpregs: exit=$rc"
 
+# scxtnum: FEAT_SCXTNUM SCXTNUM_EL0 user-mode state
+build "$here/syscalls/scxtnum.S" "$tmp/scxtnum"
+set +e; "$runner" "$tmp/scxtnum"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "scxtnum failed: exit=$rc" >&2; exit 1; }
+echo "ok scxtnum: exit=$rc"
+
 # specres: runner accepts FEAT_SPECRES prediction-restriction no-ops
 build "$here/syscalls/specres.S" "$tmp/specres"
 set +e; "$runner" "$tmp/specres"; rc=$?; set -e

@@ -144,6 +144,11 @@ structure Fgt2Regs where
   /-- FEAT_SME streaming priority and priority map registers. -/
   smpriEl1 : UInt64 := 0
   smprimapEl2 : UInt64 := 0
+  /-- FEAT_SCXTNUM software context number registers. -/
+  scxtnumEl0 : UInt64 := 0
+  scxtnumEl1 : UInt64 := 0
+  scxtnumEl2 : UInt64 := 0
+  scxtnumEl3 : UInt64 := 0
   /-- FEAT_GCS control and pointer registers. -/
   gcs : GcsRegs := {}
   /-- FEAT_S1PIE / FEAT_S1POE state. -/
@@ -669,6 +674,7 @@ def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
 def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
 def scrGcsenBit : UInt64 := (1 : UInt64) <<< 39
 def scrTrndrBit : UInt64 := (1 : UInt64) <<< 40
+def scrEnscxtBit : UInt64 := (1 : UInt64) <<< 25
 def scrEntp2Bit : UInt64 := (1 : UInt64) <<< 41
 def scrD128enBit : UInt64 := (1 : UInt64) <<< 47
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
@@ -970,6 +976,7 @@ def hcrE2hBit : UInt64 := (1 : UInt64) <<< 34
 def hcrApkBit : UInt64 := (1 : UInt64) <<< 40
 def hcrApiBit : UInt64 := (1 : UInt64) <<< 41
 def hcrAtaBit : UInt64 := (1 : UInt64) <<< 56
+def hcrEnscxtBit : UInt64 := (1 : UInt64) <<< 53
 def hcrNvBit : UInt64 := (1 : UInt64) <<< 42
 def hcrNv1Bit : UInt64 := (1 : UInt64) <<< 43
 def hcrNv2Bit : UInt64 := (1 : UInt64) <<< 45
@@ -2022,7 +2029,7 @@ def hcrEl2ValidMask : UInt64 :=
     hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
     ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
     hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit |||
-    hcrApkBit ||| hcrApiBit ||| hcrAtaBit
+    hcrApkBit ||| hcrApiBit ||| hcrAtaBit ||| hcrEnscxtBit
 
 /-- AArch64_IsUnprivAccessPriv: whether an unprivileged load/store is treated
     as privileged at the current exception level (FEAT_NV1/NVx and VHE host). -/
@@ -2198,6 +2205,7 @@ def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
     | .farEl1 => .farEl2
     | .spEl1 => .spEl2
     | .cntkctlEl1 => .cnthctlEl2
+    | .scxtnumEl1 => .scxtnumEl2
     | _ => id
   else id
 
@@ -2953,7 +2961,7 @@ inductive SysRegClass where
 deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
-  | .tpidrEl0 | .tpidr2El0 | .tpidrroEl0 | .nzcv | .daif
+  | .tpidrEl0 | .tpidr2El0 | .tpidrroEl0 | .scxtnumEl0 | .nzcv | .daif
   | .fpcr | .fpsr
   | .svcr | .fpmr | .tco | .dit | .ssbs | .porEl0
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
@@ -2979,7 +2987,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1 | .smpriEl1
   | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
   | .vbarEl1 | .elrEl1 | .spsrEl1 | .esrEl1 | .farEl1
-  | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1
+  | .contextidrEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .zcrEl1 | .tfsrEl1 | .scxtnumEl1
   | .pan | .uao | .allint
   | .tfsre0El1 | .accdataEl1
   | .gcscre0El1 | .gcscrEl1 | .gcsprEl0 | .gcsprEl1
@@ -3000,7 +3008,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
-  | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
+  | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .sctlr2El2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2 | .zcrEl2
   | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
@@ -3023,7 +3031,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
-  | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3
+  | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
   | .pirEl3 | .porEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
@@ -3319,6 +3327,8 @@ def fgtReadBit? : SysRegId → Option Nat
   | .tpidrEl0 => some 35
   | .tpidr2El0 => some 55
   | .smpriEl1 => some 54
+  | .scxtnumEl0 => some 31
+  | .scxtnumEl1 => some 30
   | .ttbr0El1 => some 36
   | .ttbr1El1 => some 37
   | .vbarEl1 => some 38
@@ -3365,6 +3375,8 @@ def fgtWriteBit? : SysRegId → Option Nat
   | .tpidrEl0 => some 35
   | .tpidr2El0 => some 55
   | .smpriEl1 => some 54
+  | .scxtnumEl0 => some 31
+  | .scxtnumEl1 => some 30
   | .ttbr0El1 => some 36
   | .ttbr1El1 => some 37
   | .vbarEl1 => some 38
@@ -3536,6 +3548,26 @@ def pieSysRegTrapTarget (m : MachineState) (id : SysRegId)
       else .none
   | _ => .none
 
+def isScxtnumReg : SysRegId → Bool
+  | .scxtnumEl0 | .scxtnumEl1 | .scxtnumEl2 | .scxtnumEl3 => true
+  | _ => false
+
+def scxtnumClassTarget (el : ExceptionLevel) (id : SysRegId) : SysRegTrapTarget :=
+  match id with
+  | .scxtnumEl0 => .none
+  | .scxtnumEl1 => if el == .el0 then .toEl1 else .none
+  | .scxtnumEl2 =>
+      if el == .el0 || el == .el1 then .toEl2 else .none
+  | .scxtnumEl3 => if el == .el3 then .none else .toEl3
+  | _ => .none
+
+def scxtnumTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if (el == .el0 || el == .el1) &&
+      (m.sys.hcrEl2 &&& hcrEnscxtBit) == 0 then .toEl2
+  else if el != .el3 && (m.sys.scrEl3 &&& scrEnscxtBit) == 0 then .toEl3
+  else scxtnumClassTarget el id
+
 def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if el != .el3 && (m.sys.scrEl3 &&& scrEntp2Bit) == 0 then .toEl3
@@ -3551,6 +3583,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .tpidr2El0 then tpidr2TrapTarget m
+  else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3
   else if id == .smprimapEl2 && el == .el2 &&

@@ -5945,3 +5945,21 @@ abbrev pub tlbiRipas2E1IsEncoding : ℕ
 tlbiRipas2E1IsEncoding = 0xD50C8040
 abbrev pub tlbiRipas2E1Encoding : ℕ
 tlbiRipas2E1Encoding = 0xD50C8440
+
+-- FEAT_SCXTNUM software context number encodings and trap controls.
+abbrev pub scxtnumEl0Code : ℕ
+scxtnumEl0Code = 0xD53BD0E0
+abbrev pub scxtnumEl1Code : ℕ
+scxtnumEl1Code = 0xD538D0E0
+abbrev pub scxtnumEl2Code : ℕ
+scxtnumEl2Code = 0xD53CD0E0
+abbrev pub scxtnumEl3Code : ℕ
+scxtnumEl3Code = 0xD53ED0E0
+abbrev pub hcrEnscxtBit : ℕ
+hcrEnscxtBit = 0x20000000000000
+abbrev pub scrEnscxtBit : ℕ
+scrEnscxtBit = 0x2000000
+abbrev pub scxtnumFgtEl0Bit : ℕ
+scxtnumFgtEl0Bit = 31
+abbrev pub scxtnumFgtEl1Bit : ℕ
+scxtnumFgtEl1Bit = 30
