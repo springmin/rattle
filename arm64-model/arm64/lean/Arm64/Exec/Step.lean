@@ -12624,12 +12624,12 @@ def execCore (s : State) (i : Instr) : Outcome :=
                 let lo := UInt8.ofNat (v &&& 0xFF).toNat
                 let hi := UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat
                 .running { next with mem := (s.mem.write8 addr lo).write8 (addr + 1) hi }
-          | .atomicLoad bits rt rn =>
+          | .atomicLoad bits _ rt rn =>
               let addr := s.getReg rn true
               let bytes := (bits / 8).toNat
               let v := readLeAux s.mem addr bytes 0
               .running (next.setReg rt v)
-          | .atomicStore bits rt rn =>
+          | .atomicStore bits _ rt rn =>
               let addr := s.getReg rn true
               let bytes := (bits / 8).toNat
               let mem' := writeLeAux s.mem addr (s.getReg rt) bytes 0

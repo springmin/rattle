@@ -1453,13 +1453,13 @@ theorem sve_ld1w_z1_p1_x2_roundtrip :
       some (.vFp (.misc (.sveContig false 32 (x 1) (x 2) 1))) := by decide +kernel
 
 theorem ldarb_encodes :
-    encode (.vFp (.misc (.atomicLoad 8 (x 1) (x 2)))) = 0x08DFFC41 := by decide +kernel
+    encode (.vFp (.misc (.atomicLoad 8 false (x 1) (x 2)))) = 0x08DFFC41 := by decide +kernel
 theorem ldarh_encodes :
-    encode (.vFp (.misc (.atomicLoad 16 (x 1) (x 2)))) = 0x48DFFC41 := by decide +kernel
+    encode (.vFp (.misc (.atomicLoad 16 false (x 1) (x 2)))) = 0x48DFFC41 := by decide +kernel
 theorem stlrb_encodes :
-    encode (.vFp (.misc (.atomicStore 8 (x 1) (x 2)))) = 0x089FFC41 := by decide +kernel
+    encode (.vFp (.misc (.atomicStore 8 false (x 1) (x 2)))) = 0x089FFC41 := by decide +kernel
 theorem stlrh_encodes :
-    encode (.vFp (.misc (.atomicStore 16 (x 1) (x 2)))) = 0x489FFC41 := by decide +kernel
+    encode (.vFp (.misc (.atomicStore 16 false (x 1) (x 2)))) = 0x489FFC41 := by decide +kernel
 theorem ldxrb_encodes :
     encode (.vFp (.misc (.atomicExclLoad 8 false (x 1) (x 2)))) = 0x085F7C41 := by decide +kernel
 theorem ldaxrb_encodes :
@@ -1486,17 +1486,17 @@ theorem stlxr_x_encodes :
     encode (.vFp (.misc (.atomicExclStore 64 true (x 3) (x 1) (x 2)))) = 0xC803FC41 := by decide +kernel
 
 theorem ldarb_roundtrip :
-    decode? (encode (.vFp (.misc (.atomicLoad 8 (x 1) (x 2))))) =
-      some (.vFp (.misc (.atomicLoad 8 (x 1) (x 2)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.atomicLoad 8 false (x 1) (x 2))))) =
+      some (.vFp (.misc (.atomicLoad 8 false (x 1) (x 2)))) := by decide +kernel
 theorem ldarh_roundtrip :
-    decode? (encode (.vFp (.misc (.atomicLoad 16 (x 1) (x 2))))) =
-      some (.vFp (.misc (.atomicLoad 16 (x 1) (x 2)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.atomicLoad 16 false (x 1) (x 2))))) =
+      some (.vFp (.misc (.atomicLoad 16 false (x 1) (x 2)))) := by decide +kernel
 theorem stlrb_roundtrip :
-    decode? (encode (.vFp (.misc (.atomicStore 8 (x 1) (x 2))))) =
-      some (.vFp (.misc (.atomicStore 8 (x 1) (x 2)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.atomicStore 8 false (x 1) (x 2))))) =
+      some (.vFp (.misc (.atomicStore 8 false (x 1) (x 2)))) := by decide +kernel
 theorem stlrh_roundtrip :
-    decode? (encode (.vFp (.misc (.atomicStore 16 (x 1) (x 2))))) =
-      some (.vFp (.misc (.atomicStore 16 (x 1) (x 2)))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.atomicStore 16 false (x 1) (x 2))))) =
+      some (.vFp (.misc (.atomicStore 16 false (x 1) (x 2)))) := by decide +kernel
 theorem ldxrb_roundtrip :
     decode? (encode (.vFp (.misc (.atomicExclLoad 8 false (x 1) (x 2))))) =
       some (.vFp (.misc (.atomicExclLoad 8 false (x 1) (x 2)))) := by decide +kernel

@@ -5783,3 +5783,27 @@ abbrev pub hlt1234Encoding : ℕ
 hlt1234Encoding = 0xD4424680
 abbrev pub hltFFFFEncoding : ℕ
 hltFFFFEncoding = 0xD45FFFE0
+
+-- FEAT_LOR limited-ordering LDLAR/STLLR encodings.
+abbrev pub lorLdarMask : ℕ
+lorLdarMask = 0x3FFFFC00
+abbrev pub lorLoadBase : ℕ
+lorLoadBase = 0x08DF7C00
+abbrev pub lorStoreBase : ℕ
+lorStoreBase = 0x089F7C00
+abbrev pub ldlarXEncoding : ℕ
+ldlarXEncoding = 0xC8DF7C20
+abbrev pub stllrXEncoding : ℕ
+stllrXEncoding = 0xC89F7C20
+abbrev pub ldlarWEncoding : ℕ
+ldlarWEncoding = 0x88DF7C20
+abbrev pub stllrWEncoding : ℕ
+stllrWEncoding = 0x889F7C20
+abbrev pub ldlarBEncoding : ℕ
+ldlarBEncoding = 0x08DF7C20
+abbrev pub stllrBEncoding : ℕ
+stllrBEncoding = 0x089F7C20
+abbrev pub ldlarHEncoding : ℕ
+ldlarHEncoding = 0x48DF7C20
+abbrev pub stllrHEncoding : ℕ
+stllrHEncoding = 0x489F7C20

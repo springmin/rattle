@@ -7317,12 +7317,22 @@ def decode? (w : UInt32) : Option Instr :=
     let sz := field w 30 2
     let bits : UInt32 :=
       if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
-    some (.vFp (.misc (.atomicLoad bits (regField w 0) (regField w 5))))
+    some (.vFp (.misc (.atomicLoad bits false (regField w 0) (regField w 5))))
   else if (w &&& 0x3FFFFC00) = 0x089FFC00 then
     let sz := field w 30 2
     let bits : UInt32 :=
       if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
-    some (.vFp (.misc (.atomicStore bits (regField w 0) (regField w 5))))
+    some (.vFp (.misc (.atomicStore bits false (regField w 0) (regField w 5))))
+  else if (w &&& 0x3FFFFC00) = 0x08DF7C00 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.atomicLoad bits true (regField w 0) (regField w 5))))
+  else if (w &&& 0x3FFFFC00) = 0x089F7C00 then
+    let sz := field w 30 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    some (.vFp (.misc (.atomicStore bits true (regField w 0) (regField w 5))))
   else if (w &&& 0x3FFF7C00) = 0x085F7C00 then
     let sz := field w 30 2
     let bits : UInt32 :=

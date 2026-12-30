@@ -1423,6 +1423,12 @@ set +e; "$runner" "$tmp/excl"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "excl failed: exit=$rc" >&2; exit 1; }
 echo "ok excl: exit=$rc"
 
+# lor: FEAT_LOR LDLAR/STLLR limited-ordering loads/stores
+build "$here/atomics/lor.S" "$tmp/lor"
+set +e; "$runner" "$tmp/lor"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "lor failed: exit=$rc" >&2; exit 1; }
+echo "ok lor: exit=$rc"
+
 # sve2: SVE immediate offsets, PTEST, WHILELT/LE/LO/LS, INDEX
 build_arch armv8.1-a+sve "$here/sve/sve2.S" "$tmp/sve2"
 set +e; "$runner" "$tmp/sve2"; rc=$?; set -e

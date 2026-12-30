@@ -1270,18 +1270,22 @@ def encode (i : Instr) : UInt32 :=
                    else if bits == 32 then 0xA500C000 else 0xA580C000)
               base ||| (rm.val.toUInt32 <<< 16) ||| ((pg &&& 7) <<< 10)
                 ||| (rn.val.toUInt32 <<< 5) ||| zt.val.toUInt32
-          | .atomicLoad bits rt rn =>
+          | .atomicLoad bits limited rt rn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
-              (0x08DFFC00 : UInt32) ||| (sz <<< 30)
-                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
-          | .atomicStore bits rt rn =>
+              let base : UInt32 :=
+                if limited then 0x08DF7C00 else 0x08DFFC00
+              base ||| (sz <<< 30) ||| (rn.val.toUInt32 <<< 5) |||
+                rt.val.toUInt32
+          | .atomicStore bits limited rt rn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
-              (0x089FFC00 : UInt32) ||| (sz <<< 30)
-                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              let base : UInt32 :=
+                if limited then 0x089F7C00 else 0x089FFC00
+              base ||| (sz <<< 30) ||| (rn.val.toUInt32 <<< 5) |||
+                rt.val.toUInt32
           | .atomicExclLoad bits acquire rt rn =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
