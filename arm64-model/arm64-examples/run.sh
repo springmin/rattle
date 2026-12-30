@@ -1297,6 +1297,12 @@ set +e; "$runner" "$tmp/cntss"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "cntss failed: exit=$rc" >&2; exit 1; }
 echo "ok cntss: exit=$rc"
 
+# tpidr2: FEAT_SME TPIDR2_EL0 EL0 read/write independence
+build "$here/syscalls/tpidr2.S" "$tmp/tpidr2"
+set +e; "$runner" "$tmp/tpidr2"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "tpidr2 failed: exit=$rc" >&2; exit 1; }
+echo "ok tpidr2: exit=$rc"
+
 # memops2: CLS/W bit ops, signed unscaled loads, narrow unscaled stores, LDP/STP W forms
 build "$here/memops/memops2.S" "$tmp/memops2"
 set +e; "$runner" "$tmp/memops2"; rc=$?; set -e

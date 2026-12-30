@@ -5841,3 +5841,9 @@ abbrev pub cntpctssEl0Code : ℕ
 cntpctssEl0Code = 0xD53BE0A0
 abbrev pub cntvctssEl0Code : ℕ
 cntvctssEl0Code = 0xD53BE0C0
+
+-- FEAT_SME TPIDR2_EL0 system-register encoding and FGT trap bit.
+abbrev pub tpidr2El0Code : ℕ
+tpidr2El0Code = 0xD53BD0A0
+abbrev pub hfgrtrTpidr2El0Bit : ℕ
+hfgrtrTpidr2El0Bit = 55

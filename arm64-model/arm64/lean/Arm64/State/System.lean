@@ -136,6 +136,9 @@ structure Fgt2Regs where
   pmuacrEl1 : UInt64 := 0
   mdselrEl1 : UInt64 := 0
   mdstepopEl1 : UInt64 := 0
+  /-- FEAT_SME TPIDR2_EL0 thread identifier, grouped here to preserve
+      SystemRegs top-level field arity. -/
+  tpidr2El0 : UInt64 := 0
   /-- FEAT_GCS control and pointer registers. -/
   gcs : GcsRegs := {}
   /-- FEAT_S1PIE / FEAT_S1POE state. -/
@@ -2913,7 +2916,7 @@ inductive SysRegClass where
 deriving DecidableEq, Repr, Inhabited
 
 def sysRegClass : SysRegId → SysRegClass
-  | .tpidrEl0 | .tpidrroEl0 | .nzcv | .daif
+  | .tpidrEl0 | .tpidr2El0 | .tpidrroEl0 | .nzcv | .daif
   | .fpcr | .fpsr
   | .svcr | .fpmr | .tco | .dit | .ssbs | .porEl0
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
@@ -3277,6 +3280,7 @@ def fgtReadBit? : SysRegId → Option Nat
   | .tpidrEl1 => some 33
   | .tpidrroEl0 => some 34
   | .tpidrEl0 => some 35
+  | .tpidr2El0 => some 55
   | .ttbr0El1 => some 36
   | .ttbr1El1 => some 37
   | .vbarEl1 => some 38
@@ -3321,6 +3325,7 @@ def fgtWriteBit? : SysRegId → Option Nat
   | .tpidrEl1 => some 33
   | .tpidrroEl0 => some 34
   | .tpidrEl0 => some 35
+  | .tpidr2El0 => some 55
   | .ttbr0El1 => some 36
   | .ttbr1El1 => some 37
   | .vbarEl1 => some 38

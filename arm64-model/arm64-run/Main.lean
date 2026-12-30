@@ -29,7 +29,7 @@ private def unpackRunnerFlags (v : UInt64) : Flags :=
 /-- Read a user-mode system register: NZCV/CTR_EL0/DCZID_EL0 from runner
     state, and chip identification registers from the Chip profile. -/
 private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
-    (virtualNs : UInt64) (id : SysRegId) : Option UInt64 :=
+    (tpidr2El0 : UInt64) (virtualNs : UInt64) (id : SysRegId) : Option UInt64 :=
   match id with
   | .nzcv => some (packRunnerFlags st.flags)
   | .fpcr => some (st.fp.fpcr &&& fpcrWritableMask)
@@ -42,6 +42,7 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
   | .cntfrqEl0 => some 1000000000
   | .gmidEl1 => some runnerGmidEl1
   | .tpidrEl0 => some tpidrEl0
+  | .tpidr2El0 => some tpidr2El0
   | .tpidrroEl0 => some 0
   | _ => chip.readSysReg? id
 
@@ -939,6 +940,7 @@ private structure RunnerThread where
   rseqLen : UInt64 := 0
   rseqSig : UInt64 := 0
   tpidrEl0 : UInt64 := 0
+  tpidr2El0 : UInt64 := 0
   pdeathsig : UInt64 := 0
   dumpable : UInt64 := prctlDefaultDumpable
   noNewPrivs : UInt64 := 0
@@ -2777,6 +2779,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
     let mut threadRseqLen := t0.rseqLen
     let mut threadRseqSig := t0.rseqSig
     let mut threadTpidrEl0 := t0.tpidrEl0
+    let mut threadTpidr2 := t0.tpidr2El0
     let mut threadAlt := t0.altStack
     let mut threadWaiting := t0.waitingFutex
     let mut threadWait4 := t0.waitingWait4
@@ -2914,6 +2917,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
           robustListLen := threadRobustLen
           rseqArea := threadRseqArea
           tpidrEl0 := threadTpidrEl0
+          tpidr2El0 := threadTpidr2
           rseqLen := threadRseqLen
           rseqSig := threadRseqSig
           signals := threadSignals
@@ -2954,6 +2958,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 robustListLen := threadRobustLen
                 rseqArea := threadRseqArea
                 tpidrEl0 := threadTpidrEl0
+                tpidr2El0 := threadTpidr2
                 rseqLen := threadRseqLen
                 rseqSig := threadRseqSig
                 signals := threadSignals
@@ -2976,6 +2981,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 robustListLen := threadRobustLen
                 rseqArea := threadRseqArea
                 tpidrEl0 := threadTpidrEl0
+                tpidr2El0 := threadTpidr2
                 rseqLen := threadRseqLen
                 rseqSig := threadRseqSig
                 signals := threadSignals
@@ -3009,6 +3015,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               robustListLen := threadRobustLen
               rseqArea := threadRseqArea
               tpidrEl0 := threadTpidrEl0
+              tpidr2El0 := threadTpidr2
               rseqLen := threadRseqLen
               rseqSig := threadRseqSig
               signals := threadSignals
@@ -3052,6 +3059,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 robustListLen := threadRobustLen
                 rseqArea := threadRseqArea
                 tpidrEl0 := threadTpidrEl0
+                tpidr2El0 := threadTpidr2
                 rseqLen := threadRseqLen
                 rseqSig := threadRseqSig
                 signals := threadSignals
@@ -3065,7 +3073,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 restartPc := threadRestartPc }
               current := (idx + 1) % threads.size
             else
-              match runnerReadSysReg? chip s' threadTpidrEl0 virtualNs id with
+              match runnerReadSysReg? chip s' threadTpidrEl0 threadTpidr2 virtualNs id with
               | some v =>
                   let s'' := s'.setReg rd v
                   let s'' :=
@@ -3082,6 +3090,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     robustListLen := threadRobustLen
                     rseqArea := threadRseqArea
                     tpidrEl0 := threadTpidrEl0
+                    tpidr2El0 := threadTpidr2
                     rseqLen := threadRseqLen
                     rseqSig := threadRseqSig
                     signals := threadSignals
@@ -3119,6 +3128,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   robustListLen := threadRobustLen
                   rseqArea := threadRseqArea
                   tpidrEl0 := threadTpidrEl0
+                  tpidr2El0 := threadTpidr2
                   rseqLen := threadRseqLen
                   rseqSig := threadRseqSig
                   signals := threadSignals
@@ -3142,6 +3152,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   robustListLen := threadRobustLen
                   rseqArea := threadRseqArea
                   tpidrEl0 := threadTpidrEl0
+                  tpidr2El0 := threadTpidr2
                   rseqLen := threadRseqLen
                   rseqSig := threadRseqSig
                   signals := threadSignals
@@ -3166,6 +3177,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   robustListLen := threadRobustLen
                   rseqArea := threadRseqArea
                   tpidrEl0 := threadTpidrEl0
+                  tpidr2El0 := threadTpidr2
                   rseqLen := threadRseqLen
                   rseqSig := threadRseqSig
                   signals := threadSignals
@@ -3190,6 +3202,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   robustListLen := threadRobustLen
                   rseqArea := threadRseqArea
                   tpidrEl0 := threadTpidrEl0
+                  tpidr2El0 := threadTpidr2
                   rseqLen := threadRseqLen
                   rseqSig := threadRseqSig
                   signals := threadSignals
@@ -3202,8 +3215,11 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   waitingPipeRead := threadPipeRead
                   restartPc := threadRestartPc }
                 current := (idx + 1) % threads.size
-            | .tpidrEl0 =>
-                threadTpidrEl0 := s'.getReg rn
+            | .tpidrEl0 | .tpidr2El0 =>
+                if id == .tpidr2El0 then
+                  threadTpidr2 := s'.getReg rn
+                else
+                  threadTpidrEl0 := s'.getReg rn
                 proc := { proc with mem := s'.mem }
                 processes := propagateVm processes proc
                 threads := threads.set! idx { threads[idx]! with
@@ -3213,6 +3229,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   robustListLen := threadRobustLen
                   rseqArea := threadRseqArea
                   tpidrEl0 := threadTpidrEl0
+                  tpidr2El0 := threadTpidr2
                   rseqLen := threadRseqLen
                   rseqSig := threadRseqSig
                   signals := threadSignals
@@ -3251,6 +3268,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               robustListLen := threadRobustLen
               rseqArea := threadRseqArea
               tpidrEl0 := threadTpidrEl0
+              tpidr2El0 := threadTpidr2
               rseqLen := threadRseqLen
               rseqSig := threadRseqSig
               signals := threadSignals
@@ -3284,6 +3302,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 robustListLen := threadRobustLen
                 rseqArea := threadRseqArea
                 tpidrEl0 := threadTpidrEl0
+                tpidr2El0 := threadTpidr2
                 rseqLen := threadRseqLen
                 rseqSig := threadRseqSig
                 signals := threadSignals
@@ -3310,6 +3329,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 robustListLen := threadRobustLen
                 rseqArea := threadRseqArea
                 tpidrEl0 := threadTpidrEl0
+                tpidr2El0 := threadTpidr2
                 rseqLen := threadRseqLen
                 rseqSig := threadRseqSig
                 signals := threadSignals
@@ -3332,6 +3352,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               robustListLen := threadRobustLen
               rseqArea := threadRseqArea
               tpidrEl0 := threadTpidrEl0
+              tpidr2El0 := threadTpidr2
               rseqLen := threadRseqLen
               rseqSig := threadRseqSig
               signals := threadSignals
@@ -8107,6 +8128,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   sigMeta := []
                   sigQueue := []
                   tpidrEl0 := childTpidr
+                  tpidr2El0 := threadTpidr2
                   comm := t0.comm }
                 proc := { proc with mem := mem }
                 processes := propagateVm processes proc
@@ -8124,6 +8146,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   sigMeta := []
                   sigQueue := []
                   tpidrEl0 := childTpidr
+                  tpidr2El0 := threadTpidr2
                   comm := t0.comm }
                 let sharesVm := (flags &&& cloneVm) != 0
                 let childVmId := if sharesVm then proc.vmId else newId
@@ -8205,6 +8228,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       sigMeta := []
                       sigQueue := []
                       tpidrEl0 := childTpidr
+                      tpidr2El0 := threadTpidr2
                       comm := t0.comm }
                     proc := { proc with mem := mem }
                     processes := propagateVm processes proc
@@ -8222,6 +8246,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                       sigMeta := []
                       sigQueue := []
                       tpidrEl0 := childTpidr
+                      tpidr2El0 := threadTpidr2
                       comm := t0.comm }
                     let sharesVm := (flags &&& cloneVm) != 0
                     let childVmId := if sharesVm then proc.vmId else newId
@@ -12633,6 +12658,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                     robustListLen := threadRobustLen
                     rseqArea := threadRseqArea
                     tpidrEl0 := threadTpidrEl0
+                    tpidr2El0 := threadTpidr2
                     rseqLen := threadRseqLen
                     rseqSig := threadRseqSig
                     signals := threadSignals
@@ -12654,6 +12680,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                         robustListLen := threadRobustLen
                         rseqArea := threadRseqArea
                         tpidrEl0 := threadTpidrEl0
+                        tpidr2El0 := threadTpidr2
                         rseqLen := threadRseqLen
                         rseqSig := threadRseqSig
                         signals := threadSignals
@@ -12675,6 +12702,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                             robustListLen := threadRobustLen
                             rseqArea := threadRseqArea
                             tpidrEl0 := threadTpidrEl0
+                            tpidr2El0 := threadTpidr2
                             rseqLen := threadRseqLen
                             rseqSig := threadRseqSig
                             signals := threadSignals
@@ -12696,6 +12724,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 robustListLen := threadRobustLen
                                 rseqArea := threadRseqArea
                                 tpidrEl0 := threadTpidrEl0
+                                tpidr2El0 := threadTpidr2
                                 rseqLen := threadRseqLen
                                 rseqSig := threadRseqSig
                                 signals := threadSignals
@@ -12715,6 +12744,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                                 robustListLen := threadRobustLen
                                 rseqArea := threadRseqArea
                                 tpidrEl0 := threadTpidrEl0
+                                tpidr2El0 := threadTpidr2
                                 rseqLen := threadRseqLen
                                 rseqSig := threadRseqSig
                                 signals := threadSignals

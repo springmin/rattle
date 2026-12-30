@@ -275,6 +275,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .isrEl1 => isrEl1Value m
   | .iccDirEl1 => 0
   | .tpidrEl0 => m.sys.tpidrEl0
+  | .tpidr2El0 => m.sys.fgt2.tpidr2El0
   | .tpidrEl1 => m.sys.tpidrEl1
   | .tpidrroEl0 => m.sys.tpidrroEl0
   | .cntkctlEl1 => m.sys.cntkctlEl1
@@ -788,6 +789,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .iccNmiar1El1 => m
   | .isrEl1 => m
   | .tpidrEl0 => { m with sys := { m.sys with tpidrEl0 := v } }
+  | .tpidr2El0 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with tpidr2El0 := v } } }
   | .tpidrEl1 => { m with sys := { m.sys with tpidrEl1 := v } }
   | .tpidrroEl0 => { m with sys := { m.sys with tpidrroEl0 := v } }
   | .cntkctlEl1 => { m with sys := { m.sys with cntkctlEl1 := v } }
