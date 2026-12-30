@@ -1279,6 +1279,12 @@ set +e; "$runner" "$tmp/mte_block"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "mte_block failed: exit=$rc" >&2; exit 1; }
 echo "ok mte_block: exit=$rc"
 
+# dc_gva: DC GVA/DC GZVA address-tag block tag updates and zeroing
+build_arch armv8.5-a+memtag "$here/memops/dc_gva.S" "$tmp/dc_gva"
+set +e; "$runner" "$tmp/dc_gva"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "dc_gva failed: exit=$rc" >&2; exit 1; }
+echo "ok dc_gva: exit=$rc"
+
 # prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
 build "$here/memops/prfm.S" "$tmp/prfm"
 set +e; "$runner" "$tmp/prfm"; rc=$?; set -e

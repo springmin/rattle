@@ -3505,6 +3505,10 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.tlbiOp op2 isInner (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7420 then
     some (.vFp (.misc (.dcZva (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7460 then
+    some (.vFp (.misc (.dcSetWay 14 (regField w 0))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B7480 then
+    some (.vFp (.misc (.dcSetWay 15 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD5087640 then
     some (.vFp (.misc (.dcSetWay 0 (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD5087A40 then

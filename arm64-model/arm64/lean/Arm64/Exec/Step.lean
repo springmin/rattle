@@ -43,6 +43,33 @@ def dcZvaStateWith (blockBytes : Nat) (s : State) (rt : Reg) : State :=
 def dcZvaState (s : State) (rt : Reg) : State :=
   dcZvaStateWith dcZvaBlockBytes s rt
 
+/-- Apply DC GVA with an explicit block size: set allocation tags for the block
+    to the address tag of Xt, without modifying data. -/
+def dcGvaStateWith (blockBytes : Nat) (s : State) (rt : Reg) : State :=
+  let raw := s.getReg rt
+  let clean := raw &&& 0x00FFFFFFFFFFFFFF
+  let alignMask : UInt64 := ~~~(UInt64.ofNat (blockBytes - 1))
+  let addr := clean &&& alignMask
+  let tag := mteTagOfAddress raw
+  s.setMteBlockTags addr tag (blockBytes / 16)
+
+def dcGvaState (s : State) (rt : Reg) : State :=
+  dcGvaStateWith dcZvaBlockBytes s rt
+
+/-- Apply DC GZVA: zero the DC ZVA block and set its allocation tags to the
+    address tag of Xt. -/
+def dcGzvaStateWith (blockBytes : Nat) (s : State) (rt : Reg) : State :=
+  let raw := s.getReg rt
+  let clean := raw &&& 0x00FFFFFFFFFFFFFF
+  let alignMask : UInt64 := ~~~(UInt64.ofNat (blockBytes - 1))
+  let addr := clean &&& alignMask
+  let zeroed := { s with mem := Memory.zeroBytes s.mem addr blockBytes }
+  let tag := mteTagOfAddress raw
+  zeroed.setMteBlockTags addr tag (blockBytes / 16)
+
+def dcGzvaState (s : State) (rt : Reg) : State :=
+  dcGzvaStateWith dcZvaBlockBytes s rt
+
 def lsl64 (x : UInt64) (n : Nat) : UInt64 := x <<< UInt64.ofNat n
 
 def lsr64 (x : UInt64) (n : Nat) : UInt64 := x >>> UInt64.ofNat n

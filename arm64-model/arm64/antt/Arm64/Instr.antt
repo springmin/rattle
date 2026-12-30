@@ -5580,3 +5580,7 @@ abbrev pub mteGmBlockBytes : ℕ
 mteGmBlockBytes = 64
 abbrev pub mteGmBranchBytes : ℕ
 mteGmBranchBytes = 16
+abbrev pub dcGvaBase : ℕ
+dcGvaBase = 0xD50B7460
+abbrev pub dcGzvaBase : ℕ
+dcGzvaBase = 0xD50B7480

@@ -251,6 +251,8 @@ def dcCacheTrapFields (op : UInt32) : UInt32 × UInt32 × UInt32 :=
   | 10 => (0, 5, 0)
   | 11 => (0, 1, 0)
   | 13 => (0, 15, 1)
+  | 14 => (3, 4, 3)
+  | 15 => (3, 4, 4)
   | _ => (0, 0, 0)
 
 /-- ESR_EL2 value for a cache-maintenance SYS instruction trapped to EL2. -/
@@ -276,6 +278,8 @@ def dcCacheFgtBit (op : UInt32) : Nat :=
   | 8 => 9
   | 9 => 2
   | 10 => 1
+  | 14 => 11
+  | 15 => 11
   | _ => 0
 
 /-- Execute DC/IC cache maintenance. Set/way ops trap EL0 to EL1 and use
@@ -287,7 +291,28 @@ def dcCacheFgtBit (op : UInt32) : Nat :=
 def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
     (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
-  if op == 12 then
+  if op == 14 || op == 15 then
+    if m'.sys.currentEl == .el0 && (m'.sys.sctlrEl1 &&& sctlrDzeBit) == 0 then
+      takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
+    else if dcZvaTrapsToEl2 m' || hfgitrTrapsToEl2 m' 11 then
+      takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
+    else
+      let raw := s.getReg rt
+      let clean := raw &&& 0x00FFFFFFFFFFFFFF
+      let blockBytes := dcZvaBlockBytesOf m'.sys.dczidEl0
+      let alignMask : UInt64 := ~~~(UInt64.ofNat (blockBytes - 1))
+      let addr := clean &&& alignMask
+      let tag := mteTagOfAddress raw
+      let granules := blockBytes / 16
+      if op == 14 then
+        match mmuStore32Cached m' clean (m'.cpu.mem.read32 clean).toUInt64 with
+        | .ok _ m1 =>
+            { m1 with cpu := m1.cpu.setMteBlockTags addr tag granules }
+        | .fault m1 _ => m1
+      else
+        let mz := dcZvaMmuZero m' addr (blockBytes / 4)
+        { mz with cpu := mz.cpu.setMteBlockTags addr tag granules }
+  else if op == 12 then
     -- TSB CSYNC (represented in the cache/SYS op number space as op 12):
     -- HFGITR2_EL2.TSBCSYNC is active-high and traps as Other instruction.
     if hfgitr2TrapsToEl2 m' hfgitr2TsbcsyncBit then

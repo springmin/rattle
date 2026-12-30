@@ -288,6 +288,13 @@ def State.setMteTag (s : State) (addr tag : UInt64) : State :=
   { s with mtetags := fun i =>
       if i = idx then UInt8.ofNat (tag &&& 0xF).toNat else s.mtetags i }
 
+/-- Write `tag` to `granules` consecutive 16-byte tag granules starting at `base`. -/
+def State.setMteBlockTags (s : State) (base tag : UInt64) (granules : Nat) : State :=
+  let rec go : Nat → UInt64 → State → State
+    | 0, _, acc => acc
+    | n + 1, addr, acc => go n (addr + 16) (acc.setMteTag addr tag)
+  go granules base s
+
 /-! FEAT_MOPS deterministic Option A implementation choices. -/
 
 /-- Number of FEAT_MOPS implementation choices modeled (A and B). -/

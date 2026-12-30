@@ -3096,11 +3096,15 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               waitingPipeRead := threadPipeRead
               restartPc := threadRestartPc }
             current := (idx + 1) % threads.size
-        | .dcSetWay s' _ _ =>
-            proc := { proc with mem := s'.mem }
+        | .dcSetWay s' op rt =>
+            let s'' :=
+              if op == 14 then dcGvaState s' rt
+              else if op == 15 then dcGzvaState s' rt
+              else s'
+            proc := { proc with mem := s''.mem }
             processes := propagateVm processes proc
             threads := threads.set! idx { threads[idx]! with
-              cpu := s'
+              cpu := s''
               clearTid := threadClearTid
               robustListHead := threadRobustHead
               robustListLen := threadRobustLen
