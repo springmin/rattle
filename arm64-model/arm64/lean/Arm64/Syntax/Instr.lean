@@ -96,7 +96,7 @@ inductive ScalarIntCvtKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive FpMemMode where
-  | unscaled | post | pre
+  | unscaled | post | pre | offset
 deriving DecidableEq, Repr, Inhabited
 
 inductive PairMode where
@@ -1009,7 +1009,8 @@ inductive MiscOp where
   | smeBfMopa (isSub : Bool) (tile : UInt32) (pg1 pg2 : UInt32) (zn zm : Reg)
   | smeLuti (is4 : Bool) (bits : UInt32) (count : UInt32) (imm : UInt32)
       (zd zn : Reg)
-  | memRegOffset (bits : UInt32) (isLoad : Bool) (rt rn rm : Reg) (option : UInt32) (scaled : Bool)
+  | memRegOffset (bits : UInt32) (isLoad signed dest64 : Bool) (rt rn rm : Reg)
+      (option : UInt32) (scaled : Bool)
   | qUnscaled (isLoad : Bool) (rt rn : Reg) (imm9 : UInt32)
   | byteMemIndexed (isLoad signed dest64 : Bool) (bits : UInt32) (mode : FpMemMode)
       (rt rn : Reg) (imm9 : UInt32)

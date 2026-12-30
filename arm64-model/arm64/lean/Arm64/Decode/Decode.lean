@@ -7087,8 +7087,14 @@ def decode? (w : UInt32) : Option Instr :=
     some (.ldrh (regField w 0) (regField w 5) (field w 10 12))
   else if (w &&& 0xFFC00000) = 0x79000000 then
     some (.strh (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x39C00000 then
+    some (.vFp (.misc (.byteMemIndexed true true false 8 .offset
+      (regField w 0) (regField w 5) (field w 10 12))))
   else if (w &&& 0xFFC00000) = 0x39800000 then
     some (.ldrsb64 (regField w 0) (regField w 5) (field w 10 12))
+  else if (w &&& 0xFFC00000) = 0x79C00000 then
+    some (.vFp (.misc (.byteMemIndexed true true false 16 .offset
+      (regField w 0) (regField w 5) (field w 10 12))))
   else if (w &&& 0xFFC00000) = 0x79800000 then
     some (.ldrsh64 (regField w 0) (regField w 5) (field w 10 12))
   else if (w &&& 0xFFC00000) = 0xB9800000 then
@@ -7118,7 +7124,7 @@ def decode? (w : UInt32) : Option Instr :=
     let isLoad := ((w >>> 22) &&& (1 : UInt32)) != 0
     let option := field w 13 3
     let scaled := ((w >>> 12) &&& (1 : UInt32)) != 0
-    some (.vFp (.misc (.memRegOffset bits isLoad (regField w 0) (regField w 5)
+    some (.vFp (.misc (.memRegOffset bits isLoad false false (regField w 0) (regField w 5)
       (regField w 16) option scaled)))
   else if (w &&& 0xFFE0FC00) = 0x78206800 then
     some (.strhReg (regField w 0) (regField w 5) (regField w 16))
@@ -7277,6 +7283,16 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.sturSized 8 (regField w 0) (regField w 5) (field w 12 9))))
   else if (w &&& 0xFFE00C00) = 0x78000000 then
     some (.vFp (.misc (.sturSized 16 (regField w 0) (regField w 5) (field w 12 9))))
+  else if (w &&& 0x3FA00C00) = 0x38A00800 then
+    let sz := field w 30 2
+    let opc := field w 22 2
+    if sz < 3 && (opc == 2 || (opc == 3 && sz < 2)) then
+      let bits : UInt32 := if sz == 0 then 8 else if sz == 1 then 16 else 32
+      let option := field w 13 3
+      let scaled := ((w >>> 12) &&& (1 : UInt32)) != 0
+      some (.vFp (.misc (.memRegOffset bits true true (opc == 2)
+        (regField w 0) (regField w 5) (regField w 16) option scaled)))
+    else none
   else if ((w &&& 0x3F200000) = 0x38000000) &&
       (((w >>> 30) &&& (3 : UInt32)) < (2 : UInt32)) then
     let bits : UInt32 := if ((w >>> 30) &&& (1 : UInt32)) == 0 then 8 else 16

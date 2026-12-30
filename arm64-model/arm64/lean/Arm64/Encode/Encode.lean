@@ -881,12 +881,15 @@ def encode (i : Instr) : UInt32 :=
               base ||| (if isPost then (rm.val.toUInt32 <<< 16) else 0)
                 ||| (0x8000 : UInt32) ||| (vecSizeField size <<< 10)
                 ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
-          | .memRegOffset bits isLoad rt rn rm option scaled =>
+          | .memRegOffset bits isLoad signed dest64 rt rn rm option scaled =>
               let sz : UInt32 :=
                 if bits == 8 then 0 else if bits == 16 then 1
                 else if bits == 32 then 2 else 3
-              (0x38200800 : UInt32) ||| (sz <<< 30)
-                ||| (if isLoad then (0x00400000 : UInt32) else 0)
+              let opc : UInt32 :=
+                if !isLoad then 0
+                else if !signed then 1
+                else if dest64 then 2 else 3
+              (0x38200800 : UInt32) ||| (sz <<< 30) ||| (opc <<< 22)
                 ||| (rm.val.toUInt32 <<< 16) ||| ((option &&& 7) <<< 13)
                 ||| (if scaled then (0x1000 : UInt32) else 0)
                 ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
@@ -5864,14 +5867,20 @@ def encode (i : Instr) : UInt32 :=
                 if !isLoad then 0
                 else if !signed then 1
                 else if dest64 then 2 else 3
-              let modeBits : UInt32 :=
-                match mode with
-                | .unscaled => 0
-                | .post => 1
-                | .pre => 3
-              (0x38000000 : UInt32) ||| szBit ||| (opBits <<< 22)
-                ||| ((imm9 &&& 0x1FF) <<< 12) ||| (modeBits <<< 10)
-                ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              if mode == .offset then
+                (0x39000000 : UInt32) ||| szBit ||| (opBits <<< 22)
+                  ||| ((imm9 &&& 0xFFF) <<< 10)
+                  ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              else
+                let modeBits : UInt32 :=
+                  match mode with
+                  | .unscaled => 0
+                  | .post => 1
+                  | .pre => 3
+                  | .offset => 0
+                (0x38000000 : UInt32) ||| szBit ||| (opBits <<< 22)
+                  ||| ((imm9 &&& 0x1FF) <<< 12) ||| (modeBits <<< 10)
+                  ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
           | .qUnscaled isLoad rt rn imm9 =>
               (if isLoad then (0x3CC00000 : UInt32) else (0x3C800000 : UInt32))
                 ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5)
@@ -5882,6 +5891,7 @@ def encode (i : Instr) : UInt32 :=
                 | .unscaled => 0xBC400000
                 | .post => 0xBC400400
                 | .pre => 0xBC400C00
+                | .offset => 0xBC400000
               let base := if isDouble then base ||| 0x40000000 else base
               base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
           | .fpStore isDouble mode rt rn imm9 =>
@@ -5890,6 +5900,7 @@ def encode (i : Instr) : UInt32 :=
                 | .unscaled => 0xBC000000
                 | .post => 0xBC000400
                 | .pre => 0xBC000C00
+                | .offset => 0xBC000000
               let base := if isDouble then base ||| 0x40000000 else base
               base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
           | .tlbi isVa isInner rt =>

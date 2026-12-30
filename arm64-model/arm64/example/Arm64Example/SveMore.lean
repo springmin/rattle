@@ -536,12 +536,12 @@ theorem sme_luti2_lane_example :
 /-! Additional load/store, SIMD and 32-bit shift encodings exercised by real programs. -/
 
 theorem ldr_w_sxtw_scaled_encodes :
-    encode (.vFp (.misc (.memRegOffset 32 true (x 8) (x 20) (x 8) 6 true))) =
+    encode (.vFp (.misc (.memRegOffset 32 true false false (x 8) (x 20) (x 8) 6 true))) =
       0xB868DA88 := by
   decide +kernel
 
 theorem ldrb_w_uxtw_encodes :
-    encode (.vFp (.misc (.memRegOffset 8 true (x 12) (x 21) (x 9) 2 false))) =
+    encode (.vFp (.misc (.memRegOffset 8 true false false (x 12) (x 21) (x 9) 2 false))) =
       0x38694AAC := by
   decide +kernel
 
@@ -601,8 +601,8 @@ theorem orr_v0_8b_encodes :
   decide +kernel
 
 theorem mem_reg_offset_roundtrip :
-    decode? (encode (.vFp (.misc (.memRegOffset 32 true (x 8) (x 20) (x 8) 6 true)))) =
-      some (.vFp (.misc (.memRegOffset 32 true (x 8) (x 20) (x 8) 6 true))) := by
+    decode? (encode (.vFp (.misc (.memRegOffset 32 true false false (x 8) (x 20) (x 8) 6 true)))) =
+      some (.vFp (.misc (.memRegOffset 32 true false false (x 8) (x 20) (x 8) 6 true))) := by
   decide +kernel
 
 theorem ldur_q_roundtrip :

@@ -14530,7 +14530,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
           | .sveMovImm bits zd imm8 shift8 =>
               let r := sveMovImmZ bits.toNat s.sve.vl imm8 shift8
               .running { next with sve := s.sve.setZ zd r }
-          | .memRegOffset bits isLoad rt rn rm option scaled =>
+          | .memRegOffset bits isLoad signed dest64 rt rn rm option scaled =>
               let raw := s.getReg rm
               let ext :=
                 match option with
@@ -14545,14 +14545,24 @@ def execCore (s : State) (i : Instr) : Outcome :=
                 else if bits == 64 then 3 else 0
               let addr := s.getReg rn true + lsl64 ext amount
               if isLoad then
-                if bits == 8 then .running (next.setReg rt (s.mem.read8 addr).toUInt64)
-                else if bits == 16 then
-                  let lo := (s.mem.read8 addr).toUInt64
-                  let hi := (s.mem.read8 (addr + 1)).toUInt64
-                  .running (next.setReg rt (lo ||| (hi <<< 8)))
-                else if bits == 32 then
-                  .running (next.setReg rt (s.mem.read32 addr).toUInt64)
-                else .running (next.setReg rt (s.mem.read64 addr))
+                let rawV :=
+                  if bits == 8 then (s.mem.read8 addr).toUInt64
+                  else if bits == 16 then
+                    let lo := (s.mem.read8 addr).toUInt64
+                    let hi := (s.mem.read8 (addr + 1)).toUInt64
+                    lo ||| (hi <<< 8)
+                  else if bits == 32 then (s.mem.read32 addr).toUInt64
+                  else s.mem.read64 addr
+                let loaded : UInt64 :=
+                  if !signed then rawV
+                  else if bits == 8 then
+                    if dest64 then signExtend8 rawV else signExtend8 rawV &&& 0xFFFFFFFF
+                  else if bits == 16 then
+                    if dest64 then signExtend16 rawV else signExtend16 rawV &&& 0xFFFFFFFF
+                  else if bits == 32 then
+                    if dest64 then signExtend32 rawV else rawV &&& 0xFFFFFFFF
+                  else rawV
+                .running (next.setReg rt loaded)
               else
                 if bits == 8 then
                   .running { next with mem := s.mem.write8 addr (UInt8.ofNat ((s.getReg rt) &&& 0xFF).toNat) }
@@ -14973,7 +14983,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               .running { next with fp := s.fp.setV rd reg }
           | .byteMemIndexed isLoad signed dest64 bits mode rt rn imm9 =>
               let base := s.getReg rn true
-              let offset := UInt64.ofInt (sextBits imm9 9)
+              let offset :=
+                if mode == .offset then
+                  UInt64.ofNat (imm9.toNat * (if bits == 16 then 2 else 1))
+                else UInt64.ofInt (sextBits imm9 9)
               let addr := if mode == .post then base else base + offset
               let raw : UInt64 :=
                 if bits == 8 then (s.mem.read8 addr).toUInt64
@@ -14987,7 +15000,8 @@ def execCore (s : State) (i : Instr) : Outcome :=
                 else if dest64 then
                   if bits == 8 then signExtend8 raw else signExtend16 raw
                 else
-                  if bits == 8 then signExtend32 raw else signExtend32 raw
+                  if bits == 8 then signExtend8 raw &&& 0xFFFFFFFF
+                  else signExtend16 raw &&& 0xFFFFFFFF
               let st : State :=
                 if isLoad then next.setReg rt loaded
                 else
@@ -14999,7 +15013,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let mem1 := s.mem.write8 addr (UInt8.ofNat (v &&& 0xFF).toNat)
                     { next with mem := (mem1.write8 (addr + 1)
                         (UInt8.ofNat ((v >>> 8) &&& 0xFF).toNat)) }
-              if mode == .unscaled then .running st
+              if mode == .unscaled || mode == .offset then .running st
               else .running (st.setReg rn (base + offset) true)
           | .qUnscaled isLoad rt rn imm9 =>
               let addr := s.getReg rn true + UInt64.ofInt (sextBits imm9 9)

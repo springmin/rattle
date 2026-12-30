@@ -1249,6 +1249,12 @@ set +e; "$runner" "$tmp/memops2"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "memops2 failed: exit=$rc" >&2; exit 1; }
 echo "ok memops2: exit=$rc"
 
+# signed_loads: LDRSB/LDRSH W/X and LDRSW immediate/register-offset forms
+build "$here/memops/signed_loads.S" "$tmp/signed_loads"
+set +e; "$runner" "$tmp/signed_loads"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "signed_loads failed: exit=$rc" >&2; exit 1; }
+echo "ok signed_loads: exit=$rc"
+
 # prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
 build "$here/memops/prfm.S" "$tmp/prfm"
 set +e; "$runner" "$tmp/prfm"; rc=$?; set -e

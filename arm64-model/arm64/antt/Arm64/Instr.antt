@@ -768,7 +768,7 @@ pub data Instr : Type 0 where
   smeFpMopa : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
   smeBfMopa : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
   smeLuti : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
-  memRegOffset : ℕ → Bool → Reg → Reg → Reg → ℕ → Bool → Instr
+  memRegOffset : ℕ → Bool → Bool → Bool → Reg → Reg → Reg → ℕ → Bool → Instr
   qUnscaled : Bool → Reg → Reg → ℕ → Instr
   byteMemIndexed : Bool → Bool → Bool → ℕ → ℕ → Reg → Reg → ℕ → Instr
   vdupGpr : ℕ → Reg → Reg → Instr
@@ -5467,3 +5467,26 @@ abbrev pub vFrintWideVectorMask : ℕ
 vFrintWideVectorMask = 0x9FBFEC00
 abbrev pub vFrintWideVectorBase : ℕ
 vFrintWideVectorBase = 0x0E21E800
+
+abbrev pub ldrsbWImmMask : ℕ
+ldrsbWImmMask = 0xFFC00000
+abbrev pub ldrsbWImmBase : ℕ
+ldrsbWImmBase = 0x39C00000
+abbrev pub ldrshWImmMask : ℕ
+ldrshWImmMask = 0xFFC00000
+abbrev pub ldrshWImmBase : ℕ
+ldrshWImmBase = 0x79C00000
+abbrev pub ldrSignedRegMask : ℕ
+ldrSignedRegMask = 0x3FA00C00
+abbrev pub ldrSignedRegBase : ℕ
+ldrSignedRegBase = 0x38A00800
+abbrev pub ldrSignedRegSizeShift : ℕ
+ldrSignedRegSizeShift = 30
+abbrev pub ldrSignedRegOpcShift : ℕ
+ldrSignedRegOpcShift = 22
+abbrev pub ldrSignedRegOptionShift : ℕ
+ldrSignedRegOptionShift = 13
+abbrev pub ldrSignedRegScaledBit : ℕ
+ldrSignedRegScaledBit = 12
+abbrev pub byteMemIndexedOffsetBase : ℕ
+byteMemIndexedOffsetBase = 0x39000000
