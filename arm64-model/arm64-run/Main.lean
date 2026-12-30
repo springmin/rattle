@@ -273,6 +273,36 @@ private def adjModeSupportedR (modes : UInt64) : Bool :=
   else if (modes &&& ~~~Linux.adjBasicModesMask) != 0 then false
   else true
 
+private def readBytesAtMemR (mem : Memory) (addr : UInt64) (n : Nat) : List UInt8 :=
+  (List.range n).map (fun i => mem.read8 (addr + UInt64.ofNat i))
+
+private def listSetAtR (l : List UInt64) (i : Nat) (v : UInt64) : List UInt64 :=
+  match l, i with
+  | [], _ => []
+  | _ :: xs, 0 => v :: xs
+  | x :: xs, k + 1 => x :: listSetAtR xs k v
+
+private def listGetR (l : List UInt64) (i : Nat) : Option UInt64 :=
+  match l, i with
+  | [], _ => none
+  | x :: _, 0 => some x
+  | _ :: xs, k + 1 => listGetR xs k
+
+private def listTakeFirstR (pred : UInt64 × List UInt8 → Bool) :
+    List (UInt64 × List UInt8) → Option ((UInt64 × List UInt8) × List (UInt64 × List UInt8))
+  | [] => none
+  | x :: xs =>
+      if pred x then some (x, xs)
+      else
+        match listTakeFirstR pred xs with
+        | none => none
+        | some (y, ys) => some (y, x :: ys)
+
+private def writeU32ValuesR : Memory → UInt64 → List UInt64 → Memory
+  | mem, _, [] => mem
+  | mem, base, v :: vs =>
+      writeU32ValuesR (mem.write32 base v.toUInt32) (base + 4) vs
+
 private def readUserBytesR (mem : Memory) (addr len : UInt64) : List UInt8 :=
   (List.range (min len Linux.keyMaxPayload).toNat).map
     (fun i => mem.read8 (addr + UInt64.ofNat i))
@@ -1008,6 +1038,13 @@ private structure RunnerProcess where
   kexecFileLoaded : Bool := false
   modules : List (String × UInt64) := []
   nextModuleId : UInt64 := 1
+  msgQueues : List MsgQueue := []
+  nextMsgId : UInt64 := 1
+  semSets : List SemSet := []
+  nextSemId : UInt64 := 1
+  shmSegs : List ShmSeg := []
+  nextShmId : UInt64 := 1
+  shmAttaches : List (UInt64 × UInt64 × UInt64) := []
   exitCode : Option UInt32 := none
 deriving Inhabited
 
@@ -9910,6 +9947,373 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                   proc := { proc with timexModes := modes, timexOffset := offset',
                                        timexStatus := status' }
                   st := { (s'.setReg (x 0) 0) with mem := mem }
+            else if nr == Linux.sysMsgget then
+              let key := s'.getReg (x 0)
+              let flags := s'.getReg (x 1)
+              if (flags &&& ~~~Linux.ipcGetFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let existing := if key == 0 then none else
+                  proc.msgQueues.find? (fun q => q.key == key)
+                match existing with
+                | some q =>
+                    if (flags &&& Linux.ipcCreat) != 0 &&
+                        (flags &&& Linux.ipcExcl) != 0 then
+                      st := s'.setReg (x 0) (errnoValue eexist)
+                    else st := s'.setReg (x 0) q.id
+                | none =>
+                    if key != 0 && (flags &&& Linux.ipcCreat) == 0 then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else
+                      let id := proc.nextMsgId
+                      let q : MsgQueue := {
+                        id := id
+                        key := key
+                        mode := flags &&& Linux.ipcModeMask
+                        qbytes := Linux.msgQueueBytes
+                        messages := [] }
+                      proc := { proc with
+                        msgQueues := proc.msgQueues ++ [q]
+                        nextMsgId := id + 1 }
+                      st := s'.setReg (x 0) id
+            else if nr == Linux.sysMsgctl then
+              let msqid := s'.getReg (x 0)
+              let cmd := s'.getReg (x 1)
+              let buf := s'.getReg (x 2)
+              match proc.msgQueues.find? (fun q => q.id == msqid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some q =>
+                  if cmd == Linux.ipcRmid then
+                    let queues' := proc.msgQueues.filter (fun e => e.id != msqid)
+                    proc := { proc with msgQueues := queues' }
+                    st := s'.setReg (x 0) 0
+                  else if cmd == Linux.ipcStat then
+                    if buf == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let mem := s'.mem.write64 buf q.key
+                      let mem := mem.write64 (buf + 8) q.mode
+                      let mem := mem.write64 (buf + 16) q.qbytes
+                      let mem := mem.write64 (buf + 24) (UInt64.ofNat q.messages.length)
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                  else if cmd == Linux.ipcSet then
+                    if buf == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let mode := (s'.mem.read64 buf) &&& Linux.ipcModeMask
+                      let q' := { q with mode := mode }
+                      let queues' := proc.msgQueues.map
+                        (fun e => if e.id == msqid then q' else e)
+                      proc := { proc with msgQueues := queues' }
+                      st := s'.setReg (x 0) 0
+                  else
+                    st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysMsgsnd then
+              let msqid := s'.getReg (x 0)
+              let msgp := s'.getReg (x 1)
+              let msgsz := s'.getReg (x 2)
+              let flags := s'.getReg (x 3)
+              match proc.msgQueues.find? (fun q => q.id == msqid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some q =>
+                  if msgp == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else if msgsz > Linux.msgMaxBytes then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if (flags &&& ~~~Linux.ipcNowait) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let mtype := s'.mem.read64 msgp
+                    let queued := q.messages.foldl (fun acc m => acc + m.2.length) 0
+                    if mtype == 0 then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if queued + msgsz.toNat > q.qbytes.toNat then
+                      st := s'.setReg (x 0) (errnoValue eagain)
+                    else
+                      let payload := readBytesAtMemR s'.mem (msgp + 8) msgsz.toNat
+                      let q' := { q with messages := q.messages ++ [(mtype, payload)] }
+                      let queues' := proc.msgQueues.map
+                        (fun e => if e.id == msqid then q' else e)
+                      proc := { proc with msgQueues := queues' }
+                      st := s'.setReg (x 0) 0
+            else if nr == Linux.sysMsgrcv then
+              let msqid := s'.getReg (x 0)
+              let msgp := s'.getReg (x 1)
+              let msgsz := s'.getReg (x 2)
+              let msgtyp := s'.getReg (x 3)
+              let flags := s'.getReg (x 4)
+              match proc.msgQueues.find? (fun q => q.id == msqid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some q =>
+                  if msgp == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else if (flags &&& ~~~(Linux.ipcNowait ||| Linux.msgNoerror |||
+                      Linux.msgExcept)) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let pred := fun (m : UInt64 × List UInt8) =>
+                      if msgtyp == 0 then true
+                      else if msgtyp >= 0x8000000000000000 then
+                        let mag := 0 - msgtyp
+                        m.1 <= mag
+                      else m.1 == msgtyp
+                    match listTakeFirstR pred q.messages with
+                    | none => st := s'.setReg (x 0) (errnoValue eagain)
+                    | some ((mtype, payload), rest) =>
+                        if msgsz.toNat < payload.length &&
+                            (flags &&& Linux.msgNoerror) == 0 then
+                          st := s'.setReg (x 0) (errnoValue e2big)
+                        else
+                          let takeLen := min msgsz.toNat payload.length
+                          let chunk := payload.take takeLen
+                          let mem := s'.mem.write64 msgp mtype
+                          let mem := writeBytesAtMem mem (msgp + 8) chunk
+                          let q' := { q with messages := rest }
+                          let queues' := proc.msgQueues.map
+                            (fun e => if e.id == msqid then q' else e)
+                          proc := { proc with msgQueues := queues' }
+                          st := { (s'.setReg (x 0) (UInt64.ofNat takeLen)) with mem := mem }
+            else if nr == Linux.sysSemget then
+              let key := s'.getReg (x 0)
+              let nsems := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if (flags &&& ~~~Linux.ipcGetFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let existing := if key == 0 then none else
+                  proc.semSets.find? (fun ss => ss.key == key)
+                match existing with
+                | some ss =>
+                    if (flags &&& Linux.ipcCreat) != 0 &&
+                        (flags &&& Linux.ipcExcl) != 0 then
+                      st := s'.setReg (x 0) (errnoValue eexist)
+                    else if nsems > UInt64.ofNat ss.values.length then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else st := s'.setReg (x 0) ss.id
+                | none =>
+                    if key != 0 && (flags &&& Linux.ipcCreat) == 0 then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if nsems == 0 || nsems > Linux.semMaxCount then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      let id := proc.nextSemId
+                      let vals := List.replicate nsems.toNat (0 : UInt64)
+                      let ss : SemSet := {
+                        id := id
+                        key := key
+                        mode := flags &&& Linux.ipcModeMask
+                        values := vals }
+                      proc := { proc with
+                        semSets := proc.semSets ++ [ss]
+                        nextSemId := id + 1 }
+                      st := s'.setReg (x 0) id
+            else if nr == Linux.sysSemctl then
+              let semid := s'.getReg (x 0)
+              let semnum := s'.getReg (x 1)
+              let cmd := s'.getReg (x 2)
+              let arg := s'.getReg (x 3)
+              match proc.semSets.find? (fun ss => ss.id == semid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some ss =>
+                  if cmd == Linux.ipcRmid then
+                    let sets' := proc.semSets.filter (fun e => e.id != semid)
+                    proc := { proc with semSets := sets' }
+                    st := s'.setReg (x 0) 0
+                  else if cmd == Linux.ipcStat then
+                    if arg == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let mem := s'.mem.write64 arg ss.key
+                      let mem := mem.write64 (arg + 8) ss.mode
+                      let mem := mem.write64 (arg + 16) (UInt64.ofNat ss.values.length)
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                  else if cmd == Linux.ipcSet then
+                    if arg == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let mode := (s'.mem.read64 arg) &&& Linux.ipcModeMask
+                      let ss' := { ss with mode := mode }
+                      let sets' := proc.semSets.map
+                        (fun e => if e.id == semid then ss' else e)
+                      proc := { proc with semSets := sets' }
+                      st := s'.setReg (x 0) 0
+                  else if cmd == Linux.semGetpid then
+                    st := s'.setReg (x 0) proc.pid
+                  else if cmd == Linux.semGetval then
+                    match listGetR ss.values semnum.toNat with
+                    | some v => st := s'.setReg (x 0) v
+                    | none => st := s'.setReg (x 0) (errnoValue einval)
+                  else if cmd == Linux.semSetval then
+                    if semnum >= UInt64.ofNat ss.values.length then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else if arg > Linux.semMaxValue then
+                      st := s'.setReg (x 0) (errnoValue erange)
+                    else
+                      let vals' := listSetAtR ss.values semnum.toNat arg
+                      let ss' := { ss with values := vals' }
+                      let sets' := proc.semSets.map
+                        (fun e => if e.id == semid then ss' else e)
+                      proc := { proc with semSets := sets' }
+                      st := s'.setReg (x 0) 0
+                  else if cmd == Linux.semGetall then
+                    if arg == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let mem := writeU32ValuesR s'.mem arg ss.values
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                  else if cmd == Linux.semSetall then
+                    if arg == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let vals := (List.range ss.values.length).map (fun i =>
+                        (s'.mem.read32 (arg + UInt64.ofNat (i * 4))).toUInt64)
+                      if vals.any (fun v => v > Linux.semMaxValue) then
+                        st := s'.setReg (x 0) (errnoValue erange)
+                      else
+                        let ss' := { ss with values := vals }
+                        let sets' := proc.semSets.map
+                          (fun e => if e.id == semid then ss' else e)
+                        proc := { proc with semSets := sets' }
+                        st := s'.setReg (x 0) 0
+                  else if cmd == Linux.semGetncnt || cmd == Linux.semGetzcnt then
+                    if semnum >= UInt64.ofNat ss.values.length then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else st := s'.setReg (x 0) 0
+                  else
+                    st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysSemtimedop || nr == Linux.sysSemop ||
+                nr == Linux.sysSemtimedopTime64 then
+              let semid := s'.getReg (x 0)
+              let sops := s'.getReg (x 1)
+              let nsops := s'.getReg (x 2)
+              match proc.semSets.find? (fun ss => ss.id == semid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some ss =>
+                  if nsops == 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else if nsops > Linux.semMaxOps then
+                    st := s'.setReg (x 0) (errnoValue e2big)
+                  else if sops == 0 then
+                    st := s'.setReg (x 0) (errnoValue efault)
+                  else
+                    let result : Except UInt64 (List UInt64) :=
+                      (List.range nsops.toNat).foldl (fun acc i =>
+                        match acc with
+                        | .error e => .error e
+                        | .ok vals =>
+                            let base := sops + UInt64.ofNat (i * Linux.semBufSize.toNat)
+                            let snum := (s'.mem.read32
+                              (base + Linux.semBufNumOffset)).toUInt64
+                            let raw := (s'.mem.read32
+                              (base + Linux.semBufOpOffset)).toUInt64
+                            match listGetR vals snum.toNat with
+                            | none => .error einval
+                            | some val =>
+                                if raw == 0 then
+                                  if val == 0 then .ok vals else .error eagain
+                                else if raw >= 0x80000000 then
+                                  let dec := 0x100000000 - raw
+                                  if val < dec then .error eagain
+                                  else .ok (listSetAtR vals snum.toNat (val - dec))
+                                else
+                                  if val + raw > Linux.semMaxValue then
+                                    .error eagain
+                                  else .ok (listSetAtR vals snum.toNat (val + raw)))
+                        (.ok ss.values)
+                    match result with
+                    | .error e => st := s'.setReg (x 0) (errnoValue e)
+                    | .ok vals' =>
+                        let ss' := { ss with values := vals' }
+                        let sets' := proc.semSets.map
+                          (fun e => if e.id == semid then ss' else e)
+                        proc := { proc with semSets := sets' }
+                        st := s'.setReg (x 0) 0
+            else if nr == Linux.sysShmget then
+              let key := s'.getReg (x 0)
+              let size := s'.getReg (x 1)
+              let flags := s'.getReg (x 2)
+              if (flags &&& ~~~Linux.ipcGetFlagsMask) != 0 then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let existing := if key == 0 then none else
+                  proc.shmSegs.find? (fun seg => seg.key == key)
+                match existing with
+                | some seg =>
+                    if (flags &&& Linux.ipcCreat) != 0 &&
+                        (flags &&& Linux.ipcExcl) != 0 then
+                      st := s'.setReg (x 0) (errnoValue eexist)
+                    else st := s'.setReg (x 0) seg.id
+                | none =>
+                    if key != 0 && (flags &&& Linux.ipcCreat) == 0 then
+                      st := s'.setReg (x 0) (errnoValue enoent)
+                    else if size == 0 || size > Linux.shmMaxSize then
+                      st := s'.setReg (x 0) (errnoValue einval)
+                    else
+                      let id := proc.nextShmId
+                      let seg : ShmSeg := {
+                        id := id
+                        key := key
+                        size := size
+                        mode := flags &&& Linux.ipcModeMask }
+                      proc := { proc with
+                        shmSegs := proc.shmSegs ++ [seg]
+                        nextShmId := id + 1 }
+                      st := s'.setReg (x 0) id
+            else if nr == Linux.sysShmctl then
+              let shmid := s'.getReg (x 0)
+              let cmd := s'.getReg (x 1)
+              let buf := s'.getReg (x 2)
+              match proc.shmSegs.find? (fun seg => seg.id == shmid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some seg =>
+                  if cmd == Linux.ipcRmid then
+                    proc := { proc with
+                      shmSegs := proc.shmSegs.filter (fun e => e.id != shmid)
+                      shmAttaches := proc.shmAttaches.filter (fun e => e.2.2 != shmid) }
+                    st := s'.setReg (x 0) 0
+                  else if cmd == Linux.ipcStat then
+                    if buf == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let mem := s'.mem.write64 buf seg.key
+                      let mem := mem.write64 (buf + 8) seg.size
+                      let mem := mem.write64 (buf + 16) seg.mode
+                      st := { (s'.setReg (x 0) 0) with mem := mem }
+                  else if cmd == Linux.ipcSet then
+                    if buf == 0 then
+                      st := s'.setReg (x 0) (errnoValue efault)
+                    else
+                      let mode := (s'.mem.read64 buf) &&& Linux.ipcModeMask
+                      let seg' := { seg with mode := mode }
+                      let segs' := proc.shmSegs.map
+                        (fun e => if e.id == shmid then seg' else e)
+                      proc := { proc with shmSegs := segs' }
+                      st := s'.setReg (x 0) 0
+                  else
+                    st := s'.setReg (x 0) (errnoValue einval)
+            else if nr == Linux.sysShmat then
+              let shmid := s'.getReg (x 0)
+              let flags := s'.getReg (x 2)
+              match proc.shmSegs.find? (fun seg => seg.id == shmid) with
+              | none => st := s'.setReg (x 0) (errnoValue einval)
+              | some _ =>
+                  if (flags &&& ~~~Linux.shmRdonly) != 0 then
+                    st := s'.setReg (x 0) (errnoValue einval)
+                  else
+                    let addr := Linux.shmAttachBase + shmid * Linux.shmAttachStride
+                    let attaches' := proc.shmAttaches ++ [(proc.pid, addr, shmid)]
+                    proc := { proc with shmAttaches := attaches' }
+                    st := s'.setReg (x 0) addr
+            else if nr == Linux.sysShmdt then
+              let shmaddr := s'.getReg (x 0)
+              if !(proc.shmAttaches.any (fun e =>
+                  e.1 == proc.pid && e.2.1 == shmaddr)) then
+                st := s'.setReg (x 0) (errnoValue einval)
+              else
+                let attaches' := proc.shmAttaches.filter (fun e =>
+                  !(e.1 == proc.pid && e.2.1 == shmaddr))
+                proc := { proc with shmAttaches := attaches' }
+                st := s'.setReg (x 0) 0
             else if nr == Linux.sysChroot then
               let pathPtr := s'.getReg (x 0)
               if proc.euid != 0 then

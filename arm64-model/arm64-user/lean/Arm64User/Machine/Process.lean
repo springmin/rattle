@@ -45,7 +45,7 @@ structure FutexWaiter where
   bitset : UInt64 := 0xFFFFFFFF
 deriving DecidableEq, Repr, Inhabited
 
-/-- A blocked wait4 waiter (parent pid, child filter, status/rusage user buffers). -/
+/-- A key-management record (serial, type, description, payload, keyring, revoked). -/
 structure KeyRecord where
   id : UInt64 := 0
   keyType : String := ""
@@ -55,6 +55,29 @@ structure KeyRecord where
   revoked : Bool := false
 deriving Inhabited
 
+structure MsgQueue where
+  id : UInt64 := 0
+  key : UInt64 := 0
+  mode : UInt64 := 0
+  qbytes : UInt64 := msgQueueBytes
+  messages : List (UInt64 × List UInt8) := []
+deriving Inhabited
+
+structure SemSet where
+  id : UInt64 := 0
+  key : UInt64 := 0
+  mode : UInt64 := 0
+  values : List UInt64 := []
+deriving Inhabited
+
+structure ShmSeg where
+  id : UInt64 := 0
+  key : UInt64 := 0
+  size : UInt64 := 0
+  mode : UInt64 := 0
+deriving Inhabited
+
+/-- A blocked wait4 waiter (parent pid, child filter, status/rusage user buffers). -/
 structure AioEvent where
   data : UInt64 := 0
   obj : UInt64 := 0
@@ -1226,6 +1249,13 @@ structure ProcessTable where
   kexecFileLoaded : Bool := false
   modules : List (String × UInt64) := []
   nextModuleId : UInt64 := 1
+  msgQueues : List MsgQueue := []
+  nextMsgId : UInt64 := 1
+  semSets : List SemSet := []
+  nextSemId : UInt64 := 1
+  shmSegs : List ShmSeg := []
+  nextShmId : UInt64 := 1
+  shmAttaches : List (UInt64 × UInt64 × UInt64) := []
 deriving Inhabited
 
 def ProcessTable.spawn (t : ProcessTable) (p : Process := {}) : ProcessTable × UInt64 :=
@@ -9960,6 +9990,371 @@ def ProcessTable.movePagesSyscall (t : ProcessTable) (pid targetPid count pagesP
                     cpu := { caller.machine.cpu with mem := mem' } } }
                   (t.replaceProcess pid caller', 0)
 
+private def listSetAt (l : List UInt64) (i : Nat) (v : UInt64) : List UInt64 :=
+  match l, i with
+  | [], _ => []
+  | _ :: xs, 0 => v :: xs
+  | x :: xs, k + 1 => x :: listSetAt xs k v
+
+private def listGet? (l : List UInt64) (i : Nat) : Option UInt64 :=
+  match l, i with
+  | [], _ => none
+  | x :: _, 0 => some x
+  | _ :: xs, k + 1 => listGet? xs k
+
+private def listTakeFirst (pred : UInt64 × List UInt8 → Bool) :
+    List (UInt64 × List UInt8) → Option ((UInt64 × List UInt8) × List (UInt64 × List UInt8))
+  | [] => none
+  | x :: xs =>
+      if pred x then some (x, xs)
+      else
+        match listTakeFirst pred xs with
+        | none => none
+        | some (y, ys) => some (y, x :: ys)
+
+private def msgPayloadBytes (qs : MsgQueue) : Nat :=
+  (qs.messages.map (fun m => m.2.length)).sum
+
+private def writeU32Values : Memory → UInt64 → List UInt64 → Memory
+  | mem, _, [] => mem
+  | mem, base, v :: vs =>
+      writeU32Values (mem.write32 base v.toUInt32) (base + 4) vs
+
+def ProcessTable.msgGetSyscall (t : ProcessTable) (pid key flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ =>
+      if (flags &&& ~~~ipcGetFlagsMask) != 0 then (t, errnoValue einval)
+      else
+        let existing := if key == 0 then none else
+          t.msgQueues.find? (fun q => q.key == key)
+        match existing with
+        | some q =>
+            if (flags &&& ipcCreat) != 0 && (flags &&& ipcExcl) != 0 then
+              (t, errnoValue eexist)
+            else (t, q.id)
+        | none =>
+            if key != 0 && (flags &&& ipcCreat) == 0 then
+              (t, errnoValue enoent)
+            else
+              let id := t.nextMsgId
+              let q : MsgQueue := {
+                id := id
+                key := key
+                mode := flags &&& ipcModeMask
+                qbytes := msgQueueBytes
+                messages := [] }
+              ({ t with msgQueues := t.msgQueues ++ [q], nextMsgId := id + 1 }, id)
+
+def ProcessTable.msgctlSyscall (t : ProcessTable) (pid msqid cmd buf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.msgQueues.find? (fun q => q.id == msqid) with
+      | none => (t, errnoValue einval)
+      | some q =>
+          if cmd == ipcRmid then
+            ({ t with msgQueues := t.msgQueues.filter (fun e => e.id != msqid) }, 0)
+          else if cmd == ipcStat then
+            if buf == 0 then (t, errnoValue efault)
+            else
+              let mem := p.machine.cpu.mem
+              let mem := mem.write64 buf q.key
+              let mem := mem.write64 (buf + 8) q.mode
+              let mem := mem.write64 (buf + 16) q.qbytes
+              let mem := mem.write64 (buf + 24) (UInt64.ofNat q.messages.length)
+              let p' := { p with machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem } } }
+              (t.replaceProcess pid p', 0)
+          else if cmd == ipcSet then
+            if buf == 0 then (t, errnoValue efault)
+            else
+              let mode := (p.machine.cpu.mem.read64 buf) &&& ipcModeMask
+              let q' := { q with mode := mode }
+              ({ t with msgQueues := t.msgQueues.map (fun e =>
+                  if e.id == msqid then q' else e) }, 0)
+          else (t, errnoValue einval)
+
+def ProcessTable.msgsndSyscall (t : ProcessTable) (pid msqid msgp msgsz flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.msgQueues.find? (fun q => q.id == msqid) with
+      | none => (t, errnoValue einval)
+      | some q =>
+          if msgp == 0 then (t, errnoValue efault)
+          else if msgsz > msgMaxBytes then (t, errnoValue einval)
+          else if (flags &&& ~~~ipcNowait) != 0 then (t, errnoValue einval)
+          else
+            let mem := p.machine.cpu.mem
+            let mtype := mem.read64 msgp
+            if mtype == 0 then (t, errnoValue einval)
+            else if msgPayloadBytes q + msgsz.toNat > q.qbytes.toNat then
+              (t, errnoValue eagain)
+            else
+              let payload := fdReadBytesAt mem (msgp + 8) msgsz.toNat
+              let q' := { q with messages := q.messages ++ [(mtype, payload)] }
+              ({ t with msgQueues := t.msgQueues.map (fun e =>
+                  if e.id == msqid then q' else e) }, 0)
+
+def ProcessTable.msgrcvSyscall (t : ProcessTable) (pid msqid msgp msgsz msgtyp flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.msgQueues.find? (fun q => q.id == msqid) with
+      | none => (t, errnoValue einval)
+      | some q =>
+          if msgp == 0 then (t, errnoValue efault)
+          else if (flags &&& ~~~(ipcNowait ||| msgNoerror ||| msgExcept)) != 0 then
+            (t, errnoValue einval)
+          else
+            let pred := fun (m : UInt64 × List UInt8) =>
+              if msgtyp == 0 then true
+              else if msgtyp >= 0x8000000000000000 then
+                let mag := 0 - msgtyp
+                m.1 <= mag
+              else m.1 == msgtyp
+            match listTakeFirst pred q.messages with
+            | none => (t, errnoValue eagain)
+            | some ((mtype, payload), rest) =>
+                if msgsz.toNat < payload.length && (flags &&& msgNoerror) == 0 then
+                  (t, errnoValue e2big)
+                else
+                  let takeLen := min msgsz.toNat payload.length
+                  let chunk := payload.take takeLen
+                  let mem := p.machine.cpu.mem
+                  let mem := mem.write64 msgp mtype
+                  let mem := fdWriteBytesAt mem (msgp + 8) chunk
+                  let p' := { p with machine := { p.machine with
+                    cpu := { p.machine.cpu with mem := mem } } }
+                  let q' := { q with messages := rest }
+                  let t1 := t.replaceProcess pid p'
+                  ({ t1 with msgQueues := t1.msgQueues.map (fun e =>
+                      if e.id == msqid then q' else e) }, UInt64.ofNat takeLen)
+
+def ProcessTable.semGetSyscall (t : ProcessTable) (pid key nsems flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ =>
+      if (flags &&& ~~~ipcGetFlagsMask) != 0 then (t, errnoValue einval)
+      else
+        let existing := if key == 0 then none else
+          t.semSets.find? (fun s => s.key == key)
+        match existing with
+        | some s =>
+            if (flags &&& ipcCreat) != 0 && (flags &&& ipcExcl) != 0 then
+              (t, errnoValue eexist)
+            else if nsems > UInt64.ofNat s.values.length then
+              (t, errnoValue einval)
+            else (t, s.id)
+        | none =>
+            if key != 0 && (flags &&& ipcCreat) == 0 then
+              (t, errnoValue enoent)
+            else if nsems == 0 || nsems > semMaxCount then
+              (t, errnoValue einval)
+            else
+              let id := t.nextSemId
+              let vals := List.replicate nsems.toNat (0 : UInt64)
+              let s : SemSet := {
+                id := id
+                key := key
+                mode := flags &&& ipcModeMask
+                values := vals }
+              ({ t with semSets := t.semSets ++ [s], nextSemId := id + 1 }, id)
+
+def ProcessTable.semctlSyscall (t : ProcessTable) (pid semid semnum cmd arg : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.semSets.find? (fun s => s.id == semid) with
+      | none => (t, errnoValue einval)
+      | some s =>
+          if cmd == ipcRmid then
+            ({ t with semSets := t.semSets.filter (fun e => e.id != semid) }, 0)
+          else if cmd == ipcStat then
+            if arg == 0 then (t, errnoValue efault)
+            else
+              let mem := p.machine.cpu.mem
+              let mem := mem.write64 arg s.key
+              let mem := mem.write64 (arg + 8) s.mode
+              let mem := mem.write64 (arg + 16) (UInt64.ofNat s.values.length)
+              let p' := { p with machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem } } }
+              (t.replaceProcess pid p', 0)
+          else if cmd == ipcSet then
+            if arg == 0 then (t, errnoValue efault)
+            else
+              let mode := (p.machine.cpu.mem.read64 arg) &&& ipcModeMask
+              let s' := { s with mode := mode }
+              ({ t with semSets := t.semSets.map (fun e =>
+                  if e.id == semid then s' else e) }, 0)
+          else if cmd == semGetpid then (t, pid)
+          else if cmd == semGetval then
+            match listGet? s.values semnum.toNat with
+            | some v => (t, v)
+            | none => (t, errnoValue einval)
+          else if cmd == semSetval then
+            if semnum >= UInt64.ofNat s.values.length then (t, errnoValue einval)
+            else if arg > semMaxValue then (t, errnoValue erange)
+            else
+              let vals' := listSetAt s.values semnum.toNat arg
+              let s' := { s with values := vals' }
+              ({ t with semSets := t.semSets.map (fun e =>
+                  if e.id == semid then s' else e) }, 0)
+          else if cmd == semGetall then
+            if arg == 0 then (t, errnoValue efault)
+            else
+              let mem := writeU32Values p.machine.cpu.mem arg s.values
+              let p' := { p with machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem } } }
+              (t.replaceProcess pid p', 0)
+          else if cmd == semSetall then
+            if arg == 0 then (t, errnoValue efault)
+            else
+              let mem := p.machine.cpu.mem
+              let vals := (List.range s.values.length).map (fun i =>
+                (mem.read32 (arg + UInt64.ofNat (i * 4))).toUInt64)
+              if vals.any (fun v => v > semMaxValue) then (t, errnoValue erange)
+              else
+                let s' := { s with values := vals }
+                ({ t with semSets := t.semSets.map (fun e =>
+                    if e.id == semid then s' else e) }, 0)
+          else if cmd == semGetncnt || cmd == semGetzcnt then
+            if semnum >= UInt64.ofNat s.values.length then (t, errnoValue einval)
+            else (t, 0)
+          else (t, errnoValue einval)
+
+def ProcessTable.semtimedopSyscall (t : ProcessTable) (pid semid sops nsops : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.semSets.find? (fun s => s.id == semid) with
+      | none => (t, errnoValue einval)
+      | some s =>
+          if nsops == 0 then (t, errnoValue einval)
+          else if nsops > semMaxOps then (t, errnoValue e2big)
+          else if sops == 0 then (t, errnoValue efault)
+          else
+            let mem := p.machine.cpu.mem
+            let result : Except UInt64 (List UInt64) :=
+              (List.range nsops.toNat).foldl (fun acc i =>
+                match acc with
+                | .error e => .error e
+                | .ok vals =>
+                    let base := sops + UInt64.ofNat (i * semBufSize.toNat)
+                    let snum := (mem.read32 (base + semBufNumOffset)).toUInt64
+                    let raw := (mem.read32 (base + semBufOpOffset)).toUInt64
+                    match listGet? vals snum.toNat with
+                    | none => .error einval
+                    | some val =>
+                        if raw == 0 then
+                          if val == 0 then .ok vals else .error eagain
+                        else if raw >= 0x80000000 then
+                          let dec := 0x100000000 - raw
+                          if val < dec then .error eagain
+                          else .ok (listSetAt vals snum.toNat (val - dec))
+                        else
+                          if val + raw > semMaxValue then .error eagain
+                          else .ok (listSetAt vals snum.toNat (val + raw)))
+                (.ok s.values)
+            match result with
+            | .error e => (t, errnoValue e)
+            | .ok vals' =>
+                let s' := { s with values := vals' }
+                ({ t with semSets := t.semSets.map (fun e =>
+                    if e.id == semid then s' else e) }, 0)
+
+def ProcessTable.shmGetSyscall (t : ProcessTable) (pid key size flags : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ =>
+      if (flags &&& ~~~ipcGetFlagsMask) != 0 then (t, errnoValue einval)
+      else
+        let existing := if key == 0 then none else
+          t.shmSegs.find? (fun s => s.key == key)
+        match existing with
+        | some s =>
+            if (flags &&& ipcCreat) != 0 && (flags &&& ipcExcl) != 0 then
+              (t, errnoValue eexist)
+            else (t, s.id)
+        | none =>
+            if key != 0 && (flags &&& ipcCreat) == 0 then
+              (t, errnoValue enoent)
+            else if size == 0 || size > shmMaxSize then
+              (t, errnoValue einval)
+            else
+              let id := t.nextShmId
+              let seg : ShmSeg := {
+                id := id
+                key := key
+                size := size
+                mode := flags &&& ipcModeMask }
+              ({ t with shmSegs := t.shmSegs ++ [seg], nextShmId := id + 1 }, id)
+
+def ProcessTable.shmctlSyscall (t : ProcessTable) (pid shmid cmd buf : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some p =>
+      match t.shmSegs.find? (fun s => s.id == shmid) with
+      | none => (t, errnoValue einval)
+      | some seg =>
+          if cmd == ipcRmid then
+            ({ t with shmSegs := t.shmSegs.filter (fun e => e.id != shmid),
+                       shmAttaches := t.shmAttaches.filter (fun e => e.2.2 != shmid) }, 0)
+          else if cmd == ipcStat then
+            if buf == 0 then (t, errnoValue efault)
+            else
+              let mem := p.machine.cpu.mem
+              let mem := mem.write64 buf seg.key
+              let mem := mem.write64 (buf + 8) seg.size
+              let mem := mem.write64 (buf + 16) seg.mode
+              let p' := { p with machine := { p.machine with
+                cpu := { p.machine.cpu with mem := mem } } }
+              (t.replaceProcess pid p', 0)
+          else if cmd == ipcSet then
+            if buf == 0 then (t, errnoValue efault)
+            else
+              let mode := (p.machine.cpu.mem.read64 buf) &&& ipcModeMask
+              let seg' := { seg with mode := mode }
+              ({ t with shmSegs := t.shmSegs.map (fun e =>
+                  if e.id == shmid then seg' else e) }, 0)
+          else (t, errnoValue einval)
+
+def ProcessTable.shmatSyscall (t : ProcessTable) (pid shmid shmaddr flags : UInt64) :
+    ProcessTable × UInt64 :=
+  let _ := shmaddr
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ =>
+      match t.shmSegs.find? (fun s => s.id == shmid) with
+      | none => (t, errnoValue einval)
+      | some _ =>
+          if (flags &&& ~~~shmRdonly) != 0 then (t, errnoValue einval)
+          else
+            let addr := shmAttachBase + shmid * shmAttachStride
+            ({ t with shmAttaches := t.shmAttaches ++ [(pid, addr, shmid)] }, addr)
+
+def ProcessTable.shmdtSyscall (t : ProcessTable) (pid shmaddr : UInt64) :
+    ProcessTable × UInt64 :=
+  match t.find? pid with
+  | none => (t, errnoValue esrch)
+  | some _ =>
+      if !(t.shmAttaches.any (fun e => e.1 == pid && e.2.1 == shmaddr)) then
+        (t, errnoValue einval)
+      else
+        let attaches' := t.shmAttaches.filter
+          (fun e => !(e.1 == pid && e.2.1 == shmaddr))
+        ({ t with shmAttaches := attaches' }, 0)
+
 def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) :
     ProcessTable × UInt64 :=
   match t.find? pid with
@@ -10328,7 +10723,20 @@ def ProcessTable.applySyscall (t : ProcessTable) (pid : UInt64) (sys : Syscall) 
       | .tkill tid signo => t.tkillSyscall tid signo
       | .tgkill tgid tid signo => t.tgkillSyscall tgid tid signo
       | .unknown nr a0 a1 a2 a3 a4 a5 =>
-          if nr == sysChroot then t.chrootSyscall pid a0
+          if nr == sysMsgget then t.msgGetSyscall pid a0 a1
+          else if nr == sysMsgctl then t.msgctlSyscall pid a0 a1 a2
+          else if nr == sysMsgrcv then t.msgrcvSyscall pid a0 a1 a2 a3 a4
+          else if nr == sysMsgsnd then t.msgsndSyscall pid a0 a1 a2 a3
+          else if nr == sysSemget then t.semGetSyscall pid a0 a1 a2
+          else if nr == sysSemctl then t.semctlSyscall pid a0 a1 a2 a3
+          else if nr == sysSemtimedop || nr == sysSemtimedopTime64 then
+            t.semtimedopSyscall pid a0 a1 a2
+          else if nr == sysSemop then t.semtimedopSyscall pid a0 a1 a2
+          else if nr == sysShmget then t.shmGetSyscall pid a0 a1 a2
+          else if nr == sysShmctl then t.shmctlSyscall pid a0 a1 a2
+          else if nr == sysShmat then t.shmatSyscall pid a0 a1 a2
+          else if nr == sysShmdt then t.shmdtSyscall pid a0
+          else if nr == sysChroot then t.chrootSyscall pid a0
           else if nr == sysPivotRoot then t.pivotRootSyscall pid a0 a1
           else if nr == sysSetns then t.setnsSyscall pid a0 a1
           else if nr == sysPtrace then t.ptraceSyscall pid a0 a1 a2 a3

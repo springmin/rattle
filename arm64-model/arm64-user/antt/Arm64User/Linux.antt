@@ -2404,3 +2404,98 @@ abbrev pub movePagesMaxCount : ℕ
 movePagesMaxCount = 1024
 abbrev pub movePagesMaxNode : ℕ
 movePagesMaxNode = 64
+
+abbrev pub sysMsgget : ℕ
+sysMsgget = 186
+abbrev pub sysMsgctl : ℕ
+sysMsgctl = 187
+abbrev pub sysMsgrcv : ℕ
+sysMsgrcv = 188
+abbrev pub sysMsgsnd : ℕ
+sysMsgsnd = 189
+abbrev pub sysSemget : ℕ
+sysSemget = 190
+abbrev pub sysSemctl : ℕ
+sysSemctl = 191
+abbrev pub sysSemtimedop : ℕ
+sysSemtimedop = 192
+abbrev pub sysSemop : ℕ
+sysSemop = 193
+abbrev pub sysShmget : ℕ
+sysShmget = 194
+abbrev pub sysShmctl : ℕ
+sysShmctl = 195
+abbrev pub sysShmat : ℕ
+sysShmat = 196
+abbrev pub sysShmdt : ℕ
+sysShmdt = 197
+abbrev pub sysSemtimedopTime64 : ℕ
+sysSemtimedopTime64 = 420
+abbrev pub ipcPrivate : ℕ
+ipcPrivate = 0
+abbrev pub ipcCreat : ℕ
+ipcCreat = 512
+abbrev pub ipcExcl : ℕ
+ipcExcl = 1024
+abbrev pub ipcNowait : ℕ
+ipcNowait = 2048
+abbrev pub ipcModeMask : ℕ
+ipcModeMask = 511
+abbrev pub ipcGetFlagsMask : ℕ
+ipcGetFlagsMask = 2047
+abbrev pub ipcRmid : ℕ
+ipcRmid = 0
+abbrev pub ipcSet : ℕ
+ipcSet = 1
+abbrev pub ipcStat : ℕ
+ipcStat = 2
+abbrev pub ipcInfo : ℕ
+ipcInfo = 3
+abbrev pub msgNoerror : ℕ
+msgNoerror = 4096
+abbrev pub msgExcept : ℕ
+msgExcept = 8192
+abbrev pub msgMaxBytes : ℕ
+msgMaxBytes = 8192
+abbrev pub msgQueueBytes : ℕ
+msgQueueBytes = 16384
+abbrev pub semGetpid : ℕ
+semGetpid = 11
+abbrev pub semGetval : ℕ
+semGetval = 12
+abbrev pub semGetall : ℕ
+semGetall = 13
+abbrev pub semGetncnt : ℕ
+semGetncnt = 14
+abbrev pub semGetzcnt : ℕ
+semGetzcnt = 15
+abbrev pub semSetval : ℕ
+semSetval = 16
+abbrev pub semSetall : ℕ
+semSetall = 17
+abbrev pub semMaxValue : ℕ
+semMaxValue = 32767
+abbrev pub semMaxCount : ℕ
+semMaxCount = 256
+abbrev pub semMaxOps : ℕ
+semMaxOps = 500
+abbrev pub semBufSize : ℕ
+semBufSize = 8
+abbrev pub semBufNumOffset : ℕ
+semBufNumOffset = 0
+abbrev pub semBufOpOffset : ℕ
+semBufOpOffset = 4
+abbrev pub shmRdonly : ℕ
+shmRdonly = 4096
+abbrev pub shmRnd : ℕ
+shmRnd = 8192
+abbrev pub shmRemap : ℕ
+shmRemap = 16384
+abbrev pub shmExec : ℕ
+shmExec = 32768
+abbrev pub shmAttachBase : ℕ
+shmAttachBase = 1073741824
+abbrev pub shmAttachStride : ℕ
+shmAttachStride = 4096
+abbrev pub shmMaxSize : ℕ
+shmMaxSize = 268435456

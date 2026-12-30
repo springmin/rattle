@@ -22,6 +22,11 @@ build_arch() {
 build() {
   build_arch armv8.1-a "$1" "$2"
 }
+# For large tests whose .text exceeds 4 KiB, place .data well past .text.
+build_wide() {
+  "$clang" --target=aarch64-linux-gnu -march=armv8.1-a -c "$1" -o "$2.o"
+  "$lld" -m aarch64linux -T "$here/syscalls/arm64-wide.ld" "$2.o" -o "$2"
+}
 
 # chip_id: MIDR/ID register profile values for default and --cpu profiles
 build_arch armv9-a+sve+sme "$here/chip/chip_id.S" "$tmp/chip_id"
@@ -717,6 +722,12 @@ build "$here/syscalls/admin.S" "$tmp/admin"
 set +e; "$runner" "$tmp/admin"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "admin failed: exit=$rc" >&2; exit 1; }
 echo "ok admin: exit=$rc"
+
+# sysv_ipc: msg/sem/shm SysV IPC core (QEMU self-skip)
+build_wide "$here/syscalls/sysv_ipc.S" "$tmp/sysv_ipc"
+set +e; "$runner" "$tmp/sysv_ipc"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sysv_ipc failed: exit=$rc" >&2; exit 1; }
+echo "ok sysv_ipc: exit=$rc"
 
 # utsname: sethostname/setdomainname privilege checks and uname stability
 build "$here/syscalls/utsname.S" "$tmp/utsname"

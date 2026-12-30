@@ -1383,4 +1383,55 @@ abbrev movePagesSupportedFlagsMask : UInt64 := 6
 abbrev movePagesMaxCount : UInt64 := 1024
 abbrev movePagesMaxNode : UInt64 := 64
 
+
+/-- SysV IPC core ABI constants. -/
+abbrev sysMsgget : UInt64 := 186
+abbrev sysMsgctl : UInt64 := 187
+abbrev sysMsgrcv : UInt64 := 188
+abbrev sysMsgsnd : UInt64 := 189
+abbrev sysSemget : UInt64 := 190
+abbrev sysSemctl : UInt64 := 191
+abbrev sysSemtimedop : UInt64 := 192
+abbrev sysSemop : UInt64 := 193
+abbrev sysShmget : UInt64 := 194
+abbrev sysShmctl : UInt64 := 195
+abbrev sysShmat : UInt64 := 196
+abbrev sysShmdt : UInt64 := 197
+abbrev sysSemtimedopTime64 : UInt64 := 420
+
+abbrev ipcPrivate : UInt64 := 0
+abbrev ipcCreat : UInt64 := 512
+abbrev ipcExcl : UInt64 := 1024
+abbrev ipcNowait : UInt64 := 2048
+abbrev ipcModeMask : UInt64 := 511
+abbrev ipcGetFlagsMask : UInt64 := 511 ||| 512 ||| 1024
+abbrev ipcRmid : UInt64 := 0
+abbrev ipcSet : UInt64 := 1
+abbrev ipcStat : UInt64 := 2
+abbrev ipcInfo : UInt64 := 3
+abbrev msgNoerror : UInt64 := 4096
+abbrev msgExcept : UInt64 := 8192
+abbrev msgMaxBytes : UInt64 := 8192
+abbrev msgQueueBytes : UInt64 := 16384
+abbrev semGetpid : UInt64 := 11
+abbrev semGetval : UInt64 := 12
+abbrev semGetall : UInt64 := 13
+abbrev semGetncnt : UInt64 := 14
+abbrev semGetzcnt : UInt64 := 15
+abbrev semSetval : UInt64 := 16
+abbrev semSetall : UInt64 := 17
+abbrev semMaxValue : UInt64 := 32767
+abbrev semMaxCount : UInt64 := 256
+abbrev semMaxOps : UInt64 := 500
+abbrev semBufSize : UInt64 := 8
+abbrev semBufNumOffset : UInt64 := 0
+abbrev semBufOpOffset : UInt64 := 4
+abbrev shmRdonly : UInt64 := 4096
+abbrev shmRnd : UInt64 := 8192
+abbrev shmRemap : UInt64 := 16384
+abbrev shmExec : UInt64 := 32768
+abbrev shmAttachBase : UInt64 := 1073741824
+abbrev shmAttachStride : UInt64 := 4096
+abbrev shmMaxSize : UInt64 := 268435456
+
 end Arm64User.Linux

@@ -640,6 +640,100 @@ abbrev pub movePagesMaxNode : ℕ
 movePagesMaxNode = 64
 abbrev pub statSIFDir : ℕ
 statSIFDir = 16384
+abbrev pub sysMsgget : ℕ
+sysMsgget = 186
+abbrev pub sysMsgctl : ℕ
+sysMsgctl = 187
+abbrev pub sysMsgrcv : ℕ
+sysMsgrcv = 188
+abbrev pub sysMsgsnd : ℕ
+sysMsgsnd = 189
+abbrev pub sysSemget : ℕ
+sysSemget = 190
+abbrev pub sysSemctl : ℕ
+sysSemctl = 191
+abbrev pub sysSemtimedop : ℕ
+sysSemtimedop = 192
+abbrev pub sysSemop : ℕ
+sysSemop = 193
+abbrev pub sysShmget : ℕ
+sysShmget = 194
+abbrev pub sysShmctl : ℕ
+sysShmctl = 195
+abbrev pub sysShmat : ℕ
+sysShmat = 196
+abbrev pub sysShmdt : ℕ
+sysShmdt = 197
+abbrev pub sysSemtimedopTime64 : ℕ
+sysSemtimedopTime64 = 420
+abbrev pub ipcPrivate : ℕ
+ipcPrivate = 0
+abbrev pub ipcCreat : ℕ
+ipcCreat = 512
+abbrev pub ipcExcl : ℕ
+ipcExcl = 1024
+abbrev pub ipcNowait : ℕ
+ipcNowait = 2048
+abbrev pub ipcModeMask : ℕ
+ipcModeMask = 511
+abbrev pub ipcGetFlagsMask : ℕ
+ipcGetFlagsMask = 2047
+abbrev pub ipcRmid : ℕ
+ipcRmid = 0
+abbrev pub ipcSet : ℕ
+ipcSet = 1
+abbrev pub ipcStat : ℕ
+ipcStat = 2
+abbrev pub ipcInfo : ℕ
+ipcInfo = 3
+abbrev pub msgNoerror : ℕ
+msgNoerror = 4096
+abbrev pub msgExcept : ℕ
+msgExcept = 8192
+abbrev pub msgMaxBytes : ℕ
+msgMaxBytes = 8192
+abbrev pub msgQueueBytes : ℕ
+msgQueueBytes = 16384
+abbrev pub semGetpid : ℕ
+semGetpid = 11
+abbrev pub semGetval : ℕ
+semGetval = 12
+abbrev pub semGetall : ℕ
+semGetall = 13
+abbrev pub semGetncnt : ℕ
+semGetncnt = 14
+abbrev pub semGetzcnt : ℕ
+semGetzcnt = 15
+abbrev pub semSetval : ℕ
+semSetval = 16
+abbrev pub semSetall : ℕ
+semSetall = 17
+abbrev pub semMaxValue : ℕ
+semMaxValue = 32767
+abbrev pub semMaxCount : ℕ
+semMaxCount = 256
+abbrev pub semMaxOps : ℕ
+semMaxOps = 500
+abbrev pub semBufSize : ℕ
+semBufSize = 8
+abbrev pub semBufNumOffset : ℕ
+semBufNumOffset = 0
+abbrev pub semBufOpOffset : ℕ
+semBufOpOffset = 4
+abbrev pub shmRdonly : ℕ
+shmRdonly = 4096
+abbrev pub shmRnd : ℕ
+shmRnd = 8192
+abbrev pub shmRemap : ℕ
+shmRemap = 16384
+abbrev pub shmExec : ℕ
+shmExec = 32768
+abbrev pub shmAttachBase : ℕ
+shmAttachBase = 1073741824
+abbrev pub shmAttachStride : ℕ
+shmAttachStride = 4096
+abbrev pub shmMaxSize : ℕ
+shmMaxSize = 268435456
 abbrev pub sysIoSetup : ℕ
 sysIoSetup = 0
 abbrev pub sysIoDestroy : ℕ
@@ -1209,6 +1303,62 @@ pub record InotifyState : Type 0 where
 unfoldable pub InotifyState-empty : InotifyState
 InotifyState-empty = record { nonblock = false; watches = noWatch; events = noEvent }
 
+pub data MsgList : Type 0 where
+  noMsg : MsgList
+  msgHere : (mtype mlen : ℕ) → MsgList → MsgList
+
+pub record MsgQueueState : Type 0 where
+  present : Bool
+  key : ℕ
+  mode : ℕ
+  qbytes : ℕ
+  messages : MsgList
+
+unfoldable pub MsgQueueState-empty : MsgQueueState
+MsgQueueState-empty = record { present = false; key = zero; mode = zero;
+  qbytes = msgQueueBytes; messages = noMsg }
+
+pub data SemList : Type 0 where
+  noSemVal : SemList
+  semVal : (value : ℕ) → SemList → SemList
+
+pub record SemSetState : Type 0 where
+  present : Bool
+  key : ℕ
+  mode : ℕ
+  values : SemList
+
+unfoldable pub SemSetState-empty : SemSetState
+SemSetState-empty = record { present = false; key = zero; mode = zero;
+  values = noSemVal }
+
+pub record ShmSegState : Type 0 where
+  present : Bool
+  key : ℕ
+  size : ℕ
+  mode : ℕ
+
+unfoldable pub ShmSegState-empty : ShmSegState
+ShmSegState-empty = record { present = false; key = zero; size = zero;
+  mode = zero }
+
+pub record MsgTakeResult : Type 0 where
+  found : Bool
+  mtype : ℕ
+  mlen : ℕ
+  rest : MsgList
+
+unfoldable pub MsgTakeResult-empty : MsgTakeResult
+MsgTakeResult-empty = record { found = false; mtype = zero; mlen = zero;
+  rest = noMsg }
+
+pub record SemOpResult : Type 0 where
+  err : ℕ
+  vals : SemList
+
+unfoldable pub SemOpResult-empty : SemOpResult
+SemOpResult-empty = record { err = zero; vals = noSemVal }
+
 pub record KeyState : Type 0 where
   present : Bool
   keyType : ℕ
@@ -1457,6 +1607,13 @@ pub record Table : Type 0 where
   kexecFileLoaded : Bool
   modules : (nameId : ℕ) → ℕ
   nextModuleId : ℕ
+  msgQueues : (msgId : ℕ) → MsgQueueState
+  nextMsgId : ℕ
+  semSets : (semId : ℕ) → SemSetState
+  nextSemId : ℕ
+  shmSegs : (shmId : ℕ) → ShmSegState
+  nextShmId : ℕ
+  shmAttaches : (addr : ℕ) → ℕ
 
 unfoldable pub Table-empty : Table
 Table-empty = record {
@@ -1518,7 +1675,14 @@ Table-empty = record {
   kexecLoaded = false;
   kexecFileLoaded = false;
   modules = λ _. zero;
-  nextModuleId = one }
+  nextModuleId = one;
+  msgQueues = λ _. MsgQueueState-empty;
+  nextMsgId = one;
+  semSets = λ _. SemSetState-empty;
+  nextSemId = one;
+  shmSegs = λ _. ShmSegState-empty;
+  nextShmId = one;
+  shmAttaches = λ _. zero }
 
 unfoldable pub Table-initial : Table
 Table-initial = record {
@@ -1580,7 +1744,14 @@ Table-initial = record {
   kexecLoaded = false;
   kexecFileLoaded = false;
   modules = λ _. zero;
-  nextModuleId = one }
+  nextModuleId = one;
+  msgQueues = λ _. MsgQueueState-empty;
+  nextMsgId = one;
+  semSets = λ _. SemSetState-empty;
+  nextSemId = one;
+  shmSegs = λ _. ShmSegState-empty;
+  nextShmId = one;
+  shmAttaches = λ _. zero }
 
 unfoldable pub Table-putCurrent : (t : Table) (p : Process) → Table
 Table-putCurrent t p =
@@ -1820,6 +1991,18 @@ pub data SyscallName : Type 0 where
   finitModule : SyscallName
   deleteModule : SyscallName
   movePages : SyscallName
+  msgget : SyscallName
+  msgctl : SyscallName
+  msgrcv : SyscallName
+  msgsnd : SyscallName
+  semget : SyscallName
+  semctl : SyscallName
+  semtimedop : SyscallName
+  semop : SyscallName
+  shmget : SyscallName
+  shmctl : SyscallName
+  shmat : SyscallName
+  shmdt : SyscallName
   unknown : SyscallName
 
 
@@ -1975,7 +2158,20 @@ decodeSyscall number =
   (cond (natEq number 105) initModule
   (cond (natEq number 313) finitModule
   (cond (natEq number 106) deleteModule
-  (cond (natEq number 239) movePages unknown))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (cond (natEq number 239) movePages
+  (cond (natEq number 186) msgget
+  (cond (natEq number 187) msgctl
+  (cond (natEq number 188) msgrcv
+  (cond (natEq number 189) msgsnd
+  (cond (natEq number 190) semget
+  (cond (natEq number 191) semctl
+  (cond (natEq number 192) semtimedop
+  (cond (natEq number 193) semop
+  (cond (natEq number 194) shmget
+  (cond (natEq number 195) shmctl
+  (cond (natEq number 196) shmat
+  (cond (natEq number 197) shmdt
+  (cond (natEq number 420) semtimedop unknown)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 -- Dispatcher helpers per file-descriptor kind.
 unfoldable pub Table-putCurrentAndFileRead : (t : Table) (c : Call) (fileId : ℕ) → Table × ℕ
@@ -5628,6 +5824,350 @@ SysMovePages t c =
        (t, errnoValue 3))
     (t, errnoValue 22)
 
+unfoldable pub MsgList-length : (ms : MsgList) → ℕ
+MsgList-length noMsg = zero
+MsgList-length (msgHere _ _ rest) = MsgList-length rest + one
+
+unfoldable pub MsgList-totalLen : (ms : MsgList) → ℕ
+MsgList-totalLen noMsg = zero
+MsgList-totalLen (msgHere _ mlen rest) = MsgList-totalLen rest + mlen
+
+unfoldable pub MsgList-append : (ms add : MsgList) → MsgList
+MsgList-append noMsg add = add
+MsgList-append (msgHere mt ml rest) add = msgHere mt ml (MsgList-append rest add)
+
+unfoldable pub MsgList-findRemove : (ms : MsgList) (typ : ℕ) → MsgTakeResult
+MsgList-findRemove noMsg typ = MsgTakeResult-empty
+MsgList-findRemove (msgHere mt ml rest) typ =
+  cond (cond (natEq typ zero) true (natEq mt typ))
+    (record MsgTakeResult-empty {
+      found = true; mtype = mt; mlen = ml; rest = rest })
+    (let r = MsgList-findRemove rest typ in
+     cond r.found
+       (record { found = true; mtype = r.mtype; mlen = r.mlen;
+         rest = msgHere mt ml r.rest })
+       MsgTakeResult-empty)
+
+unfoldable pub MsgFindByKey : (t : Table) (key fuel id : ℕ) → ℕ
+MsgFindByKey t key zero id = zero
+MsgFindByKey t key (suc k) id =
+  let q = t.msgQueues id in
+  cond q.present
+    (cond (natEq q.key key) id (MsgFindByKey t key k (id + one)))
+    (MsgFindByKey t key k (id + one))
+
+unfoldable pub SemList-length : (vs : SemList) → ℕ
+SemList-length noSemVal = zero
+SemList-length (semVal _ rest) = SemList-length rest + one
+
+unfoldable pub SemList-get : (vs : SemList) (i : ℕ) → ℕ
+SemList-get noSemVal i = zero
+SemList-get (semVal v rest) zero = v
+SemList-get (semVal _ rest) (suc k) = SemList-get rest k
+
+unfoldable pub SemList-set : (vs : SemList) (i v : ℕ) → SemList
+SemList-set noSemVal i v = noSemVal
+SemList-set (semVal _ rest) zero v = semVal v rest
+SemList-set (semVal x rest) (suc k) v = semVal x (SemList-set rest k v)
+
+unfoldable pub SemList-zeros : (n : ℕ) → SemList
+SemList-zeros zero = noSemVal
+SemList-zeros (suc k) = semVal zero (SemList-zeros k)
+
+unfoldable pub SemList-anyGt : (vs : SemList) (limit : ℕ) → Bool
+SemList-anyGt noSemVal limit = false
+SemList-anyGt (semVal v rest) limit =
+  cond (natLe (limit + one) v) true (SemList-anyGt rest limit)
+
+unfoldable pub SemList-writeMem : (mem : Memory) (base : ℕ) (vs : SemList) → Memory
+SemList-writeMem mem base noSemVal = mem
+SemList-writeMem mem base (semVal v rest) =
+  SemList-writeMem (Memory-write mem base v) (base + one) rest
+
+unfoldable pub SemList-readMem : (mem : Memory) (base n : ℕ) → SemList
+SemList-readMem mem base zero = noSemVal
+SemList-readMem mem base (suc k) =
+  semVal (Memory-read mem base) (SemList-readMem mem (base + one) k)
+
+unfoldable pub SemOpsApply : (mem : Memory) (sops : ℕ) (vals : SemList)
+    (fuel i : ℕ) → SemOpResult
+SemOpsApply mem sops vals zero i = record { err = zero; vals = vals }
+SemOpsApply mem sops vals (suc k) i =
+  let base = sops + i * 2 in
+  let snum = Memory-read mem base in
+  let raw = Memory-read mem (base + one) in
+  cond (natLe (SemList-length vals) snum)
+    (record { err = errnoValue 22; vals = vals })
+    (let cur = SemList-get vals snum in
+     cond (natEq raw zero)
+       (cond (natEq cur zero)
+         (SemOpsApply mem sops vals k (i + one))
+         (record { err = errnoValue 11; vals = vals }))
+       (cond (natLe 2147483648 raw)
+         (let dec = 4294967296 - raw in
+          cond (natLe cur (dec - one))
+            (record { err = errnoValue 11; vals = vals })
+            (SemOpsApply mem sops (SemList-set vals snum (cur - dec)) k (i + one)))
+         (cond (natLe (semMaxValue + one) (cur + raw))
+           (record { err = errnoValue 11; vals = vals })
+           (SemOpsApply mem sops (SemList-set vals snum (cur + raw)) k (i + one)))))
+
+unfoldable pub SemFindByKey : (t : Table) (key fuel id : ℕ) → ℕ
+SemFindByKey t key zero id = zero
+SemFindByKey t key (suc k) id =
+  let ss = t.semSets id in
+  cond ss.present
+    (cond (natEq ss.key key) id (SemFindByKey t key k (id + one)))
+    (SemFindByKey t key k (id + one))
+
+unfoldable pub ShmFindByKey : (t : Table) (key fuel id : ℕ) → ℕ
+ShmFindByKey t key zero id = zero
+ShmFindByKey t key (suc k) id =
+  let seg = t.shmSegs id in
+  cond seg.present
+    (cond (natEq seg.key key) id (ShmFindByKey t key k (id + one)))
+    (ShmFindByKey t key k (id + one))
+
+unfoldable pub Table-msgSet : (t : Table) (id : ℕ) (q : MsgQueueState) → Table
+Table-msgSet t id q =
+  record t { msgQueues = λ x. cond (natEq x id) q (t.msgQueues x) }
+
+unfoldable pub Table-semSet : (t : Table) (id : ℕ) (ss : SemSetState) → Table
+Table-semSet t id ss =
+  record t { semSets = λ x. cond (natEq x id) ss (t.semSets x) }
+
+unfoldable pub Table-shmSet : (t : Table) (id : ℕ) (seg : ShmSegState) → Table
+Table-shmSet t id seg =
+  record t { shmSegs = λ x. cond (natEq x id) seg (t.shmSegs x) }
+
+unfoldable pub Table-shmAttachSet : (t : Table) (addr value : ℕ) → Table
+Table-shmAttachSet t addr value =
+  record t { shmAttaches = λ x. cond (natEq x addr) value (t.shmAttaches x) }
+
+unfoldable pub SysMsgget : (t : Table) (c : Call) → Table × ℕ
+SysMsgget t c =
+  cond (natEq (bit_and c.a1 (18446744073709551615 - ipcGetFlagsMask)) zero)
+    (let existing = cond (natEq c.a0 zero) zero
+       (MsgFindByKey t c.a0 t.nextMsgId one) in
+     cond (natEq existing zero)
+       (cond (cond (natEq c.a0 zero) false
+               (natEq (bit_and c.a1 ipcCreat) zero))
+         (t, errnoValue 2)
+         (let id = t.nextMsgId in
+          let q = record MsgQueueState-empty {
+            present = true; key = c.a0; mode = bit_and c.a1 ipcModeMask } in
+          (Table-msgSet (record t { nextMsgId = id + one }) id q, id)))
+       (cond (cond (natEq (bit_and c.a1 ipcCreat) zero) false
+               (cond (natEq (bit_and c.a1 ipcExcl) zero) false true))
+         (t, errnoValue 17)
+         (t, existing)))
+    (t, errnoValue 22)
+
+unfoldable pub SysMsgctl : (t : Table) (c : Call) → Table × ℕ
+SysMsgctl t c =
+  let q = t.msgQueues c.a0 in
+  cond q.present
+    (cond (natEq c.a1 ipcRmid)
+      (Table-msgSet t c.a0 MsgQueueState-empty, zero)
+      (cond (natEq c.a1 ipcStat)
+        (cond (natEq c.a2 zero) (t, errnoValue 14)
+          (let mem = Memory-write (Memory-write (Memory-write (Memory-write
+                t.current.memory c.a2 q.key) (c.a2 + one) q.mode)
+                (c.a2 + 2) q.qbytes) (c.a2 + 3) (MsgList-length q.messages) in
+           (Table-putCurrent t (Process-setMemory t.current mem), zero)))
+        (cond (natEq c.a1 ipcSet)
+          (cond (natEq c.a2 zero) (t, errnoValue 14)
+            (let q' = record q { mode = bit_and (Memory-read t.current.memory c.a2) ipcModeMask } in
+             (Table-msgSet t c.a0 q', zero)))
+          (t, errnoValue 22))))
+    (t, errnoValue 22)
+
+unfoldable pub SysMsgsnd : (t : Table) (c : Call) → Table × ℕ
+SysMsgsnd t c =
+  let q = t.msgQueues c.a0 in
+  cond q.present
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (cond (natLe msgMaxBytes c.a2) (t, errnoValue 22)
+        (cond (natEq (bit_and c.a3 (18446744073709551615 - ipcNowait)) zero)
+          (let mtype = Memory-read t.current.memory c.a1 in
+           cond (natEq mtype zero) (t, errnoValue 22)
+             (cond (natLe (q.qbytes + one) (MsgList-totalLen q.messages + c.a2))
+               (t, errnoValue 11)
+               (let q' = record q {
+                 messages = MsgList-append q.messages (msgHere mtype c.a2 noMsg) } in
+                (Table-msgSet t c.a0 q', zero))))
+          (t, errnoValue 22))))
+    (t, errnoValue 22)
+
+unfoldable pub SysMsgrcv : (t : Table) (c : Call) → Table × ℕ
+SysMsgrcv t c =
+  let q = t.msgQueues c.a0 in
+  cond q.present
+    (cond (natEq c.a1 zero) (t, errnoValue 14)
+      (cond (natEq (bit_and c.a4 (18446744073709551615 - bit_or (bit_or ipcNowait msgNoerror) msgExcept)) zero)
+        (let r = MsgList-findRemove q.messages c.a3 in
+         cond r.found
+           (cond (cond (natLe r.mlen c.a2) false
+                   (cond (natEq (bit_and c.a4 msgNoerror) zero) true false))
+             (t, errnoValue 7)
+             (let takeLen = min c.a2 r.mlen in
+              let mem = Memory-write t.current.memory c.a1 r.mtype in
+              let t1 = Table-putCurrent t (Process-setMemory t.current mem) in
+              let q' = record q { messages = r.rest } in
+              (Table-msgSet t1 c.a0 q', takeLen)))
+           (t, errnoValue 11))
+        (t, errnoValue 22)))
+    (t, errnoValue 22)
+
+unfoldable pub SysSemget : (t : Table) (c : Call) → Table × ℕ
+SysSemget t c =
+  cond (natEq (bit_and c.a2 (18446744073709551615 - ipcGetFlagsMask)) zero)
+    (let existing = cond (natEq c.a0 zero) zero
+       (SemFindByKey t c.a0 t.nextSemId one) in
+     cond (natEq existing zero)
+       (cond (cond (natEq c.a0 zero) false
+               (natEq (bit_and c.a2 ipcCreat) zero))
+         (t, errnoValue 2)
+         (cond (cond (natEq c.a1 zero) true
+                 (natLe (semMaxCount + one) c.a1))
+           (t, errnoValue 22)
+           (let id = t.nextSemId in
+            let ss = record SemSetState-empty {
+              present = true; key = c.a0; mode = bit_and c.a2 ipcModeMask;
+              values = SemList-zeros c.a1 } in
+            (Table-semSet (record t { nextSemId = id + one }) id ss, id))))
+       (cond (cond (natEq (bit_and c.a2 ipcCreat) zero) false
+               (cond (natEq (bit_and c.a2 ipcExcl) zero) false true))
+         (t, errnoValue 17)
+         (cond (natLe (SemList-length (t.semSets existing).values + one) c.a1)
+           (t, errnoValue 22)
+           (t, existing))))
+    (t, errnoValue 22)
+
+unfoldable pub SysSemctl : (t : Table) (c : Call) → Table × ℕ
+SysSemctl t c =
+  let ss = t.semSets c.a0 in
+  cond ss.present
+    (cond (natEq c.a2 ipcRmid)
+      (Table-semSet t c.a0 SemSetState-empty, zero)
+      (cond (natEq c.a2 ipcStat)
+        (cond (natEq c.a3 zero) (t, errnoValue 14)
+          (let mem = Memory-write (Memory-write (Memory-write t.current.memory
+                c.a3 ss.key) (c.a3 + one) ss.mode) (c.a3 + 2)
+                (SemList-length ss.values) in
+           (Table-putCurrent t (Process-setMemory t.current mem), zero)))
+        (cond (natEq c.a2 ipcSet)
+          (cond (natEq c.a3 zero) (t, errnoValue 14)
+            (let ss' = record ss {
+              mode = bit_and (Memory-read t.current.memory c.a3) ipcModeMask } in
+             (Table-semSet t c.a0 ss', zero)))
+          (cond (natEq c.a2 semGetpid) (t, t.current.pid)
+            (cond (natEq c.a2 semGetval)
+              (cond (natLe (SemList-length ss.values) c.a1)
+                (t, errnoValue 22)
+                (t, SemList-get ss.values c.a1))
+              (cond (natEq c.a2 semSetval)
+                (cond (natLe (SemList-length ss.values) c.a1)
+                  (t, errnoValue 22)
+                  (cond (natLe (semMaxValue + one) c.a3)
+                    (t, errnoValue 34)
+                    (let ss' = record ss {
+                      values = SemList-set ss.values c.a1 c.a3 } in
+                     (Table-semSet t c.a0 ss', zero))))
+                (cond (natEq c.a2 semGetall)
+                  (cond (natEq c.a3 zero) (t, errnoValue 14)
+                    (let mem = SemList-writeMem t.current.memory c.a3 ss.values in
+                     (Table-putCurrent t (Process-setMemory t.current mem), zero)))
+                  (cond (natEq c.a2 semSetall)
+                    (cond (natEq c.a3 zero) (t, errnoValue 14)
+                      (let vals = SemList-readMem t.current.memory c.a3
+                         (SemList-length ss.values) in
+                       cond (SemList-anyGt vals semMaxValue)
+                         (t, errnoValue 34)
+                         (let ss' = record ss { values = vals } in
+                          (Table-semSet t c.a0 ss', zero))))
+                    (cond (cond (natEq c.a2 semGetncnt) true
+                            (natEq c.a2 semGetzcnt))
+                      (cond (natLe (SemList-length ss.values) c.a1)
+                        (t, errnoValue 22)
+                        (t, zero))
+                      (t, errnoValue 22))))))))))
+    (t, errnoValue 22)
+
+unfoldable pub SysSemtimedop : (t : Table) (c : Call) → Table × ℕ
+SysSemtimedop t c =
+  let ss = t.semSets c.a0 in
+  cond ss.present
+    (cond (natEq c.a2 zero) (t, errnoValue 22)
+      (cond (natLe (semMaxOps + one) c.a2) (t, errnoValue 7)
+        (cond (natEq c.a1 zero) (t, errnoValue 14)
+          (let res = SemOpsApply t.current.memory c.a1 ss.values c.a2 zero in
+           cond (natEq res.err zero)
+             (Table-semSet t c.a0 (record ss { values = res.vals }), zero)
+             (t, res.err)))))
+    (t, errnoValue 22)
+
+unfoldable pub SysSemop : (t : Table) (c : Call) → Table × ℕ
+SysSemop t c = SysSemtimedop t c
+
+unfoldable pub SysShmget : (t : Table) (c : Call) → Table × ℕ
+SysShmget t c =
+  cond (natEq (bit_and c.a2 (18446744073709551615 - ipcGetFlagsMask)) zero)
+    (let existing = cond (natEq c.a0 zero) zero
+       (ShmFindByKey t c.a0 t.nextShmId one) in
+     cond (natEq existing zero)
+       (cond (cond (natEq c.a0 zero) false
+               (natEq (bit_and c.a2 ipcCreat) zero))
+         (t, errnoValue 2)
+         (cond (cond (natEq c.a1 zero) true
+                 (natLe (shmMaxSize + one) c.a1))
+           (t, errnoValue 22)
+           (let id = t.nextShmId in
+            let seg = record ShmSegState-empty {
+              present = true; key = c.a0; size = c.a1;
+              mode = bit_and c.a2 ipcModeMask } in
+            (Table-shmSet (record t { nextShmId = id + one }) id seg, id))))
+       (cond (cond (natEq (bit_and c.a2 ipcCreat) zero) false
+               (cond (natEq (bit_and c.a2 ipcExcl) zero) false true))
+         (t, errnoValue 17)
+         (t, existing)))
+    (t, errnoValue 22)
+
+unfoldable pub SysShmctl : (t : Table) (c : Call) → Table × ℕ
+SysShmctl t c =
+  let seg = t.shmSegs c.a0 in
+  cond seg.present
+    (cond (natEq c.a1 ipcRmid)
+      (Table-shmSet t c.a0 ShmSegState-empty, zero)
+      (cond (natEq c.a1 ipcStat)
+        (cond (natEq c.a2 zero) (t, errnoValue 14)
+          (let mem = Memory-write (Memory-write (Memory-write t.current.memory
+                c.a2 seg.key) (c.a2 + one) seg.size) (c.a2 + 2) seg.mode in
+           (Table-putCurrent t (Process-setMemory t.current mem), zero)))
+        (cond (natEq c.a1 ipcSet)
+          (cond (natEq c.a2 zero) (t, errnoValue 14)
+            (let seg' = record seg {
+              mode = bit_and (Memory-read t.current.memory c.a2) ipcModeMask } in
+             (Table-shmSet t c.a0 seg', zero)))
+          (t, errnoValue 22))))
+    (t, errnoValue 22)
+
+unfoldable pub SysShmat : (t : Table) (c : Call) → Table × ℕ
+SysShmat t c =
+  let seg = t.shmSegs c.a0 in
+  cond seg.present
+    (cond (natEq (bit_and c.a2 (18446744073709551615 - shmRdonly)) zero)
+      (let addr = shmAttachBase + c.a0 * shmAttachStride in
+       (Table-shmAttachSet t addr (c.a0 + one), addr))
+      (t, errnoValue 22))
+    (t, errnoValue 22)
+
+unfoldable pub SysShmdt : (t : Table) (c : Call) → Table × ℕ
+SysShmdt t c =
+  cond (natEq (t.shmAttaches c.a0) zero)
+    (t, errnoValue 22)
+    (Table-shmAttachSet t c.a0 zero, zero)
+
 unfoldable pub dispatch : (t : Table) (c : Call) (name : SyscallName) → Table × ℕ
 dispatch t c read = SysRead t c
 dispatch t c write = SysWrite t c
@@ -5761,6 +6301,18 @@ dispatch t c initModule = SysInitModule t c
 dispatch t c finitModule = SysFinitModule t c
 dispatch t c deleteModule = SysDeleteModule t c
 dispatch t c movePages = SysMovePages t c
+dispatch t c msgget = SysMsgget t c
+dispatch t c msgctl = SysMsgctl t c
+dispatch t c msgrcv = SysMsgrcv t c
+dispatch t c msgsnd = SysMsgsnd t c
+dispatch t c semget = SysSemget t c
+dispatch t c semctl = SysSemctl t c
+dispatch t c semtimedop = SysSemtimedop t c
+dispatch t c semop = SysSemop t c
+dispatch t c shmget = SysShmget t c
+dispatch t c shmctl = SysShmctl t c
+dispatch t c shmat = SysShmat t c
+dispatch t c shmdt = SysShmdt t c
 dispatch t c unknown = (t, errnoValue 38)
 
 unfoldable pub runSyscall : (t : Table) (c : Call) → Table × ℕ
@@ -26581,3 +27133,357 @@ unfolding runSyscall decodeSyscall dispatch SysMovePages
   natEq natLe errnoValue demoAdTable demoTable Table-initial
   Process-initial Process-empty s0 demoFds demoAdMemory callAdMoveBadNode
 run_ad_move_bad_node = refl
+
+unfoldable pub demoIpcMemory : Memory
+demoIpcMemory =
+  let m = Memory-write s0 1000 10 in
+  let m = Memory-write m 1010 20 in
+  let m = Memory-write m 1100 0 in
+  let m = Memory-write m 1101 3 in
+  let m = Memory-write m 1102 1 in
+  let m = Memory-write m 1103 4294967295 in
+  let m = Memory-write m 1200 9 in
+  let m = Memory-write m 1201 1 in
+  let m = Memory-write m 1300 0 in
+  let m = Memory-write m 1301 4294967295 in
+  let m = Memory-write m 1400 0 in
+  let m = Memory-write m 1500 7 in
+  let m = Memory-write m 1501 8 in
+  let m = Memory-write m 1510 40000 in
+  let m = Memory-write m 1511 1 in
+  let m = Memory-write m 1610 511 in
+  let m = Memory-write m 1640 511 in
+  m
+
+unfoldable pub demoIpcTable : Table
+demoIpcTable = record demoTable {
+  current = record demoTable.current { memory = demoIpcMemory } }
+
+unfoldable pub callIpcMsggetPrivate : Call
+callIpcMsggetPrivate = record { number = 186; a0 = zero; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcMsggetKeyed : Call
+callIpcMsggetKeyed = record { number = 186; a0 = 4370; a1 = 896; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcMsgsnd : Call
+callIpcMsgsnd = record { number = 189; a0 = one; a1 = 1000; a2 = 5; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIpcMsgrcv : Call
+callIpcMsgrcv = record { number = 188; a0 = one; a1 = 1620; a2 = 16; a3 = 10;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIpcMsgrcvSmall : Call
+callIpcMsgrcvSmall = record { number = 188; a0 = one; a1 = 1620; a2 = 3;
+  a3 = 10; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcMsgctlStat : Call
+callIpcMsgctlStat = record { number = 187; a0 = one; a1 = ipcStat; a2 = 1600;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemget : Call
+callIpcSemget = record { number = 190; a0 = zero; a1 = 2; a2 = 896; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemSetval : Call
+callIpcSemSetval = record { number = 191; a0 = one; a1 = zero; a2 = semSetval;
+  a3 = 5; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemGetval : Call
+callIpcSemGetval = record { number = 191; a0 = one; a1 = zero; a2 = semGetval;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemSetall : Call
+callIpcSemSetall = record { number = 191; a0 = one; a1 = zero; a2 = semSetall;
+  a3 = 1500; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemGetall : Call
+callIpcSemGetall = record { number = 191; a0 = one; a1 = zero; a2 = semGetall;
+  a3 = 1630; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemop : Call
+callIpcSemop = record { number = 193; a0 = one; a1 = 1100; a2 = 2; a3 = zero;
+  a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemopBadNum : Call
+callIpcSemopBadNum = record { number = 193; a0 = one; a1 = 1200; a2 = 1;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcSemtimedop64 : Call
+callIpcSemtimedop64 = record { number = 420; a0 = one; a1 = 1100; a2 = 2;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcShmget : Call
+callIpcShmget = record { number = 194; a0 = zero; a1 = 4096; a2 = 896;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcShmat : Call
+callIpcShmat = record { number = 196; a0 = one; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcShmdt : Call
+callIpcShmdt = record { number = 197; a0 = 1073745920; a1 = zero; a2 = zero;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub callIpcShmctlStat : Call
+callIpcShmctlStat = record { number = 195; a0 = one; a1 = ipcStat; a2 = 1600;
+  a3 = zero; a4 = zero; a5 = zero }
+
+unfoldable pub afterIpcMsgget : Table
+afterIpcMsgget = (runSyscall demoIpcTable callIpcMsggetPrivate).0
+
+unfoldable pub afterIpcMsgsnd : Table
+afterIpcMsgsnd = (runSyscall afterIpcMsgget callIpcMsgsnd).0
+
+unfoldable pub afterIpcSemget : Table
+afterIpcSemget = (runSyscall demoIpcTable callIpcSemget).0
+
+unfoldable pub afterIpcSemSetval : Table
+afterIpcSemSetval = (runSyscall afterIpcSemget callIpcSemSetval).0
+
+unfoldable pub afterIpcSemSetall : Table
+afterIpcSemSetall = (runSyscall afterIpcSemget callIpcSemSetall).0
+
+unfoldable pub afterIpcShmget : Table
+afterIpcShmget = (runSyscall demoIpcTable callIpcShmget).0
+
+unfoldable pub afterIpcShmat : Table
+afterIpcShmat = (runSyscall afterIpcShmget callIpcShmat).0
+
+decode_ipc_msgget : decodeSyscall 186 ≡ msgget
+unfolding decodeSyscall natEq
+decode_ipc_msgget = refl
+
+decode_ipc_msgctl : decodeSyscall 187 ≡ msgctl
+unfolding decodeSyscall natEq
+decode_ipc_msgctl = refl
+
+decode_ipc_msgrcv : decodeSyscall 188 ≡ msgrcv
+unfolding decodeSyscall natEq
+decode_ipc_msgrcv = refl
+
+decode_ipc_msgsnd : decodeSyscall 189 ≡ msgsnd
+unfolding decodeSyscall natEq
+decode_ipc_msgsnd = refl
+
+decode_ipc_semget : decodeSyscall 190 ≡ semget
+unfolding decodeSyscall natEq
+decode_ipc_semget = refl
+
+decode_ipc_semctl : decodeSyscall 191 ≡ semctl
+unfolding decodeSyscall natEq
+decode_ipc_semctl = refl
+
+decode_ipc_semtimedop : decodeSyscall 192 ≡ semtimedop
+unfolding decodeSyscall natEq
+decode_ipc_semtimedop = refl
+
+decode_ipc_semop : decodeSyscall 193 ≡ semop
+unfolding decodeSyscall natEq
+decode_ipc_semop = refl
+
+decode_ipc_shmget : decodeSyscall 194 ≡ shmget
+unfolding decodeSyscall natEq
+decode_ipc_shmget = refl
+
+decode_ipc_shmctl : decodeSyscall 195 ≡ shmctl
+unfolding decodeSyscall natEq
+decode_ipc_shmctl = refl
+
+decode_ipc_shmat : decodeSyscall 196 ≡ shmat
+unfolding decodeSyscall natEq
+decode_ipc_shmat = refl
+
+decode_ipc_shmdt : decodeSyscall 197 ≡ shmdt
+unfolding decodeSyscall natEq
+decode_ipc_shmdt = refl
+
+decode_ipc_semtimedop64 : decodeSyscall 420 ≡ semtimedop
+unfolding decodeSyscall natEq
+decode_ipc_semtimedop64 = refl
+
+run_ipc_msgget_id : (runSyscall demoIpcTable callIpcMsggetPrivate).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMsgget MsgFindByKey Table-msgSet
+  MsgQueueState-empty demoIpcTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoIpcMemory callIpcMsggetPrivate
+  natEq errnoValue
+run_ipc_msgget_id = refl
+
+run_ipc_msgget_keyed : ((runSyscall demoIpcTable callIpcMsggetKeyed).0.msgQueues one).key ≡ 4370
+unfolding runSyscall decodeSyscall dispatch SysMsgget MsgFindByKey Table-msgSet
+  MsgQueueState-empty demoIpcTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoIpcMemory callIpcMsggetKeyed natEq errnoValue
+run_ipc_msgget_keyed = refl
+
+run_ipc_msgsnd_code : (runSyscall afterIpcMsgget callIpcMsgsnd).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMsgget SysMsgsnd MsgFindByKey
+  MsgList-totalLen MsgList-append MsgQueueState-empty Table-msgSet natEq natLe
+  errnoValue demoIpcTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoIpcMemory afterIpcMsgget callIpcMsggetPrivate callIpcMsgsnd Memory-read Memory-write
+run_ipc_msgsnd_code = refl
+
+run_ipc_msgrcv_len : (runSyscall afterIpcMsgsnd callIpcMsgrcv).1 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysMsgget SysMsgsnd SysMsgrcv
+  MsgFindByKey MsgList-totalLen MsgList-append MsgList-findRemove
+  MsgTakeResult-empty MsgQueueState-empty Table-msgSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue
+  demoIpcTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoIpcMemory afterIpcMsgget afterIpcMsgsnd callIpcMsggetPrivate callIpcMsgsnd
+  callIpcMsgrcv
+run_ipc_msgrcv_len = refl
+
+run_ipc_msgrcv_type : Memory-read (runSyscall afterIpcMsgsnd callIpcMsgrcv).0.current.memory 1620 ≡ 10
+unfolding runSyscall decodeSyscall dispatch SysMsgget SysMsgsnd SysMsgrcv
+  MsgFindByKey MsgList-totalLen MsgList-append MsgList-findRemove
+  MsgTakeResult-empty MsgQueueState-empty Table-msgSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue
+  demoIpcTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoIpcMemory afterIpcMsgget afterIpcMsgsnd callIpcMsggetPrivate callIpcMsgsnd
+  callIpcMsgrcv
+run_ipc_msgrcv_type = refl
+
+run_ipc_msgrcv_small : (runSyscall afterIpcMsgsnd callIpcMsgrcvSmall).1 ≡ errnoValue 7
+unfolding runSyscall decodeSyscall dispatch SysMsgget SysMsgsnd SysMsgrcv
+  MsgFindByKey MsgList-totalLen MsgList-append MsgList-findRemove
+  MsgTakeResult-empty MsgQueueState-empty Table-msgSet natEq natLe errnoValue
+  demoIpcTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoIpcMemory afterIpcMsgget afterIpcMsgsnd callIpcMsggetPrivate callIpcMsgsnd
+  callIpcMsgrcvSmall Memory-read Memory-write
+run_ipc_msgrcv_small = refl
+
+run_ipc_msgctl_stat : (runSyscall afterIpcMsgsnd callIpcMsgctlStat).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysMsgget SysMsgsnd SysMsgctl
+  MsgFindByKey MsgList-totalLen MsgList-append MsgQueueState-empty Table-msgSet
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe
+  errnoValue demoIpcTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoIpcMemory afterIpcMsgget afterIpcMsgsnd callIpcMsggetPrivate
+  callIpcMsgsnd callIpcMsgctlStat MsgList-length
+run_ipc_msgctl_stat = refl
+
+run_ipc_msgctl_count : Memory-read (runSyscall afterIpcMsgsnd callIpcMsgctlStat).0.current.memory 1603 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysMsgget SysMsgsnd SysMsgctl
+  MsgFindByKey MsgList-totalLen MsgList-append MsgQueueState-empty Table-msgSet
+  Table-putCurrent Process-setMemory Memory-read Memory-write natEq natLe
+  errnoValue demoIpcTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoIpcMemory afterIpcMsgget afterIpcMsgsnd callIpcMsggetPrivate
+  callIpcMsgsnd callIpcMsgctlStat MsgList-length
+run_ipc_msgctl_count = refl
+
+run_ipc_semget_id : (runSyscall demoIpcTable callIpcSemget).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysSemget SemFindByKey
+  SemList-length SemList-zeros SemSetState-empty Table-semSet natEq natLe
+  errnoValue demoIpcTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoIpcMemory callIpcSemget
+run_ipc_semget_id = refl
+
+run_ipc_sem_setval_code : (runSyscall afterIpcSemget callIpcSemSetval).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SemFindByKey
+  SemList-length SemList-zeros SemList-set SemSetState-empty Table-semSet natEq
+  natLe errnoValue demoIpcTable demoTable Table-initial Process-initial
+  Process-empty s0 demoFds demoIpcMemory afterIpcSemget callIpcSemget
+  callIpcSemSetval
+run_ipc_sem_setval_code = refl
+
+run_ipc_sem_getval : (runSyscall afterIpcSemSetval callIpcSemGetval).1 ≡ 5
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SemFindByKey
+  SemList-length SemList-zeros SemList-get SemList-set SemSetState-empty
+  Table-semSet natEq natLe errnoValue demoIpcTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoIpcMemory afterIpcSemget
+  afterIpcSemSetval callIpcSemget callIpcSemSetval callIpcSemGetval
+run_ipc_sem_getval = refl
+
+run_ipc_sem_setall_code : (runSyscall afterIpcSemget callIpcSemSetall).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SemFindByKey
+  SemList-length SemList-zeros SemList-readMem SemList-anyGt
+  SemSetState-empty Table-semSet natEq natLe errnoValue demoIpcTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoIpcMemory
+  afterIpcSemget callIpcSemget callIpcSemSetall Memory-read Memory-write
+run_ipc_sem_setall_code = refl
+
+run_ipc_sem_getall_value : Memory-read (runSyscall afterIpcSemSetall callIpcSemGetall).0.current.memory 1630 ≡ 7
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SemFindByKey
+  SemList-length SemList-zeros SemList-set SemList-get SemList-readMem
+  SemList-anyGt SemList-writeMem SemSetState-empty Table-semSet Table-putCurrent
+  Process-setMemory Memory-read Memory-write natEq natLe errnoValue
+  demoIpcTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoIpcMemory afterIpcSemget afterIpcSemSetall callIpcSemget callIpcSemSetall
+  callIpcSemGetall
+run_ipc_sem_getall_value = refl
+
+run_ipc_semop_code : (runSyscall afterIpcSemSetall callIpcSemop).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SysSemop
+  SysSemtimedop SemFindByKey SemList-length SemList-zeros SemList-readMem
+  SemList-anyGt SemList-get SemList-set SemOpsApply SemOpResult-empty
+  SemSetState-empty Table-semSet natEq natLe errnoValue demoIpcTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoIpcMemory
+  afterIpcSemget afterIpcSemSetall callIpcSemget callIpcSemSetall callIpcSemop Memory-read Memory-write
+run_ipc_semop_code = refl
+
+run_ipc_semop_val : (((runSyscall afterIpcSemSetall callIpcSemop).0.semSets one).values) ≡ semVal 10 (semVal 7 noSemVal)
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SysSemop
+  SysSemtimedop SemFindByKey SemList-length SemList-zeros SemList-readMem
+  SemList-anyGt SemList-get SemList-set SemOpsApply SemOpResult-empty
+  SemSetState-empty Table-semSet natEq natLe errnoValue demoIpcTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoIpcMemory
+  afterIpcSemget afterIpcSemSetall callIpcSemget callIpcSemSetall callIpcSemop Memory-read Memory-write
+run_ipc_semop_val = refl
+
+run_ipc_semop_badnum : (runSyscall afterIpcSemSetall callIpcSemopBadNum).1 ≡ errnoValue 22
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SysSemop
+  SysSemtimedop SemFindByKey SemList-length SemList-zeros SemList-readMem
+  SemList-anyGt SemList-get SemList-set SemOpsApply SemOpResult-empty
+  SemSetState-empty Table-semSet natEq natLe errnoValue demoIpcTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoIpcMemory
+  afterIpcSemget afterIpcSemSetall callIpcSemget callIpcSemSetall
+  callIpcSemopBadNum Memory-read Memory-write
+run_ipc_semop_badnum = refl
+
+run_ipc_semtimedop64 : (runSyscall afterIpcSemSetall callIpcSemtimedop64).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysSemget SysSemctl SysSemop
+  SysSemtimedop SemFindByKey SemList-length SemList-zeros SemList-readMem
+  SemList-anyGt SemList-get SemList-set SemOpsApply SemOpResult-empty
+  SemSetState-empty Table-semSet natEq natLe errnoValue demoIpcTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoIpcMemory
+  afterIpcSemget afterIpcSemSetall callIpcSemget callIpcSemSetall
+  callIpcSemtimedop64 Memory-read Memory-write
+run_ipc_semtimedop64 = refl
+
+run_ipc_shmget_id : (runSyscall demoIpcTable callIpcShmget).1 ≡ one
+unfolding runSyscall decodeSyscall dispatch SysShmget ShmFindByKey
+  ShmSegState-empty Table-shmSet natEq natLe errnoValue demoIpcTable demoTable
+  Table-initial Process-initial Process-empty s0 demoFds demoIpcMemory
+  callIpcShmget
+run_ipc_shmget_id = refl
+
+run_ipc_shmat_addr : (runSyscall afterIpcShmget callIpcShmat).1 ≡ 1073745920
+unfolding runSyscall decodeSyscall dispatch SysShmget SysShmat ShmFindByKey
+  ShmSegState-empty Table-shmSet Table-shmAttachSet natEq natLe errnoValue
+  demoIpcTable demoTable Table-initial Process-initial Process-empty s0 demoFds
+  demoIpcMemory afterIpcShmget callIpcShmget callIpcShmat
+run_ipc_shmat_addr = refl
+
+run_ipc_shmdt_code : (runSyscall afterIpcShmat callIpcShmdt).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysShmget SysShmat SysShmdt
+  ShmFindByKey ShmSegState-empty Table-shmSet Table-shmAttachSet natEq natLe
+  errnoValue demoIpcTable demoTable Table-initial Process-initial Process-empty
+  s0 demoFds demoIpcMemory afterIpcShmget afterIpcShmat callIpcShmget
+  callIpcShmat callIpcShmdt
+run_ipc_shmdt_code = refl
+
+run_ipc_shmctl_stat : (runSyscall afterIpcShmget callIpcShmctlStat).1 ≡ zero
+unfolding runSyscall decodeSyscall dispatch SysShmget SysShmctl ShmFindByKey
+  ShmSegState-empty Table-shmSet Table-putCurrent Process-setMemory Memory-read
+  Memory-write natEq natLe errnoValue demoIpcTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoIpcMemory afterIpcShmget
+  callIpcShmget callIpcShmctlStat
+run_ipc_shmctl_stat = refl
+
+run_ipc_shmctl_size : Memory-read (runSyscall afterIpcShmget callIpcShmctlStat).0.current.memory 1601 ≡ 4096
+unfolding runSyscall decodeSyscall dispatch SysShmget SysShmctl ShmFindByKey
+  ShmSegState-empty Table-shmSet Table-putCurrent Process-setMemory Memory-read
+  Memory-write natEq natLe errnoValue demoIpcTable demoTable Table-initial
+  Process-initial Process-empty s0 demoFds demoIpcMemory afterIpcShmget
+  callIpcShmget callIpcShmctlStat
+run_ipc_shmctl_size = refl
