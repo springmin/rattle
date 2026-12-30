@@ -666,6 +666,7 @@ def scrEcvenBit : UInt64 := (1 : UInt64) <<< 28
 def scrHxenBit : UInt64 := (1 : UInt64) <<< 38
 def scrGcsenBit : UInt64 := (1 : UInt64) <<< 39
 def scrTrndrBit : UInt64 := (1 : UInt64) <<< 40
+def scrEntp2Bit : UInt64 := (1 : UInt64) <<< 41
 def scrD128enBit : UInt64 := (1 : UInt64) <<< 47
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 
@@ -768,6 +769,8 @@ def esrForGcsPopcxTrap : UInt32 :=
 /-- SCTLR_EL1/EL2.EnRCTX: enable EL0 execution of FEAT_SPECRES
     prediction-restriction SYS instructions. -/
 def sctlrEnRctxBit : UInt64 := (1 : UInt64) <<< 10
+/-- SCTLR_EL1/EL2.EnTP2: enable EL0 access to TPIDR2_EL0. -/
+def sctlrEntp2Bit : UInt64 := (1 : UInt64) <<< 60
 
 def predRctxFgtBit : PredRctxKind → Nat
   | .cfp => 48
@@ -3527,10 +3530,22 @@ def pieSysRegTrapTarget (m : MachineState) (id : SysRegId)
       else .none
   | _ => .none
 
+def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if el != .el3 && (m.sys.scrEl3 &&& scrEntp2Bit) == 0 then .toEl3
+  else if el == .el0 then
+    let host := elIsInHost m .el0
+    let sctlr := if host then m.sys.sctlrEl2 else m.sys.sctlrEl1
+    if (sctlr &&& sctlrEntp2Bit) == 0 then
+      if host || effectiveTge m then .toEl2 else .toEl1
+    else .none
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
-  if isGcsSysReg id then gcsSysRegTrapTarget m id isWrite
+  if id == .tpidr2El0 then tpidr2TrapTarget m
+  else if isGcsSysReg id then gcsSysRegTrapTarget m id isWrite
   else if isPieSysReg id then pieSysRegTrapTarget m id isWrite
   else if id == .fpmr then fpmrDirectTrapTarget m
   else if isTimerEl02Reg id then

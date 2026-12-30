@@ -5871,3 +5871,9 @@ abbrev pub specresFgtCppBit : ℕ
 specresFgtCppBit = 50
 abbrev pub specresFgtCospBit : ℕ
 specresFgtCospBit = 60
+
+-- FEAT_SME TPIDR2_EL0 access trap control bits (EnTP2).
+abbrev pub scrEntp2Bit : ℕ
+scrEntp2Bit = 0x20000000000
+abbrev pub sctlrEntp2Bit : ℕ
+sctlrEntp2Bit = 0x1000000000000000
