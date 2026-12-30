@@ -5795,18 +5795,28 @@ def encode (i : Instr) : UInt32 :=
                 | false, true => 0x1E620000
                 | true, true => 0x1E630000
               base ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
-          | .pairQLoad mode rt rt2 rn imm7 =>
+          | .pairQLoad bits mode rt rt2 rn imm7 =>
+              let szBits : UInt32 :=
+                if bits == 32 then 0 else if bits == 64 then 0x40000000 else 0x80000000
               let base : UInt32 :=
                 match mode with
-                | .post => 0xACC00000
-                | _ => 0xADC00000
-              pairPrefix base rt rt2 rn imm7
-          | .pairQStore mode rt rt2 rn imm7 =>
+                | .offset => 0x2D400000
+                | .pre => 0x2DC00000
+                | .post => 0x2CC00000
+                | .noAlloc => 0x2C400000
+                | _ => 0x2D400000
+              pairPrefix (base ||| szBits) rt rt2 rn imm7
+          | .pairQStore bits mode rt rt2 rn imm7 =>
+              let szBits : UInt32 :=
+                if bits == 32 then 0 else if bits == 64 then 0x40000000 else 0x80000000
               let base : UInt32 :=
                 match mode with
-                | .post => 0xAC800000
-                | _ => 0xAD800000
-              pairPrefix base rt rt2 rn imm7
+                | .offset => 0x2D000000
+                | .pre => 0x2D800000
+                | .post => 0x2C800000
+                | .noAlloc => 0x2C000000
+                | _ => 0x2D000000
+              pairPrefix (base ||| szBits) rt rt2 rn imm7
           | .addp size rd rn rm =>
               vec3SameEncode (0x0E20BC00 : UInt32) size rd rn rm
           | .faddp size rd rn rm =>
@@ -5878,6 +5888,7 @@ def encode (i : Instr) : UInt32 :=
                   | .post => 1
                   | .pre => 3
                   | .offset => 0
+                  | .noAlloc => 0
                 (0x38000000 : UInt32) ||| szBit ||| (opBits <<< 22)
                   ||| ((imm9 &&& 0x1FF) <<< 12) ||| (modeBits <<< 10)
                   ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
@@ -5892,6 +5903,7 @@ def encode (i : Instr) : UInt32 :=
                 | .post => 0xBC400400
                 | .pre => 0xBC400C00
                 | .offset => 0xBC400000
+                | .noAlloc => 0xBC400000
               let base := if isDouble then base ||| 0x40000000 else base
               base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
           | .fpStore isDouble mode rt rn imm9 =>
@@ -5901,6 +5913,7 @@ def encode (i : Instr) : UInt32 :=
                 | .post => 0xBC000400
                 | .pre => 0xBC000C00
                 | .offset => 0xBC000000
+                | .noAlloc => 0xBC000000
               let base := if isDouble then base ||| 0x40000000 else base
               base ||| ((imm9 &&& 0x1FF) <<< 12) ||| (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
           | .tlbi isVa isInner rt =>

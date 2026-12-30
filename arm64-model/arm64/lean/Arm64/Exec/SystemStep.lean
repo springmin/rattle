@@ -1194,14 +1194,14 @@ def instrWatchAccess? (s : State) (i : Instr) : Option (UInt64 × Nat × Bool) :
         else 4
       let addr := s.getReg rn true + lsl64 ext amount
       some (addr, if bits == 128 then 16 else bits.toNat / 8, !isLoad)
-  | .vFp (.misc (.pairQLoad mode _ _ rn imm7)) =>
+  | .vFp (.misc (.pairQLoad bits mode _ _ rn imm7)) =>
       let base := s.getReg rn true
-      let addr := pairAddressQ base imm7
-      some ((if mode == .post then base else addr), 32, false)
-  | .vFp (.misc (.pairQStore mode _ _ rn imm7)) =>
+      let addr := pairAddressBits base bits imm7
+      some ((if mode == .post then base else addr), bits.toNat / 4, false)
+  | .vFp (.misc (.pairQStore bits mode _ _ rn imm7)) =>
       let base := s.getReg rn true
-      let addr := pairAddressQ base imm7
-      some ((if mode == .post then base else addr), 32, true)
+      let addr := pairAddressBits base bits imm7
+      some ((if mode == .post then base else addr), bits.toNat / 4, true)
   | _ => none
 
 /-- Check debug events that occur before an instruction executes: hardware

@@ -1255,6 +1255,12 @@ set +e; "$runner" "$tmp/signed_loads"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "signed_loads failed: exit=$rc" >&2; exit 1; }
 echo "ok signed_loads: exit=$rc"
 
+# fp_pair: LDP/STP S/D offset/pre/post-index and LDNP/STNP S/D/Q no-allocate
+build "$here/memops/fp_pair.S" "$tmp/fp_pair"
+set +e; "$runner" "$tmp/fp_pair"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "fp_pair failed: exit=$rc" >&2; exit 1; }
+echo "ok fp_pair: exit=$rc"
+
 # prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
 build "$here/memops/prfm.S" "$tmp/prfm"
 set +e; "$runner" "$tmp/prfm"; rc=$?; set -e

@@ -5490,3 +5490,37 @@ abbrev pub ldrSignedRegScaledBit : ℕ
 ldrSignedRegScaledBit = 12
 abbrev pub byteMemIndexedOffsetBase : ℕ
 byteMemIndexedOffsetBase = 0x39000000
+abbrev pub fpPairMask : ℕ
+fpPairMask = 0x3E000000
+abbrev pub fpPairBase : ℕ
+fpPairBase = 0x2C000000
+abbrev pub fpPairQModeMask : ℕ
+fpPairQModeMask = 0x01800000
+abbrev pub fpPairSizeShift : ℕ
+fpPairSizeShift = 30
+abbrev pub fpPairModeShift : ℕ
+fpPairModeShift = 23
+abbrev pub fpPairLoadBit : ℕ
+fpPairLoadBit = 22
+abbrev pub fpPairImm7Shift : ℕ
+fpPairImm7Shift = 15
+abbrev pub fpPairRt2Shift : ℕ
+fpPairRt2Shift = 10
+abbrev pub fpPairRnShift : ℕ
+fpPairRnShift = 5
+abbrev pub fpPairLoadOffsetBase : ℕ
+fpPairLoadOffsetBase = 0x2D400000
+abbrev pub fpPairLoadPreBase : ℕ
+fpPairLoadPreBase = 0x2DC00000
+abbrev pub fpPairLoadPostBase : ℕ
+fpPairLoadPostBase = 0x2CC00000
+abbrev pub fpPairLoadNoAllocBase : ℕ
+fpPairLoadNoAllocBase = 0x2C400000
+abbrev pub fpPairStoreOffsetBase : ℕ
+fpPairStoreOffsetBase = 0x2D000000
+abbrev pub fpPairStorePreBase : ℕ
+fpPairStorePreBase = 0x2D800000
+abbrev pub fpPairStorePostBase : ℕ
+fpPairStorePostBase = 0x2C800000
+abbrev pub fpPairStoreNoAllocBase : ℕ
+fpPairStoreNoAllocBase = 0x2C000000

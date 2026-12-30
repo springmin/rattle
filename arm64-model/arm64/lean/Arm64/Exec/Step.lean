@@ -116,6 +116,11 @@ def pairAddress (base : UInt64) (imm7 : UInt32) : UInt64 :=
 def pairAddressQ (base : UInt64) (imm7 : UInt32) : UInt64 :=
   base + UInt64.ofInt (sextBits imm7 7 * 16)
 
+def pairAddressBits (base : UInt64) (bits : UInt32) (imm7 : UInt32) : UInt64 :=
+  let scale : Int :=
+    if bits == 32 then 4 else if bits == 64 then 8 else 16
+  base + UInt64.ofInt (sextBits imm7 7 * scale)
+
 def flagsOfNzcv (nzcv : UInt32) : Flags :=
   { n := ((nzcv >>> 3) &&& 1) != 0
     z := ((nzcv >>> 2) &&& 1) != 0
@@ -14875,27 +14880,49 @@ def execCore (s : State) (i : Instr) : Outcome :=
                 if isDouble then s.fp.setD rd (bitsFloat f)
                 else s.fp.setS rd (bitsFloat32 (Float.toFloat32 f))
               .running { next with fp := fp' }
-          | .pairQLoad mode rt rt2 rn imm7 =>
+          | .pairQLoad bits mode rt rt2 rn imm7 =>
               let base := s.getReg rn true
-              let addr := pairAddressQ base imm7
+              let addr := pairAddressBits base bits imm7
               let loadAddr := if mode == .post then base else addr
-              let v1 : VReg := { lo := s.mem.read64 loadAddr, hi := s.mem.read64 (loadAddr + 8) }
-              let v2 : VReg := { lo := s.mem.read64 (loadAddr + 16), hi := s.mem.read64 (loadAddr + 24) }
-              let updated := next.setReg rn addr true
-              let fp' := (s.fp.setV rt v1).setV rt2 v2
+              let fp' : FpState :=
+                if bits == 32 then
+                  (s.fp.setS rt (s.mem.read32 loadAddr)).setS rt2
+                    (s.mem.read32 (loadAddr + 4))
+                else if bits == 64 then
+                  let v1 : VReg := { lo := s.mem.read64 loadAddr, hi := 0 }
+                  let v2 : VReg := { lo := s.mem.read64 (loadAddr + 8), hi := 0 }
+                  (s.fp.setV rt v1).setV rt2 v2
+                else
+                  let v1 : VReg := { lo := s.mem.read64 loadAddr, hi := s.mem.read64 (loadAddr + 8) }
+                  let v2 : VReg := { lo := s.mem.read64 (loadAddr + 16), hi := s.mem.read64 (loadAddr + 24) }
+                  (s.fp.setV rt v1).setV rt2 v2
+              let updated :=
+                if mode == .pre || mode == .post then next.setReg rn addr true
+                else next
               .running { updated with fp := fp' }
-          | .pairQStore mode rt rt2 rn imm7 =>
+          | .pairQStore bits mode rt rt2 rn imm7 =>
               let base := s.getReg rn true
-              let addr := pairAddressQ base imm7
+              let addr := pairAddressBits base bits imm7
               let storeAddr := if mode == .post then base else addr
-              let v1 := s.fp.getV rt
-              let v2 := s.fp.getV rt2
-              let mem1 := s.mem.write64 storeAddr v1.lo
-              let mem1 := mem1.write64 (storeAddr + 8) v1.hi
-              let mem1 := mem1.write64 (storeAddr + 16) v2.lo
-              let mem1 := mem1.write64 (storeAddr + 24) v2.hi
-              let updated := next.setReg rn addr true
-              .running { updated with mem := mem1 }
+              let updated :=
+                if mode == .pre || mode == .post then next.setReg rn addr true
+                else next
+              if bits == 32 then
+                let mem1 := s.mem.write32 storeAddr (s.fp.getS rt)
+                let mem2 := mem1.write32 (storeAddr + 4) (s.fp.getS rt2)
+                .running { updated with mem := mem2 }
+              else if bits == 64 then
+                let mem1 := s.mem.write64 storeAddr (s.fp.getD rt)
+                let mem2 := mem1.write64 (storeAddr + 8) (s.fp.getD rt2)
+                .running { updated with mem := mem2 }
+              else
+                let v1 := s.fp.getV rt
+                let v2 := s.fp.getV rt2
+                let mem1 := s.mem.write64 storeAddr v1.lo
+                let mem1 := mem1.write64 (storeAddr + 8) v1.hi
+                let mem1 := mem1.write64 (storeAddr + 16) v2.lo
+                let mem1 := mem1.write64 (storeAddr + 24) v2.hi
+                .running { updated with mem := mem1 }
           | .addp size rd rn rm =>
               let mask := laneMaskN (vecSizeBits size)
               let r := vecPairwise size (fun a b => (a + b) &&& mask)

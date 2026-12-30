@@ -617,10 +617,10 @@ theorem simd_fcvtzs_s_encodes : encode (.vFp (.misc (.simdScalarCvt .fcvtzs fals
 theorem simd_fcvtzu_s_encodes : encode (.vFp (.misc (.simdScalarCvt .fcvtzu false (x 0) (x 1)))) = 0x7EA1B820 := by decide +kernel
 theorem simd_scvtf_d_encodes : encode (.vFp (.misc (.simdScalarCvt .scvtf true (x 0) (x 1)))) = 0x5E61D820 := by decide +kernel
 theorem simd_fcvtzs_d_encodes : encode (.vFp (.misc (.simdScalarCvt .fcvtzs true (x 0) (x 1)))) = 0x5EE1B820 := by decide +kernel
-theorem ldpQPost_encodes : encode (.vFp (.misc (.pairQLoad .post (x 0) (x 1) (x 2) 2))) = 0xACC10440 := by decide +kernel
-theorem stpQPost_encodes : encode (.vFp (.misc (.pairQStore .post (x 0) (x 1) (x 2) 2))) = 0xAC810440 := by decide +kernel
-theorem ldpQPre_encodes : encode (.vFp (.misc (.pairQLoad .pre (x 0) (x 1) (x 2) 2))) = 0xADC10440 := by decide +kernel
-theorem stpQPre_encodes : encode (.vFp (.misc (.pairQStore .pre (x 0) (x 1) (x 2) 2))) = 0xAD810440 := by decide +kernel
+theorem ldpQPost_encodes : encode (.vFp (.misc (.pairQLoad 128 .post (x 0) (x 1) (x 2) 2))) = 0xACC10440 := by decide +kernel
+theorem stpQPost_encodes : encode (.vFp (.misc (.pairQStore 128 .post (x 0) (x 1) (x 2) 2))) = 0xAC810440 := by decide +kernel
+theorem ldpQPre_encodes : encode (.vFp (.misc (.pairQLoad 128 .pre (x 0) (x 1) (x 2) 2))) = 0xADC10440 := by decide +kernel
+theorem stpQPre_encodes : encode (.vFp (.misc (.pairQStore 128 .pre (x 0) (x 1) (x 2) 2))) = 0xAD810440 := by decide +kernel
 
 theorem uzp1_s4_roundtrip :
     decode? (encode (.vFp (.misc (.perm .uzp1 .s4 (x 0) (x 1) (x 2))))) =
@@ -644,11 +644,11 @@ theorem simd_scvtf_d_roundtrip :
     decode? (encode (.vFp (.misc (.simdScalarCvt .scvtf true (x 0) (x 1))))) =
       some (.vFp (.misc (.simdScalarCvt .scvtf true (x 0) (x 1)))) := by decide +kernel
 theorem ldpQPost_roundtrip :
-    decode? (encode (.vFp (.misc (.pairQLoad .post (x 0) (x 1) (x 2) 2)))) =
-      some (.vFp (.misc (.pairQLoad .post (x 0) (x 1) (x 2) 2))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.pairQLoad 128 .post (x 0) (x 1) (x 2) 2)))) =
+      some (.vFp (.misc (.pairQLoad 128 .post (x 0) (x 1) (x 2) 2))) := by decide +kernel
 theorem stpQPre_roundtrip :
-    decode? (encode (.vFp (.misc (.pairQStore .pre (x 0) (x 1) (x 2) 2)))) =
-      some (.vFp (.misc (.pairQStore .pre (x 0) (x 1) (x 2) 2))) := by decide +kernel
+    decode? (encode (.vFp (.misc (.pairQStore 128 .pre (x 0) (x 1) (x 2) 2)))) =
+      some (.vFp (.misc (.pairQStore 128 .pre (x 0) (x 1) (x 2) 2))) := by decide +kernel
 
 theorem scalarCvtW_scvtf_s_encodes : encode (.vFp (.misc (.scalarCvtW false false (x 0) (x 1)))) = 0x1E220020 := by decide +kernel
 theorem scalarCvtW_ucvtf_s_encodes : encode (.vFp (.misc (.scalarCvtW true false (x 0) (x 1)))) = 0x1E230020 := by decide +kernel

@@ -96,7 +96,7 @@ inductive ScalarIntCvtKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive FpMemMode where
-  | unscaled | post | pre | offset
+  | unscaled | post | pre | offset | noAlloc
 deriving DecidableEq, Repr, Inhabited
 
 inductive PairMode where
@@ -771,8 +771,8 @@ inductive MiscOp where
   | fcvtn (high : Bool) (rd rn : Reg)
   | widenShift (unsigned high : Bool) (srcBits shift : UInt32) (rd rn : Reg)
   | simdScalarCvt (op : VecFpCvtKind) (isDouble : Bool) (rd rn : Reg)
-  | pairQLoad (mode : FpMemMode) (rt rt2 rn : Reg) (imm7 : UInt32)
-  | pairQStore (mode : FpMemMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | pairQLoad (bits : UInt32) (mode : FpMemMode) (rt rt2 rn : Reg) (imm7 : UInt32)
+  | pairQStore (bits : UInt32) (mode : FpMemMode) (rt rt2 rn : Reg) (imm7 : UInt32)
   | scalarCvtW (unsigned isDouble : Bool) (rd rn : Reg)
   | tbz (isNz : Bool) (rt : Reg) (bit : UInt32) (imm14 : UInt32)
   | addCarry (isSub setFlags is64 : Bool) (rd rn rm : Reg)

@@ -6476,13 +6476,13 @@ def decode? (w : UInt32) : Option Instr :=
       || (w &&& 0xFFFFFC00) = 0x5EE1B800 || (w &&& 0xFFFFFC00) = 0x7EE1B800 then
     decodeSimdScalarCvt? w
   else if (w &&& 0xFFC00000) = 0xACC00000 then
-    some (.vFp (.misc (.pairQLoad .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+    some (.vFp (.misc (.pairQLoad 128 .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0xFFC00000) = 0xAC800000 then
-    some (.vFp (.misc (.pairQStore .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+    some (.vFp (.misc (.pairQStore 128 .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0xFFC00000) = 0xADC00000 then
-    some (.vFp (.misc (.pairQLoad .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+    some (.vFp (.misc (.pairQLoad 128 .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0xFFC00000) = 0xAD800000 then
-    some (.vFp (.misc (.pairQStore .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+    some (.vFp (.misc (.pairQStore 128 .pre (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0x3F20FC00) = 0x0E20BC00 then
     match vecSizeOf? (field w 30 1) (field w 22 2) with
     | some vs => some (.vFp (.misc (.addp vs (regField w 0) (regField w 5) (regField w 16))))
@@ -7330,6 +7330,25 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.stp32 .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
   else if (w &&& 0xFFC00000) = 0x28C00000 then
     some (.vFp (.misc (.ldp32 .post (regField w 0) (regField w 10) (regField w 5) (field w 15 7))))
+  else if (w &&& 0x3E000000) = 0x2C000000 &&
+      (((w >>> 30) &&& (3 : UInt32)) < 2 || (w &&& 0x01800000) = 0) then
+    let sz := field w 30 2
+    let bits : UInt32 := if sz == 0 then 32 else if sz == 1 then 64 else 128
+    let modeBits := field w 23 2
+    let mode : FpMemMode :=
+      if modeBits == 0 then .noAlloc
+      else if modeBits == 1 then .post
+      else if modeBits == 2 then .offset
+      else .pre
+    let isLoad := ((w >>> 22) &&& (1 : UInt32)) != 0
+    let rt := regField w 0
+    let rt2 := regField w 10
+    let rn := regField w 5
+    let imm7 := field w 15 7
+    if isLoad then
+      some (.vFp (.misc (.pairQLoad bits mode rt rt2 rn imm7)))
+    else
+      some (.vFp (.misc (.pairQStore bits mode rt rt2 rn imm7)))
   else if (w &&& 0xFFC00000) = 0xAD400000 then
     some (.ldpQ (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
   else if (w &&& 0xFFC00000) = 0xAD000000 then
