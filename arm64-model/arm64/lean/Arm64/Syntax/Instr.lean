@@ -335,7 +335,7 @@ inductive VSqdmullKind where
 deriving DecidableEq, Repr, Inhabited
 
 inductive MteMemKind where
-  | stg | stzg | st2g | stz2g | ldg
+  | stg | stzg | st2g | stz2g | ldg | stgm | stzgm | ldgm
 deriving DecidableEq, Repr, Inhabited
 
 inductive PauthKeyKind where

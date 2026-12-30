@@ -14046,6 +14046,35 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       let old := s.getReg rt false
                       let res := mteAddressWithTag old tag
                       .running (next.setReg rt res false)
+                  | .ldgm =>
+                      let aligned := base &&& ~~~(0x3F : UInt64)
+                      let slice := ((aligned >>> 6) &&& (3 : UInt64)).toNat
+                      let word := (s.getMteTag aligned) |||
+                        ((s.getMteTag (aligned + 16)) <<< 4) |||
+                        ((s.getMteTag (aligned + 32)) <<< 8) |||
+                        ((s.getMteTag (aligned + 48)) <<< 12)
+                      let res := word <<< UInt64.ofNat (slice * 16)
+                      .running (next.setReg rt res false)
+                  | .stgm =>
+                      let aligned := base &&& ~~~(0x3F : UInt64)
+                      let slice := ((aligned >>> 6) &&& (3 : UInt64)).toNat
+                      let word :=
+                        (s.getReg rt false >>> UInt64.ofNat (slice * 16)) &&& 0xFFFF
+                      let st0 := next.setMteTag aligned (word &&& 0xF)
+                      let st1 := st0.setMteTag (aligned + 16) ((word >>> 4) &&& 0xF)
+                      let st2 := st1.setMteTag (aligned + 32) ((word >>> 8) &&& 0xF)
+                      let st3 := st2.setMteTag (aligned + 48) ((word >>> 12) &&& 0xF)
+                      .running st3
+                  | .stzgm =>
+                      let aligned := base &&& ~~~(0x3F : UInt64)
+                      let tag := (s.getReg rt false) &&& 0xF
+                      let mem' := Memory.zeroBytes s.mem aligned 64
+                      let st0 := { next with mem := mem' }
+                      let st1 := st0.setMteTag aligned tag
+                      let st2 := st1.setMteTag (aligned + 16) tag
+                      let st3 := st2.setMteTag (aligned + 32) tag
+                      let st4 := st3.setMteTag (aligned + 48) tag
+                      .running st4
                   | _ =>
                       let data := s.getReg rt true
                       let tag := mteTagOfAddress data

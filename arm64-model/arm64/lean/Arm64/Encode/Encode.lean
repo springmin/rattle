@@ -3653,6 +3653,15 @@ def encode (i : Instr) : UInt32 :=
                           if post then some 0xD9E00400
                           else if pre then some 0xD9E00C00
                           else some 0xD9E00800
+                      | .stzgm =>
+                          if post || pre || imm9 != 0 then none
+                          else some 0xD9200000
+                      | .stgm =>
+                          if post || pre || imm9 != 0 then none
+                          else some 0xD9A00000
+                      | .ldgm =>
+                          if post || pre || imm9 != 0 then none
+                          else some 0xD9E00000
                     match base? with
                     | none => 0
                     | some base =>

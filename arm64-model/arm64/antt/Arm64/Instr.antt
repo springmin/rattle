@@ -5570,3 +5570,13 @@ abbrev pub ldraWritebackMask : ℕ
 ldraWritebackMask = 0x800
 abbrev pub ldraRnShift : ℕ
 ldraRnShift = 5
+abbrev pub mteStzgmBase : ℕ
+mteStzgmBase = 0xD9200000
+abbrev pub mteStgmBase : ℕ
+mteStgmBase = 0xD9A00000
+abbrev pub mteLdgmBase : ℕ
+mteLdgmBase = 0xD9E00000
+abbrev pub mteGmBlockBytes : ℕ
+mteGmBlockBytes = 64
+abbrev pub mteGmBranchBytes : ℕ
+mteGmBranchBytes = 16

@@ -1273,6 +1273,12 @@ set +e; "$runner" "$tmp/ldra"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "ldra failed: exit=$rc" >&2; exit 1; }
 echo "ok ldra: exit=$rc"
 
+# mte_block: LDGM/STGM slice tags and STZGM zero+tag block
+build_arch armv8.5-a+memtag "$here/memops/mte_block.S" "$tmp/mte_block"
+set +e; "$runner" "$tmp/mte_block"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "mte_block failed: exit=$rc" >&2; exit 1; }
+echo "ok mte_block: exit=$rc"
+
 # prfm: scalar PRFM immediate/register/literal and PRFUM hints are no-ops
 build "$here/memops/prfm.S" "$tmp/prfm"
 set +e; "$runner" "$tmp/prfm"; rc=$?; set -e
