@@ -490,6 +490,7 @@ def pmecrSseShift : Nat := 3
 def pmecrSseMask : UInt64 := (3 : UInt64) <<< 3
 def mdcrEl3EnPmssBit : UInt64 := (1 : UInt64) <<< 44
 def pmuSnapshotHpmnMask : UInt64 := 0x1F
+def brbcrFzpBit : UInt64 := (1 : UInt64) <<< 8
 def brbcrFzPssBit : UInt64 := (1 : UInt64) <<< 9
 def brbfcrPausedBit : UInt64 := (1 : UInt64) <<< 7
 
@@ -4663,6 +4664,23 @@ def brbFreeze (m : MachineState) : MachineState :=
   { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with
       brbfcrEl1 := m.sys.fgt2.brbfcrEl1 ||| brbfcrPausedBit,
       brbtsEl1 := brbTimestampValue m } } }
+
+/-- ShouldBRBEFreeze(): PMU overflow flags in a range enabled by
+    BRBCR_EL1.FZP/BRBCR_EL2.FZP freeze BRBE while branch recording is
+    allowed. -/
+def brbPmuOverflowFreezeCondition (m : MachineState) : Bool :=
+  if !brbBranchRecordAllowed m m.sys.currentEl then false
+  else
+    let ov := m.sys.pmovssetEl0
+    let fzp1 := (m.sys.fgt2.brbcrEl1 &&& brbcrFzpBit) != 0
+    let fzp2 := (m.sys.fgt2.brbcrEl2 &&& brbcrFzpBit) != 0
+    let firstOv :=
+      (ov &&& (pmuFirstRangeMask m ||| pmuInstrCounterBit)) != 0
+    let secondOv := (ov &&& pmuSecondRangeMask m) != 0
+    (fzp1 && firstOv) || (fzp2 && secondOv)
+
+def brbFreezeOnPmuOverflow (m : MachineState) : MachineState :=
+  if brbPmuOverflowFreezeCondition m then brbFreeze m else m
 
 /-- Complete a successful PMU Capture event: copy the cycle and event
     counters into the saved-value registers, clear PMSSCR NC/SS, and freeze

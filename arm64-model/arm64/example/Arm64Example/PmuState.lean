@@ -881,3 +881,47 @@ theorem pmu_second_range_hpme_and_hlp :
     readSysReg rEbepHlp (.pmevcntr 1) = 0x100000000 ∧
     (readSysReg rEbepHlp .pmovssetEl0 &&& 2) = 0 := by
   native_decide
+
+def pmuBrbState (mdcr2 mdcr3 brbcr1 brbcr2 pmovs : UInt64) : MachineState :=
+  { cpu := { pc := 0x2000 }
+    sys := { currentEl := .el1
+             pstate := { el := .el1, i := true }
+             mdcrEl2 := mdcr2
+             mdcrEl3 := mdcr3
+             pmcrEl0 := 1
+             pmcntensetEl0 := pmuCycleCounterBit ||| 1 ||| 2 |||
+               pmuInstrCounterBit
+             pmovssetEl0 := pmovs
+             fgt2 := { brbcrEl1 := brbcr1, brbcrEl2 := brbcr2 } } }
+
+theorem pmu_overflow_brbe_freeze :
+    let sbrbe3 : UInt64 := (3 : UInt64) <<< 32
+    let fzp1 : UInt64 := 0x2 ||| brbcrFzpBit
+    let base := pmuBrbState 31 sbrbe3 fzp1 0 1
+    let base := { base with timer := { base.timer with cntpct := 0x1234 } }
+    let frozen := tickAndService base 0
+    let noFzp := tickAndService
+      (pmuBrbState 31 sbrbe3 0x2 0 1) 0
+    let notAllowed := tickAndService
+      (pmuBrbState 31 0 fzp1 0 1) 0
+    let instrOv := tickAndService
+      (pmuBrbState 31 sbrbe3 fzp1 0 pmuInstrCounterBit) 0
+    let secondBase := pmuBrbState
+      (1 ||| mdcrEl2HpmeBit) sbrbe3 0x2 brbcrFzpBit 2
+    let secondFrozen := tickAndService secondBase 0
+    let secondNoFzp2 := tickAndService
+      (pmuBrbState (1 ||| mdcrEl2HpmeBit) sbrbe3 0x2 0 2) 0
+    let secondFzp1Only := tickAndService
+      (pmuBrbState (1 ||| mdcrEl2HpmeBit) sbrbe3 fzp1 0 2) 0
+    brbcrFzpBit = 0x100 ∧
+    (readSysReg base .brbfcrEl1 &&& 0x80) = 0 ∧
+    (readSysReg frozen .brbfcrEl1 &&& 0x80) = 0x80 ∧
+    readSysReg frozen .brbtsEl1 = 0x1234 ∧
+    (readSysReg noFzp .brbfcrEl1 &&& 0x80) = 0 ∧
+    readSysReg noFzp .brbtsEl1 = 0 ∧
+    (readSysReg notAllowed .brbfcrEl1 &&& 0x80) = 0 ∧
+    (readSysReg instrOv .brbfcrEl1 &&& 0x80) = 0x80 ∧
+    (readSysReg secondFrozen .brbfcrEl1 &&& 0x80) = 0x80 ∧
+    (readSysReg secondNoFzp2 .brbfcrEl1 &&& 0x80) = 0 ∧
+    (readSysReg secondFzp1Only .brbfcrEl1 &&& 0x80) = 0 := by
+  native_decide
