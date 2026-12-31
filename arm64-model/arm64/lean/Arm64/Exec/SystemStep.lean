@@ -166,17 +166,21 @@ def executeWait (m : MachineState) (s : State) (kind : WaitKind)
   let m' := { m with cpu := s }
   let isWfe := kind.isWfe
   let timed := kind.rn?.isSome
-  if timed && m'.vtimer.cntpct >= timeout then m'
+  if timed && m'.vtimer.cntpct >= timeout then
+    { m' with lastWaitTrapDelay := 0 }
   else
     let esr : UInt32 :=
       match kind.rn? with
       | some rt => esrForWfxtTrap isWfe rt
       | none => esrForWaitTrap
-    match waitTrapTarget m' isWfe with
-    | .none => m'
-    | .toEl1 => takeException m' .synchronous .lowerA64 esr
-    | .toEl2 => takeExceptionToEl2 m' .synchronous .lowerA64 esr
-    | .toEl3 => takeExceptionToEl3 m' .synchronous .lowerA64 esr
+    let target := waitTrapTarget m' isWfe
+    let delay := if isWfe then wfeTrapDelayFor m' target else 0
+    let mDelay := { m' with lastWaitTrapDelay := delay }
+    match target with
+    | .none => mDelay
+    | .toEl1 => takeException mDelay .synchronous .lowerA64 esr
+    | .toEl2 => takeExceptionToEl2 mDelay .synchronous .lowerA64 esr
+    | .toEl3 => takeExceptionToEl3 mDelay .synchronous .lowerA64 esr
 
 /-- ESR_EL2 value for an extended TLBI operation trapped by HCR_EL2.TTLB. -/
 def esrForTlbiOpTrap (op2 : UInt32) (isInner : Bool) (rt : Reg) : UInt32 :=

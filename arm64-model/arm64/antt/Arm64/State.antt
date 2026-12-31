@@ -670,6 +670,12 @@ abbrev pub scrTwiBit : ℕ
 scrTwiBit = 0x1000
 abbrev pub scrTweBit : ℕ
 scrTweBit = 0x2000
+abbrev pub scrTwedEnBit : ℕ
+scrTwedEnBit = 0x20000000
+abbrev pub scrTwedelShift : ℕ
+scrTwedelShift = 30
+abbrev pub scrTwedelMask : ℕ
+scrTwedelMask = 0x3C0000000
 abbrev pub scrTlorBit : ℕ
 scrTlorBit = 0x4000
 abbrev pub scrTerrBit : ℕ
@@ -722,6 +728,12 @@ abbrev pub sctlrDzeBit : ℕ
 sctlrDzeBit = 0x4000
 abbrev pub sctlrNtweBit : ℕ
 sctlrNtweBit = 0x40000
+abbrev pub sctlrTwedEnBit : ℕ
+sctlrTwedEnBit = 0x200000000000
+abbrev pub sctlrTwedelShift : ℕ
+sctlrTwedelShift = 46
+abbrev pub sctlrTwedelMask : ℕ
+sctlrTwedelMask = 0x3C00000000000
 
 -- CNTHCTL_EL2 trap enable bits for physical/virtual timer and counter.
 abbrev pub cnthctlEl1PctenBit : ℕ
@@ -944,6 +956,12 @@ abbrev pub hcrTwiBit : ℕ
 hcrTwiBit = 0x2000
 abbrev pub hcrTweBit : ℕ
 hcrTweBit = 0x4000
+abbrev pub hcrTwedEnBit : ℕ
+hcrTwedEnBit = 0x800000000000000
+abbrev pub hcrTwedelShift : ℕ
+hcrTwedelShift = 60
+abbrev pub hcrTwedelMask : ℕ
+hcrTwedelMask = 0xF000000000000000
 abbrev pub waitEsrBase : ℕ
 waitEsrBase = 0x06000000
 
@@ -1031,7 +1049,7 @@ nv2HdfgwtrOffset = 0x1D8
 abbrev pub eretTrapEsrBase : ℕ
 eretTrapEsrBase = 0x6A000000
 abbrev pub hcrEl2ValidMask : ℕ
-hcrEl2ValidMask = 0x7FEFF3F9FFFFFFB
+hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFB
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ

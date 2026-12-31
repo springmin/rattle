@@ -463,6 +463,9 @@ structure MachineState where
   lastBarrierShareability : UInt64 := 0
   /-- Last executed TLBI instruction's effective broadcast domain. -/
   lastTlbiBroadcast : TlbiBroadcast := .nonShareable
+  /-- Minimum WFE* trap delay cycles from FEAT_TWED, or zero when not
+      delayed (WFI, disabled TWEDEn, or no trap). -/
+  lastWaitTrapDelay : UInt64 := 0
 deriving Inhabited
 
 /-- Instruction word for the current machine step (translated-fetch override
@@ -1678,6 +1681,10 @@ def scrSmdBit : UInt64 := (1 : UInt64) <<< 7
 def scrHceBit : UInt64 := (1 : UInt64) <<< 8
 def scrTwiBit : UInt64 := (1 : UInt64) <<< 12
 def scrTweBit : UInt64 := (1 : UInt64) <<< 13
+/-- FEAT_TWED SCR_EL3.TWEDEn bit 29 and TWEDEL bits [33:30]. -/
+def scrTwedEnBit : UInt64 := (1 : UInt64) <<< 29
+def scrTwedelShift : Nat := 30
+def scrTwedelMask : UInt64 := (0xF : UInt64) <<< 30
 def scrTlorBit : UInt64 := (1 : UInt64) <<< 14
 def scrApkBit : UInt64 := (1 : UInt64) <<< 16
 def scrEnas0Bit : UInt64 := (1 : UInt64) <<< 36
@@ -1904,6 +1911,10 @@ def esrForUndefinedInstruction : UInt32 := 0x02000000
 /-- SCTLR_EL1 WFx trap-disable bits (0 traps EL0 WFx to EL1). -/
 def sctlrNtwiBit : UInt64 := (1 : UInt64) <<< 16
 def sctlrNtweBit : UInt64 := (1 : UInt64) <<< 18
+/-- FEAT_TWED SCTLR_EL1/EL2.TWEDEn bit 45 and TWEDEL bits [49:46]. -/
+def sctlrTwedEnBit : UInt64 := (1 : UInt64) <<< 45
+def sctlrTwedelShift : Nat := 46
+def sctlrTwedelMask : UInt64 := (0xF : UInt64) <<< 46
 
 /-- SCTLR_EL1.DZE enables DC ZVA at EL0. -/
 def sctlrDzeBit : UInt64 := (1 : UInt64) <<< 14
@@ -1980,6 +1991,10 @@ def hcrTacrBit : UInt64 := (1 : UInt64) <<< 21
 
 def hcrTwiBit : UInt64 := (1 : UInt64) <<< 13
 def hcrTweBit : UInt64 := (1 : UInt64) <<< 14
+/-- FEAT_TWED HCR_EL2.TWEDEn bit 59 and TWEDEL bits [63:60]. -/
+def hcrTwedEnBit : UInt64 := (1 : UInt64) <<< 59
+def hcrTwedelShift : Nat := 60
+def hcrTwedelMask : UInt64 := (0xF : UInt64) <<< 60
 
 /-- HCR_EL2 Trap General Exceptions bit: route EL0 exceptions to EL2. -/
 def hcrTgeBit : UInt64 := (1 : UInt64) <<< 27
@@ -2069,6 +2084,7 @@ def hcrDctBit : UInt64 := (1 : UInt64) <<< 57
 def hcrEl2ValidMask : UInt64 :=
   hcrSwioBit ||| hcrDcBit ||| hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
     hcrVfBit ||| hcrViBit ||| hcrVseBit ||| hcrFbBit ||| hcrBsuMask |||
+    hcrTwedEnBit ||| hcrTwedelMask |||
     hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
     hcrTid2Bit ||| hcrTid3Bit ||| hcrTid4Bit ||| hcrTid5Bit |||
     hcrFienBit ||| hcrAtBit |||
@@ -2391,6 +2407,29 @@ def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=
   | .el2 => effectiveHcrE2H m
   | .el0 => effectiveHcrE2H m && effectiveTge m
   | _ => false
+
+/-- Minimum WFE* trap delay in cycles from FEAT_TWED: 2^(TWEDEL + 8)
+    when TWEDEn is set for the trap target, otherwise zero. -/
+def wfeTrapDelayFor (m : MachineState) (target : WaitTrapTarget) : UInt64 :=
+  match target with
+  | .none => 0
+  | .toEl1 =>
+      let inHost := elIsInHost m m.sys.currentEl
+      let sctlr := if inHost then m.sys.sctlrEl2 else m.sys.sctlrEl1
+      if (sctlr &&& sctlrTwedEnBit) != 0 then
+        (1 : UInt64) <<<
+          (((sctlr >>> UInt64.ofNat sctlrTwedelShift) &&& 0xF) + 8)
+      else 0
+  | .toEl2 =>
+      if (m.sys.hcrEl2 &&& hcrTwedEnBit) != 0 then
+        (1 : UInt64) <<<
+          (((m.sys.hcrEl2 >>> UInt64.ofNat hcrTwedelShift) &&& 0xF) + 8)
+      else 0
+  | .toEl3 =>
+      if (m.sys.scrEl3 &&& scrTwedEnBit) != 0 then
+        (1 : UInt64) <<<
+          (((m.sys.scrEl3 >>> UInt64.ofNat scrTwedelShift) &&& 0xF) + 8)
+      else 0
 
 /-- MAP_vPARTID(): reduce a virtual PARTID to the implemented VPMR range and
     map it through MPAMVPMV_EL2/MPAMVPM0_EL2, with the vPARTID=0 default
