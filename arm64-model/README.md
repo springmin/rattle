@@ -234,8 +234,9 @@ Implemented in `arm64/lean`:
   HCR_EL2 IMO/FMO/AMO
   asynchronous exception routing to EL2 with SCR_EL3-over-EL2 precedence
   and EL2 exception entry/return, HCR_EL2.TVM/TRVM traps for EL1 virtual
-  memory control registers SCTLR_EL1/TTBR0_EL1/TTBR1_EL1/TCR_EL1/MAIR_EL1
-  with ESR_EL2 and EL2 exception entry, ACTLR_EL1 MRS/MSR state and
+  memory control registers SCTLR_EL1/TTBR0_EL1/TTBR1_EL1/TCR_EL1/MAIR_EL1/
+  ESR_EL1/FAR_EL1/AFSR0_EL1/AFSR1_EL1/AMAIR_EL1/CONTEXTIDR_EL1 with ESR_EL2
+  and EL2 exception entry, ACTLR_EL1 MRS/MSR state and
   HCR_EL2.TACR trapping EL1 ACTLR_EL1 reads/writes to EL2 with ESR_EL2,
   HCR_EL2.TSC trapping EL1 SMC to EL2
   with ESR_EL2 and HCR_EL2.TTLB EL1 TLB-maintenance trap predicate plus

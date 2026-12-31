@@ -1728,7 +1728,8 @@ def waitTrapsToEl2 (m : MachineState) (isWfe : Bool) : Bool :=
 
 /-- EL1 virtual-memory control registers trapped by HCR_EL2.TVM/TRVM. -/
 def isEl1VmControlReg : SysRegId → Bool
-  | .sctlrEl1 | .sctlr2El1 | .ttbr0El1 | .ttbr1El1 | .tcrEl1 | .mairEl1 => true
+  | .sctlrEl1 | .sctlr2El1 | .ttbr0El1 | .ttbr1El1 | .tcrEl1 | .mairEl1
+  | .esrEl1 | .farEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .contextidrEl1 => true
   | _ => false
 
 def SystemRegs.lowerSecurity (sys : SystemRegs) : SecurityState :=

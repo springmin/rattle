@@ -35,6 +35,20 @@ theorem hcr_vm_trap_pure_matrix :
     sysRegTrapTarget tvm .vbarEl1 true = .none ∧
     sysRegTrapTarget tvm .cntkctlEl1 true = .none ∧
     sysRegTrapTarget trvm .vbarEl1 false = .none ∧
+    sysRegTrapTarget tvm .esrEl1 true = .toEl2 ∧
+    sysRegTrapTarget tvm .farEl1 true = .toEl2 ∧
+    sysRegTrapTarget tvm .afsr0El1 true = .toEl2 ∧
+    sysRegTrapTarget tvm .afsr1El1 true = .toEl2 ∧
+    sysRegTrapTarget tvm .amairEl1 true = .toEl2 ∧
+    sysRegTrapTarget tvm .contextidrEl1 true = .toEl2 ∧
+    sysRegTrapTarget trvm .esrEl1 false = .toEl2 ∧
+    sysRegTrapTarget trvm .farEl1 false = .toEl2 ∧
+    sysRegTrapTarget trvm .afsr0El1 false = .toEl2 ∧
+    sysRegTrapTarget trvm .afsr1El1 false = .toEl2 ∧
+    sysRegTrapTarget trvm .amairEl1 false = .toEl2 ∧
+    sysRegTrapTarget trvm .contextidrEl1 false = .toEl2 ∧
+    sysRegTrapTarget tvm .contextidrEl1 false = .none ∧
+    sysRegTrapTarget trvm .farEl1 true = .none ∧
     sysRegTrapTarget el0 .sctlrEl1 true = .toEl1 ∧
     sysRegTrapTarget el0 .ttbr0El1 false = .toEl1 ∧
     sysRegTrapTarget (hcrVmState .el2 hcrTvmBit) .sctlrEl1 true = .none ∧
@@ -115,4 +129,40 @@ theorem hcr_vm_el0_still_traps_el1 :
     r.cpu.pc = 0x400400 ∧
     r.sys.elrEl1 = 0x2004 ∧
     r.sys.esrEl1 = esrForSysRegTrap .ttbr0El1 false (x 0) := by
+  native_decide
+
+
+def hcrContextReadProgram : Memory :=
+  let mem := Memory.zero.write32 0x2000 (encode (.mrs (x 0) .contextidrEl1))
+  mem.write32 0x2004 (encode .nop)
+
+def hcrContextReadState (hcr : UInt64) : MachineState :=
+  { cpu := { pc := 0x2000, mem := hcrContextReadProgram }
+    sys := { currentEl := .el1, pstate := { el := .el1 }, hcrEl2 := hcr,
+             contextidrEl1 := 0xCAFE1234, vbarEl1 := 0x400000,
+             vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
+
+theorem hcr_trvm_contextidr_read_traps_el2 :
+    let r := hcrTrapStep (hcrContextReadState hcrTrvmBit)
+    r.sys.currentEl = .el2 ∧
+    r.cpu.pc = 0x800400 ∧
+    r.sys.esrEl2 = esrForSysRegTrap .contextidrEl1 false (x 0) ∧
+    r.cpu.getReg (x 0) = 0 := by
+  native_decide
+
+def hcrAmairWriteProgram : Memory :=
+  let mem := Memory.zero.write32 0x2000 (encode (.msr .amairEl1 (x 1)))
+  mem.write32 0x2004 (encode .nop)
+
+def hcrAmairWriteState (hcr : UInt64) : MachineState :=
+  { cpu := { pc := 0x2000, mem := hcrAmairWriteProgram,
+             regs := (RegFile.zero.set (x 1) 0x55AA55AA) }
+    sys := { currentEl := .el1, pstate := { el := .el1 }, hcrEl2 := hcr,
+             vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
+
+theorem hcr_tvm_amair_write_traps_el2 :
+    let r := hcrTrapStep (hcrAmairWriteState hcrTvmBit)
+    r.sys.currentEl = .el2 ∧
+    r.sys.esrEl2 = esrForSysRegTrap .amairEl1 true (x 1) ∧
+    r.sys.amairEl1 = 0 := by
   native_decide
