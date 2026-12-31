@@ -162,6 +162,9 @@ pub data SysRegId : Type 0 where
   mecidrEl2 : SysRegId
   hacdbsbrEl2 : SysRegId
   hacdbsconsEl2 : SysRegId
+  gpccrEl3 : SysRegId
+  gptbrEl3 : SysRegId
+  gpcbwEl3 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -533,6 +536,9 @@ sysRegCode vmecidAEl2 = 0xD53CA920
 sysRegCode mecidRlAEl3 = 0xD53EAA20
 sysRegCode hacdbsbrEl2 = 0xD53C2380
 sysRegCode hacdbsconsEl2 = 0xD53C23A0
+sysRegCode gpccrEl3 = 0xD53E21C0
+sysRegCode gptbrEl3 = 0xD53E2180
+sysRegCode gpcbwEl3 = 0xD53E21A0
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1903,6 +1909,21 @@ abbrev pub nv2HacdbsbrOffset : ℕ
 nv2HacdbsbrOffset = 0x2F0
 abbrev pub nv2HacdbsconsOffset : ℕ
 nv2HacdbsconsOffset = 0x308
+-- FEAT_RME granule protection control constants.
+abbrev pub scrGpfBit : ℕ
+scrGpfBit = 0x0001000000000000
+abbrev pub gpccrGpcbwBit : ℕ
+gpccrGpcbwBit = 0x20000000
+abbrev pub gpccrGpcBit : ℕ
+gpccrGpcBit = 0x10000
+abbrev pub gpccrL0gptszEncoded : ℕ
+gpccrL0gptszEncoded = 0x00400000
+abbrev pub gpccrWritableMask : ℕ
+gpccrWritableMask = 0x000000003F0BFFEF
+abbrev pub gptbrFieldMask : ℕ
+gptbrFieldMask = 0x00000FFFFFFFFFFF
+abbrev pub gpcbwFieldMask : ℕ
+gpcbwFieldMask = 0x000000FF03FFFFFF
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ

@@ -35,14 +35,14 @@ theorem mpam_register_encodings :
   decide +kernel
 
 theorem mpam_id_profile :
-    Chip.neoverseN2.idAa64Pfr0El1 = 0x0000210101111111 ∧
+    Chip.neoverseN2.idAa64Pfr0El1 = 0x0030210101111111 ∧
     ((Chip.neoverseN2.idAa64Pfr0El1 >>> 40) &&& 0xF) = 1 ∧
     ((Chip.cortexA53.idAa64Pfr0El1 >>> 40) &&& 0xF) = 0 ∧
     ((Chip.neoverseN2.idAa64Pfr0El1 >>> 44) &&& 0xF) = 2 ∧
     Chip.neoverseN2.hasFeature .mpam ∧
     !Chip.cortexA53.hasFeature .mpam ∧
     Chip.neoverseN2.readSysReg? .idAa64Pfr0El1 =
-      some 0x0000210101111111 := by
+      some 0x0030210101111111 := by
   native_decide
 
 theorem mpam_register_masks_and_aliases :

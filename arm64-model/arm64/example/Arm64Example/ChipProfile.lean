@@ -53,7 +53,7 @@ def chipFeatureCheck : Bool :=
   a64fx.cacheLineBytes == 256 &&
   n2.maxSveVlBits == 2048 && a64fx.maxSveVlBits == 512 &&
   a53.maxSveVlBits == 0 &&
-  n2.idAa64Pfr0El1 == 0x0000210101111111 &&
+  n2.idAa64Pfr0El1 == 0x0030210101111111 &&
   a53.idAa64Pfr0El1 == 0x0000000001111111 &&
   n2.idAa64Isar0El1 == 0x1000011110111110 &&
   a53.idAa64Isar0El1 == 0x0000000000011110 &&
@@ -98,11 +98,11 @@ def chipMrsCheck : Bool :=
   r.sys.currentEl == .el1 &&
   r.cpu.pc == 0x2010 &&
   r.cpu.getReg (x 0) == 0x410FD490 &&
-  r.cpu.getReg (x 1) == 0x0000210101111111 &&
+  r.cpu.getReg (x 1) == 0x0030210101111111 &&
   r.cpu.getReg (x 2) == 0x0000000000000026 &&
   r.cpu.getReg (x 3) == 0x1000011110111110 &&
   r.sys.fgt2.midrEl1 == 0x410FD490 &&
-  r.sys.idAa64Pfr0El1 == 0x0000210101111111 &&
+  r.sys.idAa64Pfr0El1 == 0x0030210101111111 &&
   r.sys.idAa64Isar0El1 == 0x1000011110111110 &&
   SysRegId.code .midrEl1 == 0xD5380000 &&
   decode? (encode (.mrs (x 5) .midrEl1)) == some (.mrs (x 5) .midrEl1)

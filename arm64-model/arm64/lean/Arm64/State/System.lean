@@ -184,6 +184,10 @@ structure Fgt2Regs where
   /-- FEAT_HACDBS dirty-state cleaning accelerator register storage. -/
   hacdbsbrEl2 : UInt64 := 0
   hacdbsconsEl2 : UInt64 := 0
+  /-- FEAT_RME granule protection check register storage. -/
+  gpccrEl3 : UInt64 := 0
+  gptbrEl3 : UInt64 := 0
+  gpcbwEl3 : UInt64 := 0
   /-- FEAT_TRBE trace buffer register storage. -/
   trblimitrEl1 : UInt64 := 0
   trbbaserEl1 : UInt64 := 0
@@ -359,7 +363,7 @@ structure SystemRegs where
   cpacrEl1 : UInt64 := 0
   smcrEl1 : UInt64 := 0x40000000
   dczidEl0 : UInt64 := 0x4
-  idAa64Pfr0El1 : UInt64 := 0x0000210101111111
+  idAa64Pfr0El1 : UInt64 := 0x0030210101111111
   idAa64Mmfr0El1 : UInt64 := 0x0000000000000026
   idAa64Isar0El1 : UInt64 := 0x1000011110111110
   revidrEl1 : UInt64 := 0
@@ -1612,12 +1616,20 @@ def nv2Mair2El1Offset : UInt64 := 0x280
 def nv2Amair2El1Offset : UInt64 := 0x288
 /-- FEAT_HACDBS controls, register masks and NV2 offsets. -/
 def scrHacdbsenBit : UInt64 := (1 : UInt64) <<< 61
+def scrGpfBit : UInt64 := (1 : UInt64) <<< 48
 def hacdbsEnBit : UInt64 := (1 : UInt64) <<< 11
 def hacdbsSzMask : UInt64 := 0xF
 def hacdbsBaddrMask : UInt64 := 0x00FFFFFFFFFFF000
 def hacdbsConsMask : UInt64 := 0xC00000000007FFFF
 def nv2HacdbsbrOffset : UInt64 := 0x2F0
 def nv2HacdbsconsOffset : UInt64 := 0x308
+/-- FEAT_RME granule protection control constants. -/
+def gpccrGpcbwBit : UInt64 := (1 : UInt64) <<< 29
+def gpccrGpcBit : UInt64 := (1 : UInt64) <<< 16
+def gpccrL0gptszEncoded : UInt64 := (0x4 : UInt64) <<< 20
+def gpccrWritableMask : UInt64 := 0x000000003F0BFFEF
+def gptbrFieldMask : UInt64 := 0x00000FFFFFFFFFFF
+def gpcbwFieldMask : UInt64 := 0x000000FF03FFFFFF
 /-- FEAT_MEC controls and MECID storage constants. -/
 def scrMecenBit : UInt64 := (1 : UInt64) <<< 49
 def tcr2Amec0Bit : UInt64 := (1 : UInt64) <<< 12
@@ -4765,7 +4777,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
   | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 | .trbsrEl3
-  | .mair2El3 | .amair2El3 | .mecidRlAEl3 => .el3
+  | .mair2El3 | .amair2El3 | .mecidRlAEl3 | .gpccrEl3 | .gptbrEl3
+  | .gpcbwEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -5647,6 +5660,141 @@ def hacdbsEnabled (m : MachineState) : Bool :=
 /-- Effective HACDBS base address after SZ alignment masking. -/
 def hacdbsBaseAddress (m : MachineState) : UInt64 :=
   hacdbsbrWritableValue m.sys.fgt2.hacdbsbrEl2 &&& hacdbsBaddrMask
+
+/-- FEAT_RME granule protection check system registers. -/
+def isRmeSysReg : SysRegId → Bool
+  | .gpccrEl3 | .gptbrEl3 | .gpcbwEl3 => true
+  | _ => false
+
+def rmeUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isRmeSysReg id then false
+  else m.sys.currentEl != .el3
+
+/-- FGWTE3_EL3 write traps for GPCCR_EL3 (bit 7), GPTBR_EL3 (bit 8) and
+    GPCBW_EL3 (bit 22). -/
+def rmeTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) :
+    SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isRmeSysReg id then .none
+  else if el == .el3 then
+    let bit :=
+      if id == .gpccrEl3 then 7
+      else if id == .gptbrEl3 then 8
+      else 22
+    if isWrite && fgtTrapBitSet m.sys.fgwte3El3 bit then .toEl3 else .none
+  else .none
+
+/-- Effective GPCCR_EL3 value with the read-only L0GPTSZ field reporting
+    34-bit (0b0100) level-0 GPT entries. -/
+def gpccrValue (m : MachineState) : UInt64 :=
+  (m.sys.fgt2.gpccrEl3 &&& gpccrWritableMask) ||| gpccrL0gptszEncoded
+
+def gpccrPpsBitsOfField (field : UInt64) : Nat :=
+  match (field &&& 0xF).toNat with
+  | 0 => 32 | 1 => 36 | 2 => 40 | 3 => 42 | 4 => 44
+  | 5 => 48 | 6 => 52 | 7 => 56 | 8 => 46 | 9 => 47
+  | _ => 0
+
+def gpccrPpsValid (field : UInt64) : Bool := (field &&& 0xF) <= 9
+
+def gpccrL0gptszBitsOfField (field : UInt64) : Nat :=
+  match (field &&& 0xF).toNat with
+  | 0 => 30 | 4 => 34 | 6 => 36 | 9 => 39
+  | _ => 0
+
+def gpccrPpsBits (m : MachineState) : Nat :=
+  gpccrPpsBitsOfField (gpccrValue m &&& 0xF)
+
+def gpccrL0gptszBits (m : MachineState) : Nat :=
+  gpccrL0gptszBitsOfField ((gpccrValue m >>> 20) &&& 0xF)
+
+/-- GPTBR_EL3 BADDR alignment mask: bits below x = Max(pps - l0gptsz + 2, 11)
+    of the base address, expressed as BADDR low bits, are RES0. -/
+def gptbrWritableMaskForGpccr (gpccr : UInt64) : UInt64 :=
+  let pps := gpccrPpsBitsOfField (gpccr &&& 0xF)
+  let l0 := gpccrL0gptszBitsOfField ((gpccr >>> 20) &&& 0xF)
+  let x := Nat.max (pps + 2 - l0) 11
+  if x <= 11 then gptbrFieldMask
+  else
+    gptbrFieldMask &&&
+      ~~~(((1 : UInt64) <<< UInt64.ofNat (x - 11)) - 1)
+
+def gptbrValue (m : MachineState) : UInt64 :=
+  m.sys.fgt2.gptbrEl3 &&& gptbrWritableMaskForGpccr (gpccrValue m)
+
+def gptbrBaseAddress (m : MachineState) : UInt64 :=
+  gptbrValue m <<< 12
+
+def gpcbwBwsizeValid (enc : UInt64) : Bool :=
+  let e := enc &&& 7
+  e == 0 || e == 1 || e == 2 || e == 4 || e == 6
+
+def gpcbwBwstrideValid (enc : UInt64) : Bool :=
+  let e := enc &&& 0x1F
+  e == 0 || e == 2 || e == 4 || e == 6 || e == 7 ||
+    e == 8 || e == 9 || e == 10 || e == 16
+
+def gpcbwBwsizeBits (enc : UInt64) : Nat := 30 + (enc &&& 7).toNat
+def gpcbwBwstrideBits (enc : UInt64) : Nat := 39 + (enc &&& 0x1F).toNat
+
+/-- GPCRegistersConsistent partial model: validates PPS and, when GPCBW=1,
+    GPCBW_EL3 BWSIZE/BWSTRIDE encodings, window base below stride and
+    BWSIZE alignment. -/
+def gpcrRegistersConsistent (m : MachineState) : Bool :=
+  let gpccr := gpccrValue m
+  if !gpccrPpsValid (gpccr &&& 0xF) then false
+  else if (gpccr &&& gpccrGpcbwBit) == 0 then true
+  else
+    let bw := m.sys.fgt2.gpcbwEl3 &&& gpcbwFieldMask
+    let bsize := (bw >>> 37) &&& 7
+    let bstride := (bw >>> 32) &&& 0x1F
+    let bwaddr := bw &&& 0x3FFFFFF
+    if !gpcbwBwsizeValid bsize || !gpcbwBwstrideValid bstride then false
+    else
+      let strideVal : UInt64 :=
+        (1 : UInt64) <<< UInt64.ofNat (40 + bstride.toNat)
+      let bwaddrVal : UInt64 := bwaddr <<< 30
+      if strideVal <= bwaddrVal then false
+      else
+        let alignBits := bsize.toNat
+        let alignMask : UInt64 :=
+          if alignBits == 0 then 0
+          else ((1 : UInt64) <<< UInt64.ofNat alignBits) - 1
+        (bwaddr &&& alignMask) == 0
+
+/-- PAWithinGPCBypassWindow: compares PA bits [39+BWSTRIDE:30+BWSIZE]
+    against GPCBW_EL3.BWADDR. -/
+def paWithinGpcBypassWindow (m : MachineState) (pa : UInt64) : Bool :=
+  let bw := m.sys.fgt2.gpcbwEl3 &&& gpcbwFieldMask
+  let bsize := (bw >>> 37) &&& 7
+  let bstride := (bw >>> 32) &&& 0x1F
+  if !gpcbwBwsizeValid bsize || !gpcbwBwstrideValid bstride then false
+  else
+    let lo := bsize.toNat
+    let hi := 9 + bstride.toNat
+    let width := hi - lo + 1
+    let mask : UInt64 :=
+      ((1 : UInt64) <<< UInt64.ofNat width) - 1
+    let paSlice := ((pa >>> 30) >>> UInt64.ofNat lo) &&& mask
+    let bwAddr := bw &&& 0x3FFFFFF
+    let bwSlice := (bwAddr >>> UInt64.ofNat lo) &&& mask
+    paSlice == bwSlice
+
+def gpcBypassWindowActive (m : MachineState) (pa : UInt64) : Bool :=
+  (gpccrValue m &&& gpccrGpcbwBit) != 0 &&
+    paWithinGpcBypassWindow m pa
+
+/-- AbovePPS check using GPCCR_EL3.PPS[3:0] protected physical address size. -/
+def gpccrAbovePps (m : MachineState) (pa : UInt64) : Bool :=
+  let bits := gpccrPpsBits m
+  if bits == 0 then true
+  else (pa >>> UInt64.ofNat bits) != 0
+
+def gpcEnabled (m : MachineState) : Bool :=
+  (gpccrValue m &&& gpccrGpcBit) != 0
+
+def gpcFaultRoutesToEl3 (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrGpfBit) != 0 && m.sys.currentEl != .el3
 
 def isTrfcrReg : SysRegId → Bool
   | .trfcrEl1 | .trfcrEl2 | .trfcrEl12 => true
@@ -6589,6 +6737,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isAieReg id then aieTrapTarget m id isWrite
   else if isMecSysReg id then mecTrapTarget m id isWrite
   else if isHacdbsSysReg id then hacdbsTrapTarget m id isWrite
+  else if isRmeSysReg id then rmeTrapTarget m id isWrite
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id
   else
