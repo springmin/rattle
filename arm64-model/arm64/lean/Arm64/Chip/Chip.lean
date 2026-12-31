@@ -30,7 +30,7 @@ inductive ChipFeature where
   | aes | sha1 | sha256 | sha512 | sha3 | sm3 | sm4 | crc32
   | atomics | dotprod | bf16 | i8mm
   | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc | rprfm | faminmax | cpa
-  | afp | rpres | tlbiw | amu | amuV1p1 | mpam
+  | afp | rpres | tlbiw | amu | amuV1p1 | mpam | brbe
 deriving DecidableEq, Repr, Inhabited
 
 def defaultChip : Chip := .neoverseN2
@@ -114,7 +114,7 @@ def Chip.features : Chip → List ChipFeature
       [.fp16, .sve, .sve2, .aes, .sha1, .sha256, .sha512, .sha3, .sm3, .sm4,
        .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
        .lse128, .mops, .fpmr, .rng, .hbc, .rprfm, .faminmax, .cpa,
-       .afp, .rpres, .tlbiw, .amu, .amuV1p1, .mpam]
+       .afp, .rpres, .tlbiw, .amu, .amuV1p1, .mpam, .brbe]
   | .ampereAltra =>
       [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
   | .fujitsuA64fx =>
@@ -185,8 +185,9 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
     (if has .cpa then (2 : UInt64) else 0) ||| bit (has .faminmax) 4 |||
     bit (has .tlbiw) 8
   let mmfr1 : UInt64 := (0x11112 : UInt64) ||| bit (has .afp) 44
+  let dfr0 : UInt64 := 0x6 ||| bit (has .brbe) 52
   { idAa64Pfr1El1 := pfr1
-    idAa64Dfr0El1 := 0x6
+    idAa64Dfr0El1 := dfr0
     idAa64Isar1El1 := isar1
     idAa64Isar2El1 := isar2
     idAa64Pfr2El1 := pfr2

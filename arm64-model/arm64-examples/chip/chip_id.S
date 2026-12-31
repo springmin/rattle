@@ -34,6 +34,7 @@ check_n2:
     b.ne fail
     mrs x1, id_aa64dfr0_el1
     movz x2, #6
+    movk x2, #0x10, lsl #48
     cmp x1, x2
     b.ne fail
     mrs x1, id_aa64isar1_el1

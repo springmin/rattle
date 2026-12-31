@@ -1180,6 +1180,7 @@ inductive SysRegId where
   | pmicntrEl0 | pmicfiltrEl0
   | mpamidrEl1 | mpam0El1 | mpam1El1 | mpamSmEl1
   | mpam2El2 | mpam3El3 | mpamHcrEl2 | mpamVpm0El2 | mpamVpmvEl2
+  | brbcrEl1 | brbcrEl2 | brbfcrEl1 | brbidr0El1 | brbtsEl1
   | iccIar1El1 | iccEoir1El1 | iccPmrEl1 | iccSreEl1 | iccIgrpen1El1
   | iccBpr1El1 | iccCtlrEl1 | iccRprEl1 | iccHppir1El1 | iccDirEl1
   | iccNmiar1El1 | isrEl1
@@ -1460,6 +1461,11 @@ def SysRegId.code : SysRegId → UInt32
   | .mpamHcrEl2 => 0xD53CA400
   | .mpamVpm0El2 => 0xD53CA600
   | .mpamVpmvEl2 => 0xD53CA420
+  | .brbcrEl1 => 0xD5319000
+  | .brbcrEl2 => 0xD5349000
+  | .brbfcrEl1 => 0xD5319020
+  | .brbidr0El1 => 0xD5319200
+  | .brbtsEl1 => 0xD5319040
   | .tfsrEl2 => 0xD53C5600
   | .iccIar1El1 => 0xD538CC00
   | .iccEoir1El1 => 0xD538CC20

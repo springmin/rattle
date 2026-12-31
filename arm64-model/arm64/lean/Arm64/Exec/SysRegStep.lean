@@ -237,6 +237,13 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .mpamHcrEl2 => m.sys.fgt2.mpamHcrEl2 &&& mpamHcrWritableMask
   | .mpamVpm0El2 => m.sys.fgt2.mpamVpm0El2
   | .mpamVpmvEl2 => m.sys.fgt2.mpamVpmvEl2 &&& mpamVpmvWritableMask
+  | .brbcrEl1 =>
+      (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.brbcrEl2 else m.sys.fgt2.brbcrEl1) &&& brbcrWritableMask
+  | .brbcrEl2 => m.sys.fgt2.brbcrEl2 &&& brbcrWritableMask
+  | .brbfcrEl1 => m.sys.fgt2.brbfcrEl1 &&& brbfcrWritableMask
+  | .brbidr0El1 => brbIdr0Value
+  | .brbtsEl1 => m.sys.fgt2.brbtsEl1
   | .pmevcntr n => pmuEventCounterValue m n.toNat
   | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
   | .pmxevcntrEl0 =>
@@ -817,6 +824,25 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .mpamVpmvEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with mpamVpmvEl2 := v &&& mpamVpmvWritableMask } } }
+  | .brbcrEl1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with
+                brbcrEl2 := v &&& brbcrWritableMask } } }
+      else
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with
+                brbcrEl1 := v &&& brbcrWritableMask } } }
+  | .brbcrEl2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with brbcrEl2 := v &&& brbcrWritableMask } } }
+  | .brbfcrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with brbfcrEl1 := v &&& brbfcrWritableMask } } }
+  | .brbidr0El1 => m
+  | .brbtsEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with brbtsEl1 := v } } }
   | .pmevcntr n => pmuSetEventCounter m n.toNat v
   | .pmevtyper n => pmuSetEventType m n.toNat v
   | .pmxevcntrEl0 =>
@@ -1090,6 +1116,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
       amuUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isMpamSysReg id && mpamUndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isBrbSysReg id && brbUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })

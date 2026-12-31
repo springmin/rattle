@@ -164,6 +164,11 @@ structure Fgt2Regs where
   mpamHcrEl2 : UInt64 := 0
   mpamVpm0El2 : UInt64 := 0
   mpamVpmvEl2 : UInt64 := 0
+  /-- FEAT_BRBE branch record buffer control/timestamp state. -/
+  brbcrEl1 : UInt64 := 0
+  brbcrEl2 : UInt64 := 0
+  brbfcrEl1 : UInt64 := 0
+  brbtsEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -691,6 +696,15 @@ def mpamSmWritableMask : UInt64 := 0x0000FF00FFFF0000
 def mpamHcrTrapIdrBit : UInt64 := (1 : UInt64) <<< 31
 def mpamHcrWritableMask : UInt64 := 0x80000103
 def mpamVpmvWritableMask : UInt64 := 0xF
+
+/-- FEAT_BRBE constants: BRBIDR0 value, control masks and trap bit positions. -/
+def brbIdr0Value : UInt64 := 0x5040
+def brbcrWritableMask : UInt64 := 0x00C0017B
+def brbfcrWritableMask : UInt64 := 0x307F0080
+def brbSbrbeShift : Nat := 32
+def brbHdfgrtrBrbidrBit : Nat := 59
+def brbHdfgrtrBrbctlBit : Nat := 60
+def brbHdfgrtrBrbdataBit : Nat := 61
 
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
@@ -3176,7 +3190,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -3202,7 +3216,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .ichLr13El2 | .ichLr14El2 | .ichLr15El2
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
-  | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2 => .el2
+  | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
+  | .brbcrEl2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
@@ -3884,6 +3899,57 @@ def mpamTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
     if (mpam2 &&& mpam2EnMpamSmBit) == 0 then .toEl2 else .none
   else .none
 
+def isBrbSysReg : SysRegId → Bool
+  | .brbcrEl1 | .brbcrEl2 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 => true
+  | _ => false
+
+/-- Architectural UNDEFINED access checks for FEAT_BRBE registers: EL0 has no
+    access, BRBIDR0_EL1 is read-only, BRBCR_EL2 is EL2+ only, and BRBCR_EL1/
+    BRBFCR_EL1/BRBTS_EL1 are EL1+ only. -/
+def brbUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  let el := m.sys.currentEl
+  match id with
+  | .brbcrEl1 | .brbfcrEl1 | .brbtsEl1 => el == .el0
+  | .brbidr0El1 => isWrite || el == .el0
+  | .brbcrEl2 => el == .el0 || el == .el1
+  | _ => false
+
+/-- FEAT_FGT HDFGRTR_EL2/HDFGWTR_EL2 active-low traps for EL1 BRBE accesses:
+    nBRBCTL bit 60 (BRBCR_EL1/BRBFCR_EL1), nBRBIDR bit 59 (BRBIDR0_EL1 read)
+    and nBRBDATA bit 61 (BRBTS_EL1). -/
+def brbFgtTrapsToEl2 (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  if m.sys.currentEl != .el1 || !fgtActive m then false
+  else
+    let nBit? : Option Nat :=
+      match id with
+      | .brbidr0El1 => if isWrite then none else some brbHdfgrtrBrbidrBit
+      | .brbtsEl1 => some brbHdfgrtrBrbdataBit
+      | .brbcrEl1 | .brbfcrEl1 => some brbHdfgrtrBrbctlBit
+      | _ => none
+    match nBit? with
+    | some b =>
+        let reg := if isWrite then m.sys.hdfgwtrEl2 else m.sys.hdfgrtrEl2
+        ((reg >>> UInt64.ofNat b) &&& 1) == 0
+    | none => false
+
+def brbSbrbeTrapsToEl3 (m : MachineState) : Bool :=
+  let sbrbe := (m.sys.mdcrEl3 >>> UInt64.ofNat brbSbrbeShift) &&& 3
+  if sbrbe == 3 then false
+  else if sbrbe == 0 || sbrbe == 2 then true
+  else m.sys.security == .secure
+
+/-- FEAT_BRBE access trap target: FGT EL1 traps to EL2 take priority over
+    MDCR_EL3.SBRBE traps to EL3. -/
+def brbTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isBrbSysReg id || el == .el3 then .none
+  else if brbFgtTrapsToEl2 m id isWrite then .toEl2
+  else if brbSbrbeTrapsToEl3 m then .toEl3
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -3891,6 +3957,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isAmuSysReg id then amuTrapTarget m id isWrite
   else if isAmuVoffSysReg id then amuVoffTrapTarget m id
   else if isMpamSysReg id then mpamTrapTarget m id
+  else if isBrbSysReg id then brbTrapTarget m id isWrite
   else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3

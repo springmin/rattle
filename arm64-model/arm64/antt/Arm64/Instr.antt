@@ -6122,3 +6122,33 @@ abbrev pub mpamHcrTrapIdrBit : ℕ
 mpamHcrTrapIdrBit = 0x80000000
 abbrev pub idAa64Pfr0MpamShift : ℕ
 idAa64Pfr0MpamShift = 40
+
+-- FEAT_BRBE system register codes, masks, ID value and trap bits.
+abbrev pub brbcrEl1Code : ℕ
+brbcrEl1Code = 0xD5319000
+abbrev pub brbcrEl2Code : ℕ
+brbcrEl2Code = 0xD5349000
+abbrev pub brbfcrEl1Code : ℕ
+brbfcrEl1Code = 0xD5319020
+abbrev pub brbidr0El1Code : ℕ
+brbidr0El1Code = 0xD5319200
+abbrev pub brbtsEl1Code : ℕ
+brbtsEl1Code = 0xD5319040
+abbrev pub brbIdr0Value : ℕ
+brbIdr0Value = 0x5040
+abbrev pub brbcrWritableMask : ℕ
+brbcrWritableMask = 0x00C0017B
+abbrev pub brbfcrWritableMask : ℕ
+brbfcrWritableMask = 0x307F0080
+abbrev pub brbSbrbeShift : ℕ
+brbSbrbeShift = 32
+abbrev pub brbHdfgrtrBrbidrBit : ℕ
+brbHdfgrtrBrbidrBit = 59
+abbrev pub brbHdfgrtrBrbctlBit : ℕ
+brbHdfgrtrBrbctlBit = 60
+abbrev pub brbHdfgrtrBrbdataBit : ℕ
+brbHdfgrtrBrbdataBit = 61
+abbrev pub idAa64Dfr0BrbeShift : ℕ
+idAa64Dfr0BrbeShift = 52
+abbrev pub chipNeoverseN2Dfr0 : ℕ
+chipNeoverseN2Dfr0 = 0x0010000000000006
