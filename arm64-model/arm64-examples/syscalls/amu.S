@@ -7,7 +7,7 @@ _start:
     .inst 0xD5380400          // mrs x0, id_aa64pfr0_el1
     lsr x1, x0, #44
     and x1, x1, #0xF
-    cmp x1, #1
+    cmp x1, #2
     b.ne fail
 
     .inst 0xD53BD220          // mrs x0, amcfgr_el0
@@ -18,6 +18,12 @@ _start:
 
     .inst 0xD53BD240          // mrs x0, amcgcr_el0
     movz x1, #0x1004
+    cmp x0, x1
+    b.ne fail
+
+    .inst 0xD53BD2C0          // mrs x0, amcg1idr_el0
+    movz x1, #0xFFFF
+    movk x1, #0xFFFF, lsl #16
     cmp x0, x1
     b.ne fail
 

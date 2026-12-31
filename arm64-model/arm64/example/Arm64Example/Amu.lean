@@ -14,6 +14,7 @@ theorem amu_register_encodings :
     SysRegId.code .amcfgrEl0 = 0xD53BD220 ∧
     SysRegId.code .amcgcrEl0 = 0xD53BD240 ∧
     SysRegId.code .amuserenrEl0 = 0xD53BD260 ∧
+    SysRegId.code .amcg1idrEl0 = 0xD53BD2C0 ∧
     SysRegId.code .amcntenclr0El0 = 0xD53BD280 ∧
     SysRegId.code .amcntenset0El0 = 0xD53BD2A0 ∧
     SysRegId.code .amcntenclr1El0 = 0xD53BD300 ∧
@@ -27,30 +28,43 @@ theorem amu_register_encodings :
     SysRegId.code (.amevcntr1 8) = 0xD53BDD00 ∧
     SysRegId.code (.amevcntr1 15) = 0xD53BDDE0 ∧
     SysRegId.code (.amevtyper1 15) = 0xD53BDFE0 ∧
+    SysRegId.code (.amevcntvoff0 0) = 0xD53CD800 ∧
+    SysRegId.code (.amevcntvoff0 3) = 0xD53CD860 ∧
+    SysRegId.code (.amevcntvoff1 0) = 0xD53CDA00 ∧
+    SysRegId.code (.amevcntvoff1 15) = 0xD53CDBE0 ∧
     SysRegId.code .hafgrtrEl2 = 0xD53C31C0 ∧
     encode (.mrs (x 0) .amcfgrEl0) = 0xD53BD220 ∧
     encode (.mrs (x 0) (.amevcntr1 15)) = 0xD53BDDE0 ∧
     encode (.msr (.amcntenset0El0) (x 1)) = 0xD51BD2A1 ∧
     decode? 0xD53BD220 = some (.mrs (x 0) .amcfgrEl0) ∧
     decode? 0xD53BD260 = some (.mrs (x 0) .amuserenrEl0) ∧
+    decode? 0xD53BD2C0 = some (.mrs (x 0) .amcg1idrEl0) ∧
     decode? 0xD53BD460 = some (.mrs (x 0) (.amevcntr0 3)) ∧
     decode? 0xD53BD660 = some (.mrs (x 0) (.amevtyper0 3)) ∧
     decode? 0xD53BDDE0 = some (.mrs (x 0) (.amevcntr1 15)) ∧
     decode? 0xD53BDFE0 = some (.mrs (x 0) (.amevtyper1 15)) ∧
+    decode? 0xD53CD800 = some (.mrs (x 0) (.amevcntvoff0 0)) ∧
+    decode? 0xD53CD860 = some (.mrs (x 0) (.amevcntvoff0 3)) ∧
+    decode? 0xD53CDA00 = some (.mrs (x 0) (.amevcntvoff1 0)) ∧
+    decode? 0xD53CDBE0 = some (.mrs (x 0) (.amevcntvoff1 15)) ∧
     decode? 0xD53C31C0 = some (.mrs (x 0) .hafgrtrEl2) ∧
     decode? 0xD53BD480 = none ∧
     decode? (encode (.msr (.amcntenset0El0) (x 1))) =
-      some (.msr .amcntenset0El0 (x 1)) := by
+      some (.msr .amcntenset0El0 (x 1)) ∧
+    decode? (encode (.msr (.amevcntvoff1 15) (x 1))) =
+      some (.msr (.amevcntvoff1 15) (x 1)) := by
   decide +kernel
 
 theorem amu_id_profile :
-    Chip.neoverseN2.idAa64Pfr0El1 = 0x0000100101111111 ∧
-    ((Chip.neoverseN2.idAa64Pfr0El1 >>> 44) &&& 0xF) = 1 ∧
+    Chip.neoverseN2.idAa64Pfr0El1 = 0x0000200101111111 ∧
+    ((Chip.neoverseN2.idAa64Pfr0El1 >>> 44) &&& 0xF) = 2 ∧
     ((Chip.cortexA53.idAa64Pfr0El1 >>> 44) &&& 0xF) = 0 ∧
     Chip.neoverseN2.hasFeature .amu ∧
+    Chip.neoverseN2.hasFeature .amuV1p1 ∧
     !Chip.cortexA53.hasFeature .amu ∧
+    !Chip.cortexA53.hasFeature .amuV1p1 ∧
     Chip.neoverseN2.readSysReg? .idAa64Pfr0El1 =
-      some 0x0000100101111111 := by
+      some 0x0000200101111111 := by
   native_decide
 
 def amuEl3Machine : MachineState :=
@@ -68,8 +82,11 @@ theorem amu_config_and_highest_el_writes :
     let m6 := writeSysReg m5 (.amevcntr0 1) 0x1234
     let m7 := writeSysReg m6 (.amevcntr1 15) 0x5678
     let m8 := writeSysReg m7 .amcrEl0 0
+    let m9 := writeSysReg m8 (.amevcntvoff0 0) 0x1122
+    let m10 := writeSysReg m9 (.amevcntvoff1 15) 0x3344
     readSysReg m0 .amcfgrEl0 = 0x11003F13 ∧
     readSysReg m0 .amcgcrEl0 = 0x1004 ∧
+    readSysReg m0 .amcg1idrEl0 = 0xFFFFFFFF ∧
     readSysReg m0 (.amevtyper0 0) = 0x0011 ∧
     readSysReg m0 (.amevtyper0 1) = 0x4004 ∧
     readSysReg m0 (.amevtyper0 2) = 0x0008 ∧
@@ -78,9 +95,12 @@ theorem amu_config_and_highest_el_writes :
     readSysReg m1 (.amcntenclr0El0) = 0xF ∧
     readSysReg m2 (.amcntenset1El0) = 0xFFFF ∧
     readSysReg m2 (.amcntenclr1El0) = 0xFFFF ∧
-    readSysReg m3 .amcrEl0 = 0x400 ∧
+    readSysReg m3 .amcrEl0 = 0x20400 ∧
     readSysReg m4 .amuserenrEl0 = 1 ∧
     m8.sys.pmuEvents.amcrEl0 = 0 ∧
+    readSysReg m9 (.amevcntvoff0 0) = 0x1122 ∧
+    readSysReg m10 (.amevcntvoff1 15) = 0x3344 ∧
+    readSysReg m10 (.amevcntvoff0 2) = 0 ∧
     readSysReg m5 (.amevtyper1 0) = 0x11 ∧
     readSysReg m6 (.amevcntr0 1) = 0x1234 ∧
     readSysReg m7 (.amevcntr1 15) = 0x5678 ∧
@@ -119,17 +139,60 @@ theorem amu_event_counting_and_enable_masks :
     readSysReg (amuAdvanceTick m1 0) (.amevcntr0 0) = 0 := by
   native_decide
 
+theorem amu_v1p1_virtual_offsets_and_cg1rz :
+    let m0 := amuEl3Machine
+    let m1 := writeSysReg m0 (.amevcntr0 0) 100
+    let m1 := writeSysReg m1 (.amevcntr0 2) 100
+    let m1 := writeSysReg m1 (.amevcntr1 5) 200
+    let m1 := writeSysReg m1 (.amevcntvoff0 0) 20
+    let m1 := writeSysReg m1 (.amevcntvoff0 2) 30
+    let m1 := writeSysReg m1 (.amevcntvoff1 5) 50
+    let virt := { m1 with sys := { m1.sys with
+      currentEl := .el1, pstate := { el := .el1 },
+      hcrEl2 := hcrAmvoffenBit, scrEl3 := scrAmvoffenBit } }
+    let virtNoHcr := { virt with sys := { virt.sys with hcrEl2 := 0 } }
+    let virtNoScr := { virt with sys := { virt.sys with scrEl3 := 0 } }
+    let virtHost := { virt with sys := { virt.sys with
+      hcrEl2 := hcrAmvoffenBit ||| hcrE2hBit ||| hcrTgeBit } }
+    let cg1rz := writeSysReg m1 .amcrEl0 amuAmcrCg1rzBit
+    let cg1El1 := { cg1rz with sys := { cg1rz.sys with
+      currentEl := .el1, pstate := { el := .el1 } } }
+    let cg1El2 := { cg1rz with sys := { cg1rz.sys with
+      currentEl := .el2, pstate := { el := .el2 } } }
+    readSysReg m1 (.amevcntvoff0 0) = 20 ∧
+    readSysReg m1 (.amevcntvoff0 2) = 30 ∧
+    readSysReg m1 (.amevcntvoff1 5) = 50 ∧
+    readSysReg virt (.amevcntr0 0) = 80 ∧
+    readSysReg virt (.amevcntr0 2) = 70 ∧
+    readSysReg virt (.amevcntr1 5) = 150 ∧
+    readSysReg virtNoHcr (.amevcntr0 0) = 100 ∧
+    readSysReg virtNoHcr (.amevcntr1 5) = 200 ∧
+    readSysReg virtNoScr (.amevcntr0 0) = 100 ∧
+    readSysReg virtNoScr (.amevcntr1 5) = 200 ∧
+    readSysReg virtHost (.amevcntr0 0) = 100 ∧
+    readSysReg virtHost (.amevcntr1 5) = 200 ∧
+    readSysReg m1 (.amevcntr0 0) = 100 ∧
+    readSysReg m1 (.amevcntr1 5) = 200 ∧
+    readSysReg cg1rz .amcrEl0 = 0x20000 ∧
+    readSysReg cg1El1 (.amevcntr1 5) = 0 ∧
+    readSysReg cg1El2 (.amevcntr1 5) = 0 ∧
+    readSysReg cg1El1 (.amevcntr0 0) = 100 ∧
+    readSysReg cg1rz (.amevcntr1 5) = 200 := by
+  native_decide
+
 def amuProgram (instr : Instr) : Memory :=
   let m := Memory.zero.write32 0x2000 (encode instr)
   m.write32 0x2004 (encode .nop)
 
 def amuState (el : ExceptionLevel) (instr : Instr)
-    (userEn : Bool := false) (tge : Bool := false) : MachineState :=
+    (userEn : Bool := false) (tge : Bool := false)
+    (scr : UInt64 := 0) : MachineState :=
   let base :=
     { cpu := { pc := 0x2000, mem := amuProgram instr }
       sys := { currentEl := el
                pstate := { el := el }
                hcrEl2 := if tge then hcrTgeBit else 0
+               scrEl3 := scr
                vbarEl1 := 0x400000, vbarEl2 := 0x800000,
                vbarEl3 := 0x600000 } }
   if userEn then
@@ -238,4 +301,33 @@ theorem amu_exec_mrs_msr :
     r.cpu.getReg (x 3) = 0xF ∧
     r.cpu.getReg (x 4) = 0x4005 ∧
     readSysReg r (.amcntenset0El0) = 0xF := by
+  native_decide
+
+theorem amu_v1p1_offset_access_execution :
+    let trapEl2 := amuStep { amuState .el2 (.mrs (x 1) (.amevcntvoff0 0)) with
+      sys := { (amuState .el2 (.mrs (x 1) (.amevcntvoff0 0))).sys with
+               scrEl3 := 0 } }
+    let okEl2 := amuStep (amuState .el2 (.mrs (x 1) (.amevcntvoff0 0))
+      (scr := scrAmvoffenBit))
+    let undefEl1 := amuStep (amuState .el1 (.mrs (x 1) (.amevcntvoff0 0))
+      (scr := scrAmvoffenBit))
+    let tamEl2Base := amuState .el2 (.mrs (x 1) (.amevcntvoff0 0))
+      (scr := scrAmvoffenBit)
+    let tamEl2 := amuStep { tamEl2Base with
+      sys := { tamEl2Base.sys with cptrEl3 := 0x1100 ||| cptrTamBit } }
+    let badIdx := amuStep (amuState .el3 (.mrs (x 1) (.amevcntvoff0 1)))
+    let badIdx4 := amuStep (amuState .el3 (.mrs (x 1) (.amevcntvoff0 4)))
+    trapEl2.sys.currentEl = .el3 ∧
+    trapEl2.sys.esrEl3 =
+      esrForSysRegTrap (.amevcntvoff0 0) false (x 1) ∧
+    okEl2.sys.currentEl = .el2 ∧ okEl2.cpu.pc = 0x2004 ∧
+    okEl2.cpu.getReg (x 1) = 0 ∧
+    undefEl1.sys.currentEl = .el1 ∧
+    undefEl1.sys.esrEl1 = esrForUndefinedInstruction ∧
+    tamEl2.sys.currentEl = .el3 ∧
+    tamEl2.sys.esrEl3 = esrForSysRegTrap (.amevcntvoff0 0) false (x 1) ∧
+    badIdx.sys.currentEl = .el3 ∧
+    badIdx.sys.esrEl3 = esrForUndefinedInstruction ∧
+    badIdx4.sys.currentEl = .el3 ∧
+    badIdx4.sys.esrEl3 = esrForUndefinedInstruction := by
   native_decide

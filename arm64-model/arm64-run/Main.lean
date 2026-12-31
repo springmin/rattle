@@ -53,6 +53,8 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
   | .amcrEl0 => if chip.hasFeature .amu then some 0 else none
   | .amcfgrEl0 => if chip.hasFeature .amu then some amuAmcfgrValue else none
   | .amcgcrEl0 => if chip.hasFeature .amu then some amuAmcgcrValue else none
+  | .amcg1idrEl0 =>
+      if chip.hasFeature .amuV1p1 then some amuAmcg1idrValue else none
   | .amuserenrEl0 => if chip.hasFeature .amu then some 1 else none
   | .amcntenclr0El0 | .amcntenset0El0 =>
       if chip.hasFeature .amu then some 0 else none

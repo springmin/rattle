@@ -195,18 +195,34 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmintensetEl1 | .pmintenclrEl1 =>
       m.sys.pmintensetEl1 &&& pmuAllCounterMask
   | .pmmirEl1 => 0
-  | .amcrEl0 => m.sys.pmuEvents.amcrEl0 &&& amuAmcrHdbgBit
+  | .amcrEl0 => m.sys.pmuEvents.amcrEl0 &&& amuAmcrWritableMask
   | .amcfgrEl0 => amuAmcfgrValue
   | .amcgcrEl0 => amuAmcgcrValue
+  | .amcg1idrEl0 => amuAmcg1idrValue
   | .amuserenrEl0 => m.sys.pmuEvents.amUserEnrEl0 &&& amuAmuserenrEnBit
   | .amcntenclr0El0 | .amcntenset0El0 =>
       m.sys.pmuEvents.amCntEn0 &&& amuGroup0CounterMask
   | .amcntenclr1El0 | .amcntenset1El0 =>
       m.sys.pmuEvents.amCntEn1 &&& amuGroup1CounterMask
-  | .amevcntr0 n => m.sys.pmuEvents.amCounters0.getD n.toNat 0
+  | .amevcntr0 n =>
+      let p := m.sys.pmuEvents
+      let raw := p.amCounters0.getD n.toNat 0
+      if (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+          amuVirtualOffsetActive m then
+        raw - p.amVoff0.getD n.toNat 0
+      else raw
   | .amevtyper0 n => amuGroup0EventType n.toNat
-  | .amevcntr1 n => m.sys.pmuEvents.amCounters1.getD n.toNat 0
+  | .amevcntr1 n =>
+      let p := m.sys.pmuEvents
+      let raw := p.amCounters1.getD n.toNat 0
+      if m.sys.currentEl != .el3 && (p.amcrEl0 &&& amuAmcrCg1rzBit) != 0 then 0
+      else if (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
+          amuVirtualOffsetActive m then
+        raw - p.amVoff1.getD n.toNat 0
+      else raw
   | .amevtyper1 n => m.sys.pmuEvents.amEventTypes1.getD n.toNat 0
+  | .amevcntvoff0 n => m.sys.pmuEvents.amVoff0.getD n.toNat 0
+  | .amevcntvoff1 n => m.sys.pmuEvents.amVoff1.getD n.toNat 0
   | .hafgrtrEl2 => m.sys.fgt2.hafgrtrEl2 &&& amuHafgrtrValidMask
   | .pmevcntr n => pmuEventCounterValue m n.toNat
   | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
@@ -744,8 +760,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
           pmintensetEl1 := m.sys.pmintensetEl1 &&& ~~~(v &&& pmuAllCounterMask) } }
   | .amcrEl0 =>
       { m with sys := { m.sys with pmuEvents :=
-          { m.sys.pmuEvents with amcrEl0 := v &&& amuAmcrHdbgBit } } }
-  | .amcfgrEl0 | .amcgcrEl0 | .amevtyper0 _ | .pmceid0El0 | .pmceid1El0 => m
+          { m.sys.pmuEvents with amcrEl0 := v &&& amuAmcrWritableMask } } }
+  | .amcfgrEl0 | .amcgcrEl0 | .amcg1idrEl0 | .amevtyper0 _
+  | .pmceid0El0 | .pmceid1El0 => m
   | .amuserenrEl0 =>
       { m with sys := { m.sys with pmuEvents :=
           { m.sys.pmuEvents with
@@ -757,6 +774,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .amevcntr0 n => amuSetCounter0 m n.toNat v
   | .amevcntr1 n => amuSetCounter1 m n.toNat v
   | .amevtyper1 n => amuSetEventType1 m n.toNat v
+  | .amevcntvoff0 n => amuSetVoff0 m n.toNat v
+  | .amevcntvoff1 n => amuSetVoff1 m n.toNat v
   | .hafgrtrEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with hafgrtrEl2 := v &&& amuHafgrtrValidMask } } }
@@ -1029,7 +1048,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
       hcrxTallintEnabled m then
     some (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
       (esrForSysRegTrap id true rt) 0)
-  else if isAmuSysReg id && amuUndefinedAccess m id isWrite then
+  else if (isAmuSysReg id || isAmuVoffSysReg id) &&
+      amuUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })

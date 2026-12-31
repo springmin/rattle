@@ -183,6 +183,9 @@ structure PmuEventState where
   amCounters0 : List UInt64 := List.replicate 4 0
   amCounters1 : List UInt64 := List.replicate 16 0
   amEventTypes1 : List UInt64 := List.replicate 16 0
+  /-- FEAT_AMUv1p1 virtual offsets for architected/auxiliary counters. -/
+  amVoff0 : List UInt64 := List.replicate 4 0
+  amVoff1 : List UInt64 := List.replicate 16 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- MTE control/status storage: GCR_EL1, RGSR_EL1 and TFSR_EL1. Grouped
@@ -564,7 +567,10 @@ def amuGroup0CounterCount : Nat := 4
 def amuGroup1CounterCount : Nat := 16
 def amuAmcfgrValue : UInt64 := 0x11003F13
 def amuAmcgcrValue : UInt64 := 0x1004
+def amuAmcg1idrValue : UInt64 := 0xFFFFFFFF
 def amuAmcrHdbgBit : UInt64 := (1 : UInt64) <<< 10
+def amuAmcrCg1rzBit : UInt64 := (1 : UInt64) <<< 17
+def amuAmcrWritableMask : UInt64 := amuAmcrHdbgBit ||| amuAmcrCg1rzBit
 def amuAmuserenrEnBit : UInt64 := 1
 def amuGroup0CounterMask : UInt64 := 0xF
 def amuGroup1CounterMask : UInt64 := 0xFFFF
@@ -647,6 +653,21 @@ def amuClearEnable1 (m : MachineState) (v : UInt64) : MachineState :=
   { m with sys := { m.sys with pmuEvents :=
       { m.sys.pmuEvents with
           amCntEn1 := m.sys.pmuEvents.amCntEn1 &&& ~~~(v &&& amuGroup1CounterMask) } } }
+
+def amuSetVoff0 (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
+  if n < amuGroup0CounterCount then
+    { m with sys := { m.sys with pmuEvents :=
+        { m.sys.pmuEvents with
+            amVoff0 := pmuListSetAux m.sys.pmuEvents.amVoff0 n v } } }
+  else m
+
+def amuSetVoff1 (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
+  if n < amuGroup1CounterCount then
+    { m with sys := { m.sys with pmuEvents :=
+        { m.sys.pmuEvents with
+            amVoff1 := pmuListSetAux m.sys.pmuEvents.amVoff1 n v } } }
+  else m
+
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
 def dbgNumSlots : Nat := 16
@@ -786,6 +807,7 @@ def scrEnscxtBit : UInt64 := (1 : UInt64) <<< 25
 def scrEntp2Bit : UInt64 := (1 : UInt64) <<< 41
 def scrD128enBit : UInt64 := (1 : UInt64) <<< 47
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
+def scrAmvoffenBit : UInt64 := (1 : UInt64) <<< 35
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -1089,6 +1111,7 @@ def hcrTeaBit : UInt64 := (1 : UInt64) <<< 37
 
 /-- HCR_EL2 E2H bit: Virtualization Host Extensions enable. -/
 def hcrE2hBit : UInt64 := (1 : UInt64) <<< 34
+def hcrAmvoffenBit : UInt64 := (1 : UInt64) <<< 51
 def hcrApkBit : UInt64 := (1 : UInt64) <<< 40
 def hcrApiBit : UInt64 := (1 : UInt64) <<< 41
 def hcrAtaBit : UInt64 := (1 : UInt64) <<< 56
@@ -2147,7 +2170,8 @@ def hcrEl2ValidMask : UInt64 :=
     hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
     ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
     hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit |||
-    hcrApkBit ||| hcrApiBit ||| hcrAtaBit ||| hcrEnscxtBit
+    hcrApkBit ||| hcrApiBit ||| hcrAtaBit ||| hcrEnscxtBit |||
+    hcrAmvoffenBit
 
 /-- AArch64_IsUnprivAccessPriv: whether an unprivileged load/store is treated
     as privileged at the current exception level (FEAT_NV1/NVx and VHE host). -/
@@ -3089,7 +3113,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0
   | .amcrEl0 | .amcfgrEl0 | .amcgcrEl0 | .amuserenrEl0
   | .amcntenclr0El0 | .amcntenset0El0 | .amcntenclr1El0 | .amcntenset1El0
-  | .amevcntr0 _ | .amevtyper0 _ | .amevcntr1 _ | .amevtyper1 _ => .el0
+  | .amevcntr0 _ | .amevtyper0 _ | .amevcntr1 _ | .amevtyper1 _
+  | .amcg1idrEl0 => .el0
   | .cntpctEl0 | .cntpctssEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvctssEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 | .rndr | .rndrrs => .el0
@@ -3139,6 +3164,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthpsCtlEl2 | .cnthpsTvalEl2 | .cnthpsCvalEl2
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
+  | .amevcntvoff0 _ | .amevcntvoff1 _
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hafgrtrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
@@ -3706,7 +3732,12 @@ def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
 def isAmuSysReg : SysRegId → Bool
   | .amcrEl0 | .amcfgrEl0 | .amcgcrEl0 | .amuserenrEl0
   | .amcntenclr0El0 | .amcntenset0El0 | .amcntenclr1El0 | .amcntenset1El0
-  | .amevcntr0 _ | .amevtyper0 _ | .amevcntr1 _ | .amevtyper1 _ => true
+  | .amevcntr0 _ | .amevtyper0 _ | .amevcntr1 _ | .amevtyper1 _
+  | .amcg1idrEl0 => true
+  | _ => false
+
+def isAmuVoffSysReg : SysRegId → Bool
+  | .amevcntvoff0 _ | .amevcntvoff1 _ => true
   | _ => false
 
 /-- Architectural UNDEFINED access checks for FEAT_AMUv1 registers: writes to
@@ -3716,9 +3747,17 @@ def isAmuSysReg : SysRegId → Bool
 def amuUndefinedAccess (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : Bool :=
   let el := m.sys.currentEl
-  if !isAmuSysReg id then false
+  if isAmuVoffSysReg id then
+    match id with
+    | .amevcntvoff0 n =>
+        n.toNat >= amuGroup0CounterCount || n.toNat == 1 ||
+          (el != .el2 && el != .el3)
+    | .amevcntvoff1 n =>
+        n.toNat >= amuGroup1CounterCount || (el != .el2 && el != .el3)
+    | _ => false
+  else if !isAmuSysReg id then false
   else match id with
-  | .amcfgrEl0 | .amcgcrEl0 => isWrite
+  | .amcfgrEl0 | .amcgcrEl0 | .amcg1idrEl0 => isWrite
   | .amuserenrEl0 => isWrite && el == .el0
   | .amevtyper0 n => n.toNat >= amuGroup0CounterCount || isWrite
   | .amevcntr0 n =>
@@ -3728,6 +3767,14 @@ def amuUndefinedAccess (m : MachineState) (id : SysRegId)
   | .amcrEl0 | .amcntenclr0El0 | .amcntenset0El0
   | .amcntenclr1El0 | .amcntenset1El0 => isWrite && el != .el3
   | _ => false
+
+/-- Whether EL0/EL1 AMEVCNTR reads subtract the FEAT_AMUv1p1 virtual offset:
+    HCR_EL2.AMVOFFEN and SCR_EL3.AMVOFFEN must be set and the effective
+    {E2H, TGE} pair must not be {1, 1}. -/
+def amuVirtualOffsetActive (m : MachineState) : Bool :=
+  (m.sys.hcrEl2 &&& hcrAmvoffenBit) != 0 &&
+    (m.sys.scrEl3 &&& scrAmvoffenBit) != 0 &&
+    !(effectiveHcrE2H m && effectiveTge m)
 
 def amuHafgrtrReadTrapBit (m : MachineState) (id : SysRegId) : Bool :=
   let r := m.sys.fgt2.hafgrtrEl2
@@ -3760,11 +3807,24 @@ def amuTrapTarget (m : MachineState) (id : SysRegId)
   else if el != .el3 && (m.sys.cptrEl3 &&& cptrTamBit) != 0 then .toEl3
   else .none
 
+/-- FEAT_AMUv1p1 virtual offset register access: EL2 accesses trap to EL3
+    when SCR_EL3.AMVOFFEN=0 or CPTR_EL3.TAM=1; EL0/EL1 accesses are handled
+    as UNDEFINED by `amuUndefinedAccess`. -/
+def amuVoffTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isAmuVoffSysReg id || el == .el3 then .none
+  else if el == .el2 then
+    if (m.sys.scrEl3 &&& scrAmvoffenBit) == 0 ||
+        (m.sys.cptrEl3 &&& cptrTamBit) != 0 then .toEl3
+    else .none
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .tpidr2El0 then tpidr2TrapTarget m
   else if isAmuSysReg id then amuTrapTarget m id isWrite
+  else if isAmuVoffSysReg id then amuVoffTrapTarget m id
   else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3

@@ -1167,6 +1167,8 @@ inductive SysRegId where
   | amcntenclr0El0 | amcntenset0El0 | amcntenclr1El0 | amcntenset1El0
   | amevcntr0 (n : UInt32) | amevtyper0 (n : UInt32)
   | amevcntr1 (n : UInt32) | amevtyper1 (n : UInt32)
+  | amcg1idrEl0
+  | amevcntvoff0 (n : UInt32) | amevcntvoff1 (n : UInt32)
   | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
   | dbgbvr (n : UInt32) | dbgbcr (n : UInt32)
   | dbgwvr (n : UInt32) | dbgwcr (n : UInt32)
@@ -1396,6 +1398,7 @@ def SysRegId.code : SysRegId → UInt32
   | .amcfgrEl0 => 0xD53BD220
   | .amcgcrEl0 => 0xD53BD240
   | .amuserenrEl0 => 0xD53BD260
+  | .amcg1idrEl0 => 0xD53BD2C0
   | .amcntenclr0El0 => 0xD53BD280
   | .amcntenset0El0 => 0xD53BD2A0
   | .amcntenclr1El0 => 0xD53BD300
@@ -1407,6 +1410,12 @@ def SysRegId.code : SysRegId → UInt32
         ((n &&& 7) <<< 5)
   | .amevtyper1 n =>
       (0xD53BDE00 : UInt32) + (((n >>> 3) &&& 1) <<< 8) +
+        ((n &&& 7) <<< 5)
+  | .amevcntvoff0 n =>
+      (0xD53CD800 : UInt32) + (((n >>> 3) &&& 1) <<< 8) +
+        ((n &&& 7) <<< 5)
+  | .amevcntvoff1 n =>
+      (0xD53CDA00 : UInt32) + (((n >>> 3) &&& 1) <<< 8) +
         ((n &&& 7) <<< 5)
   | .hafgrtrEl2 => 0xD53C31C0
   | .dbgbvr n => (0xD5300080 : UInt32) + ((n &&& 0xF) <<< 8)

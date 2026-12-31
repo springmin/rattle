@@ -1227,6 +1227,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53BD220 then some .amcfgrEl0
   else if base = 0xD53BD240 then some .amcgcrEl0
   else if base = 0xD53BD260 then some .amuserenrEl0
+  else if base = 0xD53BD2C0 then some .amcg1idrEl0
   else if base = 0xD53BD280 then some .amcntenclr0El0
   else if base = 0xD53BD2A0 then some .amcntenset0El0
   else if base = 0xD53BD300 then some .amcntenclr1El0
@@ -1243,6 +1244,12 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if (base &&& 0xFFFFFE1F) == 0xD53BDE00 then
     let n : UInt32 := (((base >>> 8) &&& 1) <<< 3) ||| ((base >>> 5) &&& 7)
     some (.amevtyper1 n)
+  else if (base &&& 0xFFFFFE1F) == 0xD53CD800 then
+    let n : UInt32 := (((base >>> 8) &&& 1) <<< 3) ||| ((base >>> 5) &&& 7)
+    some (.amevcntvoff0 n)
+  else if (base &&& 0xFFFFFE1F) == 0xD53CDA00 then
+    let n : UInt32 := (((base >>> 8) &&& 1) <<< 3) ||| ((base >>> 5) &&& 7)
+    some (.amevcntvoff1 n)
   else if base >= 0xD5300080 && base <= 0xD5300F80 && (base &&& 0xFF) == 0x80 then
     some (.dbgbvr (((base - 0xD5300080) >>> 8)))
   else if base >= 0xD53000A0 && base <= 0xD5300FA0 && (base &&& 0xFF) == 0xA0 then

@@ -30,7 +30,7 @@ inductive ChipFeature where
   | aes | sha1 | sha256 | sha512 | sha3 | sm3 | sm4 | crc32
   | atomics | dotprod | bf16 | i8mm
   | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc | rprfm | faminmax | cpa
-  | afp | rpres | tlbiw | amu
+  | afp | rpres | tlbiw | amu | amuV1p1
 deriving DecidableEq, Repr, Inhabited
 
 def defaultChip : Chip := .neoverseN2
@@ -114,7 +114,7 @@ def Chip.features : Chip → List ChipFeature
       [.fp16, .sve, .sve2, .aes, .sha1, .sha256, .sha512, .sha3, .sm3, .sm4,
        .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
        .lse128, .mops, .fpmr, .rng, .hbc, .rprfm, .faminmax, .cpa,
-       .afp, .rpres, .tlbiw, .amu]
+       .afp, .rpres, .tlbiw, .amu, .amuV1p1]
   | .ampereAltra =>
       [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
   | .fujitsuA64fx =>
@@ -137,7 +137,9 @@ def Chip.idAa64Pfr0El1 (c : Chip) : UInt64 :=
   let advSimd : UInt64 := (1 : UInt64) <<< 20
   let gic : UInt64 := (1 : UInt64) <<< 24
   let sve : UInt64 := if c.hasFeature .sve then (1 : UInt64) <<< 32 else 0
-  let amu : UInt64 := if c.hasFeature .amu then (1 : UInt64) <<< 44 else 0
+  let amu : UInt64 :=
+    if c.hasFeature .amuV1p1 then (2 : UInt64) <<< 44
+    else if c.hasFeature .amu then (1 : UInt64) <<< 44 else 0
   elFields ||| fp ||| advSimd ||| gic ||| sve ||| amu
 
 /-- Computed ID_AA64ISAR0_EL1 value for the profile. -/

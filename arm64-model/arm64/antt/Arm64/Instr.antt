@@ -4727,7 +4727,7 @@ chipCortexA53Midr = 0x410FD030
 abbrev pub chipNeoverseN2Midr : ℕ
 chipNeoverseN2Midr = 0x410FD490
 abbrev pub chipNeoverseN2Pfr0 : ℕ
-chipNeoverseN2Pfr0 = 0x0000100101111111
+chipNeoverseN2Pfr0 = 0x0000200101111111
 abbrev pub chipNeoverseN2Isar0 : ℕ
 chipNeoverseN2Isar0 = 0x0000011110111110
 abbrev pub chipNeoverseN2Mmfr0 : ℕ
@@ -6074,3 +6074,21 @@ abbrev pub idAa64Pfr0AmuShift : ℕ
 idAa64Pfr0AmuShift = 44
 abbrev pub cptrTamBit : ℕ
 cptrTamBit = 0x40000000
+
+-- FEAT_AMUv1p1 identification, virtual offsets and CG1RZ controls.
+abbrev pub amuAmcg1idrEl0Code : ℕ
+amuAmcg1idrEl0Code = 0xD53BD2C0
+abbrev pub amuAmevcntvoff0Base : ℕ
+amuAmevcntvoff0Base = 0xD53CD800
+abbrev pub amuAmevcntvoff1Base : ℕ
+amuAmevcntvoff1Base = 0xD53CDA00
+abbrev pub amuAmcg1idrValue : ℕ
+amuAmcg1idrValue = 0xFFFFFFFF
+abbrev pub amuAmcrCg1rzBit : ℕ
+amuAmcrCg1rzBit = 0x20000
+abbrev pub hcrAmvoffenBit : ℕ
+hcrAmvoffenBit = 0x8000000000000
+abbrev pub scrAmvoffenBit : ℕ
+scrAmvoffenBit = 0x800000000
+abbrev pub idAa64Pfr0AmuV1p1Value : ℕ
+idAa64Pfr0AmuV1p1Value = 2
