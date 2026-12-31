@@ -620,6 +620,11 @@ def AtOp.usesStage2 : AtOp → Bool
   | .s12e1r | .s12e1w | .s12e0r | .s12e0w => true
   | _ => false
 
+/-- AT S1E0/S1E1 instructions trapped from EL1 to EL2 by HCR_EL2.AT. -/
+def AtOp.isHcrAtTrapped : AtOp → Bool
+  | .s1e0r | .s1e0w | .s1e1r | .s1e1w | .s1e1rp | .s1e1wp => true
+  | _ => false
+
 def elRank : ExceptionLevel → Nat
   | .el0 => 0 | .el1 => 1 | .el2 => 2 | .el3 => 3
 
@@ -636,6 +641,10 @@ def executeAtOp (m : MachineState) (s : State) (op : AtOp) (rt : Reg) : MachineS
     | .el3 =>
         takeExceptionToEl3 m' .synchronous .lowerA64 (esrForSysInstrTrapWord w)
     | .el0 => raiseUndefinedInstruction m'
+  else if m.sys.currentEl == .el1 && op.isHcrAtTrapped &&
+      (m.sys.hcrEl2 &&& hcrAtBit) != 0 then
+    let w := op.toEncoding ||| (rt.val.toUInt32 &&& 31)
+    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForSysInstrTrapWord w)
   else
     let va := s.getReg rt
     let access : AccessType := if op.isWrite then .write else .read

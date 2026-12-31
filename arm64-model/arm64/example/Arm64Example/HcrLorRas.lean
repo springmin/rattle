@@ -149,25 +149,32 @@ theorem hcr_terr_execution :
 
 theorem scr_fien_ras_trap_matrix :
     scrFienBit = 0x200000 ∧
-    sysRegTrapTarget (lorRasState .el1 0 0) .erxPfGfEl1 false = .toEl3 ∧
-    sysRegTrapTarget (lorRasState .el1 0 0) .erxPfGctlEl1 true = .toEl3 ∧
-    sysRegTrapTarget (lorRasState .el1 0 0) .erxPfGcdnEl1 false = .toEl3 ∧
-    sysRegTrapTarget (lorRasState .el1 0 scrFienBit) .erxPfGfEl1 false = .none ∧
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit 0) .erxPfGfEl1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit 0) .erxPfGctlEl1 true =
+      .toEl3 ∧
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit 0) .erxPfGcdnEl1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit scrFienBit)
+      .erxPfGfEl1 false = .none ∧
     sysRegTrapTarget (lorRasState .el2 0 0) .erxPfGfEl1 false = .toEl3 ∧
     sysRegTrapTarget (lorRasState .el2 0 0) .erxPfGctlEl1 true = .toEl3 ∧
     sysRegTrapTarget (lorRasState .el2 0 0) .erxPfGcdnEl1 false = .toEl3 ∧
     sysRegTrapTarget (lorRasState .el2 0 scrFienBit) .erxPfGfEl1 false = .none ∧
     sysRegTrapTarget (lorRasState .el1 hcrTerrBit 0) .erxPfGfEl1 false = .toEl2 ∧
-    sysRegTrapTarget (lorRasState .el1 0 scrTerrBit) .erxPfGfEl1 false = .toEl3 ∧
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit scrTerrBit)
+      .erxPfGfEl1 false = .toEl3 ∧
     sysRegTrapTarget (lorRasState .el0 0 0) .erxPfGfEl1 false = .toEl1 ∧
     sysRegTrapTarget (lorRasState .el3 0 0) .erxPfGfEl1 false = .none ∧
     sysRegTrapTarget (lorRasState .el2 0 0) .erxAddrEl1 false = .none := by
   decide +kernel
 
 theorem scr_fien_execution :
-    let r1 := lorRasStep (lorReadState .el1 0 0 .erxPfGfEl1)
+    let r1 := lorRasStep
+      (lorReadState .el1 hcrFienBit 0 .erxPfGfEl1)
     let w2 := lorRasStep (lorWriteState .el2 0 0 .erxPfGcdnEl1)
-    let okay := lorRasStep (lorReadState .el1 0 scrFienBit .erxPfGfEl1)
+    let okay := lorRasStep
+      (lorReadState .el1 hcrFienBit scrFienBit .erxPfGfEl1)
     let misc := lorRasStep (lorReadState .el2 0 0 .erxMisc0El1)
     r1.sys.currentEl = .el3 ∧ r1.cpu.pc = 0x600400 ∧
     r1.sys.elrEl3 = 0x2004 ∧
@@ -204,7 +211,7 @@ theorem scr_twerr_ras_write_traps :
       .toEl3 ∧
     sysRegTrapTarget (lorRasState .el1 hcrTerrBit scrTwerrBit) .erxCtlrEl1
       true = .toEl2 ∧
-    sysRegTrapTarget (lorRasState .el1 0 (scrTwerrBit ||| scrFienBit))
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit (scrTwerrBit ||| scrFienBit))
       .erxPfGfEl1 true = .none ∧
     sysRegTrapTarget (lorRasState .el0 0 scrTwerrBit) .errSelrEl1 true =
       .toEl1 ∧
@@ -225,4 +232,41 @@ theorem scr_twerr_execution :
     r2.sys.currentEl = .el2 ∧ r2.cpu.pc = 0x2004 ∧
     w1.sys.currentEl = .el2 ∧ w1.cpu.pc = 0x800400 ∧
     w1.sys.esrEl2 = esrForSysRegTrap .erxCtlrEl1 true (x 1) := by
+  native_decide
+
+theorem hcr_fien_ras_trap_matrix :
+    hcrFienBit = 0x800000000000 ∧
+    sysRegTrapTarget (lorRasState .el1 0 0) .erxPfGfEl1 false = .toEl2 ∧
+    sysRegTrapTarget (lorRasState .el1 0 0) .erxPfGctlEl1 true = .toEl2 ∧
+    sysRegTrapTarget (lorRasState .el1 0 0) .erxPfGcdnEl1 false = .toEl2 ∧
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit 0) .erxPfGfEl1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (lorRasState .el1 hcrFienBit scrFienBit)
+      .erxPfGfEl1 false = .none ∧
+    sysRegTrapTarget (lorRasState .el1 0 scrTerrBit) .erxPfGfEl1 false =
+      .toEl2 ∧
+    sysRegTrapTarget (lorRasState .el2 0 0) .erxPfGfEl1 false = .toEl3 ∧
+    sysRegTrapTarget (lorRasState .el2 0 scrFienBit) .erxPfGfEl1 false =
+      .none ∧
+    sysRegTrapTarget (lorRasState .el0 0 0) .erxPfGfEl1 false = .toEl1 ∧
+    sysRegTrapTarget (lorRasState .el3 0 0) .erxPfGfEl1 false = .none ∧
+    sysRegTrapTarget (lorRasState .el1 0 0) .erxAddrEl1 false = .none ∧
+    sysRegTrapTarget (lorRasState .el1 0 0) .erxPfGfEl1 true = .toEl2 := by
+  decide +kernel
+
+theorem hcr_fien_execution :
+    let r := lorRasStep (lorReadState .el1 0 0 .erxPfGfEl1)
+    let w := lorRasStep (lorWriteState .el1 0 0 .erxPfGctlEl1)
+    let allow := lorRasStep
+      (lorWriteState .el1 hcrFienBit scrFienBit .erxPfGctlEl1)
+    let nonPf := lorRasStep
+      (lorReadState .el1 0 0 .erxAddrEl1)
+    r.sys.currentEl = .el2 ∧ r.cpu.pc = 0x800400 ∧
+    r.sys.elrEl2 = 0x2004 ∧
+    r.sys.esrEl2 = esrForSysRegTrap .erxPfGfEl1 false (x 0) ∧
+    r.cpu.getReg (x 0) = 0 ∧
+    w.sys.currentEl = .el2 ∧ w.cpu.pc = 0x800400 ∧
+    w.sys.esrEl2 = esrForSysRegTrap .erxPfGctlEl1 true (x 1) ∧
+    allow.sys.currentEl = .el1 ∧ allow.cpu.pc = 0x2004 ∧
+    nonPf.sys.currentEl = .el1 ∧ nonPf.cpu.pc = 0x2004 := by
   native_decide

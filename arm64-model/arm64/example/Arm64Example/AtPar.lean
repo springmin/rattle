@@ -172,3 +172,42 @@ theorem par_el1_system_access :
     trap.sys.esrEl1 = esrForSysRegTrap .parEl1 false (x 5) ∧
     trap.cpu.getReg (x 5) = 0 := by
   native_decide
+
+theorem hcr_at_el1_trap_matrix :
+    hcrAtBit = 0x100000000000 ∧
+    let hcrState (op : AtOp) (el : ExceptionLevel := .el1) (va : UInt64 := 0x1000) :=
+      let m := atState el op va
+      { m with sys := { m.sys with hcrEl2 := hcrAtBit } }
+    let r1e1r := atRun (hcrState .s1e1r)
+    let r1e1w := atRun (hcrState .s1e1w)
+    let r1e0r := atRun (hcrState .s1e0r)
+    let r1e0w := atRun (hcrState .s1e0w)
+    let r1e1rp := atRun (hcrState .s1e1rp)
+    let r1e1wp := atRun (hcrState .s1e1wp)
+    let rEl2 := atRun (hcrState .s1e1r .el2 0x1000)
+    let rEl0 := atRun (hcrState .s1e1r .el0 0x1000)
+    r1e1r.sys.currentEl = .el2 ∧ r1e1r.cpu.pc = 0x800400 ∧
+    r1e1r.sys.elrEl2 = 0x400004 ∧
+    r1e1r.sys.esrEl2 = esrForSysInstrTrapWord
+      (encode (atInstr .s1e1r (x 1))) ∧
+    r1e1r.sys.fgt2.parEl1 = 0 ∧
+    r1e1w.sys.currentEl = .el2 ∧
+    r1e1w.sys.esrEl2 = esrForSysInstrTrapWord
+      (encode (atInstr .s1e1w (x 1))) ∧
+    r1e0r.sys.currentEl = .el2 ∧
+    r1e0r.sys.esrEl2 = esrForSysInstrTrapWord
+      (encode (atInstr .s1e0r (x 1))) ∧
+    r1e0w.sys.currentEl = .el2 ∧
+    r1e0w.sys.esrEl2 = esrForSysInstrTrapWord
+      (encode (atInstr .s1e0w (x 1))) ∧
+    r1e1rp.sys.currentEl = .el2 ∧
+    r1e1rp.sys.esrEl2 = esrForSysInstrTrapWord
+      (encode (atInstr .s1e1rp (x 1))) ∧
+    r1e1wp.sys.currentEl = .el2 ∧
+    r1e1wp.sys.esrEl2 = esrForSysInstrTrapWord
+      (encode (atInstr .s1e1wp (x 1))) ∧
+    rEl2.sys.currentEl = .el2 ∧ rEl2.cpu.pc = 0x400004 ∧
+    rEl2.sys.fgt2.parEl1 = 0x4400000000008900 ∧
+    rEl0.sys.currentEl = .el1 ∧ rEl0.cpu.pc = 0x400400 ∧
+    rEl0.sys.esrEl1 = esrForUndefinedInstruction := by
+  native_decide

@@ -1817,6 +1817,13 @@ def hcrTid4Bit : UInt64 := (1 : UInt64) <<< 49
 /-- HCR_EL2 TID5 trap bit: trap EL1 GMID_EL1 accesses to EL2. -/
 def hcrTid5Bit : UInt64 := (1 : UInt64) <<< 58
 
+/-- HCR_EL2 FIEN trap bit: trap EL1 ERXPFG fault-injection accesses to EL2
+    when clear. -/
+def hcrFienBit : UInt64 := (1 : UInt64) <<< 47
+
+/-- HCR_EL2 AT trap bit: trap EL1 AT S1E0/S1E1 translation instructions. -/
+def hcrAtBit : UInt64 := (1 : UInt64) <<< 44
+
 /-- HCR_EL2 TICAB trap bit: trap EL1 IC IALLUIS to EL2. -/
 def hcrTicabBit : UInt64 := (1 : UInt64) <<< 50
 
@@ -3004,6 +3011,7 @@ def hcrEl2ValidMask : UInt64 :=
     hcrVfBit ||| hcrViBit ||| hcrVseBit |||
     hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
     hcrTid2Bit ||| hcrTid3Bit ||| hcrTid4Bit ||| hcrTid5Bit |||
+    hcrFienBit ||| hcrAtBit |||
     hcrTicabBit ||| hcrTocuBit ||| hcrTtlbisBit ||| hcrTtlbbosBit |||
     hcrTscBit ||| hcrTidcpBit |||
     hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
@@ -5411,6 +5419,9 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
         else .none
       else if isRasReg id then
         if (el == .el0 || el == .el1) && (m.sys.hcrEl2 &&& hcrTerrBit) != 0 then .toEl2
+        else if el == .el1 &&
+            (id == .erxPfGfEl1 || id == .erxPfGctlEl1 || id == .erxPfGcdnEl1) &&
+            (m.sys.hcrEl2 &&& hcrFienBit) == 0 then .toEl2
         else if el != .el3 && (m.sys.scrEl3 &&& scrTerrBit) != 0 then .toEl3
         else if (el == .el1 || el == .el2) &&
             (id == .erxPfGfEl1 || id == .erxPfGctlEl1 || id == .erxPfGcdnEl1) &&

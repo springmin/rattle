@@ -764,6 +764,10 @@ abbrev pub hcrTid4Bit : ℕ
 hcrTid4Bit = 0x2000000000000
 abbrev pub hcrTid5Bit : ℕ
 hcrTid5Bit = 0x400000000000000
+abbrev pub hcrFienBit : ℕ
+hcrFienBit = 0x800000000000
+abbrev pub hcrAtBit : ℕ
+hcrAtBit = 0x100000000000
 abbrev pub hcrTicabBit : ℕ
 hcrTicabBit = 0x4000000000000
 abbrev pub hcrTocuBit : ℕ
