@@ -29,6 +29,13 @@ inductive SecurityState where
   | secure | nonSecure | root
 deriving DecidableEq, Repr, Inhabited
 
+/-- Effective broadcast domain of an executed TLBI operation, including the
+    HCR_EL2.FB ForcedISH upgrade for EL1 Non-shareable TLBI instructions. -/
+inductive TlbiBroadcast where
+  | nonShareable | innerShareable | outerShareable | fullSystem
+  | forcedInnerShareable
+deriving DecidableEq, Repr, Inhabited
+
 /-- MPAM access label generated for a memory or instruction access. -/
 structure MpamAccessLabel where
   partid : UInt64 := 0
@@ -449,6 +456,13 @@ structure MachineState where
   /-- Last MPAM labels generated for instruction fetch and data accesses. -/
   mpamLastInstr : MpamAccessLabel := {}
   mpamLastData : MpamAccessLabel := {}
+  /-- Last executed barrier kind and its effective shareability level
+      (0=Non-shareable, 1=Inner, 2=Outer, 3=Full system), after
+      HCR_EL2.BSU upgrade. -/
+  lastBarrierKind : Option BarrierKind := none
+  lastBarrierShareability : UInt64 := 0
+  /-- Last executed TLBI instruction's effective broadcast domain. -/
+  lastTlbiBroadcast : TlbiBroadcast := .nonShareable
 deriving Inhabited
 
 /-- Instruction word for the current machine step (translated-fetch override
@@ -1904,6 +1918,11 @@ def hcrVfBit : UInt64 := (1 : UInt64) <<< 6
 def hcrViBit : UInt64 := (1 : UInt64) <<< 7
 def hcrVseBit : UInt64 := (1 : UInt64) <<< 8
 
+/-- HCR_EL2 force-broadcast and barrier shareability upgrade controls. -/
+def hcrFbBit : UInt64 := (1 : UInt64) <<< 9
+def hcrBsuShift : Nat := 10
+def hcrBsuMask : UInt64 := 0xC00
+
 /-- HCRX_EL2 modeled fields and writable mask. -/
 def hcrxEnas0Bit : UInt64 := (1 : UInt64) <<< 0
 def hcrxEnalsBit : UInt64 := (1 : UInt64) <<< 1
@@ -2049,7 +2068,7 @@ def hcrDctBit : UInt64 := (1 : UInt64) <<< 57
 
 def hcrEl2ValidMask : UInt64 :=
   hcrSwioBit ||| hcrDcBit ||| hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
-    hcrVfBit ||| hcrViBit ||| hcrVseBit |||
+    hcrVfBit ||| hcrViBit ||| hcrVseBit ||| hcrFbBit ||| hcrBsuMask |||
     hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
     hcrTid2Bit ||| hcrTid3Bit ||| hcrTid4Bit ||| hcrTid5Bit |||
     hcrFienBit ||| hcrAtBit |||
@@ -2304,6 +2323,67 @@ def effectiveHcrE2H (m : MachineState) : Bool :=
 /-- Effective HCR_EL2.TGE. -/
 def effectiveTge (m : MachineState) : Bool :=
   (m.sys.hcrEl2 &&& hcrTgeBit) != 0
+
+/-- Effective HCR_EL2.BSU field: forced to zero when Effective
+    HCR_EL2.{E2H,TGE} == {1,1}. -/
+def hcrBsuEffective (m : MachineState) : UInt64 :=
+  if effectiveHcrE2H m && effectiveTge m then 0
+  else (m.sys.hcrEl2 >>> UInt64.ofNat hcrBsuShift) &&& 3
+
+/-- Shareability encoded in DMB/DSB option bits [3:2], normalized to
+    0=Non-shareable, 1=Inner, 2=Outer, 3=Full system. -/
+def barrierOptionShareability (option : UInt32) : UInt64 :=
+  let f := (option >>> 2) &&& 3
+  if f == 0 then 2
+  else if f == 1 then 0
+  else if f == 2 then 1
+  else 3
+
+/-- Shareability level specified by a barrier instruction before BSU. -/
+def barrierBaseShareability (kind : BarrierKind) (option : UInt32) : UInt64 :=
+  match kind with
+  | .dmb | .dsb => barrierOptionShareability option
+  | .isb | .sb => 3
+  | _ => 0
+
+/-- Effective barrier shareability: EL0/EL1 barrier instructions combine
+    their instruction shareability with HCR_EL2.BSU (stronger domain wins). -/
+def barrierEffectiveShareability (m : MachineState) (kind : BarrierKind)
+    (option : UInt32) : UInt64 :=
+  let base := barrierBaseShareability kind option
+  if m.sys.currentEl == .el0 || m.sys.currentEl == .el1 then
+    let bsu := hcrBsuEffective m
+    if bsu > base then bsu else base
+  else base
+
+/-- Instruction-specified broadcast domain of an extended TLBI operation. -/
+def tlbiOpInstrBroadcast (op2 : UInt32) (isInner : Bool) : TlbiBroadcast :=
+  if op2 >= 0x500 && op2 <= 0x502 then
+    if op2 == 0x501 then .innerShareable
+    else if op2 == 0x502 then .outerShareable
+    else .nonShareable
+  else if op2 >= 0x400 && op2 < 0x500 then .outerShareable
+  else if op2 >= 0x100 && op2 < 0x200 then
+    let share := (op2 - 0x100) / 16
+    if share == 0 then .innerShareable
+    else if share == 1 then .outerShareable else .nonShareable
+  else if op2 >= 0x200 && op2 < 0x300 then
+    let share := (op2 - 0x200) / 16
+    if share == 0 then .innerShareable
+    else if share == 1 then .outerShareable else .nonShareable
+  else if isInner then .innerShareable else .nonShareable
+
+/-- Effective TLBI broadcast domain after HCR_EL2.FB: EL1 Non-shareable
+    TLBI instructions are forced Inner Shareable unless TGE=1 ignores FB. -/
+def tlbiEffectiveBroadcast (m : MachineState) (instr : TlbiBroadcast) :
+    TlbiBroadcast :=
+  match instr with
+  | .nonShareable =>
+      if m.sys.currentEl == .el1 &&
+          (m.sys.hcrEl2 &&& hcrFbBit) != 0 && !effectiveTge m then
+        .forcedInnerShareable
+      else .nonShareable
+  | other => other
 
 /-- Arm ELIsInHost predicate for the exception level argument. -/
 def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=

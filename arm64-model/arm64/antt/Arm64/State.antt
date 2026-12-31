@@ -1031,7 +1031,7 @@ nv2HdfgwtrOffset = 0x1D8
 abbrev pub eretTrapEsrBase : ℕ
 eretTrapEsrBase = 0x6A000000
 abbrev pub hcrEl2ValidMask : ℕ
-hcrEl2ValidMask = 0x7FEFF3F9FFFF1FB
+hcrEl2ValidMask = 0x7FEFF3F9FFFFFFB
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
@@ -1040,6 +1040,12 @@ abbrev pub hcrVfBit : ℕ
 hcrVfBit = 64
 abbrev pub hcrVseBit : ℕ
 hcrVseBit = 256
+abbrev pub hcrFbBit : ℕ
+hcrFbBit = 0x200
+abbrev pub hcrBsuShift : ℕ
+hcrBsuShift = 10
+abbrev pub hcrBsuMask : ℕ
+hcrBsuMask = 0xC00
 abbrev pub gicIarSpuriousId : ℕ
 gicIarSpuriousId = 1023
 abbrev pub gicMaxIrq : ℕ

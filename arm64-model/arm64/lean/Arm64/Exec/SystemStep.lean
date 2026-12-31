@@ -142,8 +142,12 @@ def executeTlbi (m : MachineState) (s : State) (isVa isInner : Bool)
   else if ttlbTrapsToEl2 m' || ttlbisTrapsToEl2 m' isInner ||
       hfgitrTrapsToEl2 m' (tlbiFgtBit isVa isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
-  else if isVa then tlbiVae1 m' (s.getReg rt)
-  else tlbiVmalle1 m'
+  else
+    let broadcast := tlbiEffectiveBroadcast m'
+      (if isInner then .innerShareable else .nonShareable)
+    let mOut :=
+      if isVa then tlbiVae1 m' (s.getReg rt) else tlbiVmalle1 m'
+    { mOut with lastTlbiBroadcast := broadcast }
 
 /-- ESR_EL2 value for a trapped WFI/WFE instruction (EC=0x01). -/
 def esrForWaitTrap : UInt32 := 0x06000000
@@ -221,7 +225,10 @@ def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
     if m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
       raiseUndefinedInstruction m'
     else
-      { m' with tlb := m'.tlb.clearStage2Dirty }
+      let broadcast := tlbiEffectiveBroadcast m'
+        (tlbiOpInstrBroadcast op2 isInner)
+      { m' with tlb := m'.tlb.clearStage2Dirty,
+                 lastTlbiBroadcast := broadcast }
   else if op2 >= 0x200 && op2 < 0x400 && m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
     raiseUndefinedInstruction m'
   else if m.sys.currentEl == .el0 then
@@ -231,28 +238,33 @@ def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
         (op2 >= 0x110 && op2 <= 0x117)) ||
       hfgitrTrapsToEl2 m' (tlbiOpFgtBit op2 isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
-  else if op2 >= 0x400 then
-    let variant := (op2 - 0x400) &&& 7
-    if variant == 0 then tlbiVmalle1 m'
-    else if variant == 2 then
-      let asid := (s.getReg rt >>> 48) &&& 0xFFFF
-      tlbiAside1 m' asid
-    else tlbiVae1 m' (s.getReg rt)
-  else if op2 >= 0x100 then
-    let value := s.getReg rt
-    let tg := (value >>> 46) &&& 3
-    if tg != 1 then m'
-    else
-      let num := (value >>> 39) &&& 0x1F
-      let scale := (value >>> 44) &&& 3
-      let base := (value &&& 0x1FFFFFFFFF) <<< 12
-      let shift : UInt64 := UInt64.ofNat (5 * scale.toNat + 13)
-      let length : UInt64 := (num + 1) <<< shift
-      { m' with tlb := m'.tlb.invalidateRange base length }
-  else if op2 == 2 then
-    let asid := (s.getReg rt >>> 48) &&& 0xFFFF
-    tlbiAside1 m' asid
-  else tlbiVae1 m' (s.getReg rt)
+  else
+    let broadcast := tlbiEffectiveBroadcast m'
+      (tlbiOpInstrBroadcast op2 isInner)
+    let mOut :=
+      if op2 >= 0x400 then
+        let variant := (op2 - 0x400) &&& 7
+        if variant == 0 then tlbiVmalle1 m'
+        else if variant == 2 then
+          let asid := (s.getReg rt >>> 48) &&& 0xFFFF
+          tlbiAside1 m' asid
+        else tlbiVae1 m' (s.getReg rt)
+      else if op2 >= 0x100 then
+        let value := s.getReg rt
+        let tg := (value >>> 46) &&& 3
+        if tg != 1 then m'
+        else
+          let num := (value >>> 39) &&& 0x1F
+          let scale := (value >>> 44) &&& 3
+          let base := (value &&& 0x1FFFFFFFFF) <<< 12
+          let shift : UInt64 := UInt64.ofNat (5 * scale.toNat + 13)
+          let length : UInt64 := (num + 1) <<< shift
+          { m' with tlb := m'.tlb.invalidateRange base length }
+      else if op2 == 2 then
+        let asid := (s.getReg rt >>> 48) &&& 0xFFFF
+        tlbiAside1 m' asid
+      else tlbiVae1 m' (s.getReg rt)
+    { mOut with lastTlbiBroadcast := broadcast }
 
 /-- ESR_EL2 value for a DC ZVA instruction trapped by HCR_EL2.TDZ (EC=0x18).
     The SYS instruction has Op0=1, Op1=3, CRn=7, CRm=4, Op2=1 and Rt. -/
@@ -1826,12 +1838,27 @@ def btiPreExecution (m : MachineState) : BtiPreOutcome :=
       .normal { m with sys := { m.sys with
         pstate := { m.sys.pstate with btype := 0 } } }
 
+/-- Record the effective shareability of an executed barrier instruction,
+    applying HCR_EL2.BSU for EL0/EL1 barriers. -/
+def applyBarrierTracking (mBefore mAfter : MachineState) : MachineState :=
+  match decode? mBefore.instructionWord with
+  | some (.vFp (.misc (.barrierOp kind option))) =>
+      match kind with
+      | .dmb | .dsb | .isb | .sb =>
+          { mAfter with
+              lastBarrierKind := some kind
+              lastBarrierShareability :=
+                barrierEffectiveShareability mBefore kind option }
+      | _ => mAfter
+  | _ => mAfter
+
 /-- Finish a normally executed instruction, taking a software-step debug
     exception when MDSCR_EL1.SS is active. -/
 def finishNormalStep (mBefore mAfter : MachineState) : SystemOutcome :=
+  let mAfterTracked := applyBarrierTracking mBefore mAfter
   let mAfterEsb :=
-    if mBefore.instructionWord == esbEncoding then esbOperation mAfter
-    else mAfter
+    if mBefore.instructionWord == esbEncoding then esbOperation mAfterTracked
+    else mAfterTracked
   let mDone :=
     if dbgSoftwareStepActive mBefore then
       takeDebugException mAfterEsb (esrForSoftwareStep (dbgSameEl mBefore))
