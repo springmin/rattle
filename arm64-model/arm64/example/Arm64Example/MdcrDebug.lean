@@ -25,8 +25,8 @@ theorem mdcr_encodings_and_defaults :
     mdcrTdosaBit = 0x400 ∧
     mdcrTdraBit = 0x800 ∧
     mdcrSddBit = 0x10000 ∧
-    mdcrEl2DebugMask = 0xF00 ∧
-    mdcrEl3DebugMask = 0x10600 := by
+    mdcrEl2DebugMask = 0x8000F00 ∧
+    mdcrEl3DebugMask = 0x8010600 := by
   decide +kernel
 
 def mdcrBase : MachineState :=

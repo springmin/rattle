@@ -1266,6 +1266,10 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base >= 0xD53000E0 && base <= 0xD5300FE0 && (base &&& 0xFF) == 0xE0 then
     some (.dbgwcr (((base - 0xD53000E0) >>> 8)))
   else if base = 0xD5300240 then some .mdscrEl1
+  else if base = 0xD5300200 then some .mdccintEl1
+  else if base = 0xD5330100 then some .mdccsrEl0
+  else if base = 0xD5330400 then some .dbgdtrEl0
+  else if base = 0xD5330500 then some .dbgdtrrxEl0
   else if base = 0xD5301080 then some .oslarEl1
   else if base = 0xD5301180 then some .oslsrEl1
   else if base = 0xD5301380 then some .osdlrEl1
@@ -3670,6 +3674,7 @@ def decode? (w : UInt32) : Option Instr :=
     | none => none
   else if (w &&& 0xFFF00000) = 0xD5100000 then
     match sysRegIdOfCode? (w ||| 0x00200000) with
+    | some .dbgdtrrxEl0 => some (.msr .dbgdtrtxEl0 (regField w 0))
     | some id => some (.msr id (regField w 0))
     | none => none
   else if (w &&& 0xFFF9FE00) = 0xD5087800 then

@@ -215,6 +215,13 @@ structure DebugRegs where
   bcr : List UInt64 := List.replicate 16 0
   wvr : List UInt64 := List.replicate 16 0
   wcr : List UInt64 := List.replicate 16 0
+  /-- Debug Communications Channel state: MDCCINT_EL1 enable bits,
+      DTRRX/DTRTX holding registers and RXfull/TXfull status flags. -/
+  mdccintEl1 : UInt64 := 0
+  dtrrx : UInt64 := 0
+  dtrtx : UInt64 := 0
+  rxFull : Bool := false
+  txFull : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- PMU event counter/event type storage and clock-divider phase, plus
@@ -1382,8 +1389,15 @@ def speWriteSampleRecord (m : MachineState) (eventBits opClass opSubclass
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
 def dbgNumSlots : Nat := 16
 def dbgMdscrSsBit : UInt64 := 1
+def dbgMdscrTdccBit : UInt64 := (1 : UInt64) <<< 12
 def dbgMdscrKdeBit : UInt64 := (1 : UInt64) <<< 13
 def dbgMdscrMdeBit : UInt64 := (1 : UInt64) <<< 15
+def mdccintRxBit : UInt64 := (1 : UInt64) <<< 30
+def mdccintTxBit : UInt64 := (1 : UInt64) <<< 29
+def mdccintWritableMask : UInt64 := mdccintRxBit ||| mdccintTxBit
+def mdccsrRxFullBit : UInt64 := (1 : UInt64) <<< 30
+def mdccsrTxFullBit : UInt64 := (1 : UInt64) <<< 29
+def dccDataMask : UInt64 := 0xFFFFFFFF
 def dbgBcrEnableBit : UInt64 := 1
 def dbgBcrBasShift : Nat := 5
 def dbgBcrPrivilegeEl1 : UInt64 := 1
@@ -1401,15 +1415,32 @@ def DebugRegs.setWvr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
 def DebugRegs.setWcr (d : DebugRegs) (n : Nat) (v : UInt64) : DebugRegs :=
   { d with wcr := pmuListSetAux d.wcr n v }
 
+/-- MDCCSR_EL0 read value from the DCC status flags. -/
+def DebugRegs.mdccsrValue (d : DebugRegs) : UInt64 :=
+  (if d.rxFull then mdccsrRxFullBit else 0) |||
+    (if d.txFull then mdccsrTxFullBit else 0)
+
+/-- DBGDTR_EL0 half-duplex 64-bit read value: when RXfull is set,
+    MRS returns DTRTX in bits [63:32] and DTRRX in bits [31:0]. -/
+def DebugRegs.dbgdtrValue (d : DebugRegs) : UInt64 :=
+  if d.rxFull then
+    ((d.dtrtx &&& dccDataMask) <<< 32) ||| (d.dtrrx &&& dccDataMask)
+  else 0
+
+/-- DBGDTRRX_EL0 32-bit read value. -/
+def DebugRegs.dbgdtrrxValue (d : DebugRegs) : UInt64 :=
+  if d.rxFull then d.dtrrx &&& dccDataMask else 0
+
 def mdcrTdeBit : UInt64 := (1 : UInt64) <<< 8
 def mdcrTdaBit : UInt64 := (1 : UInt64) <<< 9
 def mdcrTdosaBit : UInt64 := (1 : UInt64) <<< 10
 def mdcrTdraBit : UInt64 := (1 : UInt64) <<< 11
 def mdcrSddBit : UInt64 := (1 : UInt64) <<< 16
+def mdcrTdccBit : UInt64 := (1 : UInt64) <<< 27
 def mdcrEl2DebugMask : UInt64 :=
-  mdcrTdeBit ||| mdcrTdaBit ||| mdcrTdosaBit ||| mdcrTdraBit
+  mdcrTdccBit ||| mdcrTdeBit ||| mdcrTdaBit ||| mdcrTdosaBit ||| mdcrTdraBit
 def mdcrEl3DebugMask : UInt64 :=
-  mdcrTdaBit ||| mdcrTdosaBit ||| mdcrSddBit
+  mdcrTdccBit ||| mdcrTdaBit ||| mdcrTdosaBit ||| mdcrSddBit
 def mdcrEl2ResetValue : UInt64 := 31
 
 def dbgSecureDebugDisabled (m : MachineState) : Bool :=
@@ -3976,6 +4007,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .tpidrEl0 | .tpidr2El0 | .tpidrroEl0 | .scxtnumEl0 | .nzcv | .daif
   | .fpcr | .fpsr
   | .svcr | .fpmr | .tco | .dit | .ssbs | .porEl0
+  | .mdccsrEl0 | .dbgdtrEl0 | .dbgdtrrxEl0 | .dbgdtrtxEl0
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
   | .pmccfiltrEl0 | .pmuserenrEl0
@@ -4020,7 +4052,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccAp1r0El1 | .iccAp1r1El1 | .iccAp1r2El1 | .iccAp1r3El1
   | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
-  | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
+  | .mdscrEl1 | .mdccintEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
@@ -4479,13 +4511,42 @@ def isGeneralDebugReg : SysRegId → Bool
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _ => true
   | _ => false
 
+def isDccSysReg : SysRegId → Bool
+  | .mdccintEl1 | .mdccsrEl0 | .dbgdtrEl0 | .dbgdtrrxEl0 | .dbgdtrtxEl0 => true
+  | _ => false
+
+/-- Debug Communications Channel access traps: MDSCR_EL1.TDCC traps EL0
+    accesses to EL1 (or EL2 under HCR_EL2.TGE); MDCR_EL2.TDCC/TDA/TDE trap
+    EL0/EL1 accesses to EL2 (with TGE trapping host EL0); MDCR_EL3.TDCC/TDA
+    trap EL0-EL2 accesses to EL3. -/
+def dccTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isDccSysReg id || el == .el3 then .none
+  else if el == .el0 && (m.sys.mdscrEl1 &&& dbgMdscrTdccBit) != 0 then
+    if effectiveTge m then .toEl2 else .toEl1
+  else if (el == .el0 || el == .el1) &&
+      (m.sys.mdcrEl2 &&& mdcrTdccBit) != 0 then .toEl2
+  else if (el == .el0 || el == .el1) &&
+      ((m.sys.mdcrEl2 &&& (mdcrTdeBit ||| mdcrTdaBit)) != 0 ||
+        (el == .el0 && effectiveTge m)) then .toEl2
+  else if (m.sys.mdcrEl3 &&& mdcrTdccBit) != 0 then .toEl3
+  else if (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then .toEl3
+  else .none
+
 /-- MDCR_EL2/MDCR_EL3 debug-register access trap target. TDOSA controls the
     OS Lock registers; TDA controls general debug registers; MDCR_EL2.TDE
-    traps both classes. EL2 traps take priority over EL3. -/
+    traps both classes. TDCC controls DCC registers. EL2 traps take priority
+    over EL3. -/
 def mdcrDebugTrapTarget? (m : MachineState) (id : SysRegId) :
     Option SysRegTrapTarget :=
   let el := m.sys.currentEl
-  if isDebugOsLockReg id then
+  if isDccSysReg id then
+    match dccTrapTarget m id with
+    | .toEl1 => some .toEl1
+    | .toEl2 => some .toEl2
+    | .toEl3 => some .toEl3
+    | .none => none
+  else if isDebugOsLockReg id then
     if (el == .el0 || el == .el1) &&
         ((m.sys.mdcrEl2 &&& (mdcrTdosaBit ||| mdcrTdeBit)) != 0 ||
           effectiveTge m) then some .toEl2

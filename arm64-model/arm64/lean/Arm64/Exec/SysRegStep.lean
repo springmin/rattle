@@ -286,6 +286,11 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
       if idx == pmuCycleCounterIdx then m.sys.pmccfiltrEl0
       else m.sys.pmuEvents.eventType idx
   | .mdscrEl1 => m.sys.mdscrEl1
+  | .mdccintEl1 => m.sys.debug.mdccintEl1 &&& mdccintWritableMask
+  | .mdccsrEl0 => m.sys.debug.mdccsrValue
+  | .dbgdtrEl0 => m.sys.debug.dbgdtrValue
+  | .dbgdtrrxEl0 => m.sys.debug.dbgdtrrxValue
+  | .dbgdtrtxEl0 => 0
   | .dbgbvr n => m.sys.debug.bvr.getD n.toNat 0
   | .dbgbcr n => m.sys.debug.bcr.getD n.toNat 0
   | .dbgwvr n => m.sys.debug.wvr.getD n.toNat 0
@@ -954,6 +959,20 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         { m with sys := { m.sys with pmccfiltrEl0 := v } }
       else pmuSetEventType m idx v
   | .mdscrEl1 => { m with sys := { m.sys with mdscrEl1 := v } }
+  | .mdccintEl1 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          mdccintEl1 := v &&& mdccintWritableMask } } }
+  | .mdccsrEl0 => m
+  | .dbgdtrEl0 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          dtrrx := (v >>> 32) &&& dccDataMask
+          dtrtx := v &&& dccDataMask
+          txFull := true } } }
+  | .dbgdtrrxEl0 => m
+  | .dbgdtrtxEl0 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          dtrtx := v &&& dccDataMask
+          txFull := true } } }
   | .dbgbvr n =>
       { m with sys := { m.sys with debug := m.sys.debug.setBvr n.toNat v } }
   | .dbgbcr n =>
@@ -1340,6 +1359,13 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                         let v : UInt64 :=
                           match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
                         finishNormalStep m { m with gic := gic', cpu := s.setReg rd v }
+                      else if id == .dbgdtrEl0 || id == .dbgdtrrxEl0 then
+                        let v := readSysReg m id
+                        let m' := { m with
+                          sys := { m.sys with debug :=
+                            { m.sys.debug with rxFull := false } }
+                          cpu := s.setReg rd v }
+                        finishNormalStep m m'
                       else if id == .rndr || id == .rndrrs then
                         let v := if id == .rndr then rndrValue else rndrrsValue
                         let s' := { (s.setReg rd v) with

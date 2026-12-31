@@ -117,6 +117,11 @@ pub data SysRegId : Type 0 where
   pmintenclrEl1 : SysRegId
   pmmirEl1 : SysRegId
   mdscrEl1 : SysRegId
+  mdccintEl1 : SysRegId
+  mdccsrEl0 : SysRegId
+  dbgdtrEl0 : SysRegId
+  dbgdtrrxEl0 : SysRegId
+  dbgdtrtxEl0 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -443,6 +448,11 @@ sysRegCode pmintensetEl1 = 0xD5389E20
 sysRegCode pmintenclrEl1 = 0xD5389E40
 sysRegCode pmmirEl1 = 0xD5389EC0
 sysRegCode mdscrEl1 = 0xD5300240
+sysRegCode mdccintEl1 = 0xD5300200
+sysRegCode mdccsrEl0 = 0xD5330100
+sysRegCode dbgdtrEl0 = 0xD5330400
+sysRegCode dbgdtrrxEl0 = 0xD5330500
+sysRegCode dbgdtrtxEl0 = 0xD5330500
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1566,6 +1576,20 @@ abbrev pub dbgNumSlots : ℕ
 dbgNumSlots = 16
 abbrev pub dbgMdscrSsBit : ℕ
 dbgMdscrSsBit = 1
+abbrev pub dbgMdscrTdccBit : ℕ
+dbgMdscrTdccBit = 0x1000
+abbrev pub mdccintRxBit : ℕ
+mdccintRxBit = 0x40000000
+abbrev pub mdccintTxBit : ℕ
+mdccintTxBit = 0x20000000
+abbrev pub mdccintWritableMask : ℕ
+mdccintWritableMask = 0x60000000
+abbrev pub mdccsrRxFullBit : ℕ
+mdccsrRxFullBit = 0x40000000
+abbrev pub mdccsrTxFullBit : ℕ
+mdccsrTxFullBit = 0x20000000
+abbrev pub dccDataMask : ℕ
+dccDataMask = 0xFFFFFFFF
 abbrev pub dbgMdscrKdeBit : ℕ
 dbgMdscrKdeBit = 0x2000
 abbrev pub dbgMdscrMdeBit : ℕ
@@ -1629,10 +1653,12 @@ abbrev pub mdcrTdraBit : ℕ
 mdcrTdraBit = 0x800
 abbrev pub mdcrSddBit : ℕ
 mdcrSddBit = 0x10000
+abbrev pub mdcrTdccBit : ℕ
+mdcrTdccBit = 0x8000000
 abbrev pub mdcrEl2DebugMask : ℕ
-mdcrEl2DebugMask = 0xF00
+mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ
-mdcrEl3DebugMask = 0x10600
+mdcrEl3DebugMask = 0x8010600
 abbrev pub mdcrEl2ResetValue : ℕ
 mdcrEl2ResetValue = 31
 

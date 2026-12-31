@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6960 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6983 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (5735 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, ioprio_set/get priority and capability word-format/personality transitions, timerfd_gettime64/settime64 decode aliases, unshare namespace-mask, pkey allocation/mprotect, seccomp mode, reboot command/CAD and swap-active transitions, mknodat/linkat/utimensat file metadata, acct path, remap_file_pages validation and migrate_pages mask transitions, legacy AIO context/iocb/completion-event transitions, legacy mount/remount/umount attachment, clock_adjtime/adjtimex timex state and kcmp comparison transitions, key add/request/update/revoke/read/link/unlink/clear and file-handle alloc/open transitions, chroot/pivot_root root path, setns namespace mask, ptrace tracee/peek/poke, syslog unread/console-level, quotactl enabled/id, kexec image load, module init/finit/delete and move_pages status transitions, SysV IPC message queue/semaphore set/shared-memory segment create/control/send-receive/semop/attach-detach transitions, signed-load W/X and register-offset decode/encode masks, FP/SIMD pair-load/store mode/size decode/encode masks, LD1/ST1 lane size/index/address-mode masks, LDRA/LDRAB offset/writeback/key masks, MTE block tag bases/granule masks, DC GVA/GZVA bases, GMID_EL1 code, POSIX MQ open/unlink/send/receive/notify/getsetattr, fanotify init/mark mask, userfaultfd flags, BPF map/prog/entry operations and perf_event_open transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/process_meta/time64/process_control/fs_misc/aio/misc2/keys_handles/admin/sysv_ipc/fd_suite/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -817,13 +817,19 @@ Implemented in `arm64/lean`:
   clearing on debug exception entry, OS Lock OSLAR_EL1/OSLSR_EL1 status
   suppression, and Arm64Example/DebugBreakpoints.lean,
   MDCR_EL2/MDCR_EL3 debug controls: MDCR_EL2 reset HPMN=31, TDE/TDA/
-  TDOSA/TDRA trap bits and MDCR_EL3 TDA/TDOSA/SDD bits, EL0/EL1 debug-register
-  access traps to EL2 (TDE/TDA/TDOSA with TGE and EL2/EL3 priority) and to
-  EL3, OS Lock register TDOSA routing separate from general debug registers,
-  MDCR_EL2.TDE debug-exception routing to EL2 with lower-EL ESR, secure
-  self-hosted-debug suppression under MDCR_EL3.SDD while retaining BRK
-  exceptions, MMU-enabled path hardware breakpoint/watchpoint/BRK prechecks
+  TDOSA/TDRA/TDCC trap bits and MDCR_EL3 TDA/TDOSA/SDD/TDCC bits, EL0/EL1
+  debug-register access traps to EL2 (TDE/TDA/TDOSA with TGE and EL2/EL3
+  priority) and to EL3, OS Lock register TDOSA routing separate from general
+  debug registers, MDCR_EL2.TDE debug-exception routing to EL2 with lower-EL
+  ESR, secure self-hosted-debug suppression under MDCR_EL3.SDD while retaining
+  BRK exceptions, MMU-enabled path hardware breakpoint/watchpoint/BRK prechecks
   and mmuNextOk software-step hooks, with Arm64Example/MdcrDebug.lean,
+  Debug Communications Channel: MDCCINT_EL1 RX/TX interrupt enables,
+  MDCCSR_EL0 RXfull/TXfull status, DBGDTR_EL0 half-duplex 64-bit DTRRX/DTRTX
+  transfer, DBGDTRRX_EL0/DBGDTRTX_EL0 shared-encoding read/write, RXfull
+  clear on reads, TXfull set on writes and MDSCR_EL1.TDCC / MDCR_EL2.TDCC /
+  MDCR_EL3.TDCC DCC access traps with EL0/EL1/EL2/EL3 priority and
+  no-side-effect trap semantics, tested in Arm64Example/Dcc.lean,
   SVE2.1/SME2.1 quadword vector segment reductions ADDQV/ANDQV/EORQV/
   ORQV/SMAXQV/SMINQV/UMAXQV/UMINQV/FADDQV/FMAXQV/FMINQV/FMAXNMQV/
   FMINNMQV over 128-bit segments at VL 128..2048, predicate per-element
