@@ -196,7 +196,7 @@ def mopsExecStageMmu (m : MachineState) (kind : MopsKind) (stage : MopsStage)
 
 /-- Execute one instruction with EL1 stage-1 MMU translation for scalar LDR/STR forms. -/
 def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     stepSystemWithSysRegs m takeSvc
   else
     match trappedInstructionState? m with

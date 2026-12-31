@@ -547,7 +547,7 @@ def translateAtStage1Update (m : MachineState) (targetEl : ExceptionLevel)
   let sctlr := if targetEl == .el3 then m.sys.sctlrEl3
                else if targetEl == .el2 then m.sys.sctlrEl2
                else m.sys.sctlrEl1
-  if !mmuEnabled sctlr then
+  if !mmuEnabled sctlr || (targetEl == .el1 && hcrDcActive m.sys.hcrEl2) then
     (.ok va 0, m.cpu.mem)
   else
     let (ha, hd, haft) := stage1HafControls mS1

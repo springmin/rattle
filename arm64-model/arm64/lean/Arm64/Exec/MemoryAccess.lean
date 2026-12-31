@@ -134,7 +134,7 @@ def translationFaultStateForAccess (m : MachineState) (f : TranslationFault)
 
 /-- Load 64 bits through stage-1 MMU when enabled; faults enter the synchronous vector. -/
 def mmuLoad64 (m : MachineState) (va : UInt64) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok (m.cpu.mem.read64 va) m
   else
     let priv := dataAccessPrivilege m
@@ -148,7 +148,7 @@ def mmuLoad64 (m : MachineState) (va : UInt64) : AccessOutcome :=
 
 /-- Store 64 bits through stage-1 MMU when enabled; faults enter the synchronous vector. -/
 def mmuStore64 (m : MachineState) (va value : UInt64) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 va value } }
   else
     let priv := dataAccessPrivilege m
@@ -164,7 +164,7 @@ def mmuStore64 (m : MachineState) (va value : UInt64) : AccessOutcome :=
 
 /-- MMU load with a 4 KiB TLB cache in `MachineState.tlb`. -/
 def mmuLoad64Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok (m.cpu.mem.read64 va) m
   else
     let priv := dataAccessPrivilege m
@@ -187,7 +187,7 @@ def mmuLoad64Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
 
 /-- MMU store with a 4 KiB TLB cache in `MachineState.tlb`. -/
 def mmuStore64Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write64 va value } }
   else
     let priv := dataAccessPrivilege m
@@ -212,7 +212,7 @@ def mmuStore64Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
 
 /-- MMU 32-bit load with TLB. -/
 def mmuLoad32Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok (m.cpu.mem.read32 va).toUInt64 m
   else
     let priv := dataAccessPrivilege m
@@ -235,7 +235,7 @@ def mmuLoad32Cached (m : MachineState) (va : UInt64) : AccessOutcome :=
 
 /-- MMU 32-bit store with TLB. -/
 def mmuStore32Cached (m : MachineState) (va value : UInt64) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write32 va value.toUInt32 } }
   else
     let priv := dataAccessPrivilege m
@@ -272,7 +272,7 @@ private def writeN (mem : Memory) (pa v : UInt64) : Nat → Memory
     (used by LDTR/STTR under FEAT_UAO). -/
 def mmuLoadSizedPriv (m : MachineState) (va : UInt64) (size : Nat)
     (priv : AccessPrivilege) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok (readN m.cpu.mem va size) m
   else
     match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
@@ -295,7 +295,7 @@ def mmuLoadSizedPriv (m : MachineState) (va : UInt64) (size : Nat)
 /-- Generic 1/2/4/8-byte MMU store with TLB caching and explicit privilege. -/
 def mmuStoreSizedPriv (m : MachineState) (va value : UInt64) (size : Nat)
     (priv : AccessPrivilege) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok 0 { m with cpu := { m.cpu with mem := writeN m.cpu.mem va value size } }
   else
     match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
@@ -335,7 +335,7 @@ def mmuLoadByteMops (m : MachineState) (va : UInt64)
     select the unprivileged privilege). -/
 def mmuStoreByteMops (m : MachineState) (va : UInt64) (value : UInt8)
     (priv : AccessPrivilege) : AccessOutcome :=
-  if !mmuEnabled m.sys.sctlrEl1 then
+  if !mmuEnabledForMachine m then
     .ok 0 { m with cpu := { m.cpu with mem := m.cpu.mem.write8 va value } }
   else
     match (if stage1HwUpdateActive m then none else m.tlb.lookup va) with
@@ -363,7 +363,7 @@ def mmuTranslateGcsPriv (m : MachineState) (va : UInt64) (isWrite : Bool)
     (priv : AccessPrivilege) : AccessOutcome :=
   if (va &&& 7) != 0 then
     .fault (translationFaultStateForAccess m .alignment va isWrite) .alignment
-  else if !mmuEnabled m.sys.sctlrEl1 then
+  else if !mmuEnabledForMachine m then
     .ok va m
   else
     let access : AccessType := if isWrite then .gcsWrite else .gcsRead

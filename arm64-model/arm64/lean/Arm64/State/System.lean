@@ -1911,6 +1911,174 @@ def hcrNvBit : UInt64 := (1 : UInt64) <<< 42
 def hcrNv1Bit : UInt64 := (1 : UInt64) <<< 43
 def hcrNv2Bit : UInt64 := (1 : UInt64) <<< 45
 
+/-- HCR_EL2 memory/cacheability controls: SWIO, DC, CD, ID, FWB and DCT. -/
+def hcrSwioBit : UInt64 := (1 : UInt64) <<< 1
+def hcrDcBit : UInt64 := (1 : UInt64) <<< 12
+def hcrCdBit : UInt64 := (1 : UInt64) <<< 32
+def hcrIdBit : UInt64 := (1 : UInt64) <<< 33
+def hcrFwbBit : UInt64 := (1 : UInt64) <<< 46
+def hcrDctBit : UInt64 := (1 : UInt64) <<< 57
+
+def hcrEl2ValidMask : UInt64 :=
+  hcrSwioBit ||| hcrDcBit ||| hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
+    hcrVfBit ||| hcrViBit ||| hcrVseBit |||
+    hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
+    hcrTid2Bit ||| hcrTid3Bit ||| hcrTid4Bit ||| hcrTid5Bit |||
+    hcrFienBit ||| hcrAtBit |||
+    hcrTicabBit ||| hcrTocuBit ||| hcrTtlbisBit ||| hcrTtlbbosBit |||
+    hcrTscBit ||| hcrTidcpBit |||
+    hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
+    hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
+    ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
+    hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit |||
+    hcrApkBit ||| hcrApiBit ||| hcrAtaBit ||| hcrEnscxtBit |||
+    hcrAmvoffenBit ||| hcrCdBit ||| hcrIdBit ||| hcrFwbBit ||| hcrDctBit
+
+/-- Effective HCR_EL2.DC: ignored when Effective {E2H,TGE} == {1,1}. -/
+def hcrDcActive (hcr : UInt64) : Bool :=
+  (hcr &&& hcrDcBit) != 0 &&
+    !((hcr &&& hcrE2hBit) != 0 && (hcr &&& hcrTgeBit) != 0)
+
+/-- Whether EL1&0 stage-1 translation is enabled, treating HCR_EL2.DC as
+    forcing SCTLR_EL1.M to zero for translation purposes. -/
+def mmuEnabledForMachine (m : MachineState) : Bool :=
+  !hcrDcActive m.sys.hcrEl2 && mmuEnabled m.sys.sctlrEl1
+
+inductive MemCacheType where
+  | nonCacheable | writeThrough | writeBack
+deriving DecidableEq, Repr, Inhabited
+
+/-- Combined effective stage-1/stage-2 memory attributes. -/
+structure EffectiveMemAttrs where
+  kind : MemKind := .normal
+  inner : MemCacheType := .nonCacheable
+  outer : MemCacheType := .nonCacheable
+  shareability : UInt64 := 0
+  tagged : Bool := false
+deriving DecidableEq, Repr, Inhabited
+
+def decodeLdfCacheType (n : UInt64) : MemCacheType :=
+  if n == 4 then .nonCacheable
+  else if n == 10 then .writeThrough
+  else .writeBack
+
+def decodeStage1MemAttrs (mair desc : UInt64) : EffectiveMemAttrs :=
+  let a := decodeMemAttributes desc
+  let bv : UInt64 := UInt64.ofNat (mairByte mair a.attrIndx.toNat).toNat
+  if (bv &&& 0xF0) == 0 then
+    { kind := .device, shareability := a.shareability }
+  else if bv == 0xF0 then
+    { kind := .normal, inner := .writeBack, outer := .writeBack,
+      shareability := a.shareability, tagged := true }
+  else if bv == 0x44 then
+    { kind := .normal, inner := .nonCacheable, outer := .nonCacheable,
+      shareability := a.shareability }
+  else
+    { kind := .normal
+      inner := decodeLdfCacheType (bv &&& 0xF)
+      outer := decodeLdfCacheType ((bv >>> 4) &&& 0xF)
+      shareability := a.shareability }
+
+def decodeS2CacheType (n : UInt64) : MemCacheType :=
+  if n == 1 then .nonCacheable
+  else if n == 2 then .writeThrough
+  else .writeBack
+
+/-- Decode stage-2 Normal/Device cacheability when HCR_EL2.FWB=0. -/
+def decodeStage2MemAttrs (desc : UInt64) : EffectiveMemAttrs :=
+  let attr := (desc >>> 2) &&& 0xF
+  let sh := (desc >>> 8) &&& 3
+  if (attr >>> 2) == 0 then
+    { kind := .device, shareability := sh }
+  else
+    { kind := .normal
+      outer := decodeS2CacheType ((attr >>> 2) &&& 3)
+      inner := decodeS2CacheType (attr &&& 3)
+      shareability := sh }
+
+def combineShareability (a b : UInt64) : UInt64 :=
+  if a == 3 || b == 3 then 3
+  else if a == 2 || b == 2 then 2
+  else 0
+
+private def combineCacheType (a b : MemCacheType) : MemCacheType :=
+  if a == .nonCacheable || b == .nonCacheable then .nonCacheable
+  else if a == .writeThrough || b == .writeThrough then .writeThrough
+  else .writeBack
+
+def combineStage1Stage2MemAttrs (s1 s2 : EffectiveMemAttrs) :
+    EffectiveMemAttrs :=
+  let base : EffectiveMemAttrs :=
+    if s1.kind == .device && s2.kind == .device then
+      { kind := .device, shareability := s1.shareability }
+    else if s1.kind == .device then s1
+    else if s2.kind == .device then s2
+    else
+      { kind := .normal
+        inner := combineCacheType s1.inner s2.inner
+        outer := combineCacheType s1.outer s2.outer
+        shareability := s1.shareability }
+  { base with shareability := combineShareability s1.shareability s2.shareability, tagged := base.kind == .normal && base.inner == .writeBack && base.outer == .writeBack && s1.tagged }
+
+/-- Apply stage-2 forced Write-Back attributes (HCR_EL2.FWB=1). -/
+def applyFwbStage2MemAttrs (s1 : EffectiveMemAttrs) (desc : UInt64) :
+    EffectiveMemAttrs :=
+  let attr := (desc >>> 2) &&& 0xF
+  let sh := (desc >>> 8) &&& 3
+  let base : EffectiveMemAttrs :=
+    if (attr &&& 4) == 0 then
+      { kind := .device, shareability := s1.shareability }
+    else if (attr &&& 3) == 3 then s1
+    else if (attr &&& 3) == 2 then
+      { kind := .normal, inner := .writeBack, outer := .writeBack,
+        shareability := s1.shareability }
+    else if s1.kind == .device then s1
+    else
+      { kind := .normal, inner := .nonCacheable, outer := .nonCacheable,
+        shareability := s1.shareability }
+  { base with shareability := combineShareability s1.shareability sh, tagged := base.kind == .normal && base.inner == .writeBack && base.outer == .writeBack && s1.tagged }
+
+/-- AArch64_S2TreatAsNormalNC for HCR_EL2.CD/ID. -/
+def stage2TreatAsNormalNC (hcr : UInt64) (isExecute : Bool)
+    (attrs : EffectiveMemAttrs) : EffectiveMemAttrs :=
+  let cd := (hcr &&& hcrCdBit) != 0
+  let id := (hcr &&& hcrIdBit) != 0
+  if isExecute && (attrs.kind == .device || id) then
+    { attrs with kind := .normal, inner := .nonCacheable, outer := .nonCacheable, tagged := false }
+  else if !isExecute && attrs.kind == .normal && cd then
+    { attrs with inner := .nonCacheable, outer := .nonCacheable, tagged := false }
+  else attrs
+
+/-- Combine stage-1 and stage-2 leaf memory attributes under HCR_EL2
+    FWB/CD/ID controls for an EL1&0 translation. -/
+def combineStage1Stage2Attrs (mair hcr s1Desc s2Desc : UInt64)
+    (isExecute : Bool) : EffectiveMemAttrs :=
+  let s1 := decodeStage1MemAttrs mair s1Desc
+  let combined :=
+    if (hcr &&& hcrFwbBit) != 0 then applyFwbStage2MemAttrs s1 s2Desc
+    else combineStage1Stage2MemAttrs s1 (decodeStage2MemAttrs s2Desc)
+  stage2TreatAsNormalNC hcr isExecute combined
+
+/-- Stage-1-disabled default memory attributes, including HCR_EL2.DC/DCT. -/
+def disabledStage1MemAttrs (hcr : UInt64) (isExecute : Bool) :
+    EffectiveMemAttrs :=
+  if hcrDcActive hcr then
+    { kind := .normal, inner := .writeBack, outer := .writeBack,
+      shareability := 0, tagged := (hcr &&& hcrDctBit) != 0 }
+  else if isExecute then
+    { kind := .normal, inner := .nonCacheable, outer := .nonCacheable,
+      shareability := 3 }
+  else
+    { kind := .device, shareability := 3 }
+
+/-- Effective set/way cache operation after HCR_EL2.SWIO or DC/VM override:
+    DC ISW (op 0) becomes DC CISW (op 2) at EL1. -/
+def dcSetWayEffectiveOp (m : MachineState) (op : UInt32) : UInt32 :=
+  if op == 0 && m.sys.currentEl == .el1 &&
+      ((m.sys.hcrEl2 &&& hcrSwioBit) != 0 ||
+        (m.sys.hcrEl2 &&& (hcrDcBit ||| hcrVmBit)) != 0) then 2
+  else op
+
 /-- SCTLR_EL1.UCT controls EL0 access to CTR_EL0. -/
 def sctlrUctBit : UInt64 := (1 : UInt64) <<< 15
 
@@ -3110,20 +3278,6 @@ def pauthBranchTrapTarget? (m : MachineState) (keyB : Bool) : Option ExceptionLe
   else if pauthTrapEl3 m then some .el3
   else none
 
-def hcrEl2ValidMask : UInt64 :=
-  hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
-    hcrVfBit ||| hcrViBit ||| hcrVseBit |||
-    hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
-    hcrTid2Bit ||| hcrTid3Bit ||| hcrTid4Bit ||| hcrTid5Bit |||
-    hcrFienBit ||| hcrAtBit |||
-    hcrTicabBit ||| hcrTocuBit ||| hcrTtlbisBit ||| hcrTtlbbosBit |||
-    hcrTscBit ||| hcrTidcpBit |||
-    hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
-    hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
-    ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
-    hcrTerrBit ||| hcrTeaBit ||| hcrNvBit ||| hcrNv1Bit ||| hcrNv2Bit |||
-    hcrApkBit ||| hcrApiBit ||| hcrAtaBit ||| hcrEnscxtBit |||
-    hcrAmvoffenBit
 
 /-- AArch64_IsUnprivAccessPriv: whether an unprivileged load/store is treated
     as privileged at the current exception level (FEAT_NV1/NVx and VHE host). -/
@@ -3210,7 +3364,7 @@ def btiTargetCompatible (m : MachineState) (w : UInt32) : Bool :=
 /-- Whether the stage-1 fetch for `pc` is from a guarded page (GP bit 50),
     using the model's 4 KiB TTBR0_EL1 translation when EL1 MMU is enabled. -/
 def guardedPageAt (m : MachineState) (pc : UInt64) : Bool :=
-  if !mmuEnabled m.sys.sctlrEl1 then false
+  if !mmuEnabledForMachine m then false
   else
     let priv : AccessPrivilege :=
       if m.sys.pstate.el == .el0 then .user else .kernel

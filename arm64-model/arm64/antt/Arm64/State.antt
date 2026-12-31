@@ -906,6 +906,18 @@ sctlrUmaBit = 0x200
 -- HCR_EL2.TSW trap bit for set/way cache maintenance.
 abbrev pub hcrTswBit : ℕ
 hcrTswBit = 0x400000
+abbrev pub hcrSwioBit : ℕ
+hcrSwioBit = 0x2
+abbrev pub hcrDcBit : ℕ
+hcrDcBit = 0x1000
+abbrev pub hcrCdBit : ℕ
+hcrCdBit = 0x100000000
+abbrev pub hcrIdBit : ℕ
+hcrIdBit = 0x200000000
+abbrev pub hcrFwbBit : ℕ
+hcrFwbBit = 0x400000000000
+abbrev pub hcrDctBit : ℕ
+hcrDctBit = 0x200000000000000
 -- Number of FFR predicate bits cleared per SVE element width.
 abbrev pub sveFfrLaneBytesB : ℕ
 sveFfrLaneBytesB = 1
@@ -1017,7 +1029,7 @@ nv2HdfgwtrOffset = 0x1D8
 abbrev pub eretTrapEsrBase : ℕ
 eretTrapEsrBase = 0x6A000000
 abbrev pub hcrEl2ValidMask : ℕ
-hcrEl2ValidMask = 0x1002F3C9FFFE1F9
+hcrEl2ValidMask = 0x7FEFF3F9FFFF1FB
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
@@ -1171,7 +1183,7 @@ gicItsCmdVmapiOp = 0x2B
 abbrev pub gicrVptDirtyBit : ℕ
 gicrVptDirtyBit = 0x1000000000000000
 abbrev pub gicrVptPendingLastBit : ℕ
-gicrVptPendingLastBit = 0x2000000000000000
+gicrVptPendingLastBit = 0x200000000000000
 abbrev pub gicrVptIdaiBit : ℕ
 gicrVptIdaiBit = 0x4000000000000000
 abbrev pub gicLpiTableAlignMask : ℕ
@@ -1956,7 +1968,7 @@ sctlrEpanBit = 0x200000000000000
 abbrev pub spsrAllintBit : ℕ
 spsrAllintBit = 0x2000
 abbrev pub sctlrNmiBit : ℕ
-sctlrNmiBit = 0x2000000000000000
+sctlrNmiBit = 0x200000000000000
 abbrev pub sctlrSpintmaskBit : ℕ
 sctlrSpintmaskBit = 0x4000000000000000
 
