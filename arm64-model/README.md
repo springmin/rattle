@@ -1135,7 +1135,9 @@ Implemented in `arm64/lean`:
   encode/decode with writable masks and EL0 access traps, SCR_EL3.ATA,
   HCR_EL2.ATA and SCTLR_ELx.ATA/ATA0 enable gating (including E2H/TGE
   host-EL0), HCR_EL2.ATA=0 EL1 traps of GCR_EL1/RGSR_EL1/TFSR_EL1/
-  TFSRE0_EL1 to EL2 with E2H/TGE exemption, grouped MteRegs system storage,
+  TFSRE0_EL1 to EL2 with E2H/TGE exemption, SCR_EL3.ATA=0 EL1/EL2 traps of
+  GCR_EL1/RGSR_EL1/TFSR_EL1/TFSRE0_EL1/TFSR_EL2 to EL3 with HCR-to-EL2
+  priority, grouped MteRegs system storage,
   system-level control sync
   for ADDG/SUBG/IRG, TagCheck data aborts (DFSC 0x11 with WnR) on scalar/FP
   load/store and MMU paths, TranslationFault.tagCheck, and

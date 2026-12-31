@@ -2527,6 +2527,18 @@ def mteAtaTrapsToEl2 (m : MachineState) (id : SysRegId) : Bool :=
     (m.sys.hcrEl2 &&& hcrAtaBit) == 0 &&
     !(effectiveHcrE2H m && effectiveTge m)
 
+/-- SCR_EL3.ATA=0 traps EL1/EL2 accesses to the MTE system registers to EL3
+    when they are not trapped to EL2 first. -/
+def mteScrAtaTrapsToEl3 (m : MachineState) (id : SysRegId) : Bool :=
+  (m.sys.scrEl3 &&& scrAtaBit) == 0 &&
+    if m.sys.currentEl == .el1 then
+      id == .gcrEl1 || id == .rgsrEl1 || id == .tfsrEl1 ||
+        id == .tfsre0El1
+    else if m.sys.currentEl == .el2 then
+      id == .gcrEl1 || id == .rgsrEl1 || id == .tfsrEl1 ||
+        id == .tfsre0El1 || id == .tfsrEl2
+    else false
+
 /-- First allocation-tag granule address that fails the MTE tag check for a
     scalar/FP access, or `none` when checking is disabled, overridden by TCO,
     or all granules match the logical address tag. -/
@@ -5285,7 +5297,8 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   match sysRegClass id with
   | .el3 => if el == .el3 then .none else .toEl3
   | .el2 =>
-      if id == .sctlr2El2 then
+      if mteScrAtaTrapsToEl3 m id then .toEl3
+      else if id == .sctlr2El2 then
         if el != .el3 && !isSctlr2El2Enabled m then .toEl3
         else if el == .el0 || el == .el1 then .toEl2
         else .none
@@ -5303,6 +5316,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
       else .none
   | .el1 =>
       if mteAtaTrapsToEl2 m id then .toEl2
+      else if mteScrAtaTrapsToEl3 m id then .toEl3
       else if id == .accdataEl1 then
         if el == .el0 then .toEl1
         else if el != .el3 && (m.sys.scrEl3 &&& scrAdenBit) == 0 then .toEl3

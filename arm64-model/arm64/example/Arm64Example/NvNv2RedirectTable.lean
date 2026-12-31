@@ -106,7 +106,9 @@ theorem remaining_nv2_offset_matrix :
 
 theorem new_regs_privilege_and_trap_matrix :
     let mEl1 := rtabBase .el1 (hcrNvBit ||| hcrNv2Bit)
-    let mEl2 := rtabBase .el2 0
+    let mEl2 :=
+      let m := rtabBase .el2 0
+      { m with sys := { m.sys with scrEl3 := scrAtaBit } }
     sysRegClass .tpidrEl2 = .el2 ∧
     sysRegClass .vmpidrEl2 = .el2 ∧
     sysRegClass .cntpoffEl2 = .el2 ∧
@@ -218,9 +220,11 @@ theorem tfsr_el2_nv2_register_redirect :
     let sR := rtabRun { (rtabBase .el1 hcr 0
         (Memory.zero.write32 0x2000 (encode (.mrs (x 0) .tfsrEl2)))) with
       sys := { (rtabBase .el1 hcr 0).sys with mte := { (rtabBase .el1 hcr 0).sys.mte with tfsrEl1 := 0xBB } } }
-    let sEl2 := rtabRun (rtabBase .el2 0 0
-      (Memory.zero.write32 0x2000 (encode (.msr .tfsrEl2 (x 1))))
-      0x2000 0xCC)
+    let sEl2 :=
+      let m := rtabBase .el2 0 0
+        (Memory.zero.write32 0x2000 (encode (.msr .tfsrEl2 (x 1))))
+        0x2000 0xCC
+      rtabRun { m with sys := { m.sys with scrEl3 := scrAtaBit } }
     let sTrap := rtabRun (rtabBase .el1 0 0
       (Memory.zero.write32 0x2000 (encode (.mrs (x 0) .tfsrEl2))))
     sW.cpu.pc = 0x2004 ∧ sW.sys.mte.tfsrEl1 = 2 ∧

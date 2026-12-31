@@ -29,7 +29,7 @@ theorem mte_control_registers :
      sysRegTrapTarget m0 .rgsrEl1 true = .toEl1) ∧
     (let m1 : MachineState :=
       { sys := { currentEl := .el1, pstate := { el := .el1 },
-                 hcrEl2 := hcrAtaBit } }
+                 scrEl3 := scrAtaBit, hcrEl2 := hcrAtaBit } }
      sysRegTrapTarget m1 .gcrEl1 false = .none) := by
   decide +kernel
 
@@ -75,7 +75,7 @@ theorem mte_control_bits_msr_rw :
     sysRegTrapTarget
       (mteCtrlSys .el0 scrAtaBit 0 0 0 0) .gcrEl1 true = .toEl1 ∧
     sysRegTrapTarget
-      (mteCtrlSys .el2 0 0 0 0 0) .gcrEl1 false = .none ∧
+      (mteCtrlSys .el2 scrAtaBit 0 0 0 0) .gcrEl1 false = .none ∧
     sysRegTrapTarget
       (mteCtrlSys .el3 0 0 0 0 0) .rgsrEl1 true = .none := by
   decide +kernel
@@ -152,7 +152,7 @@ theorem mte_gcr_rgsr_msr_mrs_exec :
       { cpu := { pc := 0x2000, mem := mem, regs :=
           (RegFile.zero).set (x 1) 0x12355678 }
         sys := { currentEl := .el1, pstate := { el := .el1, i := true },
-                 hcrEl2 := hcrAtaBit } }
+                 scrEl3 := scrAtaBit, hcrEl2 := hcrAtaBit } }
     let m1 := match stepSystemWithSysRegs m0 with
       | .running m => m | _ => {}
     let m2 := match stepSystemWithSysRegs m1 with
@@ -284,4 +284,61 @@ theorem hcr_ata_mte_system_register_traps :
     trapWrite.cpu.pc = 0x800400 ∧
     trapWrite.sys.esrEl2 = esrForSysRegTrap .gcrEl1 true (x 1) ∧
     trapWrite.sys.mte.gcrEl1 = 0x1234 := by
+  native_decide
+
+theorem scr_ata_mte_system_register_traps :
+    let scr := scrAtaBit
+    let el1HcrOnly := mteCtrlSys .el1 scr 0 0 0 0
+    let el1Allow := mteCtrlSys .el1 scr hcrAtaBit 0 0 0
+    let el1ScrOff := mteCtrlSys .el1 0 hcrAtaBit 0 0 0
+    let el2ScrOff := mteCtrlSys .el2 0 0 0 0 0
+    let el2Allow := mteCtrlSys .el2 scr 0 0 0 0
+    let el0ScrOff := mteCtrlSys .el0 0 0 0 0 0
+    let el3ScrOff := mteCtrlSys .el3 0 0 0 0 0
+    let prog (instr : Instr) : Memory :=
+      (Memory.zero.write32 0x2000 (encode instr)).write32
+        0x2004 (encode .nop)
+    let step (m : MachineState) : MachineState :=
+      match stepSystemWithSysRegs m with | .running m' => m' | _ => {}
+    let el1ScrTrap := step
+      { cpu := { pc := 0x2000, mem := prog (.mrs (x 0) .gcrEl1) }
+        sys := { currentEl := .el1, pstate := { el := .el1, i := true },
+                 vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+                 vbarEl3 := 0x600000, scrEl3 := 0,
+                 hcrEl2 := hcrAtaBit, mte := { gcrEl1 := 0x1234 } } }
+    let el2ScrTrap := step
+      { cpu := { pc := 0x2000, mem := prog (.mrs (x 0) .tfsrEl2) }
+        sys := { currentEl := .el2, pstate := { el := .el2, i := true },
+                 vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+                 vbarEl3 := 0x600000, scrEl3 := 0 } }
+    sysRegTrapTarget el1HcrOnly .gcrEl1 false = .toEl2 ∧
+    sysRegTrapTarget el1HcrOnly .rgsrEl1 true = .toEl2 ∧
+    sysRegTrapTarget el1HcrOnly .tfsrEl1 false = .toEl2 ∧
+    sysRegTrapTarget el1HcrOnly .tfsre0El1 true = .toEl2 ∧
+    sysRegTrapTarget el1Allow .gcrEl1 false = .none ∧
+    sysRegTrapTarget el1Allow .rgsrEl1 true = .none ∧
+    sysRegTrapTarget el1Allow .tfsrEl1 false = .none ∧
+    sysRegTrapTarget el1Allow .tfsre0El1 true = .none ∧
+    sysRegTrapTarget el1ScrOff .gcrEl1 false = .toEl3 ∧
+    sysRegTrapTarget el1ScrOff .rgsrEl1 true = .toEl3 ∧
+    sysRegTrapTarget el1ScrOff .tfsrEl1 false = .toEl3 ∧
+    sysRegTrapTarget el1ScrOff .tfsre0El1 true = .toEl3 ∧
+    sysRegTrapTarget el1ScrOff .tfsrEl2 false = .toEl2 ∧
+    sysRegTrapTarget el2ScrOff .gcrEl1 false = .toEl3 ∧
+    sysRegTrapTarget el2ScrOff .rgsrEl1 true = .toEl3 ∧
+    sysRegTrapTarget el2ScrOff .tfsrEl1 false = .toEl3 ∧
+    sysRegTrapTarget el2ScrOff .tfsre0El1 true = .toEl3 ∧
+    sysRegTrapTarget el2ScrOff .tfsrEl2 false = .toEl3 ∧
+    sysRegTrapTarget el2ScrOff .tfsrEl2 true = .toEl3 ∧
+    sysRegTrapTarget el2Allow .gcrEl1 false = .none ∧
+    sysRegTrapTarget el2Allow .tfsrEl2 false = .none ∧
+    sysRegTrapTarget el0ScrOff .gcrEl1 false = .toEl1 ∧
+    sysRegTrapTarget el3ScrOff .gcrEl1 false = .none ∧
+    sysRegTrapTarget el3ScrOff .tfsrEl2 false = .none ∧
+    el1ScrTrap.sys.currentEl = .el3 ∧
+    el1ScrTrap.cpu.pc = 0x600400 ∧
+    el1ScrTrap.sys.esrEl3 = esrForSysRegTrap .gcrEl1 false (x 0) ∧
+    el2ScrTrap.sys.currentEl = .el3 ∧
+    el2ScrTrap.cpu.pc = 0x600400 ∧
+    el2ScrTrap.sys.esrEl3 = esrForSysRegTrap .tfsrEl2 false (x 0) := by
   native_decide

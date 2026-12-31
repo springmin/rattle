@@ -47,7 +47,8 @@ theorem mte_async_register_rw_and_traps :
       .tfsre0El1 false = .toEl1 ∧
     sysRegTrapTarget
       ({ sys := { currentEl := .el1, pstate := { el := .el1 },
-                  hcrEl2 := hcrAtaBit } } : MachineState)
+                  scrEl3 := scrAtaBit, hcrEl2 := hcrAtaBit } } :
+        MachineState)
       .tfsre0El1 true = .none ∧
     sysRegTrapTarget
       ({ sys := { currentEl := .el1, pstate := { el := .el1 } } } : MachineState)
