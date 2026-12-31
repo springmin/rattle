@@ -967,7 +967,7 @@ def pmbsrEcMask : UInt64 := 0xFC000000
 def pmbsrMss2Mask : UInt64 := 0x00FFFFFF00000000
 def speBufferFullBsc : UInt64 := 1
 def speMaxRecordSize : Nat := 256
-def speSampleRecordBytes : Nat := 16
+def speSampleRecordBytes : Nat := 32
 def speContextRecordBytes : Nat := 24
 def pmscrCxBit : UInt64 := (1 : UInt64) <<< 3
 def pmscrTsBit : UInt64 := (1 : UInt64) <<< 5
@@ -1268,11 +1268,24 @@ private def speWriteByteListAux (mem : Memory) (a : UInt64) :
   | [] => mem
   | b :: bs => speWriteByteListAux (mem.write8 a b) (a + 1) bs
 
+/-- PC Virtual Address packet payload: PC[55:0] with NS, EL[1:0] and NSE
+    in bits [63:56] as NS:EL:NSE:0000. -/
+def spePcVirtualAddress (m : MachineState) : UInt64 :=
+  let ns : UInt64 := if m.sys.security == .secure then 0 else 1
+  let nse : UInt64 := if m.sys.security == .root then 1 else 0
+  let elBits : UInt64 :=
+    match m.sys.currentEl with
+    | .el0 => 0 | .el1 => 1 | .el2 => 2 | .el3 => 3
+  let top : UInt64 :=
+    (ns <<< 7) ||| (elBits <<< 5) ||| (nse <<< 4)
+  (top <<< 56) ||| (m.cpu.pc &&& 0x00FFFFFFFFFFFFFF)
+
 /-- Build the modeled format-0 sample record bytes: operation type packet
     (2 bytes), optional context EL1 packet (0x64, 5 bytes, PMSCR_EL1.CX),
-    optional context EL2 packet (0x65, 5 bytes, PMSCR_EL2.CX), 32-bit events
-    packet (5 bytes), then timestamp packet (9 bytes, PMSCR.TS=1) or End
-    packet (1 byte), zero-padded to 16 bytes plus 8 bytes per context. -/
+    optional context EL2 packet (0x65, 5 bytes, PMSCR_EL2.CX), PC Virtual
+    Address packet (0xB0, 9 bytes), 32-bit events packet (5 bytes), then
+    timestamp packet (9 bytes, PMSCR.TS=1) or End packet (1 byte),
+    zero-padded to 32 bytes plus 8 bytes per context. -/
 def speSampleRecordBytesFor (m : MachineState) (eventBits opClass opSubclass
     timestamp : UInt64) : List UInt8 :=
   let opHeader : UInt64 := 0x48 ||| (opClass &&& 3)
@@ -1286,13 +1299,15 @@ def speSampleRecordBytesFor (m : MachineState) (eventBits opClass opSubclass
     if speContextEl2Enabled m then
       (0x65 : UInt8) :: speLeBytes m.sys.fgt2.contextidrEl2 4
     else []
+  let pcPacket : List UInt8 :=
+    (0xB0 : UInt8) :: speLeBytes (spePcVirtualAddress m) 8
   let events : List UInt8 :=
     (0x62 : UInt8) :: speLeBytes (eventBits &&& 0xFFFFFFFF) 4
   let tail : List UInt8 :=
     if speTimestampEnabled m then
       (0x71 : UInt8) :: speLeBytes timestamp 8
     else [0x01]
-  let base := op ++ ctx1 ++ ctx2 ++ events ++ tail
+  let base := op ++ ctx1 ++ ctx2 ++ pcPacket ++ events ++ tail
   let size := speContextRecordSize m
   base ++ List.replicate (size - base.length) 0
 

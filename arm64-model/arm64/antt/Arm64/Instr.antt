@@ -6258,7 +6258,7 @@ speBufferFullBsc = 1
 abbrev pub speMaxRecordSize : ℕ
 speMaxRecordSize = 256
 abbrev pub speSampleRecordBytes : ℕ
-speSampleRecordBytes = 16
+speSampleRecordBytes = 32
 abbrev pub speRecordOpHeader : ℕ
 speRecordOpHeader = 0x48
 abbrev pub speRecordEventsHeader : ℕ
@@ -6267,6 +6267,8 @@ abbrev pub speRecordTimestampHeader : ℕ
 speRecordTimestampHeader = 0x71
 abbrev pub speRecordEndHeader : ℕ
 speRecordEndHeader = 0x01
+abbrev pub spePcAddressHeader : ℕ
+spePcAddressHeader = 0xB0
 
 -- FEAT_SPE_EXC profiling exception and PMBIRQ control constants.
 abbrev pub pmscrEeShift : ℕ
@@ -6324,7 +6326,7 @@ pmscrPctShift = 6
 abbrev pub pmscrPctMask : ℕ
 pmscrPctMask = 0xC0
 abbrev pub speContextRecordBytes : ℕ
-speContextRecordBytes = 24
+speContextRecordBytes = 40
 abbrev pub speContextHeader : ℕ
 speContextHeader = 0x64
 
@@ -6410,4 +6412,4 @@ pmicfiltrRlhShift = 20
 abbrev pub speContextEl2Header : ℕ
 speContextEl2Header = 0x65
 abbrev pub speContextDualRecordBytes : ℕ
-speContextDualRecordBytes = 32
+speContextDualRecordBytes = 48

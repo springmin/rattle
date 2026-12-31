@@ -335,39 +335,48 @@ theorem spe_buffer_record_writes :
     let mFull1 := speAdvanceTick baseFull 5
     let mFull2 := speAdvanceTick mFull1 0x100
     let mFull3 := speAdvanceTick mFull2 0x100
-    mNoTs.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    mNoTs.sys.fgt2.pmbptrEl1 = 0x2020 ∧
     mNoTs.sys.fgt2.pmsicrEl1 = 0x100 ∧
     mNoTs.sys.fgt2.pmbsrEl1 = 0 ∧
-    mNoTs.cpu.mem.read64 0x2000 = 0x0100000000620048 ∧
-    mNoTs.cpu.mem.read64 0x2008 = 0 ∧
-    mTs.sys.fgt2.pmbptrEl1 = 0x2010 ∧
-    mTs.cpu.mem.read64 0x2000 = 0x7100000000620048 ∧
-    mTs.cpu.mem.read64 0x2008 = 0x1122334455667788 ∧
-    mTsVirt.cpu.mem.read64 0x2000 = 0x7100000000620048 ∧
-    mTsVirt.cpu.mem.read64 0x2008 = 0x0102030405060708 ∧
-    mTsGuest.cpu.mem.read64 0x2008 = 0x1122334455666788 ∧
-    mCtx.sys.fgt2.pmbptrEl1 = 0x2018 ∧
-    mCtx.cpu.mem.read64 0x2000 = 0x62A1B2C3D4640048 ∧
-    mCtx.cpu.mem.read64 0x2008 = 0x0607087100000000 ∧
-    mCtx.cpu.mem.read64 0x2010 = 0x0000000102030405 ∧
-    mCtxNoTs.sys.fgt2.pmbptrEl1 = 0x2018 ∧
-    mCtxNoTs.cpu.mem.read64 0x2000 = 0x62A1B2C3D4640048 ∧
-    mCtxNoTs.cpu.mem.read64 0x2008 = 0x0000000100000000 ∧
-    mCtxNoTs.cpu.mem.read64 0x2010 = 0 ∧
+    mNoTs.cpu.mem.read64 0x2000 = 0x0000000000B00048 ∧
+    mNoTs.cpu.mem.read64 0x2008 = 0x0000000062200000 ∧
+    mNoTs.cpu.mem.read64 0x2010 = 0x1 ∧
+    mNoTs.cpu.mem.read64 0x2018 = 0 ∧
+    mTs.sys.fgt2.pmbptrEl1 = 0x2020 ∧
+    mTs.cpu.mem.read64 0x2000 = 0x0000000000B00048 ∧
+    mTs.cpu.mem.read64 0x2008 = 0x0000000062200000 ∧
+    mTs.cpu.mem.read64 0x2010 = 0x2233445566778871 ∧
+    mTs.cpu.mem.read64 0x2018 = 0x11 ∧
+    mTsVirt.cpu.mem.read64 0x2010 = 0x0203040506070871 ∧
+    mTsVirt.cpu.mem.read64 0x2018 = 0x1 ∧
+    mTsGuest.cpu.mem.read64 0x2010 = 0x2233445566678871 ∧
+    mTsGuest.cpu.mem.read64 0x2018 = 0x11 ∧
+    mCtx.sys.fgt2.pmbptrEl1 = 0x2028 ∧
+    mCtx.cpu.mem.read64 0x2000 = 0xB0A1B2C3D4640048 ∧
+    mCtx.cpu.mem.read64 0x2008 = 0x2000000000000000 ∧
+    mCtx.cpu.mem.read64 0x2010 = 0x0708710000000062 ∧
+    mCtx.cpu.mem.read64 0x2018 = 0x0000010203040506 ∧
+    mCtx.cpu.mem.read64 0x2020 = 0 ∧
+    mCtxNoTs.sys.fgt2.pmbptrEl1 = 0x2028 ∧
+    mCtxNoTs.cpu.mem.read64 0x2000 = 0xB0A1B2C3D4640048 ∧
+    mCtxNoTs.cpu.mem.read64 0x2008 = 0x2000000000000000 ∧
+    mCtxNoTs.cpu.mem.read64 0x2010 = 0x0000010000000062 ∧
+    mCtxNoTs.cpu.mem.read64 0x2018 = 0 ∧
+    mCtxNoTs.cpu.mem.read64 0x2020 = 0 ∧
     mOff.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mOff.sys.fgt2.pmbsrEl1 = 0 ∧
     mOff.cpu.mem.read64 0x2000 = 0 ∧
     mDisc.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mDisc.sys.fgt2.pmbsrEl1 = 0 ∧
     mDisc.cpu.mem.read64 0x2000 = 0 ∧
     mFilt.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mFilt.sys.fgt2.pmbsrEl1 = 0 ∧
     mFilt.cpu.mem.read64 0x2000 = 0 ∧
-    mFull1.sys.fgt2.pmbptrEl1 = 0x1F10 ∧
-    mFull1.cpu.mem.read64 0x1F00 = 0x0100000000620048 ∧
-    mFull2.sys.fgt2.pmbptrEl1 = 0x1F10 ∧
+    mFull1.sys.fgt2.pmbptrEl1 = 0x1F20 ∧
+    mFull1.cpu.mem.read64 0x1F00 = 0x0000000000B00048 ∧
+    mFull2.sys.fgt2.pmbptrEl1 = 0x1F20 ∧
     mFull2.sys.fgt2.pmbsrEl1 = 0x20001 ∧
-    mFull2.cpu.mem.read64 0x1F10 = 0 ∧
-    mFull3.sys.fgt2.pmbptrEl1 = 0x1F10 ∧
+    mFull2.cpu.mem.read64 0x1F20 = 0 ∧
+    mFull3.sys.fgt2.pmbptrEl1 = 0x1F20 ∧
     mFull3.sys.fgt2.pmbsrEl1 = 0x20001 ∧
-    mFull3.cpu.mem.read64 0x1F10 = 0 := by
+    mFull3.cpu.mem.read64 0x1F20 = 0 := by
   native_decide
 
 
@@ -595,18 +604,24 @@ theorem spe_context_packet_records :
         fgt2 := { dualBase.sys.fgt2 with
           pmscrEl2 := 0x08, contextidrEl2 := 0x55667788 } } }
     let rDual := speAdvanceTick dualState 5
-    rEl2.sys.fgt2.pmbptrEl1 = 0x2018 ∧
-    rEl2.cpu.mem.read64 0x2000 = 0x62A1B2C3D4650048 ∧
-    rEl2.cpu.mem.read64 0x2008 = 0x0607087100000000 ∧
-    rEl2.cpu.mem.read64 0x2010 = 0x0000000102030405 ∧
-    rSuppress.sys.fgt2.pmbptrEl1 = 0x2010 ∧
-    rSuppress.cpu.mem.read64 0x2000 = 0x7100000000620048 ∧
-    rSuppress.cpu.mem.read64 0x2008 = 0x0102030405060708 ∧
-    rDual.sys.fgt2.pmbptrEl1 = 0x2020 ∧
+    rEl2.sys.fgt2.pmbptrEl1 = 0x2028 ∧
+    rEl2.cpu.mem.read64 0x2000 = 0xB0A1B2C3D4650048 ∧
+    rEl2.cpu.mem.read64 0x2008 = 0x4000000000000000 ∧
+    rEl2.cpu.mem.read64 0x2010 = 0x0708710000000062 ∧
+    rEl2.cpu.mem.read64 0x2018 = 0x0000010203040506 ∧
+    rEl2.cpu.mem.read64 0x2020 = 0 ∧
+    rSuppress.sys.fgt2.pmbptrEl1 = 0x2020 ∧
+    rSuppress.cpu.mem.read64 0x2000 = 0x0000000000B00048 ∧
+    rSuppress.cpu.mem.read64 0x2008 = 0x0000000062400000 ∧
+    rSuppress.cpu.mem.read64 0x2010 = 0x0203040506070871 ∧
+    rSuppress.cpu.mem.read64 0x2018 = 0x1 ∧
+    rDual.sys.fgt2.pmbptrEl1 = 0x2030 ∧
     rDual.cpu.mem.read64 0x2000 = 0x65A1B2C3D4640048 ∧
-    rDual.cpu.mem.read64 0x2008 = 0x0000006255667788 ∧
-    rDual.cpu.mem.read64 0x2010 = 0x0304050607087100 ∧
-    rDual.cpu.mem.read64 0x2018 = 0x0000000000000102 := by
+    rDual.cpu.mem.read64 0x2008 = 0x000000B055667788 ∧
+    rDual.cpu.mem.read64 0x2010 = 0x0000622000000000 ∧
+    rDual.cpu.mem.read64 0x2018 = 0x0405060708710000 ∧
+    rDual.cpu.mem.read64 0x2020 = 0x0000000000010203 ∧
+    rDual.cpu.mem.read64 0x2028 = 0 := by
   native_decide
 
 
@@ -618,9 +633,32 @@ theorem spe_sample_collision_reports_coll :
       mdcrEl3 := (3 : UInt64) <<< 51 } }
     let el3Collide := speAdvanceTick el3Base (5 + 0x100)
     readSysReg collide .pmbsrEl1 = 0x10000 ∧
-    collide.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    collide.sys.fgt2.pmbptrEl1 = 0x2020 ∧
     readSysReg noCollide .pmbsrEl1 = 0 ∧
-    noCollide.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    noCollide.sys.fgt2.pmbptrEl1 = 0x2020 ∧
     readSysReg el3Collide .pmbsrEl3 = 0x10000 ∧
     readSysReg el3Collide .pmbsrEl1 = 0 := by
+  native_decide
+
+theorem spe_pc_virtual_address_packet :
+    let mk (el : ExceptionLevel) (security : SecurityState) : MachineState :=
+      { cpu := { pc := 0x00123456789ABCDE }
+        sys := { currentEl := el, pstate := { el := el },
+                 security := security } }
+    spePcVirtualAddress (mk .el0 .secure) = 0x00123456789ABCDE ∧
+    spePcVirtualAddress (mk .el1 .secure) = 0x20123456789ABCDE ∧
+    spePcVirtualAddress (mk .el2 .secure) = 0x40123456789ABCDE ∧
+    spePcVirtualAddress (mk .el3 .secure) = 0x60123456789ABCDE ∧
+    spePcVirtualAddress (mk .el0 .nonSecure) = 0x80123456789ABCDE ∧
+    spePcVirtualAddress (mk .el1 .nonSecure) = 0xA0123456789ABCDE ∧
+    spePcVirtualAddress (mk .el1 .root) = 0xB0123456789ABCDE ∧
+    let m0 := speBufState 0x3000 1 0x2000
+    let m := { m0 with
+      cpu := { m0.cpu with pc := 0x00123456789ABCDE }
+      sys := { m0.sys with security := .nonSecure } }
+    let r := speAdvanceTick m 5
+    r.sys.fgt2.pmbptrEl1 = 0x2020 ∧
+    r.cpu.mem.read64 0x2000 = 0x56789ABCDEB00048 ∧
+    r.cpu.mem.read64 0x2008 = 0x0000000062A01234 ∧
+    r.cpu.mem.read64 0x2010 = 0x1 := by
   native_decide
