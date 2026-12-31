@@ -18,6 +18,10 @@ theorem hcr_vm_trap_pure_matrix :
     let trvm := hcrVmState .el1 hcrTrvmBit
     let both := hcrVmState .el1 (hcrTvmBit ||| hcrTrvmBit)
     let el0 := hcrVmState .el0 (hcrTvmBit ||| hcrTrvmBit)
+    let tvmEl0 := hcrVmState .el0 hcrTvmBit
+    let trvmEl0 := hcrVmState .el0 hcrTrvmBit
+    let hostEl0 := hcrVmState .el0
+      (hcrTvmBit ||| hcrTrvmBit ||| hcrE2hBit ||| hcrTgeBit)
     sysRegTrapTarget tvm .sctlrEl1 true = .toEl2 ∧
     sysRegTrapTarget tvm .ttbr0El1 true = .toEl2 ∧
     sysRegTrapTarget tvm .ttbr1El1 true = .toEl2 ∧
@@ -49,6 +53,14 @@ theorem hcr_vm_trap_pure_matrix :
     sysRegTrapTarget trvm .contextidrEl1 false = .toEl2 ∧
     sysRegTrapTarget tvm .contextidrEl1 false = .none ∧
     sysRegTrapTarget trvm .farEl1 true = .none ∧
+    sysRegTrapTarget tvmEl0 .porEl0 true = .toEl2 ∧
+    sysRegTrapTarget trvmEl0 .porEl0 false = .toEl2 ∧
+    sysRegTrapTarget tvmEl0 .porEl0 false = .toEl1 ∧
+    sysRegTrapTarget hostEl0 .porEl0 true = .none ∧
+    sysRegTrapTarget hostEl0 .porEl0 false = .none ∧
+    sysRegTrapTarget tvm .s2porEl1 true = .toEl2 ∧
+    sysRegTrapTarget trvm .s2porEl1 false = .toEl2 ∧
+    sysRegTrapTarget tvm .s2porEl1 false = .toEl3 ∧
     sysRegTrapTarget el0 .sctlrEl1 true = .toEl1 ∧
     sysRegTrapTarget el0 .ttbr0El1 false = .toEl1 ∧
     sysRegTrapTarget (hcrVmState .el2 hcrTvmBit) .sctlrEl1 true = .none ∧

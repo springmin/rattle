@@ -4317,10 +4317,14 @@ def pieSysRegTrapTarget (m : MachineState) (id : SysRegId)
   | .porEl0 =>
       if el == .el0 then
         if elIsInHost m .el0 then .none
-        else if (m.sys.cpacrEl1 &&& cpacrE0poeBit) == 0 then
-          if effectiveTge m then .toEl2 else .toEl1
-        else if !pien then .toEl3
-        else .none
+        else
+          let tvm := (m.sys.hcrEl2 &&& hcrTvmBit) != 0
+          let trvm := (m.sys.hcrEl2 &&& hcrTrvmBit) != 0
+          if (isWrite && tvm) || (!isWrite && trvm) then .toEl2
+          else if (m.sys.cpacrEl1 &&& cpacrE0poeBit) == 0 then
+            if effectiveTge m then .toEl2 else .toEl1
+          else if !pien then .toEl3
+          else .none
       else if (el == .el1 || el == .el2) && !pien then .toEl3
       else .none
   | .pirEl1 | .pire0El1 | .porEl1 =>
@@ -4348,7 +4352,12 @@ def pieSysRegTrapTarget (m : MachineState) (id : SysRegId)
       else .none
   | .s2porEl1 =>
       if el == .el0 then .toEl1
-      else if el == .el1 && !pien then .toEl3
+      else if el == .el1 then
+        let tvm := (m.sys.hcrEl2 &&& hcrTvmBit) != 0
+        let trvm := (m.sys.hcrEl2 &&& hcrTrvmBit) != 0
+        if (isWrite && tvm) || (!isWrite && trvm) then .toEl2
+        else if !pien then .toEl3
+        else .none
       else .none
   | _ => .none
 
