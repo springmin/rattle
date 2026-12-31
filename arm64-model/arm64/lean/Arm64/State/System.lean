@@ -468,8 +468,10 @@ def pmuInstrRetiredEvent : UInt64 := 0x0008
 def pmuCpuCyclesEvent : UInt64 := 0x0011
 def pmuIrqNum : Nat := 23
 def pmuPmuserenrWritableMask : UInt64 := 0xF
+def mdcrEl2HpmeBit : UInt64 := (1 : UInt64) <<< 7
 def mdcrEl2HpmdBit : UInt64 := (1 : UInt64) <<< 17
 def mdcrEl2HccdBit : UInt64 := (1 : UInt64) <<< 23
+def mdcrEl2HlpBit : UInt64 := (1 : UInt64) <<< 26
 def mdcrEl2HpmfzoBit : UInt64 := (1 : UInt64) <<< 29
 def mdcrEl2HpmfzsBit : UInt64 := (1 : UInt64) <<< 36
 def mdcrEl3SccdBit : UInt64 := (1 : UInt64) <<< 23
@@ -514,14 +516,45 @@ def PmuEventState.savedCounter (p : PmuEventState) (n : Nat) : UInt64 :=
 def readPmuPmcr (m : MachineState) : UInt64 :=
   (m.sys.pmcrEl0 &&& pmuPmcrWritableMask) ||| pmuPmcrNumField
 
-def pmuEventCounterMaskFor (m : MachineState) (v : UInt64) : UInt64 :=
-  if (m.sys.pmcrEl0 &&& pmuPmcrLongEventBit) != 0 then v
+def pmuHpmnCount (m : MachineState) : Nat :=
+  let hpmn := (m.sys.mdcrEl2 &&& 0x1F).toNat
+  if hpmn != 0 && hpmn < pmuNumEventCounters then hpmn else pmuNumEventCounters
+
+def pmuSecondRangeMask (m : MachineState) : UInt64 :=
+  pmuEventCounterMask &&& ~~~(((1 : UInt64) <<< UInt64.ofNat (pmuHpmnCount m)) - 1)
+
+/-- Select the effective FEAT_EBEP PMEE field by walking MDCR_EL3, MDCR_EL2
+    and PMECR_EL1 delegation (0b01). Reserved encodings are treated as the
+    disabled (0b00) state in this model. -/
+def pmuSelectedPmee (m : MachineState) : UInt64 :=
+  let p3 := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
+  if p3 == 0 || p3 == 3 then p3
+  else if p3 == 1 then
+    let p2 := (m.sys.mdcrEl2 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
+    if p2 == 0 || p2 == 3 then p2
+    else if p2 == 1 then
+      let p1 := m.sys.fgt2.pmecrEl1 &&& 3
+      if p1 == 3 then 3 else if p1 == 2 then 2 else 0
+    else 0
+  else 0
+
+/-- Effective event counter overflow width: first-range counters use
+    PMCR_EL0.LP; second-range counters use MDCR_EL2.HLP, forced to 1 while
+    a FEAT_EBEP PMU Profiling exception is enabled. -/
+def pmuEventLongWidth (m : MachineState) (idx : Nat) : Bool :=
+  if idx < pmuHpmnCount m then
+    (m.sys.pmcrEl0 &&& pmuPmcrLongEventBit) != 0
+  else
+    pmuSelectedPmee m == 3 || (m.sys.mdcrEl2 &&& mdcrEl2HlpBit) != 0
+
+def pmuEventCounterMaskFor (m : MachineState) (idx : Nat) (v : UInt64) : UInt64 :=
+  if pmuEventLongWidth m idx then v
   else v &&& pmuEventCounterIs32Bits
 
 def pmuSetEventCounter (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
   if idx < pmuNumEventCounters then
     { m with sys := { m.sys with
-        pmuEvents := m.sys.pmuEvents.setCounter idx (pmuEventCounterMaskFor m v) } }
+        pmuEvents := m.sys.pmuEvents.setCounter idx (pmuEventCounterMaskFor m idx v) } }
   else m
 
 def pmuEventCounterValue (m : MachineState) (idx : Nat) : UInt64 :=
@@ -554,12 +587,7 @@ def pmuEventCountingProhibited (m : MachineState) : Bool :=
 
 /-- Mask of event counters in the first MDCR_EL2.HPMN-defined range. -/
 def pmuFirstRangeMask (m : MachineState) : UInt64 :=
-  let hpmn := (m.sys.mdcrEl2 &&& 0x1F).toNat
-  let n : Nat := if hpmn != 0 && hpmn < pmuNumEventCounters then hpmn else pmuNumEventCounters
-  ((1 : UInt64) <<< UInt64.ofNat n) - 1
-
-def pmuSecondRangeMask (m : MachineState) : UInt64 :=
-  pmuEventCounterMask &&& ~~~pmuFirstRangeMask m
+  ((1 : UInt64) <<< UInt64.ofNat (pmuHpmnCount m)) - 1
 
 def pmuIncrementCounter (m : MachineState) (idx : Nat) (amount : UInt64) : MachineState :=
   if amount == 0 then m
@@ -575,7 +603,7 @@ def pmuIncrementCounter (m : MachineState) (idx : Nat) (amount : UInt64) : Machi
     let m1 := { m with sys := { m.sys with pmccntrEl0 := new } }
     if overflow then pmuSetOverflow m1 pmuCycleCounterIdx else m1
   else if idx < pmuNumEventCounters then
-    if (m.sys.pmcrEl0 &&& pmuPmcrLongEventBit) != 0 then
+    if pmuEventLongWidth m idx then
       let old := pmuEventCounterValue m idx
       let new := old + amount
       let overflow := new < old
@@ -1040,10 +1068,13 @@ def pmuIncrementEventCounters (m : MachineState) (mask event amount : UInt64) : 
       if pmuEventCountingProhibited m then
         active0 &&& ~~~pmuFirstRangeMask m
       else active0
+    let active2 :=
+      if (m.sys.mdcrEl2 &&& mdcrEl2HpmeBit) != 0 then active1
+      else active1 &&& ~~~pmuSecondRangeMask m
     let frozen :=
       (if pmuFirstRangeFrozen m then pmuFirstRangeMask m else 0) |||
       (if pmuSecondRangeFrozen m then pmuSecondRangeMask m else 0)
-    let active := active1 &&& ~~~frozen
+    let active := active2 &&& ~~~frozen
     pmuIncrementActiveAux active event amount 0 pmuNumEventCounters m
 
 /-- Advance PMU cycle/event counters for one architectural tick. The PMCR.D
@@ -4908,21 +4939,6 @@ def speServicePending (m : MachineState) : MachineState :=
   match speProfilingExceptionTarget? m1 with
   | some target => speTakeProfilingException m1 target
   | none => m1
-
-/-- Select the effective FEAT_EBEP PMEE field by walking MDCR_EL3, MDCR_EL2
-    and PMECR_EL1 delegation (0b01). Reserved encodings are treated as the
-    disabled (0b00) state in this model. -/
-def pmuSelectedPmee (m : MachineState) : UInt64 :=
-  let p3 := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
-  if p3 == 0 || p3 == 3 then p3
-  else if p3 == 1 then
-    let p2 := (m.sys.mdcrEl2 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
-    if p2 == 0 || p2 == 3 then p2
-    else if p2 == 1 then
-      let p1 := m.sys.fgt2.pmecrEl1 &&& 3
-      if p1 == 3 then 3 else if p1 == 2 then 2 else 0
-    else 0
-  else 0
 
 /-- Target EL of a PMU Profiling exception when FEAT_EBEP PMEE selects it. -/
 def pmuExceptionTarget? (m : MachineState) : Option ExceptionLevel :=

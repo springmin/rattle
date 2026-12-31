@@ -629,7 +629,8 @@ theorem pmu_cycle_and_event_prohibition_controls :
     let rHpmdDp := tickAndService
       (pmuCtlState .el2 .secure (31 ||| mdcrEl2HpmdBit) 0 true) 5
     let rHpmdRange := tickAndService
-      (pmuCtlState .el2 .secure (1 ||| mdcrEl2HpmdBit) 0 false) 5
+      (pmuCtlState .el2 .secure
+        (1 ||| mdcrEl2HpmdBit ||| mdcrEl2HpmeBit) 0 false) 5
     let rSccdSecure := tickAndService
       (pmuCtlState .el1 .secure 31 mdcrEl3SccdBit false) 5
     let rSccdNs := tickAndService
@@ -685,12 +686,13 @@ theorem pmu_freeze_on_overflow_and_spe :
     let rFzoNoFlag := tickAndService fzoBase 5
     let rFzoInstrFlag := tickAndService
       (writeSysReg fzoBase .pmovssetEl0 pmuInstrCounterBit) 5
-    let rangeBase := pmuCtlState .el1 .secure 1 0 false
+    let rangeBase := pmuCtlState .el1 .secure
+      (1 ||| mdcrEl2HpmeBit) 0 false
     let rFzoSecondOnly := tickAndService
       (writeSysReg (writeSysReg rangeBase .pmcrEl0
         (pmuPmcrEnableBit ||| pmuPmcrFzoBit)) .pmovssetEl0 2) 5
     let hpmfzoBase := pmuCtlState .el1 .secure
-      (1 ||| mdcrEl2HpmfzoBit) 0 false
+      (1 ||| mdcrEl2HpmfzoBit ||| mdcrEl2HpmeBit) 0 false
     let rHpmfzoSecond := tickAndService
       (writeSysReg hpmfzoBase .pmovssetEl0 2) 5
     let rHpmfzoFirstOnly := tickAndService
@@ -715,7 +717,7 @@ theorem pmu_freeze_on_overflow_and_spe :
       (writeSysReg base .pmcrEl0
         (pmuPmcrEnableBit ||| pmuPmcrFzsBit)) 5
     let hpmfzsBase := pmuCtlState .el1 .secure
-      (1 ||| mdcrEl2HpmfzsBit) 0 false
+      (1 ||| mdcrEl2HpmfzsBit ||| mdcrEl2HpmeBit) 0 false
     let hpmfzsBase := writeSysReg
       (writeSysReg hpmfzsBase .pmblimitrEl1
         (pmblimitrEBit ||| pmblimitrPmfzBit ||| 0x1000))
@@ -833,4 +835,49 @@ theorem pmu_event_and_cycle_el_filtering :
     readSysReg rEl2Off (.pmevcntr 1) = 0 ∧
     readSysReg rSwFilt (.pmevcntr 2) = 0 ∧
     readSysReg rSwAllow (.pmevcntr 2) = 1 := by
+  native_decide
+
+
+theorem pmu_second_range_hpme_and_hlp :
+    let rangeBase := pmuCtlState .el1 .secure 1 0 false
+    let rHpmeOff := tickAndService rangeBase 5
+    let withHpme := writeSysReg rangeBase .mdcrEl2
+      (1 ||| mdcrEl2HpmeBit)
+    let rHpmeOn := tickAndService withHpme 5
+    let hlpBase := writeSysReg withHpme .mdcrEl2
+      (1 ||| mdcrEl2HpmeBit ||| mdcrEl2HlpBit)
+    let ovBase := writeSysReg
+      (writeSysReg hlpBase (.pmevcntr 1) 0xFFFFFFFF) (.pmevcntr 0) 0xFFFFFFFF
+    let rHlp := tickAndService ovBase 1
+    let ovNoHlp := writeSysReg
+      (writeSysReg withHpme (.pmevcntr 1) 0xFFFFFFFF) (.pmevcntr 0) 0xFFFFFFFF
+    let rNoHlp := tickAndService ovNoHlp 1
+    let lpBase := writeSysReg withHpme .pmcrEl0
+      (pmuPmcrEnableBit ||| pmuPmcrLongEventBit)
+    let lpBase := writeSysReg lpBase (.pmevcntr 0) 0xFFFFFFFF
+    let rLp := tickAndService lpBase 1
+    let writeHlp := writeSysReg hlpBase (.pmevcntr 1) 0x1122334455667788
+    let writeNoHlp := writeSysReg withHpme (.pmevcntr 1) 0x1122334455667788
+    let ebepBase := writeSysReg withHpme .mdcrEl3
+      ((3 : UInt64) <<< 40)
+    let ebepBase := writeSysReg ebepBase (.pmevcntr 1) 0xFFFFFFFF
+    let rEbepHlp := tickAndService ebepBase 1
+    mdcrEl2HpmeBit = 0x80 ∧
+    mdcrEl2HlpBit = 0x4000000 ∧
+    readSysReg rHpmeOff (.pmevcntr 0) = 5 ∧
+    readSysReg rHpmeOff (.pmevcntr 1) = 0 ∧
+    readSysReg rHpmeOn (.pmevcntr 0) = 5 ∧
+    readSysReg rHpmeOn (.pmevcntr 1) = 5 ∧
+    readSysReg rHlp (.pmevcntr 0) = 0 ∧
+    readSysReg rHlp (.pmevcntr 1) = 0x100000000 ∧
+    readSysReg rHlp .pmovssetEl0 = 1 ∧
+    readSysReg rNoHlp (.pmevcntr 0) = 0 ∧
+    readSysReg rNoHlp (.pmevcntr 1) = 0 ∧
+    readSysReg rNoHlp .pmovssetEl0 = 3 ∧
+    readSysReg rLp (.pmevcntr 0) = 0x100000000 ∧
+    (readSysReg rLp .pmovssetEl0 &&& 1) = 0 ∧
+    readSysReg writeHlp (.pmevcntr 1) = 0x1122334455667788 ∧
+    readSysReg writeNoHlp (.pmevcntr 1) = 0x55667788 ∧
+    readSysReg rEbepHlp (.pmevcntr 1) = 0x100000000 ∧
+    (readSysReg rEbepHlp .pmovssetEl0 &&& 2) = 0 := by
   native_decide
