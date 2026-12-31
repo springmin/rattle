@@ -57,9 +57,9 @@ theorem debug_register_storage_and_oslock :
     readSysReg m4 (.dbgwvr 10) = 0x123456789ABCDEF0 ∧
     readSysReg m4 (.dbgwcr 10) = 0x1FF3 ∧
     readSysReg mLock .oslarEl1 = 1 ∧
-    readSysReg mLock .oslsrEl1 = 2 ∧
+    readSysReg mLock .oslsrEl1 = 0xA ∧
     dbgOsLocked mLock = true ∧
-    readSysReg mUnlock .oslsrEl1 = 0 ∧
+    readSysReg mUnlock .oslsrEl1 = 8 ∧
     dbgOsLocked mUnlock = false := by
   native_decide
 

@@ -300,7 +300,7 @@ theorem pmu_debug_read_write_semantics :
     let s10 := writeSysReg s9 .pmcrEl0 0x420
     let s11 := writeSysReg s10 .mdscrEl1 0x4002
     let s12 := writeSysReg s11 .osdlrEl1 7
-    let s13 := writeSysReg s12 .dbgprcrEl1 0x1234
+    let s13 := writeSysReg s12 .dbgprcrEl1 0x1235
     readSysReg s2 .pmcntensetEl0 = 4 ∧
     readSysReg s2 .pmcntenclrEl0 = 4 ∧
     readSysReg s4 .pmintensetEl1 = 8 ∧
@@ -312,11 +312,11 @@ theorem pmu_debug_read_write_semantics :
     readSysReg s13 .pmuserenrEl0 = 1 ∧
     readSysReg s13 .pmcrEl0 = 0xF820 ∧
     readSysReg s13 .mdscrEl1 = 0x4002 ∧
-    readSysReg s13 .osdlrEl1 = 7 ∧
-    readSysReg s13 .dbgprcrEl1 = 0x1234 ∧
+    readSysReg s13 .osdlrEl1 = 1 ∧
+    readSysReg s13 .dbgprcrEl1 = 1 ∧
     readSysReg s13 .pmceid0El0 = 0 ∧
     readSysReg s13 .pmceid1El0 = 0 ∧
     readSysReg s13 .pmmirEl1 = 0 ∧
-    readSysReg s13 .oslsrEl1 = 0 ∧
+    readSysReg s13 .oslsrEl1 = 8 ∧
     readSysReg (writeSysReg s13 .pmselrEl0 0x3F) .pmselrEl0 = 0x1F := by
   native_decide

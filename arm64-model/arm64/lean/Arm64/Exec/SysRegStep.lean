@@ -307,9 +307,10 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .dbgwvr n => m.sys.debug.wvr.getD (dbgSlotIndex m n.toNat) 0
   | .dbgwcr n => m.sys.debug.wcr.getD (dbgSlotIndex m n.toNat) 0
   | .oslarEl1 => m.sys.oslarEl1
-  | .oslsrEl1 => if (m.sys.oslarEl1 &&& 1) != 0 then 2 else 0
-  | .osdlrEl1 => m.sys.osdlrEl1
-  | .dbgprcrEl1 => m.sys.dbgprcrEl1
+  | .oslsrEl1 =>
+      oslsrOslmValue ||| (if (m.sys.oslarEl1 &&& 1) != 0 then oslsrOsLockBit else 0)
+  | .osdlrEl1 => m.sys.osdlrEl1 &&& osdlrDlkBit
+  | .dbgprcrEl1 => m.sys.dbgprcrEl1 &&& dbgprcrCorenpdrqBit
   | .pfarEl1 => m.sys.fgt2.pfarEl1
   | .erxgsrEl1 => m.sys.fgt2.erxgsrEl1
   | .rcwSmaskEl1 => m.sys.fgt2.rcwSmaskEl1
@@ -1033,8 +1034,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         { m with sys := { m.sys with debug := m.sys.debug.setWcr idx v } }
       else m
   | .oslarEl1 => { m with sys := { m.sys with oslarEl1 := v &&& 1 } }
-  | .osdlrEl1 => { m with sys := { m.sys with osdlrEl1 := v } }
-  | .dbgprcrEl1 => { m with sys := { m.sys with dbgprcrEl1 := v } }
+  | .osdlrEl1 =>
+      { m with sys := { m.sys with osdlrEl1 := v &&& osdlrDlkBit } }
+  | .dbgprcrEl1 =>
+      { m with sys := { m.sys with dbgprcrEl1 := v &&& dbgprcrCorenpdrqBit } }
   | .pfarEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pfarEl1 := v } } }
   | .rcwSmaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with rcwSmaskEl1 := v } } }
   | .cpacrmaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with cpacrmaskEl1 := v } } }

@@ -1510,6 +1510,12 @@ def dccDataMask : UInt64 := 0xFFFFFFFF
 def dbgClaimMask : UInt64 := 0xFF
 def dbgAuthStatusValue : UInt64 := 0xFF
 def dbgVcr32Mask : UInt64 := 0xDE0000DE
+/-- OSLSR_EL1.OSLM implemented value (bits [3,0] = 0b10 -> bit 3 set). -/
+def oslsrOslmValue : UInt64 := 8
+def oslsrOsLockBit : UInt64 := 2
+/-- OSDLR_EL1.DLK and DBGPRCR_EL1.CORENPDRQ field bits. -/
+def osdlrDlkBit : UInt64 := 1
+def dbgprcrCorenpdrqBit : UInt64 := 1
 def dbgBcrEnableBit : UInt64 := 1
 def dbgBcrBasShift : Nat := 5
 def dbgBcrPrivilegeEl1 : UInt64 := 1
@@ -1572,9 +1578,16 @@ def dbgSecureDebugDisabled (m : MachineState) : Bool :=
 def dbgOsLocked (m : MachineState) : Bool :=
   (m.sys.oslarEl1 &&& 1) != 0
 
+/-- DoubleLockStatus(): true when OSDLR_EL1.DLK=1, DBGPRCR_EL1.CORENPDRQ=0
+    and the PE is in Non-debug state. Suppresses self-hosted debug exceptions. -/
+def dbgDoubleLocked (m : MachineState) : Bool :=
+  (m.sys.osdlrEl1 &&& osdlrDlkBit) != 0 &&
+    (m.sys.dbgprcrEl1 &&& dbgprcrCorenpdrqBit) == 0 && !m.cpu.halted
+
 def dbgMonitorsEnabled (m : MachineState) : Bool :=
   let md := m.sys.mdscrEl1
   if dbgSecureDebugDisabled m then false
+  else if dbgDoubleLocked m then false
   else if (md &&& dbgMdscrMdeBit) == 0 then false
   else if m.sys.currentEl == .el1 && (md &&& dbgMdscrKdeBit) == 0 then false
   else true

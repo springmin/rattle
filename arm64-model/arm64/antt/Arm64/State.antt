@@ -1732,6 +1732,12 @@ abbrev pub esrDebugWatchWnrBit : ℕ
 esrDebugWatchWnrBit = 0x40
 abbrev pub oslsrOsLockBit : ℕ
 oslsrOsLockBit = 2
+abbrev pub oslsrOslmValue : ℕ
+oslsrOslmValue = 8
+abbrev pub osdlrDlkBit : ℕ
+osdlrDlkBit = 1
+abbrev pub dbgprcrCorenpdrqBit : ℕ
+dbgprcrCorenpdrqBit = 1
 
 abbrev pub mdcrEl2Code : ℕ
 mdcrEl2Code = 0xD53C1120
