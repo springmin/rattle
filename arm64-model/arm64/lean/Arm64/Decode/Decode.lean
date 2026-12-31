@@ -1206,6 +1206,11 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
     some (.pmevcntr (((base - 0xD53BE800) >>> 5)))
   else if base >= 0xD53BEC00 && base <= 0xD53BEFC0 then
     some (.pmevtyper (((base - 0xD53BEC00) >>> 5)))
+  else if base = 0xD530EBE0 then some .pmccntsvrEl1
+  else if (base &&& 0xFFFFFC1F) == 0xD530E800 then
+    let n : UInt32 := (((base >>> 8) &&& 3) <<< 3) ||| ((base >>> 5) &&& 7)
+    if n < 31 then some (.pmevcntsvr n) else none
+  else if base = 0xD5389D60 then some .pmsscrEl1
   else if base = 0xD53B9D20 then some .pmxevtyperEl0
   else if base = 0xD53B9D40 then some .pmxevcntrEl0
   else if base = 0xD53B9C00 then some .pmcrEl0

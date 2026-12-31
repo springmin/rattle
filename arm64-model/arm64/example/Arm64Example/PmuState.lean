@@ -249,3 +249,232 @@ theorem pmu_profiling_exception_and_pmee :
     offState.sys.currentEl = .el1 ∧ offState.cpu.pc = 0x2000 ∧
     offState.sys.esrEl1 = 0 ∧ offState.gic.pendingIrq? = none := by
   native_decide
+
+theorem pmu_snapshot_register_encodings :
+    SysRegId.code .pmsscrEl1 = 0xD5389D60 ∧
+    SysRegId.code .pmccntsvrEl1 = 0xD530EBE0 ∧
+    SysRegId.code (.pmevcntsvr 0) = 0xD530E800 ∧
+    SysRegId.code (.pmevcntsvr 7) = 0xD530E8E0 ∧
+    SysRegId.code (.pmevcntsvr 8) = 0xD530E900 ∧
+    SysRegId.code (.pmevcntsvr 16) = 0xD530EA00 ∧
+    SysRegId.code (.pmevcntsvr 24) = 0xD530EB00 ∧
+    SysRegId.code (.pmevcntsvr 30) = 0xD530EBC0 ∧
+    encode (.mrs (x 0) .pmsscrEl1) = 0xD5389D60 ∧
+    encode (.msr .pmsscrEl1 (x 1)) = 0xD5189D61 ∧
+    encode (.mrs (x 0) .pmccntsvrEl1) = 0xD530EBE0 ∧
+    encode (.mrs (x 0) (.pmevcntsvr 0)) = 0xD530E800 ∧
+    encode (.mrs (x 0) (.pmevcntsvr 30)) = 0xD530EBC0 ∧
+    decode? 0xD5389D60 = some (.mrs (x 0) .pmsscrEl1) ∧
+    decode? 0xD5189D61 = some (.msr .pmsscrEl1 (x 1)) ∧
+    decode? 0xD530EBE0 = some (.mrs (x 0) .pmccntsvrEl1) ∧
+    decode? 0xD530E800 = some (.mrs (x 0) (.pmevcntsvr 0)) ∧
+    decode? 0xD530E8E0 = some (.mrs (x 0) (.pmevcntsvr 7)) ∧
+    decode? 0xD530E900 = some (.mrs (x 0) (.pmevcntsvr 8)) ∧
+    decode? 0xD530EA00 = some (.mrs (x 0) (.pmevcntsvr 16)) ∧
+    decode? 0xD530EB00 = some (.mrs (x 0) (.pmevcntsvr 24)) ∧
+    decode? 0xD530EBC0 = some (.mrs (x 0) (.pmevcntsvr 30)) ∧
+    sysRegClass .pmsscrEl1 = .el1 ∧
+    sysRegClass .pmccntsvrEl1 = .el1 ∧
+    sysRegClass (.pmevcntsvr 17) = .el1 := by
+  decide +kernel
+
+def pmuSnapMachine : MachineState :=
+  { cpu := { pc := 0x2000 }
+    sys := { currentEl := .el1, pstate := { el := .el1 } } }
+
+theorem pmu_snapshot_capture_semantics :
+    let m0 := pmuSnapMachine
+    let m1 := writeSysReg m0 (.pmevcntr 0) 0x1111
+    let m1 := writeSysReg m1 (.pmevcntr 30) 0x2222
+    let m1 := writeSysReg m1 .pmccntrEl0 0x3333
+    let allow3 : UInt64 := ((1 : UInt64) <<< 44) ||| ((3 : UInt64) <<< 30)
+    let m2 := writeSysReg m1 .mdcrEl3 allow3
+    let captured := writeSysReg m2 .pmsscrEl1 1
+    let m3 := writeSysReg captured (.pmevcntr 0) 0x4444
+    let m3 := writeSysReg m3 .pmccntrEl0 0x5555
+    let ignoredZero := writeSysReg m3 .pmsscrEl1 0
+    let recaptured := writeSysReg m3 .pmsscrEl1 1
+    let disabled := writeSysReg
+      (writeSysReg m1 .mdcrEl3 ((1 : UInt64) <<< 44)) .pmsscrEl1 1
+    let prohibited := writeSysReg
+      (writeSysReg m1 .mdcrEl3
+        (((1 : UInt64) <<< 44) ||| ((2 : UInt64) <<< 30))) .pmsscrEl1 1
+    let delegatedAllow := writeSysReg
+      (writeSysReg (writeSysReg m1 .pmecrEl1 ((3 : UInt64) <<< 3))
+        .mdcrEl2 ((1 : UInt64) <<< 30))
+      .mdcrEl3 (((1 : UInt64) <<< 44) ||| ((1 : UInt64) <<< 30))
+    let delegatedAllow := writeSysReg delegatedAllow .pmsscrEl1 1
+    let delegatedProhibit := writeSysReg
+      (writeSysReg
+        (writeSysReg (writeSysReg m1 .pmecrEl1 ((2 : UInt64) <<< 3))
+          .mdcrEl2 ((1 : UInt64) <<< 30))
+        .mdcrEl3 (((1 : UInt64) <<< 44) ||| ((1 : UInt64) <<< 30)))
+      .pmsscrEl1 1
+    let reservedSse := writeSysReg
+      (writeSysReg
+        (writeSysReg (writeSysReg m1 .pmecrEl1 ((1 : UInt64) <<< 3))
+          .mdcrEl2 ((1 : UInt64) <<< 30))
+        .mdcrEl3 (((1 : UInt64) <<< 44) ||| ((1 : UInt64) <<< 30)))
+      .pmsscrEl1 1
+    let osLocked := writeSysReg
+      (writeSysReg m1 .oslarEl1 1) .mdcrEl3 allow3
+    let osLocked := writeSysReg osLocked .pmsscrEl1 1
+    readSysReg m0 .pmsscrEl1 = 0x100000000 ∧
+    readSysReg m0 .pmccntsvrEl1 = 0 ∧
+    readSysReg m0 (.pmevcntsvr 0) = 0 ∧
+    readSysReg captured .pmsscrEl1 = 0 ∧
+    readSysReg captured .pmccntsvrEl1 = 0x3333 ∧
+    readSysReg captured (.pmevcntsvr 0) = 0x1111 ∧
+    readSysReg captured (.pmevcntsvr 30) = 0x2222 ∧
+    readSysReg ignoredZero .pmsscrEl1 = 0 ∧
+    readSysReg ignoredZero .pmccntsvrEl1 = 0x3333 ∧
+    readSysReg ignoredZero (.pmevcntsvr 0) = 0x1111 ∧
+    readSysReg recaptured .pmsscrEl1 = 0 ∧
+    readSysReg recaptured .pmccntsvrEl1 = 0x5555 ∧
+    readSysReg recaptured (.pmevcntsvr 0) = 0x4444 ∧
+    readSysReg disabled .pmsscrEl1 = 0x100000000 ∧
+    readSysReg disabled (.pmevcntsvr 0) = 0 ∧
+    readSysReg prohibited .pmsscrEl1 = 0x100000000 ∧
+    readSysReg prohibited .pmccntsvrEl1 = 0 ∧
+    readSysReg delegatedAllow .pmsscrEl1 = 0 ∧
+    readSysReg delegatedAllow .pmccntsvrEl1 = 0x3333 ∧
+    readSysReg delegatedAllow (.pmevcntsvr 30) = 0x2222 ∧
+    readSysReg delegatedProhibit .pmsscrEl1 = 0x100000000 ∧
+    readSysReg delegatedProhibit .pmccntsvrEl1 = 0 ∧
+    readSysReg reservedSse .pmsscrEl1 = 0x100000000 ∧
+    readSysReg reservedSse .pmccntsvrEl1 = 0 ∧
+    readSysReg osLocked .pmsscrEl1 = 0x100000000 ∧
+    readSysReg osLocked .pmccntsvrEl1 = 0 := by
+  native_decide
+
+theorem pmu_snapshot_brbe_freeze :
+    let m0 := pmuSnapMachine
+    let m0 := writeSysReg m0 (.pmevcntr 5) 0xABCD
+    let allow3 : UInt64 := ((1 : UInt64) <<< 44) ||| ((3 : UInt64) <<< 30)
+    let sbrbe3 : UInt64 := (3 : UInt64) <<< 32
+    let base := writeSysReg m0 .mdcrEl3 (allow3 ||| sbrbe3)
+    let freezeBase := writeSysReg
+      (writeSysReg base .brbcrEl1 0x202) .brbcrEl2 0x220
+    let freezeBase := { freezeBase with vtimer :=
+      { freezeBase.vtimer with cntpct := 0x5678 } }
+    let captured := writeSysReg freezeBase .pmsscrEl1 1
+    let noEl2Fz := writeSysReg
+      (writeSysReg base .brbcrEl1 0x202) .brbcrEl2 0x20
+    let noFrozen := writeSysReg noEl2Fz .pmsscrEl1 1
+    let noSbrbe := writeSysReg
+      (writeSysReg (writeSysReg m0 .mdcrEl3 allow3) .brbcrEl1 0x202)
+      .brbcrEl2 0x220
+    let notAllowed := writeSysReg noSbrbe .pmsscrEl1 1
+    readSysReg freezeBase .brbcrEl1 = 0x202 ∧
+    readSysReg freezeBase .brbcrEl2 = 0x220 ∧
+    (readSysReg freezeBase .brbfcrEl1 &&& 0x80) = 0 ∧
+    captured.sys.pmuEvents.savedCounters.getD 5 0 = 0xABCD ∧
+    (readSysReg captured .brbfcrEl1 &&& 0x80) = 0x80 ∧
+    readSysReg captured .brbtsEl1 = 0x5678 ∧
+    captured.sys.pmuEvents.pmsscrEl1 = 0 ∧
+    (readSysReg noFrozen .brbfcrEl1 &&& 0x80) = 0 ∧
+    readSysReg noFrozen .brbtsEl1 = 0 ∧
+    noFrozen.sys.pmuEvents.pmsscrEl1 = 0 ∧
+    (readSysReg notAllowed .brbfcrEl1 &&& 0x80) = 0 ∧
+    readSysReg notAllowed .brbtsEl1 = 0 ∧
+    notAllowed.sys.pmuEvents.pmsscrEl1 = 0 := by
+  native_decide
+
+def pmuSnapProgram (instr : Instr) : Memory :=
+  let m := Memory.zero.write32 0x2000 (encode instr)
+  m.write32 0x2004 (encode .nop)
+
+def pmuSnapState (el : ExceptionLevel) (instr : Instr)
+    (mdcr3 : UInt64 := 0) (mdcr2 : UInt64 := 31)
+    (hdfgrtr : UInt64 := 0) (hdfgwtr : UInt64 := 0)
+    (fgt2 : Bool := false) : MachineState :=
+  { cpu := { pc := 0x2000, mem := pmuSnapProgram instr }
+    sys := { currentEl := el
+             pstate := { el := el }
+             vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+             vbarEl3 := 0x600000
+             mdcrEl3 := mdcr3
+             mdcrEl2 := mdcr2
+             scrEl3 := if fgt2 then scrFgten2Bit else 0
+             hdfgrtr2El2 := hdfgrtr
+             hdfgwtr2El2 := hdfgwtr } }
+
+def pmuSnapStep (m : MachineState) : MachineState :=
+  match stepSystemWithSysRegs m with
+  | .running m' => m'
+  | _ => {}
+
+theorem pmu_snapshot_traps_and_access :
+    let allowEnPMSS : UInt64 := (1 : UInt64) <<< 44
+    let trapEl3 := pmuSnapStep (pmuSnapState .el1 (.mrs (x 1) .pmsscrEl1))
+    let el2Trap := pmuSnapStep (pmuSnapState .el2 (.mrs (x 1) .pmsscrEl1))
+    let allowRead := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) .pmsscrEl1) allowEnPMSS)
+    let el2Allow := pmuSnapStep
+      (pmuSnapState .el2 (.mrs (x 1) .pmccntsvrEl1) allowEnPMSS)
+    let el0Undef := pmuSnapStep
+      (pmuSnapState .el0 (.mrs (x 1) .pmsscrEl1) allowEnPMSS)
+    let writeSavedUndef := pmuSnapStep
+      (pmuSnapState .el1 (.msr .pmccntsvrEl1 (x 1)) allowEnPMSS)
+    let writePmscr := pmuSnapStep
+      (pmuSnapState .el1 (.msr .pmsscrEl1 (x 0)) allowEnPMSS)
+    let fgtReadTrap := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) .pmsscrEl1) allowEnPMSS 31 0 0 true)
+    let fgtReadAllow := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) .pmsscrEl1) allowEnPMSS 31
+        ((1 : UInt64) <<< 7) 0 true)
+    let fgtDataTrap := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) (.pmevcntsvr 0)) allowEnPMSS 31
+        ((1 : UInt64) <<< 7) 0 true)
+    let fgtDataAllow := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) (.pmevcntsvr 0)) allowEnPMSS 31
+        ((1 : UInt64) <<< 6) 0 true)
+    let fgtWriteTrap := pmuSnapStep
+      (pmuSnapState .el1 (.msr .pmsscrEl1 (x 0)) allowEnPMSS 31 0 0 true)
+    let fgtWriteAllow := pmuSnapStep
+      (pmuSnapState .el1 (.msr .pmsscrEl1 (x 0)) allowEnPMSS 31 0
+        ((1 : UInt64) <<< 7) true)
+    let fgtOverEl3 := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) .pmsscrEl1) 0 31 0 0 true)
+    let hpmnAllow := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) (.pmevcntsvr 3)) allowEnPMSS 4)
+    let hpmnTrap := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) (.pmevcntsvr 4)) allowEnPMSS 4)
+    let hpmnCycleAllow := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) .pmccntsvrEl1) allowEnPMSS 4)
+    trapEl3.sys.currentEl = .el3 ∧
+    trapEl3.sys.esrEl3 = esrForSysRegTrap .pmsscrEl1 false (x 1) ∧
+    trapEl3.sys.elrEl3 = 0x2004 ∧
+    trapEl3.cpu.pc = 0x600400 ∧
+    el2Trap.sys.currentEl = .el3 ∧
+    el2Trap.sys.esrEl3 = esrForSysRegTrap .pmsscrEl1 false (x 1) ∧
+    allowRead.sys.currentEl = .el1 ∧ allowRead.cpu.pc = 0x2004 ∧
+    allowRead.cpu.getReg (x 1) = 0x100000000 ∧
+    el2Allow.sys.currentEl = .el2 ∧ el2Allow.cpu.pc = 0x2004 ∧
+    el0Undef.sys.currentEl = .el1 ∧
+    el0Undef.sys.esrEl1 = esrForUndefinedInstruction ∧
+    writeSavedUndef.sys.currentEl = .el1 ∧
+    writeSavedUndef.sys.esrEl1 = esrForUndefinedInstruction ∧
+    writePmscr.sys.currentEl = .el1 ∧ writePmscr.cpu.pc = 0x2004 ∧
+    fgtReadTrap.sys.currentEl = .el2 ∧
+    fgtReadTrap.sys.esrEl2 = esrForSysRegTrap .pmsscrEl1 false (x 1) ∧
+    fgtReadAllow.sys.currentEl = .el1 ∧
+    fgtReadAllow.cpu.pc = 0x2004 ∧
+    fgtDataTrap.sys.currentEl = .el2 ∧
+    fgtDataTrap.sys.esrEl2 =
+      esrForSysRegTrap (.pmevcntsvr 0) false (x 1) ∧
+    fgtDataAllow.sys.currentEl = .el1 ∧
+    fgtDataAllow.cpu.getReg (x 1) = 0 ∧
+    fgtWriteTrap.sys.currentEl = .el2 ∧
+    fgtWriteTrap.sys.esrEl2 = esrForSysRegTrap .pmsscrEl1 true (x 0) ∧
+    fgtWriteAllow.sys.currentEl = .el1 ∧
+    fgtWriteAllow.cpu.pc = 0x2004 ∧
+    fgtOverEl3.sys.currentEl = .el2 ∧
+    fgtOverEl3.sys.esrEl2 = esrForSysRegTrap .pmsscrEl1 false (x 1) ∧
+    hpmnAllow.sys.currentEl = .el1 ∧ hpmnAllow.cpu.pc = 0x2004 ∧
+    hpmnTrap.sys.currentEl = .el2 ∧
+    hpmnTrap.sys.esrEl2 =
+      esrForSysRegTrap (.pmevcntsvr 4) false (x 1) ∧
+    hpmnCycleAllow.sys.currentEl = .el1 ∧
+    hpmnCycleAllow.cpu.pc = 0x2004 := by
+  native_decide

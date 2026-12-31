@@ -236,6 +236,10 @@ structure PmuEventState where
   /-- FEAT_AMUv1p1 virtual offsets for architected/auxiliary counters. -/
   amVoff0 : List UInt64 := List.replicate 4 0
   amVoff1 : List UInt64 := List.replicate 16 0
+  /-- FEAT_PMUv3_SS saved event counters/cycle counter and PMSSCR_EL1. -/
+  savedCounters : List UInt64 := List.replicate 31 0
+  savedCycle : UInt64 := 0
+  pmsscrEl1 : UInt64 := (1 : UInt64) <<< 32
 deriving DecidableEq, Repr, Inhabited
 
 /-- MTE control/status storage: GCR_EL1, RGSR_EL1 and TFSR_EL1. Grouped
@@ -461,6 +465,17 @@ def pmecrPmeeMask : UInt64 := 3
 def pmecrKpmeBit : UInt64 := (1 : UInt64) <<< 2
 def mdcrPmeeShift : Nat := 40
 def mdcrPmeeMask : UInt64 := (3 : UInt64) <<< 40
+/-- FEAT_PMUv3_SS snapshot/status and capture-control constants. -/
+def pmsscrNCBit : UInt64 := (1 : UInt64) <<< 32
+def pmsscrSSBit : UInt64 := 1
+def pmuSnapshotPmseeShift : Nat := 30
+def pmuSnapshotPmseeMask : UInt64 := (3 : UInt64) <<< 30
+def pmecrSseShift : Nat := 3
+def pmecrSseMask : UInt64 := (3 : UInt64) <<< 3
+def mdcrEl3EnPmssBit : UInt64 := (1 : UInt64) <<< 44
+def pmuSnapshotHpmnMask : UInt64 := 0x1F
+def brbcrFzPssBit : UInt64 := (1 : UInt64) <<< 9
+def brbfcrPausedBit : UInt64 := (1 : UInt64) <<< 7
 
 private def pmuListSetAux : List UInt64 → Nat → UInt64 → List UInt64
   | [], _, _ => []
@@ -478,6 +493,9 @@ def PmuEventState.eventType (p : PmuEventState) (n : Nat) : UInt64 :=
 
 def PmuEventState.setEventType (p : PmuEventState) (n : Nat) (v : UInt64) : PmuEventState :=
   { p with types := pmuListSetAux p.types n v }
+
+def PmuEventState.savedCounter (p : PmuEventState) (n : Nat) : UInt64 :=
+  p.savedCounters.getD n 0
 
 def readPmuPmcr (m : MachineState) : UInt64 :=
   (m.sys.pmcrEl0 &&& pmuPmcrWritableMask) ||| pmuPmcrNumField
@@ -750,7 +768,7 @@ def mpamVpmrMaxValue : UInt64 := (mpamIdrValue >>> 18) &&& 7
 
 /-- FEAT_BRBE constants: BRBIDR0 value, control masks and trap bit positions. -/
 def brbIdr0Value : UInt64 := 0x5040
-def brbcrWritableMask : UInt64 := 0x00C0017B
+def brbcrWritableMask : UInt64 := 0x00C0037B
 def brbfcrWritableMask : UInt64 := 0x307F0080
 def brbSbrbeShift : Nat := 32
 def brbHdfgrtrBrbidrBit : Nat := 59
@@ -3598,7 +3616,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmsscrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -3857,6 +3875,8 @@ def fgt2DebugReadBit? : SysRegId → Option Nat
   | .pmuacrEl1 => some 4
   | .mdselrEl1 => some 5
   | .mdstepopEl1 => some 23
+  | .pmsscrEl1 => some 7
+  | .pmccntsvrEl1 | .pmevcntsvr _ => some 6
   | _ => none
 
 def fgt2DebugWriteBit? : SysRegId → Option Nat
@@ -3867,6 +3887,7 @@ def fgt2DebugWriteBit? : SysRegId → Option Nat
   | .pmuacrEl1 => some 4
   | .mdselrEl1 => some 5
   | .mdstepopEl1 => some 23
+  | .pmsscrEl1 => some 7
   | _ => none
 
 def fgt2TrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
@@ -4437,6 +4458,109 @@ def brbInstructionTrapTarget (m : MachineState) (isInj : Bool) :
   else none
 
 
+/-- FEAT_PMUv3_SS effective capture mode selected through MDCR_EL3.PMSSE,
+    MDCR_EL2.PMSSE and PMECR_EL1.SSE. Values: 00 disabled, 01 delegated,
+    10 enabled/prohibited, 11 enabled/allowed. The reserved SSE=01 encoding
+    is modeled deterministically as disabled (00). -/
+def pmuCaptureEffectiveMode (m : MachineState) : UInt64 :=
+  let p3 := (m.sys.mdcrEl3 >>> UInt64.ofNat pmuSnapshotPmseeShift) &&& 3
+  if p3 != 1 then p3
+  else
+    let p2 := (m.sys.mdcrEl2 >>> UInt64.ofNat pmuSnapshotPmseeShift) &&& 3
+    if p2 != 1 then p2
+    else
+      let sse := (m.sys.fgt2.pmecrEl1 >>> UInt64.ofNat pmecrSseShift) &&& 3
+      if sse == 1 then 0 else sse
+
+def pmuCaptureEventEnabled (m : MachineState) : Bool :=
+  let mode := pmuCaptureEffectiveMode m
+  mode == 2 || mode == 3
+
+def pmuCaptureEventAllowed (m : MachineState) : Bool :=
+  pmuCaptureEventEnabled m && !dbgOsLocked m &&
+    pmuCaptureEffectiveMode m == 3
+
+/-- BRBETimeStamp selection from BRBCR_EL2.TS (falling back to BRBCR_EL1.TS
+    when zero): virtual, guest-physical, or physical counter. -/
+def brbTimestampValue (m : MachineState) : UInt64 :=
+  let ts2 := (m.sys.fgt2.brbcrEl2 >>> 5) &&& 3
+  let ts1 := (m.sys.fgt2.brbcrEl1 >>> 5) &&& 3
+  let ts := if ts2 != 0 then ts2 else ts1
+  if ts == 1 then m.vtimer.cntpct
+  else if ts == 2 then m.timer.cntpct - physicalTimerOffset m
+  else m.timer.cntpct
+
+/-- BRBEFreeze(): pause branch recording and latch the BRBE timestamp. -/
+def brbFreeze (m : MachineState) : MachineState :=
+  { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with
+      brbfcrEl1 := m.sys.fgt2.brbfcrEl1 ||| brbfcrPausedBit,
+      brbtsEl1 := brbTimestampValue m } } }
+
+/-- Complete a successful PMU Capture event: copy the cycle and event
+    counters into the saved-value registers, clear PMSSCR NC/SS, and freeze
+    BRBE when BRBCR FZPSS and branch-record permission select it. -/
+def pmuCaptureSuccess (m : MachineState) : MachineState :=
+  let p := m.sys.pmuEvents
+  let m1 := { m with sys := { m.sys with pmuEvents := { p with
+      savedCounters := p.counters
+      savedCycle := m.sys.pmccntrEl0
+      pmsscrEl1 := 0 } } }
+  if brbBranchRecordAllowed m m.sys.currentEl &&
+      (m.sys.fgt2.brbcrEl1 &&& brbcrFzPssBit) != 0 &&
+      (m.sys.fgt2.brbcrEl2 &&& brbcrFzPssBit) != 0 then
+    brbFreeze m1
+  else m1
+
+/-- Write PMSSCR_EL1: SS is read-only when capture events are disabled;
+    writing SS=1 requests a Capture event. Success provides saved counters
+    and NC=SS=0, while a prohibited/OS-locked capture reports NC=1,SS=0. -/
+def writePmsScrEl1 (m : MachineState) (v : UInt64) : MachineState :=
+  if !pmuCaptureEventEnabled m then m
+  else if (v &&& pmsscrSSBit) == 0 then m
+  else if !pmuCaptureEventAllowed m then
+    { m with sys := { m.sys with pmuEvents :=
+        { m.sys.pmuEvents with pmsscrEl1 := pmsscrNCBit } } }
+  else pmuCaptureSuccess m
+
+def isPmuSnapshotSysReg : SysRegId → Bool
+  | .pmccntsvrEl1 | .pmevcntsvr _ | .pmsscrEl1 => true
+  | _ => false
+
+/-- Architectural UNDEFINED checks for FEAT_PMUv3_SS registers: EL0 has no
+    access, saved-value registers are read-only, and indices above 30 are
+    invalid. -/
+def pmuSnapshotUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  let el := m.sys.currentEl
+  match id with
+  | .pmccntsvrEl1 => isWrite || el == .el0
+  | .pmevcntsvr n => isWrite || el == .el0 || n.toNat >= pmuNumEventCounters
+  | .pmsscrEl1 => el == .el0
+  | _ => false
+
+/-- Number of saved event counter registers accessible at EL1 under
+    MDCR_EL2.HPMN; 0 is a reserved encoding modeled as all counters. -/
+def pmuSnapshotAccessibleCount (m : MachineState) : Nat :=
+  let hpmn := (m.sys.mdcrEl2 &&& pmuSnapshotHpmnMask).toNat
+  if hpmn != 0 && hpmn < pmuNumEventCounters then hpmn else pmuNumEventCounters
+
+/-- FEAT_PMUv3_SS trap target from MDCR_EL3.EnPMSS (EL3) and
+    MDCR_EL2.HPMN (second-range saved counters to EL2). -/
+def pmuSnapshotTrapTarget (m : MachineState) (id : SysRegId)
+    (_isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if el == .el3 then .none
+  else
+    match id with
+    | .pmevcntsvr n =>
+        if el == .el1 && n.toNat >= pmuSnapshotAccessibleCount m then .toEl2
+        else if (m.sys.mdcrEl3 &&& mdcrEl3EnPmssBit) == 0 then .toEl3
+        else .none
+    | _ =>
+        if (el == .el1 || el == .el2) &&
+            (m.sys.mdcrEl3 &&& mdcrEl3EnPmssBit) == 0 then .toEl3
+        else .none
+
 def isSpeSysReg : SysRegId → Bool
   | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmbidrEl1 | .pmsidrEl1
@@ -4721,6 +4845,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isMpamSysReg id then mpamTrapTarget m id
   else if isBrbSysReg id then brbTrapTarget m id isWrite
   else if isSpeSysReg id then speTrapTarget m id isWrite
+  else if isPmuSnapshotSysReg id then pmuSnapshotTrapTarget m id isWrite
   else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3

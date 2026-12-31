@@ -273,6 +273,9 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmsirrEl1 => m.sys.fgt2.pmsirrEl1 &&& pmsirrWritableMask
   | .pmevcntr n => pmuEventCounterValue m n.toNat
   | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
+  | .pmccntsvrEl1 => m.sys.pmuEvents.savedCycle
+  | .pmevcntsvr n => m.sys.pmuEvents.savedCounter n.toNat
+  | .pmsscrEl1 => m.sys.pmuEvents.pmsscrEl1 &&& (pmsscrNCBit ||| pmsscrSSBit)
   | .pmxevcntrEl0 =>
       let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
       pmuCounterValue m idx
@@ -929,6 +932,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
           { m.sys.fgt2 with pmsirrEl1 := v &&& pmsirrWritableMask } } }
   | .pmevcntr n => pmuSetEventCounter m n.toNat v
   | .pmevtyper n => pmuSetEventType m n.toNat v
+  | .pmccntsvrEl1 | .pmevcntsvr _ => m
+  | .pmsscrEl1 => writePmsScrEl1 m v
   | .pmxevcntrEl0 =>
       let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
       pmuSetCounterValue m idx v
@@ -1205,6 +1210,9 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isBrbSysReg id && brbUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isSpeSysReg id && speUndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isPmuSnapshotSysReg id &&
+      pmuSnapshotUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })

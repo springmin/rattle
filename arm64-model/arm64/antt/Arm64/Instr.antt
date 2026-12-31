@@ -6137,7 +6137,7 @@ brbtsEl1Code = 0xD5319040
 abbrev pub brbIdr0Value : ℕ
 brbIdr0Value = 0x5040
 abbrev pub brbcrWritableMask : ℕ
-brbcrWritableMask = 0x00C0017B
+brbcrWritableMask = 0x00C0037B
 abbrev pub brbfcrWritableMask : ℕ
 brbfcrWritableMask = 0x307F0080
 abbrev pub brbSbrbeShift : ℕ
@@ -6339,3 +6339,37 @@ abbrev pub mdcrPmeeMask : ℕ
 mdcrPmeeMask = 0x30000000000
 abbrev pub esrProfilingPmu : ℕ
 esrProfilingPmu = 0xF6000000
+
+-- FEAT_PMUv3_SS snapshot register, status and control constants.
+abbrev pub pmsscrEl1Code : ℕ
+pmsscrEl1Code = 0xD5389D60
+abbrev pub pmccntsvrEl1Code : ℕ
+pmccntsvrEl1Code = 0xD530EBE0
+abbrev pub pmevcntsvr0Code : ℕ
+pmevcntsvr0Code = 0xD530E800
+abbrev pub pmevcntsvr30Code : ℕ
+pmevcntsvr30Code = 0xD530EBC0
+abbrev pub pmsscrNCBit : ℕ
+pmsscrNCBit = 0x100000000
+abbrev pub pmsscrSSBit : ℕ
+pmsscrSSBit = 1
+abbrev pub pmuSnapshotPmseeShift : ℕ
+pmuSnapshotPmseeShift = 30
+abbrev pub pmuSnapshotPmseeMask : ℕ
+pmuSnapshotPmseeMask = 0xC0000000
+abbrev pub pmecrSseShift : ℕ
+pmecrSseShift = 3
+abbrev pub pmecrSseMask : ℕ
+pmecrSseMask = 0x18
+abbrev pub mdcrEl3EnPmssBit : ℕ
+mdcrEl3EnPmssBit = 0x100000000000
+abbrev pub pmuSnapshotHpmnMask : ℕ
+pmuSnapshotHpmnMask = 0x1F
+abbrev pub brbcrFzPssBit : ℕ
+brbcrFzPssBit = 0x200
+abbrev pub brbfcrPausedBit : ℕ
+brbfcrPausedBit = 0x80
+abbrev pub pmuSnapshotNPmsscrBit : ℕ
+pmuSnapshotNPmsscrBit = 7
+abbrev pub pmuSnapshotNPmssdataBit : ℕ
+pmuSnapshotNPmssdataBit = 6

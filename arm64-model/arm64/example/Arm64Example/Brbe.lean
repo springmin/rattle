@@ -49,8 +49,8 @@ theorem brbe_register_masks_and_host_alias :
                          hcrEl2 := hcrE2hBit } }
     let hostW := writeSysReg host .brbcrEl1 0x0000000000C0017B
     readSysReg m0 .brbcrEl1 = 0 ∧
-    readSysReg m1 .brbcrEl1 = 0x00C0017B ∧
-    readSysReg m2 .brbcrEl2 = 0x00C0017B ∧
+    readSysReg m1 .brbcrEl1 = 0x00C0037B ∧
+    readSysReg m2 .brbcrEl2 = 0x00C0037B ∧
     readSysReg m3 .brbfcrEl1 = 0x307F0080 ∧
     readSysReg m4 .brbidr0El1 = 0x5040 ∧
     readSysReg m5 .brbtsEl1 = 0x123456789ABCDEF0 ∧
@@ -165,7 +165,7 @@ def brbExecSteps : Nat → MachineState → MachineState
 theorem brbe_exec_masks :
     let r := brbExecSteps 4 brbExecState
     r.cpu.pc = 0x2010 ∧
-    r.cpu.getReg (x 2) = 0x00C0017B ∧
+    r.cpu.getReg (x 2) = 0x00C0037B ∧
     r.cpu.getReg (x 3) = 0x307F0080 := by
   native_decide
 

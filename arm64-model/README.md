@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6813 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6845 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (5735 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, ioprio_set/get priority and capability word-format/personality transitions, timerfd_gettime64/settime64 decode aliases, unshare namespace-mask, pkey allocation/mprotect, seccomp mode, reboot command/CAD and swap-active transitions, mknodat/linkat/utimensat file metadata, acct path, remap_file_pages validation and migrate_pages mask transitions, legacy AIO context/iocb/completion-event transitions, legacy mount/remount/umount attachment, clock_adjtime/adjtimex timex state and kcmp comparison transitions, key add/request/update/revoke/read/link/unlink/clear and file-handle alloc/open transitions, chroot/pivot_root root path, setns namespace mask, ptrace tracee/peek/poke, syslog unread/console-level, quotactl enabled/id, kexec image load, module init/finit/delete and move_pages status transitions, SysV IPC message queue/semaphore set/shared-memory segment create/control/send-receive/semop/attach-detach transitions, signed-load W/X and register-offset decode/encode masks, FP/SIMD pair-load/store mode/size decode/encode masks, LD1/ST1 lane size/index/address-mode masks, LDRA/LDRAB offset/writeback/key masks, MTE block tag bases/granule masks, DC GVA/GZVA bases, GMID_EL1 code, POSIX MQ open/unlink/send/receive/notify/getsetattr, fanotify init/mark mask, userfaultfd flags, BPF map/prog/entry operations and perf_event_open transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/process_meta/time64/process_control/fs_misc/aio/misc2/keys_handles/admin/sysv_ipc/fd_suite/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -677,7 +677,14 @@ Implemented in `arm64/lean`:
   delivery, FEAT_EBEP PMU Profiling exception routing through MDCR_EL3.PMEE,
   MDCR_EL2.PMEE and PMECR_EL1.PMEE/KPME with PSTATE.PM masking, EC=0x3D
   FSC=0 syndrome, EL0/EL1/EL2/EL3 and TGE routing, and PMEE=10 IRQ/exception
-  suppression, with Arm64Example/PmuState.lean,
+  suppression, FEAT_PMUv3_SS snapshot support: PMCCNTSVR_EL1,
+  PMEVCNTSVR<n>_EL1 (n=0-30) and PMSSCR_EL1 encodings, PMSSCR NC/SS status,
+  capture requests, PMECR_EL1.SSE / MDCR_EL3.PMSSE / MDCR_EL2.PMSSE
+  enable/prohibit hierarchy with OS Lock failure status, cycle/event
+  counter snapshot copying, BRBCR_EL1/EL2.FZPSS BRBE freeze with BRBTS
+  timestamp, MDCR_EL3.EnPMSS EL3 traps, MDCR_EL2.HPMN saved-counter traps
+  and HDFGRTR2/HDFGWTR2 nPMSSCR/nPMSSDATA fine-grained traps, with
+  Arm64Example/PmuState.lean,
   FEAT_AMUv1/v1p1 activity monitors: AMCR/AMCFGR/AMCGCR/AMUSERENR/AMCG1IDR,
   AMCNTENSET/CLR0-1 and AMEVCNTR/AMEVTYPER group 0 (4 architected counters
   with fixed event numbers) and group 1 (16 auxiliary counters with writable
@@ -703,8 +710,8 @@ Implemented in `arm64/lean`:
   data MPAM labels (tested in Arm64Example/Mpam.lean and chip/chip_id.S),
   FEAT_BRBE subset: BRBCR_EL1/EL2, BRBFCR_EL1, BRBIDR0_EL1 and BRBTS_EL1
   encodings, ID_AA64DFR0_EL1.BRBE reporting (N2 DFR0 value with BRBE=1),
-  BRBIDR0 NUMREC=64/FORMAT=0/CC=20-bit fields, control writable masks,
-  BRBCR_EL1-to-EL2 E2H host redirect, MDCR_EL3.SBRBE lower-EL trap rules
+  BRBIDR0 NUMREC=64/FORMAT=0/CC=20-bit fields, control writable masks
+  (including BRBCR FZPSS), BRBCR_EL1-to-EL2 E2H host redirect, MDCR_EL3.SBRBE lower-EL trap rules
   (including Secure Nonsecure and SBRBE=0/1/2/3 semantics), EL0/EL1
   undefined access checks, and HDFGRTR/HDFGWTR nBRBCTL/nBRBIDR/nBRBDATA
   active-low fine-grained EL1 read/write traps to EL2 with FGT priority,
