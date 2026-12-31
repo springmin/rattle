@@ -167,3 +167,112 @@ theorem mpam_exec_msr_mrs_aliases :
     r.cpu.getReg (x 3) = 0x8000000000000000 ∧
     (readSysReg r .mpam3El3 &&& mpam3TrapLowerBit) = 0 := by
   native_decide
+
+/-! MPAM PE-side access labeling: PARTID/PMG selection, instruction/data
+    fields, MPAMSM streaming labels, GSTAPP_PLK, PARTID space reporting,
+    virtualization through MPAMVPMV/VPM0, and integration with execution. -/
+
+def mpamLabelState (el : ExceptionLevel) (security : SecurityState := .secure) :
+    MachineState :=
+  { cpu := { pc := 0x2000 }
+    sys := { currentEl := el
+             pstate := { el := el }
+             security := security
+             hcrEl2 := 0
+             fgt2 := {} } }
+
+def mpam3LabelValue : UInt64 := 0x8000443322221111
+def mpam1LabelValue : UInt64 := 0x000056BC1234789A
+def mpam0LabelValue : UInt64 := 0x00001B1A0B0B0A0A
+def mpam2LabelValue : UInt64 := 0x00002B2A0D0D0C0C
+def mpamSmLabelValue : UInt64 := 0x0000770033330000
+
+theorem mpam_access_label_generation :
+    let base3 := writeSysReg (mpamLabelState .el3) .mpam3El3 mpam3LabelValue
+    let base1 := writeSysReg
+      (writeSysReg (mpamLabelState .el1) .mpam3El3 mpam3LabelValue)
+      .mpam1El1 mpam1LabelValue
+    let base0 := writeSysReg
+      (writeSysReg
+        (writeSysReg (mpamLabelState .el0) .mpam3El3 mpam3LabelValue)
+        .mpam0El1 mpam0LabelValue)
+      .mpam1El1 mpam1LabelValue
+    let base2 := writeSysReg
+      (writeSysReg (mpamLabelState .el2) .mpam3El3 mpam3LabelValue)
+      .mpam2El2 mpam2LabelValue
+    let disabled := writeSysReg (mpamLabelState .el1) .mpam3El3 0
+    let nsState := writeSysReg
+      (writeSysReg (mpamLabelState .el1 .nonSecure) .mpam3El3 mpam3LabelValue)
+      .mpam1El1 mpam1LabelValue
+    let lock0 := writeSysReg
+      (writeSysReg
+        (writeSysReg
+          (writeSysReg (mpamLabelState .el0) .mpam3El3 mpam3LabelValue)
+          .mpam0El1 mpam0LabelValue)
+        .mpam1El1 mpam1LabelValue)
+      .mpamHcrEl2 mpamHcrGstappPlkBit
+    let lock0Tge := { lock0 with sys := { lock0.sys with hcrEl2 := hcrTgeBit } }
+    let smState := writeSysReg
+      (writeSysReg (mpamLabelState .el1) .mpam3El3 mpam3LabelValue)
+      .mpamSmEl1 mpamSmLabelValue
+    let vBase :=
+      let m := writeSysReg (mpamLabelState .el1 .nonSecure) .mpam3El3 mpam3LabelValue
+      let m := writeSysReg m .mpam1El1 0x0000995566660002
+      let m := writeSysReg m .mpamHcrEl2 mpamHcrEl1VpmenBit
+      let m := writeSysReg m .mpamVpmvEl2 0xF
+      writeSysReg m .mpamVpm0El2 0x0008000700060005
+    let vDefault :=
+      let m := writeSysReg (mpamLabelState .el1 .nonSecure) .mpam3El3 mpam3LabelValue
+      let m := writeSysReg m .mpam1El1 0x0000995566660002
+      let m := writeSysReg m .mpamHcrEl2 mpamHcrEl1VpmenBit
+      let m := writeSysReg m .mpamVpmvEl2 0x1
+      writeSysReg m .mpamVpm0El2 0x0008000700060005
+    let vNone :=
+      let m := writeSysReg (mpamLabelState .el1 .nonSecure) .mpam3El3 mpam3LabelValue
+      let m := writeSysReg m .mpam1El1 0x0000995566660002
+      let m := writeSysReg m .mpamHcrEl2 mpamHcrEl1VpmenBit
+      writeSysReg m .mpamVpmvEl2 0
+    mpamDataLabel base3 = { partid := 0x2222, pmg := 0x44, space := .secure } ∧
+    mpamInstructionLabel base3 = { partid := 0x1111, pmg := 0x33, space := .secure } ∧
+    mpamDataLabel base1 = { partid := 0x1234, pmg := 0x56, space := .secure } ∧
+    mpamInstructionLabel base1 = { partid := 0x789A, pmg := 0xBC, space := .secure } ∧
+    mpamDataLabel base0 = { partid := 0x0B0B, pmg := 0x1B, space := .secure } ∧
+    mpamInstructionLabel base0 = { partid := 0x0A0A, pmg := 0x1A, space := .secure } ∧
+    mpamDataLabel base2 = { partid := 0x0D0D, pmg := 0x2B, space := .secure } ∧
+    mpamInstructionLabel base2 = { partid := 0x0C0C, pmg := 0x2A, space := .secure } ∧
+    mpamDataLabel disabled = { partid := 0, pmg := 0, space := .secure } ∧
+    mpamDataLabel nsState = { partid := 0x1234, pmg := 0x56, space := .nonSecure } ∧
+    mpamDataLabel lock0 = { partid := 0x1234, pmg := 0x56, space := .secure } ∧
+    mpamDataLabel lock0Tge = { partid := 0x0B0B, pmg := 0x1B, space := .secure } ∧
+    mpamStreamingLabel smState = { partid := 0x3333, pmg := 0x77, space := .secure } ∧
+    mpamDataLabel smState = { partid := 0, pmg := 0, space := .secure } ∧
+    mpamDataLabel vBase = { partid := 0x0007, pmg := 0x99, space := .nonSecure } ∧
+    mpamInstructionLabel vBase = { partid := 0x0007, pmg := 0x55, space := .nonSecure } ∧
+    mpamDataLabel vDefault = { partid := 0x0005, pmg := 0x99, space := .nonSecure } ∧
+    mpamDataLabel vNone = { partid := 0, pmg := 0, space := .nonSecure } := by
+  native_decide
+
+def mpamStepMem : Memory :=
+  (Memory.zero.write32 0x2000 (encode (.str64 (x 1) (x 0) 0))).write32 0x2004
+    (encode .nop)
+
+def mpamStepState : MachineState :=
+  let m := writeSysReg (mpamLabelState .el1) .mpam3El3 mpam3LabelValue
+  let m := writeSysReg m .mpam1El1 mpam1LabelValue
+  { m with cpu := { pc := 0x2000, mem := mpamStepMem,
+                    regs := RegFile.set
+                      (RegFile.set RegFile.zero (x 0) 0x3000) (x 1)
+                      0x1122334455667788 } }
+
+def mpamStepNorm (m : MachineState) : MachineState :=
+  match stepSystemWithSysRegs m with
+  | .running m' => m'
+  | _ => {}
+
+theorem mpam_execution_records_access_labels :
+    let r := mpamStepNorm mpamStepState
+    r.cpu.pc = 0x2004 ∧
+    r.cpu.mem.read64 0x3000 = 0x1122334455667788 ∧
+    r.mpamLastInstr = { partid := 0x789A, pmg := 0xBC, space := .secure } ∧
+    r.mpamLastData = { partid := 0x1234, pmg := 0x56, space := .secure } := by
+  native_decide

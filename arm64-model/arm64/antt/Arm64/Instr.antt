@@ -6287,3 +6287,19 @@ abbrev pub pmbsrEl3Code : ℕ
 pmbsrEl3Code = 0xD53E9A60
 abbrev pub esrProfilingSpe : ℕ
 esrProfilingSpe = 0xF6000002
+
+-- FEAT_MPAM v1.0 access-label generation constants.
+abbrev pub mpamHcrEl0VpmenBit : ℕ
+mpamHcrEl0VpmenBit = 1
+abbrev pub mpamHcrEl1VpmenBit : ℕ
+mpamHcrEl1VpmenBit = 2
+abbrev pub mpamHcrGstappPlkBit : ℕ
+mpamHcrGstappPlkBit = 0x100
+abbrev pub mpamIdrHasHcrBit : ℕ
+mpamIdrHasHcrBit = 0x20000
+abbrev pub mpamPartidMaxValue : ℕ
+mpamPartidMaxValue = 0xFFFF
+abbrev pub mpamPmgMaxValue : ℕ
+mpamPmgMaxValue = 0xFF
+abbrev pub mpamVpmrMaxValue : ℕ
+mpamVpmrMaxValue = 0

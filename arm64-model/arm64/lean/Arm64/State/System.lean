@@ -29,6 +29,13 @@ inductive SecurityState where
   | secure | nonSecure | root
 deriving DecidableEq, Repr, Inhabited
 
+/-- MPAM access label generated for a memory or instruction access. -/
+structure MpamAccessLabel where
+  partid : UInt64 := 0
+  pmg : UInt64 := 0
+  space : SecurityState := .secure
+deriving DecidableEq, Repr, Inhabited
+
 /-- PSTATE fields currently modelled for exception entry/return. -/
 structure PState where
   n : Bool := false
@@ -414,6 +421,9 @@ structure MachineState where
   /-- True while the host state is driven by VirtMachineState, which owns
       virtual timer/vGIC interrupt injection separately. -/
   virtGuestMode : Bool := false
+  /-- Last MPAM labels generated for instruction fetch and data accesses. -/
+  mpamLastInstr : MpamAccessLabel := {}
+  mpamLastData : MpamAccessLabel := {}
 deriving Inhabited
 
 /-- Instruction word for the current machine step (translated-fetch override
@@ -724,6 +734,13 @@ def mpamSmWritableMask : UInt64 := 0x0000FF00FFFF0000
 def mpamHcrTrapIdrBit : UInt64 := (1 : UInt64) <<< 31
 def mpamHcrWritableMask : UInt64 := 0x80000103
 def mpamVpmvWritableMask : UInt64 := 0xF
+def mpamHcrEl0VpmenBit : UInt64 := 1
+def mpamHcrEl1VpmenBit : UInt64 := 2
+def mpamHcrGstappPlkBit : UInt64 := (1 : UInt64) <<< 8
+def mpamIdrHasHcrBit : UInt64 := (1 : UInt64) <<< 17
+def mpamPartidMaxValue : UInt64 := mpamIdrValue &&& 0xFFFF
+def mpamPmgMaxValue : UInt64 := (mpamIdrValue >>> 32) &&& 0xFF
+def mpamVpmrMaxValue : UInt64 := (mpamIdrValue >>> 18) &&& 7
 
 /-- FEAT_BRBE constants: BRBIDR0 value, control masks and trap bit positions. -/
 def brbIdr0Value : UInt64 := 0x5040
@@ -1539,6 +1556,80 @@ def elIsInHost (m : MachineState) (el : ExceptionLevel) : Bool :=
   | .el2 => effectiveHcrE2H m
   | .el0 => effectiveHcrE2H m && effectiveTge m
   | _ => false
+
+/-- MAP_vPARTID(): reduce a virtual PARTID to the implemented VPMR range and
+    map it through MPAMVPMV_EL2/MPAMVPM0_EL2, with the vPARTID=0 default
+    mapping fallback. Returns (physical PARTID, error). -/
+def mpamMapVpartid (m : MachineState) (vpartid : UInt64) : UInt64 × Bool :=
+  let vpartidMax := (mpamVpmrMaxValue <<< 2) + 3
+  let virt :=
+    if vpartid > vpartidMax then vpartid % (vpartidMax + 1) else vpartid
+  let vpmv := m.sys.fgt2.mpamVpmvEl2
+  let field :=
+    if virt < 4 then
+      (m.sys.fgt2.mpamVpm0El2 >>> (virt * 16)) &&& 0xFFFF
+    else 0
+  if ((vpmv >>> virt) &&& 1) != 0 then
+    if field <= mpamPartidMaxValue then (field, false) else (0, true)
+  else if (vpmv &&& 1) != 0 then
+    let dflt := m.sys.fgt2.mpamVpm0El2 &&& 0xFFFF
+    if dflt <= mpamPartidMaxValue then (dflt, false) else (0, true)
+  else (0, true)
+
+/-- MPAMIsVirtual(): whether the given EL's PARTID is virtualized at EL2. -/
+def mpamIsVirtual (m : MachineState) (el : ExceptionLevel) : Bool :=
+  let hasHcr := (mpamIdrValue &&& mpamIdrHasHcrBit) != 0
+  let hcr := m.sys.fgt2.mpamHcrEl2
+  hasHcr &&
+    ((el == .el0 && (hcr &&& mpamHcrEl0VpmenBit) != 0 &&
+        !elIsInHost m .el0) ||
+      (el == .el1 && (hcr &&& mpamHcrEl1VpmenBit) != 0))
+
+/-- Generate the MPAM access label (PARTID, PMG, PARTID space) for an
+    instruction fetch, data access, or streaming SME/SVE access. -/
+def mpamAccessLabel (m : MachineState) (isInstruction sm : Bool) :
+    MpamAccessLabel :=
+  let space := m.sys.security
+  let dflt : MpamAccessLabel := { partid := 0, pmg := 0, space := space }
+  if (m.sys.fgt2.mpam3El3 &&& mpamMpamEnBit) == 0 then dflt
+  else
+    let lockedEl0 :=
+      m.sys.currentEl == .el0 &&
+        (m.sys.fgt2.mpamHcrEl2 &&& mpamHcrGstappPlkBit) != 0 &&
+        !effectiveTge m
+    let el := if lockedEl0 then .el1 else m.sys.currentEl
+    let (rawPartid, rawPmg) : UInt64 × UInt64 :=
+      if sm then
+        let v := m.sys.fgt2.mpamSmEl1
+        ((v >>> 16) &&& 0xFFFF, (v >>> 40) &&& 0xFF)
+      else
+        let v :=
+          match el with
+          | .el0 => m.sys.fgt2.mpam0El1
+          | .el1 => m.sys.fgt2.mpam1El1
+          | .el2 => m.sys.fgt2.mpam2El2
+          | .el3 => m.sys.fgt2.mpam3El3
+        if isInstruction then
+          (v &&& 0xFFFF, (v >>> 32) &&& 0xFF)
+        else
+          ((v >>> 16) &&& 0xFFFF, (v >>> 40) &&& 0xFF)
+    if rawPartid > mpamPartidMaxValue then dflt
+    else
+      let (partid, partidErr) :=
+        if mpamIsVirtual m el then mpamMapVpartid m rawPartid
+        else (rawPartid, false)
+      let pmg :=
+        if partidErr || rawPmg > mpamPmgMaxValue then 0 else rawPmg
+      { partid := partid, pmg := pmg, space := space }
+
+def mpamInstructionLabel (m : MachineState) : MpamAccessLabel :=
+  mpamAccessLabel m true false
+
+def mpamDataLabel (m : MachineState) : MpamAccessLabel :=
+  mpamAccessLabel m false false
+
+def mpamStreamingLabel (m : MachineState) : MpamAccessLabel :=
+  mpamAccessLabel m false true
 
 /-- FEAT_FGT fine-grained traps are active for AArch64 EL0/EL1 when EL2 is
     present, the regime is not VHE host (E2H&TGE), and SCR_EL3.FGTEn=1. -/
