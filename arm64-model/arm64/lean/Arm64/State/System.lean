@@ -454,7 +454,7 @@ def pmuPmcrResetEventsBit : UInt64 := 2
 def pmuPmcrResetCycleBit : UInt64 := 4
 def pmuPmcrDividerBit : UInt64 := 8
 def pmuPmcrExportBit : UInt64 := 16
-def pmuPmcrDisableCycleBit : UInt64 := 32
+def pmuPmcrDisableCycleBit : UInt64 := (1 : UInt64) <<< 5
 def pmuPmcrLongCycleBit : UInt64 := 64
 def pmuPmcrLongEventBit : UInt64 := 128
 def pmuPmcrWritableMask : UInt64 := 0xFF
@@ -465,6 +465,9 @@ def pmuInstrRetiredEvent : UInt64 := 0x0008
 def pmuCpuCyclesEvent : UInt64 := 0x0011
 def pmuIrqNum : Nat := 23
 def pmuPmuserenrWritableMask : UInt64 := 0xF
+def mdcrEl2HpmdBit : UInt64 := (1 : UInt64) <<< 17
+def mdcrEl2HccdBit : UInt64 := (1 : UInt64) <<< 23
+def mdcrEl3SccdBit : UInt64 := (1 : UInt64) <<< 23
 def pmecrPmeeShift : Nat := 0
 def pmecrPmeeMask : UInt64 := 3
 def pmecrKpmeBit : UInt64 := (1 : UInt64) <<< 2
@@ -538,6 +541,17 @@ def pmuSetOverflow (m : MachineState) (idx : Nat) : MachineState :=
       pmovssetEl0 := m.sys.pmovssetEl0 |||
         ((1 : UInt64) <<< UInt64.ofNat idx) } }
 
+/-- MDCR_EL2.HPMD prohibits EL2 counting for first-range event counters and
+    the instruction counter. -/
+def pmuEventCountingProhibited (m : MachineState) : Bool :=
+  m.sys.currentEl == .el2 && (m.sys.mdcrEl2 &&& mdcrEl2HpmdBit) != 0
+
+/-- Mask of event counters in the first MDCR_EL2.HPMN-defined range. -/
+def pmuFirstRangeMask (m : MachineState) : UInt64 :=
+  let hpmn := (m.sys.mdcrEl2 &&& 0x1F).toNat
+  let n : Nat := if hpmn != 0 && hpmn < pmuNumEventCounters then hpmn else pmuNumEventCounters
+  ((1 : UInt64) <<< UInt64.ofNat n) - 1
+
 def pmuIncrementCounter (m : MachineState) (idx : Nat) (amount : UInt64) : MachineState :=
   if amount == 0 then m
   else if idx == pmuCycleCounterIdx then
@@ -603,7 +617,7 @@ def pmuIncrementInstructionCounter (m : MachineState) (amount : UInt64) :
     MachineState :=
   if amount == 0 || (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 ||
       (m.sys.pmcntensetEl0 &&& pmuInstrCounterBit) == 0 ||
-      pmuInstrFiltered m then m
+      pmuEventCountingProhibited m || pmuInstrFiltered m then m
   else
     let old := m.sys.fgt2.pmicntrEl0
     let new := old + amount
@@ -628,8 +642,12 @@ private def pmuIncrementActiveAux (active event amount : UInt64)
 def pmuIncrementEventCounters (m : MachineState) (mask event amount : UInt64) : MachineState :=
   if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 || amount == 0 then m
   else
-    let active :=
+    let active0 :=
       mask &&& m.sys.pmcntensetEl0 &&& pmuEventCounterMask
+    let active :=
+      if pmuEventCountingProhibited m then
+        active0 &&& ~~~pmuFirstRangeMask m
+      else active0
     pmuIncrementActiveAux active event amount 0 pmuNumEventCounters m
 
 /-- Advance PMU cycle/event counters for one architectural tick. The PMCR.D
@@ -644,8 +662,16 @@ def pmuAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
       else (delta, 0)
     let m0 := { m with sys := { m.sys with
       pmuEvents := { m.sys.pmuEvents with dividerAccum := accum } } }
+    let eventProhibited := pmuEventCountingProhibited m
+    let dp := (m.sys.pmcrEl0 &&& pmuPmcrDisableCycleBit) != 0
+    let hccd := m.sys.currentEl == .el2 &&
+      (m.sys.mdcrEl2 &&& mdcrEl2HccdBit) != 0
+    let sccd := (m.sys.security == .secure || m.sys.currentEl == .el3) &&
+      (m.sys.mdcrEl3 &&& mdcrEl3SccdBit) != 0
+    let cycleProhibited := hccd || sccd || (eventProhibited && dp)
     let m1 :=
-      if (m.sys.pmcntensetEl0 &&& pmuCycleCounterBit) != 0 then
+      if (m.sys.pmcntensetEl0 &&& pmuCycleCounterBit) != 0 &&
+          !cycleProhibited then
         pmuIncrementCounter m0 pmuCycleCounterIdx cycleInc
       else m0
     let m2 := pmuIncrementEventCounters m1 pmuAllCounterMask

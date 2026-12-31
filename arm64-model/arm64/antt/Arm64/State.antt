@@ -1481,6 +1481,12 @@ abbrev pub pmuIrqNum : ℕ
 pmuIrqNum = 23
 abbrev pub pmuPmuserenrWritableMask : ℕ
 pmuPmuserenrWritableMask = 0xF
+abbrev pub mdcrEl2HpmdBit : ℕ
+mdcrEl2HpmdBit = 0x20000
+abbrev pub mdcrEl2HccdBit : ℕ
+mdcrEl2HccdBit = 0x800000
+abbrev pub mdcrEl3SccdBit : ℕ
+mdcrEl3SccdBit = 0x800000
 
 abbrev pub dbgNumSlots : ℕ
 dbgNumSlots = 16

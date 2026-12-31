@@ -599,3 +599,71 @@ theorem pmu_instruction_counter_overflow_and_irq :
     readSysReg maskClr .pmcntensetEl0 = 0xFFFFFFFF ∧
     readSysReg ovSet .pmovssetEl0 = 0x1FFFFFFFF := by
   native_decide
+
+def pmuCtlState (el : ExceptionLevel) (security : SecurityState := .secure)
+    (mdcr2 : UInt64 := 31) (mdcr3 : UInt64 := 0) (dp : Bool := false) :
+    MachineState :=
+  let m : MachineState :=
+    { cpu := { pc := 0x2000 }
+      sys := { currentEl := el
+               pstate := { el := el, i := true }
+               security := security
+               mdcrEl2 := mdcr2
+               mdcrEl3 := mdcr3
+               pmcrEl0 := 1 ||| (if dp then pmuPmcrDisableCycleBit else 0)
+               pmcntensetEl0 := pmuCycleCounterBit ||| 1 ||| 2 |||
+                 pmuInstrCounterBit } }
+  let m := writeSysReg m (.pmevtyper 0) pmuCpuCyclesEvent
+  writeSysReg m (.pmevtyper 1) pmuCpuCyclesEvent
+
+theorem pmu_cycle_and_event_prohibition_controls :
+    let rEl1 := tickAndService (pmuCtlState .el1 .secure 31 0 false) 5
+    let rDp := tickAndService (pmuCtlState .el1 .secure 31 0 true) 5
+    let rHccd := tickAndService
+      (pmuCtlState .el2 .secure (31 ||| mdcrEl2HccdBit) 0 false) 5
+    let rHpmd := tickAndService
+      (pmuCtlState .el2 .secure (31 ||| mdcrEl2HpmdBit) 0 false) 5
+    let rHpmdDp := tickAndService
+      (pmuCtlState .el2 .secure (31 ||| mdcrEl2HpmdBit) 0 true) 5
+    let rHpmdRange := tickAndService
+      (pmuCtlState .el2 .secure (1 ||| mdcrEl2HpmdBit) 0 false) 5
+    let rSccdSecure := tickAndService
+      (pmuCtlState .el1 .secure 31 mdcrEl3SccdBit false) 5
+    let rSccdNs := tickAndService
+      (pmuCtlState .el1 .nonSecure 31 mdcrEl3SccdBit false) 5
+    let rSccdEl3 := tickAndService
+      (pmuCtlState .el3 .secure 31 mdcrEl3SccdBit false) 5
+    let dpCr := writeSysReg ({} : MachineState) .pmcrEl0 0x20
+    pmuPmcrDisableCycleBit = 0x20 ∧
+    mdcrEl2HpmdBit = 0x20000 ∧
+    mdcrEl2HccdBit = 0x800000 ∧
+    mdcrEl3SccdBit = 0x800000 ∧
+    readSysReg dpCr .pmcrEl0 = 0xF820 ∧
+    readSysReg rEl1 .pmccntrEl0 = 5 ∧
+    readSysReg rEl1 (.pmevcntr 0) = 5 ∧
+    readSysReg rEl1 (.pmevcntr 1) = 5 ∧
+    readSysReg rEl1 .pmicntrEl0 = 5 ∧
+    readSysReg rDp .pmccntrEl0 = 5 ∧
+    readSysReg rHccd .pmccntrEl0 = 0 ∧
+    readSysReg rHccd (.pmevcntr 0) = 5 ∧
+    readSysReg rHccd (.pmevcntr 1) = 5 ∧
+    readSysReg rHccd .pmicntrEl0 = 0 ∧
+    readSysReg rHpmd .pmccntrEl0 = 5 ∧
+    readSysReg rHpmd (.pmevcntr 0) = 0 ∧
+    readSysReg rHpmd (.pmevcntr 1) = 0 ∧
+    readSysReg rHpmd .pmicntrEl0 = 0 ∧
+    readSysReg rHpmdDp .pmccntrEl0 = 0 ∧
+    readSysReg rHpmdDp (.pmevcntr 0) = 0 ∧
+    readSysReg rHpmdDp .pmicntrEl0 = 0 ∧
+    readSysReg rHpmdRange .pmccntrEl0 = 5 ∧
+    readSysReg rHpmdRange (.pmevcntr 0) = 0 ∧
+    readSysReg rHpmdRange (.pmevcntr 1) = 5 ∧
+    readSysReg rHpmdRange .pmicntrEl0 = 0 ∧
+    readSysReg rSccdSecure .pmccntrEl0 = 0 ∧
+    readSysReg rSccdSecure (.pmevcntr 0) = 5 ∧
+    readSysReg rSccdSecure .pmicntrEl0 = 5 ∧
+    readSysReg rSccdNs .pmccntrEl0 = 5 ∧
+    readSysReg rSccdEl3 .pmccntrEl0 = 0 ∧
+    readSysReg rSccdEl3 (.pmevcntr 0) = 5 ∧
+    readSysReg rSccdEl3 .pmicntrEl0 = 5 := by
+  native_decide
