@@ -2554,6 +2554,18 @@ set +e; "$runner" --vl 256 "$tmp/sve179"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "sve179 failed: exit=$rc" >&2; exit 1; }
 echo "ok sve179: exit=$rc"
 
+# sve180: SVE unpredicated FRECPE/FRSQRTE H/S/D at VL=128
+build_arch armv8.5-a+sve "$here/sve/sve180.S" "$tmp/sve180"
+set +e; "$runner" "$tmp/sve180"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve180 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve180: exit=$rc"
+
+# sve181: SVE unpredicated FRECPE/FRSQRTE H/S/D at VL=256
+build_arch armv8.5-a+sve "$here/sve/sve181.S" "$tmp/sve181"
+set +e; "$runner" --vl 256 "$tmp/sve181"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "sve181 failed: exit=$rc" >&2; exit 1; }
+echo "ok sve181: exit=$rc"
+
 # sve143: SVE2 saturating predicate-count SQINCP/UQINCP/SQDECP/UQDECP at VL=128
 build_arch armv8.5-a+sve2 "$here/sve/sve143.S" "$tmp/sve143"
 set +e; "$runner" "$tmp/sve143"; rc=$?; set -e

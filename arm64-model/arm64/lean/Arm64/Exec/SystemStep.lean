@@ -666,7 +666,7 @@ def sveMiscNonStreaming? : MiscOp → Option Bool
   | .sveUnaryInt _ _ _ _ _ => some false
   | .sveExtend _ _ _ _ _ _ => some false
   | .sveFpUnary _ _ _ _ _ => some false
-  | .sveFrecpx _ _ _ _ => some false
+  | .sveFrecpx _ _ _ _ _ => some false
   | .sveFscale _ _ _ _ => some false
   | .sveBfscale _ _ _ => some true
   | .sveTrig _ _ => some true

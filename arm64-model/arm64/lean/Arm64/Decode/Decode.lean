@@ -4558,7 +4558,17 @@ def decode? (w : UInt32) : Option Instr :=
     if sz < 1 then none
     else
       let vs : VecSize := if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
-      some (.vFp (.misc (.sveFrecpx vs (field w 10 3)
+      some (.vFp (.misc (.sveFrecpx .frecpx vs (field w 10 3)
+        (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3FFC00) = 0x650E3000 ||
+      (w &&& 0xFF3FFC00) = 0x650F3000 then
+    let sz := field w 22 2
+    if sz < 1 then none
+    else
+      let vs : VecSize := if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
+      let kind : SveFrecpKind :=
+        if (w &&& 0xFF3FFC00) == 0x650F3000 then .frsqrte else .frecpe
+      some (.vFp (.misc (.sveFrecpx kind vs 0
         (regField w 0) (regField w 5))))
   else if (w &&& 0xFF20FC00) = 0x65000C00 then
     let sz := field w 22 2

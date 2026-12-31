@@ -3501,6 +3501,33 @@ def sveFrecpxZ (bits vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+/-- SVE unpredicated FRECPE/FRSQRTE over all VL lanes, sharing the
+    FPCR.AH/FEAT_AFP and FEAT_RPRES behavior with AdvSIMD. -/
+def sveFrecpZ (isSqrt : Bool) (bits vl : Nat) (altfp rpres : Bool)
+    (zn : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let fn : UInt64 → UInt64 :=
+    if bits == 64 then
+      if altfp then
+        if isSqrt then fp64RsqrtEstimateAlt else fp64RecipEstimateAlt
+      else
+        if isSqrt then fp64RsqrtEstimate else fp64RecipEstimate
+    else if bits == 32 then
+      if altfp then
+        if isSqrt then fp32RsqrtEstimateAlt rpres else fp32RecipEstimateAlt rpres
+      else
+        if isSqrt then fp32RsqrtEstimate else fp32RecipEstimate
+    else
+      if isSqrt then fp16RsqrtEstimate else fp16RecipEstimate
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let a := zn.getLane bits i
+        let r := fn a &&& mask
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 ZReg.zero
+
 def sveFpRintZ (bits vl : Nat) (mode : FRintSKind) (pred : PReg)
     (zd zn : ZReg) : ZReg :=
   let mask := laneMaskN bits
@@ -11539,7 +11566,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .sveUnaryInt _ _ _ _ _ => true
   | .sveExtend _ _ _ _ _ _ => true
   | .sveFpUnary _ _ _ _ _ => true
-  | .sveFrecpx _ _ _ _ => true
+  | .sveFrecpx _ _ _ _ _ => true
   | .sveFscale _ _ _ _ => true
   | .sveBfscale _ _ _ => true
   | .sveTrig _ _ => true
@@ -14786,11 +14813,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
               let r := sveExtendZ unsigned srcBits.toNat bits.toNat s.sve.vl pred
                 (s.sve.getZ zd) (s.sve.getZ zn)
               .running { next with sve := s.sve.setZ zd r }
-          | .sveFrecpx size pg zd zn =>
-              let pred := s.sve.getP pg.toNat
-              let z := sveFrecpxZ (vecSizeBits size) s.sve.vl pred
-                (s.sve.getZ zd) (s.sve.getZ zn)
-              .running { next with sve := s.sve.setZ zd z }
+          | .sveFrecpx kind size pg zd zn =>
+              match kind with
+              | .frecpx =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveFrecpxZ (vecSizeBits size) s.sve.vl pred
+                    (s.sve.getZ zd) (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .frecpe | .frsqrte =>
+                  let altfp := s.featAfp && ((s.fp.fpcr &&& fpcrAhBit) != 0)
+                  let isSqrt := kind == .frsqrte
+                  let z := sveFrecpZ isSqrt (vecSizeBits size) s.sve.vl
+                    altfp s.featRpres (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setZ zd z }
           | .sveTrig bits op =>
               match op with
               | .ftsmul zd zn zm =>

@@ -13296,21 +13296,21 @@ theorem sve_fp_cvt_x_semantics :
 /-! SVE2 FRECPX reciprocal-exponent instruction. -/
 
 theorem sve_frecpx_encodes :
-    encode (.vFp (.misc (.sveFrecpx .h8 0 (x 0) (x 1)))) = 0x654CA020 ∧
-    encode (.vFp (.misc (.sveFrecpx .s4 0 (x 0) (x 1)))) = 0x658CA020 ∧
-    encode (.vFp (.misc (.sveFrecpx .d2 0 (x 0) (x 1)))) = 0x65CCA020 ∧
-    encode (.vFp (.misc (.sveFrecpx .h8 3 (x 5) (x 7)))) = 0x654CACE5 ∧
-    encode (.vFp (.misc (.sveFrecpx .s4 7 (x 31) (x 30)))) = 0x658CBFDF ∧
-    encode (.vFp (.misc (.sveFrecpx .d2 7 (x 31) (x 30)))) = 0x65CCBFDF := by
+    encode (.vFp (.misc (.sveFrecpx .frecpx .h8 0 (x 0) (x 1)))) = 0x654CA020 ∧
+    encode (.vFp (.misc (.sveFrecpx .frecpx .s4 0 (x 0) (x 1)))) = 0x658CA020 ∧
+    encode (.vFp (.misc (.sveFrecpx .frecpx .d2 0 (x 0) (x 1)))) = 0x65CCA020 ∧
+    encode (.vFp (.misc (.sveFrecpx .frecpx .h8 3 (x 5) (x 7)))) = 0x654CACE5 ∧
+    encode (.vFp (.misc (.sveFrecpx .frecpx .s4 7 (x 31) (x 30)))) = 0x658CBFDF ∧
+    encode (.vFp (.misc (.sveFrecpx .frecpx .d2 7 (x 31) (x 30)))) = 0x65CCBFDF := by
   decide +kernel
 
 theorem sve_frecpx_roundtrip :
-    decode? (encode (.vFp (.misc (.sveFrecpx .h8 3 (x 5) (x 7))))) =
-      some (.vFp (.misc (.sveFrecpx .h8 3 (x 5) (x 7)))) ∧
-    decode? (encode (.vFp (.misc (.sveFrecpx .s4 7 (x 31) (x 30))))) =
-      some (.vFp (.misc (.sveFrecpx .s4 7 (x 31) (x 30)))) ∧
-    decode? (encode (.vFp (.misc (.sveFrecpx .d2 5 (x 7) (x 9))))) =
-      some (.vFp (.misc (.sveFrecpx .d2 5 (x 7) (x 9)))) := by
+    decode? (encode (.vFp (.misc (.sveFrecpx .frecpx .h8 3 (x 5) (x 7))))) =
+      some (.vFp (.misc (.sveFrecpx .frecpx .h8 3 (x 5) (x 7)))) ∧
+    decode? (encode (.vFp (.misc (.sveFrecpx .frecpx .s4 7 (x 31) (x 30))))) =
+      some (.vFp (.misc (.sveFrecpx .frecpx .s4 7 (x 31) (x 30)))) ∧
+    decode? (encode (.vFp (.misc (.sveFrecpx .frecpx .d2 5 (x 7) (x 9))))) =
+      some (.vFp (.misc (.sveFrecpx .frecpx .d2 5 (x 7) (x 9)))) := by
   decide +kernel
 
 theorem sve_frecpx_scalar_semantics :

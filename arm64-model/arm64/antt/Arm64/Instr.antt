@@ -224,6 +224,11 @@ pub data VecFpUnaryKind : Type 0 where
   fneg : VecFpUnaryKind
   fsqrt : VecFpUnaryKind
 
+pub data SveFrecpKind : Type 0 where
+  frecpx : SveFrecpKind
+  frecpe : SveFrecpKind
+  frsqrte : SveFrecpKind
+
 pub data FRintSKind : Type 0 where
   n : FRintSKind
   p : FRintSKind
@@ -507,7 +512,7 @@ pub data Instr : Type 0 where
   sveUnaryInt : SveUnaryKind → ℕ → ℕ → Reg → Reg → Instr
   sveExtend : Bool → ℕ → ℕ → ℕ → Reg → Reg → Instr
   sveFpUnary : VecFpUnaryKind → VecSize → ℕ → Reg → Reg → Instr
-  sveFrecpx : VecSize → ℕ → Reg → Reg → Instr
+  sveFrecpx : SveFrecpKind → VecSize → ℕ → Reg → Reg → Instr
   sveFscale : VecSize → ℕ → Reg → Reg → Instr
   sveBfscale : ℕ → Reg → Reg → Instr
   sveFlogb : VecSize → ℕ → Reg → Reg → Instr
@@ -1538,6 +1543,12 @@ abbrev pub sveFrecpxBase : ℕ
 sveFrecpxBase = 0x650CA000
 abbrev pub sveFrecpxMask : ℕ
 sveFrecpxMask = 0xFF3FE000
+abbrev pub sveFrecpeBase : ℕ
+sveFrecpeBase = 0x650E3000
+abbrev pub sveFrsqrteBase : ℕ
+sveFrsqrteBase = 0x650F3000
+abbrev pub sveFrecpMask : ℕ
+sveFrecpMask = 0xFF3FFC00
 abbrev pub sveFscaleBase : ℕ
 sveFscaleBase = 0x65098000
 abbrev pub sveFscaleMask : ℕ

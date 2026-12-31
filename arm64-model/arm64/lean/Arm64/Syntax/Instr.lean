@@ -79,6 +79,12 @@ inductive VecFpUnaryKind where
   | fabs | fneg | fsqrt
 deriving DecidableEq, Repr, Inhabited
 
+/-- SVE reciprocal-estimate instruction kind: predicated FRECPX, or
+    unpredicated FRECPE/FRSQRTE. -/
+inductive SveFrecpKind where
+  | frecpx | frecpe | frsqrte
+deriving DecidableEq, Repr, Inhabited
+
 inductive VecFpCvtKind where
   | scvtf | ucvtf | fcvtzs | fcvtzu
 deriving DecidableEq, Repr, Inhabited
@@ -894,7 +900,7 @@ inductive MiscOp where
   | sveUnaryInt (op : SveUnaryKind) (bits : UInt32) (pg : UInt32) (zd zn : Reg)
   | sveExtend (unsigned : Bool) (srcBits bits : UInt32) (pg : UInt32) (zd zn : Reg)
   | sveFpUnary (op : VecFpUnaryKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
-  | sveFrecpx (size : VecSize) (pg : UInt32) (zd zn : Reg)
+  | sveFrecpx (kind : SveFrecpKind) (size : VecSize) (pg : UInt32) (zd zn : Reg)
   | sveFscale (size : VecSize) (pg : UInt32) (zd zm : Reg)
   | sveBfscale (pg : UInt32) (zd zm : Reg)
   | sveTrig (bits : UInt32) (op : SveTrigOp)

@@ -1646,13 +1646,21 @@ def encode (i : Instr) : UInt32 :=
                 | .fsqrt => 0x650DA000
               base ||| (sz <<< 22) ||| ((pg &&& 7) <<< 10)
                 ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
-          | .sveFrecpx size pg zd zn =>
+          | .sveFrecpx kind size pg zd zn =>
               let sz : UInt32 :=
                 if size == .h8 || size == .h4 then 1
                 else if size == .d2 then 3 else 2
-              (0x650CA000 : UInt32) ||| (sz <<< 22)
-                ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
-                ||| zd.val.toUInt32
+              match kind with
+              | .frecpx =>
+                  (0x650CA000 : UInt32) ||| (sz <<< 22)
+                    ||| ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5)
+                    ||| zd.val.toUInt32
+              | .frecpe =>
+                  (0x650E3000 : UInt32) ||| (sz <<< 22)
+                    ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+              | .frsqrte =>
+                  (0x650F3000 : UInt32) ||| (sz <<< 22)
+                    ||| (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
           | .sveFlogb size pg zd zn =>
               let base : UInt32 :=
                 match size with
