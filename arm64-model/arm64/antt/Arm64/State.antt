@@ -656,6 +656,10 @@ abbrev pub scrTid3Bit : ℕ
 scrTid3Bit = 0x400000
 abbrev pub scrTid5Bit : ℕ
 scrTid5Bit = 0x800000
+abbrev pub scrFienBit : ℕ
+scrFienBit = 0x200000
+abbrev pub scrTwerrBit : ℕ
+scrTwerrBit = 0x10000000000000
 abbrev pub scrApkBit : ℕ
 scrApkBit = 0x10000
 abbrev pub scrApiBit : ℕ

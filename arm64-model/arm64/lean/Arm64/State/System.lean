@@ -1520,6 +1520,8 @@ def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 def scrAmvoffenBit : UInt64 := (1 : UInt64) <<< 35
 def scrTid3Bit : UInt64 := (1 : UInt64) <<< 22
 def scrTid5Bit : UInt64 := (1 : UInt64) <<< 23
+def scrFienBit : UInt64 := (1 : UInt64) <<< 21
+def scrTwerrBit : UInt64 := (1 : UInt64) <<< 52
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -4063,6 +4065,12 @@ def isRasReg : SysRegId → Bool
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1 => true
   | _ => false
 
+/-- Error Record registers whose writes are trapped by SCR_EL3.TWERR. -/
+def isRasTwerrReg : SysRegId → Bool
+  | .errSelrEl1 | .erxCtlrEl1 | .erxStatusEl1 | .erxAddrEl1
+  | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1 => true
+  | _ => false
+
 /-- EL02 alias timer registers and their CNTHCTL_EL2 NV trap bits. -/
 def isTimerEl02Reg : SysRegId → Bool
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
@@ -5365,6 +5373,11 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
       else if isRasReg id then
         if (el == .el0 || el == .el1) && (m.sys.hcrEl2 &&& hcrTerrBit) != 0 then .toEl2
         else if el != .el3 && (m.sys.scrEl3 &&& scrTerrBit) != 0 then .toEl3
+        else if (el == .el1 || el == .el2) &&
+            (id == .erxPfGfEl1 || id == .erxPfGctlEl1 || id == .erxPfGcdnEl1) &&
+            (m.sys.scrEl3 &&& scrFienBit) == 0 then .toEl3
+        else if (el == .el1 || el == .el2) && isWrite && isRasTwerrReg id &&
+            (m.sys.scrEl3 &&& scrTwerrBit) != 0 then .toEl3
         else if el == .el0 then .toEl1
         else .none
       else if el == .el0 then .toEl1
