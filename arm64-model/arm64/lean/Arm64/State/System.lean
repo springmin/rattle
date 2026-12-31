@@ -469,6 +469,9 @@ def pmuCpuCyclesEvent : UInt64 := 0x0011
 def pmuIrqNum : Nat := 23
 def pmuPmuserenrWritableMask : UInt64 := 0xF
 def mdcrEl2HpmeBit : UInt64 := (1 : UInt64) <<< 7
+def mdcrEl2TpmcrBit : UInt64 := (1 : UInt64) <<< 5
+def mdcrEl2TpmBit : UInt64 := (1 : UInt64) <<< 6
+def mdcrEl3TpmBit : UInt64 := (1 : UInt64) <<< 6
 def mdcrEl2HpmdBit : UInt64 := (1 : UInt64) <<< 17
 def mdcrEl2HccdBit : UInt64 := (1 : UInt64) <<< 23
 def mdcrEl2HlpBit : UInt64 := (1 : UInt64) <<< 26
@@ -4761,6 +4764,44 @@ def pmuSnapshotTrapTarget (m : MachineState) (id : SysRegId)
             (m.sys.mdcrEl3 &&& mdcrEl3EnPmssBit) == 0 then .toEl3
         else .none
 
+def isPmuTpmSysReg : SysRegId → Bool
+  | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0
+  | .pmovssetEl0 | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0
+  | .pmccntrEl0 | .pmccfiltrEl0 | .pmuserenrEl0
+  | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0
+  | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
+  | .pmicntrEl0 | .pmicfiltrEl0 | .pmecrEl1 => true
+  | _ => false
+
+def pmuTpmCovers (id : SysRegId) (isWrite : Bool) (mdcr3 : Bool) : Bool :=
+  match id with
+  | .pmceid0El0 | .pmceid1El0 | .pmmirEl1 => !isWrite
+  | .pmicfiltrEl0 | .pmicntrEl0 => if mdcr3 then true else !isWrite
+  | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0
+  | .pmovssetEl0 | .pmswincEl0 | .pmselrEl0 | .pmccntrEl0
+  | .pmccfiltrEl0 | .pmuserenrEl0 | .pmevcntr _ | .pmevtyper _
+  | .pmxevcntrEl0 | .pmxevtyperEl0 | .pmintensetEl1 | .pmintenclrEl1
+  | .pmecrEl1 => true
+  | _ => false
+
+def pmuTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isPmuTpmSysReg id || el == .el3 then .none
+  else
+    let tpm3 := (m.sys.mdcrEl3 &&& mdcrEl3TpmBit) != 0
+    let tpm2 := (m.sys.mdcrEl2 &&& mdcrEl2TpmBit) != 0
+    let tpmcr := (m.sys.mdcrEl2 &&& mdcrEl2TpmcrBit) != 0
+    let el0Enabled := el == .el0 && (m.sys.pmuserenrEl0 &&& 1) != 0
+    if el == .el2 then
+      if tpm3 && pmuTpmCovers id isWrite true then .toEl3 else .none
+    else if el == .el1 || el0Enabled then
+      if tpm2 && pmuTpmCovers id isWrite false then .toEl2
+      else if id == .pmcrEl0 && tpmcr then .toEl2
+      else if tpm3 && pmuTpmCovers id isWrite true then .toEl3
+      else .none
+    else .none
+
 def isSpeSysReg : SysRegId → Bool
   | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmbidrEl1 | .pmsidrEl1
@@ -5033,6 +5074,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isBrbSysReg id then brbTrapTarget m id isWrite
   else if isSpeSysReg id then speTrapTarget m id isWrite
   else if isPmuSnapshotSysReg id then pmuSnapshotTrapTarget m id isWrite
+  else if isPmuTpmSysReg id then pmuTrapTarget m id isWrite
   else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3

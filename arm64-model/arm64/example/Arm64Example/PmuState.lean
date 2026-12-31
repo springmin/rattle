@@ -925,3 +925,82 @@ theorem pmu_overflow_brbe_freeze :
     (readSysReg secondNoFzp2 .brbfcrEl1 &&& 0x80) = 0 ∧
     (readSysReg secondFzp1Only .brbfcrEl1 &&& 0x80) = 0 := by
   native_decide
+
+def pmuTrapState (el : ExceptionLevel) (mdcr2 mdcr3 pmuserenr : UInt64)
+    (instr : Instr) : MachineState :=
+  { cpu := { pc := 0x2000, mem := pmuSnapProgram instr }
+    sys := { currentEl := el
+             pstate := { el := el, i := true }
+             vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000
+             mdcrEl2 := mdcr2
+             mdcrEl3 := mdcr3
+             pmuserenrEl0 := pmuserenr } }
+
+theorem pmu_mdcr_tpm_and_tpmcr_traps :
+    let tpm2 := 31 ||| mdcrEl2TpmBit
+    let tpmcr := 31 ||| mdcrEl2TpmcrBit
+    let rMsrPmcr := pmuSnapStep
+      (pmuTrapState .el1 tpm2 0 0 (.msr .pmcrEl0 (x 1)))
+    let rTpmcrPmcr := pmuSnapStep
+      (pmuTrapState .el1 tpmcr 0 0 (.mrs (x 1) .pmcrEl0))
+    let rTpmcrPmswinc := pmuSnapStep
+      (pmuTrapState .el1 tpmcr 0 0 (.msr .pmswincEl0 (x 1)))
+    let rPmceidRead := pmuSnapStep
+      (pmuTrapState .el1 tpm2 0 0 (.mrs (x 1) .pmceid0El0))
+    let rPmceidWrite := pmuSnapStep
+      (pmuTrapState .el1 tpm2 0 0 (.msr .pmceid0El0 (x 1)))
+    let rPmicntrRead := pmuSnapStep
+      (pmuTrapState .el1 tpm2 0 0 (.mrs (x 1) .pmicntrEl0))
+    let rPmicntrWrite := pmuSnapStep
+      (pmuTrapState .el1 tpm2 0 0 (.msr .pmicntrEl0 (x 1)))
+    let rEl2Tpm2 := pmuSnapStep
+      (pmuTrapState .el2 tpm2 0 0 (.mrs (x 1) .pmcrEl0))
+    let rEl1Tpm3 := pmuSnapStep
+      (pmuTrapState .el1 31 mdcrEl3TpmBit 0 (.mrs (x 1) .pmcrEl0))
+    let rEl2Tpm3 := pmuSnapStep
+      (pmuTrapState .el2 31 mdcrEl3TpmBit 0 (.mrs (x 1) .pmcrEl0))
+    let rEl3Tpm3 := pmuSnapStep
+      (pmuTrapState .el3 31 mdcrEl3TpmBit 0 (.mrs (x 1) .pmcrEl0))
+    let rBoth := pmuSnapStep
+      (pmuTrapState .el1 tpm2 mdcrEl3TpmBit 0 (.mrs (x 1) .pmcrEl0))
+    let rEl0Off := pmuSnapStep
+      (pmuTrapState .el0 tpm2 0 0 (.mrs (x 1) .pmcrEl0))
+    let rEl0On := pmuSnapStep
+      (pmuTrapState .el0 tpm2 0 1 (.mrs (x 1) .pmcrEl0))
+    let rPmecr := pmuSnapStep
+      (pmuTrapState .el1 tpm2 0 0 (.mrs (x 1) .pmecrEl1))
+    mdcrEl2TpmcrBit = 0x20 ∧
+    mdcrEl2TpmBit = 0x40 ∧
+    mdcrEl3TpmBit = 0x40 ∧
+    rMsrPmcr.sys.currentEl = .el2 ∧
+    rMsrPmcr.sys.esrEl2 = esrForSysRegTrap .pmcrEl0 true (x 1) ∧
+    rTpmcrPmcr.sys.currentEl = .el2 ∧
+    rTpmcrPmcr.sys.esrEl2 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
+    rTpmcrPmswinc.sys.currentEl = .el1 ∧
+    rTpmcrPmswinc.cpu.pc = 0x2004 ∧
+    rPmceidRead.sys.currentEl = .el2 ∧
+    rPmceidRead.sys.esrEl2 = esrForSysRegTrap .pmceid0El0 false (x 1) ∧
+    rPmceidWrite.sys.currentEl = .el1 ∧
+    rPmceidWrite.cpu.pc = 0x2004 ∧
+    rPmicntrRead.sys.currentEl = .el2 ∧
+    rPmicntrRead.sys.esrEl2 = esrForSysRegTrap .pmicntrEl0 false (x 1) ∧
+    rPmicntrWrite.sys.currentEl = .el1 ∧
+    rPmicntrWrite.cpu.pc = 0x2004 ∧
+    rEl2Tpm2.sys.currentEl = .el2 ∧
+    rEl2Tpm2.cpu.pc = 0x2004 ∧
+    rEl1Tpm3.sys.currentEl = .el3 ∧
+    rEl1Tpm3.sys.esrEl3 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
+    rEl2Tpm3.sys.currentEl = .el3 ∧
+    rEl2Tpm3.sys.esrEl3 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
+    rEl3Tpm3.sys.currentEl = .el3 ∧
+    rEl3Tpm3.cpu.pc = 0x2004 ∧
+    rBoth.sys.currentEl = .el2 ∧
+    rBoth.sys.esrEl2 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
+    rEl0Off.sys.currentEl = .el0 ∧
+    rEl0Off.cpu.pc = 0x2004 ∧
+    rEl0On.sys.currentEl = .el2 ∧
+    rEl0On.sys.esrEl2 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
+    rEl0On.cpu.pc = 0x800400 ∧
+    rPmecr.sys.currentEl = .el2 ∧
+    rPmecr.sys.esrEl2 = esrForSysRegTrap .pmecrEl1 false (x 1) := by
+  native_decide
