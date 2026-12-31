@@ -1522,6 +1522,7 @@ def scrTid3Bit : UInt64 := (1 : UInt64) <<< 22
 def scrTid5Bit : UInt64 := (1 : UInt64) <<< 23
 def scrFienBit : UInt64 := (1 : UInt64) <<< 21
 def scrTwerrBit : UInt64 := (1 : UInt64) <<< 52
+def scrPfarenBit : UInt64 := (1 : UInt64) <<< 53
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -5336,6 +5337,8 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   | .el1 =>
       if mteAtaTrapsToEl2 m id then .toEl2
       else if mteScrAtaTrapsToEl3 m id then .toEl3
+      else if id == .pfarEl1 && (el == .el1 || el == .el2) &&
+          (m.sys.scrEl3 &&& scrPfarenBit) == 0 then .toEl3
       else if id == .accdataEl1 then
         if el == .el0 then .toEl1
         else if el != .el3 && (m.sys.scrEl3 &&& scrAdenBit) == 0 then .toEl3

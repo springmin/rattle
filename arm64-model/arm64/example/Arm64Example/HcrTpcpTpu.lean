@@ -291,3 +291,20 @@ theorem hcr_tocu_cache_trap_matrix :
     host.sys.currentEl = .el0 ∧ host.cpu.pc = 0x2004 ∧
     el2.sys.currentEl = .el2 ∧ el2.cpu.pc = 0x2004 := by
   native_decide
+
+theorem scr_pfaren_trap_matrix :
+    scrPfarenBit = 0x20000000000000 ∧
+    let st (el : ExceptionLevel) (scr : UInt64) : MachineState :=
+      { sys := { currentEl := el, pstate := { el := el }, scrEl3 := scr,
+                 vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+                 vbarEl3 := 0x600000 } }
+    sysRegTrapTarget (st .el1 0) .pfarEl1 false = .toEl3 ∧
+    sysRegTrapTarget (st .el1 0) .pfarEl1 true = .toEl3 ∧
+    sysRegTrapTarget (st .el1 scrPfarenBit) .pfarEl1 false = .none ∧
+    sysRegTrapTarget (st .el1 scrPfarenBit) .pfarEl1 true = .none ∧
+    sysRegTrapTarget (st .el2 0) .pfarEl1 false = .toEl3 ∧
+    sysRegTrapTarget (st .el2 scrPfarenBit) .pfarEl1 false = .none ∧
+    sysRegTrapTarget (st .el3 0) .pfarEl1 false = .none ∧
+    sysRegTrapTarget (st .el0 0) .pfarEl1 false = .toEl1 ∧
+    sysRegTrapTarget (st .el1 0) .sctlrEl1 false = .none := by
+  decide +kernel

@@ -41,7 +41,7 @@ def fwMachine (el : ExceptionLevel) (w : UInt32)
              mem := Memory.zero.write32 0x2000 w }
     sys := { currentEl := el, pstate := { el := el, i := true },
              mdcrEl3 := mdcrEl3EnPm2Bit,
-             scrEl3 := scr, hcrEl2 := hcr,
+             scrEl3 := scr ||| scrPfarenBit, hcrEl2 := hcr,
              hfgrtrEl2 := hfgrtr, hfgwtrEl2 := hfgwtr,
              hdfgrtrEl2 := hdfgrtr, hdfgwtrEl2 := hdfgwtr,
              hfgrtr2El2 := hfgrtr2, hfgwtr2El2 := hfgwtr2,
@@ -253,4 +253,25 @@ theorem fgt2_target_storage_semantics :
     readSysReg s6 .pmicntrEl0 = 0x99 ∧
     readSysReg s6 .mdstepopEl1 = 0x77 ∧
     readSysReg s6 .erxgsrEl1 = 0 := by
+  native_decide
+
+theorem fgt2_pfaren_trap_priority :
+    let mrsPfar := encode (.mrs (x 0) .pfarEl1)
+    let base := fwMachine .el1 mrsPfar (scr := scrFgten2Bit)
+    let pfarOff := { base with
+      sys := { base.sys with scrEl3 := scrFgten2Bit } }
+    let pfarOn := fwMachine .el1 mrsPfar
+      (scr := scrFgten2Bit ||| scrPfarenBit) (hfgrtr2 := fwBit 0)
+    let fgt2Traps := fwRun pfarOff
+    let fgt2AllowsScrTraps :=
+      let m := { pfarOff with
+        sys := { pfarOff.sys with hfgrtr2El2 := fwBit 0 } }
+      fwRun m
+    let allowed := fwRun pfarOn
+    fgt2Traps.sys.currentEl = .el2 ∧
+    fgt2Traps.sys.esrEl2 = esrForSysRegTrap .pfarEl1 false (x 0) ∧
+    fgt2AllowsScrTraps.sys.currentEl = .el3 ∧
+    fgt2AllowsScrTraps.cpu.pc = 0x600400 ∧
+    fgt2AllowsScrTraps.sys.esrEl3 = esrForSysRegTrap .pfarEl1 false (x 0) ∧
+    allowed.sys.currentEl = .el1 ∧ allowed.cpu.pc = 0x2004 := by
   native_decide
