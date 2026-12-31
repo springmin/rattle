@@ -122,6 +122,9 @@ pub data SysRegId : Type 0 where
   dbgdtrEl0 : SysRegId
   dbgdtrrxEl0 : SysRegId
   dbgdtrtxEl0 : SysRegId
+  osdtrrxEl1 : SysRegId
+  osdtrtxEl1 : SysRegId
+  oseccrEl1 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -453,6 +456,9 @@ sysRegCode mdccsrEl0 = 0xD5330100
 sysRegCode dbgdtrEl0 = 0xD5330400
 sysRegCode dbgdtrrxEl0 = 0xD5330500
 sysRegCode dbgdtrtxEl0 = 0xD5330500
+sysRegCode osdtrrxEl1 = 0xD5300040
+sysRegCode osdtrtxEl1 = 0xD5300340
+sysRegCode oseccrEl1 = 0xD5300640
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380

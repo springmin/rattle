@@ -222,6 +222,8 @@ structure DebugRegs where
   dtrtx : UInt64 := 0
   rxFull : Bool := false
   txFull : Bool := false
+  /-- OS Lock debug exception catch control register. -/
+  oseccrEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- PMU event counter/event type storage and clock-divider phase, plus
@@ -4052,7 +4054,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccAp1r0El1 | .iccAp1r1El1 | .iccAp1r2El1 | .iccAp1r3El1
   | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
-  | .mdscrEl1 | .mdccintEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
+  | .mdscrEl1 | .mdccintEl1 | .osdtrrxEl1 | .osdtrtxEl1 | .oseccrEl1
+  | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
@@ -4458,6 +4461,7 @@ def fgtDebugReadBit? : SysRegId → Option Nat
   | .mdscrEl1 => some 4
   | .dbgprcrEl1 => some 7
   | .oslsrEl1 => some 9
+  | .oseccrEl1 => some 10
   | .osdlrEl1 => some 11
   | .pmccfiltrEl0 => some 14
   | .pmccntrEl0 => some 15
@@ -4475,6 +4479,7 @@ def fgtDebugWriteBit? : SysRegId → Option Nat
   | .mdscrEl1 => some 4
   | .dbgprcrEl1 => some 7
   | .oslarEl1 => some 8
+  | .oseccrEl1 => some 10
   | .osdlrEl1 => some 11
   | .pmccfiltrEl0 => some 14
   | .pmccntrEl0 => some 15
@@ -4507,12 +4512,13 @@ def isDebugOsLockReg : SysRegId → Bool
   | _ => false
 
 def isGeneralDebugReg : SysRegId → Bool
-  | .mdscrEl1 | .dbgprcrEl1
+  | .mdscrEl1 | .dbgprcrEl1 | .oseccrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _ => true
   | _ => false
 
 def isDccSysReg : SysRegId → Bool
-  | .mdccintEl1 | .mdccsrEl0 | .dbgdtrEl0 | .dbgdtrrxEl0 | .dbgdtrtxEl0 => true
+  | .mdccintEl1 | .mdccsrEl0 | .dbgdtrEl0 | .dbgdtrrxEl0 | .dbgdtrtxEl0
+  | .osdtrrxEl1 | .osdtrtxEl1 => true
   | _ => false
 
 /-- Debug Communications Channel access traps: MDSCR_EL1.TDCC traps EL0

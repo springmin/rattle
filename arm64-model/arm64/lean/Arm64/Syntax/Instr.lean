@@ -1177,6 +1177,7 @@ inductive SysRegId where
   | amevcntvoff0 (n : UInt32) | amevcntvoff1 (n : UInt32)
   | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
   | mdccintEl1 | mdccsrEl0 | dbgdtrEl0 | dbgdtrrxEl0 | dbgdtrtxEl0
+  | osdtrrxEl1 | osdtrtxEl1 | oseccrEl1
   | dbgbvr (n : UInt32) | dbgbcr (n : UInt32)
   | dbgwvr (n : UInt32) | dbgwcr (n : UInt32)
   | brbInj (kind : BrbRecKind)
@@ -1452,6 +1453,9 @@ def SysRegId.code : SysRegId → UInt32
   | .dbgdtrEl0 => 0xD5330400
   | .dbgdtrrxEl0 => 0xD5330500
   | .dbgdtrtxEl0 => 0xD5330500
+  | .osdtrrxEl1 => 0xD5300040
+  | .osdtrtxEl1 => 0xD5300340
+  | .oseccrEl1 => 0xD5300640
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380

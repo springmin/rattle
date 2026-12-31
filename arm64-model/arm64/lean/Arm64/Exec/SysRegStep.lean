@@ -291,6 +291,12 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .dbgdtrEl0 => m.sys.debug.dbgdtrValue
   | .dbgdtrrxEl0 => m.sys.debug.dbgdtrrxValue
   | .dbgdtrtxEl0 => 0
+  | .osdtrrxEl1 => m.sys.debug.dtrrx &&& dccDataMask
+  | .osdtrtxEl1 => m.sys.debug.dtrtx &&& dccDataMask
+  | .oseccrEl1 =>
+      if (m.sys.oslarEl1 &&& 1) != 0 then
+        m.sys.debug.oseccrEl1 &&& dccDataMask
+      else 0
   | .dbgbvr n => m.sys.debug.bvr.getD n.toNat 0
   | .dbgbcr n => m.sys.debug.bcr.getD n.toNat 0
   | .dbgwvr n => m.sys.debug.wvr.getD n.toNat 0
@@ -973,6 +979,17 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with sys := { m.sys with debug := { m.sys.debug with
           dtrtx := v &&& dccDataMask
           txFull := true } } }
+  | .osdtrrxEl1 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          dtrrx := v &&& dccDataMask } } }
+  | .osdtrtxEl1 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          dtrtx := v &&& dccDataMask } } }
+  | .oseccrEl1 =>
+      if (m.sys.oslarEl1 &&& 1) != 0 then
+        { m with sys := { m.sys with debug := { m.sys.debug with
+            oseccrEl1 := v &&& dccDataMask } } }
+      else m
   | .dbgbvr n =>
       { m with sys := { m.sys with debug := m.sys.debug.setBvr n.toNat v } }
   | .dbgbcr n =>
