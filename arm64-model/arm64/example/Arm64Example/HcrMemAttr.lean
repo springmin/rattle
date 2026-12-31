@@ -20,7 +20,7 @@ theorem hcr_memory_bits_and_mask :
     hcrIdBit = 0x200000000 ∧
     hcrFwbBit = 0x400000000000 ∧
     hcrDctBit = 0x200000000000000 ∧
-    hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFB ∧
+    hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFF ∧
     readSysReg (writeSysReg ({} : MachineState) .hcrEl2
       0xFFFFFFFFFFFFFFFF) .hcrEl2 = hcrEl2ValidMask := by
   native_decide

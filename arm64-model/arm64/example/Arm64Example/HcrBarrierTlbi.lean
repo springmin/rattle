@@ -41,9 +41,9 @@ theorem hcr_fb_bsu_constants_and_mask :
     hcrFbBit = 0x200 ∧
     hcrBsuShift = 10 ∧
     hcrBsuMask = 0xC00 ∧
-    hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFB ∧
+    hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFF ∧
     readSysReg (writeSysReg ({} : MachineState) .hcrEl2
-      0xFFFFFFFFFFFFFFFF) .hcrEl2 = 0xFFFEFF3F9FFFFFFB := by
+      0xFFFFFFFFFFFFFFFF) .hcrEl2 = 0xFFFEFF3F9FFFFFFF := by
   decide +kernel
 
 theorem barrier_shareability_option_mapping :

@@ -1933,6 +1933,9 @@ def hcrFmoBit : UInt64 := (1 : UInt64) <<< 3
 def hcrImoBit : UInt64 := (1 : UInt64) <<< 4
 def hcrAmoBit : UInt64 := (1 : UInt64) <<< 5
 
+/-- HCR_EL2.PTW protected table walk control bit [2]. -/
+def hcrPtwBit : UInt64 := (1 : UInt64) <<< 2
+
 /-- HCR_EL2 forced virtual interrupt bits. -/
 def hcrVfBit : UInt64 := (1 : UInt64) <<< 6
 def hcrViBit : UInt64 := (1 : UInt64) <<< 7
@@ -2091,7 +2094,7 @@ def hcrFwbBit : UInt64 := (1 : UInt64) <<< 46
 def hcrDctBit : UInt64 := (1 : UInt64) <<< 57
 
 def hcrEl2ValidMask : UInt64 :=
-  hcrSwioBit ||| hcrDcBit ||| hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
+  hcrPtwBit ||| hcrSwioBit ||| hcrDcBit ||| hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
     hcrVfBit ||| hcrViBit ||| hcrVseBit ||| hcrFbBit ||| hcrBsuMask |||
     hcrTwedEnBit ||| hcrTwedelMask |||
     hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
@@ -2230,6 +2233,50 @@ def combineStage1Stage2Attrs (mair hcr s1Desc s2Desc : UInt64)
     if (hcr &&& hcrFwbBit) != 0 then applyFwbStage2MemAttrs s1 s2Desc
     else combineStage1Stage2MemAttrs s1 (decodeStage2MemAttrs s2Desc)
   stage2TreatAsNormalNC hcr isExecute combined
+
+/-- Effective HCR_EL2.PTW: ignored when HCR_EL2.TGE is 1. -/
+def hcrPtwActive (hcr : UInt64) (tge : Bool) : Bool :=
+  ((hcr &&& hcrPtwBit) != 0) && !tge
+
+/-- Effective HCR_EL2.PTW for the current machine state. -/
+def hcrPtwEffective (m : MachineState) : Bool :=
+  hcrPtwActive m.sys.hcrEl2 ((m.sys.hcrEl2 &&& hcrTgeBit) != 0)
+
+/-- Combined memory attributes for a stage-1 translation table walk access
+    subject to stage-2 translation. The stage-1 table walk attributes are
+    Normal Non-cacheable; FWB/CD/ID controls and the stage-2 descriptor
+    determine the combined type. -/
+def stage2TableWalkMemAttrs (hcr : UInt64) (desc : UInt64) :
+    EffectiveMemAttrs :=
+  let s1 : EffectiveMemAttrs :=
+    { kind := .normal, inner := .nonCacheable, outer := .nonCacheable,
+      shareability := 0, tagged := false }
+  let base :=
+    if (hcr &&& hcrFwbBit) != 0 then applyFwbStage2MemAttrs s1 desc
+    else combineStage1Stage2MemAttrs s1 (decodeStage2MemAttrs desc)
+  stage2TreatAsNormalNC hcr false base
+
+/-- Protected table walk permission-fault predicate: with PTW=1 (and TGE=0),
+    a stage-1 table walk access whose combined stage-2 memory type is Device
+    generates a stage-2 Permission fault. -/
+def protectedTableWalkPermissionFaultFor (hcr : UInt64) (tge : Bool)
+    (desc : UInt64) : Bool :=
+  let attrs := stage2TableWalkMemAttrs hcr desc
+  hcrPtwActive hcr tge && attrs.kind == .device
+
+def protectedTableWalkPermissionFault (m : MachineState) (desc : UInt64) :
+    Bool :=
+  protectedTableWalkPermissionFaultFor m.sys.hcrEl2 ((m.sys.hcrEl2 &&& hcrTgeBit) != 0) desc
+
+/-- Effective attributes seen by a stage-1 table walk access: when PTW=0 a
+    Device combined type is treated as Normal Non-cacheable; with PTW=1 the
+    access instead faults as checked by protectedTableWalkPermissionFault. -/
+def stage2TableWalkEffectiveAttrs (hcr : UInt64) (tge : Bool)
+    (desc : UInt64) : EffectiveMemAttrs :=
+  let attrs := stage2TableWalkMemAttrs hcr desc
+  if attrs.kind == .device && !hcrPtwActive hcr tge then
+    { attrs with kind := .normal, inner := .nonCacheable, outer := .nonCacheable, tagged := false }
+  else attrs
 
 /-- Stage-1-disabled default memory attributes, including HCR_EL2.DC/DCT. -/
 def disabledStage1MemAttrs (hcr : UInt64) (isExecute : Bool) :

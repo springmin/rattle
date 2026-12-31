@@ -42,9 +42,9 @@ theorem hcr_twed_constants_and_mask :
     scrTwedEnBit = 0x20000000 ∧
     scrTwedelShift = 30 ∧
     scrTwedelMask = 0x3C0000000 ∧
-    hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFB ∧
+    hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFF ∧
     readSysReg (writeSysReg ({} : MachineState) .hcrEl2
-      0xFFFFFFFFFFFFFFFF) .hcrEl2 = 0xFFFEFF3F9FFFFFFB := by
+      0xFFFFFFFFFFFFFFFF) .hcrEl2 = 0xFFFEFF3F9FFFFFFF := by
   decide +kernel
 
 theorem twed_trap_delay_cycles :

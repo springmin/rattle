@@ -776,6 +776,8 @@ cntkctlEl0VtenBit = 512
 -- HCR_EL2 virtualization enable bit.
 abbrev pub hcrVmBit : ℕ
 hcrVmBit = 1
+abbrev pub hcrPtwBit : ℕ
+hcrPtwBit = 4
 
 -- HCR_EL2 asynchronous exception routing bits to EL2.
 abbrev pub hcrFmoBit : ℕ
@@ -1055,7 +1057,7 @@ nv2HdfgwtrOffset = 0x1D8
 abbrev pub eretTrapEsrBase : ℕ
 eretTrapEsrBase = 0x6A000000
 abbrev pub hcrEl2ValidMask : ℕ
-hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFB
+hcrEl2ValidMask = 0xFFFEFF3F9FFFFFFF
 
 -- HCR_EL2 forced virtual interrupt request bits.
 abbrev pub hcrViBit : ℕ
