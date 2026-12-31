@@ -546,3 +546,65 @@ theorem spe_nevfr_access_traps_and_filter :
     !speAcceptSample feFne 0 0 0 ∧
     speAcceptSample fneZero 4 0 0 := by
   native_decide
+
+
+theorem spe_context_el2_packets_and_vhe_alias :
+    let m0 : MachineState := {}
+    let m := writeSysReg m0 .contextidrEl2 0xA1B2C3D4
+    let host : MachineState :=
+      { cpu := { pc := 0x2000 }
+        sys := { currentEl := .el2, pstate := { el := .el2 },
+                 hcrEl2 := hcrE2hBit } }
+    let vheW := writeSysReg host .contextidrEl1 0x55667788
+    encode (.mrs (x 0) .contextidrEl2) = 0xD53CD020 ∧
+    encode (.msr .contextidrEl2 (x 1)) = 0xD51CD021 ∧
+    decode? 0xD53CD020 = some (.mrs (x 0) .contextidrEl2) ∧
+    decode? 0xD51CD021 = some (.msr .contextidrEl2 (x 1)) ∧
+    sysRegClass .contextidrEl2 = .el2 ∧
+    readSysReg m .contextidrEl2 = 0xA1B2C3D4 ∧
+    vheW.sys.fgt2.contextidrEl2 = 0x55667788 ∧
+    readSysReg vheW .contextidrEl2 = 0x55667788 ∧
+    readSysReg vheW .contextidrEl1 = 0x55667788 := by
+  native_decide
+
+theorem spe_context_packet_records :
+    let base := speBufState 0x3000 1 0x2000
+    let el2State :=
+      let m := { base with
+        sys := { base.sys with
+          currentEl := .el2, pstate := { el := .el2 }
+          fgt2 := { base.sys.fgt2 with
+            pmscrEl1 := 0, pmscrEl2 := 0x2A,
+            contextidrEl2 := 0xA1B2C3D4 } } }
+      m
+    let rEl2 := speAdvanceTick el2State 5
+    let suppressState :=
+      let m := { base with
+        sys := { base.sys with
+          currentEl := .el2, pstate := { el := .el2 }
+          contextidrEl1 := 0xDEADBEEF
+          fgt2 := { base.sys.fgt2 with
+            pmscrEl1 := 0x0A, pmscrEl2 := 0x22,
+            contextidrEl2 := 0xA1B2C3D4 } } }
+      m
+    let rSuppress := speAdvanceTick suppressState 5
+    let dualBase := writeSysReg
+      (writeSysReg base .pmscrEl1 0x2A) .contextidrEl1 0xA1B2C3D4
+    let dualState := { dualBase with
+      sys := { dualBase.sys with
+        fgt2 := { dualBase.sys.fgt2 with
+          pmscrEl2 := 0x08, contextidrEl2 := 0x55667788 } } }
+    let rDual := speAdvanceTick dualState 5
+    rEl2.sys.fgt2.pmbptrEl1 = 0x2018 ∧
+    rEl2.cpu.mem.read64 0x2000 = 0x62A1B2C3D4650048 ∧
+    rEl2.cpu.mem.read64 0x2008 = 0x0607087100000000 ∧
+    rEl2.cpu.mem.read64 0x2010 = 0x0000000102030405 ∧
+    rSuppress.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    rSuppress.cpu.mem.read64 0x2000 = 0x7100000000620048 ∧
+    rSuppress.cpu.mem.read64 0x2008 = 0x0102030405060708 ∧
+    rDual.sys.fgt2.pmbptrEl1 = 0x2020 ∧
+    rDual.cpu.mem.read64 0x2000 = 0x65A1B2C3D4640048 ∧
+    rDual.cpu.mem.read64 0x2008 = 0x0000006255667788 ∧
+    rDual.cpu.mem.read64 0x2010 = 0x0304050607087100 ∧
+    rDual.cpu.mem.read64 0x2018 = 0x0000000000000102 := by
+  native_decide

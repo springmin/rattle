@@ -164,6 +164,8 @@ structure Fgt2Regs where
   /-- FEAT_SME streaming priority and priority map registers. -/
   smpriEl1 : UInt64 := 0
   smprimapEl2 : UInt64 := 0
+  /-- CONTEXTIDR_EL2 debug/trace context identifier. -/
+  contextidrEl2 : UInt64 := 0
   /-- FEAT_SCXTNUM software context number registers. -/
   scxtnumEl0 : UInt64 := 0
   scxtnumEl1 : UInt64 := 0
@@ -1047,8 +1049,18 @@ def speTimestampEnabled (m : MachineState) : Bool :=
   if m.sys.currentEl == .el2 then (p.pmscrEl2 &&& pmscrTsBit) != 0
   else (p.pmscrEl1 &&& pmscrTsBit) != 0
 
-def speContextEnabled (m : MachineState) : Bool :=
-  (m.sys.fgt2.pmscrEl1 &&& pmscrCxBit) != 0
+def speContextEl1Enabled (m : MachineState) : Bool :=
+  (m.sys.fgt2.pmscrEl1 &&& pmscrCxBit) != 0 &&
+    m.sys.currentEl != .el2 &&
+    (m.sys.hcrEl2 &&& ((1 : UInt64) <<< 27)) == 0
+
+def speContextEl2Enabled (m : MachineState) : Bool :=
+  (m.sys.fgt2.pmscrEl2 &&& pmscrCxBit) != 0
+
+def speContextRecordSize (m : MachineState) : Nat :=
+  speSampleRecordBytes +
+    (if speContextEl1Enabled m then 8 else 0) +
+    (if speContextEl2Enabled m then 8 else 0)
 
 private def speLeBytes (v : UInt64) (n : Nat) : List UInt8 :=
   (List.range n).map fun i =>
@@ -1060,17 +1072,22 @@ private def speWriteByteListAux (mem : Memory) (a : UInt64) :
   | b :: bs => speWriteByteListAux (mem.write8 a b) (a + 1) bs
 
 /-- Build the modeled format-0 sample record bytes: operation type packet
-    (2 bytes), optional context EL1 packet (5 bytes, PMSCR.CX), 32-bit events
+    (2 bytes), optional context EL1 packet (0x64, 5 bytes, PMSCR_EL1.CX),
+    optional context EL2 packet (0x65, 5 bytes, PMSCR_EL2.CX), 32-bit events
     packet (5 bytes), then timestamp packet (9 bytes, PMSCR.TS=1) or End
-    packet (1 byte), zero-padded to 16 bytes (or 24 bytes with context). -/
+    packet (1 byte), zero-padded to 16 bytes plus 8 bytes per context. -/
 def speSampleRecordBytesFor (m : MachineState) (eventBits opClass opSubclass
     timestamp : UInt64) : List UInt8 :=
   let opHeader : UInt64 := 0x48 ||| (opClass &&& 3)
   let op : List UInt8 :=
     [UInt8.ofNat opHeader.toNat, UInt8.ofNat (opSubclass &&& 0xFF).toNat]
-  let ctx : List UInt8 :=
-    if speContextEnabled m then
+  let ctx1 : List UInt8 :=
+    if speContextEl1Enabled m then
       (0x64 : UInt8) :: speLeBytes m.sys.contextidrEl1 4
+    else []
+  let ctx2 : List UInt8 :=
+    if speContextEl2Enabled m then
+      (0x65 : UInt8) :: speLeBytes m.sys.fgt2.contextidrEl2 4
     else []
   let events : List UInt8 :=
     (0x62 : UInt8) :: speLeBytes (eventBits &&& 0xFFFFFFFF) 4
@@ -1078,9 +1095,8 @@ def speSampleRecordBytesFor (m : MachineState) (eventBits opClass opSubclass
     if speTimestampEnabled m then
       (0x71 : UInt8) :: speLeBytes timestamp 8
     else [0x01]
-  let base := op ++ ctx ++ events ++ tail
-  let size :=
-    if speContextEnabled m then speContextRecordBytes else speSampleRecordBytes
+  let base := op ++ ctx1 ++ ctx2 ++ events ++ tail
+  let size := speContextRecordSize m
   base ++ List.replicate (size - base.length) 0
 
 /-- Write a sample record to the profiling buffer at PMBPTR_EL1 when the
@@ -1100,8 +1116,7 @@ def speWriteSampleRecord (m : MachineState) (eventBits opClass opSubclass
       speSampleRecordBytesFor m eventBits opClass opSubclass timestamp
     let mem := speWriteByteListAux m.cpu.mem ptr bytes
     let m1 := { m with cpu := { m.cpu with mem := mem } }
-    let recordBytes :=
-      if speContextEnabled m then speContextRecordBytes else speSampleRecordBytes
+    let recordBytes := speContextRecordSize m
     { m1 with sys := { m1.sys with fgt2 := { m1.sys.fgt2 with
       pmbptrEl1 := ptr + UInt64.ofNat recordBytes } } }
 
@@ -2861,6 +2876,7 @@ def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
     | .spEl1 => .spEl2
     | .cntkctlEl1 => .cnthctlEl2
     | .scxtnumEl1 => .scxtnumEl2
+    | .contextidrEl1 => .contextidrEl2
     | _ => id
   else id
 
@@ -3692,7 +3708,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
   | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
-  | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 => .el2
+  | .contextidrEl2 | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3

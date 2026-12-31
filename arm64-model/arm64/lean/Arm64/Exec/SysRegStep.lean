@@ -35,6 +35,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .esrEl1 => m.sys.esrEl1.toUInt64
   | .farEl1 => m.sys.farEl1
   | .contextidrEl1 => m.sys.contextidrEl1
+  | .contextidrEl2 => m.sys.fgt2.contextidrEl2
   | .afsr0El1 => m.sys.afsr0El1
   | .afsr1El1 => m.sys.afsr1El1
   | .amairEl1 => m.sys.amairEl1
@@ -485,7 +486,8 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
-  | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1 =>
+  | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
+  | .contextidrEl1 =>
       readSysRegRaw m (vheSysRegRedirect m id)
   | _ => readSysRegRaw m id
 
@@ -532,6 +534,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
   | .farEl1 => writeFarEl1 m v
   | .contextidrEl1 => { m with sys := { m.sys with contextidrEl1 := v } }
+  | .contextidrEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with contextidrEl2 := v } } }
   | .afsr0El1 => { m with sys := { m.sys with afsr0El1 := v } }
   | .afsr1El1 => { m with sys := { m.sys with afsr1El1 := v } }
   | .amairEl1 => { m with sys := { m.sys with amairEl1 := v } }
@@ -1169,7 +1173,8 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
   match id with
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
-  | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1 =>
+  | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
+  | .contextidrEl1 =>
       writeSysRegRaw m (vheSysRegRedirect m id) v
   | _ => writeSysRegRaw m id v
 

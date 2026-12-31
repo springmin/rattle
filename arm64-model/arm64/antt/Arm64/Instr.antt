@@ -6401,3 +6401,9 @@ abbrev pub pmicfiltrRluShift : ℕ
 pmicfiltrRluShift = 21
 abbrev pub pmicfiltrRlhShift : ℕ
 pmicfiltrRlhShift = 20
+
+-- SPE EL2 context packet and dual-context record constants.
+abbrev pub speContextEl2Header : ℕ
+speContextEl2Header = 0x65
+abbrev pub speContextDualRecordBytes : ℕ
+speContextDualRecordBytes = 32

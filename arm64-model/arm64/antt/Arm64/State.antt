@@ -146,6 +146,7 @@ pub data SysRegId : Type 0 where
   fgwte3El3 : SysRegId
   tfsrEl2 : SysRegId
   contextidrEl1 : SysRegId
+  contextidrEl2 : SysRegId
   afsr0El1 : SysRegId
   afsr1El1 : SysRegId
   amairEl1 : SysRegId
@@ -470,6 +471,7 @@ sysRegCode pmicntrEl0 = 0xD53B9400
 sysRegCode pmicfiltrEl0 = 0xD53B9600
 sysRegCode tfsrEl2 = 0xD53C5600
 sysRegCode contextidrEl1 = 0xD538D020
+sysRegCode contextidrEl2 = 0xD53CD020
 sysRegCode afsr0El1 = 0xD5385100
 sysRegCode afsr1El1 = 0xD5385120
 sysRegCode amairEl1 = 0xD538A300
