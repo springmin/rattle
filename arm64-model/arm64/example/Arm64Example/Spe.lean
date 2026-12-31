@@ -21,6 +21,11 @@ theorem spe_register_encodings :
     SysRegId.code .pmsfcrEl1 = 0xD5389980 ∧
     SysRegId.code .pmsevfrEl1 = 0xD53899A0 ∧
     SysRegId.code .pmslatfrEl1 = 0xD53899C0 ∧
+    SysRegId.code .pmsnevfrEl1 = 0xD5389920 ∧
+    encode (.msr .pmsnevfrEl1 (x 1)) = 0xD5189921 ∧
+    decode? 0xD5389920 = some (.mrs (x 0) .pmsnevfrEl1) ∧
+    decode? (encode (.msr .pmsnevfrEl1 (x 1))) =
+      some (.msr .pmsnevfrEl1 (x 1)) ∧
     encode (.mrs (x 0) .pmscrEl1) = 0xD5389900 ∧
     encode (.mrs (x 0) .pmscrEl2) = 0xD53C9900 ∧
     encode (.msr .pmblimitrEl1 (x 1)) = 0xD5189A01 ∧
@@ -70,6 +75,7 @@ theorem spe_register_masks_and_host_alias :
     let f2 := writeSysReg m0 .pmslatfrEl1 0xFFFFFFFFFFFFFFFF
     let f3 := writeSysReg m0 .pmsicrEl1 0xFFFFFFFFFFFFFFFF
     let f4 := writeSysReg m0 .pmsirrEl1 0xFFFFFFFFFFFFFFFF
+    let n0 := writeSysReg m0 .pmsnevfrEl1 0xFFFFFFFFFFFFFFFF
     let host : MachineState :=
       { m0 with cpu := { pc := 0x2000 }
                 sys := { currentEl := .el2, pstate := { el := .el2 },
@@ -83,11 +89,12 @@ theorem spe_register_masks_and_host_alias :
     readSysReg m5 .pmbsrEl1 = 0x00FFFFFFFC0EFFFF ∧
     readSysReg m6 .pmbidrEl1 = 0x120 ∧
     readSysReg m7 .pmsidrEl1 = 0x3844F ∧
-    readSysReg f0 .pmsfcrEl1 = 0x00070007 ∧
+    readSysReg f0 .pmsfcrEl1 = 0x0007000F ∧
     readSysReg f1 .pmsevfrEl1 = 0xFFFFFFFFFFFFFFFF ∧
     readSysReg f2 .pmslatfrEl1 = 0xFFFF ∧
     readSysReg f3 .pmsicrEl1 = 0xFFFFFFFF ∧
     readSysReg f4 .pmsirrEl1 = 0xFFFFFF01 ∧
+    readSysReg n0 .pmsnevfrEl1 = 0xFFFFFFFFFFFFFFFF ∧
     hostW.sys.fgt2.pmscrEl2 = 0x7FB ∧
     hostW.sys.fgt2.pmscrEl1 = 0 ∧
     readSysReg hostW .pmscrEl1 = 0x7FB := by
@@ -120,7 +127,7 @@ def speStep (m : MachineState) : MachineState :=
 
 theorem spe_access_traps :
     let allowM3 : UInt64 := (1 : UInt64) <<< 12
-    let allowM2 : UInt64 := (3 : UInt64) <<< 12
+    let allowM2 : UInt64 := (1 : UInt64) <<< 12
     let nspbTrap := speStep (speState .el1 (.mrs (x 1) .pmscrEl1))
     let nspbEl2Trap := speStep (speState .el2 (.mrs (x 1) .pmscrEl2))
     let allowed :=
@@ -442,4 +449,74 @@ theorem spe_profiling_exception_and_pmbirq :
     readSysReg spsrPm .spsrEl1 = ((1 : UInt64) <<< 32) ∧
     readSysReg bs2 .pmbsrEl2 = 0x00FFFFFFFC0EFFFF ∧
     readSysReg bs3 .pmbsrEl3 = 0x00FFFFFFFC0EFFFF := by
+  native_decide
+
+
+theorem spe_nevfr_access_traps_and_filter :
+    let allowM3 : UInt64 := (3 : UInt64) <<< 32
+    let allowM2 : UInt64 := (1 : UInt64) <<< 12
+    let nbspAllow : UInt64 := allowM3 ||| allowM2
+    let nbspEnPmsn : UInt64 := nbspAllow ||| ((1 : UInt64) <<< 36)
+    let undefEl0 := speStep
+      (speState .el0 (.mrs (x 1) .pmsnevfrEl1) nbspEnPmsn)
+    let enpmsnTrapEl1 := speStep
+      (speState .el1 (.mrs (x 1) .pmsnevfrEl1) nbspAllow)
+    let enpmsnAllowEl1 := speStep
+      (speState .el1 (.mrs (x 1) .pmsnevfrEl1) nbspEnPmsn)
+    let enpmsnTrapEl2 := speStep
+      (speState .el2 (.mrs (x 1) .pmsnevfrEl1) nbspAllow)
+    let enpmsnAllowEl2 := speStep
+      (speState .el2 (.mrs (x 1) .pmsnevfrEl1) nbspEnPmsn)
+    let tpmsRead := speStep
+      (speState .el1 (.mrs (x 1) .pmsnevfrEl1) allowM3 mdcrEl2TpmsBit)
+    let tpmsWrite := speStep
+      (speState .el1 (.msr .pmsnevfrEl1 (x 1)) allowM3 mdcrEl2TpmsBit)
+    let fgtReadTrap := speStep
+      (speState .el1 (.mrs (x 1) .pmsnevfrEl1) nbspEnPmsn 0 0 0 true)
+    let fgtReadAllow := speStep
+      (speState .el1 (.mrs (x 1) .pmsnevfrEl1) nbspEnPmsn 0
+        ((1 : UInt64) <<< 62) 0 true)
+    let fgtWriteTrap := speStep
+      (speState .el1 (.msr .pmsnevfrEl1 (x 1)) nbspEnPmsn 0 0 0 true)
+    let fgtWriteAllow := speStep
+      (speState .el1 (.msr .pmsnevfrEl1 (x 1)) nbspEnPmsn 0 0
+        ((1 : UInt64) <<< 62) true)
+    let m0 : MachineState :=
+      { sys := { currentEl := .el1, pstate := { el := .el1 } } }
+    let fne := writeSysReg (writeSysReg m0 .pmsfcrEl1 8) .pmsnevfrEl1 5
+    let fneOff := writeSysReg m0 .pmsnevfrEl1 5
+    let feFne :=
+      let m := writeSysReg m0 .pmsfcrEl1 9
+      let m := writeSysReg m .pmsevfrEl1 1
+      writeSysReg m .pmsnevfrEl1 2
+    let fneZero := writeSysReg m0 .pmsfcrEl1 8
+    undefEl0.sys.currentEl = .el1 ∧
+    undefEl0.sys.esrEl1 = esrForUndefinedInstruction ∧
+    enpmsnTrapEl1.sys.currentEl = .el3 ∧
+    enpmsnTrapEl1.sys.esrEl3 = esrForSysRegTrap .pmsnevfrEl1 false (x 1) ∧
+    enpmsnAllowEl1.sys.currentEl = .el1 ∧
+    enpmsnAllowEl1.cpu.pc = 0x2004 ∧
+    enpmsnTrapEl2.sys.currentEl = .el3 ∧
+    enpmsnTrapEl2.sys.esrEl3 = esrForSysRegTrap .pmsnevfrEl1 false (x 1) ∧
+    enpmsnAllowEl2.sys.currentEl = .el2 ∧
+    enpmsnAllowEl2.cpu.pc = 0x2004 ∧
+    tpmsRead.sys.currentEl = .el2 ∧
+    tpmsRead.sys.esrEl2 = esrForSysRegTrap .pmsnevfrEl1 false (x 1) ∧
+    tpmsWrite.sys.currentEl = .el2 ∧
+    tpmsWrite.sys.esrEl2 = esrForSysRegTrap .pmsnevfrEl1 true (x 1) ∧
+    fgtReadTrap.sys.currentEl = .el2 ∧
+    fgtReadTrap.sys.esrEl2 = esrForSysRegTrap .pmsnevfrEl1 false (x 1) ∧
+    fgtReadAllow.sys.currentEl = .el1 ∧ fgtReadAllow.cpu.pc = 0x2004 ∧
+    fgtWriteTrap.sys.currentEl = .el2 ∧
+    fgtWriteTrap.sys.esrEl2 = esrForSysRegTrap .pmsnevfrEl1 true (x 1) ∧
+    fgtWriteAllow.sys.currentEl = .el1 ∧ fgtWriteAllow.cpu.pc = 0x2004 ∧
+    !speAcceptSample fne 4 0 0 ∧
+    speAcceptSample fne 2 0 0 ∧
+    speAcceptSample fne 0 0 0 ∧
+    speAcceptSample fneOff 4 0 0 ∧
+    speAcceptSample feFne 1 0 0 ∧
+    !speAcceptSample feFne 2 0 0 ∧
+    !speAcceptSample feFne 3 0 0 ∧
+    !speAcceptSample feFne 0 0 0 ∧
+    speAcceptSample fneZero 4 0 0 := by
   native_decide

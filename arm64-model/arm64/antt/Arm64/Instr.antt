@@ -6195,7 +6195,7 @@ pmsevfrEl1Code = 0xD53899A0
 abbrev pub pmslatfrEl1Code : ℕ
 pmslatfrEl1Code = 0xD53899C0
 abbrev pub pmsfcrWritableMask : ℕ
-pmsfcrWritableMask = 0x00070007
+pmsfcrWritableMask = 0x0007000F
 abbrev pub pmslatfrWritableMask : ℕ
 pmslatfrWritableMask = 0xFFFF
 abbrev pub pmsicrWritableMask : ℕ
@@ -6303,3 +6303,11 @@ abbrev pub mpamPmgMaxValue : ℕ
 mpamPmgMaxValue = 0xFF
 abbrev pub mpamVpmrMaxValue : ℕ
 mpamVpmrMaxValue = 0
+
+-- FEAT_SPE_FnE inverted event filter register and trap constants.
+abbrev pub pmsnevfrEl1Code : ℕ
+pmsnevfrEl1Code = 0xD5389920
+abbrev pub pmsfcrFnEBit : ℕ
+pmsfcrFnEBit = 8
+abbrev pub mdcrEl3EnPmsnBit : ℕ
+mdcrEl3EnPmsnBit = 0x1000000000

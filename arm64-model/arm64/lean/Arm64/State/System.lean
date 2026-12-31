@@ -199,6 +199,7 @@ structure Fgt2Regs where
   pmsfcrEl1 : UInt64 := 0
   pmsevfrEl1 : UInt64 := 0
   pmslatfrEl1 : UInt64 := 0
+  pmsnevfrEl1 : UInt64 := 0
   pmsicrEl1 : UInt64 := 0
   pmsirrEl1 : UInt64 := 0
   /-- FEAT_SPE_EXC management-event syndrome registers for EL2/EL3. -/
@@ -857,10 +858,12 @@ def pmscrWritableMask : UInt64 := 0x7FB
 def pmblimitrWritableMask : UInt64 := 0xFFFFFFFFFFFFF007
 def pmbsrWritableMask : UInt64 := 0x00FFFFFFFC0EFFFF
 def mdcrEl2TpmsBit : UInt64 := (1 : UInt64) <<< 14
-def pmsfcrWritableMask : UInt64 := 0x00070007
+def pmsfcrWritableMask : UInt64 := 0x0007000F
 def pmslatfrWritableMask : UInt64 := 0xFFFF
 def pmsicrWritableMask : UInt64 := 0xFFFFFFFF
 def pmsirrWritableMask : UInt64 := 0xFFFFFF01
+def pmsfcrFnEBit : UInt64 := 8
+def mdcrEl3EnPmsnBit : UInt64 := (1 : UInt64) <<< 36
 
 /-- FEAT_SPE profiling buffer constants and record helpers. -/
 def pmblimitrLimitMask : UInt64 := 0xFFFFFFFFFFFFF000
@@ -3561,7 +3564,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -4404,6 +4407,7 @@ def isSpeSysReg : SysRegId → Bool
   | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmbidrEl1 | .pmsidrEl1
   | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1
+  | .pmsnevfrEl1
   | .pmbsrEl2 | .pmbsrEl3 => true
   | _ => false
 
@@ -4420,7 +4424,7 @@ def speUndefinedAccess (m : MachineState) (id : SysRegId)
   | .pmbsrEl3 => el != .el3
   | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1
-  | .pmslatfrEl1 => el == .el0
+  | .pmslatfrEl1 | .pmsnevfrEl1 => el == .el0
   | _ => false
 
 /-- FEAT_FGT HDFGRTR_EL2/HDFGWTR_EL2 traps for EL1 SPE accesses (active-high
@@ -4440,6 +4444,7 @@ def speFgtTrapsToEl2 (m : MachineState) (id : SysRegId)
       | .pmsfcrEl1 => some 28
       | .pmsevfrEl1 => some 27
       | .pmscrEl1 => some 26
+      | .pmsnevfrEl1 => some 62
       | .pmbsrEl1 => some 25
       | .pmbptrEl1 => some 24
       | .pmblimitrEl1 => some 23
@@ -4447,7 +4452,8 @@ def speFgtTrapsToEl2 (m : MachineState) (id : SysRegId)
     match nBit? with
     | some b =>
         let reg := if isWrite then m.sys.hdfgwtrEl2 else m.sys.hdfgrtrEl2
-        ((reg >>> UInt64.ofNat b) &&& 1) != 0
+        let bit := ((reg >>> UInt64.ofNat b) &&& 1) != 0
+        if id == .pmsnevfrEl1 then !bit else bit
     | none => false
 
 def speMdcrEl2TrapsToEl2 (m : MachineState) (id : SysRegId)
@@ -4458,7 +4464,7 @@ def speMdcrEl2TrapsToEl2 (m : MachineState) (id : SysRegId)
     let e2pb := (m.sys.mdcrEl2 >>> 12) &&& 3
     match id with
     | .pmscrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1
-    | .pmsevfrEl1 | .pmslatfrEl1 => tpms
+    | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 => tpms
     | .pmsidrEl1 => !isWrite && tpms
     | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 => e2pb == 0 || e2pb == 2
     | _ => false
@@ -4479,6 +4485,8 @@ def speTrapTarget (m : MachineState) (id : SysRegId)
   else if el == .el1 && speMdcrEl2TrapsToEl2 m id isWrite then .toEl2
   else if id != .pmbidrEl1 && (el == .el1 || el == .el2) &&
       speNspbTrapsToEl3 m then .toEl3
+  else if id == .pmsnevfrEl1 && (el == .el1 || el == .el2) &&
+      (m.sys.mdcrEl3 &&& mdcrEl3EnPmsnBit) == 0 then .toEl3
   else .none
 
 /-- Whether SPE sampling is enabled at the current Exception level by the
@@ -4508,11 +4516,16 @@ def speAcceptSample (m : MachineState) (eventBits opTypeBits latency : UInt64) :
   let fl := (fcr &&& 4) != 0
   let eventOk :=
     if fe then (eventBits &&& p.pmsevfrEl1) == p.pmsevfrEl1 else true
+  let fne := (fcr &&& pmsfcrFnEBit) != 0
+  let nevtOk :=
+    if fne && p.pmsnevfrEl1 != 0 then
+      (eventBits &&& p.pmsnevfrEl1) == 0
+    else true
   let typeSel := (fcr >>> 16) &&& 7
   let typeOk := if ft then (opTypeBits &&& typeSel) != 0 else true
   let latOk :=
     if fl then latency >= (p.pmslatfrEl1 &&& pmslatfrWritableMask) else true
-  eventOk && typeOk && latOk
+  eventOk && nevtOk && typeOk && latOk
 
 /-- Emit a default "Other" sample record when a tick interval expires and
     the sample filters accept it. -/

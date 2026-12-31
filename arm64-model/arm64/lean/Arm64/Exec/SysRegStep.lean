@@ -268,6 +268,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmsfcrEl1 => m.sys.fgt2.pmsfcrEl1 &&& pmsfcrWritableMask
   | .pmsevfrEl1 => m.sys.fgt2.pmsevfrEl1
   | .pmslatfrEl1 => m.sys.fgt2.pmslatfrEl1 &&& pmslatfrWritableMask
+  | .pmsnevfrEl1 => m.sys.fgt2.pmsnevfrEl1
   | .pmsicrEl1 => m.sys.fgt2.pmsicrEl1 &&& pmsicrWritableMask
   | .pmsirrEl1 => m.sys.fgt2.pmsirrEl1 &&& pmsirrWritableMask
   | .pmevcntr n => pmuEventCounterValue m n.toNat
@@ -917,6 +918,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmslatfrEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmslatfrEl1 := v &&& pmslatfrWritableMask } } }
+  | .pmsnevfrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmsnevfrEl1 := v } } }
   | .pmsicrEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmsicrEl1 := v &&& pmsicrWritableMask } } }
