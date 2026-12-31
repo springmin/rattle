@@ -49,7 +49,8 @@ check_n2:
     cmp x1, x2
     b.ne fail
     .inst 0xD5380661          // mrs x1, id_aa64isar3_el1
-    cmp x1, #0x12
+    movz x2, #0x112
+    cmp x1, x2
     b.ne fail
     .inst 0xD5380781          // mrs x1, id_aa64mmfr4_el1
     cmp x1, #0

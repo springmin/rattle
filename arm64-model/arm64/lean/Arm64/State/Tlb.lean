@@ -7,6 +7,13 @@ structure TlbEntry where
   paPage : UInt64
   attrs : UInt64 := 0
   asid : UInt64 := 0
+  /-- True for entries cached from stage-2 translation. -/
+  stage2 : Bool := false
+  /-- Stage-2 entry in S2PIE/D128 mode: attrs bit 7 is the dirty bit (1=dirty). -/
+  stage2Pie : Bool := false
+  /-- Direct stage-2 entry with active hardware dirty management: attrs bit 7
+      is the AP[2]/dirty bit (0=dirty). -/
+  stage2Dbm : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 structure TlbState where
@@ -30,6 +37,29 @@ def TlbState.insertAsid (t : TlbState) (vaPa : UInt64) (pa : UInt64)
   let e : TlbEntry :=
     { vaPage := tag, paPage := pageTag4k pa, attrs := attrs, asid := asid }
   { entries := e :: t.entries.filter (fun x => x.vaPage != tag) }
+
+/-- Insert an entry cached by stage-2 translation. `pie` marks entries whose
+    attrs bit 7 is the S2PIE/D128 dirty bit; `dbm` marks direct-mode entries
+    whose attrs bit 7 is the FEAT_HD dirty/AP[2] bit. -/
+def TlbState.insertStage2 (t : TlbState) (vaPa : UInt64) (pa : UInt64)
+    (attrs : UInt64) (pie : Bool := false) (dbm : Bool := false) : TlbState :=
+  let tag := pageTag4k vaPa
+  let e : TlbEntry :=
+    { vaPage := tag, paPage := pageTag4k pa, attrs := attrs, stage2 := true,
+      stage2Pie := pie, stage2Dbm := dbm }
+  { entries := e :: t.entries.filter (fun x => x.vaPage != tag) }
+
+/-- FEAT_TLBIW VMALLWS2E1: remove cached stage-2 dirty state while preserving
+    translations, permission attributes in non-dirty modes, and stage-1
+    entries. In S2PIE/D128 mode bit 7 is cleared (1=dirty); in direct FEAT_HD
+    mode bit 7 is set (0=dirty). -/
+def TlbState.clearStage2Dirty (t : TlbState) : TlbState :=
+  { entries := t.entries.map (fun e =>
+      if e.stage2Pie then
+        { e with attrs := e.attrs &&& ~~~((1 : UInt64) <<< 7) }
+      else if e.stage2Dbm then
+        { e with attrs := e.attrs ||| ((1 : UInt64) <<< 7) }
+      else e) }
 
 def TlbState.invalidateAll (_t : TlbState) : TlbState := { entries := [] }
 

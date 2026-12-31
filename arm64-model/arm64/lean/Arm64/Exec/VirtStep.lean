@@ -386,7 +386,11 @@ def VirtMachineState.guestTranslatePriv (v : VirtMachineState) (va : UInt64)
             cpu := { vS1.host.cpu with mem := mem2 } } }
           match s2res with
           | .ok pa attrs2 =>
-              let tlb' := vMem.vstlb.insert va pa attrs2
+              let pie := vMem.s2PermConfig.s2pie || vMem.s2PermConfig.d128
+              let hd := (vMem.el2.vtcrEl2 &&& vtcrEl2HaBit) != 0 &&
+                (vMem.el2.vtcrEl2 &&& vtcrEl2HdBit) != 0
+              let dbm := hd && ((attrs2 &&& ((1 : UInt64) <<< 51)) != 0)
+              let tlb' := vMem.vstlb.insertStage2 va pa attrs2 pie dbm
               .ok pa { vMem with vstlb := tlb' }
           | .fault f =>
               let esr := dataAbortEsrForAccess f wnr
@@ -444,7 +448,11 @@ def VirtMachineState.guestTranslateGcs (v : VirtMachineState) (va : UInt64)
           | .ok pa attrs2 =>
               if stage2GcsAssuredCheck v.el2.vtcrEl2 attrs1 attrs2
                   (priv == .kernel) then
-                let tlb' := vMem.vstlb.insert va pa attrs2
+                let pie := vMem.s2PermConfig.s2pie || vMem.s2PermConfig.d128
+                let hd := (vMem.el2.vtcrEl2 &&& vtcrEl2HaBit) != 0 &&
+                  (vMem.el2.vtcrEl2 &&& vtcrEl2HdBit) != 0
+                let dbm := hd && ((attrs2 &&& ((1 : UInt64) <<< 51)) != 0)
+                let tlb' := vMem.vstlb.insertStage2 va pa attrs2 pie dbm
                 .ok pa { vMem with vstlb := tlb' }
               else
                 let (host', el2') :=
@@ -852,6 +860,11 @@ private def vstepMopsStage2 (v : VirtMachineState) (kind : MopsKind)
         | .fault vFault => .running vFault
   | _ => .fault "unreachable MOPS plan failure"
 
+private def isTlbiwWord (w : UInt32) : Bool :=
+  match decode? w with
+  | some (.vFp (.misc (.tlbiOp op2 _ _))) => op2 >= 0x500 && op2 <= 0x502
+  | _ => false
+
 /-- Execute LDR/STR 64/32 or FEAT_GCS accesses through stage-1 + stage-2
     translation; stage-2 faults trap to EL2. -/
 def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
@@ -859,7 +872,11 @@ def vstepStage2 (v : VirtMachineState) : VirtOutcome :=
   let w := v.host.instructionWord
   let fallback : VirtOutcome :=
     match stepSystemMmu v.host with
-    | .running m' => .running { v with host := m' }
+    | .running m' =>
+        let v' := { v with host := m' }
+        if isTlbiwWord w && m'.cpu.pc == pc + 4 then
+          .running { v' with vstlb := v'.vstlb.clearStage2Dirty }
+        else .running v'
     | .halted c => .halted c
     | .fault r => .fault r
     | .svc m' imm => .svc { v with host := m' } imm
@@ -1037,8 +1054,14 @@ private def vstepInnerExec (v : VirtMachineState) : VirtOutcome :=
   | none =>
       if v.stage2Active then vstepStage2 v
       else
+        let w := v.host.instructionWord
+        let pc := v.host.cpu.pc
         match stepSystemMmu v.host with
-        | .running m' => .running { v with host := m' }
+        | .running m' =>
+            let v' := { v with host := m' }
+            if isTlbiwWord w && m'.cpu.pc == pc + 4 then
+              .running { v' with vstlb := v'.vstlb.clearStage2Dirty }
+            else .running v'
         | .halted c => .halted c
         | .fault r => .fault r
         | .svc m' imm => .svc { v with host := m' } imm

@@ -189,7 +189,7 @@ structure IdExtRegs where
   idAa64Isar1El1 : UInt64 := 0x0010010001101110
   idAa64Isar2El1 : UInt64 := 0x1000000111110
   idAa64Pfr2El1 : UInt64 := 0x100000110
-  idAa64Isar3El1 : UInt64 := 0x12
+  idAa64Isar3El1 : UInt64 := 0x112
   idAa64Mmfr4El1 : UInt64 := 0
   idAa64Mmfr1El1 : UInt64 := 0x100000011112
   idAa64Mmfr2El1 : UInt64 := 0x11102111111

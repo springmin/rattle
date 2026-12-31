@@ -201,7 +201,12 @@ def tlbiOpFgtBit (op2 : UInt32) (isInner : Bool) : Nat :=
 def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
     (isInner : Bool) (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
-  if op2 >= 0x200 && op2 < 0x400 && m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
+  if op2 >= 0x500 && op2 <= 0x502 then
+    if m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
+      raiseUndefinedInstruction m'
+    else
+      { m' with tlb := m'.tlb.clearStage2Dirty }
+  else if op2 >= 0x200 && op2 < 0x400 && m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
     raiseUndefinedInstruction m'
   else if m.sys.currentEl == .el0 then
     takeException m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)

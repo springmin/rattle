@@ -2349,7 +2349,12 @@ private def decodeTlbiRange? (w : UInt32) : Option Instr :=
           mk ((0x100 : UInt32) + share * 16 + op2) (share == 0)
         else none
     else
-      if (crm == 2 || crm == 5 || crm == 6) && (op2 == 1 || op2 == 5) then
+      if (crm == 6 || crm == 2 || crm == 5) && op2 == 2 then
+        if (field w 0 5) != 31 then none
+        else
+          let share : UInt32 := if crm == 6 then 0 else if crm == 2 then 1 else 2
+          mk ((0x500 : UInt32) + share) (share == 1)
+      else if (crm == 2 || crm == 5 || crm == 6) && (op2 == 1 || op2 == 5) then
         let share : UInt32 := if crm == 2 then 0 else if crm == 5 then 1 else 2
         mk ((0x200 : UInt32) + share * 16 + op2) (share == 0)
       else if (crm == 0 || crm == 4) &&

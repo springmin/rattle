@@ -5985,7 +5985,7 @@ idAa64Mmfr4El1Code = 0xD5380780
 abbrev pub idAa64Pfr2N2Value : ℕ
 idAa64Pfr2N2Value = 0x100000110
 abbrev pub idAa64Isar3N2Value : ℕ
-idAa64Isar3N2Value = 0x12
+idAa64Isar3N2Value = 0x112
 
 -- FEAT_TLBIOS outer-shareable TLBI encodings and FGT bits.
 abbrev pub tlbiVmalle1OsEncoding : ℕ
@@ -6006,6 +6006,16 @@ abbrev pub tlbiOsVae1FgtBit : ℕ
 tlbiOsVae1FgtBit = 19
 abbrev pub tlbiOsAside1FgtBit : ℕ
 tlbiOsAside1FgtBit = 20
+
+-- FEAT_TLBIW stage-2 dirty-state TLBI VMALLWS2E1 encodings and ISAR3 field.
+abbrev pub tlbiVmalls2e1Encoding : ℕ
+tlbiVmalls2e1Encoding = 0xD50C865F
+abbrev pub tlbiVmalls2e1IsEncoding : ℕ
+tlbiVmalls2e1IsEncoding = 0xD50C825F
+abbrev pub tlbiVmalls2e1OsEncoding : ℕ
+tlbiVmalls2e1OsEncoding = 0xD50C855F
+abbrev pub idAa64Isar3TlbiwShift : ℕ
+idAa64Isar3TlbiwShift = 8
 
 -- FEAT_AFP/FPCR.AH control bits and FEAT_RPRES/AFP ID fields.
 abbrev pub fpcrFizBit : ℕ

@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6537 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6545 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (5735 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, ioprio_set/get priority and capability word-format/personality transitions, timerfd_gettime64/settime64 decode aliases, unshare namespace-mask, pkey allocation/mprotect, seccomp mode, reboot command/CAD and swap-active transitions, mknodat/linkat/utimensat file metadata, acct path, remap_file_pages validation and migrate_pages mask transitions, legacy AIO context/iocb/completion-event transitions, legacy mount/remount/umount attachment, clock_adjtime/adjtimex timex state and kcmp comparison transitions, key add/request/update/revoke/read/link/unlink/clear and file-handle alloc/open transitions, chroot/pivot_root root path, setns namespace mask, ptrace tracee/peek/poke, syslog unread/console-level, quotactl enabled/id, kexec image load, module init/finit/delete and move_pages status transitions, SysV IPC message queue/semaphore set/shared-memory segment create/control/send-receive/semop/attach-detach transitions, signed-load W/X and register-offset decode/encode masks, FP/SIMD pair-load/store mode/size decode/encode masks, LD1/ST1 lane size/index/address-mode masks, LDRA/LDRAB offset/writeback/key masks, MTE block tag bases/granule masks, DC GVA/GZVA bases, GMID_EL1 code, POSIX MQ open/unlink/send/receive/notify/getsetattr, fanotify init/mark mask, userfaultfd flags, BPF map/prog/entry operations and perf_event_open transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/process_meta/time64/process_control/fs_misc/aio/misc2/keys_handles/admin/sysv_ipc/fd_suite/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -67,9 +67,10 @@ Implemented in `arm64/lean`:
   computed ID_AA64PFR0/ISAR0/MMFR0 values, cache-line/SVE-VL limits,
   MIDR_EL1 system-register encode/decode/read, extended read-only ID
   registers ID_AA64PFR1/DFR0/ISAR1/ISAR2/MMFR1/MMFR2/ZFR0/SMFR0 with
-  feature-derived profile values (including ISAR2 RPRES/MOPS/APA3/GPA3 and
-  MMFR1 AFP fields), `Chip.applyToSystem`/`applyToMachine` and
-  `arm64-run --cpu` profile selection; tested by `Arm64Example/ChipProfile.lean`,
+  feature-derived profile values (including ISAR2 RPRES/MOPS/APA3/GPA3,
+  ISAR3 CPA/FAMINMAX/TLBIW and MMFR1 AFP fields),
+  `Chip.applyToSystem`/`applyToMachine` and `arm64-run --cpu` profile
+  selection; tested by `Arm64Example/ChipProfile.lean`,
   `Arm64Example/IdExtRegs.lean` and `arm64-examples/chip/chip_id.S`
 - MMU model (`Arm64/State/Mmu.lean`): 4 KiB/16 KiB/64 KiB granule stage-1 TTBR0 walks,
   table/block/page descriptors, AF/validity/permission faults, attribute decoding and checked
@@ -1134,6 +1135,12 @@ Implemented in `arm64/lean`:
   FEAT_TLBIOS outer-shareable TLBI VMALLE1OS/VAE1OS/ASIDE1OS/VAAE1OS/
   VALE1OS/VAALE1OS encodings, TLB invalidation, HCR_EL2.TTLB and HFGITR_EL2
   bits 18-23 traps and EL0 trapping (tested in Arm64Example/TlbiOs.lean),
+  FEAT_TLBIW stage-2 dirty-state TLBI VMALLWS2E1/IS/OS encodings and decode,
+  EL2/EL3-only execution clearing cached stage-2 dirty state (S2PIE/D128 and
+  direct FEAT_HD modes) without disturbing non-dirty permissions or stage-1
+  entries, EL1/EL0 UNDEFINED precedence over TTLB trapping, guest-vTLB
+  propagation, and ID_AA64ISAR3_EL1.TLBIW profile reporting (tested in
+  Arm64Example/Tlbiw.lean and chip/chip_id.S),
   FEAT_SCXTNUM SCXTNUM_EL0/1/2/3 software context registers with
   HCR_EL2.EnSCXT/SCR_EL3.EnSCXT access traps, HFGRTR/HFGWTR bits 30/31 FGT
   traps, VHE SCXTNUM_EL1-to-EL2 redirection and per-thread Runner
