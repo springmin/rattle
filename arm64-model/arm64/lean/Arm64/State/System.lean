@@ -1524,6 +1524,7 @@ def scrFienBit : UInt64 := (1 : UInt64) <<< 21
 def scrTwerrBit : UInt64 := (1 : UInt64) <<< 52
 def scrPfarenBit : UInt64 := (1 : UInt64) <<< 53
 def scrSrmaskenBit : UInt64 := (1 : UInt64) <<< 54
+def scrRcwmaskenBit : UInt64 := (1 : UInt64) <<< 42
 def scrTmeaBit : UInt64 := (1 : UInt64) <<< 51
 def scrEaseBit : UInt64 := (1 : UInt64) <<< 19
 def scrNmeaBit : UInt64 := (1 : UInt64) <<< 20
@@ -5372,6 +5373,8 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
             (effectiveHcrxEl2 m &&& hcrxSrmaskenBit) == 0 then .toEl2
         else if (m.sys.scrEl3 &&& scrSrmaskenBit) == 0 then .toEl3
         else .none
+      else if id == .rcwSmaskEl1 && (el == .el1 || el == .el2) &&
+          (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
       else if id == .accdataEl1 then
         if el == .el0 then .toEl1
         else if el != .el3 && (m.sys.scrEl3 &&& scrAdenBit) == 0 then .toEl3

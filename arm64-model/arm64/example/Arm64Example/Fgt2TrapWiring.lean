@@ -41,7 +41,8 @@ def fwMachine (el : ExceptionLevel) (w : UInt32)
              mem := Memory.zero.write32 0x2000 w }
     sys := { currentEl := el, pstate := { el := el, i := true },
              mdcrEl3 := mdcrEl3EnPm2Bit,
-             scrEl3 := scr ||| scrPfarenBit ||| scrSrmaskenBit ||| scrHxenBit,
+             scrEl3 := scr ||| scrPfarenBit ||| scrSrmaskenBit |||
+               scrRcwmaskenBit ||| scrHxenBit,
              hcrxEl2 := hcrxSrmaskenBit, hcrEl2 := hcr,
              hfgrtrEl2 := hfgrtr, hfgwtrEl2 := hfgwtr,
              hdfgrtrEl2 := hdfgrtr, hdfgwtrEl2 := hdfgwtr,
@@ -302,5 +303,27 @@ theorem fgt2_srmasken_trap_priority :
     fgtOverridesScr.sys.currentEl = .el2 ∧
     fgtOverridesScr.sys.esrEl2 =
       esrForSysRegTrap .sctlrMaskEl1 false (x 0) ∧
+    allAllow.sys.currentEl = .el1 ∧ allAllow.cpu.pc = 0x2004 := by
+  native_decide
+
+theorem fgt2_rcwmasken_trap_priority :
+    let mrsRcw := encode (.mrs (x 0) .rcwSmaskEl1)
+    let allowBase := fwMachine .el1 mrsRcw
+      (scr := scrFgten2Bit) (hfgrtr2 := fwBit 2)
+    let scrOff := { allowBase with
+      sys := { allowBase.sys with
+        scrEl3 := scrFgten2Bit ||| scrPfarenBit ||| scrSrmaskenBit |||
+          scrHxenBit } }
+    let scrOffFgtAllows := fwRun scrOff
+    let fgtOverridesScr := fwRun
+      (fwMachine .el1 mrsRcw (scr := scrFgten2Bit) (hfgrtr2 := 0))
+    let allAllow := fwRun allowBase
+    scrOffFgtAllows.sys.currentEl = .el3 ∧
+    scrOffFgtAllows.cpu.pc = 0x600400 ∧
+    scrOffFgtAllows.sys.esrEl3 =
+      esrForSysRegTrap .rcwSmaskEl1 false (x 0) ∧
+    fgtOverridesScr.sys.currentEl = .el2 ∧
+    fgtOverridesScr.sys.esrEl2 =
+      esrForSysRegTrap .rcwSmaskEl1 false (x 0) ∧
     allAllow.sys.currentEl = .el1 ∧ allAllow.cpu.pc = 0x2004 := by
   native_decide

@@ -367,3 +367,20 @@ theorem scr_srmasken_and_hcrx_srmasken_traps :
     exec.sys.currentEl = .el3 ∧ exec.cpu.pc = 0x600400 ∧
     exec.sys.esrEl3 = esrForSysRegTrap .sctlrMaskEl1 false (x 0) := by
   native_decide
+
+theorem scr_rcwmasken_trap_matrix :
+    scrRcwmaskenBit = 0x40000000000 ∧
+    let st (el : ExceptionLevel) (scr : UInt64) : MachineState :=
+      { sys := { currentEl := el, pstate := { el := el }, scrEl3 := scr,
+                 vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+                 vbarEl3 := 0x600000 } }
+    sysRegTrapTarget (st .el1 0) .rcwSmaskEl1 false = .toEl3 ∧
+    sysRegTrapTarget (st .el1 0) .rcwSmaskEl1 true = .toEl3 ∧
+    sysRegTrapTarget (st .el1 scrRcwmaskenBit) .rcwSmaskEl1 false = .none ∧
+    sysRegTrapTarget (st .el1 scrRcwmaskenBit) .rcwSmaskEl1 true = .none ∧
+    sysRegTrapTarget (st .el2 0) .rcwSmaskEl1 false = .toEl3 ∧
+    sysRegTrapTarget (st .el2 scrRcwmaskenBit) .rcwSmaskEl1 true = .none ∧
+    sysRegTrapTarget (st .el3 0) .rcwSmaskEl1 false = .none ∧
+    sysRegTrapTarget (st .el0 0) .rcwSmaskEl1 false = .toEl1 ∧
+    sysRegTrapTarget (st .el1 0) .sctlrEl1 false = .none := by
+  decide +kernel
