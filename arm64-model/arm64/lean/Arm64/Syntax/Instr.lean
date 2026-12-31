@@ -1155,6 +1155,7 @@ inductive SysRegId where
   | esrEl2 | farEl2 | spEl2
   | tpidrEl2 | vmpidrEl2 | cntpoffEl2 | hcrxEl2 | hstrEl2 | tfsrEl2 | mdcrEl2
   | hfgrtrEl2 | hfgwtrEl2 | hdfgrtrEl2 | hdfgwtrEl2 | hfgitrEl2
+  | hafgrtrEl2
   | hdfgrtr2El2 | hdfgwtr2El2 | hfgrtr2El2 | hfgwtr2El2 | hfgitr2El2
   | pmcrEl0 | pmcntensetEl0 | pmcntenclrEl0 | pmovsclrEl0 | pmovssetEl0
   | pmswincEl0 | pmselrEl0 | pmceid0El0 | pmceid1El0 | pmccntrEl0
@@ -1162,6 +1163,10 @@ inductive SysRegId where
   | pmevcntr (n : UInt32) | pmevtyper (n : UInt32)
   | pmxevcntrEl0 | pmxevtyperEl0
   | pmintensetEl1 | pmintenclrEl1 | pmmirEl1
+  | amcrEl0 | amcfgrEl0 | amcgcrEl0 | amuserenrEl0
+  | amcntenclr0El0 | amcntenset0El0 | amcntenclr1El0 | amcntenset1El0
+  | amevcntr0 (n : UInt32) | amevtyper0 (n : UInt32)
+  | amevcntr1 (n : UInt32) | amevtyper1 (n : UInt32)
   | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
   | dbgbvr (n : UInt32) | dbgbcr (n : UInt32)
   | dbgwvr (n : UInt32) | dbgwcr (n : UInt32)
@@ -1387,6 +1392,23 @@ def SysRegId.code : SysRegId → UInt32
   | .pmintensetEl1 => 0xD5389E20
   | .pmintenclrEl1 => 0xD5389E40
   | .pmmirEl1 => 0xD5389EC0
+  | .amcrEl0 => 0xD53BD200
+  | .amcfgrEl0 => 0xD53BD220
+  | .amcgcrEl0 => 0xD53BD240
+  | .amuserenrEl0 => 0xD53BD260
+  | .amcntenclr0El0 => 0xD53BD280
+  | .amcntenset0El0 => 0xD53BD2A0
+  | .amcntenclr1El0 => 0xD53BD300
+  | .amcntenset1El0 => 0xD53BD320
+  | .amevcntr0 n => (0xD53BD400 : UInt32) + ((n &&& 3) <<< 5)
+  | .amevtyper0 n => (0xD53BD600 : UInt32) + ((n &&& 3) <<< 5)
+  | .amevcntr1 n =>
+      (0xD53BDC00 : UInt32) + (((n >>> 3) &&& 1) <<< 8) +
+        ((n &&& 7) <<< 5)
+  | .amevtyper1 n =>
+      (0xD53BDE00 : UInt32) + (((n >>> 3) &&& 1) <<< 8) +
+        ((n &&& 7) <<< 5)
+  | .hafgrtrEl2 => 0xD53C31C0
   | .dbgbvr n => (0xD5300080 : UInt32) + ((n &&& 0xF) <<< 8)
   | .dbgbcr n => (0xD53000A0 : UInt32) + ((n &&& 0xF) <<< 8)
   | .dbgwvr n => (0xD53000C0 : UInt32) + ((n &&& 0xF) <<< 8)

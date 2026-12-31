@@ -1330,6 +1330,12 @@ set +e; "$runner" "$tmp/scxtnum"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "scxtnum failed: exit=$rc" >&2; exit 1; }
 echo "ok scxtnum: exit=$rc"
 
+# amu: FEAT_AMUv1 ID/configuration/event-type user-mode reads
+build "$here/syscalls/amu.S" "$tmp/amu"
+set +e; "$runner" "$tmp/amu"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "amu failed: exit=$rc" >&2; exit 1; }
+echo "ok amu: exit=$rc"
+
 # specres: runner accepts FEAT_SPECRES prediction-restriction no-ops
 build "$here/syscalls/specres.S" "$tmp/specres"
 set +e; "$runner" "$tmp/specres"; rc=$?; set -e

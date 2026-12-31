@@ -153,6 +153,8 @@ structure Fgt2Regs where
   gcs : GcsRegs := {}
   /-- FEAT_S1PIE / FEAT_S1POE state. -/
   s1pie : S1PieRegs := {}
+  /-- FEAT_AMUv1 / FEAT_FGT HAFGRTR_EL2 activity-monitor read trap bits. -/
+  hafgrtrEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -163,11 +165,24 @@ structure DebugRegs where
   wcr : List UInt64 := List.replicate 16 0
 deriving DecidableEq, Repr, Inhabited
 
-/-- PMU event counter/event type storage and clock-divider phase. -/
+/-- PMU event counter/event type storage and clock-divider phase, plus
+    FEAT_AMUv1 activity-monitor registers and counters (grouped here to keep
+    SystemRegs within the compiler's field arity limit). -/
 structure PmuEventState where
   counters : List UInt64 := List.replicate 31 0
   types : List UInt64 := List.replicate 31 0
   dividerAccum : UInt64 := 0
+  /-- AMCR_EL0.HDBG control bit. -/
+  amcrEl0 : UInt64 := 0
+  /-- AMUSERENR_EL0.EN user access enable bit. -/
+  amUserEnrEl0 : UInt64 := 0
+  /-- AMCNTENSET0/CLR0 enable mask for architected counters 0-3. -/
+  amCntEn0 : UInt64 := 0
+  /-- AMCNTENSET1/CLR1 enable mask for auxiliary counters 0-15. -/
+  amCntEn1 : UInt64 := 0
+  amCounters0 : List UInt64 := List.replicate 4 0
+  amCounters1 : List UInt64 := List.replicate 16 0
+  amEventTypes1 : List UInt64 := List.replicate 16 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- MTE control/status storage: GCR_EL1, RGSR_EL1 and TFSR_EL1. Grouped
@@ -229,7 +244,7 @@ structure SystemRegs where
   cpacrEl1 : UInt64 := 0
   smcrEl1 : UInt64 := 0x40000000
   dczidEl0 : UInt64 := 0x4
-  idAa64Pfr0El1 : UInt64 := 0x0000000101111111
+  idAa64Pfr0El1 : UInt64 := 0x0000100101111111
   idAa64Mmfr0El1 : UInt64 := 0x0000000000000026
   idAa64Isar0El1 : UInt64 := 0x1000011110111110
   revidrEl1 : UInt64 := 0
@@ -542,6 +557,96 @@ def writePmcrEl0 (m : MachineState) (v : UInt64) : MachineState :=
 def writePmswincEl0 (m : MachineState) (v : UInt64) : MachineState :=
   let m1 := { m with sys := { m.sys with pmswincEl0 := v } }
   pmuIncrementEventCounters m1 (v &&& pmuEventCounterMask) pmuSwIncrEvent 1
+
+/-- FEAT_AMUv1 constants: counter-group geometry, ID configuration values and
+    architected event numbers. -/
+def amuGroup0CounterCount : Nat := 4
+def amuGroup1CounterCount : Nat := 16
+def amuAmcfgrValue : UInt64 := 0x11003F13
+def amuAmcgcrValue : UInt64 := 0x1004
+def amuAmcrHdbgBit : UInt64 := (1 : UInt64) <<< 10
+def amuAmuserenrEnBit : UInt64 := 1
+def amuGroup0CounterMask : UInt64 := 0xF
+def amuGroup1CounterMask : UInt64 := 0xFFFF
+def amuEventTypeMask : UInt64 := 0xFFFF
+def amuConstFreqCyclesEvent : UInt64 := 0x4004
+def amuMemStallCyclesEvent : UInt64 := 0x4005
+def amuGroup0EventTypes : List UInt64 := [0x0011, 0x4004, 0x0008, 0x4005]
+def amuHafgrtrValidMask : UInt64 := 0x0003FFFFFFFF001E
+
+def amuGroup0EventType (n : Nat) : UInt64 :=
+  amuGroup0EventTypes.getD n 0
+
+private def amuAdvanceListAux (types counters : List UInt64)
+    (mask delta : UInt64) (i : Nat) : List UInt64 :=
+  match types, counters with
+  | [], _ => counters
+  | _, [] => counters
+  | t :: ts, c :: cs =>
+      let bit := (1 : UInt64) <<< UInt64.ofNat i
+      let ev := t &&& amuEventTypeMask
+      let counting :=
+        ev == pmuCpuCyclesEvent || ev == amuConstFreqCyclesEvent ||
+          ev == pmuInstrRetiredEvent
+      let c' :=
+        if (mask &&& bit) != 0 && counting then c + delta else c
+      c' :: amuAdvanceListAux ts cs mask delta (i + 1)
+
+/-- Advance enabled AMU event counters for an architectural tick. Group 0
+    counters use the architected fixed event numbers; group 1 uses the
+    writable AMEVTYPER1<n>_EL0 event selectors. -/
+def amuAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
+  if delta == 0 then m
+  else
+    let p := m.sys.pmuEvents
+    let c0 := amuAdvanceListAux amuGroup0EventTypes p.amCounters0
+      p.amCntEn0 delta 0
+    let c1 := amuAdvanceListAux p.amEventTypes1 p.amCounters1
+      p.amCntEn1 delta 0
+    { m with sys := { m.sys with pmuEvents :=
+        { p with amCounters0 := c0, amCounters1 := c1 } } }
+
+def amuSetCounter0 (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
+  if n < amuGroup0CounterCount then
+    { m with sys := { m.sys with pmuEvents :=
+        { m.sys.pmuEvents with
+            amCounters0 := pmuListSetAux m.sys.pmuEvents.amCounters0 n v } } }
+  else m
+
+def amuSetCounter1 (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
+  if n < amuGroup1CounterCount then
+    { m with sys := { m.sys with pmuEvents :=
+        { m.sys.pmuEvents with
+            amCounters1 := pmuListSetAux m.sys.pmuEvents.amCounters1 n v } } }
+  else m
+
+def amuSetEventType1 (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
+  if n < amuGroup1CounterCount then
+    { m with sys := { m.sys with pmuEvents :=
+        { m.sys.pmuEvents with
+            amEventTypes1 :=
+              pmuListSetAux m.sys.pmuEvents.amEventTypes1 n v } } }
+  else m
+
+def amuSetEnable0 (m : MachineState) (v : UInt64) : MachineState :=
+  { m with sys := { m.sys with pmuEvents :=
+      { m.sys.pmuEvents with
+          amCntEn0 := m.sys.pmuEvents.amCntEn0 ||| (v &&& amuGroup0CounterMask) } } }
+
+def amuClearEnable0 (m : MachineState) (v : UInt64) : MachineState :=
+  { m with sys := { m.sys with pmuEvents :=
+      { m.sys.pmuEvents with
+          amCntEn0 := m.sys.pmuEvents.amCntEn0 &&& ~~~(v &&& amuGroup0CounterMask) } } }
+
+def amuSetEnable1 (m : MachineState) (v : UInt64) : MachineState :=
+  { m with sys := { m.sys with pmuEvents :=
+      { m.sys.pmuEvents with
+          amCntEn1 := m.sys.pmuEvents.amCntEn1 ||| (v &&& amuGroup1CounterMask) } } }
+
+def amuClearEnable1 (m : MachineState) (v : UInt64) : MachineState :=
+  { m with sys := { m.sys with pmuEvents :=
+      { m.sys.pmuEvents with
+          amCntEn1 := m.sys.pmuEvents.amCntEn1 &&& ~~~(v &&& amuGroup1CounterMask) } } }
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
 def dbgNumSlots : Nat := 16
@@ -1457,6 +1562,8 @@ def cptrEl3EzBit : UInt64 := (1 : UInt64) <<< 8
 def cptrEl3TfpBit : UInt64 := (1 : UInt64) <<< 10
 def cptrEl3EsmBit : UInt64 := (1 : UInt64) <<< 12
 def cptrTcpacBit : UInt64 := (1 : UInt64) <<< 31
+/-- CPTR_EL2/CPTR_EL3.TAM: trap Activity Monitor register accesses. -/
+def cptrTamBit : UInt64 := (1 : UInt64) <<< 30
 
 /-- Decode the two-enable field convention shared by CPACR_EL1 and the
     VHE-format CPTR_EL2. -/
@@ -2979,7 +3086,10 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
   | .pmccfiltrEl0 | .pmuserenrEl0
   | .pmicntrEl0 | .pmicfiltrEl0
-  | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0 => .el0
+  | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0
+  | .amcrEl0 | .amcfgrEl0 | .amcgcrEl0 | .amuserenrEl0
+  | .amcntenclr0El0 | .amcntenset0El0 | .amcntenclr1El0 | .amcntenset1El0
+  | .amevcntr0 _ | .amevtyper0 _ | .amevcntr1 _ | .amevtyper1 _ => .el0
   | .cntpctEl0 | .cntpctssEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvctssEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 | .rndr | .rndrrs => .el0
@@ -3030,6 +3140,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
+  | .hafgrtrEl2
   | .hdfgrtr2El2 | .hdfgwtr2El2 | .hfgrtr2El2 | .hfgwtr2El2 | .hfgitr2El2
   | .ichHcrEl2 | .ichVmcrEl2
   | .ichVtrEl2 | .ichMisrEl2 | .ichEisrEl2 | .ichElrsrEl2
@@ -3132,7 +3243,8 @@ def fpmrDirectTrapTarget (m : MachineState) : SysRegTrapTarget :=
   else .none
 
 def isFgtEl2Reg : SysRegId → Bool
-  | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2 => true
+  | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
+  | .hafgrtrEl2 => true
   | _ => false
 
 def isFgt2El2Reg : SysRegId → Bool
@@ -3591,10 +3703,68 @@ def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
     else .none
   else .none
 
+def isAmuSysReg : SysRegId → Bool
+  | .amcrEl0 | .amcfgrEl0 | .amcgcrEl0 | .amuserenrEl0
+  | .amcntenclr0El0 | .amcntenset0El0 | .amcntenclr1El0 | .amcntenset1El0
+  | .amevcntr0 _ | .amevtyper0 _ | .amevcntr1 _ | .amevtyper1 _ => true
+  | _ => false
+
+/-- Architectural UNDEFINED access checks for FEAT_AMUv1 registers: writes to
+    read-only configuration/group-0 event-type registers, EL0 writes to
+    AMUSERENR_EL0, non-highest-EL writes to the control/counter registers,
+    and accesses to non-existent counter/event-type indices. -/
+def amuUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  let el := m.sys.currentEl
+  if !isAmuSysReg id then false
+  else match id with
+  | .amcfgrEl0 | .amcgcrEl0 => isWrite
+  | .amuserenrEl0 => isWrite && el == .el0
+  | .amevtyper0 n => n.toNat >= amuGroup0CounterCount || isWrite
+  | .amevcntr0 n =>
+      n.toNat >= amuGroup0CounterCount || (isWrite && el != .el3)
+  | .amevcntr1 n | .amevtyper1 n =>
+      n.toNat >= amuGroup1CounterCount || (isWrite && el != .el3)
+  | .amcrEl0 | .amcntenclr0El0 | .amcntenset0El0
+  | .amcntenclr1El0 | .amcntenset1El0 => isWrite && el != .el3
+  | _ => false
+
+def amuHafgrtrReadTrapBit (m : MachineState) (id : SysRegId) : Bool :=
+  let r := m.sys.fgt2.hafgrtrEl2
+  let bitSet (b : Nat) : Bool := ((r >>> UInt64.ofNat b) &&& 1) != 0
+  match id with
+  | .amevcntr0 n =>
+      if n.toNat < amuGroup0CounterCount then bitSet (n.toNat + 1) else false
+  | .amevcntr1 n =>
+      if n.toNat < amuGroup1CounterCount then bitSet (18 + 2 * n.toNat) else false
+  | .amevtyper1 n =>
+      if n.toNat < amuGroup1CounterCount then bitSet (19 + 2 * n.toNat) else false
+  | .amcntenclr0El0 | .amcntenset0El0 => bitSet 16
+  | .amcntenclr1El0 | .amcntenset1El0 => bitSet 17
+  | _ => false
+
+/-- Trap target for FEAT_AMUv1 registers: AMUSERENR_EL0.EN user-access trap,
+    CPTR_EL2/CPTR_EL3.TAM activity-monitor traps, and HAFGRTR_EL2 fine-grained
+    read traps. -/
+def amuTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let en := (m.sys.pmuEvents.amUserEnrEl0 &&& amuAmuserenrEnBit) != 0
+  if !isAmuSysReg id then .none
+  else if el == .el0 && id != .amuserenrEl0 && !en then
+    if effectiveTge m then .toEl2 else .toEl1
+  else if (el == .el0 || el == .el1) &&
+      (m.sys.cptrEl2 &&& cptrTamBit) != 0 then .toEl2
+  else if (el == .el0 || el == .el1) && !isWrite &&
+      fgtActive m && amuHafgrtrReadTrapBit m id then .toEl2
+  else if el != .el3 && (m.sys.cptrEl3 &&& cptrTamBit) != 0 then .toEl3
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .tpidr2El0 then tpidr2TrapTarget m
+  else if isAmuSysReg id then amuTrapTarget m id isWrite
   else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3

@@ -50,6 +50,19 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
   | .tpidr2El0 => some tpidr2El0
   | .scxtnumEl0 => some scxtnumEl0
   | .tpidrroEl0 => some 0
+  | .amcrEl0 => if chip.hasFeature .amu then some 0 else none
+  | .amcfgrEl0 => if chip.hasFeature .amu then some amuAmcfgrValue else none
+  | .amcgcrEl0 => if chip.hasFeature .amu then some amuAmcgcrValue else none
+  | .amuserenrEl0 => if chip.hasFeature .amu then some 1 else none
+  | .amcntenclr0El0 | .amcntenset0El0 =>
+      if chip.hasFeature .amu then some 0 else none
+  | .amcntenclr1El0 | .amcntenset1El0 =>
+      if chip.hasFeature .amu then some 0 else none
+  | .amevcntr0 _ | .amevcntr1 _ =>
+      if chip.hasFeature .amu then some 0 else none
+  | .amevtyper0 n =>
+      if chip.hasFeature .amu then some (amuGroup0EventType n.toNat) else none
+  | .amevtyper1 _ => if chip.hasFeature .amu then some 0 else none
   | _ => chip.readSysReg? id
 
 private def writeFd (fd : UInt64) (bytes : ByteArray) : IO Unit := do

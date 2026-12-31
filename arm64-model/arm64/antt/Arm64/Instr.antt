@@ -4727,7 +4727,7 @@ chipCortexA53Midr = 0x410FD030
 abbrev pub chipNeoverseN2Midr : ℕ
 chipNeoverseN2Midr = 0x410FD490
 abbrev pub chipNeoverseN2Pfr0 : ℕ
-chipNeoverseN2Pfr0 = 0x0000000101111111
+chipNeoverseN2Pfr0 = 0x0000100101111111
 abbrev pub chipNeoverseN2Isar0 : ℕ
 chipNeoverseN2Isar0 = 0x0000011110111110
 abbrev pub chipNeoverseN2Mmfr0 : ℕ
@@ -6044,3 +6044,33 @@ abbrev pub chipNeoverseN2Isar2 : ℕ
 chipNeoverseN2Isar2 = 0x1000000111110
 abbrev pub chipNeoverseN2Mmfr1 : ℕ
 chipNeoverseN2Mmfr1 = 0x100000011112
+
+-- FEAT_AMUv1 activity monitor register codes, configuration values and traps.
+abbrev pub amuAmcrEl0Code : ℕ
+amuAmcrEl0Code = 0xD53BD200
+abbrev pub amuAmcfgrEl0Code : ℕ
+amuAmcfgrEl0Code = 0xD53BD220
+abbrev pub amuAmcgcrEl0Code : ℕ
+amuAmcgcrEl0Code = 0xD53BD240
+abbrev pub amuAmuserenrEl0Code : ℕ
+amuAmuserenrEl0Code = 0xD53BD260
+abbrev pub amuAmcntenset0El0Code : ℕ
+amuAmcntenset0El0Code = 0xD53BD2A0
+abbrev pub amuAmevcntr0Base : ℕ
+amuAmevcntr0Base = 0xD53BD400
+abbrev pub amuAmevtyper0Base : ℕ
+amuAmevtyper0Base = 0xD53BD600
+abbrev pub amuAmevcntr1Base : ℕ
+amuAmevcntr1Base = 0xD53BDC00
+abbrev pub amuAmevtyper1Base : ℕ
+amuAmevtyper1Base = 0xD53BDE00
+abbrev pub amuHafgrtrEl2Code : ℕ
+amuHafgrtrEl2Code = 0xD53C31C0
+abbrev pub amuAmcfgrValue : ℕ
+amuAmcfgrValue = 0x11003F13
+abbrev pub amuAmcgcrValue : ℕ
+amuAmcgcrValue = 0x1004
+abbrev pub idAa64Pfr0AmuShift : ℕ
+idAa64Pfr0AmuShift = 44
+abbrev pub cptrTamBit : ℕ
+cptrTamBit = 0x40000000

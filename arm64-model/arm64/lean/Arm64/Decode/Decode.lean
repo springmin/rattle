@@ -1199,6 +1199,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53C3140 then some .hfgrtr2El2
   else if base = 0xD53C3160 then some .hfgwtr2El2
   else if base = 0xD53C31E0 then some .hfgitr2El2
+  else if base = 0xD53C31C0 then some .hafgrtrEl2
   else if base = 0xD53E11A0 then some .fgwte3El3
   else if base = 0xD53E1320 then some .mdcrEl3
   else if base >= 0xD53BE800 && base <= 0xD53BEBC0 then
@@ -1222,6 +1223,26 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5389E20 then some .pmintensetEl1
   else if base = 0xD5389E40 then some .pmintenclrEl1
   else if base = 0xD5389EC0 then some .pmmirEl1
+  else if base = 0xD53BD200 then some .amcrEl0
+  else if base = 0xD53BD220 then some .amcfgrEl0
+  else if base = 0xD53BD240 then some .amcgcrEl0
+  else if base = 0xD53BD260 then some .amuserenrEl0
+  else if base = 0xD53BD280 then some .amcntenclr0El0
+  else if base = 0xD53BD2A0 then some .amcntenset0El0
+  else if base = 0xD53BD300 then some .amcntenclr1El0
+  else if base = 0xD53BD320 then some .amcntenset1El0
+  else if (base &&& 0xFFFFFF9F) == 0xD53BD400 &&
+      ((base >>> 5) &&& 7) < 4 then
+    some (.amevcntr0 (((base >>> 5) &&& 7)))
+  else if (base &&& 0xFFFFFF9F) == 0xD53BD600 &&
+      ((base >>> 5) &&& 7) < 4 then
+    some (.amevtyper0 (((base >>> 5) &&& 7)))
+  else if (base &&& 0xFFFFFE1F) == 0xD53BDC00 then
+    let n : UInt32 := (((base >>> 8) &&& 1) <<< 3) ||| ((base >>> 5) &&& 7)
+    some (.amevcntr1 n)
+  else if (base &&& 0xFFFFFE1F) == 0xD53BDE00 then
+    let n : UInt32 := (((base >>> 8) &&& 1) <<< 3) ||| ((base >>> 5) &&& 7)
+    some (.amevtyper1 n)
   else if base >= 0xD5300080 && base <= 0xD5300F80 && (base &&& 0xFF) == 0x80 then
     some (.dbgbvr (((base - 0xD5300080) >>> 8)))
   else if base >= 0xD53000A0 && base <= 0xD5300FA0 && (base &&& 0xFF) == 0xA0 then
