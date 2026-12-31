@@ -154,3 +154,25 @@ theorem scr_tmea_masked_serror_routing :
     rOff.sys.currentEl = .el1 ∧ rOff.cpu.pc = 0x2000 ∧
     rOff.serrorPending = true := by
   native_decide
+
+theorem scr_nmea_el3_masked_serror :
+    scrNmeaBit = 0x100000 ∧
+    let mk (el : ExceptionLevel) (scr : UInt64) : MachineState :=
+      let m := asyncSerrorBase el
+      { m with sys := { m.sys with
+          pstate := { m.sys.pstate with a := true }
+          scrEl3 := scr } }
+    let on3 := deliverPendingPhysicalSerror
+      (injectAsyncSerror (mk .el3 scrNmeaBit))
+    let off3 := deliverPendingPhysicalSerror
+      (injectAsyncSerror (mk .el3 0))
+    let on1 := deliverPendingPhysicalSerror
+      (injectAsyncSerror (mk .el1 scrNmeaBit))
+    on3.sys.currentEl = .el3 ∧ on3.cpu.pc = 0x600380 ∧
+    on3.sys.elrEl3 = 0x2000 ∧ on3.sys.pstate.a = true ∧
+    on3.serrorPending = false ∧
+    off3.sys.currentEl = .el3 ∧ off3.cpu.pc = 0x2000 ∧
+    off3.serrorPending = true ∧ off3.sys.pstate.a = true ∧
+    on1.sys.currentEl = .el1 ∧ on1.cpu.pc = 0x2000 ∧
+    on1.serrorPending = true ∧ on1.sys.pstate.a = true := by
+  native_decide

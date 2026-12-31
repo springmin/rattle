@@ -238,3 +238,30 @@ theorem scr_tmea_sync_external_abort_routing :
     rEl2.sys.esrEl3 = 0x90000010 ∧ rEl2.sys.farEl3 = 0x5678 ∧
     rTea.sys.currentEl = .el2 ∧ rTea.cpu.pc = 0x800400 := by
   native_decide
+
+theorem scr_ease_sync_external_abort_vector :
+    scrEaseBit = 0x80000 ∧
+    let aState (el : ExceptionLevel) (hcr scr : UInt64) : MachineState :=
+      let m := teaState el hcr scr
+      { m with sys := { m.sys with pstate := { m.sys.pstate with a := true } } }
+    let rEase := takeSynchronousExternalAbort
+      (aState .el1 0 (scrTmeaBit ||| scrEaseBit))
+      (dataAbortEsr .externalAbort) 0x1234
+    let rNoEase := takeSynchronousExternalAbort
+      (aState .el1 0 scrTmeaBit)
+      (dataAbortEsr .externalAbort) 0x1234
+    let rEl2Ease := takeSynchronousExternalAbort
+      (aState .el2 0 (scrTmeaBit ||| scrEaseBit))
+      (dataAbortEsr .externalAbort) 0x5678
+    let rTeaEase := takeSynchronousExternalAbort
+      (aState .el1 hcrTeaBit (scrTmeaBit ||| scrEaseBit))
+      (dataAbortEsr .externalAbort) 0
+    rEase.sys.currentEl = .el3 ∧ rEase.cpu.pc = 0x600580 ∧
+    rEase.sys.elrEl3 = 0x2000 ∧
+    rEase.sys.esrEl3 = 0x90000010 ∧ rEase.sys.farEl3 = 0x1234 ∧
+    rNoEase.sys.currentEl = .el3 ∧ rNoEase.cpu.pc = 0x600400 ∧
+    rEl2Ease.sys.currentEl = .el3 ∧ rEl2Ease.cpu.pc = 0x600580 ∧
+    rEl2Ease.sys.farEl3 = 0x5678 ∧
+    rTeaEase.sys.currentEl = .el2 ∧ rTeaEase.cpu.pc = 0x800400 ∧
+    rTeaEase.sys.esrEl2 = 0x90000010 := by
+  native_decide

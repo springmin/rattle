@@ -1525,6 +1525,8 @@ def scrTwerrBit : UInt64 := (1 : UInt64) <<< 52
 def scrPfarenBit : UInt64 := (1 : UInt64) <<< 53
 def scrSrmaskenBit : UInt64 := (1 : UInt64) <<< 54
 def scrTmeaBit : UInt64 := (1 : UInt64) <<< 51
+def scrEaseBit : UInt64 := (1 : UInt64) <<< 19
+def scrNmeaBit : UInt64 := (1 : UInt64) <<< 20
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -3574,7 +3576,10 @@ def takeSynchronousExternalAbort (m : MachineState)
       | _ => if m.sys.pstate.spSel then .currentSPx else .currentSP0
     else .lowerA64
   match target with
-  | .el3 => takeExceptionToEl3 m .synchronous source esr far
+  | .el3 =>
+      let kind : ExceptionKind :=
+        if (m.sys.scrEl3 &&& scrEaseBit) != 0 then .serror else .synchronous
+      takeExceptionToEl3 m kind source esr far
   | .el2 => takeExceptionToEl2 m .synchronous source esr far
   | .el1 => takeException m .synchronous source esr far
   | .el0 => m
@@ -3656,7 +3661,8 @@ def svcSource (p : PState) : ExceptionSource :=
     `takeException`, and clearing the pending latch on delivery. -/
 def deliverPendingPhysicalSerror (m : MachineState) : MachineState :=
   if !m.serrorPending then m
-  else if m.sys.pstate.a then
+  else if m.sys.pstate.a &&
+      !(m.sys.currentEl == .el3 && (m.sys.scrEl3 &&& scrNmeaBit) != 0) then
     if (m.sys.scrEl3 &&& scrTmeaBit) != 0 && m.sys.currentEl != .el3 then
       let routeEl2 :=
         (m.sys.currentEl == .el0 || m.sys.currentEl == .el1) &&
