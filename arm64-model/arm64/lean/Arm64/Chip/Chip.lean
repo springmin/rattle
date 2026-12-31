@@ -29,7 +29,7 @@ inductive ChipFeature where
   | sve | sve2 | sme | sme2
   | aes | sha1 | sha256 | sha512 | sha3 | sm3 | sm4 | crc32
   | atomics | dotprod | bf16 | i8mm
-  | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc | rprfm
+  | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc | rprfm | faminmax | cpa
 deriving DecidableEq, Repr, Inhabited
 
 def defaultChip : Chip := .neoverseN2
@@ -112,7 +112,7 @@ def Chip.features : Chip → List ChipFeature
   | .neoverseN2 =>
       [.fp16, .sve, .sve2, .aes, .sha1, .sha256, .sha512, .sha3, .sm3, .sm4,
        .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
-       .lse128, .mops, .fpmr, .rng, .hbc, .rprfm]
+       .lse128, .mops, .fpmr, .rng, .hbc, .rprfm, .faminmax, .cpa]
   | .ampereAltra =>
       [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
   | .fujitsuA64fx =>
@@ -172,10 +172,17 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
         bit (has .bf16) 32 ||| bit (has .i8mm) 52
   let smfr0 : UInt64 :=
     if has .sme then 0x80F100FD00000000 else 0
+  let pfr2 : UInt64 :=
+    bit (has .fpmr) 32 ||| bit (has .mte) 8 ||| bit (has .mte) 4
+  let isar3 : UInt64 :=
+    (if has .cpa then (2 : UInt64) else 0) ||| bit (has .faminmax) 4
   { idAa64Pfr1El1 := pfr1
     idAa64Dfr0El1 := 0x6
     idAa64Isar1El1 := isar1
     idAa64Isar2El1 := isar2
+    idAa64Pfr2El1 := pfr2
+    idAa64Isar3El1 := isar3
+    idAa64Mmfr4El1 := 0
     idAa64Mmfr1El1 := 0x11112
     idAa64Mmfr2El1 := 0x11102111111
     idAa64Zfr0El1 := zfr0
@@ -219,6 +226,9 @@ def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
   | .idAa64Dfr0El1 => some c.idExtRegs.idAa64Dfr0El1
   | .idAa64Isar1El1 => some c.idExtRegs.idAa64Isar1El1
   | .idAa64Isar2El1 => some c.idExtRegs.idAa64Isar2El1
+  | .idAa64Pfr2El1 => some c.idExtRegs.idAa64Pfr2El1
+  | .idAa64Isar3El1 => some c.idExtRegs.idAa64Isar3El1
+  | .idAa64Mmfr4El1 => some c.idExtRegs.idAa64Mmfr4El1
   | .idAa64Mmfr1El1 => some c.idExtRegs.idAa64Mmfr1El1
   | .idAa64Mmfr2El1 => some c.idExtRegs.idAa64Mmfr2El1
   | .idAa64Zfr0El1 => some c.idExtRegs.idAa64Zfr0El1

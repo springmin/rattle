@@ -15,6 +15,9 @@ def idExtEncodingSamples : List (SysRegId × UInt32) :=
   , (.idAa64Mmfr2El1, 0xD5380740)
   , (.idAa64Zfr0El1, 0xD5380480)
   , (.idAa64Smfr0El1, 0xD53804A0)
+  , (.idAa64Pfr2El1, 0xD5380440)
+  , (.idAa64Isar3El1, 0xD5380660)
+  , (.idAa64Mmfr4El1, 0xD5380780)
   ]
 
 theorem id_ext_encoding_roundtrip :
@@ -37,6 +40,10 @@ def idExtProfileCheck : Bool :=
   n2.idAa64Mmfr2El1 == 0x11102111111 &&
   n2.idAa64Zfr0El1 == 0x0010000100111112 &&
   n2.idAa64Smfr0El1 == 0 &&
+  n2.idAa64Pfr2El1 == 0x100000110 &&
+  n2.idAa64Isar3El1 == 0x12 &&
+  n2.idAa64Mmfr4El1 == 0 &&
+  a53.idAa64Pfr2El1 == 0 && a53.idAa64Isar3El1 == 0 &&
   a53.idAa64Pfr1El1 == 0 && a53.idAa64Isar1El1 == 0 &&
   a53.idAa64Isar2El1 == 0 && a53.idAa64Zfr0El1 == 0 &&
   a64fx.idAa64Isar1El1 == 0x101000 &&
@@ -59,6 +66,11 @@ theorem id_ext_applied_system_and_readonly :
     idExtApplied.idExt.idAa64Pfr1El1 == 0x1000000100 &&
     idExtApplied.idExt.idAa64Isar1El1 == 0x0010010001101110 &&
     idExtApplied.idExt.idAa64Zfr0El1 == 0x0010000100111112 &&
+    idExtApplied.idExt.idAa64Pfr2El1 == 0x100000110 &&
+    idExtApplied.idExt.idAa64Isar3El1 == 0x12 &&
+    readSysReg idExtApplied .idAa64Pfr2El1 == 0x100000110 &&
+    readSysReg idExtApplied .idAa64Isar3El1 == 0x12 &&
+    readSysReg idExtApplied .idAa64Mmfr4El1 == 0 &&
     readSysReg idExtApplied .idAa64Mmfr2El1 == 0x11102111111 &&
     readSysReg idExtApplied .idAa64Smfr0El1 == 0 &&
     (writeSysReg idExtApplied .idAa64Pfr1El1 0).idExt ==
@@ -66,3 +78,22 @@ theorem id_ext_applied_system_and_readonly :
     (writeSysReg idExtApplied .idAa64Pfr1El1 0).cpu.pc ==
       idExtApplied.cpu.pc := by
   native_decide
+
+theorem id_ext_tid3_new_registers :
+    let m : MachineState :=
+      { sys := { currentEl := .el1
+                 pstate := { el := .el1 }
+                 hcrEl2 := hcrTid3Bit } }
+    SysRegId.code .idAa64Pfr2El1 = 0xD5380440 ∧
+    SysRegId.code .idAa64Isar3El1 = 0xD5380660 ∧
+    SysRegId.code .idAa64Mmfr4El1 = 0xD5380780 ∧
+    decode? (encode (.mrs (x 0) .idAa64Pfr2El1)) =
+      some (.mrs (x 0) .idAa64Pfr2El1) ∧
+    decode? (encode (.mrs (x 0) .idAa64Isar3El1)) =
+      some (.mrs (x 0) .idAa64Isar3El1) ∧
+    decode? (encode (.mrs (x 0) .idAa64Mmfr4El1)) =
+      some (.mrs (x 0) .idAa64Mmfr4El1) ∧
+    sysRegTrapTarget m .idAa64Pfr2El1 false = .toEl2 ∧
+    sysRegTrapTarget m .idAa64Isar3El1 false = .toEl2 ∧
+    sysRegTrapTarget m .idAa64Mmfr4El1 false = .toEl2 := by
+  decide +kernel

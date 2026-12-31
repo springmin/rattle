@@ -43,6 +43,17 @@ check_n2:
     movk x2, #1, lsl #48
     cmp x1, x2
     b.ne fail
+    .inst 0xD5380441          // mrs x1, id_aa64pfr2_el1
+    movz x2, #0x110
+    movk x2, #1, lsl #32
+    cmp x1, x2
+    b.ne fail
+    .inst 0xD5380661          // mrs x1, id_aa64isar3_el1
+    cmp x1, #0x12
+    b.ne fail
+    .inst 0xD5380781          // mrs x1, id_aa64mmfr4_el1
+    cmp x1, #0
+    b.ne fail
     mrs x1, id_aa64mmfr1_el1
     movz x2, #4370
     movk x2, #1, lsl #16
@@ -78,6 +89,15 @@ check_a53:
     cmp x1, #0
     b.ne fail
     mrs x1, id_aa64isar2_el1
+    cmp x1, #0
+    b.ne fail
+    .inst 0xD5380441          // mrs x1, id_aa64pfr2_el1
+    cmp x1, #0
+    b.ne fail
+    .inst 0xD5380661          // mrs x1, id_aa64isar3_el1
+    cmp x1, #0
+    b.ne fail
+    .inst 0xD5380781          // mrs x1, id_aa64mmfr4_el1
     cmp x1, #0
     b.ne fail
     mrs x1, id_aa64mmfr1_el1

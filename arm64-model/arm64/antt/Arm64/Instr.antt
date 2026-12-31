@@ -5963,3 +5963,15 @@ abbrev pub scxtnumFgtEl0Bit : ℕ
 scxtnumFgtEl0Bit = 31
 abbrev pub scxtnumFgtEl1Bit : ℕ
 scxtnumFgtEl1Bit = 30
+
+-- Extended ID registers ID_AA64PFR2/ISAR3/MMFR4 and N2 profile values.
+abbrev pub idAa64Pfr2El1Code : ℕ
+idAa64Pfr2El1Code = 0xD5380440
+abbrev pub idAa64Isar3El1Code : ℕ
+idAa64Isar3El1Code = 0xD5380660
+abbrev pub idAa64Mmfr4El1Code : ℕ
+idAa64Mmfr4El1Code = 0xD5380780
+abbrev pub idAa64Pfr2N2Value : ℕ
+idAa64Pfr2N2Value = 0x100000110
+abbrev pub idAa64Isar3N2Value : ℕ
+idAa64Isar3N2Value = 0x12

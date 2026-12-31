@@ -1135,6 +1135,7 @@ inductive SysRegId where
   | midrEl1 | mpidrEl1
   | idAa64Pfr0El1 | idAa64Mmfr0El1 | idAa64Isar0El1
   | idAa64Pfr1El1 | idAa64Dfr0El1 | idAa64Isar1El1 | idAa64Isar2El1
+  | idAa64Pfr2El1 | idAa64Isar3El1 | idAa64Mmfr4El1
   | idAa64Mmfr1El1 | idAa64Mmfr2El1 | idAa64Zfr0El1 | idAa64Smfr0El1
   | revidrEl1 | aidrEl1 | smidrEl1
   | idPfr0El1 | impDefCrn11El1 | impDefCrn15El1
@@ -1295,6 +1296,9 @@ def SysRegId.code : SysRegId → UInt32
   | .idAa64Dfr0El1 => 0xD5380500
   | .idAa64Isar1El1 => 0xD5380620
   | .idAa64Isar2El1 => 0xD5380640
+  | .idAa64Pfr2El1 => 0xD5380440
+  | .idAa64Isar3El1 => 0xD5380660
+  | .idAa64Mmfr4El1 => 0xD5380780
   | .idAa64Mmfr1El1 => 0xD5380720
   | .idAa64Mmfr2El1 => 0xD5380740
   | .idAa64Zfr0El1 => 0xD5380480
