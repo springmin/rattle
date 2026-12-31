@@ -86,7 +86,7 @@ theorem spe_register_masks_and_host_alias :
     readSysReg m2 .pmscrEl2 = 0x7FB ∧
     readSysReg m3 .pmblimitrEl1 = 0xFFFFFFFFFFFFF027 ∧
     readSysReg m4 .pmbptrEl1 = 0x123456789ABCDEF0 ∧
-    readSysReg m5 .pmbsrEl1 = 0x00FFFFFFFC0EFFFF ∧
+    readSysReg m5 .pmbsrEl1 = 0x00FFFFFFFC0FFFFF ∧
     readSysReg m6 .pmbidrEl1 = 0x120 ∧
     readSysReg m7 .pmsidrEl1 = 0x3844F ∧
     readSysReg f0 .pmsfcrEl1 = 0x0007000F ∧
@@ -473,8 +473,8 @@ theorem spe_profiling_exception_and_pmbirq :
     full2.sys.fgt2.pmbsrEl1 = 0 ∧
     spsrPm.sys.spsrEl1.pm ∧
     readSysReg spsrPm .spsrEl1 = ((1 : UInt64) <<< 32) ∧
-    readSysReg bs2 .pmbsrEl2 = 0x00FFFFFFFC0EFFFF ∧
-    readSysReg bs3 .pmbsrEl3 = 0x00FFFFFFFC0EFFFF := by
+    readSysReg bs2 .pmbsrEl2 = 0x00FFFFFFFC0FFFFF ∧
+    readSysReg bs3 .pmbsrEl3 = 0x00FFFFFFFC0FFFFF := by
   native_decide
 
 
@@ -607,4 +607,20 @@ theorem spe_context_packet_records :
     rDual.cpu.mem.read64 0x2008 = 0x0000006255667788 ∧
     rDual.cpu.mem.read64 0x2010 = 0x0304050607087100 ∧
     rDual.cpu.mem.read64 0x2018 = 0x0000000000000102 := by
+  native_decide
+
+
+theorem spe_sample_collision_reports_coll :
+    let base := speBufState 0x3000 1 0x2000
+    let collide := speAdvanceTick base (5 + 0x100)
+    let noCollide := speAdvanceTick base (5 + 0xFF)
+    let el3Base := { base with sys := { base.sys with
+      mdcrEl3 := (3 : UInt64) <<< 51 } }
+    let el3Collide := speAdvanceTick el3Base (5 + 0x100)
+    readSysReg collide .pmbsrEl1 = 0x10000 ∧
+    collide.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    readSysReg noCollide .pmbsrEl1 = 0 ∧
+    noCollide.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    readSysReg el3Collide .pmbsrEl3 = 0x10000 ∧
+    readSysReg el3Collide .pmbsrEl1 = 0 := by
   native_decide

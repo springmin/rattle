@@ -757,7 +757,9 @@ Implemented in `arm64/lean`:
   PMBLIMITR.E/FM fill/discard gating, 16-byte format-0 operation/events/
   timestamp or End packet records controlled by PMSCR.TS, PMBSR buffer-full
   management event S/BSC=1 reporting with collection stop, filter-gated
-  tick sample collection, FEAT_SPE_EXC PMSCR_EL1/EL2.EE/KE and
+  tick sample collection, SPE sample collision detection when multiple
+  sampling intervals expire in one tick with PMBSR_ELx.COLL reporting on
+  the DefaultSPEEvent target, FEAT_SPE_EXC PMSCR_EL1/EL2.EE/KE and
   MDCR_EL3.PMSEE profiling exception routing, PSTATE.PM/SPSR bit 32 masking
   and SPSR/ERET save/restore, PMBSR_EL2/EL3 syndrome registers, EC=0x3D
   Profiling exception entry with FSC=1, and PMBIRQ PPI 20 interrupt

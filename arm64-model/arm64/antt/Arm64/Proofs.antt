@@ -9406,7 +9406,7 @@ pmscr_writable_mask_value : pmscrWritableMask ≡ 0x7FB
 pmscr_writable_mask_value = refl
 pmblimitr_writable_mask_value : pmblimitrWritableMask ≡ 0xFFFFFFFFFFFFF027
 pmblimitr_writable_mask_value = refl
-pmbsr_writable_mask_value : pmbsrWritableMask ≡ 0x00FFFFFFFC0EFFFF
+pmbsr_writable_mask_value : pmbsrWritableMask ≡ 0x00FFFFFFFC0FFFFF
 pmbsr_writable_mask_value = refl
 mdcr_el2_tpms_bit_value : mdcrEl2TpmsBit ≡ 0x4000
 mdcr_el2_tpms_bit_value = refl

@@ -926,7 +926,7 @@ def pmbidrValue : UInt64 := 0x120
 def pmsidrValue : UInt64 := 0x3844F
 def pmscrWritableMask : UInt64 := 0x7FB
 def pmblimitrWritableMask : UInt64 := 0xFFFFFFFFFFFFF027
-def pmbsrWritableMask : UInt64 := 0x00FFFFFFFC0EFFFF
+def pmbsrWritableMask : UInt64 := 0x00FFFFFFFC0FFFFF
 def mdcrEl2TpmsBit : UInt64 := (1 : UInt64) <<< 14
 def pmsfcrWritableMask : UInt64 := 0x0007000F
 def pmslatfrWritableMask : UInt64 := 0xFFFF
@@ -1147,6 +1147,18 @@ def speSetBufferManagementEvent (m : MachineState) (ec mss mss2 : UInt64) :
 
 def speSetBufferFullEvent (m : MachineState) : MachineState :=
   speSetBufferManagementEvent m 0 speBufferFullBsc 0
+
+/-- Record a sample collision (PMBSR_ELx.COLL) on the DefaultSPEEvent
+    target selected by MDCR_EL3.PMSEE and PMSCR_EL2.EE. -/
+def speSetCollisionEvent (m : MachineState) : MachineState :=
+  let target := speEventTarget m
+  match target with
+  | .el3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with pmbsrEl3 := m.sys.fgt2.pmbsrEl3 ||| pmbsrCollBit } } }
+  | .el2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with pmbsrEl2 := m.sys.fgt2.pmbsrEl2 ||| pmbsrCollBit } } }
+  | _ => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with pmbsrEl1 := m.sys.fgt2.pmbsrEl1 ||| pmbsrCollBit } } }
 
 def speTimestampEnabled (m : MachineState) : Bool :=
   let p := m.sys.fgt2
@@ -4900,9 +4912,11 @@ def speAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
     let fires := count0 != 0 && delta >= count0
     let step0 := if count0 == 0 then load else count0
     let count1 := if delta >= step0 then load else step0 - delta
+    let collision := fires && load != 0 && delta >= step0 + load
     let m1 := { m with sys := { m.sys with fgt2 :=
         { p with pmsicrEl1 := count1 } } }
-    if fires then speEmitTickSample m1 else m1
+    let m2 := if fires then speEmitTickSample m1 else m1
+    if collision then speSetCollisionEvent m2 else m2
 
 def speInterruptEnabled (m : MachineState) : Bool :=
   speEffectivePmscrEl1Ee m == 0

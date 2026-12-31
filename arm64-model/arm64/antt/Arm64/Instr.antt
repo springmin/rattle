@@ -6177,7 +6177,7 @@ pmscrWritableMask = 0x7FB
 abbrev pub pmblimitrWritableMask : ℕ
 pmblimitrWritableMask = 0xFFFFFFFFFFFFF027
 abbrev pub pmbsrWritableMask : ℕ
-pmbsrWritableMask = 0x00FFFFFFFC0EFFFF
+pmbsrWritableMask = 0x00FFFFFFFC0FFFFF
 abbrev pub mdcrEl2TpmsBit : ℕ
 mdcrEl2TpmsBit = 0x4000
 abbrev pub idAa64Dfr0PmsVerShift : ℕ
