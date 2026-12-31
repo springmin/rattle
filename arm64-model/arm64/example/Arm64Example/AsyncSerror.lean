@@ -109,3 +109,48 @@ theorem async_serror_service_helpers :
     r.sys.currentEl = .el1 ∧ r.cpu.pc = 0x400380 ∧
     r.serrorPending = false ∧ r.sys.elrEl1 = 0x2000 := by
   decide +kernel
+
+theorem scr_tmea_masked_serror_routing :
+    let base (el : ExceptionLevel) : MachineState :=
+      let m := asyncSerrorBase el
+      { m with sys := { m.sys with
+          pstate := { m.sys.pstate with a := true }
+          scrEl3 := scrTmeaBit } }
+    let rEl1 := deliverPendingPhysicalSerror (injectAsyncSerror (base .el1))
+    let rEl0 := deliverPendingPhysicalSerror (injectAsyncSerror (base .el0))
+    let rEl2 := deliverPendingPhysicalSerror (injectAsyncSerror (base .el2))
+    let mEl1Amo := base .el1
+    let mEl1Amo := { mEl1Amo with
+      sys := { mEl1Amo.sys with hcrEl2 := hcrAmoBit } }
+    let rEl1Amo := deliverPendingPhysicalSerror
+      (injectAsyncSerror mEl1Amo)
+    let mEl0Tge := base .el0
+    let mEl0Tge := { mEl0Tge with
+      sys := { mEl0Tge.sys with hcrEl2 := hcrE2hBit ||| hcrTgeBit } }
+    let rEl0Tge := deliverPendingPhysicalSerror
+      (injectAsyncSerror mEl0Tge)
+    let mEl0Amo := base .el0
+    let mEl0Amo := { mEl0Amo with
+      sys := { mEl0Amo.sys with hcrEl2 := hcrAmoBit } }
+    let rEl0Amo := deliverPendingPhysicalSerror
+      (injectAsyncSerror mEl0Amo)
+    let mOff := asyncSerrorBase .el1
+    let mOff := { mOff with
+      sys := { mOff.sys with pstate := { mOff.sys.pstate with a := true } } }
+    let rOff := deliverPendingPhysicalSerror (injectAsyncSerror mOff)
+    rEl1.sys.currentEl = .el3 ∧ rEl1.cpu.pc = 0x600580 ∧
+    rEl1.sys.elrEl3 = 0x2000 ∧ rEl1.serrorPending = false ∧
+    rEl1.sys.pstate.a = true ∧
+    rEl0.sys.currentEl = .el3 ∧ rEl0.cpu.pc = 0x600580 ∧
+    rEl0.sys.elrEl3 = 0x2000 ∧ rEl0.serrorPending = false ∧
+    rEl2.sys.currentEl = .el3 ∧ rEl2.cpu.pc = 0x600580 ∧
+    rEl2.sys.elrEl3 = 0x2000 ∧ rEl2.serrorPending = false ∧
+    rEl1Amo.sys.currentEl = .el2 ∧ rEl1Amo.cpu.pc = 0x800580 ∧
+    rEl1Amo.sys.elrEl2 = 0x2000 ∧ rEl1Amo.serrorPending = false ∧
+    rEl0Tge.sys.currentEl = .el2 ∧ rEl0Tge.cpu.pc = 0x800580 ∧
+    rEl0Tge.sys.elrEl2 = 0x2000 ∧ rEl0Tge.serrorPending = false ∧
+    rEl0Amo.sys.currentEl = .el2 ∧ rEl0Amo.cpu.pc = 0x800580 ∧
+    rEl0Amo.sys.elrEl2 = 0x2000 ∧ rEl0Amo.serrorPending = false ∧
+    rOff.sys.currentEl = .el1 ∧ rOff.cpu.pc = 0x2000 ∧
+    rOff.serrorPending = true := by
+  native_decide

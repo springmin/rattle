@@ -207,3 +207,34 @@ theorem vhe_msr_mrs_exec_redirection :
     s2.cpu.pc = 0x2008 ∧ s2.cpu.getReg (x 1) = 0x55 ∧
     s2.sys.sctlrEl1 = 0 := by
   native_decide
+
+theorem scr_tmea_sync_external_abort_routing :
+    scrTmeaBit = 0x8000000000000 ∧
+    let aState (el : ExceptionLevel) (hcr scr : UInt64) : MachineState :=
+      let m := teaState el hcr scr
+      { m with sys := { m.sys with pstate := { m.sys.pstate with a := true } } }
+    syncExternalAbortTarget (aState .el0 0 scrTmeaBit) = .el3 ∧
+    syncExternalAbortTarget (aState .el1 0 scrTmeaBit) = .el3 ∧
+    syncExternalAbortTarget (aState .el2 0 scrTmeaBit) = .el3 ∧
+    syncExternalAbortTarget (aState .el3 0 scrTmeaBit) = .el3 ∧
+    syncExternalAbortTarget (aState .el1 hcrTeaBit scrTmeaBit) = .el2 ∧
+    syncExternalAbortTarget (aState .el0 hcrTeaBit scrTmeaBit) = .el2 ∧
+    syncExternalAbortTarget
+      (aState .el0 (hcrE2hBit ||| hcrTgeBit) scrTmeaBit) = .el2 ∧
+    syncExternalAbortTarget (teaState .el1 0 scrTmeaBit) = .el1 ∧
+    syncExternalAbortTarget (teaState .el2 0 scrTmeaBit) = .el2 ∧
+    syncExternalAbortTarget (aState .el1 0 0) = .el1 ∧
+    let rEl1 := takeSynchronousExternalAbort
+      (aState .el1 0 scrTmeaBit) (dataAbortEsr .externalAbort) 0x1234
+    let rEl2 := takeSynchronousExternalAbort
+      (aState .el2 0 scrTmeaBit) (dataAbortEsr .externalAbort) 0x5678
+    let rTea := takeSynchronousExternalAbort
+      (aState .el1 hcrTeaBit scrTmeaBit) (dataAbortEsr .externalAbort) 0
+    rEl1.sys.currentEl = .el3 ∧ rEl1.cpu.pc = 0x600400 ∧
+    rEl1.sys.elrEl3 = 0x2000 ∧
+    rEl1.sys.esrEl3 = 0x90000010 ∧ rEl1.sys.farEl3 = 0x1234 ∧
+    rEl2.sys.currentEl = .el3 ∧ rEl2.cpu.pc = 0x600400 ∧
+    rEl2.sys.elrEl3 = 0x2000 ∧
+    rEl2.sys.esrEl3 = 0x90000010 ∧ rEl2.sys.farEl3 = 0x5678 ∧
+    rTea.sys.currentEl = .el2 ∧ rTea.cpu.pc = 0x800400 := by
+  native_decide
