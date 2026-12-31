@@ -6325,3 +6325,17 @@ abbrev pub speContextRecordBytes : ℕ
 speContextRecordBytes = 24
 abbrev pub speContextHeader : ℕ
 speContextHeader = 0x64
+
+-- FEAT_EBEP PMU Profiling exception control constants.
+abbrev pub pmecrPmeeShift : ℕ
+pmecrPmeeShift = 0
+abbrev pub pmecrPmeeMask : ℕ
+pmecrPmeeMask = 3
+abbrev pub pmecrKpmeBit : ℕ
+pmecrKpmeBit = 4
+abbrev pub mdcrPmeeShift : ℕ
+mdcrPmeeShift = 40
+abbrev pub mdcrPmeeMask : ℕ
+mdcrPmeeMask = 0x30000000000
+abbrev pub esrProfilingPmu : ℕ
+esrProfilingPmu = 0xF6000000

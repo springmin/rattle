@@ -82,7 +82,7 @@ def deliverPendingVirtualInterrupt (m : MachineState) : MachineState :=
     interrupts are serviced. -/
 def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let mPmu := speServicePending (speAdvanceTick
-    (amuAdvanceTick (pmuRaiseIrqIfPending (pmuAdvanceTick m delta)) delta) delta)
+    (amuAdvanceTick (pmuServicePending (pmuAdvanceTick m delta)) delta) delta)
   let timer' := mPmu.timer.advance delta
   let vtimer' := mPmu.vtimer.advance delta
   let m0 := syncPhysicalTimerStatus

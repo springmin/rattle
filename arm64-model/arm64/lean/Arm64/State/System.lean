@@ -456,6 +456,11 @@ def pmuInstrRetiredEvent : UInt64 := 0x0008
 def pmuCpuCyclesEvent : UInt64 := 0x0011
 def pmuIrqNum : Nat := 23
 def pmuPmuserenrWritableMask : UInt64 := 0xF
+def pmecrPmeeShift : Nat := 0
+def pmecrPmeeMask : UInt64 := 3
+def pmecrKpmeBit : UInt64 := (1 : UInt64) <<< 2
+def mdcrPmeeShift : Nat := 40
+def mdcrPmeeMask : UInt64 := (3 : UInt64) <<< 40
 
 private def pmuListSetAux : List UInt64 → Nat → UInt64 → List UInt64
   | [], _, _ => []
@@ -4641,6 +4646,71 @@ def speServicePending (m : MachineState) : MachineState :=
   match speProfilingExceptionTarget? m1 with
   | some target => speTakeProfilingException m1 target
   | none => m1
+
+/-- Select the effective FEAT_EBEP PMEE field by walking MDCR_EL3, MDCR_EL2
+    and PMECR_EL1 delegation (0b01). Reserved encodings are treated as the
+    disabled (0b00) state in this model. -/
+def pmuSelectedPmee (m : MachineState) : UInt64 :=
+  let p3 := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
+  if p3 == 0 || p3 == 3 then p3
+  else if p3 == 1 then
+    let p2 := (m.sys.mdcrEl2 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
+    if p2 == 0 || p2 == 3 then p2
+    else if p2 == 1 then
+      let p1 := m.sys.fgt2.pmecrEl1 &&& 3
+      if p1 == 3 then 3 else if p1 == 2 then 2 else 0
+    else 0
+  else 0
+
+/-- Target EL of a PMU Profiling exception when FEAT_EBEP PMEE selects it. -/
+def pmuExceptionTarget? (m : MachineState) : Option ExceptionLevel :=
+  if pmuSelectedPmee m != 3 then none
+  else
+    let p3 := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
+    if p3 == 3 then some .el3
+    else
+      let p2 := (m.sys.mdcrEl2 >>> UInt64.ofNat mdcrPmeeShift) &&& 3
+      if p2 == 3 then some .el2
+      else if effectiveTge m then some .el2 else some .el1
+
+def pmuElRank : ExceptionLevel → Nat
+  | .el0 => 0 | .el1 => 1 | .el2 => 2 | .el3 => 3
+
+/-- PMU Profiling exception masking: lower target EL is masked, same-EL
+    requires PMECR_EL1.KPME=1 and PSTATE.PM=0. -/
+def pmuExceptionMasked (m : MachineState) (target : ExceptionLevel) : Bool :=
+  let srcEl := m.sys.currentEl
+  if pmuElRank target < pmuElRank srcEl then true
+  else if target == srcEl then
+    (m.sys.fgt2.pmecrEl1 &&& pmecrKpmeBit) == 0 || m.sys.pstate.pm
+  else false
+
+/-- Service a pending PMU overflow according to FEAT_EBEP PMEE: raise PMUIRQ
+    when PMEE selects interrupt mode, take a PMU Profiling exception
+    (EC=0x3D, FSC=0) when enabled and unmasked, or suppress both when PMEE=10
+    or the exception is masked. -/
+def pmuServicePending (m : MachineState) : MachineState :=
+  if !pmuInterruptPending m then m
+  else
+    let pmee := pmuSelectedPmee m
+    if pmee == 3 then
+      match pmuExceptionTarget? m with
+      | some target =>
+          if pmuExceptionMasked m target then m
+          else
+            let source :=
+              if m.sys.currentEl == target then svcSource m.sys.pstate
+              else .lowerA64
+            let esr := esrForProfilingException 0 false
+            match target with
+            | .el3 => takeExceptionToEl3 m .synchronous source esr
+            | .el2 => takeExceptionToEl2 m .synchronous source esr
+            | .el1 => takeExceptionToEl1 m .synchronous source esr
+            | .el0 => m
+      | none => m
+    else if pmee == 0 then
+      { m with gic := m.gic.raiseIrq pmuIrqNum }
+    else m
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=

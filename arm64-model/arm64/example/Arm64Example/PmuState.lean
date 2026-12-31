@@ -175,3 +175,77 @@ theorem pmu_exec_event_registers :
     r.cpu.getReg (x 4) = 0xF801 ∧
     readSysReg r (.pmevcntr 5) = 0xA5 := by
   native_decide
+
+def pmuExcBase (el : ExceptionLevel) : MachineState :=
+  { cpu := { pc := 0x2000 }
+    sys := { currentEl := el
+             pstate := { el := el }
+             vbarEl1 := 0x400000
+             vbarEl2 := 0x800000
+             vbarEl3 := 0x600000
+             pmovssetEl0 := 1
+             pmintensetEl1 := 1 } }
+
+def pmuExcWith (el : ExceptionLevel) (mdcr3 mdcr2 pmecr : UInt64)
+    (pm : Bool := false) : MachineState :=
+  let m := writeSysReg (pmuExcBase el) .mdcrEl3 mdcr3
+  let m := writeSysReg m .mdcrEl2 mdcr2
+  let m := writeSysReg m .pmecrEl1 pmecr
+  { m with sys := { m.sys with pstate := { m.sys.pstate with pm := pm } } }
+
+theorem pmu_profiling_exception_and_pmee :
+    let m1 := pmuExcWith .el1 ((1 : UInt64) <<< 40) ((1 : UInt64) <<< 40) 7
+    let el1Exc := pmuServicePending m1
+    let kpmeMasked := pmuServicePending
+      (pmuExcWith .el1 ((1 : UInt64) <<< 40) ((1 : UInt64) <<< 40) 3)
+    let pmMasked := pmuServicePending
+      (pmuExcWith .el1 ((1 : UInt64) <<< 40) ((1 : UInt64) <<< 40) 7 true)
+    let el0Exc := pmuServicePending
+      (pmuExcWith .el0 ((1 : UInt64) <<< 40) ((1 : UInt64) <<< 40) 7)
+    let tgeBase := pmuExcWith .el0 ((1 : UInt64) <<< 40)
+      ((1 : UInt64) <<< 40) 7
+    let tgeState := { tgeBase with
+      sys := { tgeBase.sys with hcrEl2 := hcrTgeBit } }
+    let tgeExc := pmuServicePending tgeState
+    let el2Exc := pmuServicePending
+      (pmuExcWith .el1 ((1 : UInt64) <<< 40) ((3 : UInt64) <<< 40) 0)
+    let el3Exc := pmuServicePending
+      (pmuExcWith .el1 ((3 : UInt64) <<< 40) 0 0)
+    let irqState := pmuServicePending (pmuExcWith .el1 0 0 0)
+    let offState := pmuServicePending
+      (pmuExcWith .el1 ((1 : UInt64) <<< 40) ((1 : UInt64) <<< 40) 2)
+    el1Exc.sys.currentEl = .el1 ∧
+    el1Exc.sys.esrEl1 = esrForProfilingException 0 false ∧
+    el1Exc.sys.elrEl1 = 0x2000 ∧
+    el1Exc.cpu.pc = 0x400000 ∧
+    el1Exc.sys.pstate.pm = true ∧
+    el1Exc.gic.pendingIrq? = none ∧
+    kpmeMasked.sys.currentEl = .el1 ∧ kpmeMasked.cpu.pc = 0x2000 ∧
+    kpmeMasked.sys.esrEl1 = 0 ∧ kpmeMasked.gic.pendingIrq? = none ∧
+    pmMasked.sys.currentEl = .el1 ∧ pmMasked.cpu.pc = 0x2000 ∧
+    pmMasked.sys.esrEl1 = 0 ∧ pmMasked.gic.pendingIrq? = none ∧
+    el0Exc.sys.currentEl = .el1 ∧
+    el0Exc.sys.esrEl1 = esrForProfilingException 0 false ∧
+    el0Exc.sys.elrEl1 = 0x2000 ∧
+    el0Exc.cpu.pc = 0x400400 ∧
+    el0Exc.sys.pstate.pm = true ∧
+    el0Exc.sys.spsrEl1.el = .el0 ∧
+    tgeExc.sys.currentEl = .el2 ∧
+    tgeExc.sys.esrEl2 = esrForProfilingException 0 false ∧
+    tgeExc.cpu.pc = 0x800400 ∧
+    el2Exc.sys.currentEl = .el2 ∧
+    el2Exc.sys.esrEl2 = esrForProfilingException 0 false ∧
+    el2Exc.sys.elrEl2 = 0x2000 ∧
+    el2Exc.cpu.pc = 0x800400 ∧
+    el2Exc.sys.pstate.pm = true ∧
+    el3Exc.sys.currentEl = .el3 ∧
+    el3Exc.sys.esrEl3 = esrForProfilingException 0 false ∧
+    el3Exc.sys.elrEl3 = 0x2000 ∧
+    el3Exc.cpu.pc = 0x600400 ∧
+    el3Exc.sys.pstate.pm = true ∧
+    irqState.sys.currentEl = .el1 ∧ irqState.cpu.pc = 0x2000 ∧
+    irqState.sys.esrEl1 = 0 ∧
+    irqState.gic.pendingIrq? = some 23 ∧
+    offState.sys.currentEl = .el1 ∧ offState.cpu.pc = 0x2000 ∧
+    offState.sys.esrEl1 = 0 ∧ offState.gic.pendingIrq? = none := by
+  native_decide
