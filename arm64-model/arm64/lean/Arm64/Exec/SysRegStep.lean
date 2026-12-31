@@ -297,6 +297,10 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
       if (m.sys.oslarEl1 &&& 1) != 0 then
         m.sys.debug.oseccrEl1 &&& dccDataMask
       else 0
+  | .mdrarEl1 => m.sys.debug.mdrarEl1
+  | .dbgauthstatusEl1 => dbgAuthStatusValue
+  | .dbgclaimsetEl1 => (0xFF : UInt64)
+  | .dbgclaimclrEl1 => m.sys.debug.dbgClaimEl1 &&& dbgClaimMask
   | .dbgbvr n => m.sys.debug.bvr.getD n.toNat 0
   | .dbgbcr n => m.sys.debug.bcr.getD n.toNat 0
   | .dbgwvr n => m.sys.debug.wvr.getD n.toNat 0
@@ -990,6 +994,15 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         { m with sys := { m.sys with debug := { m.sys.debug with
             oseccrEl1 := v &&& dccDataMask } } }
       else m
+  | .mdrarEl1 | .dbgauthstatusEl1 => m
+  | .dbgclaimsetEl1 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          dbgClaimEl1 := (m.sys.debug.dbgClaimEl1 |||
+            (v &&& dbgClaimMask)) &&& dbgClaimMask } } }
+  | .dbgclaimclrEl1 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          dbgClaimEl1 := (m.sys.debug.dbgClaimEl1 &&&
+            ~~~(v &&& dbgClaimMask)) &&& dbgClaimMask } } }
   | .dbgbvr n =>
       { m with sys := { m.sys with debug := m.sys.debug.setBvr n.toNat v } }
   | .dbgbcr n =>

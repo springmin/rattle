@@ -125,6 +125,10 @@ pub data SysRegId : Type 0 where
   osdtrrxEl1 : SysRegId
   osdtrtxEl1 : SysRegId
   oseccrEl1 : SysRegId
+  mdrarEl1 : SysRegId
+  dbgclaimsetEl1 : SysRegId
+  dbgclaimclrEl1 : SysRegId
+  dbgauthstatusEl1 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -459,6 +463,10 @@ sysRegCode dbgdtrtxEl0 = 0xD5330500
 sysRegCode osdtrrxEl1 = 0xD5300040
 sysRegCode osdtrtxEl1 = 0xD5300340
 sysRegCode oseccrEl1 = 0xD5300640
+sysRegCode mdrarEl1 = 0xD5301000
+sysRegCode dbgclaimsetEl1 = 0xD53078C0
+sysRegCode dbgclaimclrEl1 = 0xD53079C0
+sysRegCode dbgauthstatusEl1 = 0xD5307EC0
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1602,6 +1610,10 @@ abbrev pub mdccsrTxFullBit : ℕ
 mdccsrTxFullBit = 0x20000000
 abbrev pub dccDataMask : ℕ
 dccDataMask = 0xFFFFFFFF
+abbrev pub dbgClaimMask : ℕ
+dbgClaimMask = 0xFF
+abbrev pub dbgAuthStatusValue : ℕ
+dbgAuthStatusValue = 0xFF
 abbrev pub dbgMdscrKdeBit : ℕ
 dbgMdscrKdeBit = 0x2000
 abbrev pub dbgMdscrMdeBit : ℕ

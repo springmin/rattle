@@ -224,6 +224,9 @@ structure DebugRegs where
   txFull : Bool := false
   /-- OS Lock debug exception catch control register. -/
   oseccrEl1 : UInt64 := 0
+  /-- Debug ROM address register and 8-bit CLAIM tag state. -/
+  mdrarEl1 : UInt64 := 0
+  dbgClaimEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- PMU event counter/event type storage and clock-divider phase, plus
@@ -1400,6 +1403,8 @@ def mdccintWritableMask : UInt64 := mdccintRxBit ||| mdccintTxBit
 def mdccsrRxFullBit : UInt64 := (1 : UInt64) <<< 30
 def mdccsrTxFullBit : UInt64 := (1 : UInt64) <<< 29
 def dccDataMask : UInt64 := 0xFFFFFFFF
+def dbgClaimMask : UInt64 := 0xFF
+def dbgAuthStatusValue : UInt64 := 0xFF
 def dbgBcrEnableBit : UInt64 := 1
 def dbgBcrBasShift : Nat := 5
 def dbgBcrPrivilegeEl1 : UInt64 := 1
@@ -4139,6 +4144,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .mdccintEl1 | .osdtrrxEl1 | .osdtrtxEl1 | .oseccrEl1
+  | .mdrarEl1 | .dbgclaimsetEl1 | .dbgclaimclrEl1 | .dbgauthstatusEl1
   | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
@@ -4543,6 +4549,8 @@ def fgtWriteBit? : SysRegId → Option Nat
 /-- Fine-grained debug/PMU read trap bits in HDFGRTR_EL2. -/
 def fgtDebugReadBit? : SysRegId → Option Nat
   | .mdscrEl1 => some 4
+  | .dbgclaimsetEl1 | .dbgclaimclrEl1 => some 5
+  | .dbgauthstatusEl1 => some 6
   | .dbgprcrEl1 => some 7
   | .oslsrEl1 => some 9
   | .oseccrEl1 => some 10
@@ -4561,6 +4569,7 @@ def fgtDebugReadBit? : SysRegId → Option Nat
 /-- Fine-grained debug/PMU write trap bits in HDFGWTR_EL2. -/
 def fgtDebugWriteBit? : SysRegId → Option Nat
   | .mdscrEl1 => some 4
+  | .dbgclaimsetEl1 | .dbgclaimclrEl1 => some 5
   | .dbgprcrEl1 => some 7
   | .oslarEl1 => some 8
   | .oseccrEl1 => some 10
@@ -4597,6 +4606,7 @@ def isDebugOsLockReg : SysRegId → Bool
 
 def isGeneralDebugReg : SysRegId → Bool
   | .mdscrEl1 | .dbgprcrEl1 | .oseccrEl1
+  | .dbgclaimsetEl1 | .dbgclaimclrEl1 | .dbgauthstatusEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _ => true
   | _ => false
 
@@ -4636,6 +4646,13 @@ def mdcrDebugTrapTarget? (m : MachineState) (id : SysRegId) :
     | .toEl2 => some .toEl2
     | .toEl3 => some .toEl3
     | .none => none
+  else if id == .mdrarEl1 then
+    if (el == .el0 || el == .el1) &&
+        ((m.sys.mdcrEl2 &&& (mdcrTdraBit ||| mdcrTdeBit)) != 0 ||
+          effectiveTge m) then some .toEl2
+    else if el != .el3 &&
+        (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then some .toEl3
+    else none
   else if isDebugOsLockReg id then
     if (el == .el0 || el == .el1) &&
         ((m.sys.mdcrEl2 &&& (mdcrTdosaBit ||| mdcrTdeBit)) != 0 ||
