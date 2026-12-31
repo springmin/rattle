@@ -26,13 +26,13 @@ theorem brbe_register_encodings :
   decide +kernel
 
 theorem brbe_id_profile :
-    Chip.neoverseN2.idExtRegs.idAa64Dfr0El1 = 0x0010000000000006 ∧
+    Chip.neoverseN2.idExtRegs.idAa64Dfr0El1 = 0x0010000100000006 ∧
     ((Chip.neoverseN2.idExtRegs.idAa64Dfr0El1 >>> 52) &&& 0xF) = 1 ∧
     ((Chip.cortexA53.idExtRegs.idAa64Dfr0El1 >>> 52) &&& 0xF) = 0 ∧
     Chip.neoverseN2.hasFeature .brbe ∧
     !Chip.cortexA53.hasFeature .brbe ∧
     Chip.neoverseN2.readSysReg? .idAa64Dfr0El1 =
-      some 0x0010000000000006 ∧
+      some 0x0010000100000006 ∧
     Chip.cortexA53.readSysReg? .idAa64Dfr0El1 = some 6 := by
   native_decide
 

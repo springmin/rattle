@@ -244,6 +244,15 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .brbfcrEl1 => m.sys.fgt2.brbfcrEl1 &&& brbfcrWritableMask
   | .brbidr0El1 => brbIdr0Value
   | .brbtsEl1 => m.sys.fgt2.brbtsEl1
+  | .pmscrEl1 =>
+      (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.pmscrEl2 else m.sys.fgt2.pmscrEl1) &&& pmscrWritableMask
+  | .pmscrEl2 => m.sys.fgt2.pmscrEl2 &&& pmscrWritableMask
+  | .pmblimitrEl1 => m.sys.fgt2.pmblimitrEl1 &&& pmblimitrWritableMask
+  | .pmbptrEl1 => m.sys.fgt2.pmbptrEl1
+  | .pmbsrEl1 => m.sys.fgt2.pmbsrEl1 &&& pmbsrWritableMask
+  | .pmbidrEl1 => pmbidrValue
+  | .pmsidrEl1 => pmsidrValue
   | .pmevcntr n => pmuEventCounterValue m n.toNat
   | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
   | .pmxevcntrEl0 =>
@@ -843,6 +852,27 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .brbtsEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with brbtsEl1 := v } } }
+  | .pmscrEl1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with pmscrEl2 := v &&& pmscrWritableMask } } }
+      else
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with pmscrEl1 := v &&& pmscrWritableMask } } }
+  | .pmscrEl2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmscrEl2 := v &&& pmscrWritableMask } } }
+  | .pmblimitrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with
+              pmblimitrEl1 := v &&& pmblimitrWritableMask } } }
+  | .pmbptrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmbptrEl1 := v } } }
+  | .pmbsrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmbsrEl1 := v &&& pmbsrWritableMask } } }
+  | .pmbidrEl1 | .pmsidrEl1 => m
   | .pmevcntr n => pmuSetEventCounter m n.toNat v
   | .pmevtyper n => pmuSetEventType m n.toNat v
   | .pmxevcntrEl0 =>
@@ -1118,6 +1148,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isMpamSysReg id && mpamUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isBrbSysReg id && brbUndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isSpeSysReg id && speUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })

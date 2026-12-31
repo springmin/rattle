@@ -6151,4 +6151,34 @@ brbHdfgrtrBrbdataBit = 61
 abbrev pub idAa64Dfr0BrbeShift : ℕ
 idAa64Dfr0BrbeShift = 52
 abbrev pub chipNeoverseN2Dfr0 : ℕ
-chipNeoverseN2Dfr0 = 0x0010000000000006
+chipNeoverseN2Dfr0 = 0x0010000100000006
+
+-- FEAT_SPE v1.0 subset register codes, ID values, masks and trap bits.
+abbrev pub pmscrEl1Code : ℕ
+pmscrEl1Code = 0xD5389900
+abbrev pub pmscrEl2Code : ℕ
+pmscrEl2Code = 0xD53C9900
+abbrev pub pmblimitrEl1Code : ℕ
+pmblimitrEl1Code = 0xD5389A00
+abbrev pub pmbptrEl1Code : ℕ
+pmbptrEl1Code = 0xD5389A20
+abbrev pub pmbsrEl1Code : ℕ
+pmbsrEl1Code = 0xD5389A60
+abbrev pub pmbidrEl1Code : ℕ
+pmbidrEl1Code = 0xD5389AE0
+abbrev pub pmsidrEl1Code : ℕ
+pmsidrEl1Code = 0xD53899E0
+abbrev pub pmbidrValue : ℕ
+pmbidrValue = 0x120
+abbrev pub pmsidrValue : ℕ
+pmsidrValue = 0x3844F
+abbrev pub pmscrWritableMask : ℕ
+pmscrWritableMask = 0xFB
+abbrev pub pmblimitrWritableMask : ℕ
+pmblimitrWritableMask = 0xFFFFFFFFFFFFF007
+abbrev pub pmbsrWritableMask : ℕ
+pmbsrWritableMask = 0x00FFFFFFFC0EFFFF
+abbrev pub mdcrEl2TpmsBit : ℕ
+mdcrEl2TpmsBit = 0x4000
+abbrev pub idAa64Dfr0PmsVerShift : ℕ
+idAa64Dfr0PmsVerShift = 32

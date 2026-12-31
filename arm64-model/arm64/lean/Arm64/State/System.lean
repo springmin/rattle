@@ -169,6 +169,12 @@ structure Fgt2Regs where
   brbcrEl2 : UInt64 := 0
   brbfcrEl1 : UInt64 := 0
   brbtsEl1 : UInt64 := 0
+  /-- FEAT_SPE statistical profiling control/buffer state. -/
+  pmscrEl1 : UInt64 := 0
+  pmscrEl2 : UInt64 := 0
+  pmblimitrEl1 : UInt64 := 0
+  pmbptrEl1 : UInt64 := 0
+  pmbsrEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -705,6 +711,14 @@ def brbSbrbeShift : Nat := 32
 def brbHdfgrtrBrbidrBit : Nat := 59
 def brbHdfgrtrBrbctlBit : Nat := 60
 def brbHdfgrtrBrbdataBit : Nat := 61
+
+/-- FEAT_SPE v1.0 subset constants: ID values, writable masks and trap bits. -/
+def pmbidrValue : UInt64 := 0x120
+def pmsidrValue : UInt64 := 0x3844F
+def pmscrWritableMask : UInt64 := 0xFB
+def pmblimitrWritableMask : UInt64 := 0xFFFFFFFFFFFFF007
+def pmbsrWritableMask : UInt64 := 0x00FFFFFFFC0EFFFF
+def mdcrEl2TpmsBit : UInt64 := (1 : UInt64) <<< 14
 
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
@@ -3190,7 +3204,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -3217,7 +3231,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
   | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
-  | .brbcrEl2 => .el2
+  | .brbcrEl2 | .pmscrEl2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
@@ -3950,6 +3964,75 @@ def brbTrapTarget (m : MachineState) (id : SysRegId)
   else if brbSbrbeTrapsToEl3 m then .toEl3
   else .none
 
+def isSpeSysReg : SysRegId → Bool
+  | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
+  | .pmbidrEl1 | .pmsidrEl1 => true
+  | _ => false
+
+/-- Architectural UNDEFINED access checks for FEAT_SPE controls: EL0 has no
+    access, PMBIDR0/PMSIDR are read-only, PMSCR_EL2 is EL2+ only, and the
+    remaining SPE registers are EL1+ only. -/
+def speUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  let el := m.sys.currentEl
+  match id with
+  | .pmbidrEl1 | .pmsidrEl1 => isWrite || el == .el0
+  | .pmscrEl2 => el == .el0 || el == .el1
+  | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 => el == .el0
+  | _ => false
+
+/-- FEAT_FGT HDFGRTR_EL2/HDFGWTR_EL2 traps for EL1 SPE accesses (active-high
+    trap bits): PMSCR_EL1 26, PMBSR_EL1 25, PMBPTR_EL1 24, PMBLIMITR_EL1 23,
+    PMSIDR_EL1 30 and PMBIDR_EL1 63. -/
+def speFgtTrapsToEl2 (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  if m.sys.currentEl != .el1 || !fgtActive m then false
+  else
+    let nBit? : Option Nat :=
+      match id with
+      | .pmbidrEl1 => if isWrite then none else some 63
+      | .pmsidrEl1 => if isWrite then none else some 30
+      | .pmscrEl1 => some 26
+      | .pmbsrEl1 => some 25
+      | .pmbptrEl1 => some 24
+      | .pmblimitrEl1 => some 23
+      | _ => none
+    match nBit? with
+    | some b =>
+        let reg := if isWrite then m.sys.hdfgwtrEl2 else m.sys.hdfgrtrEl2
+        ((reg >>> UInt64.ofNat b) &&& 1) != 0
+    | none => false
+
+def speMdcrEl2TrapsToEl2 (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  if m.sys.currentEl != .el1 then false
+  else
+    let tpms := (m.sys.mdcrEl2 &&& mdcrEl2TpmsBit) != 0
+    let e2pb := (m.sys.mdcrEl2 >>> 12) &&& 3
+    match id with
+    | .pmscrEl1 => tpms
+    | .pmsidrEl1 => !isWrite && tpms
+    | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 => e2pb == 0 || e2pb == 2
+    | _ => false
+
+/-- MDCR_EL3.NSPB (bits [13:12]) without FEAT_RME: 00/10 trap all EL1/EL2
+    accesses, 01 traps Non-secure, 11 traps Secure. -/
+def speNspbTrapsToEl3 (m : MachineState) : Bool :=
+  let nspb := (m.sys.mdcrEl3 >>> 12) &&& 3
+  if nspb == 0 || nspb == 2 then true
+  else if nspb == 1 then m.sys.security == .nonSecure
+  else m.sys.security == .secure
+
+def speTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isSpeSysReg id || el == .el3 then .none
+  else if el == .el1 && speFgtTrapsToEl2 m id isWrite then .toEl2
+  else if el == .el1 && speMdcrEl2TrapsToEl2 m id isWrite then .toEl2
+  else if id != .pmbidrEl1 && (el == .el1 || el == .el2) &&
+      speNspbTrapsToEl3 m then .toEl3
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -3958,6 +4041,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isAmuVoffSysReg id then amuVoffTrapTarget m id
   else if isMpamSysReg id then mpamTrapTarget m id
   else if isBrbSysReg id then brbTrapTarget m id isWrite
+  else if isSpeSysReg id then speTrapTarget m id isWrite
   else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3

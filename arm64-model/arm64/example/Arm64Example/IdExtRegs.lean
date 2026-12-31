@@ -31,8 +31,9 @@ def idExtProfileCheck : Bool :=
   let a53 := Chip.cortexA53.idExtRegs
   let a64fx := Chip.fujitsuA64fx.idExtRegs
   n2.idAa64Pfr1El1 == 0x1000000100 &&
-  n2.idAa64Dfr0El1 == 0x0010000000000006 &&
+  n2.idAa64Dfr0El1 == 0x0010000100000006 &&
   ((n2.idAa64Dfr0El1 >>> 52) &&& 0xF) == 1 &&
+  ((n2.idAa64Dfr0El1 >>> 32) &&& 0xF) == 1 &&
   n2.idAa64Isar1El1 == 0x0010010001101110 &&
   n2.idAa64Isar2El1 == 0x1000000111110 &&
   ((n2.idAa64Isar2El1 >>> 4) &&& 0xF) == 1 &&
