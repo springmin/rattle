@@ -690,6 +690,12 @@ abbrev pub scrEaseBit : ℕ
 scrEaseBit = 0x80000
 abbrev pub scrNmeaBit : ℕ
 scrNmeaBit = 0x100000
+abbrev pub scrEnDseBit : ℕ
+scrEnDseBit = 0x400000000000000
+abbrev pub scrDseBit : ℕ
+scrDseBit = 0x200000000000000
+abbrev pub esbEncoding : ℕ
+esbEncoding = 0xD503223F
 abbrev pub scrApkBit : ℕ
 scrApkBit = 0x10000
 abbrev pub scrApiBit : ℕ

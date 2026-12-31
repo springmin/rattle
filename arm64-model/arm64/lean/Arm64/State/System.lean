@@ -1562,6 +1562,9 @@ def scrRcwmaskenBit : UInt64 := (1 : UInt64) <<< 42
 def scrTmeaBit : UInt64 := (1 : UInt64) <<< 51
 def scrEaseBit : UInt64 := (1 : UInt64) <<< 19
 def scrNmeaBit : UInt64 := (1 : UInt64) <<< 20
+/-- FEAT_E3DSE delegated SError controls. -/
+def scrEnDseBit : UInt64 := (1 : UInt64) <<< 58
+def scrDseBit : UInt64 := (1 : UInt64) <<< 57
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -2314,6 +2317,66 @@ def virtualFiqPending (m : MachineState) : Bool :=
     HCRX_EL2.TMEA=1 with SCR_EL3.HXEn=1. -/
 def virtualSerrorPending (m : MachineState) : Bool :=
   virtualSerrorRoutingEnabled m && (m.sys.hcrEl2 &&& hcrVseBit) != 0
+
+/-- Effective SCR_EL3.EnDSE (FEAT_E3DSE): requires SCR_EL3.EA or TMEA. -/
+def effectiveEnDse (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrEnDseBit) != 0 &&
+    ((m.sys.scrEl3 &&& scrEaBit) != 0 ||
+      (m.sys.scrEl3 &&& scrTmeaBit) != 0)
+
+/-- Delegated SError pending from SCR_EL3.[EnDSE,DSE] below EL3. -/
+def delegatedSerrorPending (m : MachineState) : Bool :=
+  m.sys.currentEl != .el3 && effectiveEnDse m &&
+    (m.sys.scrEl3 &&& scrDseBit) != 0
+
+/-- Effective HCR_EL2.AMO used by the delegated SError target rules. -/
+def effectiveHcrAmo (m : MachineState) : Bool :=
+  if effectiveTge m then !effectiveHcrE2H m
+  else (m.sys.hcrEl2 &&& hcrAmoBit) != 0
+
+inductive DelegatedSerrorTarget where
+  | masked | toEl1 | toEl2
+deriving DecidableEq, Repr, Inhabited
+
+/-- FEAT_E3DSE delegated SError target and masking, following
+    AArch64_DelegatedSErrorTarget for the deterministic non-debug state. -/
+def delegatedSerrorTargetOf (m : MachineState) : DelegatedSerrorTarget :=
+  let el := m.sys.currentEl
+  if m.cpu.halted || el == .el3 then .masked
+  else
+    let effectiveAmo := effectiveHcrAmo m
+    let effectiveTge := effectiveTge m
+    let inHost := elIsInHost m el
+    let aMasked := m.sys.pstate.a
+    let masked0 :=
+      match el with
+      | .el2 => (!effectiveTge && !effectiveAmo) || aMasked
+      | .el1 | .el0 => !effectiveAmo && aMasked
+      | .el3 => true
+    if effectiveAmo && (el == .el0 || el == .el1) then .toEl2
+    else if hcrxTmeaEnabled m &&
+        ((el == .el1 && aMasked) ||
+          (el == .el0 && masked0 && !inHost)) then .toEl2
+    else if el == .el2 || inHost then
+      if !masked0 then .toEl2 else .masked
+    else if !masked0 then .toEl1
+    else .masked
+
+/-- Clear the pending delegated SError by clearing SCR_EL3.DSE. -/
+def clearDelegatedSerrorPending (m : MachineState) : MachineState :=
+  { m with sys := { m.sys with
+      scrEl3 := m.sys.scrEl3 &&& ~~~scrDseBit } }
+
+/-- AArch64 ESB instruction encoding (Hint #17). -/
+def esbEncoding : UInt32 := 0xD503223F
+
+/-- AArch64_dESBOperation for a masked delegated SError: clear SCR_EL3.DSE.
+    An unmasked pending delegated SError remains pending for exception entry. -/
+def esbOperation (m : MachineState) : MachineState :=
+  if delegatedSerrorPending m &&
+      delegatedSerrorTargetOf m == .masked then
+    clearDelegatedSerrorPending m
+  else m
 
 def virtualInterruptPending (m : MachineState) : Bool :=
   virtualSerrorPending m || virtualFiqPending m || virtualIrqPending m
@@ -3334,6 +3397,8 @@ def isrEl1Value (m : MachineState) : UInt64 :=
   let irqVirtualView := el == .el1 && (m.sys.hcrEl2 &&& hcrImoBit) != 0
   let fiqVirtualView := el == .el1 && (m.sys.hcrEl2 &&& hcrFmoBit) != 0
   let serrVirtualView := el == .el1 && virtualSerrorRoutingEnabled m
+  let serrDelegatedView :=
+    (el == .el1 || el == .el2) && effectiveEnDse m
   let gicNmiPending := m.gic.pendingNmi?.isSome
   let gicVlpiNmiPending := m.gic.pendingNmiVlpi?.isSome
   let gicIrqPending := gicNmiPending || m.gic.pendingIrq?.isSome
@@ -3351,7 +3416,9 @@ def isrEl1Value (m : MachineState) : UInt64 :=
   let fiqPend := if fiqVirtualView then virtualFiqPending m else gicFiqPending
   let fiqSuper := if fiqVirtualView then virtualFiqSuperpriority m else false
   let serrPend :=
-    if serrVirtualView then virtualSerrorPending m else m.serrorPending
+    if serrVirtualView then virtualSerrorPending m
+    else if serrDelegatedView then delegatedSerrorPending m
+    else m.serrorPending
   (if irqSuper then isrIsBit else 0) |||
     (if fiqSuper then isrFsBit else 0) |||
     (if serrPend then isrABit else 0) |||
@@ -3726,6 +3793,23 @@ def deliverPendingPhysicalSerror (m : MachineState) : MachineState :=
       else if m.sys.pstate.spSel then .currentSPx else .currentSP0
     let m' := clearAsyncSerrorPending m
     takeException m' .serror source
+
+/-- Deliver a pending delegated SError (SCR_EL3.[EnDSE,DSE]) to the target
+    selected by AArch64_DelegatedSErrorTarget, clearing SCR_EL3.DSE. -/
+def deliverPendingDelegatedSerror (m : MachineState) : MachineState :=
+  if !delegatedSerrorPending m then m
+  else
+    match delegatedSerrorTargetOf m with
+    | .masked => m
+    | .toEl2 =>
+        let m' := clearDelegatedSerrorPending m
+        let source : ExceptionSource :=
+          if m.sys.currentEl == .el2 then svcSource m.sys.pstate
+          else .lowerA64
+        takeExceptionToEl2 m' .serror source
+    | .toEl1 =>
+        let m' := clearDelegatedSerrorPending m
+        takeExceptionToEl1 m' .serror (svcSource m.sys.pstate)
 
 
 /-- ESR value for an AArch64 SVC exception: EC=0x15, IL=1, ISS=imm16. -/

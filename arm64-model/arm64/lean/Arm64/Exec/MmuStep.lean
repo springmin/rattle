@@ -25,10 +25,11 @@ private def signedOfSize (v : UInt64) (size : Nat) : UInt64 :=
 
 private def mmuNextOk (m : MachineState) (pc : UInt64) : SystemOutcome :=
   let s : MachineState := { m with cpu := { m.cpu with pc := pc + 4 } }
+  let sEsb := if m.instructionWord == esbEncoding then esbOperation s else s
   let s' :=
     if dbgSoftwareStepActive m then
-      takeDebugException s (esrForSoftwareStep (dbgSameEl m))
-    else s
+      takeDebugException sEsb (esrForSoftwareStep (dbgSameEl m))
+    else sEsb
   .running (tickAndService s' 1)
 
 private inductive FaultLoadLane where

@@ -92,17 +92,20 @@ def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let gic1h :=
     if hypervisorPhysicalTimerPending m0 then gic1.raiseIrq 26 else gic1
   let m1 := { m0 with gic := gic1h }
-  if mPmu.virtGuestMode then
-    deliverPendingPhysical m1
-  else
-    let gic2 :=
-      if virtualTimerPending m1 && !virtualIrqRoutingEnabled m1 then
-        m1.gic.raiseIrq 27
-      else m1.gic
-    let gic2h :=
-      if hypervisorVirtualTimerPending m1 then gic2.raiseIrq 28 else gic2
-    let m2 := { m1 with gic := gic2h }
-    deliverPendingVirtualInterrupt (deliverPendingPhysical m2)
+  let higherSerrPending := m1.serrorPending || virtualSerrorPending m1
+  let mDone :=
+    if mPmu.virtGuestMode then
+      deliverPendingPhysical m1
+    else
+      let gic2 :=
+        if virtualTimerPending m1 && !virtualIrqRoutingEnabled m1 then
+          m1.gic.raiseIrq 27
+        else m1.gic
+      let gic2h :=
+        if hypervisorVirtualTimerPending m1 then gic2.raiseIrq 28 else gic2
+      let m2 := { m1 with gic := gic2h }
+      deliverPendingVirtualInterrupt (deliverPendingPhysical m2)
+  if higherSerrPending then mDone else deliverPendingDelegatedSerror mDone
 
 /-- ESR_EL2 value for a TLBI instruction trapped by HCR_EL2.TTLB (EC=0x18). -/
 def esrForTlbiTrap (isVa isInner : Bool) (rt : Reg) : UInt32 :=
@@ -1826,10 +1829,13 @@ def btiPreExecution (m : MachineState) : BtiPreOutcome :=
 /-- Finish a normally executed instruction, taking a software-step debug
     exception when MDSCR_EL1.SS is active. -/
 def finishNormalStep (mBefore mAfter : MachineState) : SystemOutcome :=
+  let mAfterEsb :=
+    if mBefore.instructionWord == esbEncoding then esbOperation mAfter
+    else mAfter
   let mDone :=
     if dbgSoftwareStepActive mBefore then
-      takeDebugException mAfter (esrForSoftwareStep (dbgSameEl mBefore))
-    else mAfter
+      takeDebugException mAfterEsb (esrForSoftwareStep (dbgSameEl mBefore))
+    else mAfterEsb
   .running (tickAndService mDone 1)
 
 /-- Implicit FEAT_GCS linkage action for BL/BLR, PAuth link branches, RET and
