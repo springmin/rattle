@@ -97,3 +97,83 @@ theorem hcr_tid3_el1_mmfr0_read_traps_el2 :
     r.sys.currentEl = .el2 ∧
     r.sys.esrEl2 = esrForSysRegTrap .idAa64Mmfr0El1 false (x 3) := by
   native_decide
+
+def scrTidState (el : ExceptionLevel) (scr hcr : UInt64) : MachineState :=
+  { sys := { currentEl := el, pstate := { el := el }, scrEl3 := scr,
+             hcrEl2 := hcr, vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+             vbarEl3 := 0x600000 } }
+
+theorem scr_tid3_tid5_traps :
+    scrTid3Bit = 0x400000 ∧
+    scrTid5Bit = 0x800000 ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid3Bit 0) .idAa64Pfr0El1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid3Bit 0) .idAa64Pfr0El1 true =
+      .none ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid3Bit hcrTid3Bit) .idAa64Pfr0El1
+      false = .toEl2 ∧
+    sysRegTrapTarget (scrTidState .el1 0 hcrTid3Bit) .idAa64Pfr0El1 false =
+      .toEl2 ∧
+    sysRegTrapTarget (scrTidState .el2 scrTid3Bit 0) .idAa64Pfr0El1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (scrTidState .el2 scrTid3Bit 0) .idAa64Pfr0El1 true =
+      .none ∧
+    sysRegTrapTarget (scrTidState .el3 scrTid3Bit 0) .idAa64Pfr0El1 false =
+      .none ∧
+    sysRegTrapTarget (scrTidState .el0 scrTid3Bit 0) .idAa64Pfr0El1 false =
+      .toEl1 ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid3Bit 0) .idPfr0El1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid3Bit hcrTid0Bit) .idPfr0El1
+      false = .toEl2 ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid3Bit 0) .gmidEl1 false =
+      .none ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid5Bit 0) .gmidEl1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid5Bit 0) .gmidEl1 true =
+      .none ∧
+    sysRegTrapTarget (scrTidState .el1 scrTid5Bit hcrTid5Bit) .gmidEl1 false =
+      .toEl2 ∧
+    sysRegTrapTarget (scrTidState .el2 scrTid5Bit 0) .gmidEl1 false =
+      .toEl3 ∧
+    sysRegTrapTarget (scrTidState .el3 scrTid5Bit 0) .gmidEl1 false =
+      .none ∧
+    sysRegTrapTarget (scrTidState .el0 scrTid5Bit 0) .gmidEl1 false =
+      .toEl1 := by
+  decide +kernel
+
+theorem scr_tid3_tid5_execution :
+    let m0 := tid3ReadState 0
+    let sEl1 := { m0 with sys := { m0.sys with scrEl3 := scrTid3Bit } }
+    let rEl1 := tid3Step sEl1
+    let sEl2 := { sEl1 with
+      sys := { sEl1.sys with
+        currentEl := .el2
+        pstate := { el := .el2 } } }
+    let rEl2 := tid3Step sEl2
+    let gmidMem :=
+      (Memory.zero.write32 0x2000 (encode (.mrs (x 0) .gmidEl1))).write32
+        0x2004 (encode .nop)
+    let sGmidEl1 : MachineState :=
+      { cpu := { pc := 0x2000, mem := gmidMem }
+        sys := { currentEl := .el1, pstate := { el := .el1 },
+                 scrEl3 := scrTid5Bit, vbarEl1 := 0x400000,
+                 vbarEl2 := 0x800000, vbarEl3 := 0x600000,
+                 mte := { gmidEl1 := 4 } } }
+    let rGmidEl1 := tid3Step sGmidEl1
+    let sGmidEl2 := { sGmidEl1 with
+      sys := { sGmidEl1.sys with
+        currentEl := .el2
+        pstate := { el := .el2 } } }
+    let rGmidEl2 := tid3Step sGmidEl2
+    rEl1.sys.currentEl = .el3 ∧ rEl1.cpu.pc = 0x600400 ∧
+    rEl1.sys.esrEl3 = esrForSysRegTrap .idAa64Pfr0El1 false (x 0) ∧
+    rEl1.cpu.getReg (x 0) = 0 ∧
+    rEl2.sys.currentEl = .el3 ∧ rEl2.cpu.pc = 0x600400 ∧
+    rEl2.sys.esrEl3 = esrForSysRegTrap .idAa64Pfr0El1 false (x 0) ∧
+    rGmidEl1.sys.currentEl = .el3 ∧ rGmidEl1.cpu.pc = 0x600400 ∧
+    rGmidEl1.sys.esrEl3 = esrForSysRegTrap .gmidEl1 false (x 0) ∧
+    rGmidEl1.cpu.getReg (x 0) = 0 ∧
+    rGmidEl2.sys.currentEl = .el3 ∧ rGmidEl2.cpu.pc = 0x600400 ∧
+    rGmidEl2.sys.esrEl3 = esrForSysRegTrap .gmidEl1 false (x 0) := by
+  native_decide

@@ -1518,6 +1518,8 @@ def scrEntp2Bit : UInt64 := (1 : UInt64) <<< 41
 def scrD128enBit : UInt64 := (1 : UInt64) <<< 47
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 def scrAmvoffenBit : UInt64 := (1 : UInt64) <<< 35
+def scrTid3Bit : UInt64 := (1 : UInt64) <<< 22
+def scrTid5Bit : UInt64 := (1 : UInt64) <<< 23
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -4563,6 +4565,15 @@ def scxtnumTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
   else if el != .el3 && (m.sys.scrEl3 &&& scrEnscxtBit) == 0 then .toEl3
   else scxtnumClassTarget el id
 
+/-- Modeled SCR_EL3.TID3 ID group 3 registers (EL1 and EL2 reads). -/
+def isScrTid3Reg : SysRegId → Bool
+  | .idPfr0El1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
+  | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1
+  | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Pfr2El1
+  | .idAa64Isar3El1 | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
+  | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1 => true
+  | _ => false
+
 def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if el != .el3 && (m.sys.scrEl3 &&& scrEntp2Bit) == 0 then .toEl3
@@ -5385,6 +5396,10 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
       else if el == .el1 &&
           (id == .impDefCrn11El1 || id == .impDefCrn15El1) &&
           (m.sys.hcrEl2 &&& hcrTidcpBit) != 0 then .toEl2
+      else if (el == .el1 || el == .el2) && !isWrite &&
+          isScrTid3Reg id && (m.sys.scrEl3 &&& scrTid3Bit) != 0 then .toEl3
+      else if (el == .el1 || el == .el2) && !isWrite && id == .gmidEl1 &&
+          (m.sys.scrEl3 &&& scrTid5Bit) != 0 then .toEl3
       else .none
   | .el0 =>
       if id == .ctrEl0 then
