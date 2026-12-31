@@ -338,6 +338,15 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
         m.sys.fgt2.trfcrEl2 else m.sys.fgt2.trfcrEl1) &&& trfcrWritableMask
   | .trfcrEl2 => m.sys.fgt2.trfcrEl2 &&& trfcrWritableMask
   | .trfcrEl12 => m.sys.fgt2.trfcrEl1 &&& trfcrWritableMask
+  | .trblimitrEl1 => m.sys.fgt2.trblimitrEl1 &&& trblimitrWritableMask
+  | .trbbaserEl1 => m.sys.fgt2.trbbaserEl1 &&& trbbaserWritableMask
+  | .trbptrEl1 => m.sys.fgt2.trbptrEl1
+  | .trbtrgEl1 => m.sys.fgt2.trbtrgEl1 &&& trbtrgWritableMask
+  | .trbmarEl1 => m.sys.fgt2.trbmarEl1 &&& trbmarWritableMask
+  | .trbidrEl1 => trbidrValue m
+  | .trbsrEl1 => m.sys.fgt2.trbsrEl1 &&& trbsrWritableMask
+  | .trbsrEl2 => m.sys.fgt2.trbsrEl2 &&& trbsrWritableMask
+  | .trbsrEl3 => m.sys.fgt2.trbsrEl3 &&& trbsrWritableMask
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -1076,6 +1085,31 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .trfcrEl12 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with trfcrEl1 := v &&& trfcrWritableMask } } }
+  | .trblimitrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trblimitrEl1 := v &&& trblimitrWritableMask } } }
+  | .trbbaserEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbbaserEl1 := v &&& trbbaserWritableMask } } }
+  | .trbptrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbptrEl1 := v } } }
+  | .trbtrgEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbtrgEl1 := v &&& trbtrgWritableMask } } }
+  | .trbmarEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbmarEl1 := v &&& trbmarWritableMask } } }
+  | .trbidrEl1 => m
+  | .trbsrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbsrEl1 := v &&& trbsrWritableMask } } }
+  | .trbsrEl2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbsrEl2 := v &&& trbsrWritableMask } } }
+  | .trbsrEl3 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbsrEl3 := v &&& trbsrWritableMask } } }
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat
@@ -1326,6 +1360,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
+  else if isTrbeSysReg id && trbeUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if isTrfcrReg id && trfcrUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .dbgvcr32El2 && m.sys.currentEl == .el0 then
