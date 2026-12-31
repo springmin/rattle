@@ -6311,3 +6311,17 @@ abbrev pub pmsfcrFnEBit : ℕ
 pmsfcrFnEBit = 8
 abbrev pub mdcrEl3EnPmsnBit : ℕ
 mdcrEl3EnPmsnBit = 0x1000000000
+
+-- FEAT_SPE sample record context packet and timestamp selection constants.
+abbrev pub pmscrCxBit : ℕ
+pmscrCxBit = 8
+abbrev pub pmscrTsBit : ℕ
+pmscrTsBit = 0x20
+abbrev pub pmscrPctShift : ℕ
+pmscrPctShift = 6
+abbrev pub pmscrPctMask : ℕ
+pmscrPctMask = 0xC0
+abbrev pub speContextRecordBytes : ℕ
+speContextRecordBytes = 24
+abbrev pub speContextHeader : ℕ
+speContextHeader = 0x64

@@ -296,7 +296,8 @@ theorem spe_filters_and_sampling_interval :
 def speBufBase : MachineState :=
   { cpu := { mem := Memory.zero }
     sys := { currentEl := .el1, pstate := { el := .el1 } }
-    timer := { cntpct := 0x1122334455667788 } }
+    timer := { cntpct := 0x1122334455667788 }
+    vtimer := { cntpct := 0x0102030405060708 } }
 
 def speBufState (limit enableWord : UInt64) (ptr : UInt64) : MachineState :=
   let m0 := writeSysReg speBufBase .pmscrEl1 2
@@ -308,8 +309,22 @@ def speBufState (limit enableWord : UInt64) (ptr : UInt64) : MachineState :=
 theorem spe_buffer_record_writes :
     let base := speBufState 0x3000 1 0x2000
     let mNoTs := speAdvanceTick base 5
-    let baseTs := writeSysReg base .pmscrEl1 0x22
+    let baseTs := writeSysReg base .pmscrEl1 0x62
     let mTs := speAdvanceTick baseTs 5
+    let baseVirt := writeSysReg base .pmscrEl1 0x22
+    let mTsVirt := speAdvanceTick baseVirt 5
+    let baseGuest :=
+      let m := writeSysReg base .pmscrEl1 0xE2
+      { m with sys := { m.sys with
+        scrEl3 := scrEcvenBit, cnthctlEl2 := cnthctlEcvBit,
+        cntpoffEl2 := 0x1000 } }
+    let mTsGuest := speAdvanceTick baseGuest 5
+    let baseCtx := writeSysReg
+      (writeSysReg base .pmscrEl1 0x2A) .contextidrEl1 0xA1B2C3D4
+    let mCtx := speAdvanceTick baseCtx 5
+    let baseCtxNoTs := writeSysReg
+      (writeSysReg base .pmscrEl1 0x0A) .contextidrEl1 0xA1B2C3D4
+    let mCtxNoTs := speAdvanceTick baseCtxNoTs 5
     let baseOff := writeSysReg base .pmblimitrEl1 0x3000
     let mOff := speAdvanceTick baseOff 5
     let baseDisc := writeSysReg base .pmblimitrEl1 0x3005
@@ -328,6 +343,17 @@ theorem spe_buffer_record_writes :
     mTs.sys.fgt2.pmbptrEl1 = 0x2010 ∧
     mTs.cpu.mem.read64 0x2000 = 0x7100000000620048 ∧
     mTs.cpu.mem.read64 0x2008 = 0x1122334455667788 ∧
+    mTsVirt.cpu.mem.read64 0x2000 = 0x7100000000620048 ∧
+    mTsVirt.cpu.mem.read64 0x2008 = 0x0102030405060708 ∧
+    mTsGuest.cpu.mem.read64 0x2008 = 0x1122334455666788 ∧
+    mCtx.sys.fgt2.pmbptrEl1 = 0x2018 ∧
+    mCtx.cpu.mem.read64 0x2000 = 0x62A1B2C3D4640048 ∧
+    mCtx.cpu.mem.read64 0x2008 = 0x0607087100000000 ∧
+    mCtx.cpu.mem.read64 0x2010 = 0x0000000102030405 ∧
+    mCtxNoTs.sys.fgt2.pmbptrEl1 = 0x2018 ∧
+    mCtxNoTs.cpu.mem.read64 0x2000 = 0x62A1B2C3D4640048 ∧
+    mCtxNoTs.cpu.mem.read64 0x2008 = 0x0000000100000000 ∧
+    mCtxNoTs.cpu.mem.read64 0x2010 = 0 ∧
     mOff.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mOff.sys.fgt2.pmbsrEl1 = 0 ∧
     mOff.cpu.mem.read64 0x2000 = 0 ∧
     mDisc.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mDisc.sys.fgt2.pmbsrEl1 = 0 ∧

@@ -880,6 +880,11 @@ def pmbsrMss2Mask : UInt64 := 0x00FFFFFF00000000
 def speBufferFullBsc : UInt64 := 1
 def speMaxRecordSize : Nat := 256
 def speSampleRecordBytes : Nat := 16
+def speContextRecordBytes : Nat := 24
+def pmscrCxBit : UInt64 := (1 : UInt64) <<< 3
+def pmscrTsBit : UInt64 := (1 : UInt64) <<< 5
+def pmscrPctShift : Nat := 6
+def pmscrPctMask : UInt64 := 0xC0
 
 def pmscrEeShift : Nat := 8
 def pmscrEeMask : UInt64 := 0x300
@@ -967,21 +972,44 @@ def speSetBufferFullEvent (m : MachineState) : MachineState :=
 
 def speTimestampEnabled (m : MachineState) : Bool :=
   let p := m.sys.fgt2
-  if m.sys.currentEl == .el2 then (p.pmscrEl2 &&& 0x20) != 0
-  else (p.pmscrEl1 &&& 0x20) != 0
+  if m.sys.currentEl == .el2 then (p.pmscrEl2 &&& pmscrTsBit) != 0
+  else (p.pmscrEl1 &&& pmscrTsBit) != 0
 
-/-- Pack the modeled 16-byte format-0 sample record: operation-type packet
-    (2 bytes), 32-bit events packet (5 bytes), then either timestamp packet
-    (9 bytes, PMSCR.TS=1) or End packet plus zero padding. -/
-def speSampleRecordWords (tsEnabled : Bool) (eventBits opClass opSubclass
-    timestamp : UInt64) : UInt64 × UInt64 :=
+def speContextEnabled (m : MachineState) : Bool :=
+  (m.sys.fgt2.pmscrEl1 &&& pmscrCxBit) != 0
+
+private def speLeBytes (v : UInt64) (n : Nat) : List UInt8 :=
+  (List.range n).map fun i =>
+    UInt8.ofNat (((v >>> UInt64.ofNat (8 * i)) &&& 0xFF).toNat)
+
+private def speWriteByteListAux (mem : Memory) (a : UInt64) :
+    List UInt8 → Memory
+  | [] => mem
+  | b :: bs => speWriteByteListAux (mem.write8 a b) (a + 1) bs
+
+/-- Build the modeled format-0 sample record bytes: operation type packet
+    (2 bytes), optional context EL1 packet (5 bytes, PMSCR.CX), 32-bit events
+    packet (5 bytes), then timestamp packet (9 bytes, PMSCR.TS=1) or End
+    packet (1 byte), zero-padded to 16 bytes (or 24 bytes with context). -/
+def speSampleRecordBytesFor (m : MachineState) (eventBits opClass opSubclass
+    timestamp : UInt64) : List UInt8 :=
   let opHeader : UInt64 := 0x48 ||| (opClass &&& 3)
-  let lowBase : UInt64 := opHeader ||| ((opSubclass &&& 0xFF) <<< 8) |||
-    ((0x62 : UInt64) <<< 16) ||| ((eventBits &&& 0xFFFFFFFF) <<< 24)
-  if tsEnabled then
-    (lowBase ||| ((0x71 : UInt64) <<< 56), timestamp)
-  else
-    (lowBase ||| ((0x01 : UInt64) <<< 56), 0)
+  let op : List UInt8 :=
+    [UInt8.ofNat opHeader.toNat, UInt8.ofNat (opSubclass &&& 0xFF).toNat]
+  let ctx : List UInt8 :=
+    if speContextEnabled m then
+      (0x64 : UInt8) :: speLeBytes m.sys.contextidrEl1 4
+    else []
+  let events : List UInt8 :=
+    (0x62 : UInt8) :: speLeBytes (eventBits &&& 0xFFFFFFFF) 4
+  let tail : List UInt8 :=
+    if speTimestampEnabled m then
+      (0x71 : UInt8) :: speLeBytes timestamp 8
+    else [0x01]
+  let base := op ++ ctx ++ events ++ tail
+  let size :=
+    if speContextEnabled m then speContextRecordBytes else speSampleRecordBytes
+  base ++ List.replicate (size - base.length) 0
 
 /-- Write a sample record to the profiling buffer at PMBPTR_EL1 when the
     buffer is enabled, not stopped/discarding, and has room for a maximum-size
@@ -996,13 +1024,14 @@ def speWriteSampleRecord (m : MachineState) (eventBits opClass opSubclass
   else if limit < ptr + UInt64.ofNat speMaxRecordSize then
     speSetBufferFullEvent m
   else
-    let (lo, hi) :=
-      speSampleRecordWords (speTimestampEnabled m) eventBits opClass opSubclass
-        timestamp
-    let mem := (m.cpu.mem.write64 ptr lo).write64 (ptr + 8) hi
+    let bytes :=
+      speSampleRecordBytesFor m eventBits opClass opSubclass timestamp
+    let mem := speWriteByteListAux m.cpu.mem ptr bytes
     let m1 := { m with cpu := { m.cpu with mem := mem } }
+    let recordBytes :=
+      if speContextEnabled m then speContextRecordBytes else speSampleRecordBytes
     { m1 with sys := { m1.sys with fgt2 := { m1.sys.fgt2 with
-      pmbptrEl1 := ptr + UInt64.ofNat speSampleRecordBytes } } }
+      pmbptrEl1 := ptr + UInt64.ofNat recordBytes } } }
 
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
@@ -4527,11 +4556,20 @@ def speAcceptSample (m : MachineState) (eventBits opTypeBits latency : UInt64) :
     if fl then latency >= (p.pmslatfrEl1 &&& pmslatfrWritableMask) else true
   eventOk && nevtOk && typeOk && latOk
 
+/-- Select the timestamp packet value from PMSCR_EL1.PCT: virtual counter,
+    physical counter, or physical counter minus the active physical offset. -/
+def speTimestampValue (m : MachineState) : UInt64 :=
+  let pct :=
+    (m.sys.fgt2.pmscrEl1 >>> UInt64.ofNat pmscrPctShift) &&& 3
+  if pct == 0 then m.vtimer.cntpct
+  else if pct == 3 then m.timer.cntpct - physicalTimerOffset m
+  else m.timer.cntpct
+
 /-- Emit a default "Other" sample record when a tick interval expires and
     the sample filters accept it. -/
 def speEmitTickSample (m : MachineState) : MachineState :=
   if speAcceptSample m 0 0 0 then
-    speWriteSampleRecord m 0 0 0 (physicalCounterValue m)
+    speWriteSampleRecord m 0 0 0 (speTimestampValue m)
   else m
 
 /-- Advance PMSICR_EL1 while SPE sampling is enabled; a zero counter reloads
