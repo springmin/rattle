@@ -1535,6 +1535,14 @@ abbrev pub pmuEventTypeTcShift : ℕ
 pmuEventTypeTcShift = 61
 abbrev pub pmuEventTypeTcMask : ℕ
 pmuEventTypeTcMask = 7
+abbrev pub pmuEventTypeTeShift : ℕ
+pmuEventTypeTeShift = 60
+abbrev pub pmuEventTypeTeMask : ℕ
+pmuEventTypeTeMask = 1
+abbrev pub pmuEventTypeTlcShift : ℕ
+pmuEventTypeTlcShift = 54
+abbrev pub pmuEventTypeTlcMask : ℕ
+pmuEventTypeTlcMask = 3
 abbrev pub pmuEventTypeThShift : ℕ
 pmuEventTypeThShift = 32
 abbrev pub pmuEventTypeThMask : ℕ

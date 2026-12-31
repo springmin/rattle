@@ -257,6 +257,9 @@ structure PmuEventState where
   savedCycle : UInt64 := 0
   savedInstr : UInt64 := 0
   pmsscrEl1 : UInt64 := (1 : UInt64) <<< 32
+  /-- Per-counter previous-cycle threshold relation bits for FEAT_PMUv3_EDGE. -/
+  thresholdPrevEqual : UInt64 := 0
+  thresholdPrevLess : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- MTE control/status storage: GCR_EL1, RGSR_EL1 and TFSR_EL1. Grouped
@@ -465,6 +468,10 @@ def pmuAllCounterMask : UInt64 := 0x1FFFFFFFF
 def pmuEventTypeMask : UInt64 := 0xFFFF
 def pmuEventTypeTcShift : Nat := 61
 def pmuEventTypeTcMask : UInt64 := 7
+def pmuEventTypeTeShift : Nat := 60
+def pmuEventTypeTeMask : UInt64 := 1
+def pmuEventTypeTlcShift : Nat := 54
+def pmuEventTypeTlcMask : UInt64 := 3
 def pmuEventTypeThShift : Nat := 32
 def pmuEventTypeThMask : UInt64 := 0xFFF
 def pmuPmcrEnableBit : UInt64 := 1
@@ -1146,11 +1153,12 @@ def pmuIncrementInstructionCounter (m : MachineState) (amount : UInt64) :
       { m.sys.fgt2 with pmicntrEl0 := new } } }
     if overflow then pmuSetOverflow m1 pmuInstrCounterIdx else m1
 
-/-- PMEVTYPER TC/TH threshold function (non-edge mode): compare the
-    per-cycle event increment V (0 or 1) against the 12-bit threshold TH. -/
+/-- PMEVTYPER TC/TH/TLC threshold function: compare the per-cycle event
+    increment V (0 or 1) against the 12-bit threshold TH. -/
 def pmuThresholdActive (type : UInt64) : Bool :=
   ((type >>> UInt64.ofNat pmuEventTypeTcShift) &&& pmuEventTypeTcMask) != 0 ||
-  ((type >>> UInt64.ofNat pmuEventTypeThShift) &&& pmuEventTypeThMask) != 0
+  ((type >>> UInt64.ofNat pmuEventTypeThShift) &&& pmuEventTypeThMask) != 0 ||
+  ((type >>> UInt64.ofNat pmuEventTypeTlcShift) &&& pmuEventTypeTlcMask) != 0
 
 def pmuThresholdCondition (type : UInt64) (v : UInt64) : Bool :=
   let tc := (type >>> UInt64.ofNat pmuEventTypeTcShift) &&& pmuEventTypeTcMask
@@ -1160,6 +1168,20 @@ def pmuThresholdCondition (type : UInt64) (v : UInt64) : Bool :=
   else if sel == 1 then v == th
   else if sel == 2 then v >= th
   else v < th
+
+/-- FEAT_PMUv3_EDGE threshold condition using the previous-cycle relation. -/
+def pmuThresholdEdgeCondition (tc v th : UInt64) (prevEq prevLess : Bool) :
+    Bool :=
+  let eq := v == th
+  let ge := v >= th
+  let lt := v < th
+  if tc == 1 then !eq && prevEq
+  else if tc == 2 then eq != prevEq
+  else if tc == 3 then eq && !prevEq
+  else if tc == 5 then ge && prevLess
+  else if tc == 6 then ge != (!prevLess)
+  else if tc == 7 then lt && (!prevLess)
+  else false
 
 /-- Increment produced by a thresholded event counter for `amount` cycles or
     events when the unthresholded per-cycle increment is `v`. -/
@@ -1172,13 +1194,55 @@ def pmuThresholdIncrement (type : UInt64) (v : UInt64) (amount : UInt64) : UInt6
     if (tc &&& 1) != 0 then amount
     else if v != 0 then amount else 0
 
+/-- One threshold evaluation producing the increment and the current
+    equal/less relation for the next cycle (FEAT_PMUv3_EDGE / TH2 linking). -/
+def pmuThresholdIncrementStep (type v amount prevV : UInt64) (idx : Nat)
+    (prevEq prevLess : Bool) : UInt64 × Bool × Bool :=
+  let tc := (type >>> UInt64.ofNat pmuEventTypeTcShift) &&& pmuEventTypeTcMask
+  let te := ((type >>> UInt64.ofNat pmuEventTypeTeShift) &&&
+    pmuEventTypeTeMask) != 0
+  let tlc := (type >>> UInt64.ofNat pmuEventTypeTlcShift) &&&
+    pmuEventTypeTlcMask
+  let th := (type >>> UInt64.ofNat pmuEventTypeThShift) &&& pmuEventTypeThMask
+  let eq := v == th
+  let lt := v < th
+  let cond :=
+    if te then pmuThresholdEdgeCondition tc v th prevEq prevLess
+    else pmuThresholdCondition type v
+  let odd := idx % 2 == 1
+  let inc :=
+    if !pmuThresholdActive type then
+      if v != 0 then amount else 0
+    else if odd && tlc == 2 then
+      if cond then prevV else 0
+    else if odd && tlc == 1 then
+      if !cond then prevV
+      else if te then 1
+      else if (tc &&& 1) != 0 then amount
+      else if v != 0 then amount else 0
+    else if te then
+      if cond then 1 else 0
+    else if !cond then 0
+    else if (tc &&& 1) != 0 then amount
+    else if v != 0 then amount else 0
+  (inc, eq, lt)
+
+private def pmuThresholdStateBit (mask : UInt64) (idx : Nat) : Bool :=
+  ((mask >>> UInt64.ofNat idx) &&& 1) != 0
+
+private def pmuSetThresholdStateBit (mask : UInt64) (idx : Nat)
+    (on : Bool) : UInt64 :=
+  let bit := (1 : UInt64) <<< UInt64.ofNat idx
+  if on then mask ||| bit else mask &&& ~~~bit
+
 private def pmuIncrementActiveAux (active : UInt64) (event amount : UInt64)
-    (tickMode : Bool) (i fuel : Nat) (m : MachineState) : MachineState :=
+    (tickMode : Bool) (i fuel : Nat) (prevV : UInt64)
+    (m : MachineState) : MachineState :=
   match fuel with
   | 0 => m
   | f + 1 =>
       let bit := (1 : UInt64) <<< UInt64.ofNat i
-      let m' :=
+      let (m', nextPrevV) :=
         if (active &&& bit) != 0 then
           let type := m.sys.pmuEvents.eventType i
           let ev := type &&& pmuEventTypeMask
@@ -1188,11 +1252,21 @@ private def pmuIncrementActiveAux (active : UInt64) (event amount : UInt64)
             else
               if ev == event then 1 else 0
           if (tickMode || ev == event) && !pmuFilteredByEL m type then
-            let inc := pmuThresholdIncrement type v amount
-            if inc != 0 then pmuIncrementCounter m i inc else m
-          else m
-        else m
-      pmuIncrementActiveAux active event amount tickMode (i + 1) f m'
+            let prevEq := pmuThresholdStateBit m.sys.pmuEvents.thresholdPrevEqual i
+            let prevLess := pmuThresholdStateBit m.sys.pmuEvents.thresholdPrevLess i
+            let (inc, eq, less) :=
+              pmuThresholdIncrementStep type v amount prevV i prevEq prevLess
+            let mEq := { m with sys := { m.sys with pmuEvents :=
+              { m.sys.pmuEvents with thresholdPrevEqual :=
+                pmuSetThresholdStateBit m.sys.pmuEvents.thresholdPrevEqual i eq } } }
+            let mLess := { mEq with sys := { mEq.sys with pmuEvents :=
+              { mEq.sys.pmuEvents with thresholdPrevLess :=
+                pmuSetThresholdStateBit mEq.sys.pmuEvents.thresholdPrevLess i less } } }
+            let mInc := if inc != 0 then pmuIncrementCounter mLess i inc else mLess
+            (mInc, inc)
+          else (m, 0)
+        else (m, 0)
+      pmuIncrementActiveAux active event amount tickMode (i + 1) f nextPrevV m'
 
 def pmuActiveEventCounterMask (m : MachineState) (mask : UInt64) : UInt64 :=
   let active0 :=
@@ -1210,7 +1284,7 @@ def pmuIncrementEventCounters (m : MachineState) (mask event amount : UInt64) : 
   if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 || amount == 0 then m
   else
     let active := pmuActiveEventCounterMask m mask
-    pmuIncrementActiveAux active event amount false 0 pmuNumEventCounters m
+    pmuIncrementActiveAux active event amount false 0 pmuNumEventCounters 0 m
 
 /-- Advance all enabled event counters for one tick containing CPU_CYCLES
     and INST_RETIRED events, applying per-counter threshold filtering once. -/
@@ -1218,7 +1292,7 @@ def pmuAdvanceTickEventCounters (m : MachineState) (mask amount : UInt64) : Mach
   if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 || amount == 0 then m
   else
     let active := pmuActiveEventCounterMask m mask
-    pmuIncrementActiveAux active 0 amount true 0 pmuNumEventCounters m
+    pmuIncrementActiveAux active 0 amount true 0 pmuNumEventCounters 0 m
 
 /-- Advance PMU cycle/event counters for one architectural tick. The PMCR.D
     divider scales PMCCNTR_EL0 ticks by 64 and tracks the phase remainder. -/
