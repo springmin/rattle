@@ -160,12 +160,16 @@ def executeWait (m : MachineState) (s : State) (kind : WaitKind)
 
 /-- ESR_EL2 value for an extended TLBI operation trapped by HCR_EL2.TTLB. -/
 def esrForTlbiOpTrap (op2 : UInt32) (isInner : Bool) (rt : Reg) : UInt32 :=
-  let isRange := op2 >= 0x100
-  let idx := if isRange then op2 - 0x100 else op2
+  let isOs := op2 >= 0x400
+  let isRange := op2 >= 0x100 && !isOs
+  let idx := if isOs then op2 - 0x400
+    else if isRange then op2 - 0x100 else op2
   let share := if isRange then idx / 16 else 0
-  let variant := if isRange then idx % 16 else op2
+  let variant := if isOs then idx
+    else if isRange then idx % 16 else op2
   let crm : UInt32 :=
-    if isRange then (if share == 0 then 2 else if share == 1 then 5 else 6)
+    if isOs then 1
+    else if isRange then (if share == 0 then 2 else if share == 1 then 5 else 6)
     else if isInner then 3 else 7
   let iss : UInt32 :=
     (1 : UInt32) <<< 24 ||| (1 : UInt32) <<< 20 |||
@@ -175,7 +179,12 @@ def esrForTlbiOpTrap (op2 : UInt32) (isInner : Bool) (rt : Reg) : UInt32 :=
 
 /-- HFGITR_EL2 bit for TLBI ASIDE1/VAAE1/VALE1/VAALE1 inline and IS variants. -/
 def tlbiOpFgtBit (op2 : UInt32) (isInner : Bool) : Nat :=
-  if op2 >= 0x100 then
+  if op2 >= 0x400 then
+    let variant := (op2 - 0x400) &&& 7
+    if variant == 0 then 18 else if variant == 1 then 19
+    else if variant == 2 then 20 else if variant == 3 then 21
+    else if variant == 5 then 22 else 23
+  else if op2 >= 0x100 then
     let idx := op2 - 0x100
     let share := idx / 16
     let variant := idx % 16
@@ -192,13 +201,20 @@ def tlbiOpFgtBit (op2 : UInt32) (isInner : Bool) : Nat :=
 def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
     (isInner : Bool) (rt : Reg) : MachineState :=
   let m' := { m with cpu := s }
-  if op2 >= 0x200 && m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
+  if op2 >= 0x200 && op2 < 0x400 && m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
     raiseUndefinedInstruction m'
   else if m.sys.currentEl == .el0 then
     takeException m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
   else if ttlbTrapsToEl2 m' ||
       hfgitrTrapsToEl2 m' (tlbiOpFgtBit op2 isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
+  else if op2 >= 0x400 then
+    let variant := (op2 - 0x400) &&& 7
+    if variant == 0 then tlbiVmalle1 m'
+    else if variant == 2 then
+      let asid := (s.getReg rt >>> 48) &&& 0xFFFF
+      tlbiAside1 m' asid
+    else tlbiVae1 m' (s.getReg rt)
   else if op2 >= 0x100 then
     let value := s.getReg rt
     let tg := (value >>> 46) &&& 3

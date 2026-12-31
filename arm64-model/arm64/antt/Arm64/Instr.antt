@@ -5975,3 +5975,23 @@ abbrev pub idAa64Pfr2N2Value : ℕ
 idAa64Pfr2N2Value = 0x100000110
 abbrev pub idAa64Isar3N2Value : ℕ
 idAa64Isar3N2Value = 0x12
+
+-- FEAT_TLBIOS outer-shareable TLBI encodings and FGT bits.
+abbrev pub tlbiVmalle1OsEncoding : ℕ
+tlbiVmalle1OsEncoding = 0xD508811F
+abbrev pub tlbiVae1OsEncoding : ℕ
+tlbiVae1OsEncoding = 0xD5088120
+abbrev pub tlbiAside1OsEncoding : ℕ
+tlbiAside1OsEncoding = 0xD5088140
+abbrev pub tlbiVaae1OsEncoding : ℕ
+tlbiVaae1OsEncoding = 0xD5088160
+abbrev pub tlbiVale1OsEncoding : ℕ
+tlbiVale1OsEncoding = 0xD50881A0
+abbrev pub tlbiVaale1OsEncoding : ℕ
+tlbiVaale1OsEncoding = 0xD50881E0
+abbrev pub tlbiOsVmalle1FgtBit : ℕ
+tlbiOsVmalle1FgtBit = 18
+abbrev pub tlbiOsVae1FgtBit : ℕ
+tlbiOsVae1FgtBit = 19
+abbrev pub tlbiOsAside1FgtBit : ℕ
+tlbiOsAside1FgtBit = 20
