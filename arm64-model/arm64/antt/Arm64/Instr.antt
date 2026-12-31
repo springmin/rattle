@@ -6373,3 +6373,31 @@ abbrev pub pmuSnapshotNPmsscrBit : ℕ
 pmuSnapshotNPmsscrBit = 7
 abbrev pub pmuSnapshotNPmssdataBit : ℕ
 pmuSnapshotNPmssdataBit = 6
+
+-- FEAT_PMUv3_ICNTR instruction counter constants.
+abbrev pub pmicntsvrEl1Code : ℕ
+pmicntsvrEl1Code = 0xD530EC00
+abbrev pub pmuInstrCounterIdx : ℕ
+pmuInstrCounterIdx = 32
+abbrev pub pmuInstrCounterBit : ℕ
+pmuInstrCounterBit = 0x100000000
+abbrev pub pmicfiltrPShift : ℕ
+pmicfiltrPShift = 31
+abbrev pub pmicfiltrUShift : ℕ
+pmicfiltrUShift = 30
+abbrev pub pmicfiltrNskShift : ℕ
+pmicfiltrNskShift = 29
+abbrev pub pmicfiltrNsuShift : ℕ
+pmicfiltrNsuShift = 28
+abbrev pub pmicfiltrNshShift : ℕ
+pmicfiltrNshShift = 27
+abbrev pub pmicfiltrMShift : ℕ
+pmicfiltrMShift = 26
+abbrev pub pmicfiltrShShift : ℕ
+pmicfiltrShShift = 24
+abbrev pub pmicfiltrRlkShift : ℕ
+pmicfiltrRlkShift = 22
+abbrev pub pmicfiltrRluShift : ℕ
+pmicfiltrRluShift = 21
+abbrev pub pmicfiltrRlhShift : ℕ
+pmicfiltrRlhShift = 20

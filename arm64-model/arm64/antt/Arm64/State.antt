@@ -1444,7 +1444,7 @@ pmuEventCounterMask = 0x7FFFFFFF
 abbrev pub pmuCycleCounterBit : ℕ
 pmuCycleCounterBit = 0x80000000
 abbrev pub pmuAllCounterMask : ℕ
-pmuAllCounterMask = 0xFFFFFFFF
+pmuAllCounterMask = 0x1FFFFFFFF
 abbrev pub pmuEventTypeMask : ℕ
 pmuEventTypeMask = 0xFFFF
 abbrev pub pmuPmcrEnableBit : ℕ

@@ -253,6 +253,7 @@ theorem pmu_profiling_exception_and_pmee :
 theorem pmu_snapshot_register_encodings :
     SysRegId.code .pmsscrEl1 = 0xD5389D60 ∧
     SysRegId.code .pmccntsvrEl1 = 0xD530EBE0 ∧
+    SysRegId.code .pmicntsvrEl1 = 0xD530EC00 ∧
     SysRegId.code (.pmevcntsvr 0) = 0xD530E800 ∧
     SysRegId.code (.pmevcntsvr 7) = 0xD530E8E0 ∧
     SysRegId.code (.pmevcntsvr 8) = 0xD530E900 ∧
@@ -262,11 +263,13 @@ theorem pmu_snapshot_register_encodings :
     encode (.mrs (x 0) .pmsscrEl1) = 0xD5389D60 ∧
     encode (.msr .pmsscrEl1 (x 1)) = 0xD5189D61 ∧
     encode (.mrs (x 0) .pmccntsvrEl1) = 0xD530EBE0 ∧
+    encode (.mrs (x 0) .pmicntsvrEl1) = 0xD530EC00 ∧
     encode (.mrs (x 0) (.pmevcntsvr 0)) = 0xD530E800 ∧
     encode (.mrs (x 0) (.pmevcntsvr 30)) = 0xD530EBC0 ∧
     decode? 0xD5389D60 = some (.mrs (x 0) .pmsscrEl1) ∧
     decode? 0xD5189D61 = some (.msr .pmsscrEl1 (x 1)) ∧
     decode? 0xD530EBE0 = some (.mrs (x 0) .pmccntsvrEl1) ∧
+    decode? 0xD530EC00 = some (.mrs (x 0) .pmicntsvrEl1) ∧
     decode? 0xD530E800 = some (.mrs (x 0) (.pmevcntsvr 0)) ∧
     decode? 0xD530E8E0 = some (.mrs (x 0) (.pmevcntsvr 7)) ∧
     decode? 0xD530E900 = some (.mrs (x 0) (.pmevcntsvr 8)) ∧
@@ -275,6 +278,7 @@ theorem pmu_snapshot_register_encodings :
     decode? 0xD530EBC0 = some (.mrs (x 0) (.pmevcntsvr 30)) ∧
     sysRegClass .pmsscrEl1 = .el1 ∧
     sysRegClass .pmccntsvrEl1 = .el1 ∧
+    sysRegClass .pmicntsvrEl1 = .el1 ∧
     sysRegClass (.pmevcntsvr 17) = .el1 := by
   decide +kernel
 
@@ -287,6 +291,7 @@ theorem pmu_snapshot_capture_semantics :
     let m1 := writeSysReg m0 (.pmevcntr 0) 0x1111
     let m1 := writeSysReg m1 (.pmevcntr 30) 0x2222
     let m1 := writeSysReg m1 .pmccntrEl0 0x3333
+    let m1 := writeSysReg m1 .pmicntrEl0 0x6666
     let allow3 : UInt64 := ((1 : UInt64) <<< 44) ||| ((3 : UInt64) <<< 30)
     let m2 := writeSysReg m1 .mdcrEl3 allow3
     let captured := writeSysReg m2 .pmsscrEl1 1
@@ -321,9 +326,11 @@ theorem pmu_snapshot_capture_semantics :
     let osLocked := writeSysReg osLocked .pmsscrEl1 1
     readSysReg m0 .pmsscrEl1 = 0x100000000 ∧
     readSysReg m0 .pmccntsvrEl1 = 0 ∧
+    readSysReg m0 .pmicntsvrEl1 = 0 ∧
     readSysReg m0 (.pmevcntsvr 0) = 0 ∧
     readSysReg captured .pmsscrEl1 = 0 ∧
     readSysReg captured .pmccntsvrEl1 = 0x3333 ∧
+    readSysReg captured .pmicntsvrEl1 = 0x6666 ∧
     readSysReg captured (.pmevcntsvr 0) = 0x1111 ∧
     readSysReg captured (.pmevcntsvr 30) = 0x2222 ∧
     readSysReg ignoredZero .pmsscrEl1 = 0 ∧
@@ -333,11 +340,13 @@ theorem pmu_snapshot_capture_semantics :
     readSysReg recaptured .pmccntsvrEl1 = 0x5555 ∧
     readSysReg recaptured (.pmevcntsvr 0) = 0x4444 ∧
     readSysReg disabled .pmsscrEl1 = 0x100000000 ∧
+    readSysReg disabled .pmicntsvrEl1 = 0 ∧
     readSysReg disabled (.pmevcntsvr 0) = 0 ∧
     readSysReg prohibited .pmsscrEl1 = 0x100000000 ∧
     readSysReg prohibited .pmccntsvrEl1 = 0 ∧
     readSysReg delegatedAllow .pmsscrEl1 = 0 ∧
     readSysReg delegatedAllow .pmccntsvrEl1 = 0x3333 ∧
+    readSysReg delegatedAllow .pmicntsvrEl1 = 0x6666 ∧
     readSysReg delegatedAllow (.pmevcntsvr 30) = 0x2222 ∧
     readSysReg delegatedProhibit .pmsscrEl1 = 0x100000000 ∧
     readSysReg delegatedProhibit .pmccntsvrEl1 = 0 ∧
@@ -416,6 +425,13 @@ theorem pmu_snapshot_traps_and_access :
       (pmuSnapState .el0 (.mrs (x 1) .pmsscrEl1) allowEnPMSS)
     let writeSavedUndef := pmuSnapStep
       (pmuSnapState .el1 (.msr .pmccntsvrEl1 (x 1)) allowEnPMSS)
+    let writeInstrSavedUndef := pmuSnapStep
+      (pmuSnapState .el1 (.msr .pmicntsvrEl1 (x 1)) allowEnPMSS)
+    let instrSavedAllow := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) .pmicntsvrEl1) allowEnPMSS)
+    let instrSavedFgtTrap := pmuSnapStep
+      (pmuSnapState .el1 (.mrs (x 1) .pmicntsvrEl1) allowEnPMSS 31
+        0 0 true)
     let writePmscr := pmuSnapStep
       (pmuSnapState .el1 (.msr .pmsscrEl1 (x 0)) allowEnPMSS)
     let fgtReadTrap := pmuSnapStep
@@ -455,6 +471,13 @@ theorem pmu_snapshot_traps_and_access :
     el0Undef.sys.esrEl1 = esrForUndefinedInstruction ∧
     writeSavedUndef.sys.currentEl = .el1 ∧
     writeSavedUndef.sys.esrEl1 = esrForUndefinedInstruction ∧
+    writeInstrSavedUndef.sys.currentEl = .el1 ∧
+    writeInstrSavedUndef.sys.esrEl1 = esrForUndefinedInstruction ∧
+    instrSavedAllow.sys.currentEl = .el1 ∧
+    instrSavedAllow.cpu.pc = 0x2004 ∧
+    instrSavedFgtTrap.sys.currentEl = .el2 ∧
+    instrSavedFgtTrap.sys.esrEl2 =
+      esrForSysRegTrap .pmicntsvrEl1 false (x 1) ∧
     writePmscr.sys.currentEl = .el1 ∧ writePmscr.cpu.pc = 0x2004 ∧
     fgtReadTrap.sys.currentEl = .el2 ∧
     fgtReadTrap.sys.esrEl2 = esrForSysRegTrap .pmsscrEl1 false (x 1) ∧
@@ -477,4 +500,102 @@ theorem pmu_snapshot_traps_and_access :
       esrForSysRegTrap (.pmevcntsvr 4) false (x 1) ∧
     hpmnCycleAllow.sys.currentEl = .el1 ∧
     hpmnCycleAllow.cpu.pc = 0x2004 := by
+  native_decide
+
+
+def pmuInstrState (el : ExceptionLevel) (security : SecurityState := .secure) :
+    MachineState :=
+  { cpu := { pc := 0x2000 }
+    sys := { currentEl := el
+             pstate := { el := el, i := true }
+             security := security
+             pmcrEl0 := 1
+             pmcntensetEl0 := pmuInstrCounterBit } }
+
+theorem pmu_instruction_counter_counting_and_filters :
+    let m0 := pmuMachine
+    let base0 := pmuInstrState .el0 .secure
+    let rDefault := tickAndService base0 5
+    let rU := tickAndService
+      (writeSysReg base0 .pmicfiltrEl0 ((1 : UInt64) <<< 30)) 5
+    let el1Base := pmuInstrState .el1 .secure
+    let rEl1 := tickAndService el1Base 5
+    let rP := tickAndService
+      (writeSysReg el1Base .pmicfiltrEl0 ((1 : UInt64) <<< 31)) 5
+    let ns1Base := pmuInstrState .el1 .nonSecure
+    let rNs1 := tickAndService ns1Base 5
+    let rNs1P := tickAndService
+      (writeSysReg ns1Base .pmicfiltrEl0 ((1 : UInt64) <<< 31)) 5
+    let rNs1Mismatch := tickAndService
+      (writeSysReg ns1Base .pmicfiltrEl0 (((1 : UInt64) <<< 31) |||
+        ((1 : UInt64) <<< 29))) 5
+    let ns0Base := pmuInstrState .el0 .nonSecure
+    let rNs0U := tickAndService
+      (writeSysReg ns0Base .pmicfiltrEl0 ((1 : UInt64) <<< 30)) 5
+    let rNs0Match := tickAndService
+      (writeSysReg ns0Base .pmicfiltrEl0 (((1 : UInt64) <<< 30) |||
+        ((1 : UInt64) <<< 28))) 5
+    let rNs2Off := tickAndService (pmuInstrState .el2 .nonSecure) 5
+    let rNs2On := tickAndService
+      (writeSysReg (pmuInstrState .el2 .nonSecure) .pmicfiltrEl0
+        ((1 : UInt64) <<< 27)) 5
+    let el3Base := pmuInstrState .el3 .secure
+    let rEl3 := tickAndService el3Base 5
+    let rEl3P := tickAndService
+      (writeSysReg el3Base .pmicfiltrEl0 ((1 : UInt64) <<< 31)) 5
+    let rEl3Match := tickAndService
+      (writeSysReg el3Base .pmicfiltrEl0 (((1 : UInt64) <<< 31) |||
+        ((1 : UInt64) <<< 26))) 5
+    let off := writeSysReg base0 .pmcrEl0 0
+    let rOff := tickAndService off 5
+    let dis := writeSysReg base0 .pmcntenclrEl0 pmuInstrCounterBit
+    let rDis := tickAndService dis 5
+    let w0 := writeSysReg m0 .pmicntrEl0 0x1122334455667788
+    readSysReg w0 .pmicntrEl0 = 0x1122334455667788 ∧
+    readSysReg rDefault .pmicntrEl0 = 5 ∧
+    readSysReg rU .pmicntrEl0 = 0 ∧
+    readSysReg rEl1 .pmicntrEl0 = 5 ∧
+    readSysReg rP .pmicntrEl0 = 0 ∧
+    readSysReg rNs1 .pmicntrEl0 = 5 ∧
+    readSysReg rNs1P .pmicntrEl0 = 0 ∧
+    readSysReg rNs1Mismatch .pmicntrEl0 = 5 ∧
+    readSysReg rNs0U .pmicntrEl0 = 0 ∧
+    readSysReg rNs0Match .pmicntrEl0 = 5 ∧
+    readSysReg rNs2Off .pmicntrEl0 = 0 ∧
+    readSysReg rNs2On .pmicntrEl0 = 5 ∧
+    readSysReg rEl3 .pmicntrEl0 = 5 ∧
+    readSysReg rEl3P .pmicntrEl0 = 0 ∧
+    readSysReg rEl3Match .pmicntrEl0 = 5 ∧
+    readSysReg rOff .pmicntrEl0 = 0 ∧
+    readSysReg rDis .pmicntrEl0 = 0 := by
+  native_decide
+
+theorem pmu_instruction_counter_overflow_and_irq :
+    let base := pmuInstrState .el1 .secure
+    let ov0 := writeSysReg (writeSysReg base .pmicntrEl0
+      0xFFFFFFFFFFFFFFFF) .pmovssetEl0 0
+    let ov := tickAndService ov0 1
+    let irq0 := writeSysReg ov0 .pmintensetEl1 pmuInstrCounterBit
+    let irq := tickAndService irq0 1
+    let cleared := writeSysReg ov .pmovsclrEl0 pmuInstrCounterBit
+    let kept := tickAndService base 5
+    let keptReset := writeSysReg kept .pmcrEl0 3
+    let ovReset := writeSysReg ov .pmcrEl0 3
+    let maskSet := writeSysReg pmuMachine .pmcntensetEl0
+      0xFFFFFFFFFFFFFFFF
+    let maskClr := writeSysReg maskSet .pmcntenclrEl0 pmuInstrCounterBit
+    let ovSet := writeSysReg pmuMachine .pmovssetEl0
+      0xFFFFFFFFFFFFFFFF
+    readSysReg ov .pmicntrEl0 = 0 ∧
+    readSysReg ov .pmovssetEl0 = 0x100000000 ∧
+    readSysReg irq .pmicntrEl0 = 0 ∧
+    readSysReg irq .pmovssetEl0 = 0x100000000 ∧
+    irq.gic.pendingIrq? = some 23 ∧
+    readSysReg cleared .pmovssetEl0 = 0 ∧
+    readSysReg kept .pmicntrEl0 = 5 ∧
+    readSysReg keptReset .pmicntrEl0 = 5 ∧
+    readSysReg ovReset .pmovssetEl0 = 0x100000000 ∧
+    readSysReg maskSet .pmcntensetEl0 = 0x1FFFFFFFF ∧
+    readSysReg maskClr .pmcntensetEl0 = 0xFFFFFFFF ∧
+    readSysReg ovSet .pmovssetEl0 = 0x1FFFFFFFF := by
   native_decide

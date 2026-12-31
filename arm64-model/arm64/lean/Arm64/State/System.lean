@@ -239,6 +239,7 @@ structure PmuEventState where
   /-- FEAT_PMUv3_SS saved event counters/cycle counter and PMSSCR_EL1. -/
   savedCounters : List UInt64 := List.replicate 31 0
   savedCycle : UInt64 := 0
+  savedInstr : UInt64 := 0
   pmsscrEl1 : UInt64 := (1 : UInt64) <<< 32
 deriving DecidableEq, Repr, Inhabited
 
@@ -442,7 +443,9 @@ def pmuCycleCounterIdx : Nat := 31
 def pmuEventCounterIs32Bits : UInt64 := 0xFFFFFFFF
 def pmuEventCounterMask : UInt64 := 0x7FFFFFFF
 def pmuCycleCounterBit : UInt64 := 0x80000000
-def pmuAllCounterMask : UInt64 := 0xFFFFFFFF
+def pmuInstrCounterIdx : Nat := 32
+def pmuInstrCounterBit : UInt64 := (1 : UInt64) <<< 32
+def pmuAllCounterMask : UInt64 := 0x1FFFFFFFF
 def pmuEventTypeMask : UInt64 := 0xFFFF
 def pmuPmcrEnableBit : UInt64 := 1
 def pmuPmcrResetEventsBit : UInt64 := 2
@@ -562,6 +565,51 @@ def pmuIncrementCounter (m : MachineState) (idx : Nat) (amount : UInt64) : Machi
       if overflow then pmuSetOverflow m1 idx else m1
   else m
 
+def pmuRegisterBit (v : UInt64) (bit : Nat) : Bool :=
+  ((v >>> UInt64.ofNat bit) &&& 1) != 0
+
+/-- Instruction counter filter from PMICFILTR_EL0.{P,U,NSK,NSU,NSH,M,SH,
+    RLK,RLU,RLH} for the current EL/security state. -/
+def pmuInstrFiltered (m : MachineState) : Bool :=
+  let f := m.sys.fgt2.pmicfiltrEl0
+  let p := pmuRegisterBit f 31
+  let u := pmuRegisterBit f 30
+  let nsk := pmuRegisterBit f 29
+  let nsu := pmuRegisterBit f 28
+  let nsh := pmuRegisterBit f 27
+  let mBit := pmuRegisterBit f 26
+  let sh := pmuRegisterBit f 24
+  let rlk := pmuRegisterBit f 22
+  let rlu := pmuRegisterBit f 21
+  let rlh := pmuRegisterBit f 20
+  match m.sys.currentEl, m.sys.security with
+  | .el0, .nonSecure => u != nsu
+  | .el0, .secure => u
+  | .el0, .root => u != rlu
+  | .el1, .nonSecure => p != nsk
+  | .el1, .secure => p
+  | .el1, .root => p != rlk
+  | .el2, .nonSecure => !nsh
+  | .el2, .secure => nsh == sh
+  | .el2, .root => nsh == rlh
+  | .el3, _ => mBit != p
+
+/-- Increment PMICNTR_EL0 for retired instructions when PMCR.E and
+    PMCNTENSET_EL0.F0 enable it and PMICFILTR_EL0 does not filter the
+    current EL/security state. Overflow always uses the 64-bit width. -/
+def pmuIncrementInstructionCounter (m : MachineState) (amount : UInt64) :
+    MachineState :=
+  if amount == 0 || (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 ||
+      (m.sys.pmcntensetEl0 &&& pmuInstrCounterBit) == 0 ||
+      pmuInstrFiltered m then m
+  else
+    let old := m.sys.fgt2.pmicntrEl0
+    let new := old + amount
+    let overflow := new < old
+    let m1 := { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with pmicntrEl0 := new } } }
+    if overflow then pmuSetOverflow m1 pmuInstrCounterIdx else m1
+
 private def pmuIncrementActiveAux (active event amount : UInt64)
     (i fuel : Nat) (m : MachineState) : MachineState :=
   match fuel with
@@ -600,8 +648,9 @@ def pmuAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
       else m0
     let m2 := pmuIncrementEventCounters m1 pmuAllCounterMask
       pmuCpuCyclesEvent delta
-    pmuIncrementEventCounters m2 pmuAllCounterMask
+    let m3 := pmuIncrementEventCounters m2 pmuAllCounterMask
       pmuInstrRetiredEvent delta
+    pmuIncrementInstructionCounter m3 delta
 
 def pmuInterruptPending (m : MachineState) : Bool :=
   (m.sys.pmovssetEl0 &&& m.sys.pmintensetEl1 &&& pmuAllCounterMask) != 0
@@ -3616,7 +3665,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmsscrEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -3876,7 +3925,7 @@ def fgt2DebugReadBit? : SysRegId → Option Nat
   | .mdselrEl1 => some 5
   | .mdstepopEl1 => some 23
   | .pmsscrEl1 => some 7
-  | .pmccntsvrEl1 | .pmevcntsvr _ => some 6
+  | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 => some 6
   | _ => none
 
 def fgt2DebugWriteBit? : SysRegId → Option Nat
@@ -4504,6 +4553,7 @@ def pmuCaptureSuccess (m : MachineState) : MachineState :=
   let m1 := { m with sys := { m.sys with pmuEvents := { p with
       savedCounters := p.counters
       savedCycle := m.sys.pmccntrEl0
+      savedInstr := m.sys.fgt2.pmicntrEl0
       pmsscrEl1 := 0 } } }
   if brbBranchRecordAllowed m m.sys.currentEl &&
       (m.sys.fgt2.brbcrEl1 &&& brbcrFzPssBit) != 0 &&
@@ -4523,7 +4573,7 @@ def writePmsScrEl1 (m : MachineState) (v : UInt64) : MachineState :=
   else pmuCaptureSuccess m
 
 def isPmuSnapshotSysReg : SysRegId → Bool
-  | .pmccntsvrEl1 | .pmevcntsvr _ | .pmsscrEl1 => true
+  | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => true
   | _ => false
 
 /-- Architectural UNDEFINED checks for FEAT_PMUv3_SS registers: EL0 has no
@@ -4533,7 +4583,7 @@ def pmuSnapshotUndefinedAccess (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : Bool :=
   let el := m.sys.currentEl
   match id with
-  | .pmccntsvrEl1 => isWrite || el == .el0
+  | .pmccntsvrEl1 | .pmicntsvrEl1 => isWrite || el == .el0
   | .pmevcntsvr n => isWrite || el == .el0 || n.toNat >= pmuNumEventCounters
   | .pmsscrEl1 => el == .el0
   | _ => false

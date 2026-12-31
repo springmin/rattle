@@ -274,6 +274,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmevcntr n => pmuEventCounterValue m n.toNat
   | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
   | .pmccntsvrEl1 => m.sys.pmuEvents.savedCycle
+  | .pmicntsvrEl1 => m.sys.pmuEvents.savedInstr
   | .pmevcntsvr n => m.sys.pmuEvents.savedCounter n.toNat
   | .pmsscrEl1 => m.sys.pmuEvents.pmsscrEl1 &&& (pmsscrNCBit ||| pmsscrSSBit)
   | .pmxevcntrEl0 =>
@@ -932,7 +933,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
           { m.sys.fgt2 with pmsirrEl1 := v &&& pmsirrWritableMask } } }
   | .pmevcntr n => pmuSetEventCounter m n.toNat v
   | .pmevtyper n => pmuSetEventType m n.toNat v
-  | .pmccntsvrEl1 | .pmevcntsvr _ => m
+  | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 => m
   | .pmsscrEl1 => writePmsScrEl1 m v
   | .pmxevcntrEl0 =>
       let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
