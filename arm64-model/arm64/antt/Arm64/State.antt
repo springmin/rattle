@@ -160,6 +160,8 @@ pub data SysRegId : Type 0 where
   vmecidAEl2 : SysRegId
   mecidRlAEl3 : SysRegId
   mecidrEl2 : SysRegId
+  hacdbsbrEl2 : SysRegId
+  hacdbsconsEl2 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -529,6 +531,8 @@ sysRegCode mecidrEl2 = 0xD53CA8E0
 sysRegCode vmecidPEl2 = 0xD53CA900
 sysRegCode vmecidAEl2 = 0xD53CA920
 sysRegCode mecidRlAEl3 = 0xD53EAA20
+sysRegCode hacdbsbrEl2 = 0xD53C2380
+sysRegCode hacdbsconsEl2 = 0xD53C23A0
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1884,6 +1888,21 @@ abbrev pub mecidrEl2Value : ℕ
 mecidrEl2Value = 0xF
 abbrev pub defaultMecid : ℕ
 defaultMecid = 0
+-- FEAT_HACDBS constants.
+abbrev pub scrHacdbsenBit : ℕ
+scrHacdbsenBit = 0x2000000000000000
+abbrev pub hacdbsEnBit : ℕ
+hacdbsEnBit = 0x800
+abbrev pub hacdbsSzMask : ℕ
+hacdbsSzMask = 0xF
+abbrev pub hacdbsBaddrMask : ℕ
+hacdbsBaddrMask = 0x00FFFFFFFFFFF000
+abbrev pub hacdbsConsMask : ℕ
+hacdbsConsMask = 0xC00000000007FFFF
+abbrev pub nv2HacdbsbrOffset : ℕ
+nv2HacdbsbrOffset = 0x2F0
+abbrev pub nv2HacdbsconsOffset : ℕ
+nv2HacdbsconsOffset = 0x308
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ

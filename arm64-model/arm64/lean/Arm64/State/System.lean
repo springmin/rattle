@@ -181,6 +181,9 @@ structure Fgt2Regs where
   vmecidPEl2 : UInt64 := 0
   vmecidAEl2 : UInt64 := 0
   mecidRlAEl3 : UInt64 := 0
+  /-- FEAT_HACDBS dirty-state cleaning accelerator register storage. -/
+  hacdbsbrEl2 : UInt64 := 0
+  hacdbsconsEl2 : UInt64 := 0
   /-- FEAT_TRBE trace buffer register storage. -/
   trblimitrEl1 : UInt64 := 0
   trbbaserEl1 : UInt64 := 0
@@ -1607,6 +1610,14 @@ def tcr2AieBit : UInt64 := (1 : UInt64) <<< 4
 def tcr3AieBit : UInt64 := (1 : UInt64) <<< 37
 def nv2Mair2El1Offset : UInt64 := 0x280
 def nv2Amair2El1Offset : UInt64 := 0x288
+/-- FEAT_HACDBS controls, register masks and NV2 offsets. -/
+def scrHacdbsenBit : UInt64 := (1 : UInt64) <<< 61
+def hacdbsEnBit : UInt64 := (1 : UInt64) <<< 11
+def hacdbsSzMask : UInt64 := 0xF
+def hacdbsBaddrMask : UInt64 := 0x00FFFFFFFFFFF000
+def hacdbsConsMask : UInt64 := 0xC00000000007FFFF
+def nv2HacdbsbrOffset : UInt64 := 0x2F0
+def nv2HacdbsconsOffset : UInt64 := 0x308
 /-- FEAT_MEC controls and MECID storage constants. -/
 def scrMecenBit : UInt64 := (1 : UInt64) <<< 49
 def tcr2Amec0Bit : UInt64 := (1 : UInt64) <<< 12
@@ -3001,6 +3012,8 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .amair2El12 =>
         if effectiveHcrNvx m == (5 : UInt32) then some nv2Amair2El1Offset
         else none
+    | .hacdbsbrEl2 => some nv2HacdbsbrOffset
+    | .hacdbsconsEl2 => some nv2HacdbsconsOffset
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -4731,6 +4744,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
+  | .hacdbsbrEl2 | .hacdbsconsEl2
   | .amevcntvoff0 _ | .amevcntvoff1 _
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hafgrtrEl2
@@ -5579,6 +5593,60 @@ def mecS2OutputMecid (m : MachineState) (ss : SecurityState)
 def mecS2TTWalkMecid (m : MachineState) (ss : SecurityState) : UInt64 :=
   if !emecActiveEl2 m || ss != .root then defaultMecid
   else mecidField m.sys.fgt2.vmecidPEl2
+
+/-- FEAT_HACDBS system registers. -/
+def isHacdbsSysReg : SysRegId → Bool
+  | .hacdbsbrEl2 | .hacdbsconsEl2 => true
+  | _ => false
+
+/-- HACDBSBR_EL2 BADDR alignment mask for an SZ encoding: bits
+    [(SZ+11):12] are RES0 for SZ encodings greater than 4KB. -/
+def hacdbsBaddrMaskForSz (sz : UInt64) : UInt64 :=
+  if sz == 0 then hacdbsBaddrMask
+  else if sz <= 9 then
+    hacdbsBaddrMask &&& ~~~(((1 : UInt64) <<< (sz + (12 : UInt64))) - 1)
+  else hacdbsBaddrMask
+
+/-- HACDBSBR_EL2 writable bits with SZ-dependent BADDR alignment. -/
+def hacdbsbrWritableValue (v : UInt64) : UInt64 :=
+  let sz := v &&& hacdbsSzMask
+  (v &&& hacdbsBaddrMaskForSz sz) ||| (v &&& hacdbsEnBit) ||| sz
+
+def hacdbsUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isHacdbsSysReg id then false
+  else
+    let el := m.sys.currentEl
+    let nvx := effectiveHcrNvx m
+    match el with
+    | .el0 => true
+    | .el1 => (nvx &&& (1 : UInt32)) == 0
+    | .el2 => false
+    | .el3 => false
+
+/-- HACDBS access traps: EL2 accesses trap to EL3 when SCR_EL3.HACDBSEn=0;
+    EL1 accesses trap to EL2 when EffectiveHcrNvx is 'xx1' but not '1x1'
+    (the '1x1' NVMem redirection is handled by nv2RedirectOffset?). -/
+def hacdbsTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let nvx := effectiveHcrNvx m
+  if !isHacdbsSysReg id then .none
+  else if el == .el1 then
+    if (nvx &&& (1 : UInt32)) != 0 && (nvx &&& (4 : UInt32)) == 0 then
+      .toEl2
+    else .none
+  else if el == .el2 then
+    if (m.sys.scrEl3 &&& scrHacdbsenBit) == 0 then .toEl3 else .none
+  else .none
+
+/-- Effective HACDBS enable: requires SCR_EL3.HACDBSEn and HACDBSBR_EL2.EN. -/
+def hacdbsEnabled (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrHacdbsenBit) != 0 &&
+    (m.sys.fgt2.hacdbsbrEl2 &&& hacdbsEnBit) != 0
+
+/-- Effective HACDBS base address after SZ alignment masking. -/
+def hacdbsBaseAddress (m : MachineState) : UInt64 :=
+  hacdbsbrWritableValue m.sys.fgt2.hacdbsbrEl2 &&& hacdbsBaddrMask
 
 def isTrfcrReg : SysRegId → Bool
   | .trfcrEl1 | .trfcrEl2 | .trfcrEl12 => true
@@ -6520,6 +6588,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     else .toEl2
   else if isAieReg id then aieTrapTarget m id isWrite
   else if isMecSysReg id then mecTrapTarget m id isWrite
+  else if isHacdbsSysReg id then hacdbsTrapTarget m id isWrite
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id
   else
