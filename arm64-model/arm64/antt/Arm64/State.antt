@@ -1507,8 +1507,14 @@ abbrev pub mdcrEl2HpmfzsBit : ℕ
 mdcrEl2HpmfzsBit = 0x1000000000
 abbrev pub mdcrEl2HlpBit : ℕ
 mdcrEl2HlpBit = 0x4000000
+abbrev pub mdcrEl3SpmeBit : ℕ
+mdcrEl3SpmeBit = 0x20000
 abbrev pub mdcrEl3SccdBit : ℕ
 mdcrEl3SccdBit = 0x800000
+abbrev pub mdcrEl3MccdBit : ℕ
+mdcrEl3MccdBit = 0x400000000
+abbrev pub mdcrEl3MpmxBit : ℕ
+mdcrEl3MpmxBit = 0x800000000
 
 abbrev pub dbgNumSlots : ℕ
 dbgNumSlots = 16
