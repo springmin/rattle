@@ -39,7 +39,8 @@ theorem pmu_event_register_encodings :
 
 def pmuMachine : MachineState :=
   { cpu := { pc := 0x2000 }
-    sys := { currentEl := .el0, pstate := { el := .el0, i := true } } }
+    sys := { currentEl := .el0, pstate := { el := .el0, i := true }
+             mdcrEl3 := mdcrEl3EnPm2Bit } }
 
 theorem pmu_pmcr_and_pmuserenr_semantics :
     let m0 := pmuMachine
@@ -509,6 +510,7 @@ def pmuInstrState (el : ExceptionLevel) (security : SecurityState := .secure) :
     sys := { currentEl := el
              pstate := { el := el, i := true }
              security := security
+             mdcrEl3 := mdcrEl3EnPm2Bit
              pmcrEl0 := 1
              pmcntensetEl0 := pmuInstrCounterBit } }
 
@@ -609,7 +611,7 @@ def pmuCtlState (el : ExceptionLevel) (security : SecurityState := .secure)
                pstate := { el := el, i := true }
                security := security
                mdcrEl2 := mdcr2
-               mdcrEl3 := mdcr3
+               mdcrEl3 := mdcr3 ||| mdcrEl3EnPm2Bit
                pmcrEl0 := 1 ||| (if dp then pmuPmcrDisableCycleBit else 0)
                pmcntensetEl0 := pmuCycleCounterBit ||| 1 ||| 2 |||
                  pmuInstrCounterBit } }
@@ -1122,4 +1124,53 @@ theorem pmu_mdcr_el3_enpm2_traps :
     rEl0PmicntrOffUser.sys.esrEl3 = esrForSysRegTrap .pmicntrEl0 false (x 1) ∧
     rEl0PmicntrOnUser.sys.currentEl = .el0 ∧
     rEl0PmicntrOnUser.cpu.pc = 0x2004 := by
+  native_decide
+
+theorem pmu_mdcr_el3_enpm2_f0_access_mask :
+    let el1Off := pmuTrapState .el1 31 0 0 .nop
+    let el1On := pmuTrapState .el1 31 mdcrEl3EnPm2Bit 0 .nop
+    let el2Off := pmuTrapState .el2 31 0 0 .nop
+    let el3Off := pmuTrapState .el3 31 0 0 .nop
+    let ctlSet1 := writeSysReg el1Off .pmcntensetEl0 0xFFFFFFFFFFFFFFFF
+    let ctlSet1On := writeSysReg el1On .pmcntensetEl0 0xFFFFFFFFFFFFFFFF
+    let ctlSet1El3 := writeSysReg el3Off .pmcntensetEl0 0xFFFFFFFFFFFFFFFF
+    let ctlPreOn :=
+      let seeded := writeSysReg el1On .pmcntensetEl0 pmuInstrCounterBit
+      let off := writeSysReg seeded .mdcrEl3 0
+      writeSysReg off .pmcntenclrEl0 0xFFFFFFFFFFFFFFFF
+    let ctlPreOnAtEl3 :=
+      writeSysReg (writeSysReg el3Off .pmcntensetEl0 pmuInstrCounterBit)
+        .pmcntenclrEl0 pmuInstrCounterBit
+    let ovSet1 := writeSysReg el1Off .pmovssetEl0 0xFFFFFFFFFFFFFFFF
+    let ovSet1El3 := writeSysReg el3Off .pmovssetEl0 0xFFFFFFFFFFFFFFFF
+    let ovSet1El2Off := writeSysReg el2Off .pmovssetEl0
+      0xFFFFFFFFFFFFFFFF
+    let ovPreOn :=
+      let seeded := writeSysReg el1On .pmovssetEl0 pmuInstrCounterBit
+      let off := writeSysReg seeded .mdcrEl3 0
+      writeSysReg off .pmovsclrEl0 0xFFFFFFFFFFFFFFFF
+    let intSet1 := writeSysReg el1Off .pmintensetEl1 0xFFFFFFFFFFFFFFFF
+    let intSet1El3 := writeSysReg el3Off .pmintensetEl1 0xFFFFFFFFFFFFFFFF
+    let intSet1El1On := writeSysReg el1On .pmintensetEl1
+      0xFFFFFFFFFFFFFFFF
+    let intPreOn := writeSysReg
+      (writeSysReg el1On .pmintensetEl1 pmuInstrCounterBit)
+      .pmintenclrEl1 0xFFFFFFFFFFFFFFFF
+    readSysReg ctlSet1 .pmcntensetEl0 = 0xFFFFFFFF ∧
+    readSysReg ctlSet1On .pmcntensetEl0 = 0x1FFFFFFFF ∧
+    readSysReg ctlSet1El3 .pmcntensetEl0 = 0x1FFFFFFFF ∧
+    readSysReg ctlPreOn .pmcntensetEl0 = 0 ∧
+    (readSysReg (writeSysReg ctlPreOn .mdcrEl3 mdcrEl3EnPm2Bit)
+      .pmcntensetEl0 = pmuInstrCounterBit) ∧
+    readSysReg ctlPreOnAtEl3 .pmcntensetEl0 = 0 ∧
+    readSysReg ovSet1 .pmovssetEl0 = 0xFFFFFFFF ∧
+    readSysReg ovSet1El3 .pmovssetEl0 = 0x1FFFFFFFF ∧
+    readSysReg ovSet1El2Off .pmovssetEl0 = 0xFFFFFFFF ∧
+    readSysReg ovPreOn .pmovssetEl0 = 0 ∧
+    (readSysReg (writeSysReg ovPreOn .mdcrEl3 mdcrEl3EnPm2Bit)
+      .pmovssetEl0 = pmuInstrCounterBit) ∧
+    readSysReg intSet1 .pmintensetEl1 = 0xFFFFFFFF ∧
+    readSysReg intSet1El3 .pmintensetEl1 = 0x1FFFFFFFF ∧
+    readSysReg intSet1El1On .pmintensetEl1 = 0x1FFFFFFFF ∧
+    readSysReg intPreOn .pmintensetEl1 = 0 := by
   native_decide

@@ -706,7 +706,9 @@ Implemented in `arm64/lean`:
   chaining from overflowing even event counters to same-range odd counters
   with enable/filter/prohibition/freeze checks, MDCR_EL2.TPM/TPMCR,
   MDCR_EL3.TPM and MDCR_EL3.EnPM2 PMU system-register traps with read/write
-  lists, FGT-to-EL2 priority, EL2/EL3 priority and EL0 PMUSERENR.EN gating, with
+  lists, FGT-to-EL2 priority, EL2/EL3 priority and EL0 PMUSERENR.EN gating,
+  and MDCR_EL3.EnPM2 F0 read-as-zero/ignore-write masking of
+  PMCNTEN/PMINTEN/PMOVS at EL2/EL1/EL0 with full EL3 access, with
   Arm64Example/PmuState.lean,
   FEAT_AMUv1/v1p1 activity monitors: AMCR/AMCFGR/AMCGCR/AMUSERENR/AMCG1IDR,
   AMCNTENSET/CLR0-1 and AMEVCNTR/AMEVTYPER group 0 (4 architected counters

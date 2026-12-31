@@ -184,9 +184,9 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .fgwte3El3 => m.sys.fgwte3El3 &&& fgwte3El3ValidMask
   | .pmcrEl0 => readPmuPmcr m
   | .pmcntensetEl0 | .pmcntenclrEl0 =>
-      m.sys.pmcntensetEl0 &&& pmuAllCounterMask
+      m.sys.pmcntensetEl0 &&& pmuControlAccessMask m
   | .pmovsclrEl0 | .pmovssetEl0 =>
-      m.sys.pmovssetEl0 &&& pmuAllCounterMask
+      m.sys.pmovssetEl0 &&& pmuControlAccessMask m
   | .pmswincEl0 => m.sys.pmswincEl0
   | .pmselrEl0 => m.sys.pmselrEl0 &&& 0x1F
   | .pmceid0El0 | .pmceid1El0 => 0
@@ -194,7 +194,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmccfiltrEl0 => m.sys.pmccfiltrEl0
   | .pmuserenrEl0 => m.sys.pmuserenrEl0 &&& pmuPmuserenrWritableMask
   | .pmintensetEl1 | .pmintenclrEl1 =>
-      m.sys.pmintensetEl1 &&& pmuAllCounterMask
+      m.sys.pmintensetEl1 &&& pmuControlAccessMask m
   | .pmmirEl1 => 0
   | .amcrEl0 => m.sys.pmuEvents.amcrEl0 &&& amuAmcrWritableMask
   | .amcfgrEl0 => amuAmcfgrValue
@@ -791,16 +791,20 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmcrEl0 => writePmcrEl0 m v
   | .pmcntensetEl0 =>
       { m with sys := { m.sys with
-          pmcntensetEl0 := m.sys.pmcntensetEl0 ||| (v &&& pmuAllCounterMask) } }
+          pmcntensetEl0 := m.sys.pmcntensetEl0 |||
+            (v &&& pmuControlAccessMask m) } }
   | .pmcntenclrEl0 =>
       { m with sys := { m.sys with
-          pmcntensetEl0 := m.sys.pmcntensetEl0 &&& ~~~(v &&& pmuAllCounterMask) } }
+          pmcntensetEl0 := m.sys.pmcntensetEl0 &&&
+            ~~~(v &&& pmuControlAccessMask m) } }
   | .pmovssetEl0 =>
       { m with sys := { m.sys with
-          pmovssetEl0 := m.sys.pmovssetEl0 ||| (v &&& pmuAllCounterMask) } }
+          pmovssetEl0 := m.sys.pmovssetEl0 |||
+            (v &&& pmuControlAccessMask m) } }
   | .pmovsclrEl0 =>
       { m with sys := { m.sys with
-          pmovssetEl0 := m.sys.pmovssetEl0 &&& ~~~(v &&& pmuAllCounterMask) } }
+          pmovssetEl0 := m.sys.pmovssetEl0 &&&
+            ~~~(v &&& pmuControlAccessMask m) } }
   | .pmswincEl0 => writePmswincEl0 m v
   | .pmselrEl0 => { m with sys := { m.sys with pmselrEl0 := v &&& 0x1F } }
   | .pmccntrEl0 => { m with sys := { m.sys with pmccntrEl0 := v } }
@@ -811,10 +815,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmmirEl1 | .oslsrEl1 => m
   | .pmintensetEl1 =>
       { m with sys := { m.sys with
-          pmintensetEl1 := m.sys.pmintensetEl1 ||| (v &&& pmuAllCounterMask) } }
+          pmintensetEl1 := m.sys.pmintensetEl1 |||
+            (v &&& pmuControlAccessMask m) } }
   | .pmintenclrEl1 =>
       { m with sys := { m.sys with
-          pmintensetEl1 := m.sys.pmintensetEl1 &&& ~~~(v &&& pmuAllCounterMask) } }
+          pmintensetEl1 := m.sys.pmintensetEl1 &&&
+            ~~~(v &&& pmuControlAccessMask m) } }
   | .amcrEl0 =>
       { m with sys := { m.sys with pmuEvents :=
           { m.sys.pmuEvents with amcrEl0 := v &&& amuAmcrWritableMask } } }

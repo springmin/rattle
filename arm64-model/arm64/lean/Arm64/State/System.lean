@@ -469,6 +469,7 @@ def pmuCpuCyclesEvent : UInt64 := 0x0011
 def pmuChainEvent : UInt64 := 0x001E
 def pmuIrqNum : Nat := 23
 def pmuPmuserenrWritableMask : UInt64 := 0xF
+
 def mdcrEl2HpmeBit : UInt64 := (1 : UInt64) <<< 7
 def mdcrEl2TpmcrBit : UInt64 := (1 : UInt64) <<< 5
 def mdcrEl2TpmBit : UInt64 := (1 : UInt64) <<< 6
@@ -480,6 +481,16 @@ def mdcrEl2HlpBit : UInt64 := (1 : UInt64) <<< 26
 def mdcrEl2HpmfzoBit : UInt64 := (1 : UInt64) <<< 29
 def mdcrEl2HpmfzsBit : UInt64 := (1 : UInt64) <<< 36
 def mdcrEl3SccdBit : UInt64 := (1 : UInt64) <<< 23
+/-- PMU counter-control F0 accessibility under MDCR_EL3.EnPM2: when EnPM2
+    is 0, EL2/EL1/EL0 accesses to PMCNTEN/PMINTEN/PMOVS bit F0 read as zero
+    and ignore writes; EL3 retains full access. -/
+def pmuControlAccessMask (m : MachineState) : UInt64 :=
+  if m.sys.currentEl == .el3 ||
+      (m.sys.mdcrEl3 &&& mdcrEl3EnPm2Bit) != 0 then
+    pmuAllCounterMask
+  else
+    pmuAllCounterMask &&& ~~~pmuInstrCounterBit
+
 def pmblimitrPmfzBit : UInt64 := (1 : UInt64) <<< 5
 def pmecrPmeeShift : Nat := 0
 def pmecrPmeeMask : UInt64 := 3
