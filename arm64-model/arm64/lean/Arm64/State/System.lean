@@ -163,6 +163,9 @@ structure Fgt2Regs where
   pmuacrEl1 : UInt64 := 0
   mdselrEl1 : UInt64 := 0
   mdstepopEl1 : UInt64 := 0
+  /-- FEAT_TRF trace filter control register storage (TRFCR_EL1/EL2). -/
+  trfcrEl1 : UInt64 := 0
+  trfcrEl2 : UInt64 := 0
   /-- FEAT_SME TPIDR2_EL0 thread identifier, grouped here to preserve
       SystemRegs top-level field arity. -/
   tpidr2El0 : UInt64 := 0
@@ -1551,6 +1554,12 @@ def mdcrEl2EbweBit : UInt64 := (1 : UInt64) <<< 43
 def mdcrEl3EbweBit : UInt64 := (1 : UInt64) <<< 43
 def mdcrEl2EnStepopBit : UInt64 := (1 : UInt64) <<< 50
 def mdcrEl3EnStepopBit : UInt64 := (1 : UInt64) <<< 50
+/-- FEAT_TRF MDCR_EL2/EL3.TTRF trace filter access trap bits. -/
+def mdcrEl2TtrfBit : UInt64 := (1 : UInt64) <<< 19
+def mdcrEl3TtrfBit : UInt64 := (1 : UInt64) <<< 19
+/-- TRFCR_EL1/EL2 implemented field mask: DnVM/KE/EE/TS/CX/E1TRE/E0TRE. -/
+def trfcrWritableMask : UInt64 := 0xF6B
+def nv2TrfcrEl1Offset : UInt64 := 0x880
 def mdcrEl2DebugMask : UInt64 :=
   mdcrTdccBit ||| mdcrTdeBit ||| mdcrTdaBit ||| mdcrTdosaBit ||| mdcrTdraBit
 def mdcrEl3DebugMask : UInt64 :=
@@ -2841,6 +2850,11 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .hfgitr2El2 => some 0x310
     | .cntpoffEl2 => some 0x1A8
     | .mdscrEl1 => some 0x158
+    | .trfcrEl1 => if nv1 then some nv2TrfcrEl1Offset else none
+    | .trfcrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then
+          some nv2TrfcrEl1Offset
+        else none
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -4545,6 +4559,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .mdccintEl1 | .osdtrrxEl1 | .osdtrtxEl1 | .oseccrEl1
+  | .trfcrEl1
   | .mdrarEl1 | .dbgclaimsetEl1 | .dbgclaimclrEl1 | .dbgauthstatusEl1
   | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
@@ -4560,6 +4575,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthpsCtlEl2 | .cnthpsTvalEl2 | .cnthpsCvalEl2
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
+  | .trfcrEl2 | .trfcrEl12
   | .amevcntvoff0 _ | .amevcntvoff1 _
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hafgrtrEl2
@@ -4970,6 +4986,7 @@ def fgtDebugReadBit? : SysRegId → Option Nat
 /-- Fine-grained debug/PMU write trap bits in HDFGWTR_EL2. -/
 def fgtDebugWriteBit? : SysRegId → Option Nat
   | .mdscrEl1 => some 4
+  | .trfcrEl1 => some 49
   | .dbgclaimsetEl1 | .dbgclaimclrEl1 => some 5
   | .dbgprcrEl1 => some 7
   | .oslarEl1 => some 8
@@ -5032,6 +5049,47 @@ def dccTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
         (el == .el0 && effectiveTge m)) then .toEl2
   else if (m.sys.mdcrEl3 &&& mdcrTdccBit) != 0 then .toEl3
   else if (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then .toEl3
+  else .none
+
+def isTrfcrReg : SysRegId → Bool
+  | .trfcrEl1 | .trfcrEl2 | .trfcrEl12 => true
+  | _ => false
+
+/-- Architectural UNDEFINED access checks for FEAT_TRF TRFCR registers:
+    EL0 has no access, TRFCR_EL2/TRFCR_EL12 at EL1 require Effective
+    HCR_EL2.NVx bit 0 set, and TRFCR_EL12 requires ELIsInHost(EL2). -/
+def trfcrUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  let el := m.sys.currentEl
+  let nvx := effectiveHcrNvx m
+  match id with
+  | .trfcrEl1 => el == .el0
+  | .trfcrEl2 =>
+      if el == .el0 then true
+      else if el == .el1 then (nvx &&& (1 : UInt32)) == 0
+      else false
+  | .trfcrEl12 =>
+      if el == .el0 then true
+      else if el == .el1 then (nvx &&& (1 : UInt32)) == 0
+      else if el == .el2 || el == .el3 then !effectiveHcrE2H m
+      else true
+  | _ => false
+
+/-- TRFCR access traps: MDCR_EL2.TTRF traps EL1 to EL2, MDCR_EL3.TTRF
+    traps EL1/EL2 to EL3, and EL1 TRFCR_EL2/EL12 accesses trap to EL2 under
+    Effective HCR_EL2.NVx bit 0. -/
+def trfcrTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let nvx := effectiveHcrNvx m
+  let ttrf2 := (m.sys.mdcrEl2 &&& mdcrEl2TtrfBit) != 0
+  let ttrf3 := (m.sys.mdcrEl3 &&& mdcrEl3TtrfBit) != 0
+  if id == .trfcrEl1 then
+    if el == .el1 then
+      if ttrf2 then .toEl2 else if ttrf3 then .toEl3 else .none
+    else if el == .el2 then
+      if ttrf3 then .toEl3 else .none
+    else .none
+  else if el == .el1 && (nvx &&& (1 : UInt32)) != 0 then .toEl2
+  else if el == .el2 && ttrf3 then .toEl3
   else .none
 
 /-- MDCR_EL2/MDCR_EL3 debug-register access trap target. TDOSA controls the
@@ -5931,6 +5989,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
         effectiveHcrNvx m == (5 : UInt32) &&
         (m.sys.cnthctlEl2 &&& timerEl02TrapBit id) == 0 then .none
     else .toEl2
+  else if isTrfcrReg id then trfcrTrapTarget m id
   else
   match mdcrDebugTrapTarget? m id with
   | some target => target

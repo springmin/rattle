@@ -332,6 +332,11 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmuacrEl1 => m.sys.fgt2.pmuacrEl1
   | .mdselrEl1 => m.sys.fgt2.mdselrEl1 &&& mdselrWritableMask
   | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1 &&& mdstepopOpcodeMask
+  | .trfcrEl1 =>
+      (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.trfcrEl2 else m.sys.fgt2.trfcrEl1) &&& trfcrWritableMask
+  | .trfcrEl2 => m.sys.fgt2.trfcrEl2 &&& trfcrWritableMask
+  | .trfcrEl12 => m.sys.fgt2.trfcrEl1 &&& trfcrWritableMask
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -1055,6 +1060,19 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .mdstepopEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with mdstepopEl1 := v &&& mdstepopOpcodeMask } } }
+  | .trfcrEl1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with trfcrEl2 := v &&& trfcrWritableMask } } }
+      else
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with trfcrEl1 := v &&& trfcrWritableMask } } }
+  | .trfcrEl2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trfcrEl2 := v &&& trfcrWritableMask } } }
+  | .trfcrEl12 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trfcrEl1 := v &&& trfcrWritableMask } } }
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat
@@ -1305,6 +1323,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
+  else if isTrfcrReg id && trfcrUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .dbgvcr32El2 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .dbgvcr32El2 && m.sys.currentEl == .el1 then

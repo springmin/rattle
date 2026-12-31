@@ -1180,6 +1180,7 @@ inductive SysRegId where
   | osdtrrxEl1 | osdtrtxEl1 | oseccrEl1
   | mdrarEl1 | dbgclaimsetEl1 | dbgclaimclrEl1 | dbgauthstatusEl1
   | dbgvcr32El2
+  | trfcrEl1 | trfcrEl2 | trfcrEl12
   | dbgbvr (n : UInt32) | dbgbcr (n : UInt32)
   | dbgwvr (n : UInt32) | dbgwcr (n : UInt32)
   | brbInj (kind : BrbRecKind)
@@ -1463,6 +1464,9 @@ def SysRegId.code : SysRegId → UInt32
   | .dbgclaimclrEl1 => 0xD53079C0
   | .dbgauthstatusEl1 => 0xD5307EC0
   | .dbgvcr32El2 => 0xD5340700
+  | .trfcrEl1 => 0xD5381220
+  | .trfcrEl2 => 0xD53C1220
+  | .trfcrEl12 => 0xD53D1220
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380

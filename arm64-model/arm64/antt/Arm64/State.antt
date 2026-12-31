@@ -130,6 +130,9 @@ pub data SysRegId : Type 0 where
   dbgclaimclrEl1 : SysRegId
   dbgauthstatusEl1 : SysRegId
   dbgvcr32El2 : SysRegId
+  trfcrEl1 : SysRegId
+  trfcrEl2 : SysRegId
+  trfcrEl12 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -469,6 +472,9 @@ sysRegCode dbgclaimsetEl1 = 0xD53078C0
 sysRegCode dbgclaimclrEl1 = 0xD53079C0
 sysRegCode dbgauthstatusEl1 = 0xD5307EC0
 sysRegCode dbgvcr32El2 = 0xD5340700
+sysRegCode trfcrEl1 = 0xD5381220
+sysRegCode trfcrEl2 = 0xD53C1220
+sysRegCode trfcrEl12 = 0xD53D1220
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1749,6 +1755,14 @@ abbrev pub mdcrEl2EnStepopBit : ℕ
 mdcrEl2EnStepopBit = 0x4000000000000
 abbrev pub mdcrEl3EnStepopBit : ℕ
 mdcrEl3EnStepopBit = 0x4000000000000
+abbrev pub mdcrEl2TtrfBit : ℕ
+mdcrEl2TtrfBit = 0x80000
+abbrev pub mdcrEl3TtrfBit : ℕ
+mdcrEl3TtrfBit = 0x80000
+abbrev pub trfcrWritableMask : ℕ
+trfcrWritableMask = 0xF6B
+abbrev pub nv2TrfcrEl1Offset : ℕ
+nv2TrfcrEl1Offset = 0x880
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ
