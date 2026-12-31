@@ -667,3 +667,96 @@ theorem pmu_cycle_and_event_prohibition_controls :
     readSysReg rSccdEl3 (.pmevcntr 0) = 5 ∧
     readSysReg rSccdEl3 .pmicntrEl0 = 5 := by
   native_decide
+
+
+theorem pmu_freeze_on_overflow_and_spe :
+    let base := pmuCtlState .el1 .secure 31 0 false
+    let fzoBase := writeSysReg base .pmcrEl0
+      (pmuPmcrEnableBit ||| pmuPmcrFzoBit)
+    let rFzoFirst := tickAndService
+      (writeSysReg fzoBase .pmovssetEl0 1) 5
+    let rFzoFirstDp := tickAndService
+      (writeSysReg (writeSysReg base .pmcrEl0
+        (pmuPmcrEnableBit ||| pmuPmcrFzoBit ||| pmuPmcrDisableCycleBit))
+        .pmovssetEl0 1) 5
+    let rFzoNoFlag := tickAndService fzoBase 5
+    let rFzoInstrFlag := tickAndService
+      (writeSysReg fzoBase .pmovssetEl0 pmuInstrCounterBit) 5
+    let rangeBase := pmuCtlState .el1 .secure 1 0 false
+    let rFzoSecondOnly := tickAndService
+      (writeSysReg (writeSysReg rangeBase .pmcrEl0
+        (pmuPmcrEnableBit ||| pmuPmcrFzoBit)) .pmovssetEl0 2) 5
+    let hpmfzoBase := pmuCtlState .el1 .secure
+      (1 ||| mdcrEl2HpmfzoBit) 0 false
+    let rHpmfzoSecond := tickAndService
+      (writeSysReg hpmfzoBase .pmovssetEl0 2) 5
+    let rHpmfzoFirstOnly := tickAndService
+      (writeSysReg hpmfzoBase .pmovssetEl0 1) 5
+    let stopped := writeSysReg
+      (writeSysReg base .pmblimitrEl1
+        (pmblimitrEBit ||| pmblimitrPmfzBit ||| 0x1000))
+      .pmbsrEl1 pmbsrSBit
+    let fzsBase := writeSysReg stopped .pmcrEl0
+      (pmuPmcrEnableBit ||| pmuPmcrFzsBit)
+    let rFzs := tickAndService fzsBase 5
+    let rFzsDp := tickAndService
+      (writeSysReg fzsBase .pmcrEl0
+        (pmuPmcrEnableBit ||| pmuPmcrFzsBit ||| pmuPmcrDisableCycleBit)) 5
+    let noPmfz := writeSysReg
+      (writeSysReg base .pmblimitrEl1 (pmblimitrEBit ||| 0x1000))
+      .pmbsrEl1 pmbsrSBit
+    let rFzsNoPmfz := tickAndService
+      (writeSysReg noPmfz .pmcrEl0
+        (pmuPmcrEnableBit ||| pmuPmcrFzsBit)) 5
+    let rFzsNotStopped := tickAndService
+      (writeSysReg base .pmcrEl0
+        (pmuPmcrEnableBit ||| pmuPmcrFzsBit)) 5
+    let hpmfzsBase := pmuCtlState .el1 .secure
+      (1 ||| mdcrEl2HpmfzsBit) 0 false
+    let hpmfzsBase := writeSysReg
+      (writeSysReg hpmfzsBase .pmblimitrEl1
+        (pmblimitrEBit ||| pmblimitrPmfzBit ||| 0x1000))
+      .pmbsrEl1 pmbsrSBit
+    let rHpmfzs := tickAndService hpmfzsBase 5
+    let crBits := writeSysReg ({} : MachineState) .pmcrEl0
+      (pmuPmcrFzoBit ||| pmuPmcrFzsBit)
+    pmuPmcrFzoBit = 0x200 ∧
+    pmuPmcrFzsBit = 0x100000000 ∧
+    mdcrEl2HpmfzoBit = 0x20000000 ∧
+    mdcrEl2HpmfzsBit = 0x1000000000 ∧
+    pmblimitrPmfzBit = 0x20 ∧
+    readSysReg crBits .pmcrEl0 = 0x10000FA00 ∧
+    readSysReg rFzoFirst .pmccntrEl0 = 5 ∧
+    readSysReg rFzoFirst (.pmevcntr 0) = 0 ∧
+    readSysReg rFzoFirst (.pmevcntr 1) = 0 ∧
+    readSysReg rFzoFirst .pmicntrEl0 = 0 ∧
+    readSysReg rFzoFirstDp .pmccntrEl0 = 0 ∧
+    readSysReg rFzoFirstDp (.pmevcntr 0) = 0 ∧
+    readSysReg rFzoNoFlag .pmccntrEl0 = 5 ∧
+    readSysReg rFzoNoFlag (.pmevcntr 0) = 5 ∧
+    readSysReg rFzoNoFlag (.pmevcntr 1) = 5 ∧
+    readSysReg rFzoNoFlag .pmicntrEl0 = 5 ∧
+    readSysReg rFzoInstrFlag (.pmevcntr 0) = 0 ∧
+    readSysReg rFzoInstrFlag .pmicntrEl0 = 0 ∧
+    readSysReg rFzoSecondOnly (.pmevcntr 0) = 5 ∧
+    readSysReg rFzoSecondOnly (.pmevcntr 1) = 5 ∧
+    readSysReg rFzoSecondOnly .pmicntrEl0 = 5 ∧
+    readSysReg rHpmfzoSecond (.pmevcntr 0) = 5 ∧
+    readSysReg rHpmfzoSecond (.pmevcntr 1) = 0 ∧
+    readSysReg rHpmfzoSecond .pmicntrEl0 = 5 ∧
+    readSysReg rHpmfzoFirstOnly (.pmevcntr 0) = 5 ∧
+    readSysReg rHpmfzoFirstOnly (.pmevcntr 1) = 5 ∧
+    readSysReg rFzs .pmccntrEl0 = 5 ∧
+    readSysReg rFzs (.pmevcntr 0) = 0 ∧
+    readSysReg rFzs (.pmevcntr 1) = 0 ∧
+    readSysReg rFzs .pmicntrEl0 = 0 ∧
+    readSysReg rFzsDp .pmccntrEl0 = 0 ∧
+    readSysReg rFzsNoPmfz .pmccntrEl0 = 5 ∧
+    readSysReg rFzsNoPmfz (.pmevcntr 0) = 5 ∧
+    readSysReg rFzsNoPmfz .pmicntrEl0 = 5 ∧
+    readSysReg rFzsNotStopped (.pmevcntr 0) = 5 ∧
+    readSysReg rFzsNotStopped .pmicntrEl0 = 5 ∧
+    readSysReg rHpmfzs (.pmevcntr 0) = 5 ∧
+    readSysReg rHpmfzs (.pmevcntr 1) = 0 ∧
+    readSysReg rHpmfzs .pmicntrEl0 = 5 := by
+  native_decide

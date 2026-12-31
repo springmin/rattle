@@ -6175,7 +6175,7 @@ pmsidrValue = 0x3844F
 abbrev pub pmscrWritableMask : ℕ
 pmscrWritableMask = 0x7FB
 abbrev pub pmblimitrWritableMask : ℕ
-pmblimitrWritableMask = 0xFFFFFFFFFFFFF007
+pmblimitrWritableMask = 0xFFFFFFFFFFFFF027
 abbrev pub pmbsrWritableMask : ℕ
 pmbsrWritableMask = 0x00FFFFFFFC0EFFFF
 abbrev pub mdcrEl2TpmsBit : ℕ
@@ -6237,6 +6237,8 @@ abbrev pub pmblimitrLimitMask : ℕ
 pmblimitrLimitMask = 0xFFFFFFFFFFFFF000
 abbrev pub pmblimitrEBit : ℕ
 pmblimitrEBit = 1
+abbrev pub pmblimitrPmfzBit : ℕ
+pmblimitrPmfzBit = 0x20
 abbrev pub pmbsrSBit : ℕ
 pmbsrSBit = 0x20000
 abbrev pub pmbsrCollBit : ℕ

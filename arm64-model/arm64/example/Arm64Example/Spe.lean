@@ -84,7 +84,7 @@ theorem spe_register_masks_and_host_alias :
     let hostW := writeSysReg host .pmscrEl1 0xFFFFFFFFFFFFFFFF
     readSysReg m1 .pmscrEl1 = 0x7FB ∧
     readSysReg m2 .pmscrEl2 = 0x7FB ∧
-    readSysReg m3 .pmblimitrEl1 = 0xFFFFFFFFFFFFF007 ∧
+    readSysReg m3 .pmblimitrEl1 = 0xFFFFFFFFFFFFF027 ∧
     readSysReg m4 .pmbptrEl1 = 0x123456789ABCDEF0 ∧
     readSysReg m5 .pmbsrEl1 = 0x00FFFFFFFC0EFFFF ∧
     readSysReg m6 .pmbidrEl1 = 0x120 ∧
@@ -251,7 +251,7 @@ theorem spe_exec_masks :
     r.cpu.pc = 0x2010 ∧
     r.cpu.getReg (x 2) = 0x7FB ∧
     r.cpu.getReg (x 3) = 0x120 ∧
-    r.sys.fgt2.pmblimitrEl1 = 0xFFFFFFFFFFFFF007 := by
+    r.sys.fgt2.pmblimitrEl1 = 0xFFFFFFFFFFFFF027 := by
   native_decide
 
 theorem spe_filters_and_sampling_interval :

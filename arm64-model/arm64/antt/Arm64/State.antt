@@ -1465,8 +1465,12 @@ abbrev pub pmuPmcrLongCycleBit : ℕ
 pmuPmcrLongCycleBit = 64
 abbrev pub pmuPmcrLongEventBit : ℕ
 pmuPmcrLongEventBit = 128
+abbrev pub pmuPmcrFzoBit : ℕ
+pmuPmcrFzoBit = 0x200
+abbrev pub pmuPmcrFzsBit : ℕ
+pmuPmcrFzsBit = 0x100000000
 abbrev pub pmuPmcrWritableMask : ℕ
-pmuPmcrWritableMask = 0xFF
+pmuPmcrWritableMask = 0x1000002FF
 abbrev pub pmuPmcrNumShift : ℕ
 pmuPmcrNumShift = 11
 abbrev pub pmuPmcrNumField : ℕ
@@ -1485,6 +1489,10 @@ abbrev pub mdcrEl2HpmdBit : ℕ
 mdcrEl2HpmdBit = 0x20000
 abbrev pub mdcrEl2HccdBit : ℕ
 mdcrEl2HccdBit = 0x800000
+abbrev pub mdcrEl2HpmfzoBit : ℕ
+mdcrEl2HpmfzoBit = 0x20000000
+abbrev pub mdcrEl2HpmfzsBit : ℕ
+mdcrEl2HpmfzsBit = 0x1000000000
 abbrev pub mdcrEl3SccdBit : ℕ
 mdcrEl3SccdBit = 0x800000
 
