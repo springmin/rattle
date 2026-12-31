@@ -144,6 +144,14 @@ pub data SysRegId : Type 0 where
   trbsrEl3 : SysRegId
   trbsrEl12 : SysRegId
   trbmpamEl1 : SysRegId
+  mair2El1 : SysRegId
+  mair2El2 : SysRegId
+  mair2El3 : SysRegId
+  mair2El12 : SysRegId
+  amair2El1 : SysRegId
+  amair2El2 : SysRegId
+  amair2El3 : SysRegId
+  amair2El12 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -497,6 +505,14 @@ sysRegCode trbsrEl2 = 0xD53C9B60
 sysRegCode trbsrEl3 = 0xD53E9B60
 sysRegCode trbsrEl12 = 0xD53D9B60
 sysRegCode trbmpamEl1 = 0xD5389BA0
+sysRegCode mair2El1 = 0xD538A220
+sysRegCode mair2El2 = 0xD53CA120
+sysRegCode mair2El3 = 0xD53EA120
+sysRegCode mair2El12 = 0xD53DA220
+sysRegCode amair2El1 = 0xD538A320
+sysRegCode amair2El2 = 0xD53CA320
+sysRegCode amair2El3 = 0xD53EA320
+sysRegCode amair2El12 = 0xD53DA320
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1823,6 +1839,17 @@ abbrev pub nv2TrbsrOffset : ℕ
 nv2TrbsrOffset = 0x860
 abbrev pub mdcrEl3EnTb2Bit : ℕ
 mdcrEl3EnTb2Bit = 0x8000000000
+-- FEAT_AIE constants.
+abbrev pub scrAienBit : ℕ
+scrAienBit = 0x400000000000
+abbrev pub tcr2AieBit : ℕ
+tcr2AieBit = 0x10
+abbrev pub tcr3AieBit : ℕ
+tcr3AieBit = 0x2000000000
+abbrev pub nv2Mair2El1Offset : ℕ
+nv2Mair2El1Offset = 0x280
+abbrev pub nv2Amair2El1Offset : ℕ
+nv2Amair2El1Offset = 0x288
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ
@@ -2159,7 +2186,7 @@ tcr2DisCH0Bit = 0x4000
 abbrev pub tcr2DisCH1Bit : ℕ
 tcr2DisCH1Bit = 0x8000
 abbrev pub tcr2WritableMask : ℕ
-tcr2WritableMask = 0xC82E
+tcr2WritableMask = 0xC83E
 abbrev pub tcr3PieBit : ℕ
 tcr3PieBit = 0x800000000
 abbrev pub tcr3PoeBit : ℕ

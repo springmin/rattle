@@ -354,6 +354,18 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .trbsrEl3 => m.sys.fgt2.trbsrEl3 &&& trbsrWritableMask
   | .trbsrEl12 => m.sys.fgt2.trbsrEl1 &&& trbsrWritableMask
   | .trbmpamEl1 => m.sys.fgt2.trbmpamEl1 &&& trbmpamWritableMask
+  | .mair2El1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.mair2El2 else m.sys.fgt2.mair2El1
+  | .mair2El2 => m.sys.fgt2.mair2El2
+  | .mair2El3 => m.sys.fgt2.mair2El3
+  | .mair2El12 => m.sys.fgt2.mair2El1
+  | .amair2El1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.amair2El2 else m.sys.fgt2.amair2El1
+  | .amair2El2 => m.sys.fgt2.amair2El2
+  | .amair2El3 => m.sys.fgt2.amair2El3
+  | .amair2El12 => m.sys.fgt2.amair2El1
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -1128,6 +1140,32 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .trbmpamEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with trbmpamEl1 := v &&& trbmpamWritableMask } } }
+  | .mair2El1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with mair2El2 := v } } }
+      else
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with mair2El1 := v } } }
+  | .mair2El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mair2El2 := v } } }
+  | .mair2El3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mair2El3 := v } } }
+  | .mair2El12 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mair2El1 := v } } }
+  | .amair2El1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with amair2El2 := v } } }
+      else
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with amair2El1 := v } } }
+  | .amair2El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with amair2El2 := v } } }
+  | .amair2El3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with amair2El3 := v } } }
+  | .amair2El12 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with amair2El1 := v } } }
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat
@@ -1378,6 +1416,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
+  else if isAieReg id && aieUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if isTrbeSysReg id && trbeUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isTrfcrReg id && trfcrUndefinedAccess m id then

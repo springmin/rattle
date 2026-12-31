@@ -46,7 +46,7 @@ theorem stage1_hafdbs_constants :
     tcrEl3HaftBit = (1 : UInt64) <<< 42 ∧
     tcr2HaftBit = (1 : UInt64) <<< 11 ∧
     stage1DirtyStateBit = 0x80 ∧
-    tcr2WritableMask = 0xC82E ∧
+    tcr2WritableMask = 0xC83E ∧
     tcrHaBit = 0x8000000000 ∧
     tcrHdBit = 0x10000000000 ∧
     tcr2HaftBit = 0x800 := by
@@ -204,7 +204,7 @@ theorem stage1_hafdbs_tcr2_haft_wiring :
     let m0 := s1HwState mem tcrHaBit tcr2HaftBit
     let w := writeSysReg m0 .tcr2El1 0xFFFFFFFFFFFFFFFF
     let (tr, mem') := translateStage1ForUpdate m0 0x1000 .read .kernel
-    readSysReg w .tcr2El1 = 0xC82E ∧
+    readSysReg w .tcr2El1 = 0xC83E ∧
     s1HwPa? tr = some 0x8000 ∧
     mem'.read64 0x13008 = 0x8403 ∧
     mem'.read64 0x1000 = 0x11403 ∧

@@ -112,7 +112,7 @@ structure S1PieRegs where
   porEl3 : UInt64 := 0
   s2pirEl2 : UInt64 := 0
   s2porEl1 : UInt64 := 0
-  idAa64Mmfr3El1 : UInt64 := 0x0000001100111100
+  idAa64Mmfr3El1 : UInt64 := 0x0000001101111100
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_BRBE branch record buffer contents and injection registers.
@@ -166,6 +166,13 @@ structure Fgt2Regs where
   /-- FEAT_TRF trace filter control register storage (TRFCR_EL1/EL2). -/
   trfcrEl1 : UInt64 := 0
   trfcrEl2 : UInt64 := 0
+  /-- FEAT_AIE extended attribute indirection register storage. -/
+  mair2El1 : UInt64 := 0
+  mair2El2 : UInt64 := 0
+  mair2El3 : UInt64 := 0
+  amair2El1 : UInt64 := 0
+  amair2El2 : UInt64 := 0
+  amair2El3 : UInt64 := 0
   /-- FEAT_TRBE trace buffer register storage. -/
   trblimitrEl1 : UInt64 := 0
   trbbaserEl1 : UInt64 := 0
@@ -1586,6 +1593,12 @@ def trbidrFixedValue : UInt64 := 0x126
 def trbmpamWritableMask : UInt64 := 0x7FFFFFF
 def nv2TrbsrOffset : UInt64 := 0x860
 def mdcrEl3EnTb2Bit : UInt64 := (1 : UInt64) <<< 39
+/-- FEAT_AIE controls: SCR_EL3.AIEn bit46, TCR2.AIE bit4, TCR_EL3.AIE bit37. -/
+def scrAienBit : UInt64 := (1 : UInt64) <<< 46
+def tcr2AieBit : UInt64 := (1 : UInt64) <<< 4
+def tcr3AieBit : UInt64 := (1 : UInt64) <<< 37
+def nv2Mair2El1Offset : UInt64 := 0x280
+def nv2Amair2El1Offset : UInt64 := 0x288
 def mdcrEl3NstbShift : Nat := 24
 def mdcrEl3NstbMask : UInt64 := 0x3000000
 def mdcrEl3NstbeBit : UInt64 := (1 : UInt64) <<< 26
@@ -2958,6 +2971,14 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .trbsrEl12 =>
         if effectiveHcrNvx m == (5 : UInt32) then some nv2TrbsrOffset
         else none
+    | .mair2El1 => if nv1 then some nv2Mair2El1Offset else none
+    | .amair2El1 => if nv1 then some nv2Amair2El1Offset else none
+    | .mair2El12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some nv2Mair2El1Offset
+        else none
+    | .amair2El12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some nv2Amair2El1Offset
+        else none
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -3371,7 +3392,7 @@ def tcr2PoeBit : UInt64 := (1 : UInt64) <<< 3
 def tcr2D128Bit : UInt64 := (1 : UInt64) <<< 5
 def tcr2DisCH0Bit : UInt64 := (1 : UInt64) <<< 14
 def tcr2DisCH1Bit : UInt64 := (1 : UInt64) <<< 15
-def tcr2WritableMask : UInt64 := 0xC82E
+def tcr2WritableMask : UInt64 := 0xC83E
 def tcr3PieBit : UInt64 := (1 : UInt64) <<< 35
 def tcr3PoeBit : UInt64 := (1 : UInt64) <<< 36
 def tcr3D128Bit : UInt64 := (1 : UInt64) <<< 38
@@ -3387,11 +3408,15 @@ def isTcr2El1Enabled (m : MachineState) : Bool :=
     (m.sys.hcrxEl2 &&& hcrxTcr2enBit) != 0
 
 /-- Effective TCR2_EL1 value (zero when TCR2_EL1 is not enabled). -/
+private def tcr2EffectiveBits (raw : UInt64) : UInt64 :=
+  let v := raw &&& tcr2WritableMask
+  if (v &&& tcr2D128Bit) != 0 then v ||| tcr2AieBit else v
+
 def effectiveTcr2El1 (m : MachineState) : UInt64 :=
-  if isTcr2El1Enabled m then m.sys.fgt2.s1pie.tcr2El1 &&& tcr2WritableMask else 0
+  if isTcr2El1Enabled m then tcr2EffectiveBits m.sys.fgt2.s1pie.tcr2El1 else 0
 
 def effectiveTcr2El2 (m : MachineState) : UInt64 :=
-  if isTcr2El2Enabled m then m.sys.fgt2.s1pie.tcr2El2 &&& tcr2WritableMask else 0
+  if isTcr2El2Enabled m then tcr2EffectiveBits m.sys.fgt2.s1pie.tcr2El2 else 0
 
 /-- Effective stage-1 HAFDBS controls `(HA, HD, HAFT)` for the current
     translation regime. EL1/EL0 use TCR_EL1.HA[39]/HD[40] and
@@ -4663,7 +4688,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .mdccintEl1 | .osdtrrxEl1 | .osdtrtxEl1 | .oseccrEl1
   | .trfcrEl1 | .trblimitrEl1 | .trbbaserEl1 | .trbptrEl1 | .trbtrgEl1
-  | .trbmarEl1 | .trbidrEl1 | .trbsrEl1 | .trbmpamEl1
+  | .trbmarEl1 | .trbidrEl1 | .trbsrEl1 | .trbmpamEl1 | .mair2El1 | .amair2El1
   | .mdrarEl1 | .dbgclaimsetEl1 | .dbgclaimclrEl1 | .dbgauthstatusEl1
   | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
@@ -4679,7 +4704,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthpsCtlEl2 | .cnthpsTvalEl2 | .cnthpsCvalEl2
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
-  | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12
+  | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
+  | .amair2El2 | .amair2El12
   | .amevcntvoff0 _ | .amevcntvoff1 _
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hafgrtrEl2
@@ -4699,7 +4725,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
-  | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 | .trbsrEl3 => .el3
+  | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 | .trbsrEl3
+  | .mair2El3 | .amair2El3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -4974,6 +5001,8 @@ def fgtReadBit? : SysRegId → Option Nat
   | .porEl0 => some 59
   | .porEl1 => some 60
   | .s2porEl1 => some 61
+  | .mair2El1 => some 62
+  | .amair2El1 => some 63
   | .afsr0El1 => some 0
   | .afsr1El1 => some 1
   | .aidrEl1 => some 2
@@ -5031,6 +5060,8 @@ def fgtWriteBit? : SysRegId → Option Nat
   | .porEl0 => some 59
   | .porEl1 => some 60
   | .s2porEl1 => some 61
+  | .mair2El1 => some 62
+  | .amair2El1 => some 63
   | .afsr0El1 => some 0
   | .afsr1El1 => some 1
   | .amairEl1 => some 3
@@ -5259,6 +5290,126 @@ def trbidrValue (m : MachineState) : UInt64 :=
   let mode : UInt64 :=
     if trfcrEl2Dnvm m && !p then ((1 : UInt64) <<< 6) else 0
   trbidrFixedValue ||| (if p then ((1 : UInt64) <<< 4) else 0) ||| mode
+
+def isAieReg : SysRegId → Bool
+  | .mair2El1 | .mair2El2 | .mair2El3 | .mair2El12
+  | .amair2El1 | .amair2El2 | .amair2El3 | .amair2El12 => true
+  | _ => false
+
+def aieUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  let el := m.sys.currentEl
+  let nvx := effectiveHcrNvx m
+  match id with
+  | .mair2El2 | .amair2El2 =>
+      if el == .el0 then true
+      else if el == .el1 then (nvx &&& (1 : UInt32)) == 0
+      else false
+  | .mair2El12 | .amair2El12 =>
+      if el == .el0 then true
+      else if el == .el1 then (nvx &&& (1 : UInt32)) == 0
+      else if el == .el2 || el == .el3 then !effectiveHcrE2H m
+      else true
+  | .mair2El3 | .amair2El3 => el != .el3
+  | _ => el == .el0
+
+def aieTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) :
+    SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let nvx := effectiveHcrNvx m
+  let aien := (m.sys.scrEl3 &&& scrAienBit) != 0
+  let tvm := (m.sys.hcrEl2 &&& hcrTvmBit) != 0
+  let trvm := (m.sys.hcrEl2 &&& hcrTrvmBit) != 0
+  if id == .mair2El1 || id == .amair2El1 then
+    if el == .el1 then
+      if (isWrite && tvm) || (!isWrite && trvm) then .toEl2
+      else if !aien then .toEl3 else .none
+    else if el == .el2 then if !aien then .toEl3 else .none
+    else .none
+  else if id == .mair2El2 || id == .amair2El2 then
+    if el == .el1 && (nvx &&& (1 : UInt32)) != 0 then .toEl2
+    else if el == .el2 && !aien then .toEl3
+    else .none
+  else if id == .mair2El12 || id == .amair2El12 then
+    if el == .el1 && (nvx &&& (1 : UInt32)) != 0 then .toEl2
+    else if el == .el2 && !aien then .toEl3
+    else .none
+  else if id == .mair2El3 then
+    if el == .el3 && isWrite && fgtTrapBitSet m.sys.fgwte3El3 10 then .toEl3
+    else .none
+  else if id == .amair2El3 then
+    if el == .el3 && isWrite && fgtTrapBitSet m.sys.fgwte3El3 4 then .toEl3
+    else .none
+  else .none
+
+def aieEnabledEl1 (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrAienBit) != 0 &&
+    (effectiveTcr2El1 m &&& tcr2AieBit) != 0
+
+def aieEnabledEl2 (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrAienBit) != 0 &&
+    (effectiveTcr2El2 m &&& tcr2AieBit) != 0
+
+def aieEnabledEl3 (m : MachineState) : Bool :=
+  (m.sys.tcrEl3 &&& tcr3AieBit) != 0
+
+def mairAttrByteAie (mair mair2 : UInt64) (idx : Nat) : UInt8 :=
+  if idx >= 8 then mairByte mair2 (idx - 8) else mairByte mair idx
+
+/-- Decode stage-1 memory attributes with FEAT_AIE 4-bit AttrIndx selection
+    (descriptor bit 59 supplies AttrIndx[3]), reading indices 8..15 from
+    MAIR2_ELx. -/
+def decodeStage1MemAttrsAie (mair mair2 : UInt64) (aie : Bool)
+    (desc : UInt64) : EffectiveMemAttrs :=
+  let a := decodeMemAttributes desc
+  let idx : Nat :=
+    if aie then a.attrIndx.toNat + (if ((desc >>> 59) &&& 1) != 0 then 8 else 0)
+    else a.attrIndx.toNat
+  let bv : UInt64 := UInt64.ofNat (mairAttrByteAie mair mair2 idx).toNat
+  if (bv &&& 0xF0) == 0 then
+    { kind := .device, shareability := a.shareability }
+  else if bv == 0xF0 then
+    { kind := .normal, inner := .writeBack, outer := .writeBack,
+      shareability := a.shareability, tagged := true }
+  else if bv == 0x44 then
+    { kind := .normal, inner := .nonCacheable, outer := .nonCacheable,
+      shareability := a.shareability }
+  else
+    { kind := .normal
+      inner := decodeLdfCacheType (bv &&& 0xF)
+      outer := decodeLdfCacheType ((bv >>> 4) &&& 0xF)
+      shareability := a.shareability }
+
+/-- Decode stage-1 memory attributes for VMSAv9-128 descriptors with
+    FEAT_AIE: descriptor[5:2] supplies the full 4-bit AttrIndx. -/
+def decodeStage1MemAttrsAieD128 (mair mair2 : UInt64) (aie : Bool)
+    (desc : UInt64) : EffectiveMemAttrs :=
+  let a := decodeMemAttributes desc
+  let idx : Nat :=
+    if aie then a.attrIndx.toNat + (if ((desc >>> 5) &&& 1) != 0 then 8 else 0)
+    else a.attrIndx.toNat
+  let bv : UInt64 := UInt64.ofNat (mairAttrByteAie mair mair2 idx).toNat
+  if (bv &&& 0xF0) == 0 then
+    { kind := .device, shareability := a.shareability }
+  else if bv == 0xF0 then
+    { kind := .normal, inner := .writeBack, outer := .writeBack,
+      shareability := a.shareability, tagged := true }
+  else if bv == 0x44 then
+    { kind := .normal, inner := .nonCacheable, outer := .nonCacheable,
+      shareability := a.shareability }
+  else
+    { kind := .normal
+      inner := decodeLdfCacheType (bv &&& 0xF)
+      outer := decodeLdfCacheType ((bv >>> 4) &&& 0xF)
+      shareability := a.shareability }
+
+/-- Combined stage-1/stage-2 leaf attributes with FEAT_AIE MAIR2 selection. -/
+def combineStage1Stage2AttrsAie (mair mair2 hcr s1Desc s2Desc : UInt64)
+    (aie isExecute : Bool) : EffectiveMemAttrs :=
+  let s1 := decodeStage1MemAttrsAie mair mair2 aie s1Desc
+  let combined :=
+    if (hcr &&& hcrFwbBit) != 0 then applyFwbStage2MemAttrs s1 s2Desc
+    else combineStage1Stage2MemAttrs s1 (decodeStage2MemAttrs s2Desc)
+  stage2TreatAsNormalNC hcr isExecute combined
 
 def isTrfcrReg : SysRegId → Bool
   | .trfcrEl1 | .trfcrEl2 | .trfcrEl12 => true
@@ -6198,6 +6349,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
         effectiveHcrNvx m == (5 : UInt32) &&
         (m.sys.cnthctlEl2 &&& timerEl02TrapBit id) == 0 then .none
     else .toEl2
+  else if isAieReg id then aieTrapTarget m id isWrite
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id
   else
