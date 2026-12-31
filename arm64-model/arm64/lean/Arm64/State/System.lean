@@ -449,6 +449,10 @@ def pmuInstrCounterIdx : Nat := 32
 def pmuInstrCounterBit : UInt64 := (1 : UInt64) <<< 32
 def pmuAllCounterMask : UInt64 := 0x1FFFFFFFF
 def pmuEventTypeMask : UInt64 := 0xFFFF
+def pmuEventTypeTcShift : Nat := 61
+def pmuEventTypeTcMask : UInt64 := 7
+def pmuEventTypeThShift : Nat := 32
+def pmuEventTypeThMask : UInt64 := 0xFFF
 def pmuPmcrEnableBit : UInt64 := 1
 def pmuPmcrResetEventsBit : UInt64 := 2
 def pmuPmcrResetCycleBit : UInt64 := 4
@@ -1128,34 +1132,79 @@ def pmuIncrementInstructionCounter (m : MachineState) (amount : UInt64) :
       { m.sys.fgt2 with pmicntrEl0 := new } } }
     if overflow then pmuSetOverflow m1 pmuInstrCounterIdx else m1
 
-private def pmuIncrementActiveAux (active event amount : UInt64)
-    (i fuel : Nat) (m : MachineState) : MachineState :=
+/-- PMEVTYPER TC/TH threshold function (non-edge mode): compare the
+    per-cycle event increment V (0 or 1) against the 12-bit threshold TH. -/
+def pmuThresholdActive (type : UInt64) : Bool :=
+  ((type >>> UInt64.ofNat pmuEventTypeTcShift) &&& pmuEventTypeTcMask) != 0 ||
+  ((type >>> UInt64.ofNat pmuEventTypeThShift) &&& pmuEventTypeThMask) != 0
+
+def pmuThresholdCondition (type : UInt64) (v : UInt64) : Bool :=
+  let tc := (type >>> UInt64.ofNat pmuEventTypeTcShift) &&& pmuEventTypeTcMask
+  let th := (type >>> UInt64.ofNat pmuEventTypeThShift) &&& pmuEventTypeThMask
+  let sel := tc >>> 1
+  if sel == 0 then v != th
+  else if sel == 1 then v == th
+  else if sel == 2 then v >= th
+  else v < th
+
+/-- Increment produced by a thresholded event counter for `amount` cycles or
+    events when the unthresholded per-cycle increment is `v`. -/
+def pmuThresholdIncrement (type : UInt64) (v : UInt64) (amount : UInt64) : UInt64 :=
+  if !pmuThresholdActive type then
+    if v != 0 then amount else 0
+  else if !pmuThresholdCondition type v then 0
+  else
+    let tc := (type >>> UInt64.ofNat pmuEventTypeTcShift) &&& pmuEventTypeTcMask
+    if (tc &&& 1) != 0 then amount
+    else if v != 0 then amount else 0
+
+private def pmuIncrementActiveAux (active : UInt64) (event amount : UInt64)
+    (tickMode : Bool) (i fuel : Nat) (m : MachineState) : MachineState :=
   match fuel with
   | 0 => m
   | f + 1 =>
       let bit := (1 : UInt64) <<< UInt64.ofNat i
       let m' :=
-        if (active &&& bit) != 0 &&
-            (m.sys.pmuEvents.eventType i &&& pmuEventTypeMask) == event &&
-            !pmuFilteredByEL m (m.sys.pmuEvents.eventType i) then
-          pmuIncrementCounter m i amount
+        if (active &&& bit) != 0 then
+          let type := m.sys.pmuEvents.eventType i
+          let ev := type &&& pmuEventTypeMask
+          let v : UInt64 :=
+            if tickMode then
+              if ev == pmuCpuCyclesEvent || ev == pmuInstrRetiredEvent then 1 else 0
+            else
+              if ev == event then 1 else 0
+          if (tickMode || ev == event) && !pmuFilteredByEL m type then
+            let inc := pmuThresholdIncrement type v amount
+            if inc != 0 then pmuIncrementCounter m i inc else m
+          else m
         else m
-      pmuIncrementActiveAux active event amount (i + 1) f m'
+      pmuIncrementActiveAux active event amount tickMode (i + 1) f m'
+
+def pmuActiveEventCounterMask (m : MachineState) (mask : UInt64) : UInt64 :=
+  let active0 :=
+    mask &&& m.sys.pmcntensetEl0 &&& pmuEventCounterMask
+  let active1 := active0 &&& ~~~pmuEventProhibitedMask m
+  let active2 :=
+    if (m.sys.mdcrEl2 &&& mdcrEl2HpmeBit) != 0 then active1
+    else active1 &&& ~~~pmuSecondRangeMask m
+  let frozen :=
+    (if pmuFirstRangeFrozen m then pmuFirstRangeMask m else 0) |||
+    (if pmuSecondRangeFrozen m then pmuSecondRangeMask m else 0)
+  active2 &&& ~~~frozen
 
 def pmuIncrementEventCounters (m : MachineState) (mask event amount : UInt64) : MachineState :=
   if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 || amount == 0 then m
   else
-    let active0 :=
-      mask &&& m.sys.pmcntensetEl0 &&& pmuEventCounterMask
-    let active1 := active0 &&& ~~~pmuEventProhibitedMask m
-    let active2 :=
-      if (m.sys.mdcrEl2 &&& mdcrEl2HpmeBit) != 0 then active1
-      else active1 &&& ~~~pmuSecondRangeMask m
-    let frozen :=
-      (if pmuFirstRangeFrozen m then pmuFirstRangeMask m else 0) |||
-      (if pmuSecondRangeFrozen m then pmuSecondRangeMask m else 0)
-    let active := active2 &&& ~~~frozen
-    pmuIncrementActiveAux active event amount 0 pmuNumEventCounters m
+    let active := pmuActiveEventCounterMask m mask
+    pmuIncrementActiveAux active event amount false 0 pmuNumEventCounters m
+
+/-- Advance all enabled event counters for one tick containing CPU_CYCLES
+    and INST_RETIRED events, applying per-counter threshold filtering once. -/
+def pmuAdvanceTickEventCounters (m : MachineState) (mask amount : UInt64) : MachineState :=
+  if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 || amount == 0 then m
+  else
+    let active := pmuActiveEventCounterMask m mask
+    pmuIncrementActiveAux active 0 amount true 0 pmuNumEventCounters m
 
 /-- Advance PMU cycle/event counters for one architectural tick. The PMCR.D
     divider scales PMCCNTR_EL0 ticks by 64 and tracks the phase remainder. -/
@@ -1186,11 +1235,8 @@ def pmuAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
           !pmuFilteredByEL m m.sys.pmccfiltrEl0 then
         pmuIncrementCounter m0 pmuCycleCounterIdx cycleInc
       else m0
-    let m2 := pmuIncrementEventCounters m1 pmuAllCounterMask
-      pmuCpuCyclesEvent delta
-    let m3 := pmuIncrementEventCounters m2 pmuAllCounterMask
-      pmuInstrRetiredEvent delta
-    pmuIncrementInstructionCounter m3 delta
+    let m2 := pmuAdvanceTickEventCounters m1 pmuAllCounterMask delta
+    pmuIncrementInstructionCounter m2 delta
 
 def writePmswincEl0 (m : MachineState) (v : UInt64) : MachineState :=
   let m1 := { m with sys := { m.sys with pmswincEl0 := v } }

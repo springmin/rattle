@@ -1280,3 +1280,47 @@ theorem pmu_mdcr_el3_spme_mpmx_mccd_counting :
     readSysReg rEl1Mccd .pmccntrEl0 = 5 ∧
     readSysReg rEl1Mccd (.pmevcntr 0) = 5 := by
   native_decide
+
+theorem pmu_event_type_threshold_filtering :
+    let base := pmuCtlState .el1 .secure 31 0 false
+    let thOff (th : UInt64) (tc : UInt64) : UInt64 :=
+      (th <<< 32) ||| (tc <<< 61)
+    let rTick (ty : UInt64) : MachineState :=
+      let m := writeSysReg base (.pmevtyper 0) ty
+      tickAndService m 5
+    let normal := rTick pmuCpuCyclesEvent
+    let neV := rTick (pmuCpuCyclesEvent ||| thOff 1 0)
+    let eqV := rTick (pmuCpuCyclesEvent ||| thOff 1 2)
+    let neCount := rTick (pmuCpuCyclesEvent ||| thOff 1 1)
+    let neCountPass := rTick (pmuCpuCyclesEvent ||| thOff 2 1)
+    let eqCount := rTick (pmuCpuCyclesEvent ||| thOff 1 3)
+    let geV := rTick (pmuCpuCyclesEvent ||| thOff 1 4)
+    let ltV := rTick (pmuCpuCyclesEvent ||| thOff 2 6)
+    let ltVFails := rTick (pmuCpuCyclesEvent ||| thOff 1 6)
+    let nonMatchCount :=
+      let m := writeSysReg base (.pmevtyper 0)
+        (pmuSwIncrEvent ||| thOff 2 1)
+      tickAndService m 5
+    let swEqV := writeSysReg base (.pmevtyper 0)
+      (pmuSwIncrEvent ||| thOff 1 2)
+    let swNeV := writeSysReg base (.pmevtyper 0)
+      (pmuSwIncrEvent ||| thOff 1 0)
+    let swMatchEq := writePmswincEl0 swEqV 1
+    let swMatchNe := writePmswincEl0 swNeV 1
+    pmuEventTypeTcShift = 61 ∧
+    pmuEventTypeTcMask = 7 ∧
+    pmuEventTypeThShift = 32 ∧
+    pmuEventTypeThMask = 0xFFF ∧
+    readSysReg normal (.pmevcntr 0) = 5 ∧
+    readSysReg neV (.pmevcntr 0) = 0 ∧
+    readSysReg eqV (.pmevcntr 0) = 5 ∧
+    readSysReg neCount (.pmevcntr 0) = 0 ∧
+    readSysReg neCountPass (.pmevcntr 0) = 5 ∧
+    readSysReg eqCount (.pmevcntr 0) = 5 ∧
+    readSysReg geV (.pmevcntr 0) = 5 ∧
+    readSysReg ltV (.pmevcntr 0) = 5 ∧
+    readSysReg ltVFails (.pmevcntr 0) = 0 ∧
+    readSysReg nonMatchCount (.pmevcntr 0) = 5 ∧
+    readSysReg swMatchEq (.pmevcntr 0) = 1 ∧
+    readSysReg swMatchNe (.pmevcntr 0) = 0 := by
+  native_decide

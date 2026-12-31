@@ -1461,6 +1461,14 @@ abbrev pub pmuAllCounterMask : ℕ
 pmuAllCounterMask = 0x1FFFFFFFF
 abbrev pub pmuEventTypeMask : ℕ
 pmuEventTypeMask = 0xFFFF
+abbrev pub pmuEventTypeTcShift : ℕ
+pmuEventTypeTcShift = 61
+abbrev pub pmuEventTypeTcMask : ℕ
+pmuEventTypeTcMask = 7
+abbrev pub pmuEventTypeThShift : ℕ
+pmuEventTypeThShift = 32
+abbrev pub pmuEventTypeThMask : ℕ
+pmuEventTypeThMask = 0xFFF
 abbrev pub pmuPmcrEnableBit : ℕ
 pmuPmcrEnableBit = 1
 abbrev pub pmuPmcrResetEventsBit : ℕ
