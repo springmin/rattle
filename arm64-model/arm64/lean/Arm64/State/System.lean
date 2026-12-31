@@ -227,6 +227,8 @@ structure DebugRegs where
   /-- Debug ROM address register and 8-bit CLAIM tag state. -/
   mdrarEl1 : UInt64 := 0
   dbgClaimEl1 : UInt64 := 0
+  /-- AArch32 DBGVCR saved/restored by an AArch64 hypervisor. -/
+  dbgVcr32El2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- PMU event counter/event type storage and clock-divider phase, plus
@@ -1405,6 +1407,7 @@ def mdccsrTxFullBit : UInt64 := (1 : UInt64) <<< 29
 def dccDataMask : UInt64 := 0xFFFFFFFF
 def dbgClaimMask : UInt64 := 0xFF
 def dbgAuthStatusValue : UInt64 := 0xFF
+def dbgVcr32Mask : UInt64 := 0xDE0000DE
 def dbgBcrEnableBit : UInt64 := 1
 def dbgBcrBasShift : Nat := 5
 def dbgBcrPrivilegeEl1 : UInt64 := 1
@@ -4328,7 +4331,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
   | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
-  | .contextidrEl2 | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 => .el2
+  | .contextidrEl2 | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 | .dbgvcr32El2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
@@ -4806,6 +4809,9 @@ def mdcrDebugTrapTarget? (m : MachineState) (id : SysRegId) :
           effectiveTge m) then some .toEl2
     else if el != .el3 &&
         (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then some .toEl3
+    else none
+  else if id == .dbgvcr32El2 then
+    if el != .el3 && (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then some .toEl3
     else none
   else if isDebugOsLockReg id then
     if (el == .el0 || el == .el1) &&

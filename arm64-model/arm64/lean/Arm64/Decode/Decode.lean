@@ -1277,6 +1277,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53078C0 then some .dbgclaimsetEl1
   else if base = 0xD53079C0 then some .dbgclaimclrEl1
   else if base = 0xD5307EC0 then some .dbgauthstatusEl1
+  else if base = 0xD5340700 then some .dbgvcr32El2
   else if base = 0xD5301080 then some .oslarEl1
   else if base = 0xD5301180 then some .oslsrEl1
   else if base = 0xD5301380 then some .osdlrEl1

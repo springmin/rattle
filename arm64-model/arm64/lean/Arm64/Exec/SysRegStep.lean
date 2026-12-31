@@ -301,6 +301,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .dbgauthstatusEl1 => dbgAuthStatusValue
   | .dbgclaimsetEl1 => (0xFF : UInt64)
   | .dbgclaimclrEl1 => m.sys.debug.dbgClaimEl1 &&& dbgClaimMask
+  | .dbgvcr32El2 => m.sys.debug.dbgVcr32El2 &&& dbgVcr32Mask
   | .dbgbvr n => m.sys.debug.bvr.getD n.toNat 0
   | .dbgbcr n => m.sys.debug.bcr.getD n.toNat 0
   | .dbgwvr n => m.sys.debug.wvr.getD n.toNat 0
@@ -1003,6 +1004,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with sys := { m.sys with debug := { m.sys.debug with
           dbgClaimEl1 := (m.sys.debug.dbgClaimEl1 &&&
             ~~~(v &&& dbgClaimMask)) &&& dbgClaimMask } } }
+  | .dbgvcr32El2 =>
+      { m with sys := { m.sys with debug := { m.sys.debug with
+          dbgVcr32El2 := v &&& dbgVcr32Mask } } }
   | .dbgbvr n =>
       { m with sys := { m.sys with debug := m.sys.debug.setBvr n.toNat v } }
   | .dbgbcr n =>
@@ -1284,6 +1288,13 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
+  else if id == .dbgvcr32El2 && m.sys.currentEl == .el0 then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if id == .dbgvcr32El2 && m.sys.currentEl == .el1 then
+    if (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then
+      some (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
+        (esrForSysRegTrap id isWrite rt) 0)
+    else some (raiseUndefinedInstruction { m with cpu := s })
   else match sysRegTrapTarget m id isWrite with
   | .none => none
   | .toEl1 =>
