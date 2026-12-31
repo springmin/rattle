@@ -261,6 +261,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmblimitrEl1 => m.sys.fgt2.pmblimitrEl1 &&& pmblimitrWritableMask
   | .pmbptrEl1 => m.sys.fgt2.pmbptrEl1
   | .pmbsrEl1 => m.sys.fgt2.pmbsrEl1 &&& pmbsrWritableMask
+  | .pmbsrEl2 => m.sys.fgt2.pmbsrEl2 &&& pmbsrWritableMask
+  | .pmbsrEl3 => m.sys.fgt2.pmbsrEl3 &&& pmbsrWritableMask
   | .pmbidrEl1 => pmbidrValue
   | .pmsidrEl1 => pmsidrValue
   | .pmsfcrEl1 => m.sys.fgt2.pmsfcrEl1 &&& pmsfcrWritableMask
@@ -517,6 +519,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         pan := (v &&& spsrPanBit) != 0,
         ssbs := (v &&& spsrSsbsBit) != 0,
         allint := (v &&& spsrAllintBit) != 0,
+        pm := (v &&& spsrPmBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -745,6 +748,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         pan := (v &&& spsrPanBit) != 0,
         ssbs := (v &&& spsrSsbsBit) != 0,
         allint := (v &&& spsrAllintBit) != 0,
+        pm := (v &&& spsrPmBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -897,6 +901,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmbsrEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmbsrEl1 := v &&& pmbsrWritableMask } } }
+  | .pmbsrEl2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmbsrEl2 := v &&& pmbsrWritableMask } } }
+  | .pmbsrEl3 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmbsrEl3 := v &&& pmbsrWritableMask } } }
   | .pmbidrEl1 | .pmsidrEl1 => m
   | .pmsfcrEl1 =>
       { m with sys := { m.sys with fgt2 :=
@@ -1127,6 +1137,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         pan := (v &&& spsrPanBit) != 0,
         ssbs := (v &&& spsrSsbsBit) != 0,
         allint := (v &&& spsrAllintBit) != 0,
+        pm := (v &&& spsrPmBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }

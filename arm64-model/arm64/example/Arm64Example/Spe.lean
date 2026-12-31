@@ -36,6 +36,10 @@ theorem spe_register_encodings :
     decode? 0xD5389980 = some (.mrs (x 0) .pmsfcrEl1) ∧
     decode? 0xD53899A0 = some (.mrs (x 0) .pmsevfrEl1) ∧
     decode? 0xD53899C0 = some (.mrs (x 0) .pmslatfrEl1) ∧
+    SysRegId.code .pmbsrEl2 = 0xD53C9A60 ∧
+    SysRegId.code .pmbsrEl3 = 0xD53E9A60 ∧
+    decode? 0xD53C9A60 = some (.mrs (x 0) .pmbsrEl2) ∧
+    decode? 0xD53E9A60 = some (.mrs (x 0) .pmbsrEl3) ∧
     decode? (encode (.msr .pmblimitrEl1 (x 1))) =
       some (.msr .pmblimitrEl1 (x 1)) := by
   decide +kernel
@@ -72,8 +76,8 @@ theorem spe_register_masks_and_host_alias :
                          hcrEl2 := hcrE2hBit,
                          mdcrEl3 := (1 : UInt64) <<< 12 } }
     let hostW := writeSysReg host .pmscrEl1 0xFFFFFFFFFFFFFFFF
-    readSysReg m1 .pmscrEl1 = 0xFB ∧
-    readSysReg m2 .pmscrEl2 = 0xFB ∧
+    readSysReg m1 .pmscrEl1 = 0x7FB ∧
+    readSysReg m2 .pmscrEl2 = 0x7FB ∧
     readSysReg m3 .pmblimitrEl1 = 0xFFFFFFFFFFFFF007 ∧
     readSysReg m4 .pmbptrEl1 = 0x123456789ABCDEF0 ∧
     readSysReg m5 .pmbsrEl1 = 0x00FFFFFFFC0EFFFF ∧
@@ -84,9 +88,9 @@ theorem spe_register_masks_and_host_alias :
     readSysReg f2 .pmslatfrEl1 = 0xFFFF ∧
     readSysReg f3 .pmsicrEl1 = 0xFFFFFFFF ∧
     readSysReg f4 .pmsirrEl1 = 0xFFFFFF01 ∧
-    hostW.sys.fgt2.pmscrEl2 = 0xFB ∧
+    hostW.sys.fgt2.pmscrEl2 = 0x7FB ∧
     hostW.sys.fgt2.pmscrEl1 = 0 ∧
-    readSysReg hostW .pmscrEl1 = 0xFB := by
+    readSysReg hostW .pmscrEl1 = 0x7FB := by
   native_decide
 
 def speProgram (instr : Instr) : Memory :=
@@ -238,7 +242,7 @@ def speExecSteps : Nat → MachineState → MachineState
 theorem spe_exec_masks :
     let r := speExecSteps 4 speExecState
     r.cpu.pc = 0x2010 ∧
-    r.cpu.getReg (x 2) = 0xFB ∧
+    r.cpu.getReg (x 2) = 0x7FB ∧
     r.cpu.getReg (x 3) = 0x120 ∧
     r.sys.fgt2.pmblimitrEl1 = 0xFFFFFFFFFFFFF007 := by
   native_decide
@@ -331,4 +335,111 @@ theorem spe_buffer_record_writes :
     mFull3.sys.fgt2.pmbptrEl1 = 0x1F10 ∧
     mFull3.sys.fgt2.pmbsrEl1 = 0x20001 ∧
     mFull3.cpu.mem.read64 0x1F10 = 0 := by
+  native_decide
+
+
+def speExcBase (el : ExceptionLevel) (pm : Bool := false) : MachineState :=
+  { cpu := { pc := 0x2000 }
+    sys := { currentEl := el
+             pstate := { el := el, pm := pm }
+             vbarEl1 := 0x400000
+             vbarEl2 := 0x800000
+             vbarEl3 := 0x600000 } }
+
+theorem spe_profiling_exception_and_pmbirq :
+    let base := speExcBase .el1
+    let pmbirq := speServicePending
+      (writeSysReg (writeSysReg base .pmscrEl1 0) .pmbsrEl1 0x20000)
+    let el1Start :=
+      let m := writeSysReg base .mdcrEl3 ((1 : UInt64) <<< 51)
+      let m := writeSysReg m .pmscrEl1 0x700
+      writeSysReg m .pmbsrEl1 0x20000
+    let el1Exc := speServicePending el1Start
+    let maskedKe := speServicePending
+      (let m := writeSysReg base .mdcrEl3 ((1 : UInt64) <<< 51)
+       let m := writeSysReg m .pmscrEl1 0x300
+       writeSysReg m .pmbsrEl1 0x20000)
+    let maskedPm := speServicePending
+      (let m := writeSysReg base .mdcrEl3 ((1 : UInt64) <<< 51)
+       let m := writeSysReg m .pmscrEl1 0x700
+       let m := writeSysReg m .pmbsrEl1 0x20000
+       { m with sys := { m.sys with pstate :=
+           { m.sys.pstate with pm := true } } })
+    let el0Start :=
+      let m := writeSysReg (speExcBase .el0) .mdcrEl3 ((1 : UInt64) <<< 51)
+      let m := writeSysReg m .pmscrEl1 0x700
+      writeSysReg m .pmbsrEl1 0x20000
+    let el0Exc := speServicePending el0Start
+    let baseNs := speExcBase .el1
+    let nsBase := { baseNs with
+      sys := { baseNs.sys with security := .nonSecure } }
+    let el2Start :=
+      let m := writeSysReg nsBase .mdcrEl3 ((1 : UInt64) <<< 51)
+      let m := writeSysReg m .pmscrEl2 0x700
+      writeSysReg m .pmbsrEl2 0x20000
+    let el2Exc := speServicePending el2Start
+    let el2Masked :=
+      let m := writeSysReg (speExcBase .el2) .mdcrEl3 ((1 : UInt64) <<< 51)
+      let m1 := { m with
+        sys := { m.sys with security := .nonSecure } }
+      let m := { m1 with
+        sys := { m1.sys with
+          pstate := { m1.sys.pstate with pm := false } } }
+      let m := writeSysReg m .pmscrEl2 0x300
+      speServicePending (writeSysReg m .pmbsrEl2 0x20000)
+    let el3Start :=
+      let m := writeSysReg base .mdcrEl3 ((3 : UInt64) <<< 51)
+      writeSysReg m .pmbsrEl3 0x20000
+    let el3Exc := speServicePending el3Start
+    let bufEl3Base :=
+      let m := writeSysReg speBufBase .mdcrEl3 ((3 : UInt64) <<< 51)
+      let m := writeSysReg m .pmscrEl1 2
+      let m := writeSysReg m .pmblimitrEl1 0x2001
+      let m := writeSysReg m .pmbptrEl1 0x1F00
+      let m := writeSysReg m .pmsirrEl1 0x100
+      writeSysReg m .pmsicrEl1 5
+    let full1 := speAdvanceTick bufEl3Base 5
+    let full2 := speAdvanceTick full1 0x100
+    let spsrPm := writeSysReg base .spsrEl1 ((1 : UInt64) <<< 32)
+    let bs2 := writeSysReg base .pmbsrEl2 0xFFFFFFFFFFFFFFFF
+    let bs3 := writeSysReg base .pmbsrEl3 0xFFFFFFFFFFFFFFFF
+    pmbirq.gic.pendingIrq? = some 20 ∧
+    pmbirq.sys.currentEl = .el1 ∧ pmbirq.cpu.pc = 0x2000 ∧
+    el1Exc.sys.currentEl = .el1 ∧
+    el1Exc.sys.esrEl1 = esrForProfilingException 1 false ∧
+    el1Exc.sys.elrEl1 = 0x2000 ∧
+    el1Exc.cpu.pc = 0x400000 ∧
+    el1Exc.sys.pstate.pm = true ∧
+    el1Exc.sys.pstate.i = true ∧
+    el1Exc.sys.spsrEl1.pm = false ∧
+    el1Exc.gic.pendingIrq? = none ∧
+    maskedKe.sys.currentEl = .el1 ∧ maskedKe.cpu.pc = 0x2000 ∧
+    maskedKe.sys.esrEl1 = 0 ∧ maskedKe.gic.pendingIrq? = none ∧
+    maskedPm.sys.currentEl = .el1 ∧ maskedPm.cpu.pc = 0x2000 ∧
+    maskedPm.sys.esrEl1 = 0 ∧ maskedPm.gic.pendingIrq? = none ∧
+    el0Exc.sys.currentEl = .el1 ∧
+    el0Exc.sys.esrEl1 = esrForProfilingException 1 false ∧
+    el0Exc.sys.elrEl1 = 0x2000 ∧
+    el0Exc.cpu.pc = 0x400400 ∧
+    el0Exc.sys.pstate.pm = true ∧
+    el0Exc.sys.spsrEl1.el = .el0 ∧
+    el2Exc.sys.currentEl = .el2 ∧
+    el2Exc.sys.esrEl2 = esrForProfilingException 1 false ∧
+    el2Exc.sys.elrEl2 = 0x2000 ∧
+    el2Exc.cpu.pc = 0x800400 ∧
+    el2Exc.sys.pstate.pm = true ∧
+    el2Masked.sys.currentEl = .el2 ∧ el2Masked.cpu.pc = 0x2000 ∧
+    el2Masked.sys.esrEl2 = 0 ∧
+    el3Exc.sys.currentEl = .el3 ∧
+    el3Exc.sys.esrEl3 = esrForProfilingException 1 false ∧
+    el3Exc.sys.elrEl3 = 0x2000 ∧
+    el3Exc.cpu.pc = 0x600400 ∧
+    el3Exc.sys.pstate.pm = true ∧
+    full1.sys.fgt2.pmbsrEl1 = 0 ∧
+    full2.sys.fgt2.pmbsrEl3 = 0x20001 ∧
+    full2.sys.fgt2.pmbsrEl1 = 0 ∧
+    spsrPm.sys.spsrEl1.pm ∧
+    readSysReg spsrPm .spsrEl1 = ((1 : UInt64) <<< 32) ∧
+    readSysReg bs2 .pmbsrEl2 = 0x00FFFFFFFC0EFFFF ∧
+    readSysReg bs3 .pmbsrEl3 = 0x00FFFFFFFC0EFFFF := by
   native_decide

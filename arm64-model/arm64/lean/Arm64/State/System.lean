@@ -59,6 +59,8 @@ structure PState where
   ssbs : Bool := false
   /-- PSTATE.ALLINT: all IRQ/FIQ interrupt mask (FEAT_NMI). -/
   allint : Bool := false
+  /-- PSTATE.PM: profiling exception mask (SPSR bit 32). -/
+  pm : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
@@ -192,6 +194,9 @@ structure Fgt2Regs where
   pmslatfrEl1 : UInt64 := 0
   pmsicrEl1 : UInt64 := 0
   pmsirrEl1 : UInt64 := 0
+  /-- FEAT_SPE_EXC management-event syndrome registers for EL2/EL3. -/
+  pmbsrEl2 : UInt64 := 0
+  pmbsrEl3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -831,7 +836,7 @@ def brbInvalidateAllOperate (sys : SystemRegs) : SystemRegs :=
 /-- FEAT_SPE v1.0 subset constants: ID values, writable masks and trap bits. -/
 def pmbidrValue : UInt64 := 0x120
 def pmsidrValue : UInt64 := 0x3844F
-def pmscrWritableMask : UInt64 := 0xFB
+def pmscrWritableMask : UInt64 := 0x7FB
 def pmblimitrWritableMask : UInt64 := 0xFFFFFFFFFFFFF007
 def pmbsrWritableMask : UInt64 := 0x00FFFFFFFC0EFFFF
 def mdcrEl2TpmsBit : UInt64 := (1 : UInt64) <<< 14
@@ -856,11 +861,56 @@ def speBufferFullBsc : UInt64 := 1
 def speMaxRecordSize : Nat := 256
 def speSampleRecordBytes : Nat := 16
 
+def pmscrEeShift : Nat := 8
+def pmscrEeMask : UInt64 := 0x300
+def pmscrKeBit : UInt64 := (1 : UInt64) <<< 10
+def mdcrEl3PmseeShift : Nat := 51
+def mdcrEl3PmseeMask : UInt64 := (0x3 : UInt64) <<< 51
+def pmbirqNum : Nat := 20
+
+/-- ESR for a Profiling exception (EC=0x3D, IL=1): ISS[5:1]=FSC and
+    ISS[0]=synchronous. SPE management events use FSC=0b00001. -/
+def esrForProfilingException (fsc : UInt32) (synchronous : Bool) : UInt32 :=
+  ((0x3D : UInt32) <<< 26) ||| ((1 : UInt32) <<< 25) |||
+    ((fsc &&& 0x1F) <<< 1) ||| (if synchronous then 1 else 0)
+
+def speEffectivePmscrEl2Ee (m : MachineState) : UInt64 :=
+  let pmsee := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrEl3PmseeShift) &&& 3
+  if pmsee == 0 then 0
+  else
+    let checkEl2 := m.sys.security != .secure
+    if !checkEl2 then 1
+    else
+      let ee := (m.sys.fgt2.pmscrEl2 >>> UInt64.ofNat pmscrEeShift) &&& 3
+      if ee == 1 || ee == 2 then 0 else ee
+
+def speEffectivePmscrEl1Ee (m : MachineState) : UInt64 :=
+  if speEffectivePmscrEl2Ee m == 0 then 0
+  else
+    let ee := (m.sys.fgt2.pmscrEl1 >>> UInt64.ofNat pmscrEeShift) &&& 3
+    if ee == 1 || ee == 2 then 0 else ee
+
+/-- Target PMBSR_ELx for an "Other" Profiling Buffer management event. -/
+def speEventTarget (m : MachineState) : ExceptionLevel :=
+  let pmsee := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrEl3PmseeShift) &&& 3
+  if pmsee == 3 then .el3
+  else if speEffectivePmscrEl2Ee m == 3 then .el2
+  else .el1
+
 def speBufferEnabled (sys : SystemRegs) : Bool :=
   (sys.fgt2.pmblimitrEl1 &&& pmblimitrEBit) != 0
 
 def speBufferStopped (sys : SystemRegs) : Bool :=
   (sys.fgt2.pmbsrEl1 &&& pmbsrSBit) != 0
+
+def speProfilingStopped (m : MachineState) : Bool :=
+  let pmsee := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrEl3PmseeShift) &&& 3
+  let ee2 := speEffectivePmscrEl2Ee m
+  ((m.sys.fgt2.pmbsrEl1 &&& pmbsrSBit) != 0) ||
+    ((pmsee == 2 || pmsee == 3) &&
+      ((m.sys.fgt2.pmbsrEl3 &&& pmbsrSBit) != 0)) ||
+    ((ee2 == 2 || ee2 == 3) &&
+      ((m.sys.fgt2.pmbsrEl2 &&& pmbsrSBit) != 0))
 
 def speBufferDiscard (sys : SystemRegs) : Bool :=
   ((sys.fgt2.pmblimitrEl1 >>> UInt64.ofNat pmblimitrFmShift) &&& 3) == 2
@@ -868,21 +918,32 @@ def speBufferDiscard (sys : SystemRegs) : Bool :=
 def speBufferLimit (sys : SystemRegs) : UInt64 :=
   sys.fgt2.pmblimitrEl1 &&& pmblimitrLimitMask
 
-/-- Report a Profiling Buffer management event: set S and EC/MSS/MSS2 only
-    when no previous event is pending. -/
-def speSetBufferManagementEvent (sys : SystemRegs) (ec mss mss2 : UInt64) :
-    SystemRegs :=
-  let sr := sys.fgt2.pmbsrEl1
-  if (sr &&& pmbsrSBit) != 0 then sys
+/-- Report a Profiling Buffer management event to the routed PMBSR_ELx: set
+    S and EC/MSS/MSS2 only when no previous event is pending. -/
+def speSetBufferManagementEvent (m : MachineState) (ec mss mss2 : UInt64) :
+    MachineState :=
+  let target := speEventTarget m
+  let sr :=
+    match target with
+    | .el3 => m.sys.fgt2.pmbsrEl3
+    | .el2 => m.sys.fgt2.pmbsrEl2
+    | _ => m.sys.fgt2.pmbsrEl1
+  if (sr &&& pmbsrSBit) != 0 then m
   else
     let cleared := sr &&& ~~~(pmbsrMss2Mask ||| pmbsrEcMask ||| pmbsrMssMask)
     let sr' := cleared ||| pmbsrSBit |||
       ((ec &&& 0x3F) <<< 26) ||| ((mss2 &&& 0xFFFFFF) <<< 32) |||
       (mss &&& pmbsrMssMask)
-    { sys with fgt2 := { sys.fgt2 with pmbsrEl1 := sr' } }
+    match target with
+    | .el3 => { m with sys := { m.sys with fgt2 :=
+        { m.sys.fgt2 with pmbsrEl3 := sr' } } }
+    | .el2 => { m with sys := { m.sys with fgt2 :=
+        { m.sys.fgt2 with pmbsrEl2 := sr' } } }
+    | _ => { m with sys := { m.sys with fgt2 :=
+        { m.sys.fgt2 with pmbsrEl1 := sr' } } }
 
-def speSetBufferFullEvent (sys : SystemRegs) : SystemRegs :=
-  speSetBufferManagementEvent sys 0 speBufferFullBsc 0
+def speSetBufferFullEvent (m : MachineState) : MachineState :=
+  speSetBufferManagementEvent m 0 speBufferFullBsc 0
 
 def speTimestampEnabled (m : MachineState) : Bool :=
   let p := m.sys.fgt2
@@ -910,10 +971,10 @@ def speWriteSampleRecord (m : MachineState) (eventBits opClass opSubclass
   let sys := m.sys
   let ptr := sys.fgt2.pmbptrEl1
   let limit := speBufferLimit sys
-  if !speBufferEnabled sys || speBufferStopped sys || speBufferDiscard sys then
+  if !speBufferEnabled sys || speProfilingStopped m || speBufferDiscard sys then
     m
   else if limit < ptr + UInt64.ofNat speMaxRecordSize then
-    { m with sys := speSetBufferFullEvent sys }
+    speSetBufferFullEvent m
   else
     let (lo, hi) :=
       speSampleRecordWords (speTimestampEnabled m) eventBits opClass opSubclass
@@ -1206,6 +1267,7 @@ def sctlrEpanBit : UInt64 := (1 : UInt64) <<< 57
 def sctlrNmiBit : UInt64 := (1 : UInt64) <<< 61
 def sctlrSpintmaskBit : UInt64 := (1 : UInt64) <<< 62
 def spsrAllintBit : UInt64 := (1 : UInt64) <<< 13
+def spsrPmBit : UInt64 := (1 : UInt64) <<< 32
 
 def elToBits (el : ExceptionLevel) : UInt64 :=
   match el with
@@ -1226,6 +1288,7 @@ def packPState (p : PState) : UInt64 :=
   (if p.pan then spsrPanBit else 0) |||
   (if p.ssbs then spsrSsbsBit else 0) |||
   (if p.allint then spsrAllintBit else 0) |||
+  (if p.pm then spsrPmBit else 0) |||
   (((p.btype &&& (3 : UInt32)).toUInt64) <<< 10) |||
   (if p.exlock then spsrExlockBit else 0) |||
   ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
@@ -2758,7 +2821,7 @@ def exceptionEntryPstate (m : MachineState) (target : ExceptionLevel)
       d := true, a := true, i := true, f := true, el := target,
       spSel := true, tco := true, btype := 0,
       exlock := (gcsExceptionEntryExlock m target),
-      uao := false, ssbs := ssbs, pan := pan, allint := allint }
+      uao := false, ssbs := ssbs, pan := pan, allint := allint, pm := true }
 
 /-- Take an exception directly to EL1, bypassing EL3/EL2 routing. This is
     used by virtual interrupt delivery, which always targets EL1. -/
@@ -3434,11 +3497,11 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
   | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
-  | .brbcrEl2 | .pmscrEl2 => .el2
+  | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
-  | .pirEl3 | .porEl3 | .mpam3El3 => .el3
+  | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -4249,7 +4312,8 @@ def brbInstructionTrapTarget (m : MachineState) (isInj : Bool) :
 def isSpeSysReg : SysRegId → Bool
   | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmbidrEl1 | .pmsidrEl1
-  | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 => true
+  | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1
+  | .pmbsrEl2 | .pmbsrEl3 => true
   | _ => false
 
 /-- Architectural UNDEFINED access checks for FEAT_SPE controls: EL0 has no
@@ -4261,6 +4325,8 @@ def speUndefinedAccess (m : MachineState) (id : SysRegId)
   match id with
   | .pmbidrEl1 | .pmsidrEl1 => isWrite || el == .el0
   | .pmscrEl2 => el == .el0 || el == .el1
+  | .pmbsrEl2 => el == .el0 || el == .el1
+  | .pmbsrEl3 => el != .el3
   | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1
   | .pmslatfrEl1 => el == .el0
@@ -4379,6 +4445,60 @@ def speAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
     let m1 := { m with sys := { m.sys with fgt2 :=
         { p with pmsicrEl1 := count1 } } }
     if fires then speEmitTickSample m1 else m1
+
+def speInterruptEnabled (m : MachineState) : Bool :=
+  speEffectivePmscrEl1Ee m == 0
+
+/-- Assert PMBIRQ when SPE profiling exceptions are disabled and PMBSR_EL1.S
+    is set; otherwise leave the GIC state unchanged. -/
+def speUpdatePmbirq (m : MachineState) : MachineState :=
+  if speInterruptEnabled m && (m.sys.fgt2.pmbsrEl1 &&& pmbsrSBit) != 0 then
+    { m with gic := m.gic.raiseIrq pmbirqNum }
+  else m
+
+/-- Routing for a pending SPE Profiling exception per PMSCR_EE/KE,
+    MDCR_EL3.PMSEE and PSTATE.PM masking. -/
+def speProfilingExceptionTarget? (m : MachineState) :
+    Option ExceptionLevel :=
+  let pmsee := (m.sys.mdcrEl3 >>> UInt64.ofNat mdcrEl3PmseeShift) &&& 3
+  let ee2 := speEffectivePmscrEl2Ee m
+  let ee1 := speEffectivePmscrEl1Ee m
+  let p := m.sys.fgt2
+  let el := m.sys.currentEl
+  let pmMasked := m.sys.pstate.pm
+  if (pmsee == 2 || pmsee == 3) &&
+      (p.pmbsrEl3 &&& pmbsrSBit) != 0 && el != .el3 then
+    some .el3
+  else if (ee2 == 2 || ee2 == 3) &&
+      (p.pmbsrEl2 &&& pmbsrSBit) != 0 && el != .el3 &&
+      !(el == .el2 &&
+        ((((p.pmscrEl2 >>> UInt64.ofNat pmscrEeShift) &&& 3) != 3) ||
+          (p.pmscrEl2 &&& pmscrKeBit) == 0 || pmMasked)) then
+    some .el2
+  else if ee1 == 3 && (p.pmbsrEl1 &&& pmbsrSBit) != 0 &&
+      el != .el3 && el != .el2 &&
+      !(el == .el1 &&
+        ((p.pmscrEl1 &&& pmscrKeBit) == 0 || pmMasked)) then
+    if effectiveTge m then some .el2 else some .el1
+  else none
+
+def speTakeProfilingException (m : MachineState) (target : ExceptionLevel) :
+    MachineState :=
+  let source :=
+    if m.sys.currentEl == target then svcSource m.sys.pstate else .lowerA64
+  let esr := esrForProfilingException 1 false
+  match target with
+  | .el3 => takeExceptionToEl3 m .synchronous source esr
+  | .el2 => takeExceptionToEl2 m .synchronous source esr
+  | .el1 => takeExceptionToEl1 m .synchronous source esr
+  | .el0 => m
+
+/-- Service pending PMBIRQ or take a pending enabled SPE Profiling exception. -/
+def speServicePending (m : MachineState) : MachineState :=
+  let m1 := speUpdatePmbirq m
+  match speProfilingExceptionTarget? m1 with
+  | some target => speTakeProfilingException m1 target
+  | none => m1
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=

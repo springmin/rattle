@@ -6173,7 +6173,7 @@ pmbidrValue = 0x120
 abbrev pub pmsidrValue : ℕ
 pmsidrValue = 0x3844F
 abbrev pub pmscrWritableMask : ℕ
-pmscrWritableMask = 0xFB
+pmscrWritableMask = 0x7FB
 abbrev pub pmblimitrWritableMask : ℕ
 pmblimitrWritableMask = 0xFFFFFFFFFFFFF007
 abbrev pub pmbsrWritableMask : ℕ
@@ -6265,3 +6265,25 @@ abbrev pub speRecordTimestampHeader : ℕ
 speRecordTimestampHeader = 0x71
 abbrev pub speRecordEndHeader : ℕ
 speRecordEndHeader = 0x01
+
+-- FEAT_SPE_EXC profiling exception and PMBIRQ control constants.
+abbrev pub pmscrEeShift : ℕ
+pmscrEeShift = 8
+abbrev pub pmscrEeMask : ℕ
+pmscrEeMask = 0x300
+abbrev pub pmscrKeBit : ℕ
+pmscrKeBit = 0x400
+abbrev pub mdcrEl3PmseeShift : ℕ
+mdcrEl3PmseeShift = 51
+abbrev pub mdcrEl3PmseeMask : ℕ
+mdcrEl3PmseeMask = 0x18000000000000
+abbrev pub pmbirqNum : ℕ
+pmbirqNum = 20
+abbrev pub spsrPmBit : ℕ
+spsrPmBit = 0x100000000
+abbrev pub pmbsrEl2Code : ℕ
+pmbsrEl2Code = 0xD53C9A60
+abbrev pub pmbsrEl3Code : ℕ
+pmbsrEl3Code = 0xD53E9A60
+abbrev pub esrProfilingSpe : ℕ
+esrProfilingSpe = 0xF6000002
