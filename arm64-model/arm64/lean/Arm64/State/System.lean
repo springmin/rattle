@@ -112,7 +112,7 @@ structure S1PieRegs where
   porEl3 : UInt64 := 0
   s2pirEl2 : UInt64 := 0
   s2porEl1 : UInt64 := 0
-  idAa64Mmfr3El1 : UInt64 := 0x0000001101111100
+  idAa64Mmfr3El1 : UInt64 := 0x0000001111111100
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_BRBE branch record buffer contents and injection registers.
@@ -173,6 +173,14 @@ structure Fgt2Regs where
   amair2El1 : UInt64 := 0
   amair2El2 : UInt64 := 0
   amair2El3 : UInt64 := 0
+  /-- FEAT_MEC memory encryption context identifier storage. -/
+  mecidP0El2 : UInt64 := 0
+  mecidA0El2 : UInt64 := 0
+  mecidP1El2 : UInt64 := 0
+  mecidA1El2 : UInt64 := 0
+  vmecidPEl2 : UInt64 := 0
+  vmecidAEl2 : UInt64 := 0
+  mecidRlAEl3 : UInt64 := 0
   /-- FEAT_TRBE trace buffer register storage. -/
   trblimitrEl1 : UInt64 := 0
   trbbaserEl1 : UInt64 := 0
@@ -1599,6 +1607,16 @@ def tcr2AieBit : UInt64 := (1 : UInt64) <<< 4
 def tcr3AieBit : UInt64 := (1 : UInt64) <<< 37
 def nv2Mair2El1Offset : UInt64 := 0x280
 def nv2Amair2El1Offset : UInt64 := 0x288
+/-- FEAT_MEC controls and MECID storage constants. -/
+def scrMecenBit : UInt64 := (1 : UInt64) <<< 49
+def tcr2Amec0Bit : UInt64 := (1 : UInt64) <<< 12
+def tcr2Amec1Bit : UInt64 := (1 : UInt64) <<< 13
+def tcr2El2WritableMask : UInt64 := 0xF83E
+def tcrEl2A1Bit : UInt64 := (1 : UInt64) <<< 22
+def mecidWritableMask : UInt64 := 0xFFFF
+def mecidrEl2Widthm1 : UInt64 := 0xF
+def mecidrEl2Value : UInt64 := 0xF
+def defaultMecid : UInt64 := 0
 def mdcrEl3NstbShift : Nat := 24
 def mdcrEl3NstbMask : UInt64 := 0x3000000
 def mdcrEl3NstbeBit : UInt64 := (1 : UInt64) <<< 26
@@ -1961,6 +1979,10 @@ def sctlr2Cpta0Bit : UInt64 := (1 : UInt64) <<< 10
 def sctlr2CptmBit : UInt64 := (1 : UInt64) <<< 11
 def sctlr2Cptm0Bit : UInt64 := (1 : UInt64) <<< 12
 def sctlr2WritableMask : UInt64 := 0x1E00
+/-- FEAT_MEC SCTLR2_EL2/EL3.EMEC bit 1 and their writable masks. -/
+def sctlr2EmecBit : UInt64 := (1 : UInt64) <<< 1
+def sctlr2El2WritableMask : UInt64 := 0x1E02
+def sctlr2El3WritableMask : UInt64 := 0x1E02
 
 /-- Writable/implemented FPMR fields: F8S1[2:0], F8S2[5:3], F8D[8:6],
     OSM[14], OSC[15], LSCALE[22:16], NSCALE[31:24], LSCALE2[37:32]. -/
@@ -3408,15 +3430,17 @@ def isTcr2El1Enabled (m : MachineState) : Bool :=
     (m.sys.hcrxEl2 &&& hcrxTcr2enBit) != 0
 
 /-- Effective TCR2_EL1 value (zero when TCR2_EL1 is not enabled). -/
-private def tcr2EffectiveBits (raw : UInt64) : UInt64 :=
-  let v := raw &&& tcr2WritableMask
+private def tcr2EffectiveBits (mask raw : UInt64) : UInt64 :=
+  let v := raw &&& mask
   if (v &&& tcr2D128Bit) != 0 then v ||| tcr2AieBit else v
 
 def effectiveTcr2El1 (m : MachineState) : UInt64 :=
-  if isTcr2El1Enabled m then tcr2EffectiveBits m.sys.fgt2.s1pie.tcr2El1 else 0
+  if isTcr2El1Enabled m then
+    tcr2EffectiveBits tcr2WritableMask m.sys.fgt2.s1pie.tcr2El1 else 0
 
 def effectiveTcr2El2 (m : MachineState) : UInt64 :=
-  if isTcr2El2Enabled m then tcr2EffectiveBits m.sys.fgt2.s1pie.tcr2El2 else 0
+  if isTcr2El2Enabled m then
+    tcr2EffectiveBits tcr2El2WritableMask m.sys.fgt2.s1pie.tcr2El2 else 0
 
 /-- Effective stage-1 HAFDBS controls `(HA, HD, HAFT)` for the current
     translation regime. EL1/EL0 use TCR_EL1.HA[39]/HD[40] and
@@ -4705,7 +4729,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
-  | .amair2El2 | .amair2El12
+  | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
+  | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
   | .amevcntvoff0 _ | .amevcntvoff1 _
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hafgrtrEl2
@@ -4726,7 +4751,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
   | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 | .trbsrEl3
-  | .mair2El3 | .amair2El3 => .el3
+  | .mair2El3 | .amair2El3 | .mecidRlAEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -5410,6 +5435,150 @@ def combineStage1Stage2AttrsAie (mair mair2 hcr s1Desc s2Desc : UInt64)
     if (hcr &&& hcrFwbBit) != 0 then applyFwbStage2MemAttrs s1 s2Desc
     else combineStage1Stage2MemAttrs s1 (decodeStage2MemAttrs s2Desc)
   stage2TreatAsNormalNC hcr isExecute combined
+
+/-- FEAT_MEC system registers. -/
+def isMecSysReg : SysRegId → Bool
+  | .mecidP0El2 | .mecidA0El2 | .mecidP1El2 | .mecidA1El2
+  | .vmecidPEl2 | .vmecidAEl2 | .mecidRlAEl3 | .mecidrEl2 => true
+  | _ => false
+
+def mecUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isMecSysReg id then false
+  else match m.sys.currentEl with
+  | .el0 => true
+  | .el1 => true
+  | .el2 =>
+      if id == .mecidrEl2 then false
+      else if id == .mecidRlAEl3 then true
+      else m.sys.security != .root
+  | .el3 => false
+
+/-- FEAT_MEC access traps: EL2 MECID register accesses are trapped to EL3
+    when SCR_EL3.MECEn=0, and FGWTE3_EL3.MECID_RL_A_EL3 (bit 12) traps EL3
+    writes to MECID_RL_A_EL3 to EL3. -/
+def mecTrapTarget (m : MachineState) (id : SysRegId) (isWrite : Bool) :
+    SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isMecSysReg id then .none
+  else if id == .mecidrEl2 then .none
+  else if el == .el2 then
+    if m.sys.security != .root then .none
+    else if (m.sys.scrEl3 &&& scrMecenBit) == 0 then .toEl3
+    else .none
+  else if el == .el3 then
+    if id == .mecidRlAEl3 && isWrite &&
+        fgtTrapBitSet m.sys.fgwte3El3 12 then .toEl3
+    else .none
+  else .none
+
+inductive MecRegime where
+  | el10 | el2 | el20 | el3
+deriving DecidableEq, Repr, Inhabited
+
+def mecidField (raw : UInt64) : UInt64 := raw &&& mecidWritableMask
+
+/-- Effective SCTLR2_EL2.EMEC (gated by SCR_EL3.SCTLR2En). -/
+def emecActiveEl2 (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrSctlr2enBit) != 0 &&
+    (m.sys.fgt2.sctlr2El2 &&& sctlr2EmecBit) != 0
+
+/-- Effective SCTLR2_EL3.EMEC. -/
+def emecActiveEl3 (m : MachineState) : Bool :=
+  (m.sys.fgt2.sctlr2El3 &&& sctlr2EmecBit) != 0
+
+def emecActiveFor (m : MachineState) (regime : MecRegime) : Bool :=
+  if regime == .el3 then emecActiveEl3 m else emecActiveEl2 m
+
+/-- Effective TCR2_EL2.AMEC0/AMEC1: zero outside Realm state, when
+    SCR_EL3.TCR2En=0, or when SCTLR2_EL2.EMEC=0. -/
+def tcr2Amec0Effective (m : MachineState) : Bool :=
+  isTcr2El2Enabled m && emecActiveEl2 m && m.sys.security == .root &&
+    (effectiveTcr2El2 m &&& tcr2Amec0Bit) != 0
+
+def tcr2Amec1Effective (m : MachineState) : Bool :=
+  isTcr2El2Enabled m && emecActiveEl2 m && m.sys.security == .root &&
+    (effectiveTcr2El2 m &&& tcr2Amec1Bit) != 0
+
+/-- Descriptor AMEC bit: D128 descriptor[108] (high word bit 44) or
+    64-bit descriptor[63]. -/
+def mecDescriptorAmec (d128 : Bool) (descLo descHi : UInt64) : Bool :=
+  if d128 then ((descHi >>> 44) &&& 1) != 0
+  else ((descLo >>> 63) &&& 1) != 0
+
+/-- AArch64_S1AMECFault: Realm EL2/EL2&0 stage-1 descriptors with AMEC=1
+    fault when the corresponding TCR2_EL2.AMEC0/AMEC1 control is zero. -/
+def mecS1AmecFault (m : MachineState) (regime : MecRegime)
+    (varangeHigh : Bool) (ss : SecurityState) (d128 : Bool)
+    (descLo descHi : UInt64) : Bool :=
+  let emec := emecActiveFor m regime
+  let descriptorAmec := mecDescriptorAmec d128 descLo descHi
+  if !emec || ss != .root || !(regime == .el2 || regime == .el20) then false
+  else if !descriptorAmec then false
+  else
+    let amecEnabled :=
+      if regime == .el2 then tcr2Amec0Effective m
+      else if varangeHigh then tcr2Amec1Effective m
+      else tcr2Amec0Effective m
+    !amecEnabled
+
+/-- AArch64_S1OutputMECID for FEAT_MEC stage-1 output. -/
+def mecS1OutputMecid (m : MachineState) (regime : MecRegime)
+    (varangeHigh : Bool) (ss : SecurityState) (d128 : Bool)
+    (descLo descHi : UInt64) : UInt64 :=
+  let emec := emecActiveFor m regime
+  let descriptorAmec := mecDescriptorAmec d128 descLo descHi
+  if !emec || ss != .root then defaultMecid
+  else
+    match regime with
+    | .el3 => mecidField m.sys.fgt2.mecidRlAEl3
+    | .el2 =>
+        if !descriptorAmec then mecidField m.sys.fgt2.mecidP0El2
+        else mecidField m.sys.fgt2.mecidA0El2
+    | .el20 =>
+        if !varangeHigh then
+          if !descriptorAmec then mecidField m.sys.fgt2.mecidP0El2
+          else mecidField m.sys.fgt2.mecidA0El2
+        else
+          if !descriptorAmec then mecidField m.sys.fgt2.mecidP1El2
+          else mecidField m.sys.fgt2.mecidA1El2
+    | .el10 => mecidField m.sys.fgt2.vmecidPEl2
+
+/-- AArch64_S1DisabledOutputMECID for stage-1 translation disabled. -/
+def mecS1DisabledOutputMecid (m : MachineState) (regime : MecRegime)
+    (ss : SecurityState) : UInt64 :=
+  if !emecActiveFor m regime then defaultMecid
+  else if !(regime == .el10 || regime == .el2 || regime == .el20) then
+    defaultMecid
+  else if ss != .root then defaultMecid
+  else if regime == .el10 then mecidField m.sys.fgt2.vmecidPEl2
+  else mecidField m.sys.fgt2.mecidP0El2
+
+/-- AArch64_S1TTWalkMECID for stage-1 table walk accesses. -/
+def mecS1TTWalkMecid (m : MachineState) (regime : MecRegime)
+    (ss : SecurityState) : UInt64 :=
+  if !emecActiveFor m regime || ss != .root then defaultMecid
+  else
+    match regime with
+    | .el2 => mecidField m.sys.fgt2.mecidP0El2
+    | .el20 =>
+        if (m.sys.tcrEl2 &&& tcrEl2A1Bit) == 0 then
+          mecidField m.sys.fgt2.mecidP1El2
+        else mecidField m.sys.fgt2.mecidP0El2
+    | .el10 => mecidField m.sys.fgt2.vmecidPEl2
+    | .el3 => defaultMecid
+
+/-- AArch64_S2OutputMECID for Realm stage-2 output. -/
+def mecS2OutputMecid (m : MachineState) (ss : SecurityState)
+    (d128 : Bool) (descLo descHi : UInt64) : UInt64 :=
+  let descriptorAmec := mecDescriptorAmec d128 descLo descHi
+  if !emecActiveEl2 m || ss != .root then defaultMecid
+  else if !descriptorAmec then mecidField m.sys.fgt2.vmecidPEl2
+  else mecidField m.sys.fgt2.vmecidAEl2
+
+/-- AArch64_S2TTWalkMECID for Realm stage-2 table walk accesses. -/
+def mecS2TTWalkMecid (m : MachineState) (ss : SecurityState) : UInt64 :=
+  if !emecActiveEl2 m || ss != .root then defaultMecid
+  else mecidField m.sys.fgt2.vmecidPEl2
 
 def isTrfcrReg : SysRegId → Bool
   | .trfcrEl1 | .trfcrEl2 | .trfcrEl12 => true
@@ -6350,6 +6519,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
         (m.sys.cnthctlEl2 &&& timerEl02TrapBit id) == 0 then .none
     else .toEl2
   else if isAieReg id then aieTrapTarget m id isWrite
+  else if isMecSysReg id then mecTrapTarget m id isWrite
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id
   else

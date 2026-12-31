@@ -69,7 +69,7 @@ theorem aie_constants_encodings_and_traps :
     fgtReadBit? .mair2El2 = none ∧ fgtReadBit? .mair2El12 = none ∧
     fgtReadBit? .mair2El3 = none ∧
     readSysReg ({} : MachineState) .idAa64Mmfr3El1 =
-      0x0000001101111100 ∧
+      0x0000001111111100 ∧
     ((({} : MachineState).sys.fgt2.s1pie.idAa64Mmfr3El1 >>> 24) &&& 0xF) = 1 := by
   native_decide
 

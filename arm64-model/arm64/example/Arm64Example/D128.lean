@@ -100,8 +100,8 @@ theorem d128_constants_and_geometry :
     ttbrSklMask = 0x6 ∧
     (0x0000000000111100 : UInt64) |||
       ((1 : UInt64) <<< 32) ||| ((1 : UInt64) <<< 36) |||
-      ((1 : UInt64) <<< 24) =
-      0x0000001101111100 := by
+      ((1 : UInt64) <<< 24) ||| ((1 : UInt64) <<< 28) =
+      0x0000001111111100 := by
   decide +kernel
 
 theorem d128_4k_page_and_offset :
@@ -275,7 +275,7 @@ theorem d128_sysreg_controls_and_tlb_invalidation :
     let w6 := writeSysReg m3 .ttbr0El3 0x40000
     let w7 := writeSysReg m12 .tcrEl2 0x50010
     readSysReg w1 .tcr2El1 = 0xC83E ∧ w1.tlb.entries.length = 0 ∧
-    readSysReg w2 .tcr2El2 = 0xC83E ∧ w2.tlb.entries.length = 0 ∧
+    readSysReg w2 .tcr2El2 = 0xF83E ∧ w2.tlb.entries.length = 0 ∧
     readSysReg w3 .tcrEl3 = (tcr3D128Bit ||| tcr3DisCH0Bit) ∧
     w3.tlb.entries.length = 0 ∧
     readSysReg w4 .vtcrEl2 = (vtcrEl2D128Bit ||| 0x50010) ∧

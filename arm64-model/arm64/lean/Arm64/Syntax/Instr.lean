@@ -1236,6 +1236,8 @@ inductive SysRegId where
   | fgwte3El3 | mdcrEl3
   | mair2El1 | mair2El2 | mair2El3 | mair2El12
   | amair2El1 | amair2El2 | amair2El3 | amair2El12
+  | mecidP0El2 | mecidA0El2 | mecidP1El2 | mecidA1El2
+  | vmecidPEl2 | vmecidAEl2 | mecidRlAEl3 | mecidrEl2
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1491,6 +1493,14 @@ def SysRegId.code : SysRegId → UInt32
   | .amair2El2 => 0xD53CA320
   | .amair2El3 => 0xD53EA320
   | .amair2El12 => 0xD53DA320
+  | .mecidP0El2 => 0xD53CA800
+  | .mecidA0El2 => 0xD53CA820
+  | .mecidP1El2 => 0xD53CA840
+  | .mecidA1El2 => 0xD53CA860
+  | .mecidrEl2 => 0xD53CA8E0
+  | .vmecidPEl2 => 0xD53CA900
+  | .vmecidAEl2 => 0xD53CA920
+  | .mecidRlAEl3 => 0xD53EAA20
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380

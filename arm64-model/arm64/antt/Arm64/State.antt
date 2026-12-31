@@ -152,6 +152,14 @@ pub data SysRegId : Type 0 where
   amair2El2 : SysRegId
   amair2El3 : SysRegId
   amair2El12 : SysRegId
+  mecidP0El2 : SysRegId
+  mecidA0El2 : SysRegId
+  mecidP1El2 : SysRegId
+  mecidA1El2 : SysRegId
+  vmecidPEl2 : SysRegId
+  vmecidAEl2 : SysRegId
+  mecidRlAEl3 : SysRegId
+  mecidrEl2 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -513,6 +521,14 @@ sysRegCode amair2El1 = 0xD538A320
 sysRegCode amair2El2 = 0xD53CA320
 sysRegCode amair2El3 = 0xD53EA320
 sysRegCode amair2El12 = 0xD53DA320
+sysRegCode mecidP0El2 = 0xD53CA800
+sysRegCode mecidA0El2 = 0xD53CA820
+sysRegCode mecidP1El2 = 0xD53CA840
+sysRegCode mecidA1El2 = 0xD53CA860
+sysRegCode mecidrEl2 = 0xD53CA8E0
+sysRegCode vmecidPEl2 = 0xD53CA900
+sysRegCode vmecidAEl2 = 0xD53CA920
+sysRegCode mecidRlAEl3 = 0xD53EAA20
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1850,6 +1866,24 @@ abbrev pub nv2Mair2El1Offset : ℕ
 nv2Mair2El1Offset = 0x280
 abbrev pub nv2Amair2El1Offset : ℕ
 nv2Amair2El1Offset = 0x288
+abbrev pub scrMecenBit : ℕ
+scrMecenBit = 0x2000000000000
+abbrev pub tcr2Amec0Bit : ℕ
+tcr2Amec0Bit = 0x1000
+abbrev pub tcr2Amec1Bit : ℕ
+tcr2Amec1Bit = 0x2000
+abbrev pub tcr2El2WritableMask : ℕ
+tcr2El2WritableMask = 0xF83E
+abbrev pub tcrEl2A1Bit : ℕ
+tcrEl2A1Bit = 0x400000
+abbrev pub mecidWritableMask : ℕ
+mecidWritableMask = 0xFFFF
+abbrev pub mecidrEl2Widthm1 : ℕ
+mecidrEl2Widthm1 = 0xF
+abbrev pub mecidrEl2Value : ℕ
+mecidrEl2Value = 0xF
+abbrev pub defaultMecid : ℕ
+defaultMecid = 0
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ
@@ -1938,6 +1972,12 @@ abbrev pub sctlr2Cptm0Bit : ℕ
 sctlr2Cptm0Bit = 0x1000
 abbrev pub sctlr2WritableMask : ℕ
 sctlr2WritableMask = 0x1E00
+abbrev pub sctlr2EmecBit : ℕ
+sctlr2EmecBit = 2
+abbrev pub sctlr2El2WritableMask : ℕ
+sctlr2El2WritableMask = 0x1E02
+abbrev pub sctlr2El3WritableMask : ℕ
+sctlr2El3WritableMask = 0x1E02
 abbrev pub cpaTopByteMask : ℕ
 cpaTopByteMask = 0xFF00000000000000
 abbrev pub cpaTop9Mask : ℕ

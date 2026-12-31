@@ -366,6 +366,14 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .amair2El2 => m.sys.fgt2.amair2El2
   | .amair2El3 => m.sys.fgt2.amair2El3
   | .amair2El12 => m.sys.fgt2.amair2El1
+  | .mecidP0El2 => m.sys.fgt2.mecidP0El2 &&& mecidWritableMask
+  | .mecidA0El2 => m.sys.fgt2.mecidA0El2 &&& mecidWritableMask
+  | .mecidP1El2 => m.sys.fgt2.mecidP1El2 &&& mecidWritableMask
+  | .mecidA1El2 => m.sys.fgt2.mecidA1El2 &&& mecidWritableMask
+  | .vmecidPEl2 => m.sys.fgt2.vmecidPEl2 &&& mecidWritableMask
+  | .vmecidAEl2 => m.sys.fgt2.vmecidAEl2 &&& mecidWritableMask
+  | .mecidRlAEl3 => m.sys.fgt2.mecidRlAEl3 &&& mecidWritableMask
+  | .mecidrEl2 => mecidrEl2Value
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -602,7 +610,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .tcr2El2 =>
       let sys' := { m.sys with
         fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with
-          tcr2El2 := v &&& tcr2WritableMask } } }
+          tcr2El2 := v &&& tcr2El2WritableMask } } }
       { m with sys := sys', tlb := m.tlb.invalidateAll }
   | .pirEl1 | .pirEl12 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with s1pie := { m.sys.fgt2.s1pie with pirEl1 := v } } } }
@@ -1166,6 +1174,21 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2 with amair2El3 := v } } }
   | .amair2El12 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with amair2El1 := v } } }
+  | .mecidP0El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mecidP0El2 := v &&& mecidWritableMask } } }
+  | .mecidA0El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mecidA0El2 := v &&& mecidWritableMask } } }
+  | .mecidP1El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mecidP1El2 := v &&& mecidWritableMask } } }
+  | .mecidA1El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mecidA1El2 := v &&& mecidWritableMask } } }
+  | .vmecidPEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with vmecidPEl2 := v &&& mecidWritableMask } } }
+  | .vmecidAEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with vmecidAEl2 := v &&& mecidWritableMask } } }
+  | .mecidRlAEl3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mecidRlAEl3 := v &&& mecidWritableMask } } }
+  | .mecidrEl2 => m
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat
@@ -1268,7 +1291,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
           cntpCval := m.vtimer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) } }
   | .sctlrEl2 => { m with sys := { m.sys with sctlrEl2 := v } }
   | .sctlr2El2 => { m with sys := { m.sys with
-      fgt2 := { m.sys.fgt2 with sctlr2El2 := v &&& sctlr2WritableMask } } }
+      fgt2 := { m.sys.fgt2 with sctlr2El2 := v &&& sctlr2El2WritableMask } } }
   | .ttbr0El2 => { m with sys := { m.sys with ttbr0El2 := v }, tlb := m.tlb.invalidateAll }
   | .tcrEl2 => { m with sys := { m.sys with tcrEl2 := v }, tlb := m.tlb.invalidateAll }
   | .mairEl2 => { m with sys := { m.sys with mairEl2 := v } }
@@ -1349,7 +1372,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .farEl3 => { m with sys := { m.sys with farEl3 := v } }
   | .sctlrEl3 => { m with sys := { m.sys with sctlrEl3 := v } }
   | .sctlr2El3 => { m with sys := { m.sys with
-      fgt2 := { m.sys.fgt2 with sctlr2El3 := v &&& sctlr2WritableMask } } }
+      fgt2 := { m.sys.fgt2 with sctlr2El3 := v &&& sctlr2El3WritableMask } } }
   | .cptrEl3 => { m with sys := { m.sys with cptrEl3 := v } }
   | .smcrEl3 => { m with sys := { m.sys with smcrEl3 := v } }
   | .ttbr0El3 => { m with sys := { m.sys with ttbr0El3 := v }, tlb := m.tlb.invalidateAll }
@@ -1416,6 +1439,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
+  else if isMecSysReg id && mecUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if isAieReg id && aieUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isTrbeSysReg id && trbeUndefinedAccess m id then

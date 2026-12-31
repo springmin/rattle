@@ -133,7 +133,7 @@ theorem s1pie_register_access_and_traps :
     wPor1.sys.fgt2.s1pie.porEl1 = 0xFFFFFFFF ∧
     wPor0.sys.fgt2.s1pie.porEl0 = 0x55667788 ∧
     rTcr2.cpu.getReg (x 0) = 0xC83E ∧
-    rId.cpu.getReg (x 0) = 0x0000001101111100 ∧
+    rId.cpu.getReg (x 0) = 0x0000001111111100 ∧
     rEl12El2.cpu.getReg (x 0) = 0xAA ∧ rEl12El2.cpu.pc = 0x2004 ∧
     rEl12Trap.sys.currentEl = .el2 ∧ rEl12Trap.cpu.pc = 0x800400 ∧
     rEl12Trap.sys.esrEl2 = esrForSysRegTrap .pirEl12 false (x 0) ∧
@@ -362,7 +362,7 @@ theorem s1pie_el2_el3_register_access :
     rPir2.cpu.getReg (x 0) = 0x1111222233334444 ∧
     rPire02.cpu.getReg (x 0) = 0x5555666677778888 ∧
     rPor2.cpu.getReg (x 0) = 0xFFFFFFFF ∧
-    rTcr2.cpu.getReg (x 0) = 0xC83E ∧
+    rTcr2.cpu.getReg (x 0) = 0xF83E ∧
     rPir12.cpu.getReg (x 0) = 0xAAAABBBBCCCCDDDD ∧
     rPir3.cpu.getReg (x 0) = 0x123456789ABCDEF0 ∧
     rPor3.cpu.getReg (x 0) = 0xFFFFFFFF ∧
