@@ -302,10 +302,10 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .dbgclaimsetEl1 => (0xFF : UInt64)
   | .dbgclaimclrEl1 => m.sys.debug.dbgClaimEl1 &&& dbgClaimMask
   | .dbgvcr32El2 => m.sys.debug.dbgVcr32El2 &&& dbgVcr32Mask
-  | .dbgbvr n => m.sys.debug.bvr.getD n.toNat 0
-  | .dbgbcr n => m.sys.debug.bcr.getD n.toNat 0
-  | .dbgwvr n => m.sys.debug.wvr.getD n.toNat 0
-  | .dbgwcr n => m.sys.debug.wcr.getD n.toNat 0
+  | .dbgbvr n => m.sys.debug.bvr.getD (dbgSlotIndex m n.toNat) 0
+  | .dbgbcr n => m.sys.debug.bcr.getD (dbgSlotIndex m n.toNat) 0
+  | .dbgwvr n => m.sys.debug.wvr.getD (dbgSlotIndex m n.toNat) 0
+  | .dbgwcr n => m.sys.debug.wcr.getD (dbgSlotIndex m n.toNat) 0
   | .oslarEl1 => m.sys.oslarEl1
   | .oslsrEl1 => if (m.sys.oslarEl1 &&& 1) != 0 then 2 else 0
   | .osdlrEl1 => m.sys.osdlrEl1
@@ -330,8 +330,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmicntrEl0 => m.sys.fgt2.pmicntrEl0
   | .pmicfiltrEl0 => m.sys.fgt2.pmicfiltrEl0
   | .pmuacrEl1 => m.sys.fgt2.pmuacrEl1
-  | .mdselrEl1 => m.sys.fgt2.mdselrEl1
-  | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1
+  | .mdselrEl1 => m.sys.fgt2.mdselrEl1 &&& mdselrWritableMask
+  | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1 &&& mdstepopOpcodeMask
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -1008,12 +1008,25 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with sys := { m.sys with debug := { m.sys.debug with
           dbgVcr32El2 := v &&& dbgVcr32Mask } } }
   | .dbgbvr n =>
-      { m with sys := { m.sys with debug := m.sys.debug.setBvr n.toNat v } }
+      let idx := dbgSlotIndex m n.toNat
+      if idx < dbgNumSlots then
+        { m with sys := { m.sys with debug := m.sys.debug.setBvr idx v } }
+      else m
   | .dbgbcr n =>
-      { m with sys := { m.sys with debug := m.sys.debug.setBcr n.toNat v } }
-  | .dbgwvr n => { m with sys := { m.sys with debug := m.sys.debug.setWvr n.toNat (v &&& ~~~(3 : UInt64)) } }
+      let idx := dbgSlotIndex m n.toNat
+      if idx < dbgNumSlots then
+        { m with sys := { m.sys with debug := m.sys.debug.setBcr idx v } }
+      else m
+  | .dbgwvr n =>
+      let idx := dbgSlotIndex m n.toNat
+      if idx < dbgNumSlots then
+        { m with sys := { m.sys with debug := m.sys.debug.setWvr idx (v &&& ~~~(3 : UInt64)) } }
+      else m
   | .dbgwcr n =>
-      { m with sys := { m.sys with debug := m.sys.debug.setWcr n.toNat v } }
+      let idx := dbgSlotIndex m n.toNat
+      if idx < dbgNumSlots then
+        { m with sys := { m.sys with debug := m.sys.debug.setWcr idx v } }
+      else m
   | .oslarEl1 => { m with sys := { m.sys with oslarEl1 := v &&& 1 } }
   | .osdlrEl1 => { m with sys := { m.sys with osdlrEl1 := v } }
   | .dbgprcrEl1 => { m with sys := { m.sys with dbgprcrEl1 := v } }
@@ -1036,8 +1049,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmicntrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicntrEl0 := v } } }
   | .pmicfiltrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicfiltrEl0 := v } } }
   | .pmuacrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmuacrEl1 := v } } }
-  | .mdselrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with mdselrEl1 := v } } }
-  | .mdstepopEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with mdstepopEl1 := v } } }
+  | .mdselrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mdselrEl1 := v &&& mdselrWritableMask } } }
+  | .mdstepopEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mdstepopEl1 := v &&& mdstepopOpcodeMask } } }
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat

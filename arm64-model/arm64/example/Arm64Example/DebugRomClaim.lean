@@ -54,10 +54,10 @@ def romClaimState (el : ExceptionLevel) (w : UInt32) (x1 : UInt64 := 0)
     sys := { currentEl := el, pstate := { el := el, spSel := true, i := true },
              scrEl3 := scr, mdcrEl2 := mdcr2, mdcrEl3 := mdcr3,
              hdfgrtrEl2 := hdfgrtr, hdfgwtrEl2 := hdfgwtr,
-             debug := { bvr := List.replicate 16 0,
-                        bcr := List.replicate 16 0,
-                        wvr := List.replicate 16 0,
-                        wcr := List.replicate 16 0,
+             debug := { bvr := List.replicate dbgNumSlots 0,
+                        bcr := List.replicate dbgNumSlots 0,
+                        wvr := List.replicate dbgNumSlots 0,
+                        wcr := List.replicate dbgNumSlots 0,
                         mdrarEl1 := mdrar, dbgClaimEl1 := claim },
              vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
 

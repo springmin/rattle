@@ -26,10 +26,10 @@ def dvcrState (el : ExceptionLevel) (w : UInt32) (x1 : UInt64 := 0)
              mem := Memory.zero.write32 0x2000 w }
     sys := { currentEl := el, pstate := { el := el, spSel := true, i := true },
              mdcrEl3 := mdcr3, hcrEl2 := hcr,
-             debug := { bvr := List.replicate 16 0,
-                        bcr := List.replicate 16 0,
-                        wvr := List.replicate 16 0,
-                        wcr := List.replicate 16 0,
+             debug := { bvr := List.replicate dbgNumSlots 0,
+                        bcr := List.replicate dbgNumSlots 0,
+                        wvr := List.replicate dbgNumSlots 0,
+                        wcr := List.replicate dbgNumSlots 0,
                         dbgVcr32El2 := vcr },
              vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
 

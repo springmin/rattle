@@ -211,10 +211,10 @@ deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
 structure DebugRegs where
-  bvr : List UInt64 := List.replicate 16 0
-  bcr : List UInt64 := List.replicate 16 0
-  wvr : List UInt64 := List.replicate 16 0
-  wcr : List UInt64 := List.replicate 16 0
+  bvr : List UInt64 := List.replicate 64 0
+  bcr : List UInt64 := List.replicate 64 0
+  wvr : List UInt64 := List.replicate 64 0
+  wcr : List UInt64 := List.replicate 64 0
   /-- Debug Communications Channel state: MDCCINT_EL1 enable bits,
       DTRRX/DTRTX holding registers and RXfull/TXfull status flags. -/
   mdccintEl1 : UInt64 := 0
@@ -1468,11 +1468,19 @@ def speWriteSampleRecord (m : MachineState) (eventBits opClass opSubclass
 
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
-def dbgNumSlots : Nat := 16
+def dbgNumSlots : Nat := 64
+def dbgSlotsPerBank : Nat := 16
 def dbgMdscrSsBit : UInt64 := 1
 def dbgMdscrTdccBit : UInt64 := (1 : UInt64) <<< 12
 def dbgMdscrKdeBit : UInt64 := (1 : UInt64) <<< 13
 def dbgMdscrMdeBit : UInt64 := (1 : UInt64) <<< 15
+def dbgMdscrEmbweBit : UInt64 := (1 : UInt64) <<< 32
+def dbgMdscrEnStepopBit : UInt64 := (1 : UInt64) <<< 50
+/-- MDSELR_EL1.BANK bits[5:4] and MDSTEPOP_EL1 OPCODE bits[31:0]. -/
+def mdselrBankShift : Nat := 4
+def mdselrBankFieldMask : UInt64 := 3
+def mdselrWritableMask : UInt64 := 0x30
+def mdstepopOpcodeMask : UInt64 := 0xFFFFFFFF
 def mdccintRxBit : UInt64 := (1 : UInt64) <<< 30
 def mdccintTxBit : UInt64 := (1 : UInt64) <<< 29
 def mdccintWritableMask : UInt64 := mdccintRxBit ||| mdccintTxBit
@@ -1521,6 +1529,11 @@ def mdcrTdosaBit : UInt64 := (1 : UInt64) <<< 10
 def mdcrTdraBit : UInt64 := (1 : UInt64) <<< 11
 def mdcrSddBit : UInt64 := (1 : UInt64) <<< 16
 def mdcrTdccBit : UInt64 := (1 : UInt64) <<< 27
+/-- FEAT_Debugv8p9/FEAT_STEP2 MDCR_EL2/EL3 controls. -/
+def mdcrEl2EbweBit : UInt64 := (1 : UInt64) <<< 43
+def mdcrEl3EbweBit : UInt64 := (1 : UInt64) <<< 43
+def mdcrEl2EnStepopBit : UInt64 := (1 : UInt64) <<< 50
+def mdcrEl3EnStepopBit : UInt64 := (1 : UInt64) <<< 50
 def mdcrEl2DebugMask : UInt64 :=
   mdcrTdccBit ||| mdcrTdeBit ||| mdcrTdaBit ||| mdcrTdosaBit ||| mdcrTdraBit
 def mdcrEl3DebugMask : UInt64 :=
@@ -1545,13 +1558,50 @@ def dbgPrivMatches (priv : UInt64) (el : ExceptionLevel) : Bool :=
   | .el0 => (priv &&& dbgBcrPrivilegeEl0) != 0
   | _ => (priv &&& dbgBcrPrivilegeEl1) != 0
 
+/-- Effective MDCR_EL3.EBWE: gates extended breakpoint/watchpoint banks and
+    MDSELR_EL1.BANK when MDCR_EL3.EBWE is zero. -/
+def dbgEl3Ebwe (m : MachineState) : Bool :=
+  (m.sys.mdcrEl3 &&& mdcrEl3EbweBit) != 0
+
+/-- Effective MDCR_EL2.EBWE: ignored when MDCR_EL3.EBWE is zero. -/
+def dbgEl2Ebwe (m : MachineState) : Bool :=
+  dbgEl3Ebwe m && (m.sys.mdcrEl2 &&& mdcrEl2EbweBit) != 0
+
+/-- Effective MDSCR_EL1.EMBWE: ignored when MDCR_EL3.EBWE or effective
+    MDCR_EL2.EBWE is zero. -/
+def dbgEmbwe (m : MachineState) : Bool :=
+  dbgEl2Ebwe m && (m.sys.mdscrEl1 &&& dbgMdscrEmbweBit) != 0
+
+/-- SelfHostedExtendedBPWPEnabled: breakpoints/watchpoints >= 16 are active
+    only when the extended breakpoint/watchpoint controls are enabled. -/
+def dbgExtendedBpwpEnabled (m : MachineState) : Bool := dbgEmbwe m
+
+/-- Effective MDSELR_EL1.BANK selecting which group of 16 breakpoint or
+    watchpoint slots is accessed by DBGBVR/BCR/WVR/WCR aliases. -/
+def dbgMdslrBank (m : MachineState) : UInt64 :=
+  let raw := (m.sys.fgt2.mdselrEl1 >>> UInt64.ofNat mdselrBankShift) &&&
+    mdselrBankFieldMask
+  let enabled : Bool :=
+    match m.sys.currentEl with
+    | .el3 => dbgEl3Ebwe m
+    | .el2 => dbgEl2Ebwe m
+    | .el1 => dbgEmbwe m
+    | .el0 => false
+  if enabled then raw else 0
+
+/-- Hardware breakpoint/watchpoint slot accessed by a DBGBVR/BCR/WVR/WCR
+    alias with index `n` under the current MDSELR_EL1.BANK selection. -/
+def dbgSlotIndex (m : MachineState) (n : Nat) : Nat :=
+  (dbgMdslrBank m).toNat * dbgSlotsPerBank + n
+
 private def dbgBreakpointMatchAux (m : MachineState) (pc : UInt64)
     (i fuel : Nat) : Bool :=
   match fuel with
   | 0 => false
   | f + 1 =>
       let ctrl := m.sys.debug.bcr.getD i 0
-      let enabled := (ctrl &&& dbgBcrEnableBit) != 0
+      let enabled := (ctrl &&& dbgBcrEnableBit) != 0 &&
+        (i < dbgSlotsPerBank || dbgExtendedBpwpEnabled m)
       let typ := (ctrl >>> 3) &&& 3
       let priv := (ctrl >>> 1) &&& 3
       let bas := (ctrl >>> 5) &&& 0xFF
@@ -1581,7 +1631,8 @@ private def dbgWatchpointMatchAux (m : MachineState) (addr : UInt64)
   | 0 => false
   | f + 1 =>
       let ctrl := m.sys.debug.wcr.getD i 0
-      let enabled := (ctrl &&& dbgBcrEnableBit) != 0
+      let enabled := (ctrl &&& dbgBcrEnableBit) != 0 &&
+        (i < dbgSlotsPerBank || dbgExtendedBpwpEnabled m)
       let typ := (ctrl >>> 3) &&& 3
       let priv := (ctrl >>> 1) &&& 3
       let bas := (ctrl >>> 5) &&& 0xFF
@@ -4886,6 +4937,15 @@ def mdcrDebugTrapTarget? (m : MachineState) (id : SysRegId) :
     else none
   else if id == .dbgvcr32El2 then
     if el != .el3 && (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then some .toEl3
+    else none
+  else if (id == .mdselrEl1 || id == .mdstepopEl1) && el != .el3 && el != .el0 then
+    let enableBit : UInt64 :=
+      if id == .mdselrEl1 then mdcrEl3EbweBit else mdcrEl3EnStepopBit
+    if el == .el1 &&
+        ((m.sys.mdcrEl2 &&& (mdcrTdaBit ||| mdcrTdeBit)) != 0 ||
+          effectiveTge m) then some .toEl2
+    else if (m.sys.mdcrEl3 &&& enableBit) == 0 then some .toEl3
+    else if (m.sys.mdcrEl3 &&& mdcrTdaBit) != 0 then some .toEl3
     else none
   else if isDebugOsLockReg id then
     if (el == .el0 || el == .el1) &&
