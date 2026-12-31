@@ -28,7 +28,8 @@ theorem mte_control_registers :
       { sys := { currentEl := .el0, pstate := { el := .el0 } } }
      sysRegTrapTarget m0 .rgsrEl1 true = .toEl1) ∧
     (let m1 : MachineState :=
-      { sys := { currentEl := .el1, pstate := { el := .el1 } } }
+      { sys := { currentEl := .el1, pstate := { el := .el1 },
+                 hcrEl2 := hcrAtaBit } }
      sysRegTrapTarget m1 .gcrEl1 false = .none) := by
   decide +kernel
 
@@ -149,7 +150,9 @@ theorem mte_gcr_rgsr_msr_mrs_exec :
       0x2004 wMrs
     let m0 : MachineState :=
       { cpu := { pc := 0x2000, mem := mem, regs :=
-          (RegFile.zero).set (x 1) 0x12355678 } }
+          (RegFile.zero).set (x 1) 0x12355678 }
+        sys := { currentEl := .el1, pstate := { el := .el1, i := true },
+                 hcrEl2 := hcrAtaBit } }
     let m1 := match stepSystemWithSysRegs m0 with
       | .running m => m | _ => {}
     let m2 := match stepSystemWithSysRegs m1 with
@@ -216,4 +219,69 @@ theorem mte_system_addg_irg_gcr_rgsr :
     iOn.sys.mte.rgsrEl1 = 0x00ABCD02 ∧
     iOff.cpu.getReg (x 3) = 0x0000000000002000 ∧
     iOff.sys.mte.rgsrEl1 = 0x00ABCD00 := by
+  native_decide
+
+theorem hcr_ata_mte_system_register_traps :
+    let scr := scrAtaBit
+    let el1Off := mteCtrlSys .el1 scr 0 0 0 0
+    let el1On := mteCtrlSys .el1 scr hcrAtaBit 0 0 0
+    let el1Host := mteCtrlSys .el1 scr (hcrE2hBit ||| hcrTgeBit) 0 0 0
+    let el0 := mteCtrlSys .el0 scr 0 0 0 0
+    let el2 := mteCtrlSys .el2 scr 0 0 0 0
+    let el3 := mteCtrlSys .el3 scr 0 0 0 0
+    let progRead (id : SysRegId) : Memory :=
+      (Memory.zero.write32 0x2000 (encode (.mrs (x 0) id))).write32
+        0x2004 (encode .nop)
+    let progWrite (id : SysRegId) : Memory :=
+      (Memory.zero.write32 0x2000 (encode (.msr id (x 1)))).write32
+        0x2004 (encode .nop)
+    let step (m : MachineState) : MachineState :=
+      match stepSystemWithSysRegs m with | .running m' => m' | _ => {}
+    let baseRead : MachineState :=
+      { cpu := { pc := 0x2000, mem := progRead .gcrEl1 }
+        sys := { currentEl := .el1, pstate := { el := .el1, i := true },
+                 vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+                 scrEl3 := scr, hcrEl2 := 0, sctlrEl1 := sctlrAtaBit,
+                 mte := { gcrEl1 := 0x1234 } } }
+    let trapRead := step baseRead
+    let allowRead := step
+      { baseRead with sys := { baseRead.sys with hcrEl2 := hcrAtaBit } }
+    let baseWrite : MachineState :=
+      { cpu := { pc := 0x2000, mem := progWrite .gcrEl1,
+                 regs := RegFile.zero.set (x 1) 0x4321 }
+        sys := { currentEl := .el1, pstate := { el := .el1, i := true },
+                 vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+                 scrEl3 := scr, hcrEl2 := 0, sctlrEl1 := sctlrAtaBit,
+                 mte := { gcrEl1 := 0x1234 } } }
+    let trapWrite := step baseWrite
+    sysRegTrapTarget el1Off .gcrEl1 false = .toEl2 ∧
+    sysRegTrapTarget el1Off .gcrEl1 true = .toEl2 ∧
+    sysRegTrapTarget el1Off .rgsrEl1 false = .toEl2 ∧
+    sysRegTrapTarget el1Off .rgsrEl1 true = .toEl2 ∧
+    sysRegTrapTarget el1Off .tfsrEl1 false = .toEl2 ∧
+    sysRegTrapTarget el1Off .tfsrEl1 true = .toEl2 ∧
+    sysRegTrapTarget el1Off .tfsre0El1 false = .toEl2 ∧
+    sysRegTrapTarget el1Off .tfsre0El1 true = .toEl2 ∧
+    sysRegTrapTarget el1On .gcrEl1 false = .none ∧
+    sysRegTrapTarget el1On .rgsrEl1 true = .none ∧
+    sysRegTrapTarget el1On .tfsrEl1 false = .none ∧
+    sysRegTrapTarget el1On .tfsre0El1 true = .none ∧
+    sysRegTrapTarget el1Host .gcrEl1 false = .none ∧
+    sysRegTrapTarget el1Host .tfsre0El1 true = .none ∧
+    sysRegTrapTarget el0 .gcrEl1 false = .toEl1 ∧
+    sysRegTrapTarget el2 .gcrEl1 false = .none ∧
+    sysRegTrapTarget el3 .gcrEl1 false = .none ∧
+    sysRegTrapTarget el1Off .tfsrEl2 false = .toEl2 ∧
+    sysRegTrapTarget el1On .tfsrEl2 false = .toEl2 ∧
+    trapRead.sys.currentEl = .el2 ∧
+    trapRead.cpu.pc = 0x800400 ∧
+    trapRead.sys.esrEl2 = esrForSysRegTrap .gcrEl1 false (x 0) ∧
+    trapRead.cpu.getReg (x 0) = 0 ∧
+    allowRead.sys.currentEl = .el1 ∧
+    allowRead.cpu.pc = 0x2004 ∧
+    allowRead.cpu.getReg (x 0) = 0x1234 ∧
+    trapWrite.sys.currentEl = .el2 ∧
+    trapWrite.cpu.pc = 0x800400 ∧
+    trapWrite.sys.esrEl2 = esrForSysRegTrap .gcrEl1 true (x 1) ∧
+    trapWrite.sys.mte.gcrEl1 = 0x1234 := by
   native_decide

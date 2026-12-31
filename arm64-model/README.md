@@ -1130,7 +1130,9 @@ Implemented in `arm64/lean`:
   MTE control state and tag checks: GCR_EL1/RGSR_EL1 MRS/MSR
   encode/decode with writable masks and EL0 access traps, SCR_EL3.ATA,
   HCR_EL2.ATA and SCTLR_ELx.ATA/ATA0 enable gating (including E2H/TGE
-  host-EL0), grouped MteRegs system storage, system-level control sync
+  host-EL0), HCR_EL2.ATA=0 EL1 traps of GCR_EL1/RGSR_EL1/TFSR_EL1/
+  TFSRE0_EL1 to EL2 with E2H/TGE exemption, grouped MteRegs system storage,
+  system-level control sync
   for ADDG/SUBG/IRG, TagCheck data aborts (DFSC 0x11 with WnR) on scalar/FP
   load/store and MMU paths, TranslationFault.tagCheck, and
   Arm64Example/MteControlCheck.lean,
