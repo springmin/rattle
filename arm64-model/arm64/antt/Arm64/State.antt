@@ -1493,6 +1493,8 @@ abbrev pub mdcrEl2TpmBit : ℕ
 mdcrEl2TpmBit = 0x40
 abbrev pub mdcrEl3TpmBit : ℕ
 mdcrEl3TpmBit = 0x40
+abbrev pub mdcrEl3EnPm2Bit : ℕ
+mdcrEl3EnPm2Bit = 0x80
 abbrev pub mdcrEl2HpmeBit : ℕ
 mdcrEl2HpmeBit = 0x80
 abbrev pub mdcrEl2HpmdBit : ℕ

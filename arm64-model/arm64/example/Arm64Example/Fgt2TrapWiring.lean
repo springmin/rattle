@@ -40,6 +40,7 @@ def fwMachine (el : ExceptionLevel) (w : UInt32)
              regs := RegFile.zero.set (x 1) x1
              mem := Memory.zero.write32 0x2000 w }
     sys := { currentEl := el, pstate := { el := el, i := true },
+             mdcrEl3 := mdcrEl3EnPm2Bit,
              scrEl3 := scr, hcrEl2 := hcr,
              hfgrtrEl2 := hfgrtr, hfgwtrEl2 := hfgwtr,
              hdfgrtrEl2 := hdfgrtr, hdfgwtrEl2 := hdfgwtr,
