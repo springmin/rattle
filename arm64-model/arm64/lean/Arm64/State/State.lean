@@ -227,6 +227,10 @@ structure State where
   mopsCache : MopsCacheState := {}
   mem : Memory := Memory.zero
   fp : FpState := {}
+  /-- FEAT_AFP implemented: FPCR.AH enables alternate FP behavior. -/
+  featAfp : Bool := true
+  /-- FEAT_RPRES implemented: FPCR.AH also selects 12-bit FP32 estimates. -/
+  featRpres : Bool := true
   /-- Floating-point mode register FPMR (FP8 scaling/format controls). -/
   fpmr : UInt64 := 0
   exclusive : Option UInt64 := none

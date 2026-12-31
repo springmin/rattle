@@ -41,7 +41,8 @@ def chipFeatureCheck : Bool :=
   n2.hasFeature .sha3 && n2.hasFeature .sm4 &&
   n2.hasFeature .mte && n2.hasFeature .gcs &&
   n2.hasFeature .lse128 && n2.hasFeature .mops && n2.hasFeature .rng &&
-  n2.hasFeature .hbc &&
+  n2.hasFeature .hbc && n2.hasFeature .afp && n2.hasFeature .rpres &&
+  !a53.hasFeature .afp && !a53.hasFeature .rpres &&
   !n2.hasFeature .sme &&
   a64fx.hasFeature .sve && !a64fx.hasFeature .sve2 &&
   n2.cacheLineBytes == 64 && a53.cacheLineBytes == 64 &&

@@ -1364,6 +1364,120 @@ def fp64RecipEstimate (x : UInt64) : UInt64 :=
 def fp64RsqrtEstimate (x : UInt64) : UInt64 :=
   fpRsqrtEstimateN 52 11 1023 x
 
+/-- FEAT_RPRES 12-bit reciprocal estimate for scaled in [2048,4095].
+    `DIVRM` in the ARM pseudocode is floor division for positive operands. -/
+def recipEstimate12 (a : Nat) : Nat :=
+  let b := (2 ^ 26 : Nat) / (a * 2 + 1)
+  (b + 1) / 2
+
+private def recipSqrtEstimate12Aux (a : Nat) : Nat → Nat → Nat
+  | 0, b => b
+  | fuel + 1, b =>
+      if a * (b + 1) * (b + 1) < (2 ^ 39 : Nat) then
+        recipSqrtEstimate12Aux a fuel (b + 1)
+      else b
+
+/-- FEAT_RPRES 12-bit reciprocal-square-root estimate for scaled in
+    [1024,4095]. -/
+def recipSqrtEstimate12 (aIn : Nat) : Nat :=
+  let a :=
+    if aIn < 2048 then aIn * 2 + 1
+    else (((aIn / 2) * 2) + 1) * 2
+  let b := recipSqrtEstimate12Aux a 8200 8192
+  (b + 1) / 2
+
+/-- FP32 FRECPE with FEAT_AFP FPCR.AH behavior: denormals and tiny results
+    flush to zero without exceptions, and FEAT_RPRES selects a 12-bit estimate
+    when `increasedPrecision` is true. -/
+def fp32RecipEstimateAlt (increasedPrecision : Bool) (x : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFFFFFF
+  let signPart := x &&& 0x80000000
+  let exp := (x >>> 23) &&& 0xFF
+  let frac := x &&& 0x7FFFFF
+  if exp == 0xFF then
+    if frac == 0 then signPart
+    else x ||| 0x00400000
+  else if exp == 0 then
+    signPart ||| 0x7F800000
+  else if exp >= 253 then
+    signPart
+  else
+    let re := UInt64.ofNat (253 - exp.toNat)
+    if increasedPrecision then
+      let scaled : Nat := 2048 + (frac >>> 12).toNat
+      let est := recipEstimate12 scaled
+      signPart ||| (re <<< 23) |||
+        ((UInt64.ofNat est &&& 0xFFF) <<< 11)
+    else
+      let fout := fp16TableByte fp16RecipTableWords (frac >>> 15).toNat <<< 15
+      signPart ||| (re <<< 23) ||| fout
+
+/-- FP32 FRSQRTE with FEAT_AFP FPCR.AH behavior and optional FEAT_RPRES
+    increased precision. -/
+def fp32RsqrtEstimateAlt (increasedPrecision : Bool) (x : UInt64) : UInt64 :=
+  let x := x &&& 0xFFFFFFFF
+  let signPart := x &&& 0x80000000
+  let exp := (x >>> 23) &&& 0xFF
+  let frac := x &&& 0x7FFFFF
+  if exp == 0xFF then
+    if frac == 0 then
+      if signPart != 0 then 0x7FC00000 else 0
+    else x ||| 0x00400000
+  else if exp == 0 then
+    signPart ||| 0x7F800000
+  else if signPart != 0 then
+    0x7FC00000
+  else
+    let oe := UInt64.ofNat ((380 - exp.toNat) / 2)
+    if increasedPrecision then
+      let scaled : Nat :=
+        if exp % 2 == 0 then 2048 + (frac >>> 12).toNat
+        else 1024 + (frac >>> 13).toNat
+      let est := recipSqrtEstimate12 scaled
+      (oe <<< 23) ||| ((UInt64.ofNat est &&& 0xFFF) <<< 11)
+    else
+      let table :=
+        if exp % 2 == 0 then fp16RsqrtEvenTableWords else fp16RsqrtOddTableWords
+      let fout := fp16TableByte table (frac >>> 16).toNat <<< 15
+      (oe <<< 23) ||| fout
+
+/-- FP64 FRECPE with FEAT_AFP FPCR.AH behavior. -/
+def fp64RecipEstimateAlt (x : UInt64) : UInt64 :=
+  let signPart := x &&& 0x8000000000000000
+  let exp := (x >>> 52) &&& 0x7FF
+  let frac := x &&& 0xFFFFFFFFFFFFF
+  if exp == 0x7FF then
+    if frac == 0 then signPart
+    else x ||| 0x0008000000000000
+  else if exp == 0 then
+    signPart ||| 0x7FF0000000000000
+  else if exp >= 2045 then
+    signPart
+  else
+    let fout := fp16TableByte fp16RecipTableWords (frac >>> 44).toNat <<< 44
+    let re := UInt64.ofNat (2045 - exp.toNat)
+    signPart ||| (re <<< 52) ||| fout
+
+/-- FP64 FRSQRTE with FEAT_AFP FPCR.AH behavior. -/
+def fp64RsqrtEstimateAlt (x : UInt64) : UInt64 :=
+  let signPart := x &&& 0x8000000000000000
+  let exp := (x >>> 52) &&& 0x7FF
+  let frac := x &&& 0xFFFFFFFFFFFFF
+  if exp == 0x7FF then
+    if frac == 0 then
+      if signPart != 0 then 0x7FF8000000000000 else 0
+    else x ||| 0x0008000000000000
+  else if exp == 0 then
+    signPart ||| 0x7FF0000000000000
+  else if signPart != 0 then
+    0x7FF8000000000000
+  else
+    let table :=
+      if exp % 2 == 0 then fp16RsqrtEvenTableWords else fp16RsqrtOddTableWords
+    let fout := fp16TableByte table (frac >>> 45).toNat <<< 44
+    let oe := UInt64.ofNat ((3068 - exp.toNat) / 2)
+    (oe <<< 52) ||| fout
+
 def fp16ToInt16Rounded (mode : FCvtIntSKind) (x : UInt64) : UInt64 :=
   let x := x &&& (0xFFFF : UInt64)
   let isUnsigned :=
@@ -13989,11 +14103,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     let v := vecMap1 size fn (s.fp.getV vn)
                     .running { next with fp := s.fp.setV vd v }
               | .vFpRecpSD isSqrt sizeD q scalar vd vn =>
+                  let altfp := s.featAfp && ((s.fp.fpcr &&& fpcrAhBit) != 0)
                   let fn : UInt64 → UInt64 :=
                     if sizeD then
-                      if isSqrt then fp64RsqrtEstimate else fp64RecipEstimate
+                      if altfp then
+                        if isSqrt then fp64RsqrtEstimateAlt else fp64RecipEstimateAlt
+                      else
+                        if isSqrt then fp64RsqrtEstimate else fp64RecipEstimate
                     else
-                      if isSqrt then fp32RsqrtEstimate else fp32RecipEstimate
+                      if altfp then
+                        if isSqrt then fp32RsqrtEstimateAlt s.featRpres
+                        else fp32RecipEstimateAlt s.featRpres
+                      else
+                        if isSqrt then fp32RsqrtEstimate else fp32RecipEstimate
                   if scalar then
                     let res :=
                       if sizeD then fn (s.fp.getD vn)

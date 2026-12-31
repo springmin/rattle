@@ -32,7 +32,7 @@ private def runnerReadSysReg? (chip : Chip) (st : State) (tpidrEl0 : UInt64)
     (tpidr2El0 scxtnumEl0 : UInt64) (virtualNs : UInt64) (id : SysRegId) : Option UInt64 :=
   match id with
   | .nzcv => some (packRunnerFlags st.flags)
-  | .fpcr => some (st.fp.fpcr &&& fpcrWritableMask)
+  | .fpcr => some (st.fp.fpcr &&& fpcrWritableMaskFor (chip.hasFeature .afp))
   | .fpsr => some ((st.fp.fpsr &&& fpsrWritableMask).toUInt64)
   | .fpmr => some (st.fpmr &&& fpmrWritableMask)
   | .svcr => some st.sme.svcr
@@ -2692,7 +2692,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
   let initialSmcr : UInt64 := userSmcrEl1ForVl vl
   let initial : State :=
     { regs := RegFile.zero, sp := img.sp, pc := img.entry, mem := restorerMem,
-      sve := { vl := vl }, smcrEl1 := initialSmcr }
+      sve := { vl := vl }, smcrEl1 := initialSmcr,
+      featAfp := chip.hasFeature .afp, featRpres := chip.hasFeature .rpres }
   let initialRegions : List MemRegion := imageRegions img restorerAddr
   let initialProcess : RunnerProcess :=
     { pid := 1, parentPid := 0, pgid := 1, sid := 1, vmId := 1, mem := restorerMem,
@@ -3185,7 +3186,8 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 current := (idx + 1) % threads.size
             | .fpcr =>
                 let s'' := { s' with fp := { s'.fp with
-                  fpcr := s'.getReg rn &&& fpcrWritableMask } }
+                  fpcr := s'.getReg rn &&&
+                    fpcrWritableMaskFor (chip.hasFeature .afp) } }
                 proc := { proc with mem := s''.mem }
                 processes := propagateVm processes proc
                 threads := threads.set! idx { threads[idx]! with

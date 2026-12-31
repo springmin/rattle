@@ -5995,3 +5995,31 @@ abbrev pub tlbiOsVae1FgtBit : ℕ
 tlbiOsVae1FgtBit = 19
 abbrev pub tlbiOsAside1FgtBit : ℕ
 tlbiOsAside1FgtBit = 20
+
+-- FEAT_AFP/FPCR.AH control bits and FEAT_RPRES/AFP ID fields.
+abbrev pub fpcrFizBit : ℕ
+fpcrFizBit = 1
+abbrev pub fpcrAhBit : ℕ
+fpcrAhBit = 2
+abbrev pub fpcrNepBit : ℕ
+fpcrNepBit = 4
+abbrev pub fpcrAfpMask : ℕ
+fpcrAfpMask = 7
+abbrev pub fpcrWritableMask : ℕ
+fpcrWritableMask = 0x07C8BF07
+abbrev pub fpcrWritableMaskNoAfp : ℕ
+fpcrWritableMaskNoAfp = 0x07C8BF00
+abbrev pub idAa64Isar2Apa3Shift : ℕ
+idAa64Isar2Apa3Shift = 12
+abbrev pub idAa64Isar2Gpa3Shift : ℕ
+idAa64Isar2Gpa3Shift = 8
+abbrev pub idAa64Isar2MopsShift : ℕ
+idAa64Isar2MopsShift = 16
+abbrev pub idAa64Isar2RpresShift : ℕ
+idAa64Isar2RpresShift = 4
+abbrev pub idAa64Mmfr1AfpShift : ℕ
+idAa64Mmfr1AfpShift = 44
+abbrev pub chipNeoverseN2Isar2 : ℕ
+chipNeoverseN2Isar2 = 0x1000000111110
+abbrev pub chipNeoverseN2Mmfr1 : ℕ
+chipNeoverseN2Mmfr1 = 0x100000011112

@@ -33,10 +33,14 @@ def idExtProfileCheck : Bool :=
   n2.idAa64Pfr1El1 == 0x1000000100 &&
   n2.idAa64Dfr0El1 == 6 &&
   n2.idAa64Isar1El1 == 0x0010010001101110 &&
-  n2.idAa64Isar2El1 == 0x1000000101110 &&
+  n2.idAa64Isar2El1 == 0x1000000111110 &&
+  ((n2.idAa64Isar2El1 >>> 4) &&& 0xF) == 1 &&
+  ((n2.idAa64Isar2El1 >>> 12) &&& 0xF) == 1 &&
+  ((n2.idAa64Isar2El1 >>> 16) &&& 0xF) == 1 &&
   ((n2.idAa64Isar2El1 >>> 20) &&& 0xF) == 1 &&
   ((n2.idAa64Isar2El1 >>> 48) &&& 0xF) == 1 &&
-  n2.idAa64Mmfr1El1 == 0x11112 &&
+  n2.idAa64Mmfr1El1 == 0x100000011112 &&
+  ((n2.idAa64Mmfr1El1 >>> 44) &&& 0xF) == 1 &&
   n2.idAa64Mmfr2El1 == 0x11102111111 &&
   n2.idAa64Zfr0El1 == 0x0010000100111112 &&
   n2.idAa64Smfr0El1 == 0 &&
@@ -46,6 +50,7 @@ def idExtProfileCheck : Bool :=
   a53.idAa64Pfr2El1 == 0 && a53.idAa64Isar3El1 == 0 &&
   a53.idAa64Pfr1El1 == 0 && a53.idAa64Isar1El1 == 0 &&
   a53.idAa64Isar2El1 == 0 && a53.idAa64Zfr0El1 == 0 &&
+  a53.idAa64Mmfr1El1 == 0x11112 &&
   a64fx.idAa64Isar1El1 == 0x101000 &&
   a64fx.idAa64Zfr0El1 == 0x1011 &&
   Chip.neoverseN2.readSysReg? .idAa64Pfr1El1 == some 0x1000000100 &&
@@ -65,12 +70,14 @@ def idExtApplied : MachineState :=
 theorem id_ext_applied_system_and_readonly :
     idExtApplied.idExt.idAa64Pfr1El1 == 0x1000000100 &&
     idExtApplied.idExt.idAa64Isar1El1 == 0x0010010001101110 &&
+    idExtApplied.idExt.idAa64Isar2El1 == 0x1000000111110 &&
     idExtApplied.idExt.idAa64Zfr0El1 == 0x0010000100111112 &&
     idExtApplied.idExt.idAa64Pfr2El1 == 0x100000110 &&
     idExtApplied.idExt.idAa64Isar3El1 == 0x12 &&
     readSysReg idExtApplied .idAa64Pfr2El1 == 0x100000110 &&
     readSysReg idExtApplied .idAa64Isar3El1 == 0x12 &&
     readSysReg idExtApplied .idAa64Mmfr4El1 == 0 &&
+    readSysReg idExtApplied .idAa64Mmfr1El1 == 0x100000011112 &&
     readSysReg idExtApplied .idAa64Mmfr2El1 == 0x11102111111 &&
     readSysReg idExtApplied .idAa64Smfr0El1 == 0 &&
     (writeSysReg idExtApplied .idAa64Pfr1El1 0).idExt ==
@@ -97,3 +104,13 @@ theorem id_ext_tid3_new_registers :
     sysRegTrapTarget m .idAa64Isar3El1 false = .toEl2 ∧
     sysRegTrapTarget m .idAa64Mmfr4El1 false = .toEl2 := by
   decide +kernel
+
+
+theorem id_ext_afp_rpres_features :
+    featAfpImplemented idExtApplied = true ∧
+    featRpresImplemented idExtApplied = true ∧
+    featAfpImplemented (Chip.cortexA53.applyToMachine idExtApplied) = false ∧
+    featRpresImplemented (Chip.cortexA53.applyToMachine idExtApplied) = false ∧
+    (Chip.cortexA53.applyToMachine idExtApplied).cpu.featAfp = false ∧
+    (Chip.cortexA53.applyToMachine idExtApplied).cpu.featRpres = false := by
+  decide

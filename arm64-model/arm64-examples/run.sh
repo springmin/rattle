@@ -189,6 +189,21 @@ set +e; "$runner" "$tmp/frecpe_sd"; rc=$?; set -e
 [ "$rc" -eq 0 ] || { echo "frecpe_sd failed: exit=$rc" >&2; exit 1; }
 echo "ok frecpe_sd: exit=$rc"
 
+# frecpe_rpres: FEAT_AFP/FPCR.AH and FEAT_RPRES 12-bit estimate behavior
+build_arch armv8.6-a "$here/vector/frecpe_rpres.S" "$tmp/frecpe_rpres"
+set +e; "$runner" "$tmp/frecpe_rpres"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "frecpe_rpres failed: exit=$rc" >&2; exit 1; }
+echo "ok frecpe_rpres: exit=$rc"
+
+# frecpe_afp_cpu: AFP/RPRES IDs, FPCR.AH mask and estimate gating by chip
+build_arch armv8.6-a "$here/vector/frecpe_afp_cpu.S" "$tmp/frecpe_afp_cpu"
+set +e; "$runner" "$tmp/frecpe_afp_cpu"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "frecpe_afp_cpu default failed: exit=$rc" >&2; exit 1; }
+echo "ok frecpe_afp_cpu: exit=$rc"
+set +e; "$runner" --cpu cortex-a53 "$tmp/frecpe_afp_cpu"; rc=$?; set -e
+[ "$rc" -eq 0 ] || { echo "frecpe_afp_cpu cortex-a53 failed: exit=$rc" >&2; exit 1; }
+echo "ok frecpe_afp_cpu-cortex-a53: exit=$rc"
+
 # fp_pair_reduce: AdvSIMD pairwise FP and across-lane max/min reductions
 build_arch armv8.3-a+fp16 "$here/vector/fp_pair_reduce.S" "$tmp/fp_pair_reduce"
 set +e; "$runner" "$tmp/fp_pair_reduce"; rc=$?; set -e

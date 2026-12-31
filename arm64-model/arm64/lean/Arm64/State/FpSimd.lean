@@ -26,9 +26,19 @@ structure FpState where
   fpsr : UInt32 := 0
 deriving Inhabited
 
+/-- FEAT_AFP FPCR control bits FIZ/AH/NEP (bits [2:0]). -/
+def fpcrFizBit : UInt64 := 1
+def fpcrAhBit : UInt64 := 2
+def fpcrNepBit : UInt64 := 4
+def fpcrAfpMask : UInt64 := 7
+
 /-- Writable/implemented FPCR fields (FIZ/AH/NEP, exception enables,
     EBF, IDE, FZ16, RMode, FZ/DN/AHP). -/
 def fpcrWritableMask : UInt64 := 0x07C8BF07
+
+/-- FPCR writable mask with FEAT_AFP bits [2:0] RES0 when AFP is absent. -/
+def fpcrWritableMaskFor (afp : Bool) : UInt64 :=
+  if afp then fpcrWritableMask else fpcrWritableMask &&& ~~~fpcrAfpMask
 
 /-- Writable FPSR fields: NZCV, QC, cumulative exception flags. -/
 def fpsrWritableMask : UInt32 := 0xF800009F

@@ -375,7 +375,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ichLr15El2 => m.gic.getIchLr 15
   | .svcr => m.cpu.sme.svcr
   | .fpmr => m.cpu.fpmr &&& fpmrWritableMask
-  | .fpcr => m.cpu.fp.fpcr &&& fpcrWritableMask
+  | .fpcr => m.cpu.fp.fpcr &&& fpcrWritableMaskFor (featAfpImplemented m)
   | .fpsr => (m.cpu.fp.fpsr &&& fpsrWritableMask).toUInt64
   | .tco => if m.sys.pstate.tco then spsrTcoBit else 0
   | .pan => if m.sys.pstate.pan then spsrPanBit else 0
@@ -907,7 +907,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .svcr => { m with cpu := m.cpu.writeSvcr v }
   | .fpmr => { m with cpu := { m.cpu with fpmr := v &&& fpmrWritableMask } }
   | .fpcr => { m with cpu := { m.cpu with
-      fp := { m.cpu.fp with fpcr := v &&& fpcrWritableMask } } }
+      fp := { m.cpu.fp with
+        fpcr := v &&& fpcrWritableMaskFor (featAfpImplemented m) } } }
   | .fpsr => { m with cpu := { m.cpu with
       fp := { m.cpu.fp with fpsr := v.toUInt32 &&& fpsrWritableMask } } }
   | .scrEl3 =>
@@ -1018,6 +1019,9 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
 
 /-- Extended system step that also executes MRS/MSR system-register instructions. -/
 def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
+  let m := { m with cpu := { m.cpu with
+    featAfp := featAfpImplemented m
+    featRpres := featRpresImplemented m } }
   match trappedInstructionState? m with
   | some trapped => .running (tickAndService trapped 1)
   | none =>

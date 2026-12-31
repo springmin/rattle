@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6504 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (6530 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (5735 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, ioprio_set/get priority and capability word-format/personality transitions, timerfd_gettime64/settime64 decode aliases, unshare namespace-mask, pkey allocation/mprotect, seccomp mode, reboot command/CAD and swap-active transitions, mknodat/linkat/utimensat file metadata, acct path, remap_file_pages validation and migrate_pages mask transitions, legacy AIO context/iocb/completion-event transitions, legacy mount/remount/umount attachment, clock_adjtime/adjtimex timex state and kcmp comparison transitions, key add/request/update/revoke/read/link/unlink/clear and file-handle alloc/open transitions, chroot/pivot_root root path, setns namespace mask, ptrace tracee/peek/poke, syslog unread/console-level, quotactl enabled/id, kexec image load, module init/finit/delete and move_pages status transitions, SysV IPC message queue/semaphore set/shared-memory segment create/control/send-receive/semop/attach-detach transitions, signed-load W/X and register-offset decode/encode masks, FP/SIMD pair-load/store mode/size decode/encode masks, LD1/ST1 lane size/index/address-mode masks, LDRA/LDRAB offset/writeback/key masks, MTE block tag bases/granule masks, DC GVA/GZVA bases, GMID_EL1 code, POSIX MQ open/unlink/send/receive/notify/getsetattr, fanotify init/mark mask, userfaultfd flags, BPF map/prog/entry operations and perf_event_open transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/process_meta/time64/process_control/fs_misc/aio/misc2/keys_handles/admin/sysv_ipc/fd_suite/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -67,7 +67,8 @@ Implemented in `arm64/lean`:
   computed ID_AA64PFR0/ISAR0/MMFR0 values, cache-line/SVE-VL limits,
   MIDR_EL1 system-register encode/decode/read, extended read-only ID
   registers ID_AA64PFR1/DFR0/ISAR1/ISAR2/MMFR1/MMFR2/ZFR0/SMFR0 with
-  feature-derived profile values, `Chip.applyToSystem`/`applyToMachine` and
+  feature-derived profile values (including ISAR2 RPRES/MOPS/APA3/GPA3 and
+  MMFR1 AFP fields), `Chip.applyToSystem`/`applyToMachine` and
   `arm64-run --cpu` profile selection; tested by `Arm64Example/ChipProfile.lean`,
   `Arm64Example/IdExtRegs.lean` and `arm64-examples/chip/chip_id.S`
 - MMU model (`Arm64/State/Mmu.lean`): 4 KiB/16 KiB/64 KiB granule stage-1 TTBR0 walks,
@@ -153,8 +154,9 @@ Implemented in `arm64/lean`:
   acquire/release atomics LDXRB/STXRB/LDAXRB/STLXRB/LDXRH/STXRH/LDAXRH/STLXRH/LDARB/STLRB/LDARH/STLRH,
   extended MRS/MSR system registers SP_EL0/SP_EL1/NZCV/DAIF/CurrentEL/SPSel
   (EL1-only, trapping EL0 accesses), MPIDR_EL1 (read-only chip/emulated
-  identification value), and FPCR/FPSR with writable-field masks and
-  CPACR/CPTR FP-access trap checks,
+  identification value), and FPCR/FPSR with writable-field masks (with
+  FEAT_AFP bits [2:0] RES0/WI when AFP is absent) and CPACR/CPTR FP-access
+  trap checks,
   CNTVOFF_EL2/CNTHCTL_EL2/CNTHP_CTL/TVAL/CVAL_EL2/CNTHV_CTL/TVAL/CVAL_EL2/
   CNTHPS_CTL/TVAL/CVAL_EL2/CNTHVS_CTL/TVAL/CVAL_EL2/
   SCTLR_EL2/TTBR0_EL2/TCR_EL2/MAIR_EL2/VPIDR_EL2,
@@ -850,6 +852,12 @@ Implemented in `arm64/lean`:
   zero/infinity and negative-square-root default-NaN handling, encode/decode,
   FP access checks and FA64 streaming gating, and
   Arm64Example/AdvSimdFpRecpEstimate.lean,
+  FEAT_AFP + FEAT_RPRES FRECPE/FRSQRTE alternate behavior: FPCR.AH=1 selects
+  12-bit FP32 reciprocal/square-root estimates, flushes denormal inputs and
+  tiny reciprocal results to zero, preserves double-precision estimates with
+  AFP flushing, gates by AFP/RPRES feature presence, and leaves FPCR.AH=0 on
+  the standard 8-bit path, tested in Arm64Example/AdvSimdFpRpres.lean,
+  vector/frecpe_rpres.S and vector/frecpe_afp_cpu.S,
   AdvSIMD FP pairwise and across-lane reductions: FADDP (H),
   FMAXP/FMINP/FMAXNMP/FMINNMP for H/S/D, and FMAXV/FMINV/FMAXNMV/
   FMINNMV for H/S across-lane reductions, with signaling/quiet NaN
@@ -1993,6 +2001,7 @@ Implemented in `arm64/lean`:
   `vector/fcmla_idx.S`, `vector/fp_by_elem.S`,
   `vector/fp_by_elem_scalar.S`, `vector/fp_recp.S`,
   `vector/fp_recp_scalar.S`, `vector/frecpe.S`, `vector/frecpe_sd.S`,
+  `vector/frecpe_rpres.S`, `vector/frecpe_afp_cpu.S`,
   `vector/fp_pair_reduce.S`, `vector/fp_scalar_h.S`,
   `vector/fp_vector_h.S`, `vector/fp_h_convert_cmp.S`,
   `vector/fp_h_widen_narrow.S`, `vector/fp_cmp_zero.S`,
