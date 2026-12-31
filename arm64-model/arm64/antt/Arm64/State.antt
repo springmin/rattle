@@ -662,6 +662,8 @@ abbrev pub scrTwerrBit : ℕ
 scrTwerrBit = 0x10000000000000
 abbrev pub scrPfarenBit : ℕ
 scrPfarenBit = 0x20000000000000
+abbrev pub scrSrmaskenBit : ℕ
+scrSrmaskenBit = 0x40000000000000
 abbrev pub scrApkBit : ℕ
 scrApkBit = 0x10000
 abbrev pub scrApiBit : ℕ

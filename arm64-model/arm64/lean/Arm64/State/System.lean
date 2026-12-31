@@ -1523,6 +1523,7 @@ def scrTid5Bit : UInt64 := (1 : UInt64) <<< 23
 def scrFienBit : UInt64 := (1 : UInt64) <<< 21
 def scrTwerrBit : UInt64 := (1 : UInt64) <<< 52
 def scrPfarenBit : UInt64 := (1 : UInt64) <<< 53
+def scrSrmaskenBit : UInt64 := (1 : UInt64) <<< 54
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -4574,6 +4575,12 @@ def scxtnumTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
   else if el != .el3 && (m.sys.scrEl3 &&& scrEnscxtBit) == 0 then .toEl3
   else scxtnumClassTarget el id
 
+/-- Mask registers controlled by SCR_EL3.SRMASKEn. -/
+def isSrmaskReg : SysRegId → Bool
+  | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1
+  | .tcr2MaskEl1 | .actlrMaskEl1 => true
+  | _ => false
+
 /-- Modeled SCR_EL3.TID3 ID group 3 registers (EL1 and EL2 reads). -/
 def isScrTid3Reg : SysRegId → Bool
   | .idPfr0El1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
@@ -5339,6 +5346,11 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
       else if mteScrAtaTrapsToEl3 m id then .toEl3
       else if id == .pfarEl1 && (el == .el1 || el == .el2) &&
           (m.sys.scrEl3 &&& scrPfarenBit) == 0 then .toEl3
+      else if isSrmaskReg id && (el == .el1 || el == .el2) then
+        if el == .el1 &&
+            (effectiveHcrxEl2 m &&& hcrxSrmaskenBit) == 0 then .toEl2
+        else if (m.sys.scrEl3 &&& scrSrmaskenBit) == 0 then .toEl3
+        else .none
       else if id == .accdataEl1 then
         if el == .el0 then .toEl1
         else if el != .el3 && (m.sys.scrEl3 &&& scrAdenBit) == 0 then .toEl3

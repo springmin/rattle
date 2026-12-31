@@ -308,3 +308,62 @@ theorem scr_pfaren_trap_matrix :
     sysRegTrapTarget (st .el0 0) .pfarEl1 false = .toEl1 ∧
     sysRegTrapTarget (st .el1 0) .sctlrEl1 false = .none := by
   decide +kernel
+
+theorem scr_srmasken_and_hcrx_srmasken_traps :
+    scrSrmaskenBit = 0x40000000000000 ∧
+    hcrxSrmaskenBit = 0x4000000 ∧
+    let st (el : ExceptionLevel) (scr hcrx : UInt64) : MachineState :=
+      { sys := { currentEl := el, pstate := { el := el }, scrEl3 := scr,
+                 hcrxEl2 := hcrx, vbarEl1 := 0x400000,
+                 vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
+    let allowScr := scrHxenBit ||| scrSrmaskenBit
+    let on := st .el1 allowScr hcrxSrmaskenBit
+    let hcrxOff := st .el1 allowScr 0
+    let hxOff := st .el1 scrSrmaskenBit hcrxSrmaskenBit
+    let scrOff := st .el1
+      (scrHxenBit ||| scrPfarenBit) hcrxSrmaskenBit
+    let bothOff := st .el1 (scrHxenBit ||| scrPfarenBit) 0
+    let el2ScrOff := st .el2 0 0
+    let el2Allow := st .el2 scrSrmaskenBit 0
+    let el0Off := st .el0 0 0
+    let el3Off := st .el3 0 0
+    sysRegTrapTarget on .cpacrmaskEl1 false = .none ∧
+    sysRegTrapTarget on .sctlrMaskEl1 false = .none ∧
+    sysRegTrapTarget on .sctlr2MaskEl1 false = .none ∧
+    sysRegTrapTarget on .tcrMaskEl1 true = .none ∧
+    sysRegTrapTarget on .tcr2MaskEl1 true = .none ∧
+    sysRegTrapTarget on .actlrMaskEl1 false = .none ∧
+    sysRegTrapTarget hcrxOff .cpacrmaskEl1 false = .toEl2 ∧
+    sysRegTrapTarget hcrxOff .sctlrMaskEl1 false = .toEl2 ∧
+    sysRegTrapTarget hcrxOff .sctlr2MaskEl1 true = .toEl2 ∧
+    sysRegTrapTarget hcrxOff .tcrMaskEl1 false = .toEl2 ∧
+    sysRegTrapTarget hcrxOff .tcr2MaskEl1 true = .toEl2 ∧
+    sysRegTrapTarget hcrxOff .actlrMaskEl1 false = .toEl2 ∧
+    sysRegTrapTarget hxOff .sctlrMaskEl1 false = .toEl2 ∧
+    sysRegTrapTarget on .sctlrMaskEl1 false = .none ∧
+    sysRegTrapTarget scrOff .cpacrmaskEl1 false = .toEl3 ∧
+    sysRegTrapTarget scrOff .sctlrMaskEl1 false = .toEl3 ∧
+    sysRegTrapTarget scrOff .tcr2MaskEl1 true = .toEl3 ∧
+    sysRegTrapTarget bothOff .sctlrMaskEl1 false = .toEl2 ∧
+    sysRegTrapTarget el2ScrOff .sctlrMaskEl1 false = .toEl3 ∧
+    sysRegTrapTarget el2Allow .sctlrMaskEl1 false = .none ∧
+    sysRegTrapTarget el0Off .sctlrMaskEl1 false = .toEl1 ∧
+    sysRegTrapTarget el3Off .sctlrMaskEl1 false = .none ∧
+    sysRegTrapTarget bothOff .cpacrAliasEl1 false = .none ∧
+    let m : MachineState :=
+      { cpu := { pc := 0x2000
+                 mem := Memory.zero.write32 0x2000
+                   (encode (.mrs (x 0) .sctlrMaskEl1)) }
+        sys := { currentEl := .el2
+                 pstate := { el := .el2 }
+                 scrEl3 := 0
+                 vbarEl1 := 0x400000
+                 vbarEl2 := 0x800000
+                 vbarEl3 := 0x600000 } }
+    let exec :=
+      match stepSystemWithSysRegs m with
+      | .running r => r
+      | _ => {}
+    exec.sys.currentEl = .el3 ∧ exec.cpu.pc = 0x600400 ∧
+    exec.sys.esrEl3 = esrForSysRegTrap .sctlrMaskEl1 false (x 0) := by
+  native_decide
