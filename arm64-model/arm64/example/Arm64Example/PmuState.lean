@@ -1004,3 +1004,64 @@ theorem pmu_mdcr_tpm_and_tpmcr_traps :
     rPmecr.sys.currentEl = .el2 ∧
     rPmecr.sys.esrEl2 = esrForSysRegTrap .pmecrEl1 false (x 1) := by
   native_decide
+
+theorem pmu_event_counter_chain :
+    let base := pmuCtlState .el1 .secure 31 0 false
+    let chain0 :=
+      let m := writeSysReg base (.pmevtyper 0) pmuCpuCyclesEvent
+      let m := writeSysReg m (.pmevtyper 1) pmuChainEvent
+      writeSysReg m (.pmevcntr 0) 0xFFFFFFFF
+    let rChain := tickAndService chain0 1
+    let noType :=
+      let m := writeSysReg chain0 (.pmevtyper 1) 0
+      m
+    let rNoType := tickAndService noType 1
+    let disabled := writeSysReg chain0 .pmcntenclrEl0 2
+    let rDisabled := tickAndService disabled 1
+    let lp :=
+      let m := writeSysReg chain0 .pmcrEl0
+        (pmuPmcrEnableBit ||| pmuPmcrLongEventBit)
+      m
+    let rLp := tickAndService lp 1
+    let odd :=
+      let m := writeSysReg base (.pmevtyper 1) pmuCpuCyclesEvent
+      let m := writeSysReg m (.pmevtyper 2) pmuChainEvent
+      let m := writeSysReg m .pmcntensetEl0 4
+      let m := writeSysReg m (.pmevcntr 1) 0xFFFFFFFF
+      let m := writeSysReg m (.pmevcntr 2) 0
+      m
+    let rOdd := tickAndService odd 1
+    let rangeBase := pmuCtlState .el1 .secure
+      (1 ||| mdcrEl2HpmeBit) 0 false
+    let rangeChain :=
+      let m := writeSysReg rangeBase (.pmevtyper 0) pmuCpuCyclesEvent
+      let m := writeSysReg m (.pmevtyper 1) pmuChainEvent
+      let m := writeSysReg m (.pmevcntr 0) 0xFFFFFFFF
+      let m := writeSysReg m (.pmevcntr 1) 0
+      m
+    let rRange := tickAndService rangeChain 1
+    let filtered := writeSysReg chain0 (.pmevtyper 1)
+      (pmuChainEvent ||| ((1 : UInt64) <<< 31))
+    let rFiltered := tickAndService filtered 1
+    pmuChainEvent = 0x1E ∧
+    readSysReg rChain (.pmevcntr 0) = 0 ∧
+    readSysReg rChain (.pmevcntr 1) = 1 ∧
+    readSysReg rChain .pmovssetEl0 = 1 ∧
+    readSysReg rNoType (.pmevcntr 0) = 0 ∧
+    readSysReg rNoType (.pmevcntr 1) = 0 ∧
+    readSysReg rNoType .pmovssetEl0 = 1 ∧
+    readSysReg rDisabled (.pmevcntr 0) = 0 ∧
+    readSysReg rDisabled (.pmevcntr 1) = 0 ∧
+    readSysReg rLp (.pmevcntr 0) = 0x100000000 ∧
+    readSysReg rLp (.pmevcntr 1) = 0 ∧
+    readSysReg rLp .pmovssetEl0 = 0 ∧
+    readSysReg rOdd (.pmevcntr 1) = 0 ∧
+    readSysReg rOdd (.pmevcntr 2) = 0 ∧
+    readSysReg rOdd .pmovssetEl0 = 2 ∧
+    readSysReg rRange (.pmevcntr 0) = 0 ∧
+    readSysReg rRange (.pmevcntr 1) = 0 ∧
+    readSysReg rRange .pmovssetEl0 = 1 ∧
+    readSysReg rFiltered (.pmevcntr 0) = 0 ∧
+    readSysReg rFiltered (.pmevcntr 1) = 0 ∧
+    readSysReg rFiltered .pmovssetEl0 = 1 := by
+  native_decide

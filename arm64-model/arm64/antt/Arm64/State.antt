@@ -1481,6 +1481,8 @@ abbrev pub pmuInstrRetiredEvent : ℕ
 pmuInstrRetiredEvent = 8
 abbrev pub pmuCpuCyclesEvent : ℕ
 pmuCpuCyclesEvent = 0x11
+abbrev pub pmuChainEvent : ℕ
+pmuChainEvent = 0x1E
 abbrev pub pmuIrqNum : ℕ
 pmuIrqNum = 23
 abbrev pub pmuPmuserenrWritableMask : ℕ

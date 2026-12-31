@@ -466,6 +466,7 @@ def pmuPmcrNumField : UInt64 := (31 : UInt64) <<< 11
 def pmuSwIncrEvent : UInt64 := 0x0000
 def pmuInstrRetiredEvent : UInt64 := 0x0008
 def pmuCpuCyclesEvent : UInt64 := 0x0011
+def pmuChainEvent : UInt64 := 0x001E
 def pmuIrqNum : Nat := 23
 def pmuPmuserenrWritableMask : UInt64 := 0xF
 def mdcrEl2HpmeBit : UInt64 := (1 : UInt64) <<< 7
@@ -592,35 +593,6 @@ def pmuEventCountingProhibited (m : MachineState) : Bool :=
 /-- Mask of event counters in the first MDCR_EL2.HPMN-defined range. -/
 def pmuFirstRangeMask (m : MachineState) : UInt64 :=
   ((1 : UInt64) <<< UInt64.ofNat (pmuHpmnCount m)) - 1
-
-def pmuIncrementCounter (m : MachineState) (idx : Nat) (amount : UInt64) : MachineState :=
-  if amount == 0 then m
-  else if idx == pmuCycleCounterIdx then
-    let old := m.sys.pmccntrEl0
-    let new := old + amount
-    let overflow :=
-      if (m.sys.pmcrEl0 &&& pmuPmcrLongCycleBit) != 0 then new < old
-      else
-        let oldLo := old &&& pmuEventCounterIs32Bits
-        let newLo := (oldLo + amount) &&& pmuEventCounterIs32Bits
-        newLo < oldLo
-    let m1 := { m with sys := { m.sys with pmccntrEl0 := new } }
-    if overflow then pmuSetOverflow m1 pmuCycleCounterIdx else m1
-  else if idx < pmuNumEventCounters then
-    if pmuEventLongWidth m idx then
-      let old := pmuEventCounterValue m idx
-      let new := old + amount
-      let overflow := new < old
-      let m1 := pmuSetEventCounter m idx new
-      if overflow then pmuSetOverflow m1 idx else m1
-    else
-      let old := pmuEventCounterValue m idx &&& pmuEventCounterIs32Bits
-      let sum := old + amount
-      let new := sum &&& pmuEventCounterIs32Bits
-      let overflow := sum > pmuEventCounterIs32Bits
-      let m1 := pmuSetEventCounter m idx new
-      if overflow then pmuSetOverflow m1 idx else m1
-  else m
 
 def pmuRegisterBit (v : UInt64) (bit : Nat) : Bool :=
   ((v >>> UInt64.ofNat bit) &&& 1) != 0
@@ -1034,6 +1006,67 @@ def pmuSecondRangeFrozen (m : MachineState) : Bool :=
     (m.sys.pmovssetEl0 &&& pmuSecondRangeMask m) != 0) ||
   ((m.sys.mdcrEl2 &&& mdcrEl2HpmfzsBit) != 0 && pmuSpeFreezeActive m)
 
+
+/-- Increment one event counter by amount, returning the updated state and
+    whether the counter overflowed. -/
+private def pmuIncrementEventCounterRaw (m : MachineState) (idx : Nat)
+    (amount : UInt64) : MachineState × Bool :=
+  if pmuEventLongWidth m idx then
+    let old := pmuEventCounterValue m idx
+    let new := old + amount
+    let overflow := new < old
+    (pmuSetEventCounter m idx new, overflow)
+  else
+    let old := pmuEventCounterValue m idx &&& pmuEventCounterIs32Bits
+    let sum := old + amount
+    let new := sum &&& pmuEventCounterIs32Bits
+    let overflow := sum > pmuEventCounterIs32Bits
+    (pmuSetEventCounter m idx new, overflow)
+
+def pmuCounterRangeCountingAllowed (m : MachineState) (idx : Nat) : Bool :=
+  if idx < pmuHpmnCount m then
+    !(pmuEventCountingProhibited m) && !(pmuFirstRangeFrozen m)
+  else
+    (m.sys.mdcrEl2 &&& mdcrEl2HpmeBit) != 0 &&
+      !(pmuSecondRangeFrozen m)
+
+/-- CHAIN event from an overflowing even event counter to counter idx+1 when
+    it is enabled, in the same HPMN range, configured for event 0x1E, passes
+    its EL/security filter and is not prohibited/frozen. -/
+def pmuChainEventIncrement (m : MachineState) (idx : Nat) : MachineState :=
+  let next := idx + 1
+  if idx % 2 != 0 || next >= pmuNumEventCounters then m
+  else if (idx < pmuHpmnCount m) != (next < pmuHpmnCount m) then m
+  else if (m.sys.pmcrEl0 &&& pmuPmcrEnableBit) == 0 then m
+  else if (m.sys.pmcntensetEl0 &&&
+      ((1 : UInt64) <<< UInt64.ofNat next)) == 0 then m
+  else if (m.sys.pmuEvents.eventType next &&& pmuEventTypeMask) !=
+      pmuChainEvent then m
+  else if pmuFilteredByEL m (m.sys.pmuEvents.eventType next) then m
+  else if !pmuCounterRangeCountingAllowed m next then m
+  else (pmuIncrementEventCounterRaw m next 1).1
+
+def pmuIncrementCounter (m : MachineState) (idx : Nat) (amount : UInt64) :
+    MachineState :=
+  if amount == 0 then m
+  else if idx == pmuCycleCounterIdx then
+    let old := m.sys.pmccntrEl0
+    let new := old + amount
+    let overflow :=
+      if (m.sys.pmcrEl0 &&& pmuPmcrLongCycleBit) != 0 then new < old
+      else
+        let oldLo := old &&& pmuEventCounterIs32Bits
+        let newLo := (oldLo + amount) &&& pmuEventCounterIs32Bits
+        newLo < oldLo
+    let m1 := { m with sys := { m.sys with pmccntrEl0 := new } }
+    if overflow then pmuSetOverflow m1 pmuCycleCounterIdx else m1
+  else if idx < pmuNumEventCounters then
+    let (m1, overflow) := pmuIncrementEventCounterRaw m idx amount
+    if overflow then
+      let m2 := pmuSetOverflow m1 idx
+      pmuChainEventIncrement m2 idx
+    else m1
+  else m
 
 def pmuIncrementInstructionCounter (m : MachineState) (amount : UInt64) :
     MachineState :=
