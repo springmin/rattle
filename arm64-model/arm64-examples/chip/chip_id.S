@@ -24,7 +24,7 @@ check_n2:
     mrs x1, id_aa64pfr0_el1
     movz x2, #0x1111
     movk x2, #0x0111, lsl #16
-    movk x2, #0x2001, lsl #32
+    movk x2, #0x2101, lsl #32
     cmp x1, x2
     b.ne fail
     mrs x1, id_aa64pfr1_el1

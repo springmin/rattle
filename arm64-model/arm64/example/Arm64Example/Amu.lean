@@ -56,7 +56,7 @@ theorem amu_register_encodings :
   decide +kernel
 
 theorem amu_id_profile :
-    Chip.neoverseN2.idAa64Pfr0El1 = 0x0000200101111111 ∧
+    Chip.neoverseN2.idAa64Pfr0El1 = 0x0000210101111111 ∧
     ((Chip.neoverseN2.idAa64Pfr0El1 >>> 44) &&& 0xF) = 2 ∧
     ((Chip.cortexA53.idAa64Pfr0El1 >>> 44) &&& 0xF) = 0 ∧
     Chip.neoverseN2.hasFeature .amu ∧
@@ -64,7 +64,7 @@ theorem amu_id_profile :
     !Chip.cortexA53.hasFeature .amu ∧
     !Chip.cortexA53.hasFeature .amuV1p1 ∧
     Chip.neoverseN2.readSysReg? .idAa64Pfr0El1 =
-      some 0x0000200101111111 := by
+      some 0x0000210101111111 := by
   native_decide
 
 def amuEl3Machine : MachineState :=

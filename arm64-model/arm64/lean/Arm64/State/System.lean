@@ -155,6 +155,15 @@ structure Fgt2Regs where
   s1pie : S1PieRegs := {}
   /-- FEAT_AMUv1 / FEAT_FGT HAFGRTR_EL2 activity-monitor read trap bits. -/
   hafgrtrEl2 : UInt64 := 0
+  /-- FEAT_MPAM v1.0 register state. MPAM3 resets with TRAPLOWER=1. -/
+  mpam3El3 : UInt64 := (1 : UInt64) <<< 62
+  mpam2El2 : UInt64 := 0
+  mpam1El1 : UInt64 := 0
+  mpam0El1 : UInt64 := 0
+  mpamSmEl1 : UInt64 := 0
+  mpamHcrEl2 : UInt64 := 0
+  mpamVpm0El2 : UInt64 := 0
+  mpamVpmvEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -247,7 +256,7 @@ structure SystemRegs where
   cpacrEl1 : UInt64 := 0
   smcrEl1 : UInt64 := 0x40000000
   dczidEl0 : UInt64 := 0x4
-  idAa64Pfr0El1 : UInt64 := 0x0000100101111111
+  idAa64Pfr0El1 : UInt64 := 0x0000210101111111
   idAa64Mmfr0El1 : UInt64 := 0x0000000000000026
   idAa64Isar0El1 : UInt64 := 0x1000011110111110
   revidrEl1 : UInt64 := 0
@@ -667,6 +676,21 @@ def amuSetVoff1 (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
         { m.sys.pmuEvents with
             amVoff1 := pmuListSetAux m.sys.pmuEvents.amVoff1 n v } } }
   else m
+
+/-- FEAT_MPAM v1.0 constants: MPAMIDR value, field masks and control bits. -/
+def mpamIdrValue : UInt64 := 0x000000FF0002FFFF
+def mpamMpamEnBit : UInt64 := (1 : UInt64) <<< 63
+def mpam3TrapLowerBit : UInt64 := (1 : UInt64) <<< 62
+def mpam3WritableMask : UInt64 := 0xC000FFFFFFFFFFFF
+def mpamLowFieldMask : UInt64 := 0x0000FFFFFFFFFFFF
+def mpam2TrapMpam1Bit : UInt64 := (1 : UInt64) <<< 48
+def mpam2TrapMpam0Bit : UInt64 := (1 : UInt64) <<< 49
+def mpam2EnMpamSmBit : UInt64 := (1 : UInt64) <<< 50
+def mpam2WritableLowMask : UInt64 := 0x0007FFFFFFFFFFFF
+def mpamSmWritableMask : UInt64 := 0x0000FF00FFFF0000
+def mpamHcrTrapIdrBit : UInt64 := (1 : UInt64) <<< 31
+def mpamHcrWritableMask : UInt64 := 0x80000103
+def mpamVpmvWritableMask : UInt64 := 0xF
 
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
@@ -3152,7 +3176,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -3177,11 +3201,12 @@ def sysRegClass : SysRegId → SysRegClass
   | .ichLr9El2 | .ichLr10El2 | .ichLr11El2 | .ichLr12El2
   | .ichLr13El2 | .ichLr14El2 | .ichLr15El2
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
-  | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02 => .el2
+  | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
+  | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
-  | .pirEl3 | .porEl3 => .el3
+  | .pirEl3 | .porEl3 | .mpam3El3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -3819,12 +3844,53 @@ def amuVoffTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
     else .none
   else .none
 
+def isMpamSysReg : SysRegId → Bool
+  | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1
+  | .mpam2El2 | .mpam3El3 | .mpamHcrEl2 | .mpamVpm0El2
+  | .mpamVpmvEl2 => true
+  | _ => false
+
+/-- Architectural UNDEFINED access checks for FEAT_MPAM v1.0 registers:
+    EL0 cannot access MPAM registers, MPAMIDR_EL1 is read-only, MPAM2_EL2/
+    MPAMHCR_EL2/MPAMVPM*_EL2 are EL2+ only, and MPAM3_EL3 is EL3-only. -/
+def mpamUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  let el := m.sys.currentEl
+  match id with
+  | .mpamidrEl1 => isWrite || el == .el0
+  | .mpam0El1 | .mpam1El1 | .mpamSmEl1 => el == .el0
+  | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2 =>
+      el == .el0 || el == .el1
+  | .mpam3El3 => el != .el3
+  | _ => false
+
+/-- FEAT_MPAM v1.0 access trap target: MPAM3_EL3.TRAPLOWER traps lower-EL
+    accesses to EL3; otherwise MPAMHCR_EL2.TRAP_MPAMIDR_EL1 and MPAM2_EL2
+    TRAPMPAM0EL1/TRAPMPAM1EL1/EnMPAMSM trap EL1 accesses to EL2. -/
+def mpamTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let mpam3 := m.sys.fgt2.mpam3El3
+  let mpam2 := m.sys.fgt2.mpam2El2
+  let trapLower := (mpam3 &&& mpam3TrapLowerBit) != 0
+  if !isMpamSysReg id || el == .el3 then .none
+  else if trapLower then .toEl3
+  else if el == .el1 && id == .mpamidrEl1 then
+    if (m.sys.fgt2.mpamHcrEl2 &&& mpamHcrTrapIdrBit) != 0 then .toEl2 else .none
+  else if el == .el1 && id == .mpam0El1 then
+    if (mpam2 &&& mpam2TrapMpam0Bit) != 0 then .toEl2 else .none
+  else if el == .el1 && id == .mpam1El1 then
+    if (mpam2 &&& mpam2TrapMpam1Bit) != 0 then .toEl2 else .none
+  else if el == .el1 && id == .mpamSmEl1 then
+    if (mpam2 &&& mpam2EnMpamSmBit) == 0 then .toEl2 else .none
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .tpidr2El0 then tpidr2TrapTarget m
   else if isAmuSysReg id then amuTrapTarget m id isWrite
   else if isAmuVoffSysReg id then amuVoffTrapTarget m id
+  else if isMpamSysReg id then mpamTrapTarget m id
   else if isScxtnumReg id then scxtnumTrapTarget m id
   else if id == .smpriEl1 && (el == .el1 || el == .el2) &&
       (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then .toEl3

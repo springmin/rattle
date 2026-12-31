@@ -4727,7 +4727,7 @@ chipCortexA53Midr = 0x410FD030
 abbrev pub chipNeoverseN2Midr : ℕ
 chipNeoverseN2Midr = 0x410FD490
 abbrev pub chipNeoverseN2Pfr0 : ℕ
-chipNeoverseN2Pfr0 = 0x0000200101111111
+chipNeoverseN2Pfr0 = 0x0000210101111111
 abbrev pub chipNeoverseN2Isar0 : ℕ
 chipNeoverseN2Isar0 = 0x0000011110111110
 abbrev pub chipNeoverseN2Mmfr0 : ℕ
@@ -6092,3 +6092,33 @@ abbrev pub scrAmvoffenBit : ℕ
 scrAmvoffenBit = 0x800000000
 abbrev pub idAa64Pfr0AmuV1p1Value : ℕ
 idAa64Pfr0AmuV1p1Value = 2
+
+-- FEAT_MPAM v1.0 system register codes, ID value and trap control bits.
+abbrev pub mpamIdrEl1Code : ℕ
+mpamIdrEl1Code = 0xD538A480
+abbrev pub mpam0El1Code : ℕ
+mpam0El1Code = 0xD538A520
+abbrev pub mpam1El1Code : ℕ
+mpam1El1Code = 0xD538A500
+abbrev pub mpamSmEl1Code : ℕ
+mpamSmEl1Code = 0xD538A560
+abbrev pub mpam2El2Code : ℕ
+mpam2El2Code = 0xD53CA500
+abbrev pub mpam3El3Code : ℕ
+mpam3El3Code = 0xD53EA500
+abbrev pub mpamHcrEl2Code : ℕ
+mpamHcrEl2Code = 0xD53CA400
+abbrev pub mpamVpm0El2Code : ℕ
+mpamVpm0El2Code = 0xD53CA600
+abbrev pub mpamVpmvEl2Code : ℕ
+mpamVpmvEl2Code = 0xD53CA420
+abbrev pub mpamIdrValue : ℕ
+mpamIdrValue = 0x000000FF0002FFFF
+abbrev pub mpamMpamEnBit : ℕ
+mpamMpamEnBit = 0x8000000000000000
+abbrev pub mpam3TrapLowerBit : ℕ
+mpam3TrapLowerBit = 0x4000000000000000
+abbrev pub mpamHcrTrapIdrBit : ℕ
+mpamHcrTrapIdrBit = 0x80000000
+abbrev pub idAa64Pfr0MpamShift : ℕ
+idAa64Pfr0MpamShift = 40

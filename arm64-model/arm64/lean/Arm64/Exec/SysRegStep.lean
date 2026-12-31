@@ -224,6 +224,19 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .amevcntvoff0 n => m.sys.pmuEvents.amVoff0.getD n.toNat 0
   | .amevcntvoff1 n => m.sys.pmuEvents.amVoff1.getD n.toNat 0
   | .hafgrtrEl2 => m.sys.fgt2.hafgrtrEl2 &&& amuHafgrtrValidMask
+  | .mpamidrEl1 => mpamIdrValue
+  | .mpam0El1 => m.sys.fgt2.mpam0El1 &&& mpamLowFieldMask
+  | .mpam1El1 =>
+      (m.sys.fgt2.mpam1El1 &&& mpamLowFieldMask) |||
+        (m.sys.fgt2.mpam3El3 &&& mpamMpamEnBit)
+  | .mpamSmEl1 => m.sys.fgt2.mpamSmEl1 &&& mpamSmWritableMask
+  | .mpam2El2 =>
+      (m.sys.fgt2.mpam2El2 &&& mpam2WritableLowMask) |||
+        (m.sys.fgt2.mpam3El3 &&& mpamMpamEnBit)
+  | .mpam3El3 => m.sys.fgt2.mpam3El3 &&& mpam3WritableMask
+  | .mpamHcrEl2 => m.sys.fgt2.mpamHcrEl2 &&& mpamHcrWritableMask
+  | .mpamVpm0El2 => m.sys.fgt2.mpamVpm0El2
+  | .mpamVpmvEl2 => m.sys.fgt2.mpamVpmvEl2 &&& mpamVpmvWritableMask
   | .pmevcntr n => pmuEventCounterValue m n.toNat
   | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
   | .pmxevcntrEl0 =>
@@ -779,6 +792,31 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .hafgrtrEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with hafgrtrEl2 := v &&& amuHafgrtrValidMask } } }
+  | .mpamidrEl1 => m
+  | .mpam0El1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpam0El1 := v &&& mpamLowFieldMask } } }
+  | .mpam1El1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpam1El1 := v &&& mpamLowFieldMask } } }
+  | .mpamSmEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpamSmEl1 := v &&& mpamSmWritableMask } } }
+  | .mpam2El2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpam2El2 := v &&& mpam2WritableLowMask } } }
+  | .mpam3El3 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpam3El3 := v &&& mpam3WritableMask } } }
+  | .mpamHcrEl2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpamHcrEl2 := v &&& mpamHcrWritableMask } } }
+  | .mpamVpm0El2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpamVpm0El2 := v } } }
+  | .mpamVpmvEl2 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with mpamVpmvEl2 := v &&& mpamVpmvWritableMask } } }
   | .pmevcntr n => pmuSetEventCounter m n.toNat v
   | .pmevtyper n => pmuSetEventType m n.toNat v
   | .pmxevcntrEl0 =>
@@ -1050,6 +1088,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
       (esrForSysRegTrap id true rt) 0)
   else if (isAmuSysReg id || isAmuVoffSysReg id) &&
       amuUndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isMpamSysReg id && mpamUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isGcsSysReg id && isGcsUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
