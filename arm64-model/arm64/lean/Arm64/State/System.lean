@@ -840,6 +840,89 @@ def pmslatfrWritableMask : UInt64 := 0xFFFF
 def pmsicrWritableMask : UInt64 := 0xFFFFFFFF
 def pmsirrWritableMask : UInt64 := 0xFFFFFF01
 
+/-- FEAT_SPE profiling buffer constants and record helpers. -/
+def pmblimitrLimitMask : UInt64 := 0xFFFFFFFFFFFFF000
+def pmblimitrEBit : UInt64 := 1
+def pmblimitrFmShift : Nat := 1
+def pmblimitrFmMask : UInt64 := 0x6
+def pmbsrSBit : UInt64 := (1 : UInt64) <<< 17
+def pmbsrCollBit : UInt64 := (1 : UInt64) <<< 16
+def pmbsrEaBit : UInt64 := (1 : UInt64) <<< 18
+def pmbsrDlBit : UInt64 := (1 : UInt64) <<< 19
+def pmbsrMssMask : UInt64 := 0xFFFF
+def pmbsrEcMask : UInt64 := 0xFC000000
+def pmbsrMss2Mask : UInt64 := 0x00FFFFFF00000000
+def speBufferFullBsc : UInt64 := 1
+def speMaxRecordSize : Nat := 256
+def speSampleRecordBytes : Nat := 16
+
+def speBufferEnabled (sys : SystemRegs) : Bool :=
+  (sys.fgt2.pmblimitrEl1 &&& pmblimitrEBit) != 0
+
+def speBufferStopped (sys : SystemRegs) : Bool :=
+  (sys.fgt2.pmbsrEl1 &&& pmbsrSBit) != 0
+
+def speBufferDiscard (sys : SystemRegs) : Bool :=
+  ((sys.fgt2.pmblimitrEl1 >>> UInt64.ofNat pmblimitrFmShift) &&& 3) == 2
+
+def speBufferLimit (sys : SystemRegs) : UInt64 :=
+  sys.fgt2.pmblimitrEl1 &&& pmblimitrLimitMask
+
+/-- Report a Profiling Buffer management event: set S and EC/MSS/MSS2 only
+    when no previous event is pending. -/
+def speSetBufferManagementEvent (sys : SystemRegs) (ec mss mss2 : UInt64) :
+    SystemRegs :=
+  let sr := sys.fgt2.pmbsrEl1
+  if (sr &&& pmbsrSBit) != 0 then sys
+  else
+    let cleared := sr &&& ~~~(pmbsrMss2Mask ||| pmbsrEcMask ||| pmbsrMssMask)
+    let sr' := cleared ||| pmbsrSBit |||
+      ((ec &&& 0x3F) <<< 26) ||| ((mss2 &&& 0xFFFFFF) <<< 32) |||
+      (mss &&& pmbsrMssMask)
+    { sys with fgt2 := { sys.fgt2 with pmbsrEl1 := sr' } }
+
+def speSetBufferFullEvent (sys : SystemRegs) : SystemRegs :=
+  speSetBufferManagementEvent sys 0 speBufferFullBsc 0
+
+def speTimestampEnabled (m : MachineState) : Bool :=
+  let p := m.sys.fgt2
+  if m.sys.currentEl == .el2 then (p.pmscrEl2 &&& 0x20) != 0
+  else (p.pmscrEl1 &&& 0x20) != 0
+
+/-- Pack the modeled 16-byte format-0 sample record: operation-type packet
+    (2 bytes), 32-bit events packet (5 bytes), then either timestamp packet
+    (9 bytes, PMSCR.TS=1) or End packet plus zero padding. -/
+def speSampleRecordWords (tsEnabled : Bool) (eventBits opClass opSubclass
+    timestamp : UInt64) : UInt64 × UInt64 :=
+  let opHeader : UInt64 := 0x48 ||| (opClass &&& 3)
+  let lowBase : UInt64 := opHeader ||| ((opSubclass &&& 0xFF) <<< 8) |||
+    ((0x62 : UInt64) <<< 16) ||| ((eventBits &&& 0xFFFFFFFF) <<< 24)
+  if tsEnabled then
+    (lowBase ||| ((0x71 : UInt64) <<< 56), timestamp)
+  else
+    (lowBase ||| ((0x01 : UInt64) <<< 56), 0)
+
+/-- Write a sample record to the profiling buffer at PMBPTR_EL1 when the
+    buffer is enabled, not stopped/discarding, and has room for a maximum-size
+    record. Raises the PMBSR buffer-full management event otherwise. -/
+def speWriteSampleRecord (m : MachineState) (eventBits opClass opSubclass
+    timestamp : UInt64) : MachineState :=
+  let sys := m.sys
+  let ptr := sys.fgt2.pmbptrEl1
+  let limit := speBufferLimit sys
+  if !speBufferEnabled sys || speBufferStopped sys || speBufferDiscard sys then
+    m
+  else if limit < ptr + UInt64.ofNat speMaxRecordSize then
+    { m with sys := speSetBufferFullEvent sys }
+  else
+    let (lo, hi) :=
+      speSampleRecordWords (speTimestampEnabled m) eventBits opClass opSubclass
+        timestamp
+    let mem := (m.cpu.mem.write64 ptr lo).write64 (ptr + 8) hi
+    let m1 := { m with cpu := { m.cpu with mem := mem } }
+    { m1 with sys := { m1.sys with fgt2 := { m1.sys.fgt2 with
+      pmbptrEl1 := ptr + UInt64.ofNat speSampleRecordBytes } } }
+
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
 def dbgNumSlots : Nat := 16
@@ -4257,20 +4340,6 @@ def speSamplingEnabled (m : MachineState) : Bool :=
 def speReloadInterval (m : MachineState) : UInt64 :=
   m.sys.fgt2.pmsirrEl1 &&& pmsirrWritableMask &&& 0xFFFFFF00
 
-/-- Advance PMSICR_EL1 while SPE sampling is enabled; a zero counter reloads
-    from PMSIRR_EL1.INTERVAL and reaching zero within a tick triggers a sample
-    interval reload. -/
-def speAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
-  if delta == 0 || !speSamplingEnabled m then m
-  else
-    let p := m.sys.fgt2
-    let count0 := p.pmsicrEl1 &&& pmsicrWritableMask
-    let load := speReloadInterval m
-    let step0 := if count0 == 0 then load else count0
-    let count1 := if delta >= step0 then load else step0 - delta
-    { m with sys := { m.sys with fgt2 :=
-        { p with pmsicrEl1 := count1 } } }
-
 /-- Evaluate PMSFCR_EL1/PMSEVFR_EL1/PMSLATFR_EL1 filters for a candidate SPE
     sample. `eventBits` uses PMSEVFR event positions, `opTypeBits` bit 0/1/2
     selects branch/load/store and `latency` is the total latency count. -/
@@ -4287,6 +4356,29 @@ def speAcceptSample (m : MachineState) (eventBits opTypeBits latency : UInt64) :
   let latOk :=
     if fl then latency >= (p.pmslatfrEl1 &&& pmslatfrWritableMask) else true
   eventOk && typeOk && latOk
+
+/-- Emit a default "Other" sample record when a tick interval expires and
+    the sample filters accept it. -/
+def speEmitTickSample (m : MachineState) : MachineState :=
+  if speAcceptSample m 0 0 0 then
+    speWriteSampleRecord m 0 0 0 (physicalCounterValue m)
+  else m
+
+/-- Advance PMSICR_EL1 while SPE sampling is enabled; a zero counter reloads
+    from PMSIRR_EL1.INTERVAL and reaching zero within a tick reloads the
+    interval and emits a sample record into the profiling buffer when enabled. -/
+def speAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
+  if delta == 0 || !speSamplingEnabled m then m
+  else
+    let p := m.sys.fgt2
+    let count0 := p.pmsicrEl1 &&& pmsicrWritableMask
+    let load := speReloadInterval m
+    let fires := count0 != 0 && delta >= count0
+    let step0 := if count0 == 0 then load else count0
+    let count1 := if delta >= step0 then load else step0 - delta
+    let m1 := { m with sys := { m.sys with fgt2 :=
+        { p with pmsicrEl1 := count1 } } }
+    if fires then speEmitTickSample m1 else m1
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=

@@ -280,3 +280,55 @@ theorem spe_filters_and_sampling_interval :
     !speAcceptSample full 0x7 2 10 ∧
     !speAcceptSample full 0x7 1 9 := by
   native_decide
+
+
+def speBufBase : MachineState :=
+  { cpu := { mem := Memory.zero }
+    sys := { currentEl := .el1, pstate := { el := .el1 } }
+    timer := { cntpct := 0x1122334455667788 } }
+
+def speBufState (limit enableWord : UInt64) (ptr : UInt64) : MachineState :=
+  let m0 := writeSysReg speBufBase .pmscrEl1 2
+  let m1 := writeSysReg m0 .pmblimitrEl1 (limit ||| enableWord)
+  let m2 := writeSysReg m1 .pmbptrEl1 ptr
+  let m3 := writeSysReg m2 .pmsirrEl1 0x100
+  writeSysReg m3 .pmsicrEl1 5
+
+theorem spe_buffer_record_writes :
+    let base := speBufState 0x3000 1 0x2000
+    let mNoTs := speAdvanceTick base 5
+    let baseTs := writeSysReg base .pmscrEl1 0x22
+    let mTs := speAdvanceTick baseTs 5
+    let baseOff := writeSysReg base .pmblimitrEl1 0x3000
+    let mOff := speAdvanceTick baseOff 5
+    let baseDisc := writeSysReg base .pmblimitrEl1 0x3005
+    let mDisc := speAdvanceTick baseDisc 5
+    let baseFilt := writeSysReg (writeSysReg base .pmsfcrEl1 1) .pmsevfrEl1 1
+    let mFilt := speAdvanceTick baseFilt 5
+    let baseFull := speBufState 0x2000 1 0x1F00
+    let mFull1 := speAdvanceTick baseFull 5
+    let mFull2 := speAdvanceTick mFull1 0x100
+    let mFull3 := speAdvanceTick mFull2 0x100
+    mNoTs.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    mNoTs.sys.fgt2.pmsicrEl1 = 0x100 ∧
+    mNoTs.sys.fgt2.pmbsrEl1 = 0 ∧
+    mNoTs.cpu.mem.read64 0x2000 = 0x0100000000620048 ∧
+    mNoTs.cpu.mem.read64 0x2008 = 0 ∧
+    mTs.sys.fgt2.pmbptrEl1 = 0x2010 ∧
+    mTs.cpu.mem.read64 0x2000 = 0x7100000000620048 ∧
+    mTs.cpu.mem.read64 0x2008 = 0x1122334455667788 ∧
+    mOff.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mOff.sys.fgt2.pmbsrEl1 = 0 ∧
+    mOff.cpu.mem.read64 0x2000 = 0 ∧
+    mDisc.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mDisc.sys.fgt2.pmbsrEl1 = 0 ∧
+    mDisc.cpu.mem.read64 0x2000 = 0 ∧
+    mFilt.sys.fgt2.pmbptrEl1 = 0x2000 ∧ mFilt.sys.fgt2.pmbsrEl1 = 0 ∧
+    mFilt.cpu.mem.read64 0x2000 = 0 ∧
+    mFull1.sys.fgt2.pmbptrEl1 = 0x1F10 ∧
+    mFull1.cpu.mem.read64 0x1F00 = 0x0100000000620048 ∧
+    mFull2.sys.fgt2.pmbptrEl1 = 0x1F10 ∧
+    mFull2.sys.fgt2.pmbsrEl1 = 0x20001 ∧
+    mFull2.cpu.mem.read64 0x1F10 = 0 ∧
+    mFull3.sys.fgt2.pmbptrEl1 = 0x1F10 ∧
+    mFull3.sys.fgt2.pmbsrEl1 = 0x20001 ∧
+    mFull3.cpu.mem.read64 0x1F10 = 0 := by
+  native_decide

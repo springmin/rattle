@@ -6231,3 +6231,37 @@ abbrev pub brbInfInjWritableMask : ℕ
 brbInfInjWritableMask = 0x00007FFF00003FE3
 abbrev pub brbCanonicalAllOnes : ℕ
 brbCanonicalAllOnes = 0x0000400000003FC3
+
+-- FEAT_SPE profiling buffer fields, status bits and sample record packet headers.
+abbrev pub pmblimitrLimitMask : ℕ
+pmblimitrLimitMask = 0xFFFFFFFFFFFFF000
+abbrev pub pmblimitrEBit : ℕ
+pmblimitrEBit = 1
+abbrev pub pmbsrSBit : ℕ
+pmbsrSBit = 0x20000
+abbrev pub pmbsrCollBit : ℕ
+pmbsrCollBit = 0x10000
+abbrev pub pmbsrEaBit : ℕ
+pmbsrEaBit = 0x40000
+abbrev pub pmbsrDlBit : ℕ
+pmbsrDlBit = 0x80000
+abbrev pub pmbsrMssMask : ℕ
+pmbsrMssMask = 0xFFFF
+abbrev pub pmbsrEcMask : ℕ
+pmbsrEcMask = 0xFC000000
+abbrev pub pmbsrMss2Mask : ℕ
+pmbsrMss2Mask = 0x00FFFFFF00000000
+abbrev pub speBufferFullBsc : ℕ
+speBufferFullBsc = 1
+abbrev pub speMaxRecordSize : ℕ
+speMaxRecordSize = 256
+abbrev pub speSampleRecordBytes : ℕ
+speSampleRecordBytes = 16
+abbrev pub speRecordOpHeader : ℕ
+speRecordOpHeader = 0x48
+abbrev pub speRecordEventsHeader : ℕ
+speRecordEventsHeader = 0x62
+abbrev pub speRecordTimestampHeader : ℕ
+speRecordTimestampHeader = 0x71
+abbrev pub speRecordEndHeader : ℕ
+speRecordEndHeader = 0x01
