@@ -344,9 +344,16 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .trbtrgEl1 => m.sys.fgt2.trbtrgEl1 &&& trbtrgWritableMask
   | .trbmarEl1 => m.sys.fgt2.trbmarEl1 &&& trbmarWritableMask
   | .trbidrEl1 => trbidrValue m
-  | .trbsrEl1 => m.sys.fgt2.trbsrEl1 &&& trbsrWritableMask
+  | .trbsrEl1 =>
+      let base : UInt64 :=
+        if m.sys.currentEl == .el2 && effectiveHcrE2H m &&
+            trfcrEl2EeActive m then m.sys.fgt2.trbsrEl2
+        else m.sys.fgt2.trbsrEl1
+      base &&& trbsrWritableMask
   | .trbsrEl2 => m.sys.fgt2.trbsrEl2 &&& trbsrWritableMask
   | .trbsrEl3 => m.sys.fgt2.trbsrEl3 &&& trbsrWritableMask
+  | .trbsrEl12 => m.sys.fgt2.trbsrEl1 &&& trbsrWritableMask
+  | .trbmpamEl1 => m.sys.fgt2.trbmpamEl1 &&& trbmpamWritableMask
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -1102,14 +1109,25 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
           { m.sys.fgt2 with trbmarEl1 := v &&& trbmarWritableMask } } }
   | .trbidrEl1 => m
   | .trbsrEl1 =>
-      { m with sys := { m.sys with fgt2 :=
-          { m.sys.fgt2 with trbsrEl1 := v &&& trbsrWritableMask } } }
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m &&
+          trfcrEl2EeActive m then
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with trbsrEl2 := v &&& trbsrWritableMask } } }
+      else
+        { m with sys := { m.sys with fgt2 :=
+            { m.sys.fgt2 with trbsrEl1 := v &&& trbsrWritableMask } } }
   | .trbsrEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with trbsrEl2 := v &&& trbsrWritableMask } } }
   | .trbsrEl3 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with trbsrEl3 := v &&& trbsrWritableMask } } }
+  | .trbsrEl12 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbsrEl1 := v &&& trbsrWritableMask } } }
+  | .trbmpamEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with trbmpamEl1 := v &&& trbmpamWritableMask } } }
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat

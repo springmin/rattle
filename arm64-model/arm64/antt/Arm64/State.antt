@@ -142,6 +142,8 @@ pub data SysRegId : Type 0 where
   trbsrEl1 : SysRegId
   trbsrEl2 : SysRegId
   trbsrEl3 : SysRegId
+  trbsrEl12 : SysRegId
+  trbmpamEl1 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -493,6 +495,8 @@ sysRegCode trbidrEl1 = 0xD5389BE0
 sysRegCode trbsrEl1 = 0xD5389B60
 sysRegCode trbsrEl2 = 0xD53C9B60
 sysRegCode trbsrEl3 = 0xD53E9B60
+sysRegCode trbsrEl12 = 0xD53D9B60
+sysRegCode trbmpamEl1 = 0xD5389BA0
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1813,6 +1817,12 @@ abbrev pub mdcrEl3TrbeeMask : ℕ
 mdcrEl3TrbeeMask = 0x60000000000000
 abbrev pub mdcrEl2E2tbBit : ℕ
 mdcrEl2E2tbBit = 0x1000000
+abbrev pub trbmpamWritableMask : ℕ
+trbmpamWritableMask = 0x7FFFFFF
+abbrev pub nv2TrbsrOffset : ℕ
+nv2TrbsrOffset = 0x860
+abbrev pub mdcrEl3EnTb2Bit : ℕ
+mdcrEl3EnTb2Bit = 0x8000000000
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ
