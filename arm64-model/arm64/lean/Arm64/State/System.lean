@@ -595,8 +595,8 @@ def pmuRegisterBit (v : UInt64) (bit : Nat) : Bool :=
 
 /-- Instruction counter filter from PMICFILTR_EL0.{P,U,NSK,NSU,NSH,M,SH,
     RLK,RLU,RLH} for the current EL/security state. -/
-def pmuInstrFiltered (m : MachineState) : Bool :=
-  let f := m.sys.fgt2.pmicfiltrEl0
+def pmuFilteredByEL (m : MachineState) (filter : UInt64) : Bool :=
+  let f := filter
   let p := pmuRegisterBit f 31
   let u := pmuRegisterBit f 30
   let nsk := pmuRegisterBit f 29
@@ -618,6 +618,9 @@ def pmuInstrFiltered (m : MachineState) : Bool :=
   | .el2, .secure => nsh == sh
   | .el2, .root => nsh == rlh
   | .el3, _ => mBit != p
+
+def pmuInstrFiltered (m : MachineState) : Bool :=
+  pmuFilteredByEL m m.sys.fgt2.pmicfiltrEl0
 
 /-- Increment PMICNTR_EL0 for retired instructions when PMCR.E and
     PMCNTENSET_EL0.F0 enable it and PMICFILTR_EL0 does not filter the
@@ -1022,7 +1025,8 @@ private def pmuIncrementActiveAux (active event amount : UInt64)
       let bit := (1 : UInt64) <<< UInt64.ofNat i
       let m' :=
         if (active &&& bit) != 0 &&
-            (m.sys.pmuEvents.eventType i &&& pmuEventTypeMask) == event then
+            (m.sys.pmuEvents.eventType i &&& pmuEventTypeMask) == event &&
+            !pmuFilteredByEL m (m.sys.pmuEvents.eventType i) then
           pmuIncrementCounter m i amount
         else m
       pmuIncrementActiveAux active event amount (i + 1) f m'
@@ -1065,7 +1069,8 @@ def pmuAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
         ((eventProhibited || pmuFirstRangeFrozen m) && dp)
     let m1 :=
       if (m.sys.pmcntensetEl0 &&& pmuCycleCounterBit) != 0 &&
-          !cycleProhibited then
+          !cycleProhibited &&
+          !pmuFilteredByEL m m.sys.pmccfiltrEl0 then
         pmuIncrementCounter m0 pmuCycleCounterIdx cycleInc
       else m0
     let m2 := pmuIncrementEventCounters m1 pmuAllCounterMask

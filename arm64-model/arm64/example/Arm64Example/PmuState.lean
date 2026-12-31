@@ -613,8 +613,11 @@ def pmuCtlState (el : ExceptionLevel) (security : SecurityState := .secure)
                pmcrEl0 := 1 ||| (if dp then pmuPmcrDisableCycleBit else 0)
                pmcntensetEl0 := pmuCycleCounterBit ||| 1 ||| 2 |||
                  pmuInstrCounterBit } }
-  let m := writeSysReg m (.pmevtyper 0) pmuCpuCyclesEvent
-  writeSysReg m (.pmevtyper 1) pmuCpuCyclesEvent
+  let m := writeSysReg m (.pmevtyper 0)
+    (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 24))
+  let m := writeSysReg m (.pmevtyper 1)
+    (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 24))
+  writeSysReg m .pmccfiltrEl0 ((1 : UInt64) <<< 24)
 
 theorem pmu_cycle_and_event_prohibition_controls :
     let rEl1 := tickAndService (pmuCtlState .el1 .secure 31 0 false) 5
@@ -759,4 +762,75 @@ theorem pmu_freeze_on_overflow_and_spe :
     readSysReg rHpmfzs (.pmevcntr 0) = 5 ∧
     readSysReg rHpmfzs (.pmevcntr 1) = 0 ∧
     readSysReg rHpmfzs .pmicntrEl0 = 5 := by
+  native_decide
+
+
+theorem pmu_event_and_cycle_el_filtering :
+    let base := pmuCtlState .el1 .secure 31 0 false
+    let eventP := writeSysReg base (.pmevtyper 0)
+      (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 31))
+    let rEventP := tickAndService eventP 5
+    let cycleP := writeSysReg base .pmccfiltrEl0 ((1 : UInt64) <<< 31)
+    let rCycleP := tickAndService cycleP 5
+    let nsBase := pmuCtlState .el1 .nonSecure 31 0 false
+    let nsEventFilt := writeSysReg nsBase (.pmevtyper 0)
+      (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 31))
+    let rNsEventFilt := tickAndService nsEventFilt 5
+    let nsEventAllow := writeSysReg nsBase (.pmevtyper 0)
+      (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 31) |||
+        ((1 : UInt64) <<< 29))
+    let rNsEventAllow := tickAndService nsEventAllow 5
+    let nsCycleFilt := writeSysReg nsBase .pmccfiltrEl0
+      ((1 : UInt64) <<< 31)
+    let rNsCycleFilt := tickAndService nsCycleFilt 5
+    let el0Base := pmuCtlState .el0 .secure 31 0 false
+    let el0Filt := writeSysReg el0Base (.pmevtyper 0)
+      (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 30))
+    let rEl0Filt := tickAndService el0Filt 5
+    let el0NsBase := pmuCtlState .el0 .nonSecure 31 0 false
+    let el0NsFilt := writeSysReg el0NsBase (.pmevtyper 0)
+      (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 30))
+    let rEl0NsFilt := tickAndService el0NsFilt 5
+    let el0NsAllow := writeSysReg el0NsBase (.pmevtyper 0)
+      (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 30) |||
+        ((1 : UInt64) <<< 28))
+    let rEl0NsAllow := tickAndService el0NsAllow 5
+    let el2Base := pmuCtlState .el2 .nonSecure 31 0 false
+    let el2Off := writeSysReg el2Base (.pmevtyper 0) pmuCpuCyclesEvent
+    let rEl2Off := tickAndService el2Off 5
+    let el2On := writeSysReg el2Base (.pmevtyper 0)
+      (pmuCpuCyclesEvent ||| ((1 : UInt64) <<< 27))
+    let rEl2On := tickAndService el2On 5
+    let swBase := writeSysReg
+      (writeSysReg base (.pmevtyper 2)
+        ((0 : UInt64) ||| ((1 : UInt64) <<< 31))) .pmcntensetEl0 4
+    let rSwFilt := writeSysReg swBase .pmswincEl0 4
+    let swAllow := writeSysReg base (.pmevtyper 2) 0
+    let swAllow := writeSysReg swAllow .pmcntensetEl0 4
+    let rSwAllow := writeSysReg swAllow .pmswincEl0 4
+    readSysReg rEventP (.pmevcntr 0) = 0 ∧
+    readSysReg rEventP (.pmevcntr 1) = 5 ∧
+    readSysReg rEventP .pmccntrEl0 = 5 ∧
+    readSysReg rEventP .pmicntrEl0 = 5 ∧
+    readSysReg rCycleP .pmccntrEl0 = 0 ∧
+    readSysReg rCycleP (.pmevcntr 0) = 5 ∧
+    readSysReg rCycleP (.pmevcntr 1) = 5 ∧
+    readSysReg rCycleP .pmicntrEl0 = 5 ∧
+    readSysReg rNsEventFilt (.pmevcntr 0) = 0 ∧
+    readSysReg rNsEventFilt (.pmevcntr 1) = 5 ∧
+    readSysReg rNsEventAllow (.pmevcntr 0) = 5 ∧
+    readSysReg rNsEventAllow (.pmevcntr 1) = 5 ∧
+    readSysReg rNsCycleFilt .pmccntrEl0 = 0 ∧
+    readSysReg rNsCycleFilt (.pmevcntr 0) = 5 ∧
+    readSysReg rEl0Filt (.pmevcntr 0) = 0 ∧
+    readSysReg rEl0Filt (.pmevcntr 1) = 5 ∧
+    readSysReg rEl0NsFilt (.pmevcntr 0) = 0 ∧
+    readSysReg rEl0NsFilt (.pmevcntr 1) = 5 ∧
+    readSysReg rEl0NsAllow (.pmevcntr 0) = 5 ∧
+    readSysReg rEl0NsAllow (.pmevcntr 1) = 5 ∧
+    readSysReg rEl2Off (.pmevcntr 0) = 0 ∧
+    readSysReg rEl2On (.pmevcntr 0) = 5 ∧
+    readSysReg rEl2Off (.pmevcntr 1) = 0 ∧
+    readSysReg rSwFilt (.pmevcntr 2) = 0 ∧
+    readSysReg rSwAllow (.pmevcntr 2) = 1 := by
   native_decide

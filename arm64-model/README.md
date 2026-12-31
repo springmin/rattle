@@ -695,8 +695,10 @@ Implemented in `arm64/lean`:
   prohibition, PMCR_EL0.FZO bit 9 overflow freeze of first-range event and
   instruction counters, MDCR_EL2.HPMFZO second-range overflow freeze,
   PMBLIMITR_EL1.PMFZ with PMCR_EL0.FZS / MDCR_EL2.HPMFZS SPE-stopped
-  freezing, and DP-gated cycle-counter stop on first-range freeze, with
-  Arm64Example/PmuState.lean,
+  freezing, and DP-gated cycle-counter stop on first-range freeze,
+  PMEVTYPER_EL0/PMCCFILTR_EL0 EL/security filtering
+  (P/U/NSK/NSU/NSH/M/SH/RLK/RLU/RLH) for cycle/event counters and PMSWINC,
+  with Arm64Example/PmuState.lean,
   FEAT_AMUv1/v1p1 activity monitors: AMCR/AMCFGR/AMCGCR/AMUSERENR/AMCG1IDR,
   AMCNTENSET/CLR0-1 and AMEVCNTR/AMEVTYPER group 0 (4 architected counters
   with fixed event numbers) and group 1 (16 auxiliary counters with writable
