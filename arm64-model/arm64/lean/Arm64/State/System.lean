@@ -1490,6 +1490,7 @@ def dbgSoftwareStepActive (m : MachineState) : Bool :=
 
 /-- SCR_EL3 routing bits modelled by the secure exception path. -/
 def scrNsBit : UInt64 := 1
+def scrNseBit : UInt64 := (1 : UInt64) <<< 62
 def scrIrqBit : UInt64 := 2
 def scrFiqBit : UInt64 := 4
 def scrEaBit : UInt64 := 8
@@ -1912,7 +1913,9 @@ def isEl1VmControlReg : SysRegId → Bool
   | _ => false
 
 def SystemRegs.lowerSecurity (sys : SystemRegs) : SecurityState :=
-  if (sys.scrEl3 &&& scrNsBit) != 0 then .nonSecure else .secure
+  if (sys.scrEl3 &&& scrNsBit) == 0 then .secure
+  else if (sys.scrEl3 &&& scrNseBit) != 0 then .root
+  else .nonSecure
 
 /-- Exceptions routed to EL3: all exceptions taken from EL3, plus lower-EL
     IRQ/FIQ/SError when the corresponding SCR_EL3 routing bit is set. -/

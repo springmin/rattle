@@ -628,6 +628,8 @@ sysRegCode tfsrEl3 = 0xD53E5600
 -- SCR_EL3 routing bits used by the EL3 exception path.
 abbrev pub scrNsBit : ℕ
 scrNsBit = 1
+abbrev pub scrNseBit : ℕ
+scrNseBit = 0x4000000000000000
 abbrev pub scrIrqBit : ℕ
 scrIrqBit = 2
 abbrev pub scrFiqBit : ℕ

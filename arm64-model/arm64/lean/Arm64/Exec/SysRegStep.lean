@@ -1128,7 +1128,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .scrEl3 =>
       let sec :=
         if m.sys.currentEl == .el3 then .secure
-        else if (v &&& scrNsBit) != 0 then .nonSecure else .secure
+        else if (v &&& scrNsBit) == 0 then .secure
+        else if (v &&& scrNseBit) != 0 then .root
+        else .nonSecure
       syncPhysicalTimerStatus
         { m with sys := { m.sys with scrEl3 := v, security := sec } }
   | .mdcrEl3 => { m with sys := { m.sys with mdcrEl3 := v } }

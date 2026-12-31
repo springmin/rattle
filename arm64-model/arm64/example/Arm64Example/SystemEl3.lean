@@ -391,3 +391,46 @@ theorem guest_hvc_traps_to_el2 :
     guestHvcVirtStep.el2.elrEl2 = 0x4004 ∧
     guestHvcVirtStep.el2.esrEl2 = 0x5A000055 := by
   native_decide
+
+theorem scr_nse_rme_security_selection :
+    scrNseBit = 0x4000000000000000 ∧
+    let lowerState : MachineState :=
+      { sys := { currentEl := .el0, pstate := { el := .el0 },
+                 security := .secure } }
+    let root := writeSysReg lowerState .scrEl3 (scrNsBit ||| scrNseBit)
+    let ns := writeSysReg lowerState .scrEl3 scrNsBit
+    let sec := writeSysReg lowerState .scrEl3 0
+    let reserved := writeSysReg lowerState .scrEl3 scrNseBit
+    root.sys.security = .root ∧
+    root.sys.lowerSecurity = .root ∧
+    root.sys.scrEl3 = (scrNsBit ||| scrNseBit) ∧
+    ns.sys.security = .nonSecure ∧ ns.sys.lowerSecurity = .nonSecure ∧
+    sec.sys.security = .secure ∧ sec.sys.lowerSecurity = .secure ∧
+    reserved.sys.security = .secure ∧ reserved.sys.lowerSecurity = .secure ∧
+    (let m : MachineState :=
+      { cpu := { pc := 0x1000 }
+        sys := { currentEl := .el3, pstate := { el := .el3, spSel := true },
+                 scrEl3 := scrNsBit ||| scrNseBit,
+                 spsrEl3 := { el := .el1 }, security := .secure } }
+     (writeSysReg m .spsrEl3 (0x4 : UInt64)).sys.security = .secure) ∧
+    (let m : MachineState :=
+      { cpu := { pc := 0x1000 }
+        sys := { currentEl := .el3, pstate := { el := .el3, spSel := true },
+                 scrEl3 := scrNsBit ||| scrNseBit,
+                 spsrEl3 := { el := .el1 }, security := .secure } }
+     (eretWithTarget m 0x2000).sys.currentEl = .el1 ∧
+     (eretWithTarget m 0x2000).sys.security = .root ∧
+     (eretWithTarget m 0x2000).cpu.pc = 0x2000) ∧
+    (let m : MachineState :=
+      { cpu := { pc := 0x1000 }
+        sys := { currentEl := .el3, pstate := { el := .el3, spSel := true },
+                 scrEl3 := scrNsBit,
+                 spsrEl3 := { el := .el1 }, security := .secure } }
+     (eretWithTarget m 0x2000).sys.security = .nonSecure) ∧
+    (let m : MachineState :=
+      { cpu := { pc := 0x1000 }
+        sys := { currentEl := .el3, pstate := { el := .el3, spSel := true },
+                 scrEl3 := 0,
+                 spsrEl3 := { el := .el1 }, security := .secure } }
+     (eretWithTarget m 0x2000).sys.security = .secure) := by
+  native_decide

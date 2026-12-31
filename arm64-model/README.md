@@ -258,7 +258,9 @@ Implemented in `arm64/lean`:
   HCR-to-EL2 priority, SCR_EL3.FIEN EL1/EL2 ERXPFG fault-injection register
   traps to EL3 with HCR/SCR TERR priority, SCR_EL3.TWERR EL1/EL2 writes to
   error-record registers trapped to EL3 with HCR/SCR TERR priority,
-  SCR_EL3.PFAREn EL1/EL2 PFAR_EL1 traps to EL3 below FGT2 priority,
+  SCR_EL3.NSE/NS RME Secure/NonSecure/Realm lower-EL security selection
+  with ERET restoration, SCR_EL3.PFAREn EL1/EL2 PFAR_EL1 traps to EL3 below
+  FGT2 priority,
   SCR_EL3.SRMASKEn and HCRX_EL2.SRMASKEn mask-register EL1/EL2 traps with
   HCRX-to-EL2 priority over SCR-to-EL3 and FGT2 override, SCR_EL3.RCWMASKEn
   EL1/EL2 RCWSMASK_EL1 traps to EL3 below FGT2 priority, SCR_EL3.TMEA
