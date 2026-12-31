@@ -92,3 +92,51 @@ theorem tlbi_os_traps :
     fgtAll.cpu.pc = 0x800400 ∧
     fgtAll.sys.esrEl2 = esrForTlbiOpTrap 0x400 false (x 31) := by
   native_decide
+
+theorem tlbi_os_ttlbos_ttlbis_traps :
+    hcrTtlbbosBit = 0x80000000000000 ∧
+    hcrTtlbisBit = 0x40000000000000 ∧
+    let bos := tlbiOsRun (tlbiOsState .el1 (tlbiOsInstr 0x401 (x 0))
+      0x2000 tlbiOsTlb (hcr := hcrTtlbbosBit))
+    let bosAll := tlbiOsRun (tlbiOsState .el1 (tlbiOsInstr 0x400 (x 31))
+      0 tlbiOsTlb (hcr := hcrTtlbbosBit))
+    let bisOnOs := tlbiOsRun (tlbiOsState .el1 (tlbiOsInstr 0x401 (x 0))
+      0x2000 tlbiOsTlb (hcr := hcrTtlbisBit))
+    let basicIs := tlbiOsRun (tlbiOsState .el1
+      (.vFp (.misc (.tlbi true true (x 0)))) 0x2000 tlbiOsTlb
+      (hcr := hcrTtlbisBit))
+    let basicIsBos := tlbiOsRun (tlbiOsState .el1
+      (.vFp (.misc (.tlbi true true (x 0)))) 0x2000 tlbiOsTlb
+      (hcr := hcrTtlbbosBit))
+    let asideIs := tlbiOsRun (tlbiOsState .el1
+      (.vFp (.misc (.tlbiOp 2 true (x 0)))) ((2 : UInt64) <<< 48)
+      tlbiOsTlb (hcr := hcrTtlbisBit))
+    let innerRange := tlbiOsRun (tlbiOsState .el1
+      (.vFp (.misc (.tlbiOp 0x101 true (x 0))))
+      (((1 : UInt64) <<< 46) ||| 1) tlbiOsTlb (hcr := hcrTtlbisBit))
+    let outerRange := tlbiOsRun (tlbiOsState .el1
+      (.vFp (.misc (.tlbiOp 0x111 false (x 0))))
+      (((1 : UInt64) <<< 46) ||| 1) tlbiOsTlb (hcr := hcrTtlbbosBit))
+    let outerRangeBis := tlbiOsRun (tlbiOsState .el1
+      (.vFp (.misc (.tlbiOp 0x111 false (x 0))))
+      (((1 : UInt64) <<< 46) ||| 1) tlbiOsTlb (hcr := hcrTtlbisBit))
+    bos.sys.currentEl = .el2 ∧ bos.cpu.pc = 0x800400 ∧
+    bos.sys.esrEl2 = esrForTlbiOpTrap 0x401 false (x 0) ∧
+    bosAll.sys.currentEl = .el2 ∧
+    bosAll.sys.esrEl2 = esrForTlbiOpTrap 0x400 false (x 31) ∧
+    bisOnOs.sys.currentEl = .el1 ∧ bisOnOs.cpu.pc = 0x2004 ∧
+    bisOnOs.tlb.entries.map (fun e => e.vaPage) = [0x1000, 0x3000] ∧
+    basicIs.sys.currentEl = .el2 ∧ basicIs.cpu.pc = 0x800400 ∧
+    basicIs.sys.esrEl2 = esrForTlbiTrap true true (x 0) ∧
+    basicIsBos.sys.currentEl = .el1 ∧ basicIsBos.cpu.pc = 0x2004 ∧
+    basicIsBos.tlb.entries.map (fun e => e.vaPage) = [0x1000, 0x3000] ∧
+    asideIs.sys.currentEl = .el2 ∧
+    asideIs.sys.esrEl2 = esrForTlbiOpTrap 2 true (x 0) ∧
+    innerRange.sys.currentEl = .el2 ∧
+    innerRange.sys.esrEl2 = esrForTlbiOpTrap 0x101 true (x 0) ∧
+    outerRange.sys.currentEl = .el2 ∧
+    outerRange.sys.esrEl2 = esrForTlbiOpTrap 0x111 false (x 0) ∧
+    outerRangeBis.sys.currentEl = .el1 ∧
+    outerRangeBis.cpu.pc = 0x2004 ∧
+    outerRangeBis.tlb.entries.map (fun e => e.vaPage) = [0x3000] := by
+  native_decide

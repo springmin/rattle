@@ -114,6 +114,16 @@ def esrForTlbiTrap (isVa isInner : Bool) (rt : Reg) : UInt32 :=
     ((8 : UInt32) <<< 14) ||| (crm <<< 10) ||| (op2 <<< 7) ||| rtField
   (0x62000000 : UInt32) ||| iss
 
+/-- HCR_EL2.TTLBIS traps EL1 Inner Shareable TLBI operations to EL2. -/
+def ttlbisTrapsToEl2 (m : MachineState) (isInner : Bool) : Bool :=
+  m.sys.currentEl == .el1 && isInner &&
+    (m.sys.hcrEl2 &&& hcrTtlbisBit) != 0
+
+/-- HCR_EL2.TTLBOS traps EL1 Outer Shareable TLBI operations to EL2. -/
+def ttlbosTrapsToEl2 (m : MachineState) (isOs : Bool) : Bool :=
+  m.sys.currentEl == .el1 && isOs &&
+    (m.sys.hcrEl2 &&& hcrTtlbbosBit) != 0
+
 /-- HFGITR_EL2 bit for TLBI VMALLE1/VAE1 inline and IS variants. -/
 def tlbiFgtBit (isVa isInner : Bool) : Nat :=
   if !isVa then (if isInner then 28 else 42)
@@ -126,7 +136,8 @@ def executeTlbi (m : MachineState) (s : State) (isVa isInner : Bool)
   let m' := { m with cpu := s }
   if m.sys.currentEl == .el0 then
     takeException m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
-  else if ttlbTrapsToEl2 m' || hfgitrTrapsToEl2 m' (tlbiFgtBit isVa isInner) then
+  else if ttlbTrapsToEl2 m' || ttlbisTrapsToEl2 m' isInner ||
+      hfgitrTrapsToEl2 m' (tlbiFgtBit isVa isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
   else if isVa then tlbiVae1 m' (s.getReg rt)
   else tlbiVmalle1 m'
@@ -212,7 +223,9 @@ def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
     raiseUndefinedInstruction m'
   else if m.sys.currentEl == .el0 then
     takeException m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
-  else if ttlbTrapsToEl2 m' ||
+  else if ttlbTrapsToEl2 m' || ttlbisTrapsToEl2 m' isInner ||
+      ttlbosTrapsToEl2 m' ((op2 >= 0x400 && op2 <= 0x407) ||
+        (op2 >= 0x110 && op2 <= 0x117)) ||
       hfgitrTrapsToEl2 m' (tlbiOpFgtBit op2 isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
   else if op2 >= 0x400 then
@@ -318,6 +331,14 @@ def dcCacheIsPou (op : UInt32) : Bool :=
 
 def dcCacheEl0Privileged (op : UInt32) : Bool :=
   op == 3 || op == 10 || op == 11 || op == 24 || op == 25
+
+/-- HCR_EL2.TOCU traps EL0/EL1 DC CVAU, IC IVAU and IC IALLU to EL2,
+    excluding host EL0 when Effective HCR_EL2.{E2H,TGE} == {1,1}. -/
+def dcCacheTocuTrapsToEl2 (m : MachineState) (el : ExceptionLevel)
+    (op : UInt32) : Bool :=
+  (op == 5 || op == 9 || op == 10) &&
+    (m.sys.hcrEl2 &&& hcrTocuBit) != 0 &&
+    !(el == .el0 && elIsInHost m .el0)
 
 /-- ESR_ELx value for an Other instruction trap (EC=0x0A, IL=1, ISS). -/
 def esrForOtherInstrTrap (iss : UInt32) : UInt32 :=
@@ -463,7 +484,8 @@ def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
     else if (el == .el0 || el == .el1) &&
         ((dcCacheIsPoc op && (m'.sys.hcrEl2 &&& hcrTpcpBit) != 0) ||
-         (dcCacheIsPou op && (m'.sys.hcrEl2 &&& hcrTpuBit) != 0)) then
+         (dcCacheIsPou op && (m'.sys.hcrEl2 &&& hcrTpuBit) != 0) ||
+         dcCacheTocuTrapsToEl2 m' el op) then
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
     else if hfgitrTrapsToEl2 m' (dcCacheFgtBit op) then
       takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)

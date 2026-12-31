@@ -254,3 +254,40 @@ theorem hcr_tid4_tid5_and_ticab_execution :
     ticabEl0.sys.esrEl1 = 0x02000000 ∧
     ticabEl2.sys.currentEl = .el2 ∧ ticabEl2.cpu.pc = 0x2004 := by
   native_decide
+
+theorem hcr_tocu_cache_trap_matrix :
+    hcrTocuBit = 0x10000000000000 ∧
+    let el1Cvau := cacheStep (cacheState .el1 hcrTocuBit 0 dcCvauCode)
+    let el1Ivau := cacheStep (cacheState .el1 hcrTocuBit 0 icIvauCode)
+    let el1Allu := cacheStep (cacheState .el1 hcrTocuBit 0 icIalluCode)
+    let el1Alluis := cacheStep (cacheState .el1 hcrTocuBit 0 icIalluisCode)
+    let el0Cvau := cacheStep
+      (cacheState .el0 hcrTocuBit sctlrUciBit dcCvauCode)
+    let el0Ivau := cacheStep
+      (cacheState .el0 hcrTocuBit sctlrUciBit icIvauCode)
+    let el0NoUci := cacheStep (cacheState .el0 hcrTocuBit 0 dcCvauCode)
+    let el0Priv := cacheStep
+      (cacheState .el0 hcrTocuBit sctlrUciBit icIalluCode)
+    let host := cacheStep (cacheState .el0
+      (hcrTocuBit ||| hcrE2hBit ||| hcrTgeBit) sctlrUciBit dcCvauCode)
+    let el2 := cacheStep (cacheState .el2 hcrTocuBit 0 dcCvauCode)
+    el1Cvau.sys.currentEl = .el2 ∧
+    el1Cvau.cpu.pc = 0x800400 ∧
+    el1Cvau.sys.esrEl2 = esrForDcCacheTrap 5 (x 1) ∧
+    el1Ivau.sys.currentEl = .el2 ∧
+    el1Ivau.sys.esrEl2 = esrForDcCacheTrap 9 (x 1) ∧
+    el1Allu.sys.currentEl = .el2 ∧
+    el1Allu.sys.esrEl2 = esrForDcCacheTrap 10 (x 31) ∧
+    el1Alluis.sys.currentEl = .el1 ∧ el1Alluis.cpu.pc = 0x2004 ∧
+    el0Cvau.sys.currentEl = .el2 ∧
+    el0Cvau.sys.esrEl2 = esrForDcCacheTrap 5 (x 1) ∧
+    el0Cvau.sys.spsrEl2.el = .el0 ∧
+    el0Ivau.sys.currentEl = .el2 ∧
+    el0Ivau.sys.esrEl2 = esrForDcCacheTrap 9 (x 1) ∧
+    el0NoUci.sys.currentEl = .el1 ∧
+    el0NoUci.cpu.pc = 0x400400 ∧ el0NoUci.sys.esrEl1 = 0x02000000 ∧
+    el0Priv.sys.currentEl = .el1 ∧
+    el0Priv.cpu.pc = 0x400400 ∧ el0Priv.sys.esrEl1 = 0x02000000 ∧
+    host.sys.currentEl = .el0 ∧ host.cpu.pc = 0x2004 ∧
+    el2.sys.currentEl = .el2 ∧ el2.cpu.pc = 0x2004 := by
+  native_decide

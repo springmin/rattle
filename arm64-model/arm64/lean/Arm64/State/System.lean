@@ -1749,6 +1749,16 @@ def hcrTid5Bit : UInt64 := (1 : UInt64) <<< 58
 /-- HCR_EL2 TICAB trap bit: trap EL1 IC IALLUIS to EL2. -/
 def hcrTicabBit : UInt64 := (1 : UInt64) <<< 50
 
+/-- HCR_EL2 TOCU trap bit: trap EL0/EL1 Point-of-Unification cache
+    maintenance operations to EL2. -/
+def hcrTocuBit : UInt64 := (1 : UInt64) <<< 52
+
+/-- HCR_EL2 TTLBIS trap bit: trap EL1 Inner Shareable TLBI to EL2. -/
+def hcrTtlbisBit : UInt64 := (1 : UInt64) <<< 54
+
+/-- HCR_EL2 TTLBOS trap bit: trap EL1 Outer Shareable TLBI to EL2. -/
+def hcrTtlbbosBit : UInt64 := (1 : UInt64) <<< 55
+
 /-- HCR_EL2 TIDCP trap bit: trap EL1 implementation-defined sysreg accesses. -/
 def hcrTidcpBit : UInt64 := (1 : UInt64) <<< 20
 
@@ -2902,7 +2912,8 @@ def hcrEl2ValidMask : UInt64 :=
     hcrVfBit ||| hcrViBit ||| hcrVseBit |||
     hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
     hcrTid2Bit ||| hcrTid3Bit ||| hcrTid4Bit ||| hcrTid5Bit |||
-    hcrTicabBit ||| hcrTscBit ||| hcrTidcpBit |||
+    hcrTicabBit ||| hcrTocuBit ||| hcrTtlbisBit ||| hcrTtlbbosBit |||
+    hcrTscBit ||| hcrTidcpBit |||
     hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
     hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
     ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
