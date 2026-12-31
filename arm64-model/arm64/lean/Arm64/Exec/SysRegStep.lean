@@ -253,6 +253,11 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmbsrEl1 => m.sys.fgt2.pmbsrEl1 &&& pmbsrWritableMask
   | .pmbidrEl1 => pmbidrValue
   | .pmsidrEl1 => pmsidrValue
+  | .pmsfcrEl1 => m.sys.fgt2.pmsfcrEl1 &&& pmsfcrWritableMask
+  | .pmsevfrEl1 => m.sys.fgt2.pmsevfrEl1
+  | .pmslatfrEl1 => m.sys.fgt2.pmslatfrEl1 &&& pmslatfrWritableMask
+  | .pmsicrEl1 => m.sys.fgt2.pmsicrEl1 &&& pmsicrWritableMask
+  | .pmsirrEl1 => m.sys.fgt2.pmsirrEl1 &&& pmsirrWritableMask
   | .pmevcntr n => pmuEventCounterValue m n.toNat
   | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
   | .pmxevcntrEl0 =>
@@ -873,6 +878,21 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmbsrEl1 := v &&& pmbsrWritableMask } } }
   | .pmbidrEl1 | .pmsidrEl1 => m
+  | .pmsfcrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmsfcrEl1 := v &&& pmsfcrWritableMask } } }
+  | .pmsevfrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmsevfrEl1 := v } } }
+  | .pmslatfrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmslatfrEl1 := v &&& pmslatfrWritableMask } } }
+  | .pmsicrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmsicrEl1 := v &&& pmsicrWritableMask } } }
+  | .pmsirrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmsirrEl1 := v &&& pmsirrWritableMask } } }
   | .pmevcntr n => pmuSetEventCounter m n.toNat v
   | .pmevtyper n => pmuSetEventType m n.toNat v
   | .pmxevcntrEl0 =>

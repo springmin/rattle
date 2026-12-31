@@ -16,6 +16,11 @@ theorem spe_register_encodings :
     SysRegId.code .pmbsrEl1 = 0xD5389A60 ∧
     SysRegId.code .pmbidrEl1 = 0xD5389AE0 ∧
     SysRegId.code .pmsidrEl1 = 0xD53899E0 ∧
+    SysRegId.code .pmsicrEl1 = 0xD5389940 ∧
+    SysRegId.code .pmsirrEl1 = 0xD5389960 ∧
+    SysRegId.code .pmsfcrEl1 = 0xD5389980 ∧
+    SysRegId.code .pmsevfrEl1 = 0xD53899A0 ∧
+    SysRegId.code .pmslatfrEl1 = 0xD53899C0 ∧
     encode (.mrs (x 0) .pmscrEl1) = 0xD5389900 ∧
     encode (.mrs (x 0) .pmscrEl2) = 0xD53C9900 ∧
     encode (.msr .pmblimitrEl1 (x 1)) = 0xD5189A01 ∧
@@ -26,6 +31,11 @@ theorem spe_register_encodings :
     decode? 0xD5389A60 = some (.mrs (x 0) .pmbsrEl1) ∧
     decode? 0xD5389AE0 = some (.mrs (x 0) .pmbidrEl1) ∧
     decode? 0xD53899E0 = some (.mrs (x 0) .pmsidrEl1) ∧
+    decode? 0xD5389940 = some (.mrs (x 0) .pmsicrEl1) ∧
+    decode? 0xD5389960 = some (.mrs (x 0) .pmsirrEl1) ∧
+    decode? 0xD5389980 = some (.mrs (x 0) .pmsfcrEl1) ∧
+    decode? 0xD53899A0 = some (.mrs (x 0) .pmsevfrEl1) ∧
+    decode? 0xD53899C0 = some (.mrs (x 0) .pmslatfrEl1) ∧
     decode? (encode (.msr .pmblimitrEl1 (x 1))) =
       some (.msr .pmblimitrEl1 (x 1)) := by
   decide +kernel
@@ -51,6 +61,11 @@ theorem spe_register_masks_and_host_alias :
     let m5 := writeSysReg m0 .pmbsrEl1 0xFFFFFFFFFFFFFFFF
     let m6 := writeSysReg m0 .pmbidrEl1 0
     let m7 := writeSysReg m0 .pmsidrEl1 0
+    let f0 := writeSysReg m0 .pmsfcrEl1 0xFFFFFFFFFFFFFFFF
+    let f1 := writeSysReg m0 .pmsevfrEl1 0xFFFFFFFFFFFFFFFF
+    let f2 := writeSysReg m0 .pmslatfrEl1 0xFFFFFFFFFFFFFFFF
+    let f3 := writeSysReg m0 .pmsicrEl1 0xFFFFFFFFFFFFFFFF
+    let f4 := writeSysReg m0 .pmsirrEl1 0xFFFFFFFFFFFFFFFF
     let host : MachineState :=
       { m0 with cpu := { pc := 0x2000 }
                 sys := { currentEl := .el2, pstate := { el := .el2 },
@@ -64,6 +79,11 @@ theorem spe_register_masks_and_host_alias :
     readSysReg m5 .pmbsrEl1 = 0x00FFFFFFFC0EFFFF ∧
     readSysReg m6 .pmbidrEl1 = 0x120 ∧
     readSysReg m7 .pmsidrEl1 = 0x3844F ∧
+    readSysReg f0 .pmsfcrEl1 = 0x00070007 ∧
+    readSysReg f1 .pmsevfrEl1 = 0xFFFFFFFFFFFFFFFF ∧
+    readSysReg f2 .pmslatfrEl1 = 0xFFFF ∧
+    readSysReg f3 .pmsicrEl1 = 0xFFFFFFFF ∧
+    readSysReg f4 .pmsirrEl1 = 0xFFFFFF01 ∧
     hostW.sys.fgt2.pmscrEl2 = 0xFB ∧
     hostW.sys.fgt2.pmscrEl1 = 0 ∧
     readSysReg hostW .pmscrEl1 = 0xFB := by
@@ -122,6 +142,24 @@ theorem spe_access_traps :
     let tpmsTrap :=
       speStep (speState .el1 (.mrs (x 1) .pmsidrEl1) allowM3
         ((1 : UInt64) <<< 14))
+    let fgtFcrTrap :=
+      speStep (speState .el1 (.mrs (x 1) .pmsfcrEl1) allowM3 allowM2
+        ((1 : UInt64) <<< 28) 0 true)
+    let tpmsFcrTrap :=
+      speStep (speState .el1 (.mrs (x 1) .pmsfcrEl1) allowM3
+        ((1 : UInt64) <<< 14))
+    let tpmsIcrTrap :=
+      speStep (speState .el1 (.msr (.pmsicrEl1) (x 1)) allowM3
+        ((1 : UInt64) <<< 14))
+    let tpmsIrrTrap :=
+      speStep (speState .el1 (.mrs (x 1) .pmsirrEl1) allowM3
+        ((1 : UInt64) <<< 14))
+    let tpmsEvfrTrap :=
+      speStep (speState .el1 (.mrs (x 1) .pmsevfrEl1) allowM3
+        ((1 : UInt64) <<< 14))
+    let tpmsLatTrap :=
+      speStep (speState .el1 (.mrs (x 1) .pmslatfrEl1) allowM3
+        ((1 : UInt64) <<< 14))
     let e2pb0Trap :=
       speStep (speState .el1 (.mrs (x 1) .pmblimitrEl1) allowM3 0)
     let e2pb3Allow :=
@@ -151,6 +189,18 @@ theorem spe_access_traps :
     fgtWriteTrap.sys.esrEl2 = esrForSysRegTrap .pmscrEl1 true (x 1) ∧
     tpmsTrap.sys.currentEl = .el2 ∧
     tpmsTrap.sys.esrEl2 = esrForSysRegTrap .pmsidrEl1 false (x 1) ∧
+    fgtFcrTrap.sys.currentEl = .el2 ∧
+    fgtFcrTrap.sys.esrEl2 = esrForSysRegTrap .pmsfcrEl1 false (x 1) ∧
+    tpmsFcrTrap.sys.currentEl = .el2 ∧
+    tpmsFcrTrap.sys.esrEl2 = esrForSysRegTrap .pmsfcrEl1 false (x 1) ∧
+    tpmsIcrTrap.sys.currentEl = .el2 ∧
+    tpmsIcrTrap.sys.esrEl2 = esrForSysRegTrap .pmsicrEl1 true (x 1) ∧
+    tpmsIrrTrap.sys.currentEl = .el2 ∧
+    tpmsIrrTrap.sys.esrEl2 = esrForSysRegTrap .pmsirrEl1 false (x 1) ∧
+    tpmsEvfrTrap.sys.currentEl = .el2 ∧
+    tpmsEvfrTrap.sys.esrEl2 = esrForSysRegTrap .pmsevfrEl1 false (x 1) ∧
+    tpmsLatTrap.sys.currentEl = .el2 ∧
+    tpmsLatTrap.sys.esrEl2 = esrForSysRegTrap .pmslatfrEl1 false (x 1) ∧
     e2pb0Trap.sys.currentEl = .el2 ∧
     e2pb3Allow.sys.currentEl = .el1 ∧
     e2pb2Trap.sys.currentEl = .el2 ∧
@@ -191,4 +241,42 @@ theorem spe_exec_masks :
     r.cpu.getReg (x 2) = 0xFB ∧
     r.cpu.getReg (x 3) = 0x120 ∧
     r.sys.fgt2.pmblimitrEl1 = 0xFFFFFFFFFFFFF007 := by
+  native_decide
+
+theorem spe_filters_and_sampling_interval :
+    let m0 : MachineState :=
+      { sys := { currentEl := .el1, pstate := { el := .el1 } } }
+    let m1 := writeSysReg m0 .pmscrEl1 2
+    let m1 := writeSysReg m1 .pmsirrEl1 0x100
+    let m1 := writeSysReg m1 .pmsicrEl1 5
+    let mA := speAdvanceTick m1 3
+    let mB := speAdvanceTick m1 5
+    let mOff := writeSysReg m1 .pmscrEl1 0
+    let mOffA := speAdvanceTick mOff 3
+    let full :=
+      let t := writeSysReg m0 .pmsfcrEl1 7
+      let t := writeSysReg t .pmsevfrEl1 0x5
+      let t := writeSysReg t .pmslatfrEl1 10
+      writeSysReg t .pmsfcrEl1 0x00010007
+    let feOnly :=
+      let t := writeSysReg m0 .pmsfcrEl1 1
+      writeSysReg t .pmsevfrEl1 0x5
+    let ftOnly := writeSysReg m0 .pmsfcrEl1 0x00010002
+    let flOnly :=
+      let t := writeSysReg m0 .pmsfcrEl1 4
+      writeSysReg t .pmslatfrEl1 10
+    readSysReg mA .pmsicrEl1 = 2 ∧
+    readSysReg mB .pmsicrEl1 = 0x100 ∧
+    readSysReg mOffA .pmsicrEl1 = 5 ∧
+    speSamplingEnabled m1 ∧ !speSamplingEnabled mOff ∧
+    speAcceptSample feOnly 0x7 0 0 ∧
+    !speAcceptSample feOnly 0x4 0 0 ∧
+    speAcceptSample ftOnly 0 1 0 ∧
+    !speAcceptSample ftOnly 0 2 0 ∧
+    speAcceptSample flOnly 0 0 10 ∧
+    !speAcceptSample flOnly 0 0 9 ∧
+    speAcceptSample full 0x7 1 10 ∧
+    !speAcceptSample full 0x4 1 10 ∧
+    !speAcceptSample full 0x7 2 10 ∧
+    !speAcceptSample full 0x7 1 9 := by
   native_decide

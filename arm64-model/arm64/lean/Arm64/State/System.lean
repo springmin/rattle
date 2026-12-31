@@ -175,6 +175,11 @@ structure Fgt2Regs where
   pmblimitrEl1 : UInt64 := 0
   pmbptrEl1 : UInt64 := 0
   pmbsrEl1 : UInt64 := 0
+  pmsfcrEl1 : UInt64 := 0
+  pmsevfrEl1 : UInt64 := 0
+  pmslatfrEl1 : UInt64 := 0
+  pmsicrEl1 : UInt64 := 0
+  pmsirrEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -719,6 +724,10 @@ def pmscrWritableMask : UInt64 := 0xFB
 def pmblimitrWritableMask : UInt64 := 0xFFFFFFFFFFFFF007
 def pmbsrWritableMask : UInt64 := 0x00FFFFFFFC0EFFFF
 def mdcrEl2TpmsBit : UInt64 := (1 : UInt64) <<< 14
+def pmsfcrWritableMask : UInt64 := 0x00070007
+def pmslatfrWritableMask : UInt64 := 0xFFFF
+def pmsicrWritableMask : UInt64 := 0xFFFFFFFF
+def pmsirrWritableMask : UInt64 := 0xFFFFFF01
 
 
 /-- Debug architecture constants and breakpoint/watchpoint matching. -/
@@ -3204,7 +3213,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -3966,7 +3975,8 @@ def brbTrapTarget (m : MachineState) (id : SysRegId)
 
 def isSpeSysReg : SysRegId → Bool
   | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
-  | .pmbidrEl1 | .pmsidrEl1 => true
+  | .pmbidrEl1 | .pmsidrEl1
+  | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 => true
   | _ => false
 
 /-- Architectural UNDEFINED access checks for FEAT_SPE controls: EL0 has no
@@ -3978,7 +3988,9 @@ def speUndefinedAccess (m : MachineState) (id : SysRegId)
   match id with
   | .pmbidrEl1 | .pmsidrEl1 => isWrite || el == .el0
   | .pmscrEl2 => el == .el0 || el == .el1
-  | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 => el == .el0
+  | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
+  | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1
+  | .pmslatfrEl1 => el == .el0
   | _ => false
 
 /-- FEAT_FGT HDFGRTR_EL2/HDFGWTR_EL2 traps for EL1 SPE accesses (active-high
@@ -3992,6 +4004,11 @@ def speFgtTrapsToEl2 (m : MachineState) (id : SysRegId)
       match id with
       | .pmbidrEl1 => if isWrite then none else some 63
       | .pmsidrEl1 => if isWrite then none else some 30
+      | .pmslatfrEl1 => some 32
+      | .pmsirrEl1 => some 31
+      | .pmsicrEl1 => some 29
+      | .pmsfcrEl1 => some 28
+      | .pmsevfrEl1 => some 27
       | .pmscrEl1 => some 26
       | .pmbsrEl1 => some 25
       | .pmbptrEl1 => some 24
@@ -4010,7 +4027,8 @@ def speMdcrEl2TrapsToEl2 (m : MachineState) (id : SysRegId)
     let tpms := (m.sys.mdcrEl2 &&& mdcrEl2TpmsBit) != 0
     let e2pb := (m.sys.mdcrEl2 >>> 12) &&& 3
     match id with
-    | .pmscrEl1 => tpms
+    | .pmscrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1
+    | .pmsevfrEl1 | .pmslatfrEl1 => tpms
     | .pmsidrEl1 => !isWrite && tpms
     | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 => e2pb == 0 || e2pb == 2
     | _ => false
@@ -4032,6 +4050,53 @@ def speTrapTarget (m : MachineState) (id : SysRegId)
   else if id != .pmbidrEl1 && (el == .el1 || el == .el2) &&
       speNspbTrapsToEl3 m then .toEl3
   else .none
+
+/-- Whether SPE sampling is enabled at the current Exception level by the
+    effective PMSCR controls. -/
+def speSamplingEnabled (m : MachineState) : Bool :=
+  let p := m.sys.fgt2
+  match m.sys.currentEl with
+  | .el0 =>
+      if effectiveHcrE2H m && effectiveTge m then
+        (p.pmscrEl2 &&& 1) != 0
+      else (p.pmscrEl1 &&& 1) != 0
+  | .el1 => (p.pmscrEl1 &&& 2) != 0
+  | .el2 => (p.pmscrEl2 &&& 2) != 0
+  | .el3 => false
+
+def speReloadInterval (m : MachineState) : UInt64 :=
+  m.sys.fgt2.pmsirrEl1 &&& pmsirrWritableMask &&& 0xFFFFFF00
+
+/-- Advance PMSICR_EL1 while SPE sampling is enabled; a zero counter reloads
+    from PMSIRR_EL1.INTERVAL and reaching zero within a tick triggers a sample
+    interval reload. -/
+def speAdvanceTick (m : MachineState) (delta : UInt64) : MachineState :=
+  if delta == 0 || !speSamplingEnabled m then m
+  else
+    let p := m.sys.fgt2
+    let count0 := p.pmsicrEl1 &&& pmsicrWritableMask
+    let load := speReloadInterval m
+    let step0 := if count0 == 0 then load else count0
+    let count1 := if delta >= step0 then load else step0 - delta
+    { m with sys := { m.sys with fgt2 :=
+        { p with pmsicrEl1 := count1 } } }
+
+/-- Evaluate PMSFCR_EL1/PMSEVFR_EL1/PMSLATFR_EL1 filters for a candidate SPE
+    sample. `eventBits` uses PMSEVFR event positions, `opTypeBits` bit 0/1/2
+    selects branch/load/store and `latency` is the total latency count. -/
+def speAcceptSample (m : MachineState) (eventBits opTypeBits latency : UInt64) : Bool :=
+  let p := m.sys.fgt2
+  let fcr := p.pmsfcrEl1
+  let fe := (fcr &&& 1) != 0
+  let ft := (fcr &&& 2) != 0
+  let fl := (fcr &&& 4) != 0
+  let eventOk :=
+    if fe then (eventBits &&& p.pmsevfrEl1) == p.pmsevfrEl1 else true
+  let typeSel := (fcr >>> 16) &&& 7
+  let typeOk := if ft then (opTypeBits &&& typeSel) != 0 else true
+  let latOk :=
+    if fl then latency >= (p.pmslatfrEl1 &&& pmslatfrWritableMask) else true
+  eventOk && typeOk && latOk
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=

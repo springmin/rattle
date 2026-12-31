@@ -6182,3 +6182,23 @@ abbrev pub mdcrEl2TpmsBit : ℕ
 mdcrEl2TpmsBit = 0x4000
 abbrev pub idAa64Dfr0PmsVerShift : ℕ
 idAa64Dfr0PmsVerShift = 32
+
+-- FEAT_SPE filter and sampling interval register codes and masks.
+abbrev pub pmsicrEl1Code : ℕ
+pmsicrEl1Code = 0xD5389940
+abbrev pub pmsirrEl1Code : ℕ
+pmsirrEl1Code = 0xD5389960
+abbrev pub pmsfcrEl1Code : ℕ
+pmsfcrEl1Code = 0xD5389980
+abbrev pub pmsevfrEl1Code : ℕ
+pmsevfrEl1Code = 0xD53899A0
+abbrev pub pmslatfrEl1Code : ℕ
+pmslatfrEl1Code = 0xD53899C0
+abbrev pub pmsfcrWritableMask : ℕ
+pmsfcrWritableMask = 0x00070007
+abbrev pub pmslatfrWritableMask : ℕ
+pmslatfrWritableMask = 0xFFFF
+abbrev pub pmsicrWritableMask : ℕ
+pmsicrWritableMask = 0xFFFFFFFF
+abbrev pub pmsirrWritableMask : ℕ
+pmsirrWritableMask = 0xFFFFFF01
