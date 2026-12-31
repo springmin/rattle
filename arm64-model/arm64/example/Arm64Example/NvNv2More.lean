@@ -206,7 +206,7 @@ theorem hcr_el2_write_mask :
     (hcrEl2ValidMask &&& hcrNv2Bit) != 0 ∧
     (hcrEl2ValidMask &&& (1 : UInt64) <<< 44) == 0 ∧
     let w := writeSysReg m .hcrEl2
-      (hcrNvBit ||| hcrNv2Bit ||| ((1 : UInt64) <<< 44) ||| ((1 : UInt64) <<< 50))
+      (hcrNvBit ||| hcrNv2Bit ||| ((1 : UInt64) <<< 44) ||| ((1 : UInt64) <<< 48))
     w.sys.hcrEl2 = (hcrNvBit ||| hcrNv2Bit) := by
   decide +kernel
 

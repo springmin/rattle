@@ -1739,6 +1739,16 @@ def hcrTid1Bit : UInt64 := (1 : UInt64) <<< 16
 /-- HCR_EL2 TID2 trap bit: trap EL1 cache ID registers and CTR_EL0 to EL2. -/
 def hcrTid2Bit : UInt64 := (1 : UInt64) <<< 17
 
+/-- HCR_EL2 TID4 trap bit: trap EL1 ID group 4 cache identification
+    registers (CCSIDR/CCSIDR2/CLIDR/CSSELR) to EL2. -/
+def hcrTid4Bit : UInt64 := (1 : UInt64) <<< 49
+
+/-- HCR_EL2 TID5 trap bit: trap EL1 GMID_EL1 accesses to EL2. -/
+def hcrTid5Bit : UInt64 := (1 : UInt64) <<< 58
+
+/-- HCR_EL2 TICAB trap bit: trap EL1 IC IALLUIS to EL2. -/
+def hcrTicabBit : UInt64 := (1 : UInt64) <<< 50
+
 /-- HCR_EL2 TIDCP trap bit: trap EL1 implementation-defined sysreg accesses. -/
 def hcrTidcpBit : UInt64 := (1 : UInt64) <<< 20
 
@@ -2891,7 +2901,8 @@ def hcrEl2ValidMask : UInt64 :=
   hcrVmBit ||| hcrFmoBit ||| hcrImoBit ||| hcrAmoBit |||
     hcrVfBit ||| hcrViBit ||| hcrVseBit |||
     hcrTwiBit ||| hcrTweBit ||| hcrTid0Bit ||| hcrTid1Bit |||
-    hcrTid2Bit ||| hcrTid3Bit ||| hcrTscBit ||| hcrTidcpBit |||
+    hcrTid2Bit ||| hcrTid3Bit ||| hcrTid4Bit ||| hcrTid5Bit |||
+    hcrTicabBit ||| hcrTscBit ||| hcrTidcpBit |||
     hcrTacrBit ||| hcrTswBit ||| hcrTpcpBit ||| hcrTpuBit |||
     hcrTtlbBit ||| hcrTvmBit ||| hcrTgeBit ||| hcrTdzBit |||
     ((1 : UInt64) <<< 31) ||| hcrE2hBit ||| hcrTlorBit |||
@@ -5270,7 +5281,9 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
           (m.sys.hcrEl2 &&& hcrTid1Bit) != 0 then .toEl2
       else if el == .el1 &&
           (id == .ccsidrEl1 || id == .clidrEl1 || id == .ccsidr2El1 || id == .csselrEl1) &&
-          (m.sys.hcrEl2 &&& hcrTid2Bit) != 0 then .toEl2
+          (m.sys.hcrEl2 &&& (hcrTid2Bit ||| hcrTid4Bit)) != 0 then .toEl2
+      else if el == .el1 && id == .gmidEl1 &&
+          (m.sys.hcrEl2 &&& hcrTid5Bit) != 0 then .toEl2
       else if el == .el1 && id == .idPfr0El1 &&
           (m.sys.hcrEl2 &&& hcrTid0Bit) != 0 then .toEl2
       else if el == .el1 &&

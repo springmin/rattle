@@ -458,6 +458,9 @@ def executeDcSetWay (m : MachineState) (s : State) (op : UInt32)
       takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
     else if el == .el0 && (m'.sys.sctlrEl1 &&& sctlrUciBit) == 0 then
       takeException m' .synchronous .lowerA64 esrForUndefinedInstruction
+    else if el == .el1 && op == 11 &&
+        (m'.sys.hcrEl2 &&& hcrTicabBit) != 0 then
+      takeExceptionToEl2 m' .synchronous .lowerA64 (esrForDcCacheTrap op rt)
     else if (el == .el0 || el == .el1) &&
         ((dcCacheIsPoc op && (m'.sys.hcrEl2 &&& hcrTpcpBit) != 0) ||
          (dcCacheIsPou op && (m'.sys.hcrEl2 &&& hcrTpuBit) != 0)) then

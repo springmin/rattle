@@ -199,3 +199,58 @@ theorem hcr_tidcp_execution :
     allowedW.sys.currentEl = .el1 ∧ allowedW.cpu.pc = 0x2004 ∧
     allowedW.sys.impDefCrn11El1 = 0 := by
   native_decide
+
+theorem hcr_tid4_tid5_ticab_bits_and_matrix :
+    hcrTid4Bit = 0x2000000000000 ∧
+    hcrTid5Bit = 0x400000000000000 ∧
+    hcrTicabBit = 0x4000000000000 ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid4Bit 0) .ccsidrEl1 false = .toEl2 ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid4Bit 0) .ccsidr2El1 false = .toEl2 ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid4Bit 0) .clidrEl1 false = .toEl2 ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid4Bit 0) .csselrEl1 false = .toEl2 ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid4Bit 0) .csselrEl1 true = .toEl2 ∧
+    sysRegTrapTarget (hcrTidState .el1 0 0) .csselrEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el2 hcrTid4Bit 0) .ccsidrEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el3 hcrTid4Bit 0) .clidrEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid4Bit 0) .gmidEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid5Bit 0) .gmidEl1 false = .toEl2 ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid5Bit 0) .gmidEl1 true = .toEl2 ∧
+    sysRegTrapTarget (hcrTidState .el1 0 0) .gmidEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el0 hcrTid5Bit 0) .gmidEl1 false = .toEl1 ∧
+    sysRegTrapTarget (hcrTidState .el2 hcrTid5Bit 0) .gmidEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el3 hcrTid5Bit 0) .gmidEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid5Bit 0) .clidrEl1 false = .none ∧
+    sysRegTrapTarget (hcrTidState .el1 hcrTid4Bit 0) .gmidEl1 false = .none := by
+  native_decide
+
+theorem hcr_tid4_tid5_and_ticab_execution :
+    let tid4Read := cacheStep (sysReadState .el1 hcrTid4Bit .ccsidrEl1)
+    let tid4Allowed := cacheStep (sysReadState .el1 0 .csselrEl1)
+    let tid4Write := cacheStep (sysWriteState .el1 hcrTid4Bit .csselrEl1)
+    let tid5Read := cacheStep (sysReadState .el1 hcrTid5Bit .gmidEl1)
+    let tid5Allowed := cacheStep (sysReadState .el1 0 .gmidEl1)
+    let tid5El0 := cacheStep (sysReadState .el0 hcrTid5Bit .gmidEl1)
+    let ticabTrap := cacheStep (cacheState .el1 hcrTicabBit 0 icIalluisCode)
+    let ticabAllu := cacheStep (cacheState .el1 hcrTicabBit 0 icIalluCode)
+    let ticabEl0 := cacheStep
+      (cacheState .el0 hcrTicabBit sctlrUciBit icIalluisCode)
+    let ticabEl2 := cacheStep (cacheState .el2 hcrTicabBit 0 icIalluisCode)
+    tid4Read.sys.currentEl = .el2 ∧ tid4Read.cpu.pc = 0x800400 ∧
+    tid4Read.sys.esrEl2 = esrForSysRegTrap .ccsidrEl1 false (x 5) ∧
+    tid4Allowed.sys.currentEl = .el1 ∧ tid4Allowed.cpu.pc = 0x2004 ∧
+    tid4Write.sys.currentEl = .el2 ∧ tid4Write.cpu.pc = 0x800400 ∧
+    tid4Write.sys.esrEl2 = esrForSysRegTrap .csselrEl1 true (x 5) ∧
+    tid5Read.sys.currentEl = .el2 ∧ tid5Read.cpu.pc = 0x800400 ∧
+    tid5Read.sys.esrEl2 = esrForSysRegTrap .gmidEl1 false (x 5) ∧
+    tid5Read.cpu.getReg (x 5) = 0 ∧
+    tid5Allowed.sys.currentEl = .el1 ∧ tid5Allowed.cpu.pc = 0x2004 ∧
+    tid5Allowed.cpu.getReg (x 5) = 4 ∧
+    tid5El0.sys.currentEl = .el1 ∧ tid5El0.cpu.pc = 0x400400 ∧
+    tid5El0.sys.esrEl1 = esrForSysRegTrap .gmidEl1 false (x 5) ∧
+    ticabTrap.sys.currentEl = .el2 ∧ ticabTrap.cpu.pc = 0x800400 ∧
+    ticabTrap.sys.esrEl2 = esrForDcCacheTrap 11 (x 31) ∧
+    ticabAllu.sys.currentEl = .el1 ∧ ticabAllu.cpu.pc = 0x2004 ∧
+    ticabEl0.sys.currentEl = .el1 ∧ ticabEl0.cpu.pc = 0x400400 ∧
+    ticabEl0.sys.esrEl1 = 0x02000000 ∧
+    ticabEl2.sys.currentEl = .el2 ∧ ticabEl2.cpu.pc = 0x2004 := by
+  native_decide

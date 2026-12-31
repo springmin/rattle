@@ -740,6 +740,12 @@ hcrTid1Bit = 0x10000
 -- HCR_EL2 ID group 2 / cache-ID trap bit.
 abbrev pub hcrTid2Bit : ℕ
 hcrTid2Bit = 0x20000
+abbrev pub hcrTid4Bit : ℕ
+hcrTid4Bit = 0x2000000000000
+abbrev pub hcrTid5Bit : ℕ
+hcrTid5Bit = 0x400000000000000
+abbrev pub hcrTicabBit : ℕ
+hcrTicabBit = 0x4000000000000
 -- SCTLR_EL1.UCT bit for EL0 CTR_EL0 access.
 abbrev pub sctlrUctBit : ℕ
 sctlrUctBit = 0x8000
