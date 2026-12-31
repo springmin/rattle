@@ -117,6 +117,7 @@ deriving DecidableEq, Repr, Inhabited
 inductive BarrierKind where
   | dmb | dsb | isb | sb
   | wfet | wfit
+  | brb
 deriving DecidableEq, Repr, Inhabited
 
 inductive LogicImmKind where
@@ -1111,6 +1112,10 @@ inductive VecFpOp where
   | misc (op : MiscOp)
 deriving DecidableEq, Repr, Inhabited
 
+inductive BrbRecKind where
+  | inf | src | tgt
+deriving DecidableEq, Repr, Inhabited
+
 inductive SysRegId where
   | actlrEl1
   | parEl1
@@ -1172,6 +1177,8 @@ inductive SysRegId where
   | mdscrEl1 | oslarEl1 | oslsrEl1 | osdlrEl1 | dbgprcrEl1
   | dbgbvr (n : UInt32) | dbgbcr (n : UInt32)
   | dbgwvr (n : UInt32) | dbgwcr (n : UInt32)
+  | brbInj (kind : BrbRecKind)
+  | brbRec (kind : BrbRecKind) (n : UInt32)
   | pfarEl1 | erxgsrEl1 | rcwSmaskEl1
   | cpacrmaskEl1 | sctlrMaskEl1 | sctlr2MaskEl1 | tcrMaskEl1 | tcr2MaskEl1
   | cpacrAliasEl1 | sctlrAliasEl1 | sctlr2AliasEl1 | tcrAliasEl1 | tcr2AliasEl1
@@ -1469,6 +1476,18 @@ def SysRegId.code : SysRegId → UInt32
   | .brbfcrEl1 => 0xD5319020
   | .brbidr0El1 => 0xD5319200
   | .brbtsEl1 => 0xD5319040
+  | .brbInj kind =>
+      match kind with
+      | .inf => 0xD5319100
+      | .src => 0xD5319120
+      | .tgt => 0xD5319140
+  | .brbRec kind n =>
+      let kindBase : UInt32 :=
+        match kind with
+        | .inf => 0xD5318000
+        | .src => 0xD5318020
+        | .tgt => 0xD5318040
+      kindBase + ((n &&& 0xF) <<< 8) + (((n >>> 4) &&& 1) <<< 7)
   | .pmscrEl1 => 0xD5389900
   | .pmscrEl2 => 0xD53C9900
   | .pmblimitrEl1 => 0xD5389A00

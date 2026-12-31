@@ -168,3 +168,221 @@ theorem brbe_exec_masks :
     r.cpu.getReg (x 2) = 0x00C0017B ∧
     r.cpu.getReg (x 3) = 0x307F0080 := by
   native_decide
+
+/-! FEAT_BRBE record/injection registers and BRB INJ / BRB IALL semantics. -/
+
+theorem brbe_record_and_inj_encodings :
+    SysRegId.code (.brbInj .inf) = 0xD5319100 ∧
+    SysRegId.code (.brbInj .src) = 0xD5319120 ∧
+    SysRegId.code (.brbInj .tgt) = 0xD5319140 ∧
+    SysRegId.code (.brbRec .inf 0) = 0xD5318000 ∧
+    SysRegId.code (.brbRec .inf 15) = 0xD5318F00 ∧
+    SysRegId.code (.brbRec .inf 16) = 0xD5318080 ∧
+    SysRegId.code (.brbRec .src 17) = 0xD53181A0 ∧
+    SysRegId.code (.brbRec .tgt 31) = 0xD5318FC0 ∧
+    encode (.mrs (x 0) (.brbInj .inf)) = 0xD5319100 ∧
+    encode (.msr (.brbRec .tgt 31) (x 1)) = 0xD5118FC1 ∧
+    decode? 0xD5319100 = some (.mrs (x 0) (.brbInj .inf)) ∧
+    decode? 0xD5319120 = some (.mrs (x 0) (.brbInj .src)) ∧
+    decode? 0xD5319140 = some (.mrs (x 0) (.brbInj .tgt)) ∧
+    decode? 0xD5318000 = some (.mrs (x 0) (.brbRec .inf 0)) ∧
+    decode? 0xD53181A0 = some (.mrs (x 0) (.brbRec .src 17)) ∧
+    decode? 0xD5318FC0 = some (.mrs (x 0) (.brbRec .tgt 31)) ∧
+    decode? (encode (.msr (.brbRec .tgt 31) (x 1))) =
+      some (.msr (.brbRec .tgt 31) (x 1)) ∧
+    encode (.vFp (.misc (.barrierOp .brb 4))) = 0xD509729F ∧
+    encode (.vFp (.misc (.barrierOp .brb 5))) = 0xD50972BF ∧
+    decode? 0xD509729F = some (.vFp (.misc (.barrierOp .brb 4))) ∧
+    decode? 0xD50972BF = some (.vFp (.misc (.barrierOp .brb 5))) := by
+  decide +kernel
+
+theorem brbe_injection_fields_and_visibility :
+    let m0 : MachineState := {}
+    let all := writeSysReg m0 (.brbInj .inf) 0xFFFFFFFFFFFFFFFF
+    let v2 := writeSysReg m0 (.brbInj .inf) 0x0000000000000202
+    let v1 := writeSysReg m0 (.brbInj .inf) 0x0000000000000241
+    let s1 := writeSysReg v1 (.brbInj .src) 0x1111111111111111
+    let t1 := writeSysReg v1 (.brbInj .tgt) 0x2222222222222222
+    let s2 := writeSysReg v2 (.brbInj .src) 0x3333333333333333
+    let t2 := writeSysReg v2 (.brbInj .tgt) 0x4444444444444444
+    let v3 := writeSysReg m0 (.brbInj .inf) 0x0000000000000343
+    let t3a := writeSysReg v3 (.brbInj .src) 0xAAAAAAAAAAAAAAAA
+    let t3 := writeSysReg t3a (.brbInj .tgt) 0xBBBBBBBBBBBBBBBB
+    readSysReg all (.brbInj .inf) = 0x0000400000003FC3 ∧
+    readSysReg v2 (.brbInj .inf) = 0x202 ∧
+    readSysReg v1 (.brbInj .inf) = 0x241 ∧
+    readSysReg s1 (.brbInj .src) = 0 ∧
+    readSysReg t1 (.brbInj .tgt) = 0x2222222222222222 ∧
+    readSysReg s2 (.brbInj .src) = 0x3333333333333333 ∧
+    readSysReg t2 (.brbInj .tgt) = 0 ∧
+    readSysReg t3a (.brbInj .src) = 0xAAAAAAAAAAAAAAAA ∧
+    readSysReg t3 (.brbInj .tgt) = 0xBBBBBBBBBBBBBBBB ∧
+    brbInfCanonical 0x0000400000003FE0 = 0 := by
+  native_decide
+
+def brbInjProgram : Memory :=
+  let m := Memory.zero.write32 0x2000 (encode (.msr (.brbInj .inf) (x 1)))
+  let m := m.write32 0x2004 (encode (.msr (.brbInj .src) (x 2)))
+  let m := m.write32 0x2008 (encode (.msr (.brbInj .tgt) (x 3)))
+  let m := m.write32 0x200C (encode (.vFp (.misc (.barrierOp .brb 5))))
+  let m := m.write32 0x2010 (encode (.msr (.brbInj .inf) (x 11)))
+  let m := m.write32 0x2014 (encode (.msr (.brbInj .src) (x 12)))
+  let m := m.write32 0x2018 (encode (.msr (.brbInj .tgt) (x 13)))
+  let m := m.write32 0x201C (encode (.vFp (.misc (.barrierOp .brb 5))))
+  let m := m.write32 0x2020 (encode (.mrs (x 4) (.brbRec .inf 0)))
+  let m := m.write32 0x2024 (encode (.mrs (x 5) (.brbRec .src 0)))
+  let m := m.write32 0x2028 (encode (.mrs (x 6) (.brbRec .tgt 0)))
+  let m := m.write32 0x202C (encode (.mrs (x 7) (.brbRec .inf 1)))
+  let m := m.write32 0x2030 (encode (.mrs (x 8) (.brbRec .src 1)))
+  let m := m.write32 0x2034 (encode (.mrs (x 9) (.brbRec .tgt 1)))
+  let m := m.write32 0x2038 (encode (.vFp (.misc (.barrierOp .brb 4))))
+  let m := m.write32 0x203C (encode (.mrs (x 10) (.brbRec .inf 0)))
+  let m := m.write32 0x2040 (encode (.mrs (x 14) (.brbRec .src 1)))
+  m.write32 0x2044 (encode .nop)
+
+def brbInjState : MachineState :=
+  { cpu := { pc := 0x2000, mem := brbInjProgram,
+             regs :=
+               RegFile.set
+                 (RegFile.set
+                   (RegFile.set
+                     (RegFile.set
+                       (RegFile.set
+                         (RegFile.set RegFile.zero (x 1) 0x243)
+                         (x 2) 0x1111111111111111)
+                       (x 3) 0x2222222222222222)
+                     (x 11) 0x543)
+                   (x 12) 0x3333333333333333)
+                 (x 13) 0x4444444444444444 },
+    sys := { currentEl := .el1, pstate := { el := .el1 },
+             mdcrEl3 := (3 : UInt64) <<< 32 } }
+
+def brbInjSteps : Nat → MachineState → MachineState
+  | 0, m => m
+  | n + 1, m =>
+      match stepSystemWithSysRegs m with
+      | .running m' => brbInjSteps n m'
+      | _ => m
+
+theorem brbe_inj_iall_record_buffer :
+    let r := brbInjSteps 18 brbInjState
+    r.cpu.pc = 0x2048 ∧
+    r.cpu.getReg (x 4) = 0x543 ∧
+    r.cpu.getReg (x 5) = 0x3333333333333333 ∧
+    r.cpu.getReg (x 6) = 0x4444444444444444 ∧
+    r.cpu.getReg (x 7) = 0x243 ∧
+    r.cpu.getReg (x 8) = 0x1111111111111111 ∧
+    r.cpu.getReg (x 9) = 0x2222222222222222 ∧
+    r.cpu.getReg (x 10) = 0 ∧
+    r.cpu.getReg (x 14) = 0 ∧
+    r.sys.fgt2.brbe.infInject = 0 ∧
+    r.sys.fgt2.brbe.inf.getD 0 0 = 0 ∧
+    r.sys.fgt2.brbe.src.getD 1 0 = 0 ∧
+    r.sys.fgt2.brbe.tgt.getD 1 0 = 0 := by
+  native_decide
+
+def brbBranchState (instr : Instr) (fcr : UInt64 := 0x7E0000) : MachineState :=
+  let mem := (Memory.zero.write32 0x2000 (encode instr)).write32 0x2008 (encode .nop)
+  let m0 : MachineState :=
+    { cpu := { pc := 0x2000, mem := mem }
+      sys := { currentEl := .el1, pstate := { el := .el1 },
+               mdcrEl3 := (3 : UInt64) <<< 32 } }
+  let m1 := writeSysReg m0 .brbcrEl1 2
+  writeSysReg m1 .brbfcrEl1 fcr
+
+def brbBranchStep (m : MachineState) : MachineState :=
+  match stepSystemWithSysRegs m with
+  | .running m' => m'
+  | _ => m
+
+theorem brbe_branch_recording_and_filter :
+    let blRec := brbBranchStep (brbBranchState (.bl 2))
+    let dirRec := brbBranchStep (brbBranchState (.b 2) 0x20000)
+    let filtered := brbBranchStep (brbBranchState (.b 2) 0)
+    let pausedState := writeSysReg (brbBranchState (.b 2) 0x20000) .brbfcrEl1 0x80
+    let paused := brbBranchStep pausedState
+    blRec.cpu.pc = 0x2008 ∧
+    readSysReg blRec (.brbRec .inf 0) = 0x0000400000000243 ∧
+    readSysReg blRec (.brbRec .src 0) = 0x2000 ∧
+    readSysReg blRec (.brbRec .tgt 0) = 0x2008 ∧
+    dirRec.cpu.pc = 0x2008 ∧
+    readSysReg dirRec (.brbRec .inf 0) = 0x0000400000000043 ∧
+    readSysReg dirRec (.brbRec .src 0) = 0x2000 ∧
+    readSysReg dirRec (.brbRec .tgt 0) = 0x2008 ∧
+    filtered.cpu.pc = 0x2008 ∧
+    readSysReg filtered (.brbRec .inf 0) = 0 ∧
+    paused.cpu.pc = 0x2008 ∧
+    readSysReg paused (.brbRec .inf 0) = 0 := by
+  native_decide
+
+theorem brbe_record_traps_and_instructions :
+    let undefWriteRec := brbStep
+      (brbState .el1 (.msr (.brbRec .inf 0) (x 1)) ((3 : UInt64) <<< 32))
+    let undefEl0Inj := brbStep
+      (brbState .el0 (.mrs (x 1) (.brbInj .inf)) ((3 : UInt64) <<< 32))
+    let allow := (3 : UInt64) <<< 32
+    let sbrbeInjTrap := brbStep
+      (brbState .el1 (.mrs (x 1) (.brbInj .src)))
+    let fgtInjTrap := brbStep
+      (brbState .el1 (.mrs (x 1) (.brbInj .src)) allow 0 0 true)
+    let fgtInjAllow := brbStep
+      (brbState .el1 (.mrs (x 1) (.brbInj .src)) allow
+        ((1 : UInt64) <<< 61) 0 true)
+    let fgtRecTrap := brbStep
+      (brbState .el1 (.mrs (x 1) (.brbRec .tgt 7)) allow 0 0 true)
+    let fgtRecAllow := brbStep
+      (brbState .el1 (.mrs (x 1) (.brbRec .tgt 7)) allow
+        ((1 : UInt64) <<< 61) 0 true)
+    let iall := encode (.vFp (.misc (.barrierOp .brb 4)))
+    let inj := encode (.vFp (.misc (.barrierOp .brb 5)))
+    -- Use hand-built states so HFGITR_EL2 can be set for instruction traps.
+    let mk (el : ExceptionLevel) (instr : Instr) (mdcr3 : UInt64 := 0)
+        (fgt : Bool := false) (hfgitr : UInt64 := 0) (hdfgrtr : UInt64 := 0)
+        (hdfgwtr : UInt64 := 0) : MachineState :=
+      { cpu := { pc := 0x2000, mem := brbProgram instr }
+        sys := { currentEl := el, pstate := { el := el },
+                 vbarEl1 := 0x400000, vbarEl2 := 0x800000,
+                 vbarEl3 := 0x600000, mdcrEl3 := mdcr3,
+                 scrEl3 := if fgt then scrFgtenBit else 0,
+                 hfgitrEl2 := hfgitr,
+                 hdfgrtrEl2 := hdfgrtr, hdfgwtrEl2 := hdfgwtr } }
+    let iallTrapFgt := brbStep
+      (mk .el1 (.vFp (.misc (.barrierOp .brb 4))) 0 true 0)
+    let iallAllowFgt := brbStep
+      (mk .el1 (.vFp (.misc (.barrierOp .brb 4))) allow true
+        ((1 : UInt64) <<< 56))
+    let injTrapFgt := brbStep
+      (mk .el1 (.vFp (.misc (.barrierOp .brb 5))) allow true
+        ((1 : UInt64) <<< 56))
+    let injAllowFgt := brbStep
+      (mk .el1 (.vFp (.misc (.barrierOp .brb 5))) allow true
+        (((1 : UInt64) <<< 56) ||| ((1 : UInt64) <<< 55)))
+    let iallTrapSbrbe := brbStep
+      (mk .el1 (.vFp (.misc (.barrierOp .brb 4))) 0 false
+        ((1 : UInt64) <<< 56))
+    let undefEl0Iall := brbStep
+      (mk .el0 (.vFp (.misc (.barrierOp .brb 4))) allow true
+        ((1 : UInt64) <<< 56))
+    undefWriteRec.sys.currentEl = .el1 ∧
+    undefWriteRec.sys.esrEl1 = esrForUndefinedInstruction ∧
+    undefEl0Inj.sys.currentEl = .el1 ∧
+    undefEl0Inj.sys.esrEl1 = esrForUndefinedInstruction ∧
+    sbrbeInjTrap.sys.currentEl = .el3 ∧
+    sbrbeInjTrap.sys.esrEl3 = esrForSysRegTrap (.brbInj .src) false (x 1) ∧
+    fgtInjTrap.sys.currentEl = .el2 ∧
+    fgtInjTrap.sys.esrEl2 = esrForSysRegTrap (.brbInj .src) false (x 1) ∧
+    fgtInjAllow.sys.currentEl = .el1 ∧
+    fgtRecTrap.sys.currentEl = .el2 ∧
+    fgtRecTrap.sys.esrEl2 = esrForSysRegTrap (.brbRec .tgt 7) false (x 1) ∧
+    fgtRecAllow.sys.currentEl = .el1 ∧
+    iallTrapFgt.sys.currentEl = .el2 ∧
+    iallTrapFgt.sys.esrEl2 = esrForSysInstrTrapWord iall ∧
+    iallAllowFgt.sys.currentEl = .el1 ∧
+    injTrapFgt.sys.currentEl = .el2 ∧
+    injTrapFgt.sys.esrEl2 = esrForSysInstrTrapWord inj ∧
+    injAllowFgt.sys.currentEl = .el1 ∧
+    iallTrapSbrbe.sys.currentEl = .el3 ∧
+    iallTrapSbrbe.sys.esrEl3 = esrForSysInstrTrapWord iall ∧
+    undefEl0Iall.sys.currentEl = .el1 ∧
+    undefEl0Iall.sys.esrEl1 = esrForUndefinedInstruction := by
+  native_decide

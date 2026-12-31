@@ -99,6 +99,17 @@ structure S1PieRegs where
   idAa64Mmfr3El1 : UInt64 := 0x0000001100111100
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_BRBE branch record buffer contents and injection registers.
+    Grouped inside Fgt2Regs to preserve SystemRegs top-level field arity. -/
+structure BrbeState where
+  infInject : UInt64 := 0
+  srcInject : UInt64 := 0
+  tgtInject : UInt64 := 0
+  inf : List UInt64 := List.replicate 64 0
+  src : List UInt64 := List.replicate 64 0
+  tgt : List UInt64 := List.replicate 64 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
     PMU instruction-counter registers. -/
 structure Fgt2Regs where
@@ -169,6 +180,7 @@ structure Fgt2Regs where
   brbcrEl2 : UInt64 := 0
   brbfcrEl1 : UInt64 := 0
   brbtsEl1 : UInt64 := 0
+  brbe : BrbeState := {}
   /-- FEAT_SPE statistical profiling control/buffer state. -/
   pmscrEl1 : UInt64 := 0
   pmscrEl2 : UInt64 := 0
@@ -716,6 +728,105 @@ def brbSbrbeShift : Nat := 32
 def brbHdfgrtrBrbidrBit : Nat := 59
 def brbHdfgrtrBrbctlBit : Nat := 60
 def brbHdfgrtrBrbdataBit : Nat := 61
+def brbNumRecords : Nat := 64
+def brbFgtNbrbInjBit : Nat := 55
+def brbFgtNbrbIallBit : Nat := 56
+def brbInfInjWritableMask : UInt64 := 0x00007FFF00003FE3
+
+/-- Canonicalize BRBINF_EL1/BRBINFINJ_EL1 fields according to VALID/CCU/
+    TYPE[5] RES0 access rules. -/
+def brbInfCanonical (v : UInt64) : UInt64 :=
+  let valid := v &&& 3
+  if valid == 0 then 0
+  else
+    let ccu := (v >>> 46) &&& 1
+    let keepCcu := if ccu != 0 then (1 : UInt64) <<< 46 else 0
+    let keepCC := if ccu == 0 then v &&& 0x00003FFF00000000 else 0
+    let keepType := v &&& 0x3F00
+    let keepEl := if valid == 2 then 0 else v &&& 0xC0
+    let typeHigh := (v >>> 13) &&& 1
+    let keepMpred :=
+      if valid == 1 || typeHigh != 0 then 0 else v &&& 0x20
+    valid ||| keepCcu ||| keepCC ||| keepType ||| keepEl ||| keepMpred
+
+def brbSrcVisible (inf : UInt64) : Bool :=
+  let valid := brbInfCanonical inf &&& 3
+  valid == 2 || valid == 3
+
+def brbTgtVisible (inf : UInt64) : Bool :=
+  let valid := brbInfCanonical inf &&& 3
+  valid == 1 || valid == 3
+
+def brbRecordBank (fcr : UInt64) : Nat :=
+  ((fcr >>> 28) &&& 3).toNat
+
+def brbRecordIndex (fcr : UInt64) (n : UInt32) : Nat :=
+  n.toNat + brbRecordBank fcr * 32
+
+private def brbInsertList (lst : List UInt64) (v : UInt64) : List UInt64 :=
+  v :: lst.take (brbNumRecords - 1)
+
+def brbShiftRecordBuffer (b : BrbeState) (inf src tgt : UInt64) : BrbeState :=
+  { b with
+      inf := brbInsertList b.inf inf
+      src := brbInsertList b.src src
+      tgt := brbInsertList b.tgt tgt }
+
+def brbReadRecordInf (fcr : UInt64) (b : BrbeState) (n : UInt32) : UInt64 :=
+  let idx := brbRecordIndex fcr n
+  if idx < brbNumRecords then brbInfCanonical (b.inf.getD idx 0) else 0
+
+def brbReadRecordSrc (fcr : UInt64) (b : BrbeState) (n : UInt32) : UInt64 :=
+  let idx := brbRecordIndex fcr n
+  if idx < brbNumRecords then
+    let inf := b.inf.getD idx 0
+    if brbSrcVisible inf then b.src.getD idx 0 else 0
+  else 0
+
+def brbReadRecordTgt (fcr : UInt64) (b : BrbeState) (n : UInt32) : UInt64 :=
+  let idx := brbRecordIndex fcr n
+  if idx < brbNumRecords then
+    let inf := b.inf.getD idx 0
+    if brbTgtVisible inf then b.tgt.getD idx 0 else 0
+  else 0
+
+def brbReadInfInject (b : BrbeState) : UInt64 :=
+  brbInfCanonical b.infInject
+
+def brbReadSrcInject (b : BrbeState) : UInt64 :=
+  if brbSrcVisible b.infInject then b.srcInject else 0
+
+def brbReadTgtInject (b : BrbeState) : UInt64 :=
+  if brbTgtVisible b.infInject then b.tgtInject else 0
+
+def brbWriteInfInject (b : BrbeState) (v : UInt64) : BrbeState :=
+  { b with infInject := brbInfCanonical v }
+
+def brbWriteSrcInject (b : BrbeState) (v : UInt64) : BrbeState :=
+  if brbSrcVisible b.infInject then { b with srcInject := v } else b
+
+def brbWriteTgtInject (b : BrbeState) (v : UInt64) : BrbeState :=
+  if brbTgtVisible b.infInject then { b with tgtInject := v } else b
+
+/-- Architectural BRB_INJ: shift one record into the buffer from the injection
+    registers, then set the injection registers to an UNKNOWN value (modeled
+    deterministically as zero). -/
+def brbInjectOperate (sys : SystemRegs) : SystemRegs :=
+  let b := sys.fgt2.brbe
+  let inf := brbReadInfInject b
+  let src := brbReadSrcInject b
+  let tgt := brbReadTgtInject b
+  let b' := brbShiftRecordBuffer b inf src tgt
+  { sys with fgt2 := { sys.fgt2 with brbe :=
+      { b' with infInject := 0, srcInject := 0, tgtInject := 0 } } }
+
+/-- Architectural BRB_IALL: invalidate all record entries. -/
+def brbInvalidateAllOperate (sys : SystemRegs) : SystemRegs :=
+  { sys with fgt2 := { sys.fgt2 with brbe :=
+      { sys.fgt2.brbe with
+          inf := List.replicate brbNumRecords 0
+          src := List.replicate brbNumRecords 0
+          tgt := List.replicate brbNumRecords 0 } } }
 
 /-- FEAT_SPE v1.0 subset constants: ID values, writable masks and trap bits. -/
 def pmbidrValue : UInt64 := 0x120
@@ -3213,7 +3324,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
   | .mdscrEl1 | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -3923,7 +4034,8 @@ def mpamTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
   else .none
 
 def isBrbSysReg : SysRegId → Bool
-  | .brbcrEl1 | .brbcrEl2 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 => true
+  | .brbcrEl1 | .brbcrEl2 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1
+  | .brbInj _ | .brbRec _ _ => true
   | _ => false
 
 /-- Architectural UNDEFINED access checks for FEAT_BRBE registers: EL0 has no
@@ -3933,8 +4045,8 @@ def brbUndefinedAccess (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : Bool :=
   let el := m.sys.currentEl
   match id with
-  | .brbcrEl1 | .brbfcrEl1 | .brbtsEl1 => el == .el0
-  | .brbidr0El1 => isWrite || el == .el0
+  | .brbcrEl1 | .brbfcrEl1 | .brbtsEl1 | .brbInj _ => el == .el0
+  | .brbidr0El1 | .brbRec _ _ => isWrite || el == .el0
   | .brbcrEl2 => el == .el0 || el == .el1
   | _ => false
 
@@ -3948,7 +4060,9 @@ def brbFgtTrapsToEl2 (m : MachineState) (id : SysRegId)
     let nBit? : Option Nat :=
       match id with
       | .brbidr0El1 => if isWrite then none else some brbHdfgrtrBrbidrBit
-      | .brbtsEl1 => some brbHdfgrtrBrbdataBit
+      | .brbtsEl1 | .brbInj _ => some brbHdfgrtrBrbdataBit
+      | .brbRec _ _ =>
+          if isWrite then none else some brbHdfgrtrBrbdataBit
       | .brbcrEl1 | .brbfcrEl1 => some brbHdfgrtrBrbctlBit
       | _ => none
     match nBit? with
@@ -3972,6 +4086,82 @@ def brbTrapTarget (m : MachineState) (id : SysRegId)
   else if brbFgtTrapsToEl2 m id isWrite then .toEl2
   else if brbSbrbeTrapsToEl3 m then .toEl3
   else .none
+
+/-- BranchRecordAllowed(): BRBCR/BRBFCR/SBRBE enable and PAUSED checks. -/
+def brbBranchRecordAllowed (m : MachineState) (el : ExceptionLevel) : Bool :=
+  let p := m.sys.fgt2
+  let sbrbe := (m.sys.mdcrEl3 >>> UInt64.ofNat brbSbrbeShift) &&& 3
+  if (p.brbfcrEl1 &&& 0x80) != 0 then false
+  else if el == .el3 then false
+  else if sbrbe == 0 || sbrbe == 2 then false
+  else if m.sys.security == .secure && sbrbe == 1 then false
+  else match el with
+    | .el0 =>
+        if effectiveTge m then (p.brbcrEl2 &&& 1) != 0
+        else (p.brbcrEl1 &&& 1) != 0
+    | .el1 => (p.brbcrEl1 &&& 2) != 0
+    | .el2 => (p.brbcrEl2 &&& 2) != 0
+    | .el3 => false
+
+/-- FilterBranchRecord() for modeled branch type encodings. -/
+def brbFilterBranchRecord (fcr : UInt64) (typeBits : UInt64) : Bool :=
+  let bit? : Option Nat :=
+    match typeBits with
+    | 0 => some 17
+    | 1 => some 18
+    | 2 => some 21
+    | 3 => some 20
+    | 5 => some 19
+    | 8 => some 22
+    | _ => none
+  match bit? with
+  | none => true
+  | some b =>
+      let field := ((fcr >>> UInt64.ofNat b) &&& 1) != 0
+      let eni := ((fcr >>> 16) &&& 1) != 0
+      field != eni
+
+def brbCycleCountingEnabled (m : MachineState) : Bool :=
+  let p := m.sys.fgt2
+  (p.brbcrEl2 &&& 8) != 0 && (p.brbcrEl1 &&& 8) != 0
+
+/-- Build a BRBINF record for a branch event; cycle-count field is encoded
+    as 0 when counting is enabled and CCU=1 when disabled. -/
+def brbBranchRecordInf (m : MachineState) (typeBits : UInt64)
+    (valid : UInt64) : UInt64 :=
+  let ccField : UInt64 := if brbCycleCountingEnabled m then 0 else (1 : UInt64) <<< 46
+  let elBits : UInt64 :=
+    match m.sys.currentEl with
+    | .el0 => 0
+    | .el1 => 1
+    | .el2 => 2
+    | .el3 => 3
+  ccField ||| ((typeBits &&& 0x3F) <<< 8) ||| (elBits <<< 6) ||| (valid &&& 3)
+
+/-- Append a branch record when recording is allowed and the BRBFCR filter
+    accepts the branch type/value. -/
+def brbRecordBranchState (m : MachineState) (mAfter : MachineState)
+    (typeBits : UInt64) (source target : UInt64) : MachineState :=
+  if !brbBranchRecordAllowed m m.sys.currentEl then mAfter
+  else if !brbFilterBranchRecord m.sys.fgt2.brbfcrEl1 typeBits then mAfter
+  else
+    let inf := brbBranchRecordInf m typeBits 3
+    let b := mAfter.sys.fgt2.brbe
+    let b' := brbShiftRecordBuffer b inf source target
+    { mAfter with sys := { mAfter.sys with fgt2 :=
+        { mAfter.sys.fgt2 with brbe := b' } } }
+
+/-- BRB IALL/INJ instruction trap target (EL1 FGT HFGITR active-low bits,
+    then MDCR_EL3.SBRBE). -/
+def brbInstructionTrapTarget (m : MachineState) (isInj : Bool) :
+    Option ExceptionLevel :=
+  let bit := if isInj then brbFgtNbrbInjBit else brbFgtNbrbIallBit
+  if m.sys.currentEl == .el3 then none
+  else if m.sys.currentEl == .el1 && fgtActive m && !hfgitrBit m bit then
+    some .el2
+  else if brbSbrbeTrapsToEl3 m then some .el3
+  else none
+
 
 def isSpeSysReg : SysRegId → Bool
   | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1

@@ -6202,3 +6202,32 @@ abbrev pub pmsicrWritableMask : ℕ
 pmsicrWritableMask = 0xFFFFFFFF
 abbrev pub pmsirrWritableMask : ℕ
 pmsirrWritableMask = 0xFFFFFF01
+
+-- FEAT_BRBE record/injection register codes, BRB instruction encodings,
+-- HFGITR bits and canonical injection field value.
+abbrev pub brbInfBaseCode : ℕ
+brbInfBaseCode = 0xD5318000
+abbrev pub brbSrcBaseCode : ℕ
+brbSrcBaseCode = 0xD5318020
+abbrev pub brbTgtBaseCode : ℕ
+brbTgtBaseCode = 0xD5318040
+abbrev pub brbInfInjEl1Code : ℕ
+brbInfInjEl1Code = 0xD5319100
+abbrev pub brbSrcInjEl1Code : ℕ
+brbSrcInjEl1Code = 0xD5319120
+abbrev pub brbTgtInjEl1Code : ℕ
+brbTgtInjEl1Code = 0xD5319140
+abbrev pub brbIallEncoding : ℕ
+brbIallEncoding = 0xD509729F
+abbrev pub brbInjEncoding : ℕ
+brbInjEncoding = 0xD50972BF
+abbrev pub brbNumRecords : ℕ
+brbNumRecords = 64
+abbrev pub brbFgtNbrbInjBit : ℕ
+brbFgtNbrbInjBit = 55
+abbrev pub brbFgtNbrbIallBit : ℕ
+brbFgtNbrbIallBit = 56
+abbrev pub brbInfInjWritableMask : ℕ
+brbInfInjWritableMask = 0x00007FFF00003FE3
+abbrev pub brbCanonicalAllOnes : ℕ
+brbCanonicalAllOnes = 0x0000400000003FC3

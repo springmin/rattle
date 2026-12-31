@@ -244,6 +244,16 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .brbfcrEl1 => m.sys.fgt2.brbfcrEl1 &&& brbfcrWritableMask
   | .brbidr0El1 => brbIdr0Value
   | .brbtsEl1 => m.sys.fgt2.brbtsEl1
+  | .brbInj kind =>
+      match kind with
+      | .inf => brbReadInfInject m.sys.fgt2.brbe
+      | .src => brbReadSrcInject m.sys.fgt2.brbe
+      | .tgt => brbReadTgtInject m.sys.fgt2.brbe
+  | .brbRec kind n =>
+      match kind with
+      | .inf => brbReadRecordInf m.sys.fgt2.brbfcrEl1 m.sys.fgt2.brbe n
+      | .src => brbReadRecordSrc m.sys.fgt2.brbfcrEl1 m.sys.fgt2.brbe n
+      | .tgt => brbReadRecordTgt m.sys.fgt2.brbfcrEl1 m.sys.fgt2.brbe n
   | .pmscrEl1 =>
       (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
         m.sys.fgt2.pmscrEl2 else m.sys.fgt2.pmscrEl1) &&& pmscrWritableMask
@@ -857,6 +867,16 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .brbtsEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with brbtsEl1 := v } } }
+  | .brbInj kind =>
+      let b := m.sys.fgt2.brbe
+      let b' :=
+        match kind with
+        | .inf => brbWriteInfInject b v
+        | .src => brbWriteSrcInject b v
+        | .tgt => brbWriteTgtInject b v
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with brbe := b' } } }
+  | .brbRec _ _ => m
   | .pmscrEl1 =>
       if m.sys.currentEl == .el2 && effectiveHcrE2H m then
         { m with sys := { m.sys with fgt2 :=

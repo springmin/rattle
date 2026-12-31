@@ -1152,6 +1152,19 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .addSvl _ _ _ => checkSmeEnabledTarget m
       | .addSpl _ _ _ => checkSmeEnabledTarget m
       | .zeroZa _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .barrierOp .brb option =>
+      if m.sys.currentEl == .el0 then
+        let target : ExceptionLevel :=
+          if effectiveTge m then .el2 else .el1
+        some { kind := .undefinedInstruction, target := target }
+      else
+        match brbInstructionTrapTarget m (option == 5) with
+        | some target =>
+            some { kind := .systemRegisterTrap
+                     (esrForSysInstrTrapWord m.instructionWord),
+                   target := target }
+        | none => none
+  | .barrierOp _ _ => none
   | .smeAddZa _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeFpMopa _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
@@ -1850,11 +1863,47 @@ def applyGcsBranchAction (mBefore mAfter : MachineState) : GcsBranchResult :=
               .normal (setCurrentGcsPointer m1 (ptr + 8))
         | .ok _ _ => .fault mBefore
 
-/-- Finish a normally executed instruction including implicit GCS linkage.
-    GCS data-check faults are taken instead of normal completion. -/
+/-- BRBE branch type code for the instruction executed in `mBefore`, or none
+    when it is not a recorded branch (conditional branches only when taken). -/
+def brbeBranchType? (mBefore mAfter : MachineState) : Option UInt64 :=
+  let taken := mAfter.cpu.pc != mBefore.cpu.pc + 4
+  match decode? mBefore.instructionWord with
+  | some (.b _) => some 0
+  | some (.bl _) => some 2
+  | some (.br _) => some 1
+  | some (.blr _) => some 3
+  | some (.ret _) => some 5
+  | some (.bCond _ _ _) => if taken then some 8 else none
+  | some (.cbz _ _) => if taken then some 8 else none
+  | some (.cbnz _ _) => if taken then some 8 else none
+  | some (.cbz32 _ _) => if taken then some 8 else none
+  | some (.cbnz32 _ _) => if taken then some 8 else none
+  | some (.vFp (.misc (.tbz _ _ _ _))) =>
+      if taken then some 8 else none
+  | _ => none
+
+/-- Apply BRBE side effects after a normally executed instruction: execute
+    BRB INJ / BRB IALL and record taken branches when BRBE is enabled. -/
+def applyBrbeStep (mBefore mAfter : MachineState) : MachineState :=
+  match decode? mBefore.instructionWord with
+  | some (.vFp (.misc (.barrierOp .brb option))) =>
+      if option == 5 then { mAfter with sys := brbInjectOperate mAfter.sys }
+      else if option == 4 then
+        { mAfter with sys := brbInvalidateAllOperate mAfter.sys }
+      else mAfter
+  | _ =>
+      match brbeBranchType? mBefore mAfter with
+      | some t =>
+          brbRecordBranchState mBefore mAfter t
+            mBefore.cpu.pc mAfter.cpu.pc
+      | none => mAfter
+
+/-- Finish a normally executed instruction including implicit GCS linkage and
+    BRBE side effects. GCS data-check faults are taken instead of normal
+    completion. -/
 def finishNormalStepGcs (mBefore mAfter : MachineState) : SystemOutcome :=
   match applyGcsBranchAction mBefore mAfter with
-  | .normal m' => finishNormalStep mBefore m'
+  | .normal m' => finishNormalStep mBefore (applyBrbeStep mBefore m')
   | .fault m' => .running (tickAndService m' 1)
 
 /-- Execute one instruction in the machine+system-register state. SVC enters EL1,

@@ -1297,6 +1297,16 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD5319020 then some .brbfcrEl1
   else if base = 0xD5319200 then some .brbidr0El1
   else if base = 0xD5319040 then some .brbtsEl1
+  else if base = 0xD5319100 then some (.brbInj .inf)
+  else if base = 0xD5319120 then some (.brbInj .src)
+  else if base = 0xD5319140 then some (.brbInj .tgt)
+  else if (base &&& 0xFFFFF01F) == 0xD5318000 &&
+      (((base >>> 5) &&& 3) <= 2) then
+    let n : UInt32 := (((base >>> 7) &&& 1) <<< 4) ||| ((base >>> 8) &&& 0xF)
+    match (base >>> 5) &&& 3 with
+    | 0 => some (.brbRec .inf n)
+    | 1 => some (.brbRec .src n)
+    | _ => some (.brbRec .tgt n)
   else if base = 0xD5389900 then some .pmscrEl1
   else if base = 0xD53C9900 then some .pmscrEl2
   else if base = 0xD5389A00 then some .pmblimitrEl1
@@ -3588,6 +3598,10 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.barrierOp .isb (field w 8 4))))
   else if w = 0xD50330FF then
     some (.vFp (.misc (.barrierOp .sb 0)))
+  else if w = 0xD509729F then
+    some (.vFp (.misc (.barrierOp .brb 4)))
+  else if w = 0xD50972BF then
+    some (.vFp (.misc (.barrierOp .brb 5)))
   else if (w &&& 0xFFFFF0FF) = 0xD503305F then
     some (.vFp (.misc (.clrex (field w 8 4))))
   else if (w &&& 0xFFFFFFE0) = 0xD5031000 then
