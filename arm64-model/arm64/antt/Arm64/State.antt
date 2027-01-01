@@ -188,6 +188,12 @@ pub data SysRegId : Type 0 where
   spmzrEl0 : SysRegId
   pmbmarEl1 : SysRegId
   pmsdsfrEl1 : SysRegId
+  afsr0El2 : SysRegId
+  afsr1El2 : SysRegId
+  amairEl2 : SysRegId
+  afsr0El3 : SysRegId
+  afsr1El3 : SysRegId
+  amairEl3 : SysRegId
   idAa64Dfr1El1 : SysRegId
   idAa64Dfr2El1 : SysRegId
   oslarEl1 : SysRegId
@@ -589,6 +595,12 @@ sysRegCode idAa64Dfr1El1 = 0xD5380520
 sysRegCode idAa64Dfr2El1 = 0xD5380540
 sysRegCode pmbmarEl1 = 0xD5389AA0
 sysRegCode pmsdsfrEl1 = 0xD5389A80
+sysRegCode afsr0El2 = 0xD53C5100
+sysRegCode afsr1El2 = 0xD53C5120
+sysRegCode amairEl2 = 0xD53CA300
+sysRegCode afsr0El3 = 0xD53E5100
+sysRegCode afsr1El3 = 0xD53E5120
+sysRegCode amairEl3 = 0xD53EA300
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -2092,6 +2104,13 @@ abbrev pub nv2PmsdsfrOffset : ℕ
 nv2PmsdsfrOffset = 0x858
 abbrev pub pmsfcrFdsBit : ℕ
 pmsfcrFdsBit = 0x10
+-- Auxiliary fault/attribute EL2/EL3 and FGWTE3 bits.
+abbrev pub afsr0El3Fgwte3Bit : ℕ
+afsr0El3Fgwte3Bit = 1
+abbrev pub afsr1El3Fgwte3Bit : ℕ
+afsr1El3Fgwte3Bit = 2
+abbrev pub amairEl3Fgwte3Bit : ℕ
+amairEl3Fgwte3Bit = 3
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ

@@ -276,6 +276,14 @@ structure Fgt2Regs where
   /-- FEAT_SPE_EXC management-event syndrome registers for EL2/EL3. -/
   pmbsrEl2 : UInt64 := 0
   pmbsrEl3 : UInt64 := 0
+  /-- AFSR0/1_EL2, AMAIR_EL2 and AFSR0/1_EL3, AMAIR_EL3 auxiliary fault/
+      memory-attribute registers (grouped here for SystemRegs arity). -/
+  afsr0El2 : UInt64 := 0
+  afsr1El2 : UInt64 := 0
+  amairEl2 : UInt64 := 0
+  afsr0El3 : UInt64 := 0
+  afsr1El3 : UInt64 := 0
+  amairEl3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -2239,6 +2247,9 @@ def hfgrtr2El2ValidMask : UInt64 := 0x7FFF
 def hfgwtr2El2ValidMask : UInt64 := 0x7FFD
 def hfgitr2El2ValidMask : UInt64 := 0x3
 def fgwte3El3ValidMask : UInt64 := 0x7FFFFF
+def afsr0El3Fgwte3Bit : Nat := 1
+def afsr1El3Fgwte3Bit : Nat := 2
+def amairEl3Fgwte3Bit : Nat := 3
 
 def hfgitr2TsbcsyncBit : Nat := 0
 def hfgitr2NdccivapsBit : Nat := 1
@@ -4055,6 +4066,9 @@ def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
     | .cntkctlEl1 => .cnthctlEl2
     | .scxtnumEl1 => .scxtnumEl2
     | .contextidrEl1 => .contextidrEl2
+    | .afsr0El1 => .afsr0El2
+    | .afsr1El1 => .afsr1El2
+    | .amairEl1 => .amairEl2
     | _ => id
   else id
 
@@ -4921,6 +4935,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthpsCtlEl2 | .cnthpsTvalEl2 | .cnthpsCvalEl2
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
+  | .afsr0El2 | .afsr1El2 | .amairEl2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -4947,7 +4962,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
   | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 | .trbsrEl3
   | .mair2El3 | .amair2El3 | .mecidRlAEl3 | .gpccrEl3 | .gptbrEl3
-  | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3 => .el3
+  | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3
+  | .afsr0El3 | .afsr1El3 | .amairEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -7271,6 +7287,44 @@ def pmuServicePending (m : MachineState) : MachineState :=
       { m with gic := m.gic.raiseIrq pmuIrqNum }
     else m
 
+/-- AFSR0/1_EL2, AMAIR_EL2 and AFSR0/1_EL3, AMAIR_EL3 register family. -/
+def isAuxFaultEl2Reg : SysRegId → Bool
+  | .afsr0El2 | .afsr1El2 | .amairEl2 => true
+  | _ => false
+
+def isAuxFaultEl3Reg : SysRegId → Bool
+  | .afsr0El3 | .afsr1El3 | .amairEl3 => true
+  | _ => false
+
+def isAuxFaultReg (id : SysRegId) : Bool :=
+  isAuxFaultEl2Reg id || isAuxFaultEl3Reg id
+
+/-- Architectural UNDEFINED checks for auxiliary fault/attribute EL2/EL3
+    registers: EL0/EL1 EL2 registers are UNDEFINED without NVx bit 0
+    trapping, and EL3 registers are UNDEFINED below EL3. -/
+def auxFaultUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  let el := m.sys.currentEl
+  if isAuxFaultEl2Reg id then
+    el == .el0 || (el == .el1 && (effectiveHcrNvx m &&& (1 : UInt32)) == 0)
+  else if isAuxFaultEl3Reg id then el != .el3
+  else false
+
+/-- Trap targets for auxiliary fault/attribute registers: EL1 access to the
+    EL2 bank traps to EL2 when EffectiveHCR_EL2_NVx bit 0 is set, and EL3
+    writes are trapped by the matching FGWTE3_EL3 bits. -/
+def auxFaultTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if isAuxFaultEl2Reg id && el == .el1 &&
+      (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
+  else if isAuxFaultEl3Reg id && el == .el3 && isWrite then
+    let bit :=
+      if id == .afsr0El3 then afsr0El3Fgwte3Bit
+      else if id == .afsr1El3 then afsr1El3Fgwte3Bit
+      else amairEl3Fgwte3Bit
+    if fgtTrapBitSet m.sys.fgwte3El3 bit then .toEl3 else .none
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -7305,6 +7359,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isRmeSysReg id then rmeTrapTarget m id isWrite
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id
+  else if isAuxFaultReg id then auxFaultTrapTarget m id isWrite
   else
   match mdcrDebugTrapTarget? m id with
   | some target => target

@@ -39,6 +39,12 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .afsr0El1 => m.sys.afsr0El1
   | .afsr1El1 => m.sys.afsr1El1
   | .amairEl1 => m.sys.amairEl1
+  | .afsr0El2 => m.sys.fgt2.afsr0El2
+  | .afsr1El2 => m.sys.fgt2.afsr1El2
+  | .amairEl2 => m.sys.fgt2.amairEl2
+  | .afsr0El3 => m.sys.fgt2.afsr0El3
+  | .afsr1El3 => m.sys.fgt2.afsr1El3
+  | .amairEl3 => m.sys.fgt2.amairEl3
   | .zcrEl1 => m.sys.zcrEl1
   | .zcrEl2 => m.zcrEl2
   | .zcrEl3 => m.zcrEl3
@@ -617,6 +623,7 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
+  | .afsr0El1 | .afsr1El1 | .amairEl1
   | .contextidrEl1 =>
       readSysRegRaw m (vheSysRegRedirect m id)
   | _ => readSysRegRaw m id
@@ -669,6 +676,18 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .afsr0El1 => { m with sys := { m.sys with afsr0El1 := v } }
   | .afsr1El1 => { m with sys := { m.sys with afsr1El1 := v } }
   | .amairEl1 => { m with sys := { m.sys with amairEl1 := v } }
+  | .afsr0El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with afsr0El2 := v } } }
+  | .afsr1El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with afsr1El2 := v } } }
+  | .amairEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with amairEl2 := v } } }
+  | .afsr0El3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with afsr0El3 := v } } }
+  | .afsr1El3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with afsr1El3 := v } } }
+  | .amairEl3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with amairEl3 := v } } }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .zcrEl2 => { m with zcrEl2 := v &&& smcrLenMask }
   | .zcrEl3 => { m with zcrEl3 := v &&& smcrLenMask }
@@ -1598,6 +1617,7 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
+  | .afsr0El1 | .afsr1El1 | .amairEl1
   | .contextidrEl1 =>
       writeSysRegRaw m (vheSysRegRedirect m id) v
   | _ => writeSysRegRaw m id v
@@ -1668,6 +1688,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isTrbeSysReg id && trbeUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isTrfcrReg id && trfcrUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isAuxFaultReg id && auxFaultUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .dbgvcr32El2 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
