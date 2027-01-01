@@ -853,6 +853,8 @@ inductive SmeZtOp where
   | addPl (xd xn : Reg) (imm6 : UInt32)
   | svePtrues (bits pattern pd : UInt32)
   | sveCnot (merging : Bool) (bits pg : UInt32) (zd zn : Reg)
+  | svePredUnpk (hi : Bool) (pd pn : UInt32)
+  | sveRdffrs (pd pg : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

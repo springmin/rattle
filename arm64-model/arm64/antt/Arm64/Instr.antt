@@ -620,6 +620,8 @@ pub data Instr : Type 0 where
   addPl : Reg → Reg → ℕ → Instr
   svePtrues : ℕ → ℕ → ℕ → Instr
   sveCnot : Bool → ℕ → ℕ → Reg → Reg → Instr
+  svePredUnpk : Bool → ℕ → ℕ → Instr
+  sveRdffrs : ℕ → ℕ → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -7059,3 +7061,25 @@ abbrev pub sveCnotSMergingEncoding : ℕ
 sveCnotSMergingEncoding = 0x049BB0A3
 abbrev pub sveCnotBZeroEncoding : ℕ
 sveCnotBZeroEncoding = 0x040BA440
+
+-- SVE PUNPKLO/PUNPKHI and RDFFRS encodings and masks.
+abbrev pub svePredUnpkMask : ℕ
+svePredUnpkMask = 0xFFFEFE10
+abbrev pub svePredUnpkLoBase : ℕ
+svePredUnpkLoBase = 0x05304000
+abbrev pub svePredUnpkHiBase : ℕ
+svePredUnpkHiBase = 0x05314000
+abbrev pub svePredUnpkHiBit : ℕ
+svePredUnpkHiBit = 0x00010000
+abbrev pub svePredUnpkLoEncoding : ℕ
+svePredUnpkLoEncoding = 0x05304020
+abbrev pub svePredUnpkHiEncoding : ℕ
+svePredUnpkHiEncoding = 0x05314062
+abbrev pub sveRdffrsBase : ℕ
+sveRdffrsBase = 0x2558F000
+abbrev pub sveRdffrsMask : ℕ
+sveRdffrsMask = 0xFFFFFE00
+abbrev pub sveRdffrsEncoding : ℕ
+sveRdffrsEncoding = 0x2558F020
+abbrev pub sveRdffrsP2P3Encoding : ℕ
+sveRdffrsP2P3Encoding = 0x2558F062

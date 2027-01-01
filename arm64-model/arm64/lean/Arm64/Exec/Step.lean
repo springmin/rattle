@@ -5917,6 +5917,19 @@ def svePredBreakApply (kind : SvePredBreakKind) (vl : Nat)
   | .brkns =>
       (svePredBreakNextMask vl pg pn pd, some (svePtrueMask 31 8 vl))
 
+/-- SVE PUNPKLO/PUNPKHI: unpack low/high half of a B predicate into even
+    bit positions of a wider predicate element layout. -/
+def svePredUnpkMask (hi : Bool) (vl : Nat) (pn : PReg) : PReg :=
+  let elements := vl / 16
+  let rec go : Nat → Nat → PReg → PReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let srcIdx := if hi then e + elements else e
+        let acc' := if svePredLane pn 1 srcIdx then acc.setBit (2 * e)
+          else acc
+        go fuel (e + 1) acc'
+  go elements 0 PReg.zero
+
 /-- SVE CNOT boolean inversion with merging or zeroing predication. -/
 def sveCnotZ (merging : Bool) (bits vl : Nat) (pred : PReg)
     (zd zn : ZReg) : ZReg :=
@@ -12019,6 +12032,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.addPl _ _ _) => true
   | .smeZtOp (.svePtrues _ _ _) => true
   | .smeZtOp (.sveCnot _ _ _ _ _) => true
+  | .smeZtOp (.svePredUnpk _ _ _) => true
+  | .smeZtOp (.sveRdffrs _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -14042,6 +14057,17 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveCnotZ merging bits.toNat s.sve.vl pred
                     (s.sve.getZ zd) (s.sve.getZ zn)
                   .running { next with sve := s.sve.setZ zd z }
+              | .svePredUnpk hi pd pn =>
+                  let r := svePredUnpkMask hi s.sve.vl (s.sve.getP pn.toNat)
+                  .running { next with sve := s.sve.setP pd.toNat r }
+              | .sveRdffrs pd pg =>
+                  let vlMask := svePtrueMask 31 8 s.sve.vl
+                  let ffr := s.sve.ffr.bitAnd vlMask
+                  let mask := s.sve.getP pg.toNat
+                  let r := ffr.bitAnd mask
+                  let flags := svePredTestFlags mask r 8 s.sve.vl
+                  .running { next with
+                    sve := s.sve.setP pd.toNat r, flags := flags }
               | .svePredLogicSetFlags op pd pg pn pm =>
                   let pgr := s.sve.getP pg.toNat
                   let r := svePredLogicApply op pgr (s.sve.getP pn.toNat)

@@ -4741,6 +4741,13 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.sveRdffr (field w 0 4) 0 false)))
   else if (w &&& 0xFFFFFE00) = 0x2518F000 then
     some (.vFp (.misc (.sveRdffr (field w 0 4) (field w 5 4) true)))
+  else if (w &&& 0xFFFFFE00) = 0x2558F000 then
+    some (.vFp (.misc (.smeZtOp (.sveRdffrs
+      (field w 0 4) (field w 5 4)))))
+  else if (w &&& 0xFFFEFE10) = 0x05304000 then
+    let hi := ((w >>> 16) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeZtOp (.svePredUnpk hi
+      (field w 0 4) (field w 5 4)))))
   else if (w &&& 0xFFFFFFF0) = 0x2518E400 then
     some (.vFp (.misc (.svePfalse (field w 0 4))))
   else if (w &&& 0xFF3EE000) = 0x040C0000 then
