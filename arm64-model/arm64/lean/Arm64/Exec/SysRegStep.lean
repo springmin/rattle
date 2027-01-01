@@ -669,6 +669,15 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .vbarEl3 => m.sys.vbarEl3
   | .rmrEl3 => (m.sys.mte.rmrEl3 &&& rmrEl3RrBit) ||| rmrEl3Aa64Bit
   | .rvbarEl3 => rvbarEl3ResetAddress
+  | .spsrIrq => 0
+  | .spsrAbt => 0
+  | .spsrUnd => 0
+  | .spsrFiq => 0
+  | .dacr32El2 => 0
+  | .fpexc32El2 => 0
+  | .ifsr32El2 => 0
+  | .sder32El2 => 0
+  | .sder32El3 => 0
   | .rmrEl1 | .rmrEl2 | .rvbarEl1 | .rvbarEl2 => 0
   | .elrEl3 => m.sys.elrEl3
   | .spsrEl3 => packPState m.sys.spsrEl3
@@ -1731,6 +1740,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .rmrEl3 => { m with sys := { m.sys with mte :=
       { m.sys.mte with rmrEl3 := v &&& rmrEl3RrBit } } }
   | .rvbarEl3 | .rmrEl1 | .rmrEl2 | .rvbarEl1 | .rvbarEl2 => m
+  | .spsrIrq | .spsrAbt | .spsrUnd | .spsrFiq | .dacr32El2 | .fpexc32El2 | .ifsr32El2 | .sder32El2 | .sder32El3 => m
   | .elrEl3 => { m with sys := { m.sys with elrEl3 := v } }
   | .spsrEl3 =>
       let p := m.sys.spsrEl3
@@ -1859,6 +1869,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isResetMgmtReg id && resetMgmtUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isDebugSavedReg id && debugSavedUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isA32CompatReg id && a32CompatUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .disrEl1 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })

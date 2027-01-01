@@ -5151,6 +5151,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
   | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
   | .contextidrEl2 | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 | .dbgvcr32El2
+  | .spsrIrq  | .spsrAbt  | .spsrUnd  | .spsrFiq  | .dacr32El2  | .fpexc32El2  | .ifsr32El2  | .sder32El2  | .sder32El3
   | .rmrEl2 | .rvbarEl2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
@@ -7705,10 +7706,38 @@ def isDebugSavedReg : SysRegId → Bool
 def debugSavedUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
   isDebugSavedReg id && !m.cpu.halted
 
+/-- AArch32 compatibility registers.  The modeled EL1 profile is AArch64-only,
+    so DACR32_EL2/FPEXC32_EL2/IFSR32_EL2/SDER32_EL2/SDER32_EL3 are absent and
+    UNDEFINED.  SPSR_abt/SPSR_fiq/SPSR_irq/SPSR_und are present (RES0) at
+    EL2/EL3, trap to EL2 under NVx bit 0 at EL1, and are otherwise UNDEFINED. -/
+def isA32BankedSpsr : SysRegId → Bool
+  | .spsrAbt | .spsrFiq | .spsrIrq | .spsrUnd => true
+  | _ => false
+
+def isA32AbsentCompatReg : SysRegId → Bool
+  | .dacr32El2 | .fpexc32El2 | .ifsr32El2 | .sder32El2 | .sder32El3 => true
+  | _ => false
+
+def isA32CompatReg (id : SysRegId) : Bool :=
+  isA32BankedSpsr id || isA32AbsentCompatReg id
+
+def a32CompatUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if isA32AbsentCompatReg id then true
+  else if isA32BankedSpsr id then
+    m.sys.currentEl == .el0 ||
+      (m.sys.currentEl == .el1 && (effectiveHcrNvx m &&& (1 : UInt32)) == 0)
+  else false
+
+def a32BankedSpsrTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  if isA32BankedSpsr id && m.sys.currentEl == .el1 &&
+      (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .tpidr2El0 then tpidr2TrapTarget m
+  else if isA32BankedSpsr id then a32BankedSpsrTrapTarget m id
   else if isAmuSysReg id then amuTrapTarget m id isWrite
   else if isAmuVoffSysReg id then amuVoffTrapTarget m id
   else if isMpamSysReg id then mpamTrapTarget m id

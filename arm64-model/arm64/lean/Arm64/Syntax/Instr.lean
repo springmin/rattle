@@ -1284,6 +1284,15 @@ inductive SysRegId where
   | idIsar4El1
   | idIsar5El1
   | idIsar6El1
+  | spsrIrq
+  | spsrAbt
+  | spsrUnd
+  | spsrFiq
+  | dacr32El2
+  | fpexc32El2
+  | ifsr32El2
+  | sder32El2
+  | sder32El3
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1527,6 +1536,15 @@ def SysRegId.code : SysRegId → UInt32
   | .idIsar4El1 => 0xD5380280
   | .idIsar5El1 => 0xD53802A0
   | .idIsar6El1 => 0xD53802E0
+  | .spsrIrq => 0xD53C4300
+  | .spsrAbt => 0xD53C4320
+  | .spsrUnd => 0xD53C4340
+  | .spsrFiq => 0xD53C4360
+  | .dacr32El2 => 0xD53C3000
+  | .fpexc32El2 => 0xD53C5300
+  | .ifsr32El2 => 0xD53C5020
+  | .sder32El2 => 0xD53C1320
+  | .sder32El3 => 0xD53E1120
   | .dbgdtrrxEl0 => 0xD5330500
   | .dbgdtrtxEl0 => 0xD5330500
   | .osdtrrxEl1 => 0xD5300040

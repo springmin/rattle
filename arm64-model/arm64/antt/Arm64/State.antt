@@ -140,6 +140,15 @@ pub data SysRegId : Type 0 where
   idIsar4El1 : SysRegId
   idIsar5El1 : SysRegId
   idIsar6El1 : SysRegId
+  spsrIrq : SysRegId
+  spsrAbt : SysRegId
+  spsrUnd : SysRegId
+  spsrFiq : SysRegId
+  dacr32El2 : SysRegId
+  fpexc32El2 : SysRegId
+  ifsr32El2 : SysRegId
+  sder32El2 : SysRegId
+  sder32El3 : SysRegId
   dbgdtrrxEl0 : SysRegId
   dbgdtrtxEl0 : SysRegId
   osdtrrxEl1 : SysRegId
@@ -608,6 +617,15 @@ sysRegCode idIsar3El1 = 0xD5380260
 sysRegCode idIsar4El1 = 0xD5380280
 sysRegCode idIsar5El1 = 0xD53802A0
 sysRegCode idIsar6El1 = 0xD53802E0
+sysRegCode spsrIrq = 0xD53C4300
+sysRegCode spsrAbt = 0xD53C4320
+sysRegCode spsrUnd = 0xD53C4340
+sysRegCode spsrFiq = 0xD53C4360
+sysRegCode dacr32El2 = 0xD53C3000
+sysRegCode fpexc32El2 = 0xD53C5300
+sysRegCode ifsr32El2 = 0xD53C5020
+sysRegCode sder32El2 = 0xD53C1320
+sysRegCode sder32El3 = 0xD53E1120
 sysRegCode dbgdtrrxEl0 = 0xD5330500
 sysRegCode dbgdtrtxEl0 = 0xD5330500
 sysRegCode osdtrrxEl1 = 0xD5300040
