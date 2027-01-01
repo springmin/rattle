@@ -4286,6 +4286,30 @@ def encode (i : Instr) : UInt32 :=
                     ||| (if unsigned then (0x10000 : UInt32) else 0)
                     ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
                     ||| zd.val.toUInt32
+                | .sveRshlRev unsigned bits pg zd zm =>
+                    let sz : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    let op : UInt32 := if unsigned then 7 else 6
+                    (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                      ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                      ||| zd.val.toUInt32
+                | .sveQshlRev unsigned bits pg zd zm =>
+                    let sz : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    let op : UInt32 := if unsigned then 13 else 12
+                    (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                      ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                      ||| zd.val.toUInt32
+                | .sveQrshlRev unsigned bits pg zd zm =>
+                    let sz : UInt32 :=
+                      if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    let op : UInt32 := if unsigned then 15 else 14
+                    (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                      ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                      ||| zd.val.toUInt32
               | .svePredUnpk hi pd pn =>
                   (if hi then (0x05314000 : UInt32)
                    else (0x05304000 : UInt32)) |||

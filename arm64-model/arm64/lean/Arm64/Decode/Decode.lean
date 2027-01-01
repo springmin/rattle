@@ -4874,6 +4874,24 @@ def decode? (w : UInt32) : Option Instr :=
         if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
       some (.vFp (.misc (.sveQrshl (op == 11) bits (field w 10 3)
         (regField w 0) (regField w 5))))
+    else if op == 6 || op == 7 then
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveRshlRev (op == 7) bits
+        (field w 10 3) (regField w 0) (regField w 5)))))
+    else if op == 12 || op == 13 then
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveQshlRev (op == 13) bits
+        (field w 10 3) (regField w 0) (regField w 5)))))
+    else if op == 14 || op == 15 then
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveQrshlRev (op == 15) bits
+        (field w 10 3) (regField w 0) (regField w 5)))))
     else if op == 0x1C || op == 0x1D then
       let sz := field w 22 2
       let bits : UInt32 :=

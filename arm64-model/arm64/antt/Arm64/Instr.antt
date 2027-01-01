@@ -640,6 +640,9 @@ pub data Instr : Type 0 where
   sveAsrd : ℕ → ℕ → Reg → ℕ → Instr
   sveCmlaIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   sveSqrdcmlaIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
+  sveRshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveQshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveQrshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7213,3 +7216,23 @@ abbrev pub sveSqrdcmlaIdxS0Encoding : ℕ
 sveSqrdcmlaIdxS0Encoding = 0x44E27020
 abbrev pub sveSqrdcmlaIdxS1Encoding : ℕ
 sveSqrdcmlaIdxS1Encoding = 0x44F27420
+
+-- SVE reversed rounding/saturating shift encodings.
+abbrev pub sveRevSatShiftBase : ℕ
+sveRevSatShiftBase = 0x44008000
+abbrev pub sveRshlRevSEncoding : ℕ
+sveRshlRevSEncoding = 0x44868420
+abbrev pub sveRshlRevUEncoding : ℕ
+sveRshlRevUEncoding = 0x44878420
+abbrev pub sveQshlRevSEncoding : ℕ
+sveQshlRevSEncoding = 0x448C8420
+abbrev pub sveQshlRevUEncoding : ℕ
+sveQshlRevUEncoding = 0x448D8420
+abbrev pub sveQrshlRevSEncoding : ℕ
+sveQrshlRevSEncoding = 0x448E8420
+abbrev pub sveQrshlRevUEncoding : ℕ
+sveQrshlRevUEncoding = 0x448F8420
+abbrev pub sveQshlRevH3Encoding : ℕ
+sveQshlRevH3Encoding = 0x444C9523
+abbrev pub sveQrshlRevUDEncoding : ℕ
+sveQrshlRevUDEncoding = 0x44CF8CA2
