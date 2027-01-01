@@ -1304,6 +1304,21 @@ inductive SysRegId where
   | sder32El3
   | ttbr0El12
   | ttbr1El12
+  | sctlrEl12
+  | sctlr2El12
+  | cpacrEl12
+  | tcrEl12
+  | mairEl12
+  | smcrEl12
+  | vbarEl12
+  | elrEl12
+  | spsrEl12
+  | esrEl12
+  | farEl12
+  | contextidrEl12
+  | afsr0El12
+  | afsr1El12
+  | amairEl12
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1314,6 +1329,21 @@ def SysRegId.code : SysRegId → UInt32
   | .ttbr1El1 => 0xD5382020
   | .ttbr0El12 => 0xD53D2000
   | .ttbr1El12 => 0xD53D2020
+  | .sctlrEl12 => 0xD53D1000
+  | .sctlr2El12 => 0xD53D1060
+  | .cpacrEl12 => 0xD53D1040
+  | .tcrEl12 => 0xD53D2040
+  | .mairEl12 => 0xD53DA200
+  | .smcrEl12 => 0xD53D12C0
+  | .vbarEl12 => 0xD53DC000
+  | .elrEl12 => 0xD53D4020
+  | .spsrEl12 => 0xD53D4000
+  | .esrEl12 => 0xD53D5200
+  | .farEl12 => 0xD53D6000
+  | .contextidrEl12 => 0xD53DD020
+  | .afsr0El12 => 0xD53D5100
+  | .afsr1El12 => 0xD53D5120
+  | .amairEl12 => 0xD53DA300
   | .sctlrEl1 => 0xD5381000
   | .sctlr2El1 => 0xD5381060
   | .tcrEl1 => 0xD5382040

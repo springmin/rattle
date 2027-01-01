@@ -23,6 +23,21 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ttbr1El1 => m.sys.ttbr1El1
   | .ttbr0El12 => m.sys.ttbr0El1
   | .ttbr1El12 => m.sys.ttbr1El1
+  | .sctlrEl12 => m.sys.sctlrEl1
+  | .sctlr2El12 => m.sys.fgt2.sctlr2El1
+  | .cpacrEl12 => m.sys.cpacrEl1
+  | .tcrEl12 => m.sys.tcrEl1
+  | .mairEl12 => m.sys.mairEl1
+  | .smcrEl12 => m.sys.smcrEl1
+  | .vbarEl12 => m.sys.vbarEl1
+  | .elrEl12 => m.sys.elrEl1
+  | .spsrEl12 => packPState m.sys.spsrEl1
+  | .esrEl12 => m.sys.esrEl1.toUInt64
+  | .farEl12 => m.sys.farEl1
+  | .contextidrEl12 => m.sys.contextidrEl1
+  | .afsr0El12 => m.sys.afsr0El1
+  | .afsr1El12 => m.sys.afsr1El1
+  | .amairEl12 => m.sys.amairEl1
   | .sctlrEl1 => m.sys.sctlrEl1
   | .sctlr2El1 => m.sys.fgt2.sctlr2El1
   | .actlrEl1 => m.sys.actlrEl1
@@ -711,12 +726,53 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
       readSysRegRaw m (vheSysRegRedirect m id)
   | _ => readSysRegRaw m id
 
+private def writeSpsrEl1State (m : MachineState) (v : UInt64) : MachineState :=
+  let p := m.sys.spsrEl1
+  let p' := { p with
+    n := (v &&& ((1 : UInt64) <<< 31)) != 0,
+    z := (v &&& ((1 : UInt64) <<< 30)) != 0,
+    c := (v &&& ((1 : UInt64) <<< 29)) != 0,
+    v := (v &&& ((1 : UInt64) <<< 28)) != 0,
+    d := (v &&& ((1 : UInt64) <<< 9)) != 0,
+    a := (v &&& ((1 : UInt64) <<< 8)) != 0,
+    i := (v &&& ((1 : UInt64) <<< 7)) != 0,
+    f := (v &&& ((1 : UInt64) <<< 6)) != 0,
+    el := bitsToEl ((v >>> 2) &&& 3),
+    spSel := (v &&& 1) != 0,
+    tco := (v &&& spsrTcoBit) != 0,
+    dit := (v &&& spsrDitBit) != 0,
+    uao := (v &&& spsrUaoBit) != 0,
+    pan := (v &&& spsrPanBit) != 0,
+    ssbs := (v &&& spsrSsbsBit) != 0,
+    allint := (v &&& spsrAllintBit) != 0,
+    pm := (v &&& spsrPmBit) != 0,
+    btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
+    exlock := (v &&& spsrExlockBit) != 0,
+    virtualEl2 := ((v >>> 2) &&& 3) == 2 }
+  { m with sys := { m.sys with spsrEl1 := p' } }
+
 private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :=
   match id with
   | .ttbr0El1 => writeTtbr0El1 m v
   | .ttbr1El1 => writeTtbr1El1 m v
   | .ttbr0El12 => writeTtbr0El1 m v
   | .ttbr1El12 => writeTtbr1El1 m v
+  | .sctlrEl12 => writeSctlrEl1 m v
+  | .sctlr2El12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with sctlr2El1 := v &&& sctlr2WritableMask } } }
+  | .cpacrEl12 => { m with sys := { m.sys with cpacrEl1 := v } }
+  | .tcrEl12 => writeTcrEl1 m v
+  | .mairEl12 => writeMairEl1 m v
+  | .smcrEl12 => { m with sys := { m.sys with smcrEl1 := v } }
+  | .vbarEl12 => writeVbarEl1 m v
+  | .elrEl12 => writeElrEl1 m v
+  | .spsrEl12 => writeSpsrEl1State m v
+  | .esrEl12 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
+  | .farEl12 => writeFarEl1 m v
+  | .contextidrEl12 => { m with sys := { m.sys with contextidrEl1 := v } }
+  | .afsr0El12 => { m with sys := { m.sys with afsr0El1 := v } }
+  | .afsr1El12 => { m with sys := { m.sys with afsr1El1 := v } }
+  | .amairEl12 => { m with sys := { m.sys with amairEl1 := v } }
   | .sctlrEl1 => writeSctlrEl1 m v
   | .sctlr2El1 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with sctlr2El1 := v &&& sctlr2WritableMask } } }
@@ -729,30 +785,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       fgt2 := { m.sys.fgt2 with smpriEl1 := v &&& 0xF } } }
   | .vbarEl1 => writeVbarEl1 m v
   | .elrEl1 => writeElrEl1 m v
-  | .spsrEl1 =>
-      let p := m.sys.spsrEl1
-      let p' := { p with
-        n := (v &&& ((1 : UInt64) <<< 31)) != 0,
-        z := (v &&& ((1 : UInt64) <<< 30)) != 0,
-        c := (v &&& ((1 : UInt64) <<< 29)) != 0,
-        v := (v &&& ((1 : UInt64) <<< 28)) != 0,
-        d := (v &&& ((1 : UInt64) <<< 9)) != 0,
-        a := (v &&& ((1 : UInt64) <<< 8)) != 0,
-        i := (v &&& ((1 : UInt64) <<< 7)) != 0,
-        f := (v &&& ((1 : UInt64) <<< 6)) != 0,
-        el := bitsToEl ((v >>> 2) &&& 3),
-        spSel := (v &&& 1) != 0,
-        tco := (v &&& spsrTcoBit) != 0,
-        dit := (v &&& spsrDitBit) != 0,
-        uao := (v &&& spsrUaoBit) != 0,
-        pan := (v &&& spsrPanBit) != 0,
-        ssbs := (v &&& spsrSsbsBit) != 0,
-        allint := (v &&& spsrAllintBit) != 0,
-        pm := (v &&& spsrPmBit) != 0,
-        btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
-        exlock := (v &&& spsrExlockBit) != 0,
-        virtualEl2 := ((v >>> 2) &&& 3) == 2 }
-      { m with sys := { m.sys with spsrEl1 := p' } }
+  | .spsrEl1 => writeSpsrEl1State m v
   | .esrEl1 => { m with sys := { m.sys with esrEl1 := v.toUInt32 } }
   | .farEl1 => writeFarEl1 m v
   | .contextidrEl1 => { m with sys := { m.sys with contextidrEl1 := v } }

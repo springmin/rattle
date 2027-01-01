@@ -3441,6 +3441,36 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
         if effectiveHcrNvx m == (5 : UInt32) then some 0x200 else none
     | .ttbr1El12 =>
         if effectiveHcrNvx m == (5 : UInt32) then some 0x210 else none
+    | .sctlrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x110 else none
+    | .sctlr2El12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x278 else none
+    | .cpacrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x100 else none
+    | .tcrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x120 else none
+    | .mairEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x140 else none
+    | .smcrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x1F0 else none
+    | .vbarEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x250 else none
+    | .elrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x230 else none
+    | .spsrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x160 else none
+    | .esrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x138 else none
+    | .farEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x220 else none
+    | .contextidrEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x108 else none
+    | .afsr0El12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x128 else none
+    | .afsr1El12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x130 else none
+    | .amairEl12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x148 else none
     | .farEl1 => if nv1 then some 0x220 else none
     | .elrEl1 => if nv1 then some 0x230 else none
     | .vbarEl1 => if nv1 then some 0x250 else none
@@ -5181,6 +5211,21 @@ def sysRegClass : SysRegId → SysRegClass
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .rcwMaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .ttbr0El12 | .ttbr1El12
+  | .sctlrEl12
+  | .sctlr2El12
+  | .cpacrEl12
+  | .tcrEl12
+  | .mairEl12
+  | .smcrEl12
+  | .vbarEl12
+  | .elrEl12
+  | .spsrEl12
+  | .esrEl12
+  | .farEl12
+  | .contextidrEl12
+  | .afsr0El12
+  | .afsr1El12
+  | .amairEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
@@ -7816,8 +7861,28 @@ def isTtbrEl12Reg : SysRegId → Bool
   | .ttbr0El12 | .ttbr1El12 => true
   | _ => false
 
+/-- All VHE EL12 EL1-bank alias registers modeled by the common access rules. -/
+def isVheEl12Alias : SysRegId → Bool
+  | .ttbr0El12 | .ttbr1El12 => true
+  | .sctlrEl12 => true
+  | .sctlr2El12 => true
+  | .cpacrEl12 => true
+  | .tcrEl12 => true
+  | .mairEl12 => true
+  | .smcrEl12 => true
+  | .vbarEl12 => true
+  | .elrEl12 => true
+  | .spsrEl12 => true
+  | .esrEl12 => true
+  | .farEl12 => true
+  | .contextidrEl12 => true
+  | .afsr0El12 => true
+  | .afsr1El12 => true
+  | .amairEl12 => true
+  | _ => false
+
 def ttbrEl12UndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
-  if !isTtbrEl12Reg id then false
+  if !isVheEl12Alias id then false
   else
     let el := m.sys.currentEl
     if el == .el0 then true
@@ -7826,7 +7891,7 @@ def ttbrEl12UndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
     else true
 
 def ttbrEl12TrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
-  if !isTtbrEl12Reg id then .none
+  if !isVheEl12Alias id then .none
   else if m.sys.currentEl == .el1 then
     if effectiveHcrNvx m == (5 : UInt32) then .none else .toEl2
   else .none
@@ -7977,7 +8042,14 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .tpidr2El0 then tpidr2TrapTarget m
-  else if isTtbrEl12Reg id then ttbrEl12TrapTarget m id
+  else if id == .cpacrEl12 then
+    if el == .el2 && effectiveHcrE2H m &&
+        (m.sys.cptrEl3 &&& cptrTcpacBit) != 0 then .toEl3
+    else ttbrEl12TrapTarget m id
+  else if id == .sctlr2El12 then
+    if el == .el2 && effectiveHcrE2H m && !isSctlr2El2Enabled m then .toEl3
+    else ttbrEl12TrapTarget m id
+  else if isVheEl12Alias id then ttbrEl12TrapTarget m id
   else if isA32BankedSpsr id then a32BankedSpsrTrapTarget m id
   else if isAmuSysReg id then amuTrapTarget m id isWrite
   else if isAmuVoffSysReg id then amuVoffTrapTarget m id
