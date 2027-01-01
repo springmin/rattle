@@ -379,6 +379,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .gpccrEl3 => gpccrValue m
   | .gptbrEl3 => gptbrValue m
   | .gpcbwEl3 => m.sys.fgt2.gpcbwEl3 &&& gpcbwFieldMask
+  | .hdbssbrEl2 => hdbssbrWritableValue m.sys.fgt2.hdbssbrEl2
+  | .hdbssprodEl2 => m.sys.fgt2.hdbssprodEl2 &&& hdbssProdMask
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -1205,6 +1207,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         gptbrEl3 := v &&& gptbrWritableMaskForGpccr (gpccrValue m) } } }
   | .gpcbwEl3 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with gpcbwEl3 := v &&& gpcbwFieldMask } } }
+  | .hdbssbrEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with hdbssbrEl2 := hdbssbrWritableValue v } } }
+  | .hdbssprodEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with hdbssprodEl2 := v &&& hdbssProdMask } } }
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat
@@ -1455,6 +1461,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
+  else if isHdbssSysReg id && hdbssUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if isRmeSysReg id && rmeUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isHacdbsSysReg id && hacdbsUndefinedAccess m id then

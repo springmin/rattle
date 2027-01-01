@@ -188,6 +188,9 @@ structure Fgt2Regs where
   gpccrEl3 : UInt64 := 0
   gptbrEl3 : UInt64 := 0
   gpcbwEl3 : UInt64 := 0
+  /-- FEAT_HDBSS hardware dirty state tracking structure storage. -/
+  hdbssbrEl2 : UInt64 := 0
+  hdbssprodEl2 : UInt64 := 0
   /-- FEAT_TRBE trace buffer register storage. -/
   trblimitrEl1 : UInt64 := 0
   trbbaserEl1 : UInt64 := 0
@@ -325,7 +328,7 @@ structure IdExtRegs where
   idAa64Pfr2El1 : UInt64 := 0x100000110
   idAa64Isar3El1 : UInt64 := 0x112
   idAa64Mmfr4El1 : UInt64 := 0
-  idAa64Mmfr1El1 : UInt64 := 0x100000011112
+  idAa64Mmfr1El1 : UInt64 := 0x100000011114
   idAa64Mmfr2El1 : UInt64 := 0x11102111111
   idAa64Zfr0El1 : UInt64 := 0x0010000100111112
   idAa64Smfr0El1 : UInt64 := 0
@@ -1617,6 +1620,7 @@ def nv2Amair2El1Offset : UInt64 := 0x288
 /-- FEAT_HACDBS controls, register masks and NV2 offsets. -/
 def scrHacdbsenBit : UInt64 := (1 : UInt64) <<< 61
 def scrGpfBit : UInt64 := (1 : UInt64) <<< 48
+def scrHdbssenBit : UInt64 := (1 : UInt64) <<< 60
 def hacdbsEnBit : UInt64 := (1 : UInt64) <<< 11
 def hacdbsSzMask : UInt64 := 0xF
 def hacdbsBaddrMask : UInt64 := 0x00FFFFFFFFFFF000
@@ -1630,6 +1634,17 @@ def gpccrL0gptszEncoded : UInt64 := (0x4 : UInt64) <<< 20
 def gpccrWritableMask : UInt64 := 0x000000003F0BFFEF
 def gptbrFieldMask : UInt64 := 0x00000FFFFFFFFFFF
 def gpcbwFieldMask : UInt64 := 0x000000FF03FFFFFF
+/-- FEAT_HDBSS dirty-state tracking structure constants. -/
+def hdbssBaddrMask : UInt64 := 0x00FFFFFFFFFFF000
+def hdbssSzMask : UInt64 := 0xF
+def hdbssProdMask : UInt64 := 0xFC07FFFF
+def hdbssProdFscMask : UInt64 := 0xFC000000
+def hdbssProdIndexMask : UInt64 := 0x7FFFF
+def hdbssFscExternalAbort : UInt64 := 0x40000000
+def hdbssFscGpf : UInt64 := 0xA0000000
+def vtcrEl2HdbssBit : UInt64 := (1 : UInt64) <<< 45
+def nv2HdbssbrOffset : UInt64 := 0x2E0
+def nv2HdbssprodOffset : UInt64 := 0x300
 /-- FEAT_MEC controls and MECID storage constants. -/
 def scrMecenBit : UInt64 := (1 : UInt64) <<< 49
 def tcr2Amec0Bit : UInt64 := (1 : UInt64) <<< 12
@@ -3026,6 +3041,8 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
         else none
     | .hacdbsbrEl2 => some nv2HacdbsbrOffset
     | .hacdbsconsEl2 => some nv2HacdbsconsOffset
+    | .hdbssbrEl2 => some nv2HdbssbrOffset
+    | .hdbssprodEl2 => some nv2HdbssprodOffset
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -4756,7 +4773,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
-  | .hacdbsbrEl2 | .hacdbsconsEl2
+  | .hacdbsbrEl2 | .hacdbsconsEl2 | .hdbssbrEl2 | .hdbssprodEl2
   | .amevcntvoff0 _ | .amevcntvoff1 _
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hafgrtrEl2
@@ -5796,6 +5813,65 @@ def gpcEnabled (m : MachineState) : Bool :=
 def gpcFaultRoutesToEl3 (m : MachineState) : Bool :=
   (m.sys.scrEl3 &&& scrGpfBit) != 0 && m.sys.currentEl != .el3
 
+/-- FEAT_HDBSS hardware dirty state tracking structure registers. -/
+def isHdbssSysReg : SysRegId → Bool
+  | .hdbssbrEl2 | .hdbssprodEl2 => true
+  | _ => false
+
+def hdbssUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isHdbssSysReg id then false
+  else
+    let el := m.sys.currentEl
+    let nvx := effectiveHcrNvx m
+    match el with
+    | .el0 => true
+    | .el1 => (nvx &&& (1 : UInt32)) == 0
+    | .el2 => false
+    | .el3 => false
+
+def hdbssTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let nvx := effectiveHcrNvx m
+  if !isHdbssSysReg id then .none
+  else if el == .el1 then
+    if (nvx &&& (1 : UInt32)) != 0 && (nvx &&& (4 : UInt32)) == 0 then
+      .toEl2
+    else .none
+  else if el == .el2 then
+    if (m.sys.scrEl3 &&& scrHdbssenBit) == 0 then .toEl3 else .none
+  else .none
+
+def hdbssBaddrMaskForSz (sz : UInt64) : UInt64 :=
+  if sz == 0 then hdbssBaddrMask
+  else if sz <= 9 then
+    hdbssBaddrMask &&& ~~~(((1 : UInt64) <<< (sz + (12 : UInt64))) - 1)
+  else hdbssBaddrMask
+
+def hdbssbrWritableValue (v : UInt64) : UInt64 :=
+  let sz := v &&& hdbssSzMask
+  (v &&& hdbssBaddrMaskForSz sz) ||| sz
+
+def hdbssBaseAddress (m : MachineState) : UInt64 :=
+  hdbssbrWritableValue m.sys.fgt2.hdbssbrEl2 &&& hdbssBaddrMask
+
+def hdbssEnabled (m : MachineState) : Bool :=
+  (m.sys.scrEl3 &&& scrHdbssenBit) != 0
+
+def hdbssVtcrEffective (m : MachineState) : Bool :=
+  hdbssEnabled m && (m.sys.vtcrEl2 &&& vtcrEl2HdbssBit) != 0
+
+def hdbssTranslationActive (m : MachineState) : Bool :=
+  hdbssVtcrEffective m &&
+    (m.sys.vtcrEl2 &&& vtcrEl2HaBit) != 0 &&
+    (m.sys.vtcrEl2 &&& vtcrEl2HdBit) != 0
+
+def hdbssProdFsc (m : MachineState) : UInt64 :=
+  m.sys.fgt2.hdbssprodEl2 &&& hdbssProdFscMask
+
+def hdbssProdIndex (m : MachineState) : UInt64 :=
+  m.sys.fgt2.hdbssprodEl2 &&& hdbssProdIndexMask
+
 def isTrfcrReg : SysRegId → Bool
   | .trfcrEl1 | .trfcrEl2 | .trfcrEl12 => true
   | _ => false
@@ -6737,6 +6813,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isAieReg id then aieTrapTarget m id isWrite
   else if isMecSysReg id then mecTrapTarget m id isWrite
   else if isHacdbsSysReg id then hacdbsTrapTarget m id isWrite
+  else if isHdbssSysReg id then hdbssTrapTarget m id isWrite
   else if isRmeSysReg id then rmeTrapTarget m id isWrite
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id

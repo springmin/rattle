@@ -165,6 +165,8 @@ pub data SysRegId : Type 0 where
   gpccrEl3 : SysRegId
   gptbrEl3 : SysRegId
   gpcbwEl3 : SysRegId
+  hdbssbrEl2 : SysRegId
+  hdbssprodEl2 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -539,6 +541,8 @@ sysRegCode hacdbsconsEl2 = 0xD53C23A0
 sysRegCode gpccrEl3 = 0xD53E21C0
 sysRegCode gptbrEl3 = 0xD53E2180
 sysRegCode gpcbwEl3 = 0xD53E21A0
+sysRegCode hdbssbrEl2 = 0xD53C2340
+sysRegCode hdbssprodEl2 = 0xD53C2360
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1924,6 +1928,29 @@ abbrev pub gptbrFieldMask : ℕ
 gptbrFieldMask = 0x00000FFFFFFFFFFF
 abbrev pub gpcbwFieldMask : ℕ
 gpcbwFieldMask = 0x000000FF03FFFFFF
+-- FEAT_HDBSS hardware dirty state tracking structure constants.
+abbrev pub scrHdbssenBit : ℕ
+scrHdbssenBit = 0x1000000000000000
+abbrev pub hdbssBaddrMask : ℕ
+hdbssBaddrMask = 0x00FFFFFFFFFFF000
+abbrev pub hdbssSzMask : ℕ
+hdbssSzMask = 0xF
+abbrev pub hdbssProdMask : ℕ
+hdbssProdMask = 0xFC07FFFF
+abbrev pub hdbssProdFscMask : ℕ
+hdbssProdFscMask = 0xFC000000
+abbrev pub hdbssProdIndexMask : ℕ
+hdbssProdIndexMask = 0x7FFFF
+abbrev pub hdbssFscExternalAbort : ℕ
+hdbssFscExternalAbort = 0x40000000
+abbrev pub hdbssFscGpf : ℕ
+hdbssFscGpf = 0xA0000000
+abbrev pub vtcrEl2HdbssBit : ℕ
+vtcrEl2HdbssBit = 0x200000000000
+abbrev pub nv2HdbssbrOffset : ℕ
+nv2HdbssbrOffset = 0x2E0
+abbrev pub nv2HdbssprodOffset : ℕ
+nv2HdbssprodOffset = 0x300
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ

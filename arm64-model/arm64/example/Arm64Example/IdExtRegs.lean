@@ -41,7 +41,7 @@ def idExtProfileCheck : Bool :=
   ((n2.idAa64Isar2El1 >>> 16) &&& 0xF) == 1 &&
   ((n2.idAa64Isar2El1 >>> 20) &&& 0xF) == 1 &&
   ((n2.idAa64Isar2El1 >>> 48) &&& 0xF) == 1 &&
-  n2.idAa64Mmfr1El1 == 0x100000011112 &&
+  n2.idAa64Mmfr1El1 == 0x100000011114 &&
   ((n2.idAa64Mmfr1El1 >>> 44) &&& 0xF) == 1 &&
   n2.idAa64Mmfr2El1 == 0x11102111111 &&
   n2.idAa64Zfr0El1 == 0x0010000100111112 &&
@@ -80,7 +80,7 @@ theorem id_ext_applied_system_and_readonly :
     readSysReg idExtApplied .idAa64Pfr2El1 == 0x100000110 &&
     readSysReg idExtApplied .idAa64Isar3El1 == 0x112 &&
     readSysReg idExtApplied .idAa64Mmfr4El1 == 0 &&
-    readSysReg idExtApplied .idAa64Mmfr1El1 == 0x100000011112 &&
+    readSysReg idExtApplied .idAa64Mmfr1El1 == 0x100000011114 &&
     readSysReg idExtApplied .idAa64Mmfr2El1 == 0x11102111111 &&
     readSysReg idExtApplied .idAa64Smfr0El1 == 0 &&
     (writeSysReg idExtApplied .idAa64Pfr1El1 0).idExt ==

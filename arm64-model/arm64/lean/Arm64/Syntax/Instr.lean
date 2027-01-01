@@ -1240,6 +1240,7 @@ inductive SysRegId where
   | vmecidPEl2 | vmecidAEl2 | mecidRlAEl3 | mecidrEl2
   | hacdbsbrEl2 | hacdbsconsEl2
   | gpccrEl3 | gptbrEl3 | gpcbwEl3
+  | hdbssbrEl2 | hdbssprodEl2
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1508,6 +1509,8 @@ def SysRegId.code : SysRegId → UInt32
   | .gpccrEl3 => 0xD53E21C0
   | .gptbrEl3 => 0xD53E2180
   | .gpcbwEl3 => 0xD53E21A0
+  | .hdbssbrEl2 => 0xD53C2340
+  | .hdbssprodEl2 => 0xD53C2360
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380

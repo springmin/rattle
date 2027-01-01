@@ -65,7 +65,7 @@ check_n2:
     cmp x1, #0
     b.ne fail
     mrs x1, id_aa64mmfr1_el1
-    movz x2, #4370
+    movz x2, #4372
     movk x2, #1, lsl #16
     movk x2, #0x1000, lsl #32
     cmp x1, x2

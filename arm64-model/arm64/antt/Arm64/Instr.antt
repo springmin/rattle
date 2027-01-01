@@ -6043,7 +6043,7 @@ idAa64Mmfr1AfpShift = 44
 abbrev pub chipNeoverseN2Isar2 : ℕ
 chipNeoverseN2Isar2 = 0x1000000111110
 abbrev pub chipNeoverseN2Mmfr1 : ℕ
-chipNeoverseN2Mmfr1 = 0x100000011112
+chipNeoverseN2Mmfr1 = 0x100000011114
 
 -- FEAT_AMUv1 activity monitor register codes, configuration values and traps.
 abbrev pub amuAmcrEl0Code : ℕ
