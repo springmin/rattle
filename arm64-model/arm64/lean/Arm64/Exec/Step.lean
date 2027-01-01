@@ -11707,6 +11707,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.mteAddSubG _ _ _ _ _) => false
   | .smeZtOp (.mteIrg _ _ _) => false
   | .smeZtOp (.mteGmi _ _ _) => false
+  | .smeZtOp (.mteSubp _ _ _ _) => false
   | .smeZtOp (.mteMem _ _ _ _ _ _) => false
   | .smeZtOp (.mteStgp _ _ _ _ _ _) => false
   | .smeZtOp (.cpaAdd _ _ _ _) => false
@@ -14471,6 +14472,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let mask' := mask |||
                     ((1 : UInt64) <<< UInt64.ofNat tag.toNat)
                   .running (next.setReg rd mask' false)
+              | .mteSubp setFlags rd rn rm =>
+                  let signExtend56 (v : UInt64) : UInt64 :=
+                    let low := v &&& 0x00FFFFFFFFFFFFFF
+                    if ((v >>> 55) &&& 1) != 0 then
+                      low ||| 0xFF00000000000000
+                    else low
+                  let a := signExtend56 (s.getReg rn true)
+                  let b := signExtend56 (s.getReg rm true)
+                  let res := a - b
+                  let next1 := next.setReg rd res false
+                  .running
+                    (if setFlags then next1.setFlags (Flags.ofSub a b) else next1)
               | .mteMem kind post pre imm9 rt rn =>
                   let base := s.getReg rn true
                   let offset := UInt64.ofInt (sextBits imm9 9 * 16)

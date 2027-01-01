@@ -3692,6 +3692,13 @@ def encode (i : Instr) : UInt32 :=
                   else (0x9AC01400 : UInt32) |||
                     (rm.val.toUInt32 <<< 16) |||
                     (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+              | .mteSubp setFlags rd rn rm =>
+                  if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if setFlags then 0xBAC00000 else 0x9AC00000
+                    base ||| (rm.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .mteMem kind post pre imm9 rt rn =>
                   if (post && pre) || imm9 > 0x1FF ||
                       rt.val >= 32 || rn.val >= 32 then 0

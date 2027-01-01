@@ -647,6 +647,7 @@ inductive SmeZtOp where
   | mteAddSubG (isSub : Bool) (imm6 imm4 : UInt32) (rd rn : Reg)
   | mteIrg (rd rn rm : Reg)
   | mteGmi (rd rn rm : Reg)
+  | mteSubp (setFlags : Bool) (rd rn rm : Reg)
   | mteMem (kind : MteMemKind) (post pre : Bool) (imm9 : UInt32)
       (rt rn : Reg)
   | mteStgp (post pre : Bool) (simm7 : UInt32) (rt rt2 rn : Reg)

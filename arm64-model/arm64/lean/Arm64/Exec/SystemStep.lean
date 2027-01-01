@@ -1308,6 +1308,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .mteAddSubG _ _ _ _ _ => none
       | .mteIrg _ _ _ => none
       | .mteGmi _ _ _ => none
+      | .mteSubp _ _ _ _ => none
       | .mteMem _ _ _ _ _ _ => none
       | .mteStgp _ _ _ _ _ _ => none
       | .pauth op _ _ _ =>

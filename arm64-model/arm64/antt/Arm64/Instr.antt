@@ -739,6 +739,7 @@ pub data Instr : Type 0 where
   mteAddSubG : Bool → ℕ → ℕ → Reg → Reg → Instr
   mteIrg : Reg → Reg → Reg → Instr
   mteGmi : Reg → Reg → Reg → Instr
+  mteSubp : Bool → Reg → Reg → Reg → Instr
   mteMem : ℕ → Bool → Bool → ℕ → Reg → Reg → Instr
   mteStgp : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   pauth : PauthOp → Reg → Reg → Reg → Instr
@@ -4143,6 +4144,18 @@ mteIrgBase = 0x9AC01000
 
 abbrev pub mteGmiBase : ℕ
 mteGmiBase = 0x9AC01400
+
+abbrev pub mteSubpBase : ℕ
+mteSubpBase = 0x9AC00000
+
+abbrev pub mteSubpsBase : ℕ
+mteSubpsBase = 0xBAC00000
+
+abbrev pub mteSubpRmShift : ℕ
+mteSubpRmShift = 0x10
+
+abbrev pub mteSubpRnShift : ℕ
+mteSubpRnShift = 5
 
 abbrev pub mteTagRegMask : ℕ
 mteTagRegMask = 0xFFE0FC00
