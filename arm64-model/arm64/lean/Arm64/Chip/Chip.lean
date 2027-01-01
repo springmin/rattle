@@ -31,6 +31,7 @@ inductive ChipFeature where
   | atomics | dotprod | bf16 | i8mm
   | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc | rprfm | faminmax | cpa
   | afp | rpres | tlbiw | amu | amuV1p1 | mpam | brbe | spe | rme | hdbss | spmu
+  | fp8
 deriving DecidableEq, Repr, Inhabited
 
 def defaultChip : Chip := .neoverseN2
@@ -115,7 +116,7 @@ def Chip.features : Chip → List ChipFeature
        .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
        .lse128, .mops, .fpmr, .rng, .hbc, .rprfm, .faminmax, .cpa,
        .afp, .rpres, .tlbiw, .amu, .amuV1p1, .mpam, .brbe, .spe, .rme, .hdbss,
-       .spmu]
+       .spmu, .fp8]
   | .ampereAltra =>
       [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
   | .fujitsuA64fx =>
@@ -191,6 +192,7 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
   let dfr0 : UInt64 := 0x6 ||| bit (has .brbe) 52 ||| bit (has .spe) 32
   let dfr1 : UInt64 := if has .spmu then (2 : UInt64) <<< 32 else 0
   let dfr2 : UInt64 := if has .spe then 0x0000000000110000 else 0
+  let fpfr0 : UInt64 := if has .fp8 then 0xF0000003 else 0
   { idAa64Pfr1El1 := pfr1
     idAa64Dfr0El1 := dfr0
     idAa64Dfr1El1 := dfr1
@@ -203,7 +205,8 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
     idAa64Mmfr1El1 := mmfr1
     idAa64Mmfr2El1 := 0x11102111111
     idAa64Zfr0El1 := zfr0
-    idAa64Smfr0El1 := smfr0 }
+    idAa64Smfr0El1 := smfr0
+    idAa64Fpfr0El1 := fpfr0 }
 
 /-- Implementation cache line size in bytes. -/
 def Chip.cacheLineBytes : Chip → Nat
@@ -260,6 +263,7 @@ def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
   | .idAa64Afr0El1 => some c.idExtRegs.idAa64Afr0El1
   | .idAa64Afr1El1 => some c.idExtRegs.idAa64Afr1El1
   | .idAfr0El1 => some c.idExtRegs.idAfr0El1
+  | .idAa64Fpfr0El1 => some c.idExtRegs.idAa64Fpfr0El1
   | .revidrEl1 => some 0
   | .aidrEl1 => some 0
   | .smidrEl1 => some 0

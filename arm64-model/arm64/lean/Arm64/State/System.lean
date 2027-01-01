@@ -392,6 +392,7 @@ structure IdExtRegs where
   idAa64Afr0El1 : UInt64 := 0
   idAa64Afr1El1 : UInt64 := 0
   idAfr0El1 : UInt64 := 0
+  idAa64Fpfr0El1 : UInt64 := 0xF0000003
 deriving DecidableEq, Repr, Inhabited
 
 /-- System registers needed by the initial EL1 exception/MMU model. -/
@@ -4962,7 +4963,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Dfr1El1 | .idAa64Dfr2El1 | .idAa64Isar1El1 | .idAa64Isar2El1
   | .idAa64Pfr2El1 | .idAa64Isar3El1 | .idAa64Mmfr4El1
   | .idAa64Mmfr1El1 | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
-  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1
+  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
   | .idPfr0El1 | .impDefCrn11El1 | .impDefCrn15El1
   | .lorSaEl1 | .lorEaEl1 | .lorNEl1 | .lorCEl1 | .lorIdEl1
@@ -6535,7 +6536,7 @@ def isScrTid3Reg : SysRegId → Bool
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Pfr2El1
   | .idAa64Isar3El1 | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
-  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 => true
+  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1 => true
   | _ => false
 
 def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
@@ -7588,7 +7589,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
            id == .idAa64Mmfr1El1 || id == .idAa64Mmfr2El1 ||
            id == .idAa64Zfr0El1 || id == .idAa64Smfr0El1 ||
            id == .idAa64Afr0El1 || id == .idAa64Afr1El1 ||
-           id == .idAfr0El1) &&
+           id == .idAfr0El1 || id == .idAa64Fpfr0El1) &&
           (m.sys.hcrEl2 &&& hcrTid3Bit) != 0 then .toEl2
       else if el == .el1 &&
           (id == .revidrEl1 || id == .aidrEl1 || id == .smidrEl1) &&
