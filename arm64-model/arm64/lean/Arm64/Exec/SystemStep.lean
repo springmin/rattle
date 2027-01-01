@@ -540,8 +540,8 @@ def parEl1Fsc (f : TranslationFault) : UInt32 :=
   | .accessFlagAt level => leveled 0x08 0x08 0x08 level
   | .permissionAt level => leveled 0x0C 0x0C 0x0C level
 
-/-- PAR_EL1 value for a successful AT translation. -/
-def parEl1SuccessValue (m : MachineState) (mair pa attrs : UInt64) : UInt64 :=
+/-- PAR_EL1 low-word success fields shared by 64-bit and D128 formats. -/
+def parEl1SuccessLow (m : MachineState) (mair attrs : UInt64) : UInt64 :=
   let effMair := if attrs == 0 then 0 else mair
   let attr := mairByte effMair (decodeMemAttributes attrs).attrIndx.toNat
   let sh : UInt64 :=
@@ -549,8 +549,15 @@ def parEl1SuccessValue (m : MachineState) (mair pa attrs : UInt64) : UInt64 :=
         attr == (0x44 : UInt8) || attr == (0x40 : UInt8) then 2
     else (attrs >>> 8) &&& 3
   let ns : UInt64 := if m.sys.security != .secure then parEl1NsBit else 0
-  parEl1LpaeBit ||| (pa &&& (0x0000FFFFFFFFF000 : UInt64)) ||| ns |||
-    (attr.toUInt64 <<< 56) ||| (sh <<< 7)
+  parEl1LpaeBit ||| ns ||| (attr.toUInt64 <<< 56) ||| (sh <<< 7)
+
+/-- PAR_EL1 64-bit-format success value with PA in bits [51:12]. -/
+def parEl1SuccessValue (m : MachineState) (mair pa attrs : UInt64) : UInt64 :=
+  parEl1SuccessLow m mair attrs ||| (pa &&& (0x0000FFFFFFFFF000 : UInt64))
+
+/-- PAR_EL1 128-bit-format success high word: D128 bit and PA[55:12]. -/
+def parEl1D128SuccessHi (pa : UInt64) : UInt64 :=
+  parEl1D128Bit ||| (pa &&& (0x00FFFFFFFFFFF000 : UInt64))
 
 /-- PAR_EL1 value for a faulting AT translation (including stage-2 S bit). -/
 def parEl1FaultValue (f : TranslationFault) (isStage2 : Bool) : UInt64 :=
@@ -672,29 +679,57 @@ def executeAtOp (m : MachineState) (s : State) (op : AtOp) (rt : Reg) : MachineS
     let access : AccessType := if op.isWrite then .write else .read
     let priv := op.priv
     let targetEl := op.targetEl
+    let mS1 : MachineState := { m' with sys := { m'.sys with currentEl := targetEl } }
+    let s1D128 := d128Enabled mS1
+    let stage2Active := ((m.sys.hcrEl2 &&& hcrVmBit) != 0) && m.sys.vttbrEl2 != 0
+    let s2D128 := (m.sys.vtcrEl2 &&& vtcrEl2D128Bit) != 0
+    let par128 :=
+      if op.usesStage2 then
+        if stage2Active then s2D128 else s1D128
+      else s1D128
     let (tr1, mem1) := translateAtStage1Update m' targetEl va access priv op.usesPan
     let m1 := { m' with cpu := { s with mem := mem1 } }
     match tr1 with
     | .fault f =>
-        { m1 with sys := { m1.sys with
-            fgt2 := { m1.sys.fgt2 with parEl1 := parEl1FaultValue f false } } }
+        let par := parEl1FaultValue f false
+        let hi := if par128 then parEl1D128Bit else 0
+        { m1 with
+            sys := { m1.sys with
+              fgt2 := { m1.sys.fgt2 with parEl1 := par } },
+            sys128 := { m1.sys128 with parEl1Hi := hi } }
     | .ok gpa attrs1 =>
         let mair := if targetEl == .el3 then m1.sys.mairEl3
                     else if targetEl == .el2 then m1.sys.mairEl2
                     else m1.sys.mairEl1
         if !op.usesStage2 then
-          { m1 with sys := { m1.sys with fgt2 := { m1.sys.fgt2 with
-              parEl1 := parEl1SuccessValue m1 mair gpa attrs1 } } }
+          let par :=
+            if par128 then parEl1SuccessLow m1 mair attrs1
+            else parEl1SuccessValue m1 mair gpa attrs1
+          let hi := if par128 then parEl1D128SuccessHi gpa else 0
+          { m1 with
+              sys := { m1.sys with
+                fgt2 := { m1.sys.fgt2 with parEl1 := par } },
+              sys128 := { m1.sys128 with parEl1Hi := hi } }
         else
           let (tr2, mem2) := translateAtStage2Update m1 gpa access priv
           let m2 := { m1 with cpu := { m1.cpu with mem := mem2 } }
           match tr2 with
           | .fault f2 =>
-              { m2 with sys := { m2.sys with fgt2 := { m2.sys.fgt2 with
-                  parEl1 := parEl1FaultValue f2 true } } }
+              let par := parEl1FaultValue f2 true
+              let hi := if par128 then parEl1D128Bit else 0
+              { m2 with
+                  sys := { m2.sys with
+                    fgt2 := { m2.sys.fgt2 with parEl1 := par } },
+                  sys128 := { m2.sys128 with parEl1Hi := hi } }
           | .ok pa _ =>
-              { m2 with sys := { m2.sys with fgt2 := { m2.sys.fgt2 with
-                  parEl1 := parEl1SuccessValue m2 mair pa attrs1 } } }
+              let par :=
+                if par128 then parEl1SuccessLow m2 mair attrs1
+                else parEl1SuccessValue m2 mair pa attrs1
+              let hi := if par128 then parEl1D128SuccessHi pa else 0
+              { m2 with
+                  sys := { m2.sys with
+                    fgt2 := { m2.sys.fgt2 with parEl1 := par } },
+                  sys128 := { m2.sys128 with parEl1Hi := hi } }
 
 /-- Per-instruction non-streaming SVE classification: some true when an SVE
     `MiscOp` requires CheckNonStreamingSVEEnabled (FA64 in streaming mode),

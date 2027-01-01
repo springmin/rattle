@@ -1745,6 +1745,8 @@ abbrev pub rcwSmaskWritableMask : ℕ
 rcwSmaskWritableMask = 0xFFFC00000003FFFE
 abbrev pub ttbr128HiWritableMask : ℕ
 ttbr128HiWritableMask = 0xFF0000
+abbrev pub parEl1D128Bit : ℕ
+parEl1D128Bit = 1
 abbrev pub rmrEl3RrBit : ℕ
 rmrEl3RrBit = 2
 abbrev pub rmrEl3Aa64Bit : ℕ

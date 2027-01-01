@@ -584,6 +584,7 @@ structure SysReg128State where
   ttbr0El2Hi : UInt64 := 0
   ttbr1El2Hi : UInt64 := 0
   vttbrEl2Hi : UInt64 := 0
+  parEl1Hi : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A processor core state paired with its EL1 system-register state and local devices. -/
@@ -2368,6 +2369,8 @@ def rcwSmaskHiWritableMask : UInt64 := 0x9E7BF01FF8000000
 /-- FEAT_D128 TTBR/VTTBR 128-bit high-word writable mask:
     bits [23:16] are BADDR[55:48]; all other bits are RES0. -/
 def ttbr128HiWritableMask : UInt64 := 0x00FF0000
+/-- PAR_EL1 128-bit format bit (register bit 64, high-word bit 0). -/
+def parEl1D128Bit : UInt64 := 1
 
 /-- Reset management registers: RMR_EL3 RR bit, RAO/WI AA64 bit, and the
     implementation-defined aligned RVBAR_EL3 reset vector address. -/
@@ -5526,6 +5529,7 @@ def fgtReadBit? : SysRegId → Option Nat
   | .mairEl1 => some 24
   | .midrEl1 => some 25
   | .mpidrEl1 => some 26
+  | .parEl1 => some 27
   | .revidrEl1 => some 28
   | .sctlrEl1 | .sctlr2El1 => some 29
   | .accdataEl1 => some 50
@@ -5578,6 +5582,7 @@ def fgtWriteBit? : SysRegId → Option Nat
   | .lorNEl1 => some 22
   | .lorSaEl1 => some 23
   | .mairEl1 => some 24
+  | .parEl1 => some 27
   | .sctlrEl1 | .sctlr2El1 => some 29
   | .accdataEl1 => some 50
   | .gcscre0El1 | .gcsprEl0 => some 52
@@ -7779,7 +7784,8 @@ def a32BankedSpsrTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarge
     therefore has no MRRS/MSRR 128-bit view. -/
 def isSysReg128Supported : SysRegId → Bool
   | .rcwMaskEl1 | .rcwSmaskEl1
-  | .ttbr0El1 | .ttbr1El1 | .ttbr0El2 | .ttbr1El2 | .vttbrEl2 => true
+  | .ttbr0El1 | .ttbr1El1 | .ttbr0El2 | .ttbr1El2 | .vttbrEl2
+  | .parEl1 => true
   | _ => false
 
 def isTtbr128Reg : SysRegId → Bool
@@ -7825,6 +7831,7 @@ def readSysReg128High (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ttbr0El2 => m.sys128.ttbr0El2Hi &&& ttbr128HiWritableMask
   | .ttbr1El2 => m.sys128.ttbr1El2Hi &&& ttbr128HiWritableMask
   | .vttbrEl2 => m.sys128.vttbrEl2Hi &&& ttbr128HiWritableMask
+  | .parEl1 => m.sys128.parEl1Hi
   | _ => 0
 
 def writeSysReg128High (m : MachineState) (id : SysRegId)
@@ -7845,6 +7852,7 @@ def writeSysReg128High (m : MachineState) (id : SysRegId)
       ttbr1El2Hi := hi &&& ttbr128HiWritableMask } }
   | .vttbrEl2 => { m with sys128 := { m.sys128 with
       vttbrEl2Hi := hi &&& ttbr128HiWritableMask } }
+  | .parEl1 => { m with sys128 := { m.sys128 with parEl1Hi := hi } }
   | _ => m
 
 def sysReg128TrapTarget (m : MachineState) (id : SysRegId)
@@ -7892,6 +7900,16 @@ def sysReg128TrapTarget (m : MachineState) (id : SysRegId)
     if el == .el1 then
       if (effectiveHcrNvx m &&& (5 : UInt32)) == (5 : UInt32) then .none
       else .toEl2
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3 else .none
+    else .none
+  else if id == .parEl1 then
+    if el == .el1 then
+      let fgtTraps := fgtActive m && fgtSystemRegTrapBit m id isWrite
+      if fgtTraps then .toEl2
+      else if (effectiveHcrxEl2 m &&& hcrxD128enBit) == 0 then .toEl2
+      else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+      else .none
     else if el == .el2 then
       if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3 else .none
     else .none
