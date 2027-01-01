@@ -376,6 +376,14 @@ structure MteRegs where
   tfsrEl1 : UInt64 := 0
   tfsrEl0 : UInt64 := 0
   tfsrEl3 : UInt64 := 0
+  /-- FEAT_MPAM_PE_BW_CTRL bandwidth control registers (grouped here for
+      constructor field-arity limits). -/
+  mpambw0El1 : UInt64 := 0
+  mpambw1El1 : UInt64 := 0
+  mpambwSmEl1 : UInt64 := 0
+  mpambw2El2 : UInt64 := 0
+  mpambw3El3 : UInt64 := 0
+  mpambwCapEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 
@@ -1048,6 +1056,18 @@ def mpam2EnMpamSmBit : UInt64 := (1 : UInt64) <<< 50
 def mpam2WritableLowMask : UInt64 := 0x0007FFFFFFFFFFFF
 def mpamSmWritableMask : UInt64 := 0x0000FF00FFFF0000
 def mpamHcrTrapIdrBit : UInt64 := (1 : UInt64) <<< 31
+
+/-- FEAT_MPAM_PE_BW_CTRL registers/fields and writable masks. -/
+def mpambwIdrValue : UInt64 := 0x10
+def mpambw2TrapIdrBit : UInt64 := (1 : UInt64) <<< 52
+def mpambw2Trap0Bit : UInt64 := (1 : UInt64) <<< 51
+def mpambw2Trap1Bit : UInt64 := (1 : UInt64) <<< 50
+def mpambw2TrapSmBit : UInt64 := (1 : UInt64) <<< 49
+def mpambw3NTrapLowerBit : UInt64 := (1 : UInt64) <<< 49
+def mpambwCtrlWritableMask : UInt64 := 0x60000000FFFFFFFF
+def mpambw2WritableMask : UInt64 := 0x601E0000FFFFFFFF
+def mpambw3WritableMask : UInt64 := 0x60020000FFFFFFFF
+def mpambwCapWritableMask : UInt64 := 0x40000000FFFFFFFF
 def mpamHcrWritableMask : UInt64 := 0x80000103
 def mpamVpmvWritableMask : UInt64 := 0xF
 def mpamHcrEl0VpmenBit : UInt64 := 1
@@ -3286,6 +3306,9 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .vsesrEl2 => some 0x508
     | .vsttbrEl2 => some 0x30
     | .vstcrEl2 => some 0x48
+    | .mpambwCapEl2 => some 0x910
+    | .mpambw1El1 =>
+        if effectiveHcrNvx m == (7 : UInt32) then some 0x908 else none
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -4154,6 +4177,7 @@ def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
     | .scxtnumEl1 => .scxtnumEl2
     | .contextidrEl1 => .contextidrEl2
     | .ttbr1El1 => .ttbr1El2
+    | .mpambw1El1 => .mpambw2El2
     | .afsr0El1 => .afsr0El2
     | .afsr1El1 => .afsr1El2
     | .amairEl1 => .amairEl2
@@ -4991,6 +5015,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .spmintensetEl1 | .spmintenclrEl1 | .spmscrEl1 | .spmSpec .cgcr _
   | .pmbmarEl1 | .pmsdsfrEl1 | .disrEl1
   | .cntpsCtlEl1 | .cntpsCvalEl1 | .cntpsTvalEl1
+  | .mpambwIdrEl1 | .mpambw0El1 | .mpambw1El1 | .mpambwSmEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1 | .smpriEl1
   | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
@@ -5033,6 +5058,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2
   | .sctlrMaskEl2 | .actlrMaskEl2 | .cptrMaskEl2 | .sctlr2MaskEl2
   | .tcrMaskEl2 | .tcr2MaskEl2 | .ttbr1El2 | .vsttbrEl2 | .vstcrEl2
+  | .mpambwCapEl2 | .mpambw2El2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -5061,7 +5087,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .mair2El3 | .amair2El3 | .mecidRlAEl3 | .gpccrEl3 | .gptbrEl3
   | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3
   | .afsr0El3 | .afsr1El3 | .amairEl3
-  | .actlrEl3 | .mfarEl3 | .vdisrEl3 | .vsesrEl3 => .el3
+  | .actlrEl3 | .mfarEl3 | .vdisrEl3 | .vsesrEl3
+  | .mpambw3El3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -7521,6 +7548,45 @@ def vstEl2TrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
       (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
   else .none
 
+/-- FEAT_MPAM_PE_BW_CTRL bandwidth control registers. -/
+def isMpambwSysReg : SysRegId → Bool
+  | .mpambwIdrEl1 | .mpambwCapEl2 | .mpambwSmEl1
+  | .mpambw0El1 | .mpambw1El1 | .mpambw2El2 | .mpambw3El3 => true
+  | _ => false
+
+def mpambwUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isMpambwSysReg id then false
+  else
+    let el := m.sys.currentEl
+    if el == .el0 then true
+    else if id == .mpambw3El3 then el != .el3
+    else if el == .el1 && (id == .mpambwCapEl2 || id == .mpambw2El2) then
+      (effectiveHcrNvx m &&& (1 : UInt32)) == 0
+    else false
+
+def mpambwLowerTrapsToEl3 (m : MachineState) : Bool :=
+  ((m.sys.fgt2.mpam3El3 &&& mpam3TrapLowerBit) != 0) ||
+    ((m.sys.mte.mpambw3El3 &&& mpambw3NTrapLowerBit) == 0)
+
+def mpambwTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let bw2 := m.sys.mte.mpambw2El2
+  if !isMpambwSysReg id || el == .el3 then .none
+  else if el == .el1 || el == .el2 then
+    if mpambwLowerTrapsToEl3 m then .toEl3
+    else if el == .el1 && id == .mpambwIdrEl1 &&
+        (bw2 &&& mpambw2TrapIdrBit) == 0 then .toEl2
+    else if el == .el1 && id == .mpambw0El1 &&
+        (bw2 &&& mpambw2Trap0Bit) == 0 then .toEl2
+    else if el == .el1 && id == .mpambw1El1 &&
+        (bw2 &&& mpambw2Trap1Bit) == 0 then .toEl2
+    else if el == .el1 && id == .mpambwSmEl1 &&
+        (bw2 &&& mpambw2TrapSmBit) == 0 then .toEl2
+    else if el == .el1 && id == .mpambwCapEl2 &&
+        (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
+    else .none
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -7560,6 +7626,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isSrmaskEl2Reg id then srmaskEl2TrapTarget m id isWrite
   else if isCntpsReg id then cntpsTrapTarget m id
   else if isVstEl2Reg id then vstEl2TrapTarget m id
+  else if isMpambwSysReg id then mpambwTrapTarget m id
   else
   match mdcrDebugTrapTarget? m id with
   | some target => target

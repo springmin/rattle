@@ -221,6 +221,13 @@ pub data SysRegId : Type 0 where
   cntpsTvalEl1 : SysRegId
   vsttbrEl2 : SysRegId
   vstcrEl2 : SysRegId
+  mpambwIdrEl1 : SysRegId
+  mpambwCapEl2 : SysRegId
+  mpambwSmEl1 : SysRegId
+  mpambw0El1 : SysRegId
+  mpambw1El1 : SysRegId
+  mpambw2El2 : SysRegId
+  mpambw3El3 : SysRegId
   idAa64Dfr1El1 : SysRegId
   idAa64Dfr2El1 : SysRegId
   oslarEl1 : SysRegId
@@ -655,6 +662,13 @@ sysRegCode cntpsCvalEl1 = 0xD53FE240
 sysRegCode cntpsTvalEl1 = 0xD53FE200
 sysRegCode vsttbrEl2 = 0xD53C2600
 sysRegCode vstcrEl2 = 0xD53C2640
+sysRegCode mpambwIdrEl1 = 0xD538A4A0
+sysRegCode mpambwCapEl2 = 0xD53CA5C0
+sysRegCode mpambwSmEl1 = 0xD538A5E0
+sysRegCode mpambw0El1 = 0xD538A5A0
+sysRegCode mpambw1El1 = 0xD538A580
+sysRegCode mpambw2El2 = 0xD53CA580
+sysRegCode mpambw3El3 = 0xD53EA580
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -2177,6 +2191,27 @@ abbrev pub scrStBit : ℕ
 scrStBit = 0x800
 abbrev pub scrEel2Bit : ℕ
 scrEel2Bit = 0x40000
+-- FEAT_MPAM_PE_BW_CTRL constants.
+abbrev pub mpambwIdrValue : ℕ
+mpambwIdrValue = 0x10
+abbrev pub mpambw2TrapIdrBit : ℕ
+mpambw2TrapIdrBit = 0x10000000000000
+abbrev pub mpambw2Trap0Bit : ℕ
+mpambw2Trap0Bit = 0x8000000000000
+abbrev pub mpambw2Trap1Bit : ℕ
+mpambw2Trap1Bit = 0x4000000000000
+abbrev pub mpambw2TrapSmBit : ℕ
+mpambw2TrapSmBit = 0x2000000000000
+abbrev pub mpambw3NTrapLowerBit : ℕ
+mpambw3NTrapLowerBit = 0x2000000000000
+abbrev pub mpambwCtrlWritableMask : ℕ
+mpambwCtrlWritableMask = 0x60000000FFFFFFFF
+abbrev pub mpambw2WritableMask : ℕ
+mpambw2WritableMask = 0x601E0000FFFFFFFF
+abbrev pub mpambw3WritableMask : ℕ
+mpambw3WritableMask = 0x60020000FFFFFFFF
+abbrev pub mpambwCapWritableMask : ℕ
+mpambwCapWritableMask = 0x40000000FFFFFFFF
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ
