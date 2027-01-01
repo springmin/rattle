@@ -386,6 +386,8 @@ structure MteRegs where
   mpambwCapEl2 : UInt64 := 0
   /-- FEAT_THE RCWMASK_EL1 storage (grouped here for arity). -/
   rcwMaskEl1 : UInt64 := 0
+  /-- RMR_EL3 reset request state (AA64 is RAO/WI). -/
+  rmrEl3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 
@@ -2299,6 +2301,12 @@ def hfgwtrEl2ValidMask : UInt64 := 0xFFF7BAFFE9DB39FB
     bits [49:18] and bit [0] are RES0; RCWMASK_EL1 bit [52] is RES0. -/
 def rcwMaskWritableMask : UInt64 := 0xFFEC00000003FFFE
 def rcwSmaskWritableMask : UInt64 := 0xFFFC00000003FFFE
+
+/-- Reset management registers: RMR_EL3 RR bit, RAO/WI AA64 bit, and the
+    implementation-defined aligned RVBAR_EL3 reset vector address. -/
+def rmrEl3RrBit : UInt64 := 2
+def rmrEl3Aa64Bit : UInt64 := 1
+def rvbarEl3ResetAddress : UInt64 := 0
 def hdfgrtrEl2ValidMask : UInt64 := 0xFFFDFB3FFFCFFEFF
 def hdfgwtrEl2ValidMask : UInt64 := 0x73F7763BBFBFFDBF
 def hfgitrEl2ValidMask : UInt64 := 0xDFFFFFFFFFFFFFFF
@@ -5005,7 +5013,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpctEl0 | .cntpctssEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvctssEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
   | .dczidEl0 | .ctrEl0 | .rndr | .rndrrs => .el0
-  | .gmidEl1 | .parEl1 => .el1
+  | .gmidEl1 | .parEl1 | .rmrEl1 | .rvbarEl1 => .el1
   | .midrEl1 | .mpidrEl1 | .spsel
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1
   | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Dfr1El1 | .idAa64Dfr2El1 | .idAa64Isar1El1 | .idAa64Isar2El1
@@ -5086,7 +5094,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
   | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
-  | .contextidrEl2 | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 | .dbgvcr32El2 => .el2
+  | .contextidrEl2 | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 | .dbgvcr32El2
+  | .rmrEl2 | .rvbarEl2 => .el2
   | .scrEl3 | .vbarEl3 | .elrEl3 | .spsrEl3 | .esrEl3 | .farEl3
   | .sctlrEl3 | .sctlr2El3 | .ttbr0El3 | .tcrEl3 | .mairEl3 | .cptrEl3 | .smcrEl3 | .zcrEl3
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
@@ -5095,7 +5104,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3
   | .afsr0El3 | .afsr1El3 | .amairEl3
   | .actlrEl3 | .mfarEl3 | .vdisrEl3 | .vsesrEl3
-  | .mpambw3El3 => .el3
+  | .mpambw3El3 | .rmrEl3 | .rvbarEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -7595,6 +7604,23 @@ def mpambwTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
         (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
     else .none
   else .none
+
+/-- Reset management registers RMR_EL1/2/3 and RVBAR_EL1/2/3.  The model's
+    highest implemented EL is EL3, so only RMR_EL3 and RVBAR_EL3 are present;
+    RVBAR_EL3 has no MSR encoding and writes are UNDEFINED. -/
+def isResetMgmtReg : SysRegId → Bool
+  | .rmrEl1 | .rmrEl2 | .rmrEl3 | .rvbarEl1 | .rvbarEl2 | .rvbarEl3 => true
+  | _ => false
+
+def resetMgmtUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  if !isResetMgmtReg id then false
+  else
+    match id with
+    | .rmrEl1 | .rmrEl2 | .rvbarEl1 | .rvbarEl2 => true
+    | .rmrEl3 => m.sys.currentEl != .el3
+    | .rvbarEl3 => m.sys.currentEl != .el3 || isWrite
+    | _ => false
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=

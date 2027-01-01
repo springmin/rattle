@@ -645,6 +645,9 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .tpidrEl3 => m.sys.fgt2.tpidrEl3
   | .scxtnumEl3 => m.sys.fgt2.scxtnumEl3
   | .vbarEl3 => m.sys.vbarEl3
+  | .rmrEl3 => (m.sys.mte.rmrEl3 &&& rmrEl3RrBit) ||| rmrEl3Aa64Bit
+  | .rvbarEl3 => rvbarEl3ResetAddress
+  | .rmrEl1 | .rmrEl2 | .rvbarEl1 | .rvbarEl2 => 0
   | .elrEl3 => m.sys.elrEl3
   | .spsrEl3 => packPState m.sys.spsrEl3
   | .esrEl3 => m.sys.esrEl3.toUInt64
@@ -1681,6 +1684,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .scxtnumEl3 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with scxtnumEl3 := v } } }
   | .vbarEl3 => { m with sys := { m.sys with vbarEl3 := v } }
+  | .rmrEl3 => { m with sys := { m.sys with mte :=
+      { m.sys.mte with rmrEl3 := v &&& rmrEl3RrBit } } }
+  | .rvbarEl3 | .rmrEl1 | .rmrEl2 | .rvbarEl1 | .rvbarEl2 => m
   | .elrEl3 => { m with sys := { m.sys with elrEl3 := v } }
   | .spsrEl3 =>
       let p := m.sys.spsrEl3
@@ -1805,6 +1811,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     some (raiseUndefinedInstruction { m with cpu := s })
   else if (id == .rcwSmaskEl1 || id == .rcwMaskEl1) &&
       m.sys.currentEl == .el0 then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isResetMgmtReg id && resetMgmtUndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .disrEl1 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
