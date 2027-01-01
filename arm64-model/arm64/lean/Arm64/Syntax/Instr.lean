@@ -1256,6 +1256,7 @@ inductive SysRegId where
   | afsr0El2 | afsr1El2 | afsr0El3 | afsr1El3 | amairEl2 | amairEl3
   | actlrEl2 | actlrEl3 | hpfarEl2 | mfarEl3 | pfarEl2
   | disrEl1 | vdisrEl2 | vdisrEl3 | vsesrEl2 | vsesrEl3
+  | hacrEl2 | idAa64Afr0El1 | idAa64Afr1El1 | idAfr0El1
   | idAa64Dfr1El1 | idAa64Dfr2El1
 deriving DecidableEq, Repr, Inhabited
 
@@ -1576,6 +1577,10 @@ def SysRegId.code : SysRegId → UInt32
   | .vdisrEl3 => 0xD53EC120
   | .vsesrEl2 => 0xD53C5260
   | .vsesrEl3 => 0xD53E5260
+  | .hacrEl2 => 0xD53C11E0
+  | .idAa64Afr0El1 => 0xD5380580
+  | .idAa64Afr1El1 => 0xD53805A0
+  | .idAfr0El1 => 0xD5380160
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380

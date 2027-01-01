@@ -298,6 +298,8 @@ structure Fgt2Regs where
   vdisrEl3 : UInt64 := 0
   vsesrEl2 : UInt64 := 0
   vsesrEl3 : UInt64 := 0
+  /-- HACR_EL2 hypervisor auxiliary control register. -/
+  hacrEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -380,6 +382,9 @@ structure IdExtRegs where
   idAa64Dfr2El1 : UInt64 := 0x0000000000110000
   idAa64Zfr0El1 : UInt64 := 0x0010000100111112
   idAa64Smfr0El1 : UInt64 := 0
+  idAa64Afr0El1 : UInt64 := 0
+  idAa64Afr1El1 : UInt64 := 0
+  idAfr0El1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- System registers needed by the initial EL1 exception/MMU model. -/
@@ -4950,6 +4955,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Dfr1El1 | .idAa64Dfr2El1 | .idAa64Isar1El1 | .idAa64Isar2El1
   | .idAa64Pfr2El1 | .idAa64Isar3El1 | .idAa64Mmfr4El1
   | .idAa64Mmfr1El1 | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
+  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
   | .idPfr0El1 | .impDefCrn11El1 | .impDefCrn15El1
   | .lorSaEl1 | .lorEaEl1 | .lorNEl1 | .lorCEl1 | .lorIdEl1
@@ -4998,7 +5004,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
-  | .pfarEl2 | .vdisrEl2 | .vsesrEl2
+  | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -6519,7 +6525,8 @@ def isScrTid3Reg : SysRegId → Bool
   | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Dfr1El1 | .idAa64Dfr2El1
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Pfr2El1
   | .idAa64Isar3El1 | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
-  | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1 => true
+  | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
+  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 => true
   | _ => false
 
 def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
@@ -7354,7 +7361,7 @@ def pmuServicePending (m : MachineState) : MachineState :=
 /-- AFSR0/1_EL2, AMAIR_EL2 and AFSR0/1_EL3, AMAIR_EL3 register family. -/
 def isAuxFaultEl2Reg : SysRegId → Bool
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
-  | .pfarEl2 | .vdisrEl2 | .vsesrEl2 => true
+  | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2 => true
   | _ => false
 
 def isAuxFaultEl3Reg : SysRegId → Bool
@@ -7533,7 +7540,9 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
            id == .idAa64Isar1El1 || id == .idAa64Isar2El1 ||
            id == .idAa64Pfr2El1 || id == .idAa64Isar3El1 || id == .idAa64Mmfr4El1 ||
            id == .idAa64Mmfr1El1 || id == .idAa64Mmfr2El1 ||
-           id == .idAa64Zfr0El1 || id == .idAa64Smfr0El1) &&
+           id == .idAa64Zfr0El1 || id == .idAa64Smfr0El1 ||
+           id == .idAa64Afr0El1 || id == .idAa64Afr1El1 ||
+           id == .idAfr0El1) &&
           (m.sys.hcrEl2 &&& hcrTid3Bit) != 0 then .toEl2
       else if el == .el1 &&
           (id == .revidrEl1 || id == .aidrEl1 || id == .smidrEl1) &&

@@ -55,6 +55,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .vdisrEl3 => m.sys.fgt2.vdisrEl3
   | .vsesrEl2 => m.sys.fgt2.vsesrEl2
   | .vsesrEl3 => m.sys.fgt2.vsesrEl3
+  | .hacrEl2 => m.sys.fgt2.hacrEl2
   | .zcrEl1 => m.sys.zcrEl1
   | .zcrEl2 => m.zcrEl2
   | .zcrEl3 => m.zcrEl3
@@ -141,6 +142,9 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .idAa64Mmfr2El1 => m.idExt.idAa64Mmfr2El1
   | .idAa64Zfr0El1 => m.idExt.idAa64Zfr0El1
   | .idAa64Smfr0El1 => m.idExt.idAa64Smfr0El1
+  | .idAa64Afr0El1 => m.idExt.idAa64Afr0El1
+  | .idAa64Afr1El1 => m.idExt.idAa64Afr1El1
+  | .idAfr0El1 => m.idExt.idAfr0El1
   | .revidrEl1 => m.sys.revidrEl1
   | .aidrEl1 => m.sys.aidrEl1
   | .smidrEl1 => m.sys.smidrEl1
@@ -723,6 +727,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2 with vsesrEl2 := v &&& vsesrSyndromeMask } } }
   | .vsesrEl3 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with vsesrEl3 := v &&& vsesrSyndromeMask } } }
+  | .hacrEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with hacrEl2 := v } } }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .zcrEl2 => { m with zcrEl2 := v &&& smcrLenMask }
   | .zcrEl3 => { m with zcrEl3 := v &&& smcrLenMask }
@@ -889,6 +895,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Pfr2El1 | .idAa64Isar3El1
   | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
+  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1 | .idPfr0El1
   | .ctrEl0 | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 => m
   | .ichVtrEl2 | .ichMisrEl2 | .ichEisrEl2 | .ichElrsrEl2 => m
