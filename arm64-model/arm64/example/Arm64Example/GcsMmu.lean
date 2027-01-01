@@ -332,9 +332,10 @@ abbrev gcsGuestState (mem : Memory) (el : ExceptionLevel) (gcs : GcsRegs)
                  pstate := { el := el, spSel := true, i := true }
                  vbarEl1 := 0x500000, vbarEl2 := 0x800000
                  sctlrEl1 := 1, ttbr0El1 := 0x1000
-                 scrEl3 := scrGcsenBit ||| scrHxenBit
-                 hcrEl2 := 1, hcrxEl2 := hcrxGcsenBit
-                 fgt2 := { gcs := gcs } } }
+                 scrEl3 := scrGcsenBit ||| scrHxenBit ||| scrTcr2enBit
+                 hcrEl2 := 1, hcrxEl2 := hcrxGcsenBit ||| hcrxTcr2enBit
+                 fgt2 := { gcs := gcs,
+                           s1pie := { tcr2El1 := tcr2PnchBit } } } }
     el2 := { hcrEl2 := 1, vbarEl2 := 0x800000, vttbrEl2 := 0x30000,
              vtcrEl2 := vtcr, inGuest := true }
     vgic := {}
@@ -420,6 +421,14 @@ theorem gcs_stage2_vtcr_gcsh_assuredonly :
     let vNoS10 := gcsGuestState memNoS1 .el1 cfg 0xAAAA 0 0 0
       (vtcrEl2AssuredOnlyBit ||| vtcrEl2GcshBit)
     let vNoS1 := gcsGuestStep vNoS10
+    -- Disabling TCR2_EL1.PnCH makes descriptor bit[52] the Contiguous bit,
+    -- not the Protected bit, so the stage-1 assured marker is absent.
+    let vPnchBase := gcsGuestState mem .el1 cfg 0xAAAA 0 0 0 vtcrOk
+    let vPnchOff0 := { vPnchBase with host := { vPnchBase.host with
+      sys := { vPnchBase.host.sys with
+        fgt2 := { vPnchBase.host.sys.fgt2 with
+          s1pie := { vPnchBase.host.sys.fgt2.s1pie with tcr2El1 := 0 } } } } }
+    let vPnchOff := gcsGuestStep vPnchOff0
     -- At EL0 privilege is EL0, so GCSH does not require AssuredOnly; but a
     -- stage-2 AssuredOnly leaf still requires the stage-1 assured marker.
     let cfg0 : GcsRegs :=
@@ -445,6 +454,10 @@ theorem gcs_stage2_vtcr_gcsh_assuredonly :
     vFault.el2.esrEl2 = (0x9000004F : UInt32) ∧
     vNoS1.host.sys.currentEl = .el2 ∧
     vNoS1.el2.esrEl2 = (0x9000004F : UInt32) ∧
+    vPnchOff.host.sys.currentEl = .el2 ∧
+    vPnchOff.host.cpu.pc = 0x800400 ∧
+    vPnchOff.el2.inGuest = false ∧
+    vPnchOff.el2.esrEl2 = (0x9000004F : UInt32) ∧
     vEl0.host.sys.currentEl = .el0 ∧
     vEl0.host.cpu.pc = 0x400004 ∧
     vEl0.host.cpu.mem.read64 0x81038 = 0xAAAA ∧
@@ -486,4 +499,41 @@ theorem gcs_stage2_implicit_bl_ret :
     mFault.el2.esrEl2 = (0x90000044 : UInt32) ∧
     mFault.host.sys.fgt2.gcs.gcsprEl1 = 0x10040 ∧
     mFault.host.cpu.getReg (x 30) = 0 := by
+  native_decide
+
+theorem s1_perm_config_pnch_routing :
+    let el1On : MachineState :=
+      { sys := { currentEl := .el1,
+                 scrEl3 := scrTcr2enBit ||| scrHxenBit,
+                 hcrxEl2 := hcrxTcr2enBit,
+                 fgt2 := { s1pie := { tcr2El1 := tcr2PnchBit } } } }
+    let el2On : MachineState :=
+      { sys := { currentEl := .el2, scrEl3 := scrTcr2enBit,
+                 fgt2 := { s1pie := { tcr2El2 := tcr2PnchBit } } } }
+    let el3On : MachineState :=
+      { sys := { currentEl := .el3, tcrEl3 := tcr3PnchBit } }
+    let el1D128 : MachineState :=
+      { sys := { currentEl := .el1,
+                 scrEl3 := scrTcr2enBit ||| scrHxenBit,
+                 hcrxEl2 := hcrxTcr2enBit,
+                 fgt2 := { s1pie :=
+                   { tcr2El1 := tcr2D128Bit ||| tcr2PnchBit } } } }
+    let mem := Memory.zero.write64 0x1000 0x2003
+    let mem := mem.write64 0x2000 0x3003
+    let mem := mem.write64 0x3000 0x34003
+    let mem := mem.write64 0x34080
+      ((0x80000 : UInt64) ||| (0x403 : UInt64) ||| ((1 : UInt64) <<< 52))
+    let cfgOn : S1PermConfig := { pnch := true }
+    let cfgOff : S1PermConfig := {}
+    let attrsOf : TranslationResult → UInt64
+      | .ok _ a => a
+      | .fault _ => 0
+    (s1PermConfig el1On).pnch = true ∧
+    (s1PermConfig el2On).pnch = true ∧
+    (s1PermConfig el3On).pnch = true ∧
+    (s1PermConfig el1D128).pnch = false ∧
+    ((attrsOf (translateAccessWithConfig .g4k 0x1000 mem 0x10000
+      .read .kernel false false false cfgOn) &&& stage1AssuredBit) != 0) ∧
+    ((attrsOf (translateAccessWithConfig .g4k 0x1000 mem 0x10000
+      .read .kernel false false false cfgOff) &&& stage1AssuredBit) == 0) := by
   native_decide

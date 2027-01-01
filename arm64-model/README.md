@@ -1005,6 +1005,12 @@ Implemented in `arm64/lean`:
   failure N=1/Z=0/C=1/V=0, conditional memory write and SP base
   register, and protection control via TCR2_EL1/EL2.PnCH bit 0 and
   TCR_EL3.PnCH bit 34, tested in Arm64Example/Rcw.lean,
+  FEAT_THE 64-bit stage-1 PnCH protected-bit translation gating: descriptor
+  bit[52] contributes the modeled stage-1 assured marker only when the
+  active regime's TCR2_EL1/EL2 or TCR_EL3 PnCH is enabled, so disabling PnCH
+  turns bit[52] back into the Contiguous bit and causes VTCR_EL2.AssuredOnly
+  stage-2 GCS checks to reject the access, tested in
+  Arm64Example/GcsMmu.lean,
   Reset management registers RMR_EL1/RMR_EL2/RMR_EL3 (codes
   0xD538C040/0xD53CC040/0xD53EC040) and RVBAR_EL1/RVBAR_EL2/RVBAR_EL3
   (codes 0xD538C020/0xD53CC020/0xD53EC020): highest-EL=EL3 presence

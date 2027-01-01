@@ -104,6 +104,12 @@ def stage1DirtyStateBit : UInt64 := (1 : UInt64) <<< 7
 def stage2DirtyStateBit : UInt64 := (1 : UInt64) <<< 7
 def stage2AssuredOnlyBit : UInt64 := (1 : UInt64) <<< 58
 def stage1AssuredBit : UInt64 := (1 : UInt64) <<< 52
+
+/-- Stage-1 64-bit leaf attrs: descriptor bit[52] contributes the modeled
+    assured marker only when FEAT_THE PnCH makes it the Protected bit. -/
+private def s1LeafAttrs (d : UInt64) (pnch : Bool) : UInt64 :=
+  let attrs := leafAttrs d
+  if pnch then attrs else attrs &&& ~~~stage1AssuredBit
 def tcrHaBit : UInt64 := (1 : UInt64) <<< 39
 def tcrHdBit : UInt64 := (1 : UInt64) <<< 40
 def tcrSingleRangeHaBit : UInt64 := (1 : UInt64) <<< 21
@@ -205,6 +211,9 @@ structure S1PermConfig where
   /-- VMSAv9-128 forces permission indirection on and uses the 4-bit
       descriptor PI/PO index fields. -/
   d128 : Bool := false
+  /-- FEAT_THE Protected attribute enable (TCR2_EL1/EL2 or TCR_EL3 PnCH);
+      descriptor bit[52] is the Protected bit and not the Contiguous bit. -/
+  pnch : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 /-- Decoded indirect permission nibble (PIR/PIRE0 entry). -/
@@ -534,7 +543,7 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       else if !checkPermissionFull d access priv nv1 pan epan cfg then .fault .permission
       else
         let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
-        .ok pa (leafAttrs d)
+        .ok pa (s1LeafAttrs d cfg.pnch)
   | shift :: rest, table =>
       let d := readDescriptor mem table (tableIndex va indexBits shift)
       if !descValid d then .fault .invalidDescriptor
@@ -545,7 +554,7 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       else if !checkPermissionFull d access priv nv1 pan epan cfg then .fault .permission
       else
         let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
-        .ok pa (leafAttrs d)
+        .ok pa (s1LeafAttrs d cfg.pnch)
 
 /-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules, with
     FEAT_NV1 stage-1 permission interpretation and FEAT_PAN/PAN3 gates. -/
@@ -591,7 +600,7 @@ private def stage1LeafHw (mem : Memory) (descAddr : UInt64) (d : UInt64)
       let memFinal := if dFinal != d then mem.write64 descAddr dFinal else memAF
       let pa := (dFinal &&& outputAddrMask paMaskShift) |||
         (va &&& (((1 : UInt64) <<< UInt64.ofNat paMaskShift) - 1))
-      (.ok pa (leafAttrs dFinal), memFinal)
+      (.ok pa (s1LeafAttrs dFinal cfg.pnch), memFinal)
 
 /-- Generic stage-1 hardware AF/dirty walker for 4/16/64 KiB spaces.
     Leaf AF[10] is set with HA=1; table-descriptor AF is set when HAFT=1.

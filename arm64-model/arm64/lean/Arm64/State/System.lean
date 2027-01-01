@@ -3958,7 +3958,8 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
       pire0 := 0
       porPriv := s.porEl3
       porUser := 0
-      d128 := d128 }
+      d128 := d128
+      pnch := (effectiveTcrEl3 m &&& tcr3PnchBit) != 0 }
   else if m.sys.currentEl == .el2 ||
       (m.sys.currentEl == .el0 && elIsInHost m .el0) then
     let tcr2 := effectiveTcr2El2 m
@@ -3969,7 +3970,8 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
       pire0 := if scrPien then s.pire0El2 else 0
       porPriv := if scrPien then s.porEl2 else 0
       porUser := if scrPien then s.porEl0 else 0
-      d128 := d128 }
+      d128 := d128
+      pnch := (effectiveTcr2El2 m &&& tcr2PnchBit) != 0 }
   else
     let tcr2 := effectiveTcr2El1 m
     let nv1 := (effectiveHcrNvx m &&& (2 : UInt32)) != 0
@@ -3980,7 +3982,8 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
       pire0 := if scrPien && !nv1 then s.pire0El1 else 0
       porPriv := if scrPien then s.porEl1 else 0
       porUser := if scrPien then s.porEl0 else 0
-      d128 := d128 }
+      d128 := d128
+      pnch := (effectiveTcr2El1 m &&& tcr2PnchBit) != 0 }
 /-- Stage-2 permission configuration from VTCR_EL2, S2PIR_EL2 and S2POR_EL1. -/
 def s2PermConfig (m : MachineState) : S2PermConfig :=
   S2PermConfig.make ((m.sys.scrEl3 &&& scrPienBit) != 0)
