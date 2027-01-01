@@ -1364,6 +1364,7 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53C2740 then some .tcrMaskEl2
   else if base = 0xD53C2760 then some .tcr2MaskEl2
   else if base = 0xD53804E0 then some .idAa64Fpfr0El1
+  else if base = 0xD53C2020 then some .ttbr1El2
   else if base = 0xD5339C80 then some .spmzrEl0
   else if base >= 0xD533E000 && base <= 0xD533E1E0 then
     some (.spmSpec .evcntr (((base - 0xD533E000) >>> 5)))

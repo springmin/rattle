@@ -62,6 +62,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .sctlr2MaskEl2 => m.sys.fgt2.sctlr2MaskEl2
   | .tcrMaskEl2 => m.sys.fgt2.tcrMaskEl2
   | .tcr2MaskEl2 => m.sys.fgt2.tcr2MaskEl2
+  | .ttbr1El2 => m.sys.fgt2.ttbr1El2
   | .zcrEl1 => m.sys.zcrEl1
   | .zcrEl2 => m.zcrEl2
   | .zcrEl3 => m.zcrEl3
@@ -649,7 +650,7 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
-  | .afsr0El1 | .afsr1El1 | .amairEl1
+  | .afsr0El1 | .afsr1El1 | .amairEl1 | .ttbr1El1
   | .contextidrEl1 =>
       readSysRegRaw m (vheSysRegRedirect m id)
   | _ => readSysRegRaw m id
@@ -748,6 +749,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2 with tcrMaskEl2 := v } } }
   | .tcr2MaskEl2 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with tcr2MaskEl2 := v } } }
+  | .ttbr1El2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with ttbr1El2 := v } }, tlb := m.tlb.invalidateAll }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .zcrEl2 => { m with zcrEl2 := v &&& smcrLenMask }
   | .zcrEl3 => { m with zcrEl3 := v &&& smcrLenMask }
@@ -1683,7 +1686,7 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
-  | .afsr0El1 | .afsr1El1 | .amairEl1
+  | .afsr0El1 | .afsr1El1 | .amairEl1 | .ttbr1El1
   | .contextidrEl1 =>
       writeSysRegRaw m (vheSysRegRedirect m id) v
   | _ => writeSysRegRaw m id v

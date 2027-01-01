@@ -307,6 +307,8 @@ structure Fgt2Regs where
   sctlr2MaskEl2 : UInt64 := 0
   tcrMaskEl2 : UInt64 := 0
   tcr2MaskEl2 : UInt64 := 0
+  /-- FEAT_VHE TTBR1_EL2 translation table base register. -/
+  ttbr1El2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -4137,6 +4139,7 @@ def vheSysRegRedirect (m : MachineState) (id : SysRegId) : SysRegId :=
     | .cntkctlEl1 => .cnthctlEl2
     | .scxtnumEl1 => .scxtnumEl2
     | .contextidrEl1 => .contextidrEl2
+    | .ttbr1El1 => .ttbr1El2
     | .afsr0El1 => .afsr0El2
     | .afsr1El1 => .afsr1El2
     | .amairEl1 => .amairEl2
@@ -5014,7 +5017,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
   | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2
   | .sctlrMaskEl2 | .actlrMaskEl2 | .cptrMaskEl2 | .sctlr2MaskEl2
-  | .tcrMaskEl2 | .tcr2MaskEl2
+  | .tcrMaskEl2 | .tcr2MaskEl2 | .ttbr1El2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -7371,7 +7374,7 @@ def pmuServicePending (m : MachineState) : MachineState :=
 /-- AFSR0/1_EL2, AMAIR_EL2 and AFSR0/1_EL3, AMAIR_EL3 register family. -/
 def isAuxFaultEl2Reg : SysRegId → Bool
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
-  | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2 => true
+  | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2 | .ttbr1El2 => true
   | _ => false
 
 def isAuxFaultEl3Reg : SysRegId → Bool

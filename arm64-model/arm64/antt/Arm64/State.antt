@@ -215,6 +215,7 @@ pub data SysRegId : Type 0 where
   tcrMaskEl2 : SysRegId
   tcr2MaskEl2 : SysRegId
   idAa64Fpfr0El1 : SysRegId
+  ttbr1El2 : SysRegId
   idAa64Dfr1El1 : SysRegId
   idAa64Dfr2El1 : SysRegId
   oslarEl1 : SysRegId
@@ -643,6 +644,7 @@ sysRegCode sctlr2MaskEl2 = 0xD53C1460
 sysRegCode tcrMaskEl2 = 0xD53C2740
 sysRegCode tcr2MaskEl2 = 0xD53C2760
 sysRegCode idAa64Fpfr0El1 = 0xD53804E0
+sysRegCode ttbr1El2 = 0xD53C2020
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
