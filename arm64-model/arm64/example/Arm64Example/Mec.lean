@@ -34,7 +34,7 @@ theorem mec_constants_and_encodings :
     sctlr2El3WritableMask = 0x1E02 ∧
     tcr2Amec0Bit = 0x1000 ∧
     tcr2Amec1Bit = 0x2000 ∧
-    tcr2El2WritableMask = 0xF83E ∧
+    tcr2El2WritableMask = 0xF83F ∧
     tcrEl2A1Bit = 0x400000 ∧
     mecidWritableMask = 0xFFFF ∧
     mecidrEl2Widthm1 = 0xF ∧

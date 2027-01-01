@@ -3022,7 +3022,7 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
                 restartPc := threadRestartPc }
               current := (idx + 1) % threads.size
         | .halted c => return c.toNat.toUInt32
-        | .fault _ | .atOp _ _ _ =>
+        | .fault _ | .atOp _ _ _ | .rcw _ _ _ _ _ _ _ _ _ _ =>
             let info : SigInfo := {
               code := 1
               addr := st.pc

@@ -367,6 +367,12 @@ pub data GcsOp : Type 0 where
   ss1 : Reg → GcsOp
   ss2 : Reg → GcsOp
 
+pub data RcwOp : Type 0 where
+  set : RcwOp
+  clr : RcwOp
+  swp : RcwOp
+  cas : RcwOp
+
 pub data Crc32Kind : Type 0 where
   crc32b : Crc32Kind
   crc32h : Crc32Kind
@@ -747,6 +753,7 @@ pub data Instr : Type 0 where
   ldxp : ℕ → Bool → Reg → Reg → Reg → Instr
   stxp : ℕ → Bool → Reg → Reg → Reg → Reg → Instr
   lse128Op : ℕ → Bool → Bool → Reg → Reg → Reg → Instr
+  rcw : RcwOp → Bool → Bool → Bool → Bool → Reg → Reg → Reg → Reg → Instr
   ldapr : ℕ → Reg → Reg → Instr
   ldapur : ℕ → Bool → Bool → Reg → Reg → ℕ → Instr
   stlur : ℕ → Reg → Reg → ℕ → Instr
@@ -6417,3 +6424,71 @@ abbrev pub speContextEl2Header : ℕ
 speContextEl2Header = 0x65
 abbrev pub speContextDualRecordBytes : ℕ
 speContextDualRecordBytes = 48
+
+-- FEAT_THE RCW/RCWS instruction encodings and decode masks.
+abbrev pub rcw64Base : ℕ
+rcw64Base = 0x38200000
+abbrev pub rcw128Base : ℕ
+rcw128Base = 0x19200000
+abbrev pub rcwCasBase : ℕ
+rcwCasBase = 0x19200800
+abbrev pub rcw64Mask : ℕ
+rcw64Mask = 0x3F200C00
+abbrev pub rcw128Mask : ℕ
+rcw128Mask = 0xBF20FC00
+abbrev pub rcwCasMask : ℕ
+rcwCasMask = 0xBF20F800
+abbrev pub rcwSoftBit : ℕ
+rcwSoftBit = 0x40000000
+abbrev pub rcwAcquireBit : ℕ
+rcwAcquireBit = 0x800000
+abbrev pub rcwReleaseBit : ℕ
+rcwReleaseBit = 0x400000
+abbrev pub rcwOpShift : ℕ
+rcwOpShift = 12
+abbrev pub rcwClrOp : ℕ
+rcwClrOp = 9
+abbrev pub rcwSwpOp : ℕ
+rcwSwpOp = 10
+abbrev pub rcwSetOp : ℕ
+rcwSetOp = 11
+abbrev pub rcwCasBit : ℕ
+rcwCasBit = 0x400
+abbrev pub rcwRsShift : ℕ
+rcwRsShift = 16
+abbrev pub rcwRt2Shift : ℕ
+rcwRt2Shift = 16
+abbrev pub rcwRnShift : ℕ
+rcwRnShift = 5
+abbrev pub rcwRtShift : ℕ
+rcwRtShift = 0
+abbrev pub rcwSetEncoding : ℕ
+rcwSetEncoding = 0x3820B041
+abbrev pub rcwClrEncoding : ℕ
+rcwClrEncoding = 0x38209041
+abbrev pub rcwSwpEncoding : ℕ
+rcwSwpEncoding = 0x3820A041
+abbrev pub rcwCasEncoding : ℕ
+rcwCasEncoding = 0x19200841
+abbrev pub rcwSetPEncoding : ℕ
+rcwSetPEncoding = 0x1921B040
+abbrev pub rcwClrPEncoding : ℕ
+rcwClrPEncoding = 0x19219040
+abbrev pub rcwSwpPEncoding : ℕ
+rcwSwpPEncoding = 0x1921A040
+abbrev pub rcwCasPEncoding : ℕ
+rcwCasPEncoding = 0x19200C82
+abbrev pub rcwSetAcquireEncoding : ℕ
+rcwSetAcquireEncoding = 0x38A0B041
+abbrev pub rcwSetReleaseEncoding : ℕ
+rcwSetReleaseEncoding = 0x3860B041
+abbrev pub rcwSetAcquireReleaseEncoding : ℕ
+rcwSetAcquireReleaseEncoding = 0x38E0B041
+abbrev pub rcwsSetEncoding : ℕ
+rcwsSetEncoding = 0x7820B041
+abbrev pub rcwSetPAcquireEncoding : ℕ
+rcwSetPAcquireEncoding = 0x19A1B040
+abbrev pub rcwCasPAcquireEncoding : ℕ
+rcwCasPAcquireEncoding = 0x19A00C82
+abbrev pub rcwsSetPEncoding : ℕ
+rcwsSetPEncoding = 0x5921B040

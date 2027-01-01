@@ -4011,6 +4011,37 @@ def encode (i : Instr) : UInt32 :=
                       (if release then (1 : UInt32) <<< 22 else 0) |||
                       (rt2.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
                       (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .rcw op is128 soft acquire release rs rt rt2 rn =>
+                  if rs.val >= 32 || rt.val >= 32 || rt2.val >= 32 ||
+                      rn.val >= 32 then 0
+                  else
+                    let opc : UInt32 :=
+                      match op with
+                      | .clr => 9
+                      | .swp => 10
+                      | .set => 11
+                      | .cas => 0
+                    let common : UInt32 :=
+                      (if soft then (0x40000000 : UInt32) else 0) |||
+                      (if acquire then (0x00800000 : UInt32) else 0) |||
+                      (if release then (0x00400000 : UInt32) else 0)
+                    if op == .cas then
+                      if is128 && ((rs.val % 2) != 0 || (rt.val % 2) != 0) then 0
+                      else
+                        (0x19200800 : UInt32) ||| common |||
+                          (rs.val.toUInt32 <<< 16) |||
+                          (if is128 then (0x400 : UInt32) else 0) |||
+                          (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+                    else if is128 then
+                      if rt.val == 31 || rt2.val == 31 then 0
+                      else
+                        (0x19200000 : UInt32) ||| common |||
+                          (rt2.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
+                          (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+                    else
+                      (0x38200000 : UInt32) ||| common |||
+                        (rs.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
+                        (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .ldapr bits rt rn =>
                   if rt.val >= 32 || rn.val >= 32 ||
                       (bits != 8 && bits != 16 && bits != 32 && bits != 64) then 0

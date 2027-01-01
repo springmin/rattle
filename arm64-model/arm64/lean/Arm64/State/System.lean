@@ -1899,7 +1899,8 @@ def pmsfcrFdsBit : UInt64 := (1 : UInt64) <<< 4
 def scrMecenBit : UInt64 := (1 : UInt64) <<< 49
 def tcr2Amec0Bit : UInt64 := (1 : UInt64) <<< 12
 def tcr2Amec1Bit : UInt64 := (1 : UInt64) <<< 13
-def tcr2El2WritableMask : UInt64 := 0xF83E
+def tcr2PnchBit : UInt64 := 1
+def tcr2El2WritableMask : UInt64 := 0xF83F
 def tcrEl2A1Bit : UInt64 := (1 : UInt64) <<< 22
 def mecidWritableMask : UInt64 := 0xFFFF
 def mecidrEl2Widthm1 : UInt64 := 0xF
@@ -3822,10 +3823,12 @@ def tcr2PoeBit : UInt64 := (1 : UInt64) <<< 3
 def tcr2D128Bit : UInt64 := (1 : UInt64) <<< 5
 def tcr2DisCH0Bit : UInt64 := (1 : UInt64) <<< 14
 def tcr2DisCH1Bit : UInt64 := (1 : UInt64) <<< 15
-def tcr2WritableMask : UInt64 := 0xC83E
+def tcr2WritableMask : UInt64 := 0xC83F
+def tcr3PnchBit : UInt64 := (1 : UInt64) <<< 34
 def tcr3PieBit : UInt64 := (1 : UInt64) <<< 35
 def tcr3PoeBit : UInt64 := (1 : UInt64) <<< 36
 def tcr3D128Bit : UInt64 := (1 : UInt64) <<< 38
+def tcr3DsBit : UInt64 := (1 : UInt64) <<< 32
 def tcr3DisCH0Bit : UInt64 := (1 : UInt64) <<< 43
 def porWritableMask : UInt64 := 0xFFFFFFFF
 def cpacrE0poeBit : UInt64 := (1 : UInt64) <<< 29
@@ -3840,7 +3843,10 @@ def isTcr2El1Enabled (m : MachineState) : Bool :=
 /-- Effective TCR2_EL1 value (zero when TCR2_EL1 is not enabled). -/
 private def tcr2EffectiveBits (mask raw : UInt64) : UInt64 :=
   let v := raw &&& mask
-  if (v &&& tcr2D128Bit) != 0 then v ||| tcr2AieBit else v
+  if (v &&& tcr2D128Bit) != 0 then
+    (v &&& ~~~tcr2PnchBit) ||| tcr2PieBit ||| tcr2AieBit
+  else
+    v &&& ~~~(tcr2DisCH0Bit ||| tcr2DisCH1Bit)
 
 def effectiveTcr2El1 (m : MachineState) : UInt64 :=
   if isTcr2El1Enabled m then
@@ -3849,6 +3855,15 @@ def effectiveTcr2El1 (m : MachineState) : UInt64 :=
 def effectiveTcr2El2 (m : MachineState) : UInt64 :=
   if isTcr2El2Enabled m then
     tcr2EffectiveBits tcr2El2WritableMask m.sys.fgt2.s1pie.tcr2El2 else 0
+
+/-- Effective TCR_EL3 value with FEAT_D128-dependent fields: when D128=1,
+    PIE is RES1 and PnCH/DS are RES0; when D128=0, DisCH0 is RES0. -/
+def effectiveTcrEl3 (m : MachineState) : UInt64 :=
+  let v := m.sys.tcrEl3
+  if (v &&& tcr3D128Bit) != 0 then
+    (v &&& ~~~(tcr3PnchBit ||| tcr3DsBit)) ||| tcr3PieBit
+  else
+    v &&& ~~~tcr3DisCH0Bit
 
 /-- Effective stage-1 HAFDBS controls `(HA, HD, HAFT)` for the current
     translation regime. EL1/EL0 use TCR_EL1.HA[39]/HD[40] and

@@ -41,6 +41,8 @@ inductive Outcome where
   | atOp (s : State) (op : AtOp) (rt : Reg)
   | wait (s : State) (kind : WaitKind) (timeout : UInt64)
   | gcs (s : State) (op : GcsOp)
+  | rcw (s : State) (op : RcwOp) (is128 soft acquire release : Bool)
+      (rs rt rt2 rn : Reg)
 
 /-- Default DC ZVA block size (DCZID_EL0.BS = 4 gives 64 bytes). -/
 def dcZvaBlockBytes : Nat := 64
@@ -11732,6 +11734,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.st64b _ _) => false
   | .smeZtOp (.st64bv _ _ _) => false
   | .smeZtOp (.st64bv0 _ _ _) => false
+  | .smeZtOp (.rcw _ _ _ _ _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11781,6 +11784,9 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
   | .wait s kind timeout =>
       .wait { s with sve := { s.sve with vl := vl } } kind timeout
   | .gcs s op => .gcs { s with sve := { s.sve with vl := vl } } op
+  | .rcw s op is128 soft acquire release rs rt rt2 rn =>
+      .rcw { s with sve := { s.sve with vl := vl } }
+        op is128 soft acquire release rs rt rt2 rn
 
 /-- BTypeNext for an indirect BR/BRAA-family instruction. -/
 def btiBrNextBType (s : State) (rn : Reg) : UInt32 :=
@@ -13610,6 +13616,8 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     | .xaflag => next.flags.xaflag
                   .running (next.setFlags f)
               | .atOp op rt => .atOp next op rt
+              | .rcw op is128 soft acquire release rs rt rt2 rn =>
+                  .rcw next op is128 soft acquire release rs rt rt2 rn
               | .msrPstateImm field imm =>
                   let bit := (imm &&& 1) != 0
                   match field with

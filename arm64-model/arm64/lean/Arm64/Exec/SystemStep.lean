@@ -565,6 +565,181 @@ def parEl1FaultValue (f : TranslationFault) (isStage2 : Bool) : UInt64 :=
   parEl1LpaeBit ||| (1 : UInt64) ||| (fs <<< 1) |||
     (if isStage2 then parEl1S2FaultBit else 0)
 
+/-- FEAT_THE RCWCheck protection-enabled control: D128 enables Protection
+    unconditionally; otherwise TCR2_EL1/EL2.PnCH or TCR_EL3.PnCH selects it. -/
+def rcwProtectionEnabled (m : MachineState) : Bool :=
+  let el := m.sys.currentEl
+  if isD128EnabledAt m el then true
+  else
+    let regime : ExceptionLevel :=
+      if el == .el0 then
+        if elIsInHost m .el0 then .el2 else .el1
+      else el
+    match regime with
+    | .el1 => isTcr2El1Enabled m && (effectiveTcr2El1 m &&& tcr2PnchBit) != 0
+    | .el2 => isTcr2El2Enabled m && (effectiveTcr2El2 m &&& tcr2PnchBit) != 0
+    | .el3 => (effectiveTcrEl3 m &&& tcr3PnchBit) != 0
+    | .el0 => false
+
+def rcwEffectiveMask64 (raw : UInt64) : UInt64 :=
+  let rep : UInt64 :=
+    if (raw &&& ((1 : UInt64) <<< 17)) != 0 then
+      (0x0003FFFFFFFC0000 : UInt64)
+    else 0
+  ((raw &&& ~~~(0x0003FFFFFFFC0000 : UInt64)) ||| rep) &&&
+    ~~~(1 : UInt64)
+
+def rcwEffectiveSoftMask64 (m : MachineState) (raw : UInt64) : UInt64 :=
+  let v := rcwEffectiveMask64 raw
+  if rcwProtectionEnabled m then v &&& ~~~((1 : UInt64) <<< 52) else v
+
+def rcwEffectiveMask128 (lo hi : UInt64) : UInt64 × UInt64 :=
+  let rep : UInt64 :=
+    if (lo &&& ((1 : UInt64) <<< 16)) != 0 then
+      (0x00FFFFFFFFFE0000 : UInt64)
+    else 0
+  let lo1 := (lo &&& ~~~(0x00FFFFFFFFFE0000 : UInt64)) ||| rep
+  (lo1 &&& ~~~(0xFF00000000000003 : UInt64),
+    hi &&& ~~~(0x61800FE007FFFFFF : UInt64))
+
+def rcwEffectiveSoftMask128 (m : MachineState) (lo hi : UInt64) :
+    UInt64 × UInt64 :=
+  let (l, h) := rcwEffectiveMask128 lo hi
+  (l, h &&& ~~~((1 : UInt64) <<< 50))
+
+def rcwCheck64 (m : MachineState) (old new : UInt64) (soft : Bool) :
+    Bool × Bool :=
+  let p := rcwProtectionEnabled m
+  let mask := rcwEffectiveMask64 (m.sys.mte.rcwMaskEl1 &&& rcwMaskWritableMask)
+  let softMask := rcwEffectiveSoftMask64 m
+    (m.sys.fgt2.rcwSmaskEl1 &&& rcwSmaskWritableMask)
+  let oldProt := ((old >>> 52) &&& 1) != 0
+  let newProt := ((new >>> 52) &&& 1) != 0
+  let old0 := (old &&& 1) != 0
+  let new0 := (new &&& 1) != 0
+  let rcwStateFail :=
+    p && (if oldProt then (!newProt || old0 != new0) else newProt)
+  let rcwMaskFail :=
+    p && oldProt && old0 && (((new ^^^ old) &&& ~~~mask) != 0)
+  let rcwsStateFail :=
+    soft && (if old0 then !new0 else if !p || !oldProt then new0 else false)
+  let rcwsMaskFail :=
+    soft && old0 && (((new ^^^ old) &&& ~~~softMask) != 0)
+  (rcwStateFail || rcwMaskFail, rcwsStateFail || rcwsMaskFail)
+
+def rcwBit128 (lo hi : UInt64) (n : Nat) : Bool :=
+  if n < 64 then ((lo >>> UInt64.ofNat n) &&& 1) != 0
+  else ((hi >>> UInt64.ofNat (n - 64)) &&& 1) != 0
+
+def rcwDiffMasked128 (oldLo oldHi newLo newHi maskLo maskHi : UInt64) :
+    Bool :=
+  (((oldLo ^^^ newLo) &&& ~~~maskLo) != 0) ||
+    (((oldHi ^^^ newHi) &&& ~~~maskHi) != 0)
+
+def rcwCheck128 (m : MachineState) (oldLo oldHi newLo newHi : UInt64)
+    (soft : Bool) : Bool × Bool :=
+  let p := rcwProtectionEnabled m
+  let (maskLo, maskHi) := rcwEffectiveMask128
+    (m.sys.mte.rcwMaskEl1 &&& rcwMaskWritableMask)
+    (m.sys128.rcwMaskEl1Hi &&& rcwMaskHiWritableMask)
+  let (softLo, softHi) := rcwEffectiveSoftMask128 m
+    (m.sys.fgt2.rcwSmaskEl1 &&& rcwSmaskWritableMask)
+    (m.sys128.rcwSmaskEl1Hi &&& rcwSmaskHiWritableMask)
+  let oldProt := rcwBit128 oldLo oldHi 114
+  let newProt := rcwBit128 newLo newHi 114
+  let old0 := rcwBit128 oldLo oldHi 0
+  let new0 := rcwBit128 newLo newHi 0
+  let rcwStateFail :=
+    p && (if oldProt then (!newProt || old0 != new0) else newProt)
+  let rcwMaskFail :=
+    p && oldProt && old0 &&
+      rcwDiffMasked128 oldLo oldHi newLo newHi maskLo maskHi
+  let rcwsStateFail :=
+    soft && (if old0 then !new0 else if !p || !oldProt then new0 else false)
+  let rcwsMaskFail :=
+    soft && old0 &&
+      rcwDiffMasked128 oldLo oldHi newLo newHi softLo softHi
+  (rcwStateFail || rcwMaskFail, rcwsStateFail || rcwsMaskFail)
+
+/-- Execute FEAT_THE RCW/RCWS instruction family. -/
+def executeRcw (m : MachineState) (s : State) (op : RcwOp)
+    (is128 soft acquire release : Bool) (rs rt rt2 rn : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  let excBase : MachineState :=
+    { m' with cpu := { s with pc := m.cpu.pc } }
+  if is128 then
+    if !d128Enabled m' then raiseUndefinedInstruction excBase
+    else
+      let addr := s.getReg rn true
+      let oldLo := readLeAux s.mem addr 8 0
+      let oldHi := readLeAux s.mem (addr + 8) 8 0
+      let (newLo, newHi, cmpFail) :=
+        match op with
+        | .set =>
+            let vLo := s.getReg rt
+            let vHi := s.getReg rt2
+            (oldLo ||| vLo, oldHi ||| vHi, false)
+        | .clr =>
+            let vLo := s.getReg rt
+            let vHi := s.getReg rt2
+            (oldLo &&& ~~~vLo, oldHi &&& ~~~vHi, false)
+        | .swp =>
+            (s.getReg rt, s.getReg rt2, false)
+        | .cas =>
+            let cLo := s.getReg rs
+            let cHi := s.getReg (x (rs.val + 1))
+            let nLo := s.getReg rt
+            let nHi := s.getReg (x (rt.val + 1))
+            if oldLo == cLo && oldHi == cHi then (nLo, nHi, false)
+            else (oldLo, oldHi, true)
+      let (rcwFail, rcwsFail) :=
+        if cmpFail then (false, false)
+        else rcwCheck128 m' oldLo oldHi newLo newHi soft
+      let flags : Flags :=
+        if cmpFail then flagsOfNzcv 10
+        else flagsOfNzcv ((if rcwFail then 4 else 0) |||
+          (if rcwsFail then 0 else 2))
+      let writeNeeded := !cmpFail && !rcwFail && !rcwsFail
+      let mem' :=
+        if writeNeeded then
+          let m1 := writeLeAux s.mem addr newLo 8 0
+          writeLeAux m1 (addr + 8) newHi 8 0
+        else s.mem
+      let next0 := { s with mem := mem', flags := flags }
+      let next :=
+        match op with
+        | .cas =>
+            (next0.setReg rs oldLo).setReg (x (rs.val + 1)) oldHi
+        | _ =>
+            (next0.setReg rt oldLo).setReg rt2 oldHi
+      { m' with cpu := next }
+  else
+    if d128Enabled m' then raiseUndefinedInstruction excBase
+    else
+      let addr := s.getReg rn true
+      let old := readLeAux s.mem addr 8 0
+      let rsVal := s.getReg rs
+      let rtVal := s.getReg rt
+      let (newVal, cmpFail) :=
+        match op with
+        | .set => (old ||| rsVal, false)
+        | .clr => (old &&& ~~~rsVal, false)
+        | .swp => (rsVal, false)
+        | .cas => if old == rsVal then (rtVal, false) else (old, true)
+      let (rcwFail, rcwsFail) :=
+        if cmpFail then (false, false)
+        else rcwCheck64 m' old newVal soft
+      let flags : Flags :=
+        if cmpFail then flagsOfNzcv 10
+        else flagsOfNzcv ((if rcwFail then 4 else 0) |||
+          (if rcwsFail then 0 else 2))
+      let writeNeeded := !cmpFail && !rcwFail && !rcwsFail
+      let mem' :=
+        if writeNeeded then writeLeAux s.mem addr newVal 8 0 else s.mem
+      let next0 := { s with mem := mem', flags := flags }
+      let dest := if op == .cas then rs else rt
+      { m' with cpu := next0.setReg dest old }
+
 /-- Stage-1 translation for AT at an explicit target EL, with optional PAN. -/
 def translateAtStage1Update (m : MachineState) (targetEl : ExceptionLevel)
     (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
@@ -1011,6 +1186,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .ldxp _ _ _ _ _ => none
       | .stxp _ _ _ _ _ _ => none
       | .lse128Op _ _ _ _ _ _ => none
+      | .rcw _ _ _ _ _ _ _ _ _ => none
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none
@@ -2079,6 +2255,9 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
       .running (advance (executeWait m s kind timeout))
   | .gcs s op =>
       .running (advance (executeGcs m s op))
+  | .rcw s op is128 soft acquire release rs rt rt2 rn =>
+      .running (advance (executeRcw m s op is128 soft acquire release
+        rs rt rt2 rn))
   | .svc s imm =>
       let m' := { m with cpu := s }
       if takeSvc then

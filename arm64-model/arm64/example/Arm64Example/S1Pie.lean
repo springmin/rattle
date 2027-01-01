@@ -48,7 +48,7 @@ theorem s1pie_register_bits_and_helpers :
     sysRegClass .tcr2El1 = .el1 ∧ sysRegClass .tcr2El2 = .el2 ∧
     sysRegClass .pirEl3 = .el3 ∧ sysRegClass .porEl3 = .el3 ∧
     tcr2PieBit = 2 ∧ tcr2E0poeBit = 4 ∧ tcr2PoeBit = 8 ∧
-    tcr2WritableMask = 0xC83E ∧ porWritableMask = 0xFFFFFFFF ∧
+    tcr2WritableMask = 0xC83F ∧ porWritableMask = 0xFFFFFFFF ∧
     tcr3PieBit = (1 : UInt64) <<< 35 ∧
     tcr3PoeBit = (1 : UInt64) <<< 36 ∧
     scrPienBit = (1 : UInt64) <<< 45 ∧

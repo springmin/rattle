@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (7508 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (7581 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (5735 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, ioprio_set/get priority and capability word-format/personality transitions, timerfd_gettime64/settime64 decode aliases, unshare namespace-mask, pkey allocation/mprotect, seccomp mode, reboot command/CAD and swap-active transitions, mknodat/linkat/utimensat file metadata, acct path, remap_file_pages validation and migrate_pages mask transitions, legacy AIO context/iocb/completion-event transitions, legacy mount/remount/umount attachment, clock_adjtime/adjtimex timex state and kcmp comparison transitions, key add/request/update/revoke/read/link/unlink/clear and file-handle alloc/open transitions, chroot/pivot_root root path, setns namespace mask, ptrace tracee/peek/poke, syslog unread/console-level, quotactl enabled/id, kexec image load, module init/finit/delete and move_pages status transitions, SysV IPC message queue/semaphore set/shared-memory segment create/control/send-receive/semop/attach-detach transitions, signed-load W/X and register-offset decode/encode masks, FP/SIMD pair-load/store mode/size decode/encode masks, LD1/ST1 lane size/index/address-mode masks, LDRA/LDRAB offset/writeback/key masks, MTE block tag bases/granule masks, DC GVA/GZVA bases, GMID_EL1 code, POSIX MQ open/unlink/send/receive/notify/getsetattr, fanotify init/mark mask, userfaultfd flags, BPF map/prog/entry operations and perf_event_open transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/process_meta/time64/process_control/fs_misc/aio/misc2/keys_handles/admin/sysv_ipc/fd_suite/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -907,8 +907,8 @@ Implemented in `arm64/lean`:
   FEAT_AIE extended attribute indirection: MAIR2_EL1/EL2/EL3 and
   AMAIR2_EL1/EL2/EL3 encodings and full-width storage with EL12 VHE aliases
   and EL2 host-EL1 aliasing, SCR_EL3.AIEn bit 46, TCR2_EL1/TCR2_EL2.AIE
-  bit 4 (writable mask 0xC83E and forced RES1 when D128=1) and
-  TCR_EL3.AIE bit 37, TVM/TRVM and FGT HFGRTR/HFGWTR bits 62/63
+  bit 4 (writable mask 0xC83F, PnCH bit 0 cleared and AIE forced RES1
+  when D128=1) and TCR_EL3.AIE bit 37, TVM/TRVM and FGT HFGRTR/HFGWTR bits 62/63
   read/write traps, FGWTE3_EL3 write traps at bits 10/4, EL0/EL1/EL2/EL3
   undefined and NVx trap rules, NV2 memory redirection at offsets
   0x280/0x288, and 4-bit AttrIndx stage-1 decode from descriptor bit 59
@@ -919,7 +919,7 @@ Implemented in `arm64/lean`:
   16-bit MECID field masking, Realm-only EL2 access gated by SCR_EL3.MECEn
   bit 49 trap to EL3 and EL0/EL1/non-Realm EL2 UNDEFINED rules,
   FGWTE3_EL3.MECID_RL_A_EL3 bit 12 write trap, SCTLR2_EL2/EL3.EMEC bit 1
-  masks (0x1E02), TCR2_EL2 AMEC0/AMEC1 bits 12/13 with 0xF83E mask and
+  masks (0x1E02), TCR2_EL2 AMEC0/AMEC1 bits 12/13 with 0xF83F mask and
   Realm+EMEC gating, AArch64_S1AMECFault, stage-1/stage-2 MECID output,
   disabled-output and table-walk MECID selection including D128 descriptor
   AMEC bit 108 and TCR_EL2.A1, tested in Arm64Example/Mec.lean,
@@ -997,6 +997,14 @@ Implemented in `arm64/lean`:
   the EL2 bank, SCR_EL3.D128En trapping 128-bit alias accesses from EL2
   host to EL3, and non-host undefined behavior, tested in
   Arm64Example/TtbrEl12.lean,
+  FEAT_THE RCW/RCWS instruction family (64-bit RCW/RCWS SET/CLR/SWP/CAS
+  and 128-bit P variants, acquire/release/soft forms, P even-register
+  and Rt/Rt2==31 constraints): encoding/decoding, D128 feature gating,
+  RCWCheck state/mask checks with RCWMASK_EL1/RCWSMASK_EL1 effective
+  mask bit replication/zeroing, XOR-operation NZCV flags, CAS compare
+  failure N=1/Z=0/C=1/V=0, conditional memory write and SP base
+  register, and protection control via TCR2_EL1/EL2.PnCH bit 0 and
+  TCR_EL3.PnCH bit 34, tested in Arm64Example/Rcw.lean,
   Reset management registers RMR_EL1/RMR_EL2/RMR_EL3 (codes
   0xD538C040/0xD53CC040/0xD53EC040) and RVBAR_EL1/RVBAR_EL2/RVBAR_EL3
   (codes 0xD538C020/0xD53CC020/0xD53EC020): highest-EL=EL3 presence
@@ -1766,8 +1774,10 @@ Implemented in `arm64/lean`:
   (`runningPrioritySecure`, `gicNumPriorityBanks = 2`),
   FEAT_D128 / VMSAv9-128 128-bit translation table descriptors:
   ID_AA64MMFR3_EL1.D128[35:32]/D128_2[39:36] feature fields, TCR2_EL1/
-  TCR2_EL2.D128 bit[5] and DisCH0/DisCH1 bits[14:15], TCR_EL3.D128 bit[38]
-  and DisCH0 bit[43], VTCR_EL2.D128 bit[38], SCR_EL3.D128En bit[47] and
+  TCR2_EL2.D128 bit[5] and DisCH0/DisCH1 bits[14:15], TCR_EL3.D128 bit[38],
+  DisCH0 bit[43] and DS bit[32], with effective D128-dependent PIE/AIE RES1,
+  PnCH/DS RES0 and DisCH gating in TCR2_EL1/EL2 and TCR_EL3,
+  VTCR_EL2.D128 bit[38], SCR_EL3.D128En bit[47] and
   TTBR0_ELx.SKL model bits, 16-byte low/high descriptor fetch,
   descriptor[110:109] SKL table-skip/level advance and table-size alignment,
   level -2/-1 lookup geometry and long-descriptor FSC encodings, 4/16/64 KiB

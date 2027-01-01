@@ -440,6 +440,11 @@ inductive Lse128Op where
   | swpp | ldclrp | ldsetp
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_THE read-check-write operation kind. -/
+inductive RcwOp where
+  | set | clr | swp | cas
+deriving DecidableEq, Repr, Inhabited
+
 /-- FEAT_BTI branch target identification hint kinds. -/
 inductive BtiOp where
   | none
@@ -790,6 +795,8 @@ inductive SmeZtOp where
       (index : UInt32) (vd vn vm : Reg)
   | vSqdmulhIdx (kind : VSqdmulhKind) (bits : UInt32) (q : Bool)
       (index : UInt32) (vd vn vm : Reg)
+  | rcw (op : RcwOp) (is128 soft acquire release : Bool)
+      (rs rt rt2 rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

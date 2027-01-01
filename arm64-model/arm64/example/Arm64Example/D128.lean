@@ -77,7 +77,7 @@ theorem d128_constants_and_geometry :
     tcr2D128Bit = 0x20 ∧
     tcr2DisCH0Bit = 0x4000 ∧
     tcr2DisCH1Bit = 0x8000 ∧
-    tcr2WritableMask = 0xC83E ∧
+    tcr2WritableMask = 0xC83F ∧
     tcr3D128Bit = (1 : UInt64) <<< 38 ∧
     tcr3DisCH0Bit = (1 : UInt64) <<< 43 ∧
     vtcrEl2D128Bit = (1 : UInt64) <<< 38 ∧
@@ -276,7 +276,7 @@ theorem d128_sysreg_controls_and_tlb_invalidation :
     let w7 := writeSysReg m12 .tcrEl2 0x50010
     readSysReg w1 .tcr2El1 = 0xC83E ∧ w1.tlb.entries.length = 0 ∧
     readSysReg w2 .tcr2El2 = 0xF83E ∧ w2.tlb.entries.length = 0 ∧
-    readSysReg w3 .tcrEl3 = (tcr3D128Bit ||| tcr3DisCH0Bit) ∧
+    readSysReg w3 .tcrEl3 = (tcr3D128Bit ||| tcr3DisCH0Bit ||| tcr3PieBit) ∧
     w3.tlb.entries.length = 0 ∧
     readSysReg w4 .vtcrEl2 = (vtcrEl2D128Bit ||| 0x50010) ∧
     w4.tlb.entries.length = 0 ∧

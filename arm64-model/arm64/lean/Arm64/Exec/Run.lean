@@ -34,6 +34,8 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .atOp _ _ _ => .fault "AT requires the system-state executor"
     | .wait s' _ _ => run? s' n
     | .gcs _ _ => .fault "GCS requires the system-state executor"
+    | .rcw _ _ _ _ _ _ _ _ _ _ =>
+        .fault "RCW requires the system-state executor"
     | .svc s' _ =>
         let nr := s'.getReg (x 8)
         match nr with

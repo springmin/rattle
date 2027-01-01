@@ -46,7 +46,7 @@ theorem stage1_hafdbs_constants :
     tcrEl3HaftBit = (1 : UInt64) <<< 42 ∧
     tcr2HaftBit = (1 : UInt64) <<< 11 ∧
     stage1DirtyStateBit = 0x80 ∧
-    tcr2WritableMask = 0xC83E ∧
+    tcr2WritableMask = 0xC83F ∧
     tcrHaBit = 0x8000000000 ∧
     tcrHdBit = 0x10000000000 ∧
     tcr2HaftBit = 0x800 := by

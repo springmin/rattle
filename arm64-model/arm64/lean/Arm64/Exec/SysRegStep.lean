@@ -690,7 +690,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .cptrEl3 => m.sys.cptrEl3
   | .smcrEl3 => m.sys.smcrEl3
   | .ttbr0El3 => m.sys.ttbr0El3
-  | .tcrEl3 => m.sys.tcrEl3
+  | .tcrEl3 => effectiveTcrEl3 m
   | .mairEl3 => m.sys.mairEl3
   | .tfsrEl3 => m.sys.mte.tfsrEl3
 
@@ -2102,5 +2102,8 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       .running (tickAndService (executeWait m s kind timeout) 1)
   | .gcs s op =>
       .running (tickAndService (executeGcs m s op) 1)
+  | .rcw s op is128 soft acquire release rs rt rt2 rn =>
+      .running (tickAndService
+        (executeRcw m s op is128 soft acquire release rs rt rt2 rn) 1)
 
 end Arm64

@@ -2136,8 +2136,12 @@ abbrev pub scrAienBit : ℕ
 scrAienBit = 0x400000000000
 abbrev pub tcr2AieBit : ℕ
 tcr2AieBit = 0x10
+abbrev pub tcr2PnchBit : ℕ
+tcr2PnchBit = 1
 abbrev pub tcr3AieBit : ℕ
 tcr3AieBit = 0x2000000000
+abbrev pub tcr3PnchBit : ℕ
+tcr3PnchBit = 0x400000000
 abbrev pub nv2Mair2El1Offset : ℕ
 nv2Mair2El1Offset = 0x280
 abbrev pub nv2Amair2El1Offset : ℕ
@@ -2149,7 +2153,7 @@ tcr2Amec0Bit = 0x1000
 abbrev pub tcr2Amec1Bit : ℕ
 tcr2Amec1Bit = 0x2000
 abbrev pub tcr2El2WritableMask : ℕ
-tcr2El2WritableMask = 0xF83E
+tcr2El2WritableMask = 0xF83F
 abbrev pub tcrEl2A1Bit : ℕ
 tcrEl2A1Bit = 0x400000
 abbrev pub mecidWritableMask : ℕ
@@ -2672,13 +2676,15 @@ tcr2DisCH0Bit = 0x4000
 abbrev pub tcr2DisCH1Bit : ℕ
 tcr2DisCH1Bit = 0x8000
 abbrev pub tcr2WritableMask : ℕ
-tcr2WritableMask = 0xC83E
+tcr2WritableMask = 0xC83F
 abbrev pub tcr3PieBit : ℕ
 tcr3PieBit = 0x800000000
 abbrev pub tcr3PoeBit : ℕ
 tcr3PoeBit = 0x1000000000
 abbrev pub tcr3D128Bit : ℕ
 tcr3D128Bit = 0x4000000000
+abbrev pub tcr3DsBit : ℕ
+tcr3DsBit = 0x100000000
 abbrev pub tcr3DisCH0Bit : ℕ
 tcr3DisCH0Bit = 0x800000000000
 abbrev pub scrTcr2enBit : ℕ

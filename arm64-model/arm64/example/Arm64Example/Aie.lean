@@ -35,7 +35,7 @@ theorem aie_constants_encodings_and_traps :
     tcr3AieBit = 0x2000000000 ∧
     nv2Mair2El1Offset = 0x280 ∧
     nv2Amair2El1Offset = 0x288 ∧
-    tcr2WritableMask = 0xC83E ∧
+    tcr2WritableMask = 0xC83F ∧
     encode (.mrs (x 0) .mair2El1) = 0xD538A220 ∧
     encode (.msr .mair2El1 (x 1)) = 0xD518A221 ∧
     encode (.mrs (x 0) .mair2El2) = 0xD53CA120 ∧
@@ -128,7 +128,7 @@ theorem aie_controls_and_d128_res1 :
     aieEnabledEl1 (mk base 0 tcr2AieBit) = false ∧
     effectiveTcr2El1 (mk base hcrxTcr2enBit tcr2AieBit) = 0x10 ∧
     effectiveTcr2El1 (mk base hcrxTcr2enBit tcr2D128Bit) =
-      (tcr2D128Bit ||| tcr2AieBit) ∧
+      (tcr2D128Bit ||| tcr2AieBit ||| tcr2PieBit) ∧
     aieEnabledEl1 (mk base hcrxTcr2enBit tcr2D128Bit) = true ∧
     aieEnabledEl2 (mk base 0 tcr2AieBit) = false ∧
     aieEnabledEl2
@@ -137,7 +137,7 @@ theorem aie_controls_and_d128_res1 :
     effectiveTcr2El2
       { sys := { scrEl3 := scrTcr2enBit,
                  fgt2 := { s1pie := { tcr2El2 := tcr2D128Bit } } } } =
-      (tcr2D128Bit ||| tcr2AieBit) ∧
+      (tcr2D128Bit ||| tcr2AieBit ||| tcr2PieBit) ∧
     aieEnabledEl3 { sys := { tcrEl3 := tcr3AieBit } } = true ∧
     aieEnabledEl3 { sys := { tcrEl3 := 0 } } = false ∧
     let tcr2On := mk (scrTcr2enBit ||| scrHxenBit) hcrxTcr2enBit 0

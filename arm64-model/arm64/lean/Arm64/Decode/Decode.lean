@@ -5,7 +5,7 @@ import Arm64.State.FpSimd
 
 namespace Arm64
 
-set_option maxRecDepth 8192
+set_option maxRecDepth 20000
 set_option maxHeartbeats 2000000
 
 def field (w : UInt32) (lo len : Nat) : UInt32 :=
@@ -3095,7 +3095,8 @@ def decode? (w : UInt32) : Option Instr :=
     let release := ((w >>> 15) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.stxp bits release
       (regField w 16) (regField w 0) (regField w 10) (regField w 5)))))
-  else if (w &&& 0xFF200C00) = 0x19200000 then
+  else if (w &&& 0xFF200C00) = 0x19200000 &&
+      (let opc := field w 12 4; opc == 8 || opc == 1 || opc == 3) then
     let opc := field w 12 4
     let op? : Option Lse128Op :=
       if opc = 8 then some .swpp
@@ -7703,6 +7704,60 @@ def decode? (w : UInt32) : Option Instr :=
     some (.cas64 (regField w 16) (regField w 0) (regField w 5))
   else if (w &&& 0xFFE0FC00) = 0x88A07C00 then
     some (.cas32 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0x3F200C00) = 0x38200000 &&
+      (let opc := field w 12 4; opc >= 9 && opc <= 11) then
+    let opc := field w 12 4
+    let op? : Option RcwOp :=
+      if opc == 9 then some .clr
+      else if opc == 10 then some .swp
+      else if opc == 11 then some .set
+      else none
+    match op? with
+    | none => none
+    | some op =>
+        let rs := regField w 16
+        let rt := regField w 0
+        let rn := regField w 5
+        let soft := ((w >>> 30) &&& 1) != 0
+        let acquire := ((w >>> 23) &&& 1) != 0 && rt.val != 31
+        let release := ((w >>> 22) &&& 1) != 0
+        some (.vFp (.misc (.smeZtOp (.rcw op false soft acquire release
+          rs rt (x 0) rn))))
+  else if (w &&& 0xBF20F800) = 0x19200800 then
+    let is128 := ((w >>> 10) &&& 1) != 0
+    let rs := regField w 16
+    let rt := regField w 0
+    let rn := regField w 5
+    if is128 && ((rs.val % 2) != 0 || (rt.val % 2) != 0) then none
+    else
+      let soft := ((w >>> 30) &&& 1) != 0
+      let acquire := ((w >>> 23) &&& 1) != 0 &&
+        (if is128 then true else rt.val != 31)
+      let release := ((w >>> 22) &&& 1) != 0
+      some (.vFp (.misc (.smeZtOp (.rcw .cas is128 soft acquire release
+        rs rt (x 0) rn))))
+  else if (w &&& 0xBF20FC00) = 0x1920B000 ||
+      (w &&& 0xBF20FC00) = 0x19209000 ||
+      (w &&& 0xBF20FC00) = 0x1920A000 then
+    let opc := field w 12 4
+    let rt := regField w 0
+    let rt2 := regField w 16
+    if rt.val == 31 || rt2.val == 31 then none
+    else
+      let op? : Option RcwOp :=
+        if opc == 9 then some .clr
+        else if opc == 10 then some .swp
+        else if opc == 11 then some .set
+        else none
+      match op? with
+      | none => none
+      | some op =>
+          let rn := regField w 5
+          let soft := ((w >>> 30) &&& 1) != 0
+          let acquire := ((w >>> 23) &&& 1) != 0
+          let release := ((w >>> 22) &&& 1) != 0
+          some (.vFp (.misc (.smeZtOp (.rcw op true soft acquire release
+            (x 0) rt rt2 rn))))
   else if (w &&& 0x3F200C00) = 0x38200000 then
     let sz := field w 30 2
     let bits : UInt32 :=
