@@ -123,6 +123,23 @@ pub data SysRegId : Type 0 where
   dbgdtrEl0 : SysRegId
   dlrEl0 : SysRegId
   dspsrEl0 : SysRegId
+  idPfr1El1 : SysRegId
+  idPfr2El1 : SysRegId
+  idDfr0El1 : SysRegId
+  idDfr1El1 : SysRegId
+  idMmfr0El1 : SysRegId
+  idMmfr1El1 : SysRegId
+  idMmfr2El1 : SysRegId
+  idMmfr3El1 : SysRegId
+  idMmfr4El1 : SysRegId
+  idMmfr5El1 : SysRegId
+  idIsar0El1 : SysRegId
+  idIsar1El1 : SysRegId
+  idIsar2El1 : SysRegId
+  idIsar3El1 : SysRegId
+  idIsar4El1 : SysRegId
+  idIsar5El1 : SysRegId
+  idIsar6El1 : SysRegId
   dbgdtrrxEl0 : SysRegId
   dbgdtrtxEl0 : SysRegId
   osdtrrxEl1 : SysRegId
@@ -574,6 +591,23 @@ sysRegCode mdccsrEl0 = 0xD5330100
 sysRegCode dbgdtrEl0 = 0xD5330400
 sysRegCode dlrEl0 = 0xD53B4520
 sysRegCode dspsrEl0 = 0xD53B4500
+sysRegCode idPfr1El1 = 0xD5380120
+sysRegCode idPfr2El1 = 0xD5380380
+sysRegCode idDfr0El1 = 0xD5380140
+sysRegCode idDfr1El1 = 0xD53803A0
+sysRegCode idMmfr0El1 = 0xD5380180
+sysRegCode idMmfr1El1 = 0xD53801A0
+sysRegCode idMmfr2El1 = 0xD53801C0
+sysRegCode idMmfr3El1 = 0xD53801E0
+sysRegCode idMmfr4El1 = 0xD53802C0
+sysRegCode idMmfr5El1 = 0xD53803C0
+sysRegCode idIsar0El1 = 0xD5380200
+sysRegCode idIsar1El1 = 0xD5380220
+sysRegCode idIsar2El1 = 0xD5380240
+sysRegCode idIsar3El1 = 0xD5380260
+sysRegCode idIsar4El1 = 0xD5380280
+sysRegCode idIsar5El1 = 0xD53802A0
+sysRegCode idIsar6El1 = 0xD53802E0
 sysRegCode dbgdtrrxEl0 = 0xD5330500
 sysRegCode dbgdtrtxEl0 = 0xD5330500
 sysRegCode osdtrrxEl1 = 0xD5300040

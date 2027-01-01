@@ -394,6 +394,28 @@ structure MteRegs where
 deriving DecidableEq, Repr, Inhabited
 
 
+/-- AArch32 feature ID registers accessible from AArch64, grouped to keep
+    IdExtRegs and native decision procedures shallow. -/
+structure Aarch32IdRegs where
+  idPfr1El1 : UInt64 := 0x00011011
+  idPfr2El1 : UInt64 := 0x0
+  idDfr0El1 : UInt64 := 0x03010066
+  idDfr1El1 : UInt64 := 0x0
+  idMmfr0El1 : UInt64 := 0x10101105
+  idMmfr1El1 : UInt64 := 0x40000000
+  idMmfr2El1 : UInt64 := 0x01260000
+  idMmfr3El1 : UInt64 := 0x02102211
+  idMmfr4El1 : UInt64 := 0x0
+  idMmfr5El1 : UInt64 := 0x0
+  idIsar0El1 : UInt64 := 0x02101110
+  idIsar1El1 : UInt64 := 0x13112111
+  idIsar2El1 : UInt64 := 0x21232042
+  idIsar3El1 : UInt64 := 0x01112131
+  idIsar4El1 : UInt64 := 0x00011142
+  idIsar5El1 : UInt64 := 0x00011121
+  idIsar6El1 : UInt64 := 0x0
+deriving DecidableEq, Repr, Inhabited
+
 /-- Extended read-only AArch64 ID registers, grouped to keep SystemRegs small. -/
 structure IdExtRegs where
   idAa64Pfr1El1 : UInt64 := 0x0000001000000100
@@ -416,6 +438,7 @@ structure IdExtRegs where
   mvfr0El1 : UInt64 := 0x10110222
   mvfr1El1 : UInt64 := 0x13211111
   mvfr2El1 : UInt64 := 0x43
+  aarch32 : Aarch32IdRegs := {}
 deriving DecidableEq, Repr, Inhabited
 
 /-- System registers needed by the initial EL1 exception/MMU model. -/
@@ -5036,6 +5059,23 @@ def sysRegClass : SysRegId → SysRegClass
   | .idAa64Mmfr1El1 | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
   | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1
   | .mvfr0El1 | .mvfr1El1 | .mvfr2El1
+  | .idPfr1El1
+  | .idPfr2El1
+  | .idDfr0El1
+  | .idDfr1El1
+  | .idMmfr0El1
+  | .idMmfr1El1
+  | .idMmfr2El1
+  | .idMmfr3El1
+  | .idMmfr4El1
+  | .idMmfr5El1
+  | .idIsar0El1
+  | .idIsar1El1
+  | .idIsar2El1
+  | .idIsar3El1
+  | .idIsar4El1
+  | .idIsar5El1
+  | .idIsar6El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
   | .idPfr0El1 | .impDefCrn11El1 | .impDefCrn15El1
   | .lorSaEl1 | .lorEaEl1 | .lorNEl1 | .lorCEl1 | .lorIdEl1
@@ -6616,7 +6656,24 @@ def isScrTid3Reg : SysRegId → Bool
   | .idAa64Isar3El1 | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
   | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1
-  | .mvfr0El1 | .mvfr1El1 | .mvfr2El1 => true
+  | .mvfr0El1 | .mvfr1El1 | .mvfr2El1
+  | .idPfr1El1
+  | .idPfr2El1
+  | .idDfr0El1
+  | .idDfr1El1
+  | .idMmfr0El1
+  | .idMmfr1El1
+  | .idMmfr2El1
+  | .idMmfr3El1
+  | .idMmfr4El1
+  | .idMmfr5El1
+  | .idIsar0El1
+  | .idIsar1El1
+  | .idIsar2El1
+  | .idIsar3El1
+  | .idIsar4El1
+  | .idIsar5El1
+  | .idIsar6El1 => true
   | _ => false
 
 def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
@@ -7792,7 +7849,8 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
            id == .idAa64Zfr0El1 || id == .idAa64Smfr0El1 ||
            id == .idAa64Afr0El1 || id == .idAa64Afr1El1 ||
            id == .idAfr0El1 || id == .idAa64Fpfr0El1 ||
-           id == .mvfr0El1 || id == .mvfr1El1 || id == .mvfr2El1) &&
+           id == .mvfr0El1 || id == .mvfr1El1 || id == .mvfr2El1 ||
+           id == .idPfr1El1 || id == .idPfr2El1 || id == .idDfr0El1 || id == .idDfr1El1 || id == .idMmfr0El1 || id == .idMmfr1El1 || id == .idMmfr2El1 || id == .idMmfr3El1 || id == .idMmfr4El1 || id == .idMmfr5El1 || id == .idIsar0El1 || id == .idIsar1El1 || id == .idIsar2El1 || id == .idIsar3El1 || id == .idIsar4El1 || id == .idIsar5El1 || id == .idIsar6El1) &&
           (m.sys.hcrEl2 &&& hcrTid3Bit) != 0 then .toEl2
       else if el == .el1 &&
           (id == .revidrEl1 || id == .aidrEl1 || id == .smidrEl1) &&

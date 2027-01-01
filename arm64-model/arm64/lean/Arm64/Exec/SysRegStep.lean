@@ -165,6 +165,23 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .mvfr0El1 => m.idExt.mvfr0El1
   | .mvfr1El1 => m.idExt.mvfr1El1
   | .mvfr2El1 => m.idExt.mvfr2El1
+  | .idPfr1El1 => m.idExt.aarch32.idPfr1El1
+  | .idPfr2El1 => m.idExt.aarch32.idPfr2El1
+  | .idDfr0El1 => m.idExt.aarch32.idDfr0El1
+  | .idDfr1El1 => m.idExt.aarch32.idDfr1El1
+  | .idMmfr0El1 => m.idExt.aarch32.idMmfr0El1
+  | .idMmfr1El1 => m.idExt.aarch32.idMmfr1El1
+  | .idMmfr2El1 => m.idExt.aarch32.idMmfr2El1
+  | .idMmfr3El1 => m.idExt.aarch32.idMmfr3El1
+  | .idMmfr4El1 => m.idExt.aarch32.idMmfr4El1
+  | .idMmfr5El1 => m.idExt.aarch32.idMmfr5El1
+  | .idIsar0El1 => m.idExt.aarch32.idIsar0El1
+  | .idIsar1El1 => m.idExt.aarch32.idIsar1El1
+  | .idIsar2El1 => m.idExt.aarch32.idIsar2El1
+  | .idIsar3El1 => m.idExt.aarch32.idIsar3El1
+  | .idIsar4El1 => m.idExt.aarch32.idIsar4El1
+  | .idIsar5El1 => m.idExt.aarch32.idIsar5El1
+  | .idIsar6El1 => m.idExt.aarch32.idIsar6El1
   | .revidrEl1 => m.sys.revidrEl1
   | .aidrEl1 => m.sys.aidrEl1
   | .smidrEl1 => m.sys.smidrEl1
@@ -962,6 +979,23 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
   | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1
   | .mvfr0El1 | .mvfr1El1 | .mvfr2El1
+  | .idPfr1El1
+  | .idPfr2El1
+  | .idDfr0El1
+  | .idDfr1El1
+  | .idMmfr0El1
+  | .idMmfr1El1
+  | .idMmfr2El1
+  | .idMmfr3El1
+  | .idMmfr4El1
+  | .idMmfr5El1
+  | .idIsar0El1
+  | .idIsar1El1
+  | .idIsar2El1
+  | .idIsar3El1
+  | .idIsar4El1
+  | .idIsar5El1
+  | .idIsar6El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1 | .idPfr0El1
   | .ctrEl0 | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 => m
   | .ichVtrEl2 | .ichMisrEl2 | .ichEisrEl2 | .ichElrsrEl2 => m

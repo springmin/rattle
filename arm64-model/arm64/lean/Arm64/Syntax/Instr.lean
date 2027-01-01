@@ -1267,6 +1267,23 @@ inductive SysRegId where
   | mpambw0El1 | mpambw1El1 | mpambw2El2 | mpambw3El3
   | idAa64Dfr1El1 | idAa64Dfr2El1
   | dlrEl0 | dspsrEl0
+  | idPfr1El1
+  | idPfr2El1
+  | idDfr0El1
+  | idDfr1El1
+  | idMmfr0El1
+  | idMmfr1El1
+  | idMmfr2El1
+  | idMmfr3El1
+  | idMmfr4El1
+  | idMmfr5El1
+  | idIsar0El1
+  | idIsar1El1
+  | idIsar2El1
+  | idIsar3El1
+  | idIsar4El1
+  | idIsar5El1
+  | idIsar6El1
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1493,6 +1510,23 @@ def SysRegId.code : SysRegId → UInt32
   | .dbgdtrEl0 => 0xD5330400
   | .dlrEl0 => 0xD53B4520
   | .dspsrEl0 => 0xD53B4500
+  | .idPfr1El1 => 0xD5380120
+  | .idPfr2El1 => 0xD5380380
+  | .idDfr0El1 => 0xD5380140
+  | .idDfr1El1 => 0xD53803A0
+  | .idMmfr0El1 => 0xD5380180
+  | .idMmfr1El1 => 0xD53801A0
+  | .idMmfr2El1 => 0xD53801C0
+  | .idMmfr3El1 => 0xD53801E0
+  | .idMmfr4El1 => 0xD53802C0
+  | .idMmfr5El1 => 0xD53803C0
+  | .idIsar0El1 => 0xD5380200
+  | .idIsar1El1 => 0xD5380220
+  | .idIsar2El1 => 0xD5380240
+  | .idIsar3El1 => 0xD5380260
+  | .idIsar4El1 => 0xD5380280
+  | .idIsar5El1 => 0xD53802A0
+  | .idIsar6El1 => 0xD53802E0
   | .dbgdtrrxEl0 => 0xD5330500
   | .dbgdtrtxEl0 => 0xD5330500
   | .osdtrrxEl1 => 0xD5300040
