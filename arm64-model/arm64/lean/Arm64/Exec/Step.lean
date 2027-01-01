@@ -252,6 +252,19 @@ def sbfmValue (src : UInt64) (immr imms : UInt32) : UInt64 :=
     let val := (src &&& maskBits width) <<< UInt64.ofNat lsb
     if ((src >>> UInt64.ofNat s) &&& 1) != 0 then val ||| ~~~(maskBits (lsb + width)) else val
 
+/-- BFM bitfield move: insert a bitfield from src into dst while preserving
+    destination bits outside the affected field. -/
+def bfmValue (dst src : UInt64) (immr imms : UInt32) : UInt64 :=
+  let r := immr.toNat &&& 63
+  let s := imms.toNat &&& 63
+  if s >= r then
+    let m := maskBits (s - r + 1)
+    (dst &&& ~~~m) ||| ((src >>> UInt64.ofNat r) &&& m)
+  else
+    let lsb := 64 - r
+    let m := maskBits (s + 1) <<< UInt64.ofNat lsb
+    (dst &&& ~~~m) ||| ((src <<< UInt64.ofNat lsb) &&& m)
+
 def clzAux (x : UInt64) : Nat → Nat → UInt64
   | 0, i => UInt64.ofNat i
   | fuel + 1, i =>
@@ -454,6 +467,18 @@ def sbfmValue32 (src : UInt32) (immr imms : UInt32) : UInt32 :=
     if ((src >>> UInt32.ofNat s) &&& 1) != 0 then val ||| ~~~(maskBits32 (lsb + width)) else val
 
 
+
+/-- 32-bit BFM bitfield move. -/
+def bfmValue32 (dst src : UInt32) (immr imms : UInt32) : UInt32 :=
+  let r := immr.toNat &&& 31
+  let s := imms.toNat &&& 31
+  if s >= r then
+    let m := maskBits32 (s - r + 1)
+    (dst &&& ~~~m) ||| ((src >>> UInt32.ofNat r) &&& m)
+  else
+    let lsb := 32 - r
+    let m := maskBits32 (s + 1) <<< UInt32.ofNat lsb
+    (dst &&& ~~~m) ||| ((src <<< UInt32.ofNat lsb) &&& m)
 
 def f32ToFp16Bits (x : UInt32) : UInt32 :=
   let sign := (x >>> 16) &&& 0x8000
@@ -11790,6 +11815,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.tlbip _ _ _ _) => false
   | .smeZtOp (.tlbipOp _ _ _ _) => false
   | .smeZtOp (.trcit _) => false
+  | .smeZtOp (.bfm _ _ _ _) => false
+  | .smeZtOp (.bfmW _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13785,6 +13812,13 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .tlbipOp op2 isInner rt rt2 =>
                   .tlbipOp next op2 isInner rt rt2
               | .trcit _ => .running next
+              | .bfm rd rn immr imms =>
+                  .running (next.setReg rd
+                    (bfmValue (s.getReg rd) (s.getReg rn) immr imms))
+              | .bfmW rd rn immr imms =>
+                  .running (next.setReg rd
+                    (bfmValue32 (s.getReg rd).toUInt32 (s.getReg rn).toUInt32
+                      immr imms).toUInt64)
               | .unprivExclStore bits release ws rt rn =>
                   let addr := s.getReg rn true
                   let bytes := (bits / 8).toNat

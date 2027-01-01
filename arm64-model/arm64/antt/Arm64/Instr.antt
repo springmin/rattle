@@ -482,6 +482,8 @@ pub data Instr : Type 0 where
   tlbip : Bool → Bool → Reg → Reg → Instr
   tlbipOp : ℕ → Bool → Reg → Reg → Instr
   trcit : Reg → Instr
+  bfm : Reg → Reg → ℕ → ℕ → Instr
+  bfmW : Reg → Reg → ℕ → ℕ → Instr
   dcZva : Reg → Instr
   dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
@@ -6878,3 +6880,21 @@ abbrev pub trcitX30Encoding : ℕ
 trcitX30Encoding = 0xD50B72FE
 abbrev pub trcitXzrEncoding : ℕ
 trcitXzrEncoding = 0xD50B72FF
+
+-- BFM/BFI/BFC/BFXIL bitfield move encodings and masks.
+abbrev pub bfmBitfieldMask : ℕ
+bfmBitfieldMask = 0xFFC00000
+abbrev pub bfmXBase : ℕ
+bfmXBase = 0xB3400000
+abbrev pub bfmWBase : ℕ
+bfmWBase = 0x33000000
+abbrev pub bfmBfiEncoding : ℕ
+bfmBfiEncoding = 0xB37D1020
+abbrev pub bfmBfxilEncoding : ℕ
+bfmBfxilEncoding = 0xB3473C62
+abbrev pub bfmBfcEncoding : ℕ
+bfmBfcEncoding = 0xB3782FE6
+abbrev pub bfmWEncoding : ℕ
+bfmWEncoding = 0x330620A4
+abbrev pub bfmWBfcEncoding : ℕ
+bfmWBfcEncoding = 0x331C1FEB

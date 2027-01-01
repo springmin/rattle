@@ -4176,6 +4176,14 @@ def encode (i : Instr) : UInt32 :=
                       ((imm9 &&& 0x1FF) <<< 5) ||| rt.val.toUInt32
               | .trcit rt =>
                   (0xD50B72E0 : UInt32) ||| (rt.val.toUInt32 &&& 31)
+              | .bfm rd rn immr imms =>
+                  (0xB3400000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) |||
+                    ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
+                    rd.val.toUInt32
+              | .bfmW rd rn immr imms =>
+                  (0x33000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) |||
+                    ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
+                    rd.val.toUInt32
               | .tlbip isVa isInner rt rt2 =>
                   if !tlbipPairValid rt rt2 then 0
                   else
