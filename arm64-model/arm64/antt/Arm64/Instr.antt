@@ -746,6 +746,8 @@ pub data Instr : Type 0 where
   msrTcoImm : ℕ → Instr
   msrPstateImm : PstateImmField → ℕ → Instr
   condFlag : CondFlagOp → Instr
+  rmif : ℕ → ℕ → Reg → Instr
+  setf : Bool → Reg → Instr
   atOp : AtOp → Reg → Instr
   unprivMem : Bool → ℕ → Bool → Bool → Bool → Bool → Bool → Reg → Reg → ℕ → Instr
   mops : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
@@ -6492,3 +6494,29 @@ abbrev pub rcwCasPAcquireEncoding : ℕ
 rcwCasPAcquireEncoding = 0x19A00C82
 abbrev pub rcwsSetPEncoding : ℕ
 rcwsSetPEncoding = 0x5921B040
+
+-- FEAT_FlagM RMIF/SETF8/SETF16 encodings and masks.
+abbrev pub rmifBase : ℕ
+rmifBase = 0xBA000400
+abbrev pub rmifMask : ℕ
+rmifMask = 0xFFE07C10
+abbrev pub rmifShift : ℕ
+rmifShift = 15
+abbrev pub rmifRnShift : ℕ
+rmifRnShift = 5
+abbrev pub rmifFlagMask : ℕ
+rmifFlagMask = 0xF
+abbrev pub rmifEncoding : ℕ
+rmifEncoding = 0xBA008400
+abbrev pub rmifFullEncoding : ℕ
+rmifFullEncoding = 0xBA1F840F
+abbrev pub setfMask : ℕ
+setfMask = 0xFFFFBC1F
+abbrev pub setfBase : ℕ
+setfBase = 0x3A00080D
+abbrev pub setf16Bit : ℕ
+setf16Bit = 0x4000
+abbrev pub setf8Encoding : ℕ
+setf8Encoding = 0x3A00080D
+abbrev pub setf16Encoding : ℕ
+setf16Encoding = 0x3A00480D

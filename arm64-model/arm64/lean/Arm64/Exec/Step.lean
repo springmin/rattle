@@ -11735,6 +11735,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.st64bv _ _ _) => false
   | .smeZtOp (.st64bv0 _ _ _) => false
   | .smeZtOp (.rcw _ _ _ _ _ _ _ _ _) => false
+  | .smeZtOp (.rmif _ _ _) => false
+  | .smeZtOp (.setf _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13618,6 +13620,26 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .atOp op rt => .atOp next op rt
               | .rcw op is128 soft acquire release rs rt rt2 rn =>
                   .rcw next op is128 soft acquire release rs rt rt2 rn
+              | .rmif shift mask rn =>
+                  let x := ror64 (s.getReg rn) shift.toNat
+                  let f := next.flags
+                  let n := if (mask &&& 8) != 0 then
+                    ((x >>> 3) &&& 1) != 0 else f.n
+                  let z := if (mask &&& 4) != 0 then
+                    ((x >>> 2) &&& 1) != 0 else f.z
+                  let c := if (mask &&& 2) != 0 then
+                    ((x >>> 1) &&& 1) != 0 else f.c
+                  let v := if (mask &&& 1) != 0 then
+                    (x &&& 1) != 0 else f.v
+                  .running (next.setFlags { n := n, z := z, c := c, v := v })
+              | .setf is16 rn =>
+                  let w := s.getReg rn &&& 0xFFFFFFFF
+                  let size : Nat := if is16 then 16 else 8
+                  let n := ((w >>> UInt64.ofNat (size - 1)) &&& 1) != 0
+                  let z := (w &&& (((1 : UInt64) <<< UInt64.ofNat size) - 1)) == 0
+                  let v := (((w >>> UInt64.ofNat size) &&& 1) != 0) != n
+                  .running (next.setFlags
+                    { n := n, z := z, c := next.flags.c, v := v })
               | .msrPstateImm field imm =>
                   let bit := (imm &&& 1) != 0
                   match field with

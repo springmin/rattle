@@ -797,6 +797,8 @@ inductive SmeZtOp where
       (index : UInt32) (vd vn vm : Reg)
   | rcw (op : RcwOp) (is128 soft acquire release : Bool)
       (rs rt rt2 rn : Reg)
+  | rmif (shift mask : UInt32) (rn : Reg)
+  | setf (is16 : Bool) (rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

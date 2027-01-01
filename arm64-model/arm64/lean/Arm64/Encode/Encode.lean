@@ -4042,6 +4042,17 @@ def encode (i : Instr) : UInt32 :=
                       (0x38200000 : UInt32) ||| common |||
                         (rs.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
                         (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .rmif shift mask rn =>
+                  if rn.val >= 32 then 0
+                  else
+                    (0xBA000400 : UInt32) ||| ((shift &&& 0x3F) <<< 15) |||
+                      (rn.val.toUInt32 <<< 5) ||| (mask &&& 0xF)
+              | .setf is16 rn =>
+                  if rn.val >= 32 then 0
+                  else
+                    (0x3A00080D : UInt32) |||
+                      (if is16 then (0x4000 : UInt32) else 0) |||
+                      (rn.val.toUInt32 <<< 5)
               | .ldapr bits rt rn =>
                   if rt.val >= 32 || rn.val >= 32 ||
                       (bits != 8 && bits != 16 && bits != 32 && bits != 64) then 0
