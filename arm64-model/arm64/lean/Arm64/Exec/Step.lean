@@ -8150,6 +8150,77 @@ def sveFpPredBinZ (bits vl : Nat) (op : VecFpBinKind) (pred : PReg)
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+/-- SVE FSUBR (vectors): reversed subtract with merging predication. -/
+def sveFpSubrZ (bits vl : Nat) (pred : PReg)
+    (zd zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zd.getLane bits i
+          let b := zm.getLane bits i
+          let r := vecFpBinLane size .fsub b a
+          go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+/-- Floating-point immediate encoding used by the predicated SVE immediate
+    forms: A/FMUL use 0.5/1.0 or 0.5/2.0; min/max use 0.0/1.0. -/
+def sveFpImmBits (op : SveFpImmOp) (bits : Nat) (immOne : Bool) : UInt64 :=
+  let half : UInt64 :=
+    if bits == 16 then 0x3800
+    else if bits == 32 then 0x3F000000
+    else 0x3FE0000000000000
+  let one : UInt64 :=
+    if bits == 16 then 0x3C00
+    else if bits == 32 then 0x3F800000
+    else 0x3FF0000000000000
+  let two : UInt64 :=
+    if bits == 16 then 0x4000
+    else if bits == 32 then 0x40000000
+    else 0x4000000000000000
+  match op with
+  | .fadd | .fsub | .fsubr => if immOne then one else half
+  | .fmul => if immOne then two else half
+  | .fmaxnm | .fminnm | .fmax | .fmin => if immOne then one else 0
+
+def sveFpImmBaseOp : SveFpImmOp → VecFpBinKind
+  | .fadd => .fadd
+  | .fsub => .fsub
+  | .fsubr => .fsub
+  | .fmul => .fmul
+  | .fmaxnm => .fmaxnm
+  | .fminnm => .fminnm
+  | .fmax => .fmax
+  | .fmin => .fmin
+
+/-- SVE predicated floating-point immediate operations. -/
+def sveFpPredImmZ (op : SveFpImmOp) (bits vl : Nat) (immOne : Bool)
+    (pred : PReg) (zd : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let size : VecSize :=
+    if bits == 16 then .h8 else if bits == 32 then .s4 else .d2
+  let mask := laneMaskN bits
+  let imm := sveFpImmBits op bits immOne
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := acc.getLane bits i
+          let r :=
+            match op with
+            | .fsubr => vecFpBinLane size .fsub imm a
+            | _ => vecFpBinLane size (sveFpImmBaseOp op) a imm
+          go fuel (i + 1) (acc.setLane bits i (r &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
 def sveFpPairZ (bits vl : Nat) (op : VecFpBinKind) (pred : PReg)
     (zd zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -12046,6 +12117,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.svePredUnpk _ _ _) => true
   | .smeZtOp (.sveRdffrs _ _) => true
   | .smeZtOp (.sveLastp _ _ _ _) => true
+  | .smeZtOp (.sveFpPredImm _ _ _ _ _) => true
+  | .smeZtOp (.sveFpSubr _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -14076,6 +14149,16 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let idx := sveLastpIndex bits.toNat s.sve.vl
                     (s.sve.getP pg.toNat) (s.sve.getP pn.toNat)
                   .running (next.setReg xd (UInt64.ofInt idx))
+              | .sveFpPredImm op size immOne pg zd =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveFpPredImmZ op (vecSizeBits size) s.sve.vl
+                    immOne pred (s.sve.getZ zd)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveFpSubr size pg zd zm =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveFpSubrZ (vecSizeBits size) s.sve.vl pred
+                    (s.sve.getZ zd) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
               | .sveRdffrs pd pg =>
                   let vlMask := svePtrueMask 31 8 s.sve.vl
                   let ffr := s.sve.ffr.bitAnd vlMask

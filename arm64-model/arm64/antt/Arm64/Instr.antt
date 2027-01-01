@@ -222,6 +222,16 @@ pub data VecFpBinKind : Type 0 where
   fmaxnm : VecFpBinKind
   fminnm : VecFpBinKind
 
+pub data SveFpImmOp : Type 0 where
+  fadd : SveFpImmOp
+  fsub : SveFpImmOp
+  fsubr : SveFpImmOp
+  fmul : SveFpImmOp
+  fmaxnm : SveFpImmOp
+  fminnm : SveFpImmOp
+  fmax : SveFpImmOp
+  fmin : SveFpImmOp
+
 pub data VecFpUnaryKind : Type 0 where
   fabs : VecFpUnaryKind
   fneg : VecFpUnaryKind
@@ -623,6 +633,8 @@ pub data Instr : Type 0 where
   svePredUnpk : Bool → ℕ → ℕ → Instr
   sveRdffrs : ℕ → ℕ → Instr
   sveLastp : ℕ → Reg → ℕ → ℕ → Instr
+  sveFpPredImm : SveFpImmOp → VecSize → Bool → ℕ → Reg → Instr
+  sveFpSubr : VecSize → ℕ → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -7096,3 +7108,35 @@ abbrev pub sveLastpHEncoding : ℕ
 sveLastpHEncoding = 0x2562A965
 abbrev pub sveLastpDEncoding : ℕ
 sveLastpDEncoding = 0x25E2BDDE
+
+-- SVE floating-point immediate family and vector FSUBR masks/encodings.
+abbrev pub sveFpImmMask : ℕ
+sveFpImmMask = 0xFF38E3C0
+abbrev pub sveFpImmBase : ℕ
+sveFpImmBase = 0x65188000
+abbrev pub sveFpSubrMask : ℕ
+sveFpSubrMask = 0xFF3FE000
+abbrev pub sveFpSubrBase : ℕ
+sveFpSubrBase = 0x65038000
+abbrev pub sveFpImmFaddHEncoding : ℕ
+sveFpImmFaddHEncoding = 0x65588C02
+abbrev pub sveFpImmFsubSEncoding : ℕ
+sveFpImmFsubSEncoding = 0x65998425
+abbrev pub sveFpImmFsubrDEncoding : ℕ
+sveFpImmFsubrDEncoding = 0x65DB9C1F
+abbrev pub sveFpImmFmulSEncoding : ℕ
+sveFpImmFmulSEncoding = 0x659A8829
+abbrev pub sveFpImmFmaxnmHEncoding : ℕ
+sveFpImmFmaxnmHEncoding = 0x655C902C
+abbrev pub sveFpImmFminnmDEncoding : ℕ
+sveFpImmFminnmDEncoding = 0x65DD9411
+abbrev pub sveFpImmFmaxSEncoding : ℕ
+sveFpImmFmaxSEncoding = 0x659E9835
+abbrev pub sveFpImmFminSEncoding : ℕ
+sveFpImmFminSEncoding = 0x659F801E
+abbrev pub sveFpSubrSEncoding : ℕ
+sveFpSubrSEncoding = 0x65839523
+abbrev pub sveFpSubrHEncoding : ℕ
+sveFpSubrHEncoding = 0x65439FC1
+abbrev pub sveFpSubrDEncoding : ℕ
+sveFpSubrDEncoding = 0x65C383E6

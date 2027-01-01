@@ -4197,6 +4197,31 @@ def encode (i : Instr) : UInt32 :=
                   (0x25228000 : UInt32) ||| (sz <<< 22) |||
                     ((pg &&& 0xF) <<< 10) ||| ((pn &&& 0xF) <<< 5) |||
                     xd.val.toUInt32
+              | .sveFpPredImm op size immOne pg zd =>
+                  let sz : UInt32 :=
+                    if size == .d2 then 3
+                    else if size == .h8 || size == .h4 then 1 else 2
+                  let opBits : UInt32 :=
+                    match op with
+                    | .fadd => 0
+                    | .fsub => 1
+                    | .fmul => 2
+                    | .fsubr => 3
+                    | .fmaxnm => 4
+                    | .fminnm => 5
+                    | .fmax => 6
+                    | .fmin => 7
+                  (0x65188000 : UInt32) ||| (sz <<< 22) |||
+                    (opBits <<< 16) |||
+                    ((if immOne then 1 else 0 : UInt32) <<< 5) |||
+                    ((pg &&& 7) <<< 10) ||| zd.val.toUInt32
+              | .sveFpSubr size pg zd zm =>
+                  let sz : UInt32 :=
+                    if size == .d2 then 3
+                    else if size == .h8 || size == .h4 then 1 else 2
+                  (0x65038000 : UInt32) ||| (sz <<< 22) |||
+                    ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
               | .svePredUnpk hi pd pn =>
                   (if hi then (0x05314000 : UInt32)
                    else (0x05304000 : UInt32)) |||

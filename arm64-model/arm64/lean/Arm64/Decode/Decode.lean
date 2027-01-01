@@ -2668,7 +2668,34 @@ private def decodeTlbip? (w : UInt32) : Option Instr :=
     | _ => none
 
 def decode? (w : UInt32) : Option Instr :=
-  if (w &&& 0xFF3FC200) = 0x25228000 then
+  if (w &&& 0xFF38E3C0) = 0x65188000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let size : VecSize :=
+        if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
+      let opBits := field w 16 3
+      let op : SveFpImmOp :=
+        if opBits == 0 then .fadd
+        else if opBits == 1 then .fsub
+        else if opBits == 2 then .fmul
+        else if opBits == 3 then .fsubr
+        else if opBits == 4 then .fmaxnm
+        else if opBits == 5 then .fminnm
+        else if opBits == 6 then .fmax
+        else .fmin
+      let immOne := ((w >>> 5) &&& (1 : UInt32)) != 0
+      some (.vFp (.misc (.smeZtOp (.sveFpPredImm op size immOne
+        (field w 10 3) (regField w 0)))))
+  else if (w &&& 0xFF3FE000) = 0x65038000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let size : VecSize :=
+        if sz == 1 then .h8 else if sz == 3 then .d2 else .s4
+      some (.vFp (.misc (.smeZtOp (.sveFpSubr size (field w 10 3)
+        (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FC200) = 0x25228000 then
     let bits := sveElemBitsOf (field w 22 2)
     some (.vFp (.misc (.smeZtOp (.sveLastp bits (regField w 0)
       (field w 10 4) (field w 5 4)))))

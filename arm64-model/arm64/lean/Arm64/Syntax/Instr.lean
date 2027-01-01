@@ -75,6 +75,10 @@ inductive VecFpBinKind where
   | fadd | fsub | fmul | fdiv | fmax | fmin | fmaxnm | fminnm
 deriving DecidableEq, Repr, Inhabited
 
+inductive SveFpImmOp where
+  | fadd | fsub | fsubr | fmul | fmaxnm | fminnm | fmax | fmin
+deriving DecidableEq, Repr, Inhabited
+
 inductive VecFpUnaryKind where
   | fabs | fneg | fsqrt
 deriving DecidableEq, Repr, Inhabited
@@ -856,6 +860,9 @@ inductive SmeZtOp where
   | svePredUnpk (hi : Bool) (pd pn : UInt32)
   | sveRdffrs (pd pg : UInt32)
   | sveLastp (bits : UInt32) (xd : Reg) (pg pn : UInt32)
+  | sveFpPredImm (op : SveFpImmOp) (size : VecSize) (immOne : Bool)
+      (pg : UInt32) (zd : Reg)
+  | sveFpSubr (size : VecSize) (pg : UInt32) (zd zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where
