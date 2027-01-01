@@ -381,6 +381,11 @@ theorem scr_rcwmasken_trap_matrix :
     sysRegTrapTarget (st .el2 0) .rcwSmaskEl1 false = .toEl3 ∧
     sysRegTrapTarget (st .el2 scrRcwmaskenBit) .rcwSmaskEl1 true = .none ∧
     sysRegTrapTarget (st .el3 0) .rcwSmaskEl1 false = .none ∧
-    sysRegTrapTarget (st .el0 0) .rcwSmaskEl1 false = .toEl1 ∧
+    sysRegTrapTarget (st .el0 0) .rcwSmaskEl1 false = .none ∧
+    sysRegTrapTarget (st .el0 0) .rcwMaskEl1 false = .none ∧
+    sysRegTrapTarget (st .el1 0) .rcwMaskEl1 false = .toEl3 ∧
+    sysRegTrapTarget (st .el1 scrRcwmaskenBit) .rcwMaskEl1 true = .none ∧
+    sysRegTrapTarget (st .el2 0) .rcwMaskEl1 false = .toEl3 ∧
+    sysRegTrapTarget (st .el3 0) .rcwMaskEl1 true = .none ∧
     sysRegTrapTarget (st .el1 0) .sctlrEl1 false = .none := by
   decide +kernel

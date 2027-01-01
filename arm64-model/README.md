@@ -9,7 +9,7 @@ first executable vertical slice plus the directory/package skeleton for later ph
 | Folder | Contents | Status |
 |---|---|---|
 | `arm64/lean` | AArch64 machine model: syntax, state, decoder, encoder, semantics, system/MMU, proofs | Phase 1/3/4 initial slices |
-| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (7431 declarations) |
+| `arm64/antt` | AnTT specification/model of the same AArch64 machine | Checked with `antt check --no-cache Arm64` (7436 declarations) |
 | `arm64-user/lean` | AArch64 Linux user-process / `UserMachine` model | ELF64 loader, syscall decoder, initial process/brk/mmap model |
 | `arm64-user/antt` | AnTT user-machine specification (ABI constants + executable process-table/syscall state machine) | Checked with `antt check --no-cache Arm64User` (5735 declarations); `Arm64User/State.antt` models decoded syscalls, fd/file/memory, process-table, io_uring setup/enter/register ring-metadata/registration transitions, futex_wake/futex_wait/futex_requeue futex2 waiter-count/wake/requeue transitions, mount API open_tree/move_mount/fsopen/fsconfig/fsmount/fspick/mount_setattr context/mount transitions, statmount/listmount metadata/listing transitions, LSM get/set self attr and list modules context transitions, process_mrelease/cachestat/shadow-stack/mempolicy home-node transitions, mbind/get_mempolicy/set_mempolicy mode/nodemask transitions, ioprio_set/get priority and capability word-format/personality transitions, timerfd_gettime64/settime64 decode aliases, unshare namespace-mask, pkey allocation/mprotect, seccomp mode, reboot command/CAD and swap-active transitions, mknodat/linkat/utimensat file metadata, acct path, remap_file_pages validation and migrate_pages mask transitions, legacy AIO context/iocb/completion-event transitions, legacy mount/remount/umount attachment, clock_adjtime/adjtimex timex state and kcmp comparison transitions, key add/request/update/revoke/read/link/unlink/clear and file-handle alloc/open transitions, chroot/pivot_root root path, setns namespace mask, ptrace tracee/peek/poke, syslog unread/console-level, quotactl enabled/id, kexec image load, module init/finit/delete and move_pages status transitions, SysV IPC message queue/semaphore set/shared-memory segment create/control/send-receive/semop/attach-detach transitions, signed-load W/X and register-offset decode/encode masks, FP/SIMD pair-load/store mode/size decode/encode masks, LD1/ST1 lane size/index/address-mode masks, LDRA/LDRAB offset/writeback/key masks, MTE block tag bases/granule masks, DC GVA/GZVA bases, GMID_EL1 code, POSIX MQ open/unlink/send/receive/notify/getsetattr, fanotify init/mark mask, userfaultfd flags, BPF map/prog/entry operations and perf_event_open transitions, Landlock create_ruleset/add_rule/restrict_self core ruleset/domain transitions, futex_waitv waiter-vector validation/mismatch/timeout/enqueue-count transitions, getrlimit/setrlimit default/update transitions and validation, process_madvise pidfd-targeted advice/DONTNEED zeroing and validation, mremap in-place shrink/move/fixed/dontunmap/zero-extension and validation, mincore page-aligned residency-vector writes/validation, `memfd_secret` anonymous file creation/read-write/positioned-read transitions, flock shared/exclusive conversion/conflict/unlock ownership, socket/socketpair creation, AF_INET bind/listen/connect/accept backlog handshakes, sendto/recvfrom buffering and shutdown, `copy_file_range` implicit/explicit offset and destination overwrite/extension transitions, `process_vm_readv`/`process_vm_writev` cross-process memory transitions, pipe2/pipe read-write buffering with EOF/EAGAIN/EPIPE, kill/tkill/tgkill pending-signal transitions, timerfd create/settime/gettime/read with virtual-time deadlines and recurring expirations, inotify watch/event, `preadv2`/`pwritev2` RWF flags and offset semantics, `clone3`/`execveat` and pidfd open/send_signal/getfd transitions with proved decode, dispatcher, clone/exit and concrete read/write/pread/pwrite/lseek/close/brk/mmap/mempolicy/process_meta/time64/process_control/fs_misc/aio/misc2/keys_handles/admin/sysv_ipc/fd_suite/memory_extras/lsm/statmount/futex2/mount_api/io_uring/landlock/futex_waitv/getrlimit/process_madvise/mremap/mincore/memfd_secret/flock/socket/copy_file_range/process_vm/pipe/signal/timerfd/inotify/clone3/execveat/pidfd theorems |
 | `arm64-run` | Executable runner for static Linux ELF64 files (multi-segment), syscalls, actual signal action/delivery/rt_sigreturn, optional SVE VL | Phase 1/6 slice |
@@ -263,7 +263,9 @@ Implemented in `arm64/lean`:
   FGT2 priority,
   SCR_EL3.SRMASKEn and HCRX_EL2.SRMASKEn mask-register EL1/EL2 traps with
   HCRX-to-EL2 priority over SCR-to-EL3 and FGT2 override, SCR_EL3.RCWMASKEn
-  EL1/EL2 RCWSMASK_EL1 traps to EL3 below FGT2 priority, SCR_EL3.TMEA
+  EL1/EL2 RCWMASK_EL1/RCWSMASK_EL1 traps to EL3 with HFGRTR_EL2/HFGWTR_EL2
+  bit 56 for RCWMASK_EL1 and FGT2 HFGRTR2_EL2/HFGWTR2_EL2 bit 2 for
+  RCWSMASK_EL1 overrides, SCR_EL3.TMEA
   masked synchronous-external-abort and physical-SError routing to EL3
   with HCR TEA/AMO/TGE EL2 precedence, SCR_EL3.EASE EL3 synchronous-external
   abort SError-vector selection and SCR_EL3.NMEA unmasked EL3 physical
@@ -960,6 +962,13 @@ Implemented in `arm64/lean`:
   unimplemented bank 1-3 RAZ/WI behavior, SPMZR_EL0 masked zeroing,
   SPMCR.P reset of all counters, and SPMCGCR read-as-zero, tested in
   Arm64Example/Spmu.lean and Arm64Example/SpmuFullCounters.lean,
+  FEAT_THE RCWMASK_EL1 and RCWSMASK_EL1 (codes 0xD538D0C0 and
+  0xD538D060): low-word writable masks 0xFFEC00000003FFFE and
+  0xFFFC00000003FFFE, EL0 UNDEFINED access, SCR_EL3.RCWMASKEn EL1/EL2
+  traps to EL3, FGT HFGRTR_EL2/HFGWTR_EL2 bit 56 trapping RCWMASK_EL1 to
+  EL2, FGT2 HFGRTR2_EL2/HFGWTR2_EL2 active-low bit 2 trapping
+  RCWSMASK_EL1 to EL2, and trap-priority checks, tested in
+  Arm64Example/RcwMasks.lean,
   FEAT_SPE_nVM profiling buffer memory attributes: PMBMAR_EL1 with
   SH[9:8]/Attr[7:0] mask 0x3FF, EL0 undefined access, MDCR_EL3.EnPMS4
   bit 55, NSPB/NSPBE and MDCR_EL2.E2PB traps, FGT2 HDFGRTR2/HDFGWTR2

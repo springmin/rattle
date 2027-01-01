@@ -237,6 +237,7 @@ pub data SysRegId : Type 0 where
   pfarEl1 : SysRegId
   erxgsrEl1 : SysRegId
   rcwSmaskEl1 : SysRegId
+  rcwMaskEl1 : SysRegId
   cpacrmaskEl1 : SysRegId
   sctlrMaskEl1 : SysRegId
   sctlr2MaskEl1 : SysRegId
@@ -676,6 +677,7 @@ sysRegCode dbgprcrEl1 = 0xD5301480
 sysRegCode pfarEl1 = 0xD53860A0
 sysRegCode erxgsrEl1 = 0xD5385340
 sysRegCode rcwSmaskEl1 = 0xD538D060
+sysRegCode rcwMaskEl1 = 0xD538D0C0
 sysRegCode cpacrmaskEl1 = 0xD5381440
 sysRegCode sctlrMaskEl1 = 0xD5381400
 sysRegCode sctlr2MaskEl1 = 0xD5381460
@@ -1651,6 +1653,10 @@ abbrev pub scrFgtenBit : ℕ
 scrFgtenBit = 0x8000000
 abbrev pub hfgrtrEl2ValidMask : ℕ
 hfgrtrEl2ValidMask = 0xFFF7FFFFFFFFFFFF
+abbrev pub rcwMaskWritableMask : ℕ
+rcwMaskWritableMask = 0xFFEC00000003FFFE
+abbrev pub rcwSmaskWritableMask : ℕ
+rcwSmaskWritableMask = 0xFFFC00000003FFFE
 abbrev pub hfgwtrEl2ValidMask : ℕ
 hfgwtrEl2ValidMask = 0xFFF7BAFFE9DB39FB
 abbrev pub hdfgrtrEl2ValidMask : ℕ

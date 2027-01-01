@@ -13,7 +13,8 @@ def fwBit (n : Nat) : UInt64 := (1 : UInt64) <<< UInt64.ofNat n
 theorem fgt2_target_register_encodings :
     let regs : List (SysRegId × UInt32) :=
       [ (.pfarEl1, 0xD53860A0), (.erxgsrEl1, 0xD5385340)
-      , (.rcwSmaskEl1, 0xD538D060), (.cpacrmaskEl1, 0xD5381440)
+      , (.rcwSmaskEl1, 0xD538D060), (.rcwMaskEl1, 0xD538D0C0)
+      , (.cpacrmaskEl1, 0xD5381440)
       , (.sctlrMaskEl1, 0xD5381400), (.sctlr2MaskEl1, 0xD5381460)
       , (.tcrMaskEl1, 0xD5382740), (.tcr2MaskEl1, 0xD5382760)
       , (.cpacrAliasEl1, 0xD5381480), (.sctlrAliasEl1, 0xD53814C0)

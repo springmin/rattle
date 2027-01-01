@@ -366,7 +366,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .dbgprcrEl1 => m.sys.dbgprcrEl1 &&& dbgprcrCorenpdrqBit
   | .pfarEl1 => m.sys.fgt2.pfarEl1
   | .erxgsrEl1 => m.sys.fgt2.erxgsrEl1
-  | .rcwSmaskEl1 => m.sys.fgt2.rcwSmaskEl1
+  | .rcwSmaskEl1 => m.sys.fgt2.rcwSmaskEl1 &&& rcwSmaskWritableMask
+  | .rcwMaskEl1 => m.sys.mte.rcwMaskEl1 &&& rcwMaskWritableMask
   | .cpacrmaskEl1 => m.sys.fgt2.cpacrmaskEl1
   | .sctlrMaskEl1 => m.sys.fgt2.sctlrMaskEl1
   | .sctlr2MaskEl1 => m.sys.fgt2.sctlr2MaskEl1
@@ -1280,7 +1281,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .dbgprcrEl1 =>
       { m with sys := { m.sys with dbgprcrEl1 := v &&& dbgprcrCorenpdrqBit } }
   | .pfarEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pfarEl1 := v } } }
-  | .rcwSmaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with rcwSmaskEl1 := v } } }
+  | .rcwSmaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with rcwSmaskEl1 := v &&& rcwSmaskWritableMask } } }
+  | .rcwMaskEl1 => { m with sys := { m.sys with mte := { m.sys.mte with rcwMaskEl1 := v &&& rcwMaskWritableMask } } }
   | .cpacrmaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with cpacrmaskEl1 := v } } }
   | .sctlrMaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with sctlrMaskEl1 := v } } }
   | .sctlr2MaskEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with sctlr2MaskEl1 := v } } }
@@ -1800,6 +1802,9 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isTrfcrReg id && trfcrUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isAuxFaultReg id && auxFaultUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if (id == .rcwSmaskEl1 || id == .rcwMaskEl1) &&
+      m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .disrEl1 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })

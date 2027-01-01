@@ -384,6 +384,8 @@ structure MteRegs where
   mpambw2El2 : UInt64 := 0
   mpambw3El3 : UInt64 := 0
   mpambwCapEl2 : UInt64 := 0
+  /-- FEAT_THE RCWMASK_EL1 storage (grouped here for arity). -/
+  rcwMaskEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 
@@ -2292,6 +2294,11 @@ def hstrEl2ValidMask : UInt64 := 0x3FFFF
 /-- FEAT_FGT fine-grained trap registers: architectural implemented fields. -/
 def hfgrtrEl2ValidMask : UInt64 := 0xFFF7FFFFFFFFFFFF
 def hfgwtrEl2ValidMask : UInt64 := 0xFFF7BAFFE9DB39FB
+
+/-- FEAT_THE RCWMASK_EL1/RCWSMASK_EL1 low 64-bit writable masks:
+    bits [49:18] and bit [0] are RES0; RCWMASK_EL1 bit [52] is RES0. -/
+def rcwMaskWritableMask : UInt64 := 0xFFEC00000003FFFE
+def rcwSmaskWritableMask : UInt64 := 0xFFFC00000003FFFE
 def hdfgrtrEl2ValidMask : UInt64 := 0xFFFDFB3FFFCFFEFF
 def hdfgwtrEl2ValidMask : UInt64 := 0x73F7763BBFBFFDBF
 def hfgitrEl2ValidMask : UInt64 := 0xDFFFFFFFFFFFFFFF
@@ -5042,7 +5049,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .mdrarEl1 | .dbgclaimsetEl1 | .dbgclaimclrEl1 | .dbgauthstatusEl1
   | .oslarEl1 | .oslsrEl1 | .osdlrEl1 | .dbgprcrEl1
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
-  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
+  | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .rcwMaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
@@ -5384,6 +5391,7 @@ def fgt2SystemRegTrapBit (m : MachineState) (id : SysRegId)
 
 /-- Fine-grained read trap bit (HFGRTR/HDFGRTR) for modeled EL1/EL0 registers. -/
 def fgtReadBit? : SysRegId → Option Nat
+  | .rcwMaskEl1 => some 56
   | .pire0El1 => some 57
   | .pirEl1 => some 58
   | .porEl0 => some 59
@@ -5443,6 +5451,7 @@ def fgtReadBit? : SysRegId → Option Nat
 
 /-- Fine-grained write trap bit (HFGWTR/HDFGWTR) for modeled EL1/EL0 registers. -/
 def fgtWriteBit? : SysRegId → Option Nat
+  | .rcwMaskEl1 => some 56
   | .pire0El1 => some 57
   | .pirEl1 => some 58
   | .porEl0 => some 59
@@ -7661,8 +7670,11 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
             (effectiveHcrxEl2 m &&& hcrxSrmaskenBit) == 0 then .toEl2
         else if (m.sys.scrEl3 &&& scrSrmaskenBit) == 0 then .toEl3
         else .none
-      else if id == .rcwSmaskEl1 && (el == .el1 || el == .el2) &&
-          (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
+      else if id == .rcwSmaskEl1 || id == .rcwMaskEl1 then
+        if el == .el0 then .none
+        else if (el == .el1 || el == .el2) &&
+            (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
+        else .none
       else if id == .accdataEl1 then
         if el == .el0 then .toEl1
         else if el != .el3 && (m.sys.scrEl3 &&& scrAdenBit) == 0 then .toEl3

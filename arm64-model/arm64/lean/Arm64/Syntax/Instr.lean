@@ -1194,7 +1194,7 @@ inductive SysRegId where
   | brbInj (kind : BrbRecKind)
   | brbRec (kind : BrbRecKind) (n : UInt32)
   | spmSpec (kind : SpmRegKind) (n : UInt32)
-  | pfarEl1 | erxgsrEl1 | rcwSmaskEl1
+  | pfarEl1 | erxgsrEl1 | rcwSmaskEl1 | rcwMaskEl1
   | cpacrmaskEl1 | sctlrMaskEl1 | sctlr2MaskEl1 | tcrMaskEl1 | tcr2MaskEl1
   | cpacrAliasEl1 | sctlrAliasEl1 | sctlr2AliasEl1 | tcrAliasEl1 | tcr2AliasEl1
   | actlrMaskEl1 | actlrAliasEl1
@@ -1615,6 +1615,7 @@ def SysRegId.code : SysRegId → UInt32
   | .pfarEl1 => 0xD53860A0
   | .erxgsrEl1 => 0xD5385340
   | .rcwSmaskEl1 => 0xD538D060
+  | .rcwMaskEl1 => 0xD538D0C0
   | .cpacrmaskEl1 => 0xD5381440
   | .sctlrMaskEl1 => 0xD5381400
   | .sctlr2MaskEl1 => 0xD5381460
