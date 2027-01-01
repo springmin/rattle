@@ -2687,6 +2687,23 @@ def decode? (w : UInt32) : Option Instr :=
       let immOne := ((w >>> 5) &&& (1 : UInt32)) != 0
       some (.vFp (.misc (.smeZtOp (.sveFpPredImm op size immOne
         (field w 10 3) (regField w 0)))))
+  else if (w &&& 0xFF3FE000) = 0x04048000 then
+    let tszh := field w 22 2
+    let combined := (tszh <<< 5) ||| (field w 5 5)
+    let bits? : Option UInt32 :=
+      if (combined < 16) then some 8
+      else if combined < 32 then some 16
+      else if combined < 64 then some 32
+      else if combined < 128 then some 64
+      else none
+    match bits? with
+    | none => none
+    | some bits =>
+        let shift := (bits <<< 1) - combined
+        if shift == 0 then none
+        else
+          some (.vFp (.misc (.smeZtOp (.sveAsrd bits (field w 10 3)
+            (regField w 0) shift))))
   else if (w &&& 0xFF3FE000) = 0x65038000 then
     let sz := field w 22 2
     if sz == 0 then none
@@ -4930,19 +4947,29 @@ def decode? (w : UInt32) : Option Instr :=
           some (.vFp (.misc (.sveRoundShift (op == 0x0D) bits
             (field w 10 3) (regField w 0) amount)))
     else
+      let sz := field w 22 2
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
       let kind? : Option SveShiftKind :=
         if op == 0x10 then some .asr
         else if op == 0x11 then some .lsr
         else if op == 0x13 then some .lsl
         else none
+      let revKind? : Option SveShiftKind :=
+        if op == 0x14 then some .asr
+        else if op == 0x15 then some .lsr
+        else if op == 0x17 then some .lsl
+        else none
       match kind? with
       | some kind =>
-          let sz := field w 22 2
-          let bits : UInt32 :=
-            if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
           some (.vFp (.misc (.sveVarShift kind bits (field w 10 3)
             (regField w 0) (regField w 5))))
-      | none => none
+      | none =>
+          match revKind? with
+          | some kind =>
+              some (.vFp (.misc (.smeZtOp (.sveVarShiftRev kind bits
+                (field w 10 3) (regField w 0) (regField w 5)))))
+          | none => none
   else if (w &&& 0xFFFC0000) = 0x05C00000 then
     let n := field w 17 1
     let immr := field w 11 6
@@ -5849,6 +5876,13 @@ def decode? (w : UInt32) : Option Instr :=
     let unsigned := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.sveDiv unsigned bits (field w 10 3)
       (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF1EE000) = 0x04160000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let unsigned := ((w >>> 16) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeZtOp (.sveDivRev unsigned bits (field w 10 3)
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xFF20C000) = 0x0400C000 then
     let isSub := ((w >>> 13) &&& (1 : UInt32)) != 0
     let sz := field w 22 2

@@ -4222,6 +4222,32 @@ def encode (i : Instr) : UInt32 :=
                   (0x65038000 : UInt32) ||| (sz <<< 22) |||
                     ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
                     zd.val.toUInt32
+              | .sveAsrd bits pg zd amount =>
+                  let combined := (bits <<< 1) - amount
+                  (0x04048000 : UInt32) |||
+                    (((combined >>> 5) &&& 3) <<< 22) |||
+                    ((pg &&& 7) <<< 10) |||
+                    ((combined &&& 0x1F) <<< 5) ||| zd.val.toUInt32
+              | .sveVarShiftRev kind bits pg zd zm =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  let op : UInt32 :=
+                    match kind with
+                    | .asr => 0x14
+                    | .lsr => 0x15
+                    | .lsl => 0x17
+                  (0x04008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
+                    ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                    ||| zd.val.toUInt32
+              | .sveDivRev unsigned bits pg zd zm =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (0x04160000 : UInt32) ||| (sz <<< 22)
+                    ||| (if unsigned then (0x10000 : UInt32) else 0)
+                    ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
+                    ||| zd.val.toUInt32
               | .svePredUnpk hi pd pn =>
                   (if hi then (0x05314000 : UInt32)
                    else (0x05304000 : UInt32)) |||

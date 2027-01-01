@@ -863,6 +863,9 @@ inductive SmeZtOp where
   | sveFpPredImm (op : SveFpImmOp) (size : VecSize) (immOne : Bool)
       (pg : UInt32) (zd : Reg)
   | sveFpSubr (size : VecSize) (pg : UInt32) (zd zm : Reg)
+  | sveVarShiftRev (kind : SveShiftKind) (bits pg : UInt32) (zd zm : Reg)
+  | sveDivRev (unsigned : Bool) (bits pg : UInt32) (zd zm : Reg)
+  | sveAsrd (bits pg : UInt32) (zd : Reg) (amount : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

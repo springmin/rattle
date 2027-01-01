@@ -635,6 +635,9 @@ pub data Instr : Type 0 where
   sveLastp : ℕ → Reg → ℕ → ℕ → Instr
   sveFpPredImm : SveFpImmOp → VecSize → Bool → ℕ → Reg → Instr
   sveFpSubr : VecSize → ℕ → Reg → Reg → Instr
+  sveVarShiftRev : SveShiftKind → ℕ → ℕ → Reg → Reg → Instr
+  sveDivRev : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveAsrd : ℕ → ℕ → Reg → ℕ → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -7140,3 +7143,31 @@ abbrev pub sveFpSubrHEncoding : ℕ
 sveFpSubrHEncoding = 0x65439FC1
 abbrev pub sveFpSubrDEncoding : ℕ
 sveFpSubrDEncoding = 0x65C383E6
+
+-- SVE ASRD and reversed variable shift/divide masks and encodings.
+abbrev pub sveAsrdMask : ℕ
+sveAsrdMask = 0xFF3FE000
+abbrev pub sveAsrdBase : ℕ
+sveAsrdBase = 0x04048000
+abbrev pub sveAsrdB1Encoding : ℕ
+sveAsrdB1Encoding = 0x040485E0
+abbrev pub sveAsrdH7Encoding : ℕ
+sveAsrdH7Encoding = 0x04049723
+abbrev pub sveAsrdS3Encoding : ℕ
+sveAsrdS3Encoding = 0x044487A0
+abbrev pub sveAsrdD64Encoding : ℕ
+sveAsrdD64Encoding = 0x04849C1F
+abbrev pub sveVarShiftRevBase : ℕ
+sveVarShiftRevBase = 0x04008000
+abbrev pub sveDivRevBase : ℕ
+sveDivRevBase = 0x04160000
+abbrev pub sveRevShiftAsrrSEncoding : ℕ
+sveRevShiftAsrrSEncoding = 0x04948420
+abbrev pub sveRevShiftLsrrSEncoding : ℕ
+sveRevShiftLsrrSEncoding = 0x04958420
+abbrev pub sveRevShiftLslrSEncoding : ℕ
+sveRevShiftLslrSEncoding = 0x04978420
+abbrev pub sveDivRevSdivrSEncoding : ℕ
+sveDivRevSdivrSEncoding = 0x04960420
+abbrev pub sveDivRevUdivrSEncoding : ℕ
+sveDivRevUdivrSEncoding = 0x04970420
