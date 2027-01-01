@@ -39,6 +39,10 @@ check_n2:
     movk x2, #0x10, lsl #48
     cmp x1, x2
     b.ne fail
+    .inst 0xD5380521          // mrs x1, id_aa64dfr1_el1
+    movz x2, #1, lsl #32
+    cmp x1, x2
+    b.ne fail
     mrs x1, id_aa64isar1_el1
     movz x2, #4368
     movk x2, #272, lsl #16
@@ -95,6 +99,9 @@ check_a53:
     mrs x1, id_aa64dfr0_el1
     movz x2, #6
     cmp x1, x2
+    b.ne fail
+    .inst 0xD5380521          // mrs x1, id_aa64dfr1_el1
+    cmp x1, #0
     b.ne fail
     mrs x1, id_aa64isar1_el1
     cmp x1, #0

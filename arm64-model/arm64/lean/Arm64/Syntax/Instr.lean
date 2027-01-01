@@ -1241,6 +1241,12 @@ inductive SysRegId where
   | hacdbsbrEl2 | hacdbsconsEl2
   | gpccrEl3 | gptbrEl3 | gpcbwEl3
   | hdbssbrEl2 | hdbssprodEl2
+  | spmaccessrEl1 | spmaccessrEl2 | spmaccessrEl3
+  | spmiidrEl1 | spmdevarchEl1 | spmdevaffEl1 | spmcfgrEl1
+  | spmintensetEl1 | spmintenclrEl1
+  | spmcrEl0 | spmcntensetEl0 | spmcntenclrEl0 | spmovsclrEl0 | spmselrEl0
+  | spmovssetEl0 | spmscrEl1 | spmrootcrEl3
+  | idAa64Dfr1El1
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1511,6 +1517,24 @@ def SysRegId.code : SysRegId → UInt32
   | .gpcbwEl3 => 0xD53E21A0
   | .hdbssbrEl2 => 0xD53C2340
   | .hdbssprodEl2 => 0xD53C2360
+  | .spmaccessrEl1 => 0xD5309D60
+  | .spmaccessrEl2 => 0xD5349D60
+  | .spmaccessrEl3 => 0xD5369D60
+  | .spmiidrEl1 => 0xD5309D80
+  | .spmdevarchEl1 => 0xD5309DA0
+  | .spmdevaffEl1 => 0xD5309DC0
+  | .spmcfgrEl1 => 0xD5309DE0
+  | .spmintensetEl1 => 0xD5309E20
+  | .spmintenclrEl1 => 0xD5309E40
+  | .spmcrEl0 => 0xD5339C00
+  | .spmcntensetEl0 => 0xD5339C20
+  | .spmcntenclrEl0 => 0xD5339C40
+  | .spmovsclrEl0 => 0xD5339C60
+  | .spmselrEl0 => 0xD5339CA0
+  | .spmovssetEl0 => 0xD5339E60
+  | .spmscrEl1 => 0xD5379EE0
+  | .spmrootcrEl3 => 0xD5369EE0
+  | .idAa64Dfr1El1 => 0xD5380520
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380

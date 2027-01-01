@@ -112,6 +112,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .idAa64Isar0El1 => m.sys.idAa64Isar0El1
   | .idAa64Pfr1El1 => m.idExt.idAa64Pfr1El1
   | .idAa64Dfr0El1 => m.idExt.idAa64Dfr0El1
+  | .idAa64Dfr1El1 => m.idExt.idAa64Dfr1El1
   | .idAa64Isar1El1 => m.idExt.idAa64Isar1El1
   | .idAa64Isar2El1 => m.idExt.idAa64Isar2El1
   | .idAa64Pfr2El1 => m.idExt.idAa64Pfr2El1
@@ -381,6 +382,42 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .gpcbwEl3 => m.sys.fgt2.gpcbwEl3 &&& gpcbwFieldMask
   | .hdbssbrEl2 => hdbssbrWritableValue m.sys.fgt2.hdbssbrEl2
   | .hdbssprodEl2 => m.sys.fgt2.hdbssprodEl2 &&& hdbssProdMask
+  | .spmaccessrEl1 =>
+      (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.sys.fgt2.spmu.spmaccessrEl2 else m.sys.fgt2.spmu.spmaccessrEl1) &&&
+        spmAccessrWritableMask
+  | .spmaccessrEl2 => m.sys.fgt2.spmu.spmaccessrEl2 &&& spmAccessrWritableMask
+  | .spmaccessrEl3 => m.sys.fgt2.spmu.spmaccessrEl3 &&& spmAccessrWritableMask
+  | .spmselrEl0 => m.sys.fgt2.spmu.spmselrEl0 &&& spmSelrWritableMask
+  | .spmcrEl0 =>
+      if spmSelectedImplemented m then
+        m.sys.fgt2.spmu.spmcrEl0 &&& spmcrWritableMask
+      else 0
+  | .spmcntensetEl0 | .spmcntenclrEl0 =>
+      if spmSelectedImplemented m then
+        m.sys.fgt2.spmu.spmcntensetEl0 &&& spmCounterMask
+      else 0
+  | .spmintensetEl1 | .spmintenclrEl1 =>
+      if spmSelectedImplemented m then
+        m.sys.fgt2.spmu.spmintensetEl1 &&& spmCounterMask
+      else 0
+  | .spmovssetEl0 | .spmovsclrEl0 =>
+      if spmSelectedImplemented m then
+        m.sys.fgt2.spmu.spmovssetEl0 &&& spmCounterMask
+      else 0
+  | .spmscrEl1 =>
+      if spmSelectedImplemented m then
+        (m.sys.fgt2.spmu.spmscrEl1 &&& spmscrWritableMask) ||| spmscrRaoBit
+      else 0
+  | .spmrootcrEl3 =>
+      if spmSelectedImplemented m then
+        (m.sys.fgt2.spmu.spmrootcrEl3 &&& spmrootcrWritableMask) |||
+          spmrootcrRaoBit
+      else 0
+  | .spmcfgrEl1 => if spmSelectedImplemented m then spmcfgrValue else 0
+  | .spmiidrEl1 => if spmSelectedImplemented m then spmiidrValue else 0
+  | .spmdevarchEl1 => if spmSelectedImplemented m then spmdevarchValue else 0
+  | .spmdevaffEl1 => if spmSelectedImplemented m then spmdevaffValue else 0
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -765,7 +802,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .cntfrqEl0 => { m with timer := { m.timer with cntfrqEl0 := v } }
   | .parEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with parEl1 := v } } }
   | .dczidEl0 | .rndr | .rndrrs | .gmidEl1 | .midrEl1 | .mpidrEl1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
-  | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1
+  | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Dfr1El1
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Pfr2El1 | .idAa64Isar3El1
   | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
@@ -1211,6 +1248,81 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2 with hdbssbrEl2 := hdbssbrWritableValue v } } }
   | .hdbssprodEl2 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with hdbssprodEl2 := v &&& hdbssProdMask } } }
+  | .spmaccessrEl1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmaccessrEl2 := v &&& spmAccessrWritableMask } } } }
+      else
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmaccessrEl1 := v &&& spmAccessrWritableMask } } } }
+  | .spmaccessrEl2 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+      { m.sys.fgt2.spmu with spmaccessrEl2 := v &&& spmAccessrWritableMask } } } }
+  | .spmaccessrEl3 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+      { m.sys.fgt2.spmu with spmaccessrEl3 := v &&& spmAccessrWritableMask } } } }
+  | .spmselrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+      { m.sys.fgt2.spmu with spmselrEl0 := v &&& spmSelrWritableMask } } } }
+  | .spmcrEl0 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with spmcrEl0 := v &&& spmcrWritableMask } } } }
+      else m
+  | .spmcntensetEl0 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmcntensetEl0 :=
+                (m.sys.fgt2.spmu.spmcntensetEl0 ||| v) &&& spmCounterMask } } } }
+      else m
+  | .spmcntenclrEl0 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmcntensetEl0 :=
+                (m.sys.fgt2.spmu.spmcntensetEl0 &&& ~~~v) &&& spmCounterMask } } } }
+      else m
+  | .spmintensetEl1 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmintensetEl1 :=
+                (m.sys.fgt2.spmu.spmintensetEl1 ||| v) &&& spmCounterMask } } } }
+      else m
+  | .spmintenclrEl1 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmintensetEl1 :=
+                (m.sys.fgt2.spmu.spmintensetEl1 &&& ~~~v) &&& spmCounterMask } } } }
+      else m
+  | .spmovssetEl0 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmovssetEl0 :=
+                (m.sys.fgt2.spmu.spmovssetEl0 ||| v) &&& spmCounterMask } } } }
+      else m
+  | .spmovsclrEl0 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmovssetEl0 :=
+                (m.sys.fgt2.spmu.spmovssetEl0 &&& ~~~v) &&& spmCounterMask } } } }
+      else m
+  | .spmscrEl1 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmscrEl1 := v &&& spmscrWritableMask } } } }
+      else m
+  | .spmrootcrEl3 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmrootcrEl3 := v &&& spmrootcrWritableMask } } } }
+      else m
+  | .spmcfgrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 => m
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat
@@ -1461,6 +1573,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .accdataEl1 && m.sys.currentEl == .el0 then
     some (takeException { m with cpu := s } .synchronous .lowerA64
       esrForUndefinedInstruction 0)
+  else if isSpmuReg id && spmUndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if isHdbssSysReg id && hdbssUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isRmeSysReg id && rmeUndefinedAccess m id then

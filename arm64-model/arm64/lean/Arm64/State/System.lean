@@ -126,6 +126,21 @@ structure BrbeState where
   tgt : List UInt64 := List.replicate 64 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- FEAT_SPMU System Performance Monitor fixed control/status storage for
+    the single implemented System PMU 0 (ID_AA64DFR1_EL1.SYSPMUID=0). -/
+structure SpmuRegs where
+  spmselrEl0 : UInt64 := 0
+  spmcrEl0 : UInt64 := 0
+  spmaccessrEl1 : UInt64 := 0
+  spmaccessrEl2 : UInt64 := 0
+  spmaccessrEl3 : UInt64 := 0
+  spmscrEl1 : UInt64 := 0
+  spmrootcrEl3 : UInt64 := 0x8
+  spmcntensetEl0 : UInt64 := 0
+  spmintensetEl1 : UInt64 := 0
+  spmovssetEl0 : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
     PMU instruction-counter registers. -/
 structure Fgt2Regs where
@@ -220,6 +235,7 @@ structure Fgt2Regs where
   gcs : GcsRegs := {}
   /-- FEAT_S1PIE / FEAT_S1POE state. -/
   s1pie : S1PieRegs := {}
+  spmu : SpmuRegs := {}
   /-- FEAT_AMUv1 / FEAT_FGT HAFGRTR_EL2 activity-monitor read trap bits. -/
   hafgrtrEl2 : UInt64 := 0
   /-- FEAT_MPAM v1.0 register state. MPAM3 resets with TRAPLOWER=1. -/
@@ -330,6 +346,7 @@ structure IdExtRegs where
   idAa64Mmfr4El1 : UInt64 := 0
   idAa64Mmfr1El1 : UInt64 := 0x100000011114
   idAa64Mmfr2El1 : UInt64 := 0x11102111111
+  idAa64Dfr1El1 : UInt64 := 0x0000000100000000
   idAa64Zfr0El1 : UInt64 := 0x0010000100111112
   idAa64Smfr0El1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
@@ -1645,6 +1662,26 @@ def hdbssFscGpf : UInt64 := 0xA0000000
 def vtcrEl2HdbssBit : UInt64 := (1 : UInt64) <<< 45
 def nv2HdbssbrOffset : UInt64 := 0x2E0
 def nv2HdbssprodOffset : UInt64 := 0x300
+/-- FEAT_SPMU fixed register subset constants. -/
+def mdcrEl2EnSpmBit : UInt64 := (1 : UInt64) <<< 15
+def dbgMdscrEnSpmBit : UInt64 := (1 : UInt64) <<< 34
+def spmSelShift : Nat := 4
+def spmSelMask : UInt64 := 0x3F
+def spmBankMask : UInt64 := 3
+def spmSelrWritableMask : UInt64 := 0x3F3
+def spmAccessrWritableMask : UInt64 := 3
+def spmCounterMask : UInt64 := 0xF
+def spmcrWritableMask : UInt64 := 0xE11
+def spmscrWritableMask : UInt64 := 0xFFFFFFFF00000011
+def spmscrRaoBit : UInt64 := (1 : UInt64) <<< 31
+def spmrootcrWritableMask : UInt64 := 0xFFFFFFFF0000000B
+def spmrootcrRaoBit : UInt64 := (1 : UInt64) <<< 31
+def spmcfgrValue : UInt64 := 0x1FB1F03
+def spmiidrValue : UInt64 := 0x43B
+def spmdevarchValue : UInt64 := 0x4770143B
+def spmdevaffValue : UInt64 := 0x80000000
+def spmrootcrFgwte3Bit : Nat := 17
+def nv2SpmaccessrOffset : UInt64 := 0x8E8
 /-- FEAT_MEC controls and MECID storage constants. -/
 def scrMecenBit : UInt64 := (1 : UInt64) <<< 49
 def tcr2Amec0Bit : UInt64 := (1 : UInt64) <<< 12
@@ -3043,6 +3080,9 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .hacdbsconsEl2 => some nv2HacdbsconsOffset
     | .hdbssbrEl2 => some nv2HdbssbrOffset
     | .hdbssprodEl2 => some nv2HdbssprodOffset
+    | .spmaccessrEl1 =>
+        if effectiveHcrNvx m == (7 : UInt32) then some nv2SpmaccessrOffset
+        else none
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -4712,6 +4752,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
   | .pmccfiltrEl0 | .pmuserenrEl0
   | .pmicntrEl0 | .pmicfiltrEl0
+  | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0 | .spmovsclrEl0
+  | .spmovssetEl0 | .spmselrEl0
   | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0
   | .amcrEl0 | .amcfgrEl0 | .amcgcrEl0 | .amuserenrEl0
   | .amcntenclr0El0 | .amcntenset0El0 | .amcntenclr1El0 | .amcntenset1El0
@@ -4723,7 +4765,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .gmidEl1 | .parEl1 => .el1
   | .midrEl1 | .mpidrEl1 | .spsel
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1
-  | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Isar1El1 | .idAa64Isar2El1
+  | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Dfr1El1 | .idAa64Isar1El1 | .idAa64Isar2El1
   | .idAa64Pfr2El1 | .idAa64Isar3El1 | .idAa64Mmfr4El1
   | .idAa64Mmfr1El1 | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
@@ -4732,6 +4774,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .errIdrEl1 | .errSelrEl1 | .erxFrEl1 | .erxCtlrEl1 | .erxStatusEl1
   | .erxAddrEl1 | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
+  | .spmaccessrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 | .spmcfgrEl1
+  | .spmintensetEl1 | .spmintenclrEl1 | .spmscrEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1 | .smpriEl1
   | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
@@ -4774,6 +4818,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
   | .hacdbsbrEl2 | .hacdbsconsEl2 | .hdbssbrEl2 | .hdbssprodEl2
+  | .spmaccessrEl2
   | .amevcntvoff0 _ | .amevcntvoff1 _
   | .hfgrtrEl2 | .hfgwtrEl2 | .hdfgrtrEl2 | .hdfgwtrEl2 | .hfgitrEl2
   | .hafgrtrEl2
@@ -4795,7 +4840,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .fgwte3El3 | .mdcrEl3 | .tfsrEl3 | .gcscrEl3 | .gcsprEl3 | .tpidrEl3 | .scxtnumEl3
   | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 | .trbsrEl3
   | .mair2El3 | .amair2El3 | .mecidRlAEl3 | .gpccrEl3 | .gptbrEl3
-  | .gpcbwEl3 => .el3
+  | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -5032,6 +5077,15 @@ def fgt2DebugReadBit? : SysRegId → Option Nat
   | .pmsscrEl1 => some 7
   | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 => some 6
   | .trbmpamEl1 => some 22
+  | .spmdevaffEl1 => some 18
+  | .spmiidrEl1 | .spmdevarchEl1 | .spmcfgrEl1 => some 17
+  | .spmscrEl1 => some 16
+  | .spmaccessrEl1 => some 15
+  | .spmcrEl0 => some 14
+  | .spmovssetEl0 | .spmovsclrEl0 => some 13
+  | .spmintensetEl1 | .spmintenclrEl1 => some 12
+  | .spmcntensetEl0 | .spmcntenclrEl0 => some 11
+  | .spmselrEl0 => some 10
   | _ => none
 
 def fgt2DebugWriteBit? : SysRegId → Option Nat
@@ -5044,6 +5098,13 @@ def fgt2DebugWriteBit? : SysRegId → Option Nat
   | .mdstepopEl1 => some 23
   | .pmsscrEl1 => some 7
   | .trbmpamEl1 => some 22
+  | .spmscrEl1 => some 16
+  | .spmaccessrEl1 => some 15
+  | .spmcrEl0 => some 14
+  | .spmovssetEl0 | .spmovsclrEl0 => some 13
+  | .spmintensetEl1 | .spmintenclrEl1 => some 12
+  | .spmcntensetEl0 | .spmcntenclrEl0 => some 11
+  | .spmselrEl0 => some 10
   | _ => none
 
 def fgt2TrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
@@ -5872,6 +5933,124 @@ def hdbssProdFsc (m : MachineState) : UInt64 :=
 def hdbssProdIndex (m : MachineState) : UInt64 :=
   m.sys.fgt2.hdbssprodEl2 &&& hdbssProdIndexMask
 
+/-- FEAT_SPMU fixed register subset. -/
+def isSpmuReg : SysRegId → Bool
+  | .spmaccessrEl1 | .spmaccessrEl2 | .spmaccessrEl3
+  | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 | .spmcfgrEl1
+  | .spmintensetEl1 | .spmintenclrEl1
+  | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0 | .spmovsclrEl0
+  | .spmselrEl0 | .spmovssetEl0 | .spmscrEl1 | .spmrootcrEl3 => true
+  | _ => false
+
+def spmSelected (m : MachineState) : UInt64 :=
+  (m.sys.fgt2.spmu.spmselrEl0 >>> UInt64.ofNat spmSelShift) &&& spmSelMask
+
+def spmSelectedImplemented (m : MachineState) : Bool :=
+  spmSelected m == 0
+
+def spmAccessPair (reg sel : UInt64) : UInt64 :=
+  if sel == 0 then reg &&& spmAccessrWritableMask else 0
+
+def spmAccessAllowed (m : MachineState) (reg : UInt64)
+    (isWrite : Bool) : Bool :=
+  let pair := spmAccessPair reg (spmSelected m)
+  if isWrite then pair == 3 else pair != 0
+
+def spmMdcr2EnSpm (m : MachineState) : Bool :=
+  (m.sys.mdcrEl2 &&& mdcrEl2EnSpmBit) != 0
+
+def spmMdcr3EnPm2 (m : MachineState) : Bool :=
+  (m.sys.mdcrEl3 &&& mdcrEl3EnPm2Bit) != 0
+
+def spmMdscrEnSpm (m : MachineState) : Bool :=
+  (m.sys.mdscrEl1 &&& dbgMdscrEnSpmBit) != 0
+
+def spmUsesAccessR1 : SysRegId → Bool
+  | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0
+  | .spmovssetEl0 | .spmovsclrEl0 => true
+  | _ => false
+
+def spmUsesAccessR2 : SysRegId → Bool
+  | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0
+  | .spmovssetEl0 | .spmovsclrEl0
+  | .spmintensetEl1 | .spmintenclrEl1
+  | .spmcfgrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1
+  | .spmscrEl1 => true
+  | _ => false
+
+def spmUndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  if !isSpmuReg id then false
+  else
+    let el := m.sys.currentEl
+    match id with
+    | .spmaccessrEl1 => el == .el0
+    | .spmaccessrEl2 =>
+        if el == .el0 then true
+        else if el == .el1 then
+          (effectiveHcrNvx m &&& (1 : UInt32)) == 0
+        else false
+    | .spmaccessrEl3 | .spmrootcrEl3 => el != .el3
+    | .spmscrEl1 => m.sys.security != .secure || el == .el0
+    | .spmcfgrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1
+    | .spmintensetEl1 | .spmintenclrEl1 => el == .el0
+    | _ => false
+
+def spmTrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  let r1 := m.sys.fgt2.spmu.spmaccessrEl1
+  let r2 := m.sys.fgt2.spmu.spmaccessrEl2
+  let r3 := m.sys.fgt2.spmu.spmaccessrEl3
+  if !isSpmuReg id then .none
+  else if id == .spmrootcrEl3 then
+    if el == .el3 && isWrite &&
+        fgtTrapBitSet m.sys.fgwte3El3 spmrootcrFgwte3Bit
+    then .toEl3 else .none
+  else if id == .spmaccessrEl3 then .none
+  else if id == .spmaccessrEl2 then
+    if el == .el1 then
+      if (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2 else .none
+    else if el == .el2 then
+      if !spmMdcr3EnPm2 m then .toEl3 else .none
+    else .none
+  else if id == .spmaccessrEl1 then
+    if el == .el1 then
+      if fgt2Active m && fgt2SystemRegTrapBit m id isWrite then .toEl2
+      else if !spmMdcr2EnSpm m then .toEl2
+      else if !spmMdcr3EnPm2 m then .toEl3 else .none
+    else if el == .el2 then
+      if !spmMdcr3EnPm2 m then .toEl3 else .none
+    else .none
+  else
+    let usesR1 := spmUsesAccessR1 id
+    let usesR2 := spmUsesAccessR2 id
+    let tge := (m.sys.hcrEl2 &&& hcrTgeBit) != 0
+    match el with
+    | .el0 =>
+        let block1 := usesR1 && !spmAccessAllowed m r1 isWrite
+        if !spmMdscrEnSpm m then (if tge then .toEl2 else .toEl1)
+        else if !elIsInHost m .el0 && block1 then
+          (if tge then .toEl2 else .toEl1)
+        else if fgt2Active m && fgt2SystemRegTrapBit m id isWrite then .toEl2
+        else if !spmMdcr2EnSpm m then .toEl2
+        else if usesR2 && !spmAccessAllowed m r2 isWrite then .toEl2
+        else if !spmMdcr3EnPm2 m then .toEl3
+        else if usesR2 && !spmAccessAllowed m r3 isWrite then .toEl3
+        else .none
+    | .el1 =>
+        if fgt2Active m && fgt2SystemRegTrapBit m id isWrite then .toEl2
+        else if !spmMdcr2EnSpm m then .toEl2
+        else if usesR2 && !spmAccessAllowed m r2 isWrite then .toEl2
+        else if !spmMdcr3EnPm2 m then .toEl3
+        else if usesR2 && !spmAccessAllowed m r3 isWrite then .toEl3
+        else .none
+    | .el2 =>
+        if !spmMdcr3EnPm2 m then .toEl3
+        else if usesR2 && !spmAccessAllowed m r3 isWrite then .toEl3
+        else .none
+    | .el3 => .none
+
 def isTrfcrReg : SysRegId → Bool
   | .trfcrEl1 | .trfcrEl2 | .trfcrEl12 => true
   | _ => false
@@ -6077,7 +6256,7 @@ def isSrmaskReg : SysRegId → Bool
 /-- Modeled SCR_EL3.TID3 ID group 3 registers (EL1 and EL2 reads). -/
 def isScrTid3Reg : SysRegId → Bool
   | .idPfr0El1 | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1
-  | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1
+  | .idAa64Mmfr3El1 | .idAa64Pfr1El1 | .idAa64Dfr0El1 | .idAa64Dfr1El1
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Pfr2El1
   | .idAa64Isar3El1 | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1 => true
@@ -6814,6 +6993,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isMecSysReg id then mecTrapTarget m id isWrite
   else if isHacdbsSysReg id then hacdbsTrapTarget m id isWrite
   else if isHdbssSysReg id then hdbssTrapTarget m id isWrite
+  else if isSpmuReg id then spmTrapTarget m id isWrite
   else if isRmeSysReg id then rmeTrapTarget m id isWrite
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id
@@ -6910,7 +7090,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
       else if el == .el1 &&
           (id == .midrEl1 || id == .idAa64Pfr0El1 || id == .idAa64Mmfr0El1 ||
            id == .idAa64Isar0El1 || id == .idAa64Mmfr3El1 ||
-           id == .idAa64Pfr1El1 || id == .idAa64Dfr0El1 ||
+           id == .idAa64Pfr1El1 || id == .idAa64Dfr0El1 || id == .idAa64Dfr1El1 ||
            id == .idAa64Isar1El1 || id == .idAa64Isar2El1 ||
            id == .idAa64Pfr2El1 || id == .idAa64Isar3El1 || id == .idAa64Mmfr4El1 ||
            id == .idAa64Mmfr1El1 || id == .idAa64Mmfr2El1 ||

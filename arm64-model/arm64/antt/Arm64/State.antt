@@ -167,6 +167,24 @@ pub data SysRegId : Type 0 where
   gpcbwEl3 : SysRegId
   hdbssbrEl2 : SysRegId
   hdbssprodEl2 : SysRegId
+  spmaccessrEl1 : SysRegId
+  spmaccessrEl2 : SysRegId
+  spmaccessrEl3 : SysRegId
+  spmiidrEl1 : SysRegId
+  spmdevarchEl1 : SysRegId
+  spmdevaffEl1 : SysRegId
+  spmcfgrEl1 : SysRegId
+  spmintensetEl1 : SysRegId
+  spmintenclrEl1 : SysRegId
+  spmcrEl0 : SysRegId
+  spmcntensetEl0 : SysRegId
+  spmcntenclrEl0 : SysRegId
+  spmovsclrEl0 : SysRegId
+  spmselrEl0 : SysRegId
+  spmovssetEl0 : SysRegId
+  spmscrEl1 : SysRegId
+  spmrootcrEl3 : SysRegId
+  idAa64Dfr1El1 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
   osdlrEl1 : SysRegId
@@ -543,6 +561,24 @@ sysRegCode gptbrEl3 = 0xD53E2180
 sysRegCode gpcbwEl3 = 0xD53E21A0
 sysRegCode hdbssbrEl2 = 0xD53C2340
 sysRegCode hdbssprodEl2 = 0xD53C2360
+sysRegCode spmaccessrEl1 = 0xD5309D60
+sysRegCode spmaccessrEl2 = 0xD5349D60
+sysRegCode spmaccessrEl3 = 0xD5369D60
+sysRegCode spmiidrEl1 = 0xD5309D80
+sysRegCode spmdevarchEl1 = 0xD5309DA0
+sysRegCode spmdevaffEl1 = 0xD5309DC0
+sysRegCode spmcfgrEl1 = 0xD5309DE0
+sysRegCode spmintensetEl1 = 0xD5309E20
+sysRegCode spmintenclrEl1 = 0xD5309E40
+sysRegCode spmcrEl0 = 0xD5339C00
+sysRegCode spmcntensetEl0 = 0xD5339C20
+sysRegCode spmcntenclrEl0 = 0xD5339C40
+sysRegCode spmovsclrEl0 = 0xD5339C60
+sysRegCode spmselrEl0 = 0xD5339CA0
+sysRegCode spmovssetEl0 = 0xD5339E60
+sysRegCode spmscrEl1 = 0xD5379EE0
+sysRegCode spmrootcrEl3 = 0xD5369EE0
+sysRegCode idAa64Dfr1El1 = 0xD5380520
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -1951,6 +1987,45 @@ abbrev pub nv2HdbssbrOffset : ℕ
 nv2HdbssbrOffset = 0x2E0
 abbrev pub nv2HdbssprodOffset : ℕ
 nv2HdbssprodOffset = 0x300
+-- FEAT_SPMU fixed register subset constants.
+abbrev pub mdcrEl2EnSpmBit : ℕ
+mdcrEl2EnSpmBit = 0x8000
+abbrev pub dbgMdscrEnSpmBit : ℕ
+dbgMdscrEnSpmBit = 0x400000000
+abbrev pub spmSelShift : ℕ
+spmSelShift = 4
+abbrev pub spmSelMask : ℕ
+spmSelMask = 0x3F
+abbrev pub spmBankMask : ℕ
+spmBankMask = 3
+abbrev pub spmSelrWritableMask : ℕ
+spmSelrWritableMask = 0x3F3
+abbrev pub spmAccessrWritableMask : ℕ
+spmAccessrWritableMask = 3
+abbrev pub spmCounterMask : ℕ
+spmCounterMask = 0xF
+abbrev pub spmcrWritableMask : ℕ
+spmcrWritableMask = 0xE11
+abbrev pub spmscrWritableMask : ℕ
+spmscrWritableMask = 0xFFFFFFFF00000011
+abbrev pub spmscrRaoBit : ℕ
+spmscrRaoBit = 0x80000000
+abbrev pub spmrootcrWritableMask : ℕ
+spmrootcrWritableMask = 0xFFFFFFFF0000000B
+abbrev pub spmrootcrRaoBit : ℕ
+spmrootcrRaoBit = 0x80000000
+abbrev pub spmcfgrValue : ℕ
+spmcfgrValue = 0x1FB1F03
+abbrev pub spmiidrValue : ℕ
+spmiidrValue = 0x43B
+abbrev pub spmdevarchValue : ℕ
+spmdevarchValue = 0x4770143B
+abbrev pub spmdevaffValue : ℕ
+spmdevaffValue = 0x80000000
+abbrev pub spmrootcrFgwte3Bit : ℕ
+spmrootcrFgwte3Bit = 17
+abbrev pub nv2SpmaccessrOffset : ℕ
+nv2SpmaccessrOffset = 0x8E8
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ

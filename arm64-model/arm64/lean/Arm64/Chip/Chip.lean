@@ -30,7 +30,7 @@ inductive ChipFeature where
   | aes | sha1 | sha256 | sha512 | sha3 | sm3 | sm4 | crc32
   | atomics | dotprod | bf16 | i8mm
   | pauth | mte | gcs | lse128 | mops | fpmr | rng | hbc | rprfm | faminmax | cpa
-  | afp | rpres | tlbiw | amu | amuV1p1 | mpam | brbe | spe | rme | hdbss
+  | afp | rpres | tlbiw | amu | amuV1p1 | mpam | brbe | spe | rme | hdbss | spmu
 deriving DecidableEq, Repr, Inhabited
 
 def defaultChip : Chip := .neoverseN2
@@ -114,7 +114,8 @@ def Chip.features : Chip → List ChipFeature
       [.fp16, .sve, .sve2, .aes, .sha1, .sha256, .sha512, .sha3, .sm3, .sm4,
        .crc32, .atomics, .dotprod, .bf16, .i8mm, .pauth, .mte, .gcs,
        .lse128, .mops, .fpmr, .rng, .hbc, .rprfm, .faminmax, .cpa,
-       .afp, .rpres, .tlbiw, .amu, .amuV1p1, .mpam, .brbe, .spe, .rme, .hdbss]
+       .afp, .rpres, .tlbiw, .amu, .amuV1p1, .mpam, .brbe, .spe, .rme, .hdbss,
+       .spmu]
   | .ampereAltra =>
       [.fp16, .aes, .sha1, .sha256, .sha512, .crc32, .atomics, .dotprod, .pauth]
   | .fujitsuA64fx =>
@@ -188,8 +189,10 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
   let mmfr1Base : UInt64 := if has .hdbss then 0x11114 else 0x11112
   let mmfr1 : UInt64 := mmfr1Base ||| bit (has .afp) 44
   let dfr0 : UInt64 := 0x6 ||| bit (has .brbe) 52 ||| bit (has .spe) 32
+  let dfr1 : UInt64 := bit (has .spmu) 32
   { idAa64Pfr1El1 := pfr1
     idAa64Dfr0El1 := dfr0
+    idAa64Dfr1El1 := dfr1
     idAa64Isar1El1 := isar1
     idAa64Isar2El1 := isar2
     idAa64Pfr2El1 := pfr2
@@ -241,6 +244,7 @@ def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
   | .idAa64Isar0El1 => some c.idAa64Isar0El1
   | .idAa64Pfr1El1 => some c.idExtRegs.idAa64Pfr1El1
   | .idAa64Dfr0El1 => some c.idExtRegs.idAa64Dfr0El1
+  | .idAa64Dfr1El1 => some c.idExtRegs.idAa64Dfr1El1
   | .idAa64Isar1El1 => some c.idExtRegs.idAa64Isar1El1
   | .idAa64Isar2El1 => some c.idExtRegs.idAa64Isar2El1
   | .idAa64Pfr2El1 => some c.idExtRegs.idAa64Pfr2El1
