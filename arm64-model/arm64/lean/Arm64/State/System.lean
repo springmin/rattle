@@ -309,6 +309,9 @@ structure Fgt2Regs where
   tcr2MaskEl2 : UInt64 := 0
   /-- FEAT_VHE TTBR1_EL2 translation table base register. -/
   ttbr1El2 : UInt64 := 0
+  /-- FEAT_SEL2 secure EL2 stage-2 table base/control registers. -/
+  vsttbrEl2 : UInt64 := 0
+  vstcrEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -3281,6 +3284,8 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .pmsdsfrEl1 => some nv2PmsdsfrOffset
     | .vdisrEl2 => some 0x500
     | .vsesrEl2 => some 0x508
+    | .vsttbrEl2 => some 0x30
+    | .vstcrEl2 => some 0x48
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -5027,7 +5032,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
   | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2
   | .sctlrMaskEl2 | .actlrMaskEl2 | .cptrMaskEl2 | .sctlr2MaskEl2
-  | .tcrMaskEl2 | .tcr2MaskEl2 | .ttbr1El2
+  | .tcrMaskEl2 | .tcr2MaskEl2 | .ttbr1El2 | .vsttbrEl2 | .vstcrEl2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -7493,6 +7498,29 @@ def cntpsTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
       (m.sys.scrEl3 &&& scrStBit) == 0 then .toEl3
   else .none
 
+/-- FEAT_SEL2 secure EL2 stage-2 translation registers VSTTBR_EL2/VSTCR_EL2. -/
+def isVstEl2Reg : SysRegId → Bool
+  | .vsttbrEl2 | .vstcrEl2 => true
+  | _ => false
+
+def vstEl2UndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isVstEl2Reg id then false
+  else
+    let el := m.sys.currentEl
+    if el == .el0 then true
+    else if el == .el1 then
+      m.sys.security != .secure ||
+        (effectiveHcrNvx m &&& (1 : UInt32)) == 0
+    else if el == .el2 then m.sys.security != .secure
+    else if el == .el3 then (m.sys.scrEl3 &&& scrEel2Bit) == 0
+    else false
+
+def vstEl2TrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  if !isVstEl2Reg id then .none
+  else if m.sys.currentEl == .el1 && m.sys.security == .secure &&
+      (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -7531,6 +7559,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if id == .disrEl1 then .none
   else if isSrmaskEl2Reg id then srmaskEl2TrapTarget m id isWrite
   else if isCntpsReg id then cntpsTrapTarget m id
+  else if isVstEl2Reg id then vstEl2TrapTarget m id
   else
   match mdcrDebugTrapTarget? m id with
   | some target => target

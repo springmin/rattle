@@ -63,6 +63,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .tcrMaskEl2 => m.sys.fgt2.tcrMaskEl2
   | .tcr2MaskEl2 => m.sys.fgt2.tcr2MaskEl2
   | .ttbr1El2 => m.sys.fgt2.ttbr1El2
+  | .vsttbrEl2 => m.sys.fgt2.vsttbrEl2
+  | .vstcrEl2 => m.sys.fgt2.vstcrEl2
   | .zcrEl1 => m.sys.zcrEl1
   | .zcrEl2 => m.zcrEl2
   | .zcrEl3 => m.zcrEl3
@@ -759,6 +761,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2 with tcr2MaskEl2 := v } } }
   | .ttbr1El2 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with ttbr1El2 := v } }, tlb := m.tlb.invalidateAll }
+  | .vsttbrEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with vsttbrEl2 := v } }, tlb := m.tlb.invalidateAll }
+  | .vstcrEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with vstcrEl2 := v } }, tlb := m.tlb.invalidateAll }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .zcrEl2 => { m with zcrEl2 := v &&& smcrLenMask }
   | .zcrEl3 => { m with zcrEl3 := v &&& smcrLenMask }
@@ -1780,6 +1786,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isSrmaskEl2Reg id && srmaskEl2UndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isCntpsReg id && cntpsUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isVstEl2Reg id && vstEl2UndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .dbgvcr32El2 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })

@@ -219,6 +219,8 @@ pub data SysRegId : Type 0 where
   cntpsCtlEl1 : SysRegId
   cntpsCvalEl1 : SysRegId
   cntpsTvalEl1 : SysRegId
+  vsttbrEl2 : SysRegId
+  vstcrEl2 : SysRegId
   idAa64Dfr1El1 : SysRegId
   idAa64Dfr2El1 : SysRegId
   oslarEl1 : SysRegId
@@ -651,6 +653,8 @@ sysRegCode ttbr1El2 = 0xD53C2020
 sysRegCode cntpsCtlEl1 = 0xD53FE220
 sysRegCode cntpsCvalEl1 = 0xD53FE240
 sysRegCode cntpsTvalEl1 = 0xD53FE200
+sysRegCode vsttbrEl2 = 0xD53C2600
+sysRegCode vstcrEl2 = 0xD53C2640
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
