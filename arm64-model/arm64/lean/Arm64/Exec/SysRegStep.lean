@@ -345,6 +345,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .mdccintEl1 => m.sys.debug.mdccintEl1 &&& mdccintWritableMask
   | .mdccsrEl0 => m.sys.debug.mdccsrValue
   | .dbgdtrEl0 => m.sys.debug.dbgdtrValue
+  | .dlrEl0 => m.sys.mte.dlrEl0
+  | .dspsrEl0 => m.sys.mte.dspsrEl0 &&& dspsrWritableMask
   | .dbgdtrrxEl0 => m.sys.debug.dbgdtrrxValue
   | .dbgdtrtxEl0 => 0
   | .osdtrrxEl1 => m.sys.debug.dtrrx &&& dccDataMask
@@ -1229,6 +1231,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with sys := { m.sys with debug := { m.sys.debug with
           mdccintEl1 := v &&& mdccintWritableMask } } }
   | .mdccsrEl0 => m
+  | .dlrEl0 => { m with sys := { m.sys with mte :=
+      { m.sys.mte with dlrEl0 := v } } }
+  | .dspsrEl0 => { m with sys := { m.sys with mte :=
+      { m.sys.mte with dspsrEl0 := v &&& dspsrWritableMask } } }
   | .dbgdtrEl0 =>
       { m with sys := { m.sys with debug := { m.sys.debug with
           dtrrx := (v >>> 32) &&& dccDataMask
@@ -1817,6 +1823,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
       m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isResetMgmtReg id && resetMgmtUndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isDebugSavedReg id && debugSavedUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .disrEl1 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })

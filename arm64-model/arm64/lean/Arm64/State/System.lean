@@ -388,6 +388,9 @@ structure MteRegs where
   rcwMaskEl1 : UInt64 := 0
   /-- RMR_EL3 reset request state (AA64 is RAO/WI). -/
   rmrEl3 : UInt64 := 0
+  /-- Debug state saved DLR_EL0/DSPSR_EL0 registers. -/
+  dlrEl0 : UInt64 := 0
+  dspsrEl0 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 
@@ -2316,6 +2319,9 @@ def mvfr0Value : UInt64 := 0x10110222
 def mvfr1Fp16Value : UInt64 := 0x13211111
 def mvfr1NoFp16Value : UInt64 := 0x12111111
 def mvfr2Value : UInt64 := 0x43
+
+/-- DSPSR_EL0 writable AArch64 PSTATE fields for modeled features. -/
+def dspsrWritableMask : UInt64 := 0x5FBF03FDF
 def hdfgrtrEl2ValidMask : UInt64 := 0xFFFDFB3FFFCFFEFF
 def hdfgwtrEl2ValidMask : UInt64 := 0x73F7763BBFBFFDBF
 def hfgitrEl2ValidMask : UInt64 := 0xDFFFFFFFFFFFFFFF
@@ -5021,7 +5027,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .amcg1idrEl0 => .el0
   | .cntpctEl0 | .cntpctssEl0 | .cntpCvalEl0 | .cntpCtlEl0 | .cntpTvalEl0
   | .cntvctEl0 | .cntvctssEl0 | .cntvCvalEl0 | .cntvCtlEl0 | .cntvTvalEl0 | .cntfrqEl0 => .el0Timer
-  | .dczidEl0 | .ctrEl0 | .rndr | .rndrrs => .el0
+  | .dczidEl0 | .ctrEl0 | .rndr | .rndrrs | .dlrEl0 | .dspsrEl0 => .el0
   | .gmidEl1 | .parEl1 | .rmrEl1 | .rvbarEl1 => .el1
   | .midrEl1 | .mpidrEl1 | .spsel
   | .idAa64Pfr0El1 | .idAa64Mmfr0El1 | .idAa64Isar0El1 | .idAa64Mmfr3El1
@@ -7632,6 +7638,15 @@ def resetMgmtUndefinedAccess (m : MachineState) (id : SysRegId)
     | .rmrEl3 => m.sys.currentEl != .el3
     | .rvbarEl3 => m.sys.currentEl != .el3 || isWrite
     | _ => false
+
+/-- Debug-state registers DLR_EL0/DSPSR_EL0, accessible only while the PE
+    is halted (Halted(), modeled by cpu.halted). -/
+def isDebugSavedReg : SysRegId → Bool
+  | .dlrEl0 | .dspsrEl0 => true
+  | _ => false
+
+def debugSavedUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  isDebugSavedReg id && !m.cpu.halted
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=

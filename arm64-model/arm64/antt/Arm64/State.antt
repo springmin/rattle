@@ -121,6 +121,8 @@ pub data SysRegId : Type 0 where
   mdccintEl1 : SysRegId
   mdccsrEl0 : SysRegId
   dbgdtrEl0 : SysRegId
+  dlrEl0 : SysRegId
+  dspsrEl0 : SysRegId
   dbgdtrrxEl0 : SysRegId
   dbgdtrtxEl0 : SysRegId
   osdtrrxEl1 : SysRegId
@@ -570,6 +572,8 @@ sysRegCode mdscrEl1 = 0xD5300240
 sysRegCode mdccintEl1 = 0xD5300200
 sysRegCode mdccsrEl0 = 0xD5330100
 sysRegCode dbgdtrEl0 = 0xD5330400
+sysRegCode dlrEl0 = 0xD53B4520
+sysRegCode dspsrEl0 = 0xD53B4500
 sysRegCode dbgdtrrxEl0 = 0xD5330500
 sysRegCode dbgdtrtxEl0 = 0xD5330500
 sysRegCode osdtrrxEl1 = 0xD5300040
@@ -1689,6 +1693,8 @@ abbrev pub mvfr1NoFp16Value : ℕ
 mvfr1NoFp16Value = 0x12111111
 abbrev pub mvfr2Value : ℕ
 mvfr2Value = 0x43
+abbrev pub dspsrWritableMask : ℕ
+dspsrWritableMask = 0x5FBF03FDF
 abbrev pub hfgwtrEl2ValidMask : ℕ
 hfgwtrEl2ValidMask = 0xFFF7BAFFE9DB39FB
 abbrev pub hdfgrtrEl2ValidMask : ℕ

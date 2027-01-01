@@ -1266,6 +1266,7 @@ inductive SysRegId where
   | mpambwIdrEl1 | mpambwCapEl2 | mpambwSmEl1
   | mpambw0El1 | mpambw1El1 | mpambw2El2 | mpambw3El3
   | idAa64Dfr1El1 | idAa64Dfr2El1
+  | dlrEl0 | dspsrEl0
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1490,6 +1491,8 @@ def SysRegId.code : SysRegId → UInt32
   | .mdccintEl1 => 0xD5300200
   | .mdccsrEl0 => 0xD5330100
   | .dbgdtrEl0 => 0xD5330400
+  | .dlrEl0 => 0xD53B4520
+  | .dspsrEl0 => 0xD53B4500
   | .dbgdtrrxEl0 => 0xD5330500
   | .dbgdtrtxEl0 => 0xD5330500
   | .osdtrrxEl1 => 0xD5300040
