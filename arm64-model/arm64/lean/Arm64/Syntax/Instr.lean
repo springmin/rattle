@@ -1252,7 +1252,8 @@ inductive SysRegId where
   | spmintensetEl1 | spmintenclrEl1
   | spmcrEl0 | spmcntensetEl0 | spmcntenclrEl0 | spmovsclrEl0 | spmselrEl0
   | spmovssetEl0 | spmscrEl1 | spmrootcrEl3 | spmzrEl0
-  | idAa64Dfr1El1
+  | pmbmarEl1
+  | idAa64Dfr1El1 | idAa64Dfr2El1
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1552,6 +1553,8 @@ def SysRegId.code : SysRegId → UInt32
       let mask : UInt32 := if kind == .cgcr then 1 else 0xF
       base + ((n &&& mask) <<< 5)
   | .idAa64Dfr1El1 => 0xD5380520
+  | .idAa64Dfr2El1 => 0xD5380540
+  | .pmbmarEl1 => 0xD5389AA0
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380
