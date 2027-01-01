@@ -56,6 +56,12 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .vsesrEl2 => m.sys.fgt2.vsesrEl2
   | .vsesrEl3 => m.sys.fgt2.vsesrEl3
   | .hacrEl2 => m.sys.fgt2.hacrEl2
+  | .sctlrMaskEl2 => m.sys.fgt2.sctlrMaskEl2
+  | .actlrMaskEl2 => m.sys.fgt2.actlrMaskEl2
+  | .cptrMaskEl2 => m.sys.fgt2.cptrMaskEl2
+  | .sctlr2MaskEl2 => m.sys.fgt2.sctlr2MaskEl2
+  | .tcrMaskEl2 => m.sys.fgt2.tcrMaskEl2
+  | .tcr2MaskEl2 => m.sys.fgt2.tcr2MaskEl2
   | .zcrEl1 => m.sys.zcrEl1
   | .zcrEl2 => m.zcrEl2
   | .zcrEl3 => m.zcrEl3
@@ -729,6 +735,18 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2 with vsesrEl3 := v &&& vsesrSyndromeMask } } }
   | .hacrEl2 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with hacrEl2 := v } } }
+  | .sctlrMaskEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with sctlrMaskEl2 := v } } }
+  | .actlrMaskEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with actlrMaskEl2 := v } } }
+  | .cptrMaskEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with cptrMaskEl2 := v } } }
+  | .sctlr2MaskEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with sctlr2MaskEl2 := v } } }
+  | .tcrMaskEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with tcrMaskEl2 := v } } }
+  | .tcr2MaskEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with tcr2MaskEl2 := v } } }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .zcrEl2 => { m with zcrEl2 := v &&& smcrLenMask }
   | .zcrEl3 => { m with zcrEl3 := v &&& smcrLenMask }
@@ -1739,6 +1757,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isAuxFaultReg id && auxFaultUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .disrEl1 && m.sys.currentEl == .el0 then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isSrmaskEl2Reg id && srmaskEl2UndefinedAccess m id isWrite then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .dbgvcr32El2 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })

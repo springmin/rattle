@@ -300,6 +300,13 @@ structure Fgt2Regs where
   vsesrEl3 : UInt64 := 0
   /-- HACR_EL2 hypervisor auxiliary control register. -/
   hacrEl2 : UInt64 := 0
+  /-- FEAT_SRMASK EL2 control mask registers. -/
+  sctlrMaskEl2 : UInt64 := 0
+  actlrMaskEl2 : UInt64 := 0
+  cptrMaskEl2 : UInt64 := 0
+  sctlr2MaskEl2 : UInt64 := 0
+  tcrMaskEl2 : UInt64 := 0
+  tcr2MaskEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -5005,6 +5012,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
   | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2
+  | .sctlrMaskEl2 | .actlrMaskEl2 | .cptrMaskEl2 | .sctlr2MaskEl2
+  | .tcrMaskEl2 | .tcr2MaskEl2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -7406,6 +7415,42 @@ def auxFaultTrapTarget (m : MachineState) (id : SysRegId)
     | none => .none
   else .none
 
+/-- FEAT_SRMASK EL2 mask registers: SCTLRMASK_EL2, ACTLRMASK_EL2,
+    CPTRMASK_EL2, SCTLR2MASK_EL2, TCRMASK_EL2 and TCR2MASK_EL2. -/
+def isSrmaskEl2Reg : SysRegId → Bool
+  | .sctlrMaskEl2 | .actlrMaskEl2 | .cptrMaskEl2 | .sctlr2MaskEl2
+  | .tcrMaskEl2 | .tcr2MaskEl2 => true
+  | _ => false
+
+def srmaskEl2StoredValue (m : MachineState) (id : SysRegId) : UInt64 :=
+  match id with
+  | .sctlrMaskEl2 => m.sys.fgt2.sctlrMaskEl2
+  | .actlrMaskEl2 => m.sys.fgt2.actlrMaskEl2
+  | .cptrMaskEl2 => m.sys.fgt2.cptrMaskEl2
+  | .sctlr2MaskEl2 => m.sys.fgt2.sctlr2MaskEl2
+  | .tcrMaskEl2 => m.sys.fgt2.tcrMaskEl2
+  | .tcr2MaskEl2 => m.sys.fgt2.tcr2MaskEl2
+  | _ => 0
+
+def srmaskEl2UndefinedAccess (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : Bool :=
+  let el := m.sys.currentEl
+  if !isSrmaskEl2Reg id then false
+  else if el == .el0 then true
+  else if el == .el1 then (effectiveHcrNvx m &&& (1 : UInt32)) == 0
+  else if el == .el2 then
+    (m.sys.scrEl3 &&& scrSrmaskenBit) != 0 && isWrite &&
+      srmaskEl2StoredValue m id != 0
+  else false
+
+def srmaskEl2TrapTarget (m : MachineState) (id : SysRegId)
+    (_isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isSrmaskEl2Reg id then .none
+  else if el == .el1 && (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
+  else if el == .el2 && (m.sys.scrEl3 &&& scrSrmaskenBit) == 0 then .toEl3
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -7442,6 +7487,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isTrfcrReg id then trfcrTrapTarget m id
   else if isAuxFaultReg id then auxFaultTrapTarget m id isWrite
   else if id == .disrEl1 then .none
+  else if isSrmaskEl2Reg id then srmaskEl2TrapTarget m id isWrite
   else
   match mdcrDebugTrapTarget? m id with
   | some target => target

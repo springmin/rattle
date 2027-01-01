@@ -208,6 +208,12 @@ pub data SysRegId : Type 0 where
   idAa64Afr0El1 : SysRegId
   idAa64Afr1El1 : SysRegId
   idAfr0El1 : SysRegId
+  sctlrMaskEl2 : SysRegId
+  actlrMaskEl2 : SysRegId
+  cptrMaskEl2 : SysRegId
+  sctlr2MaskEl2 : SysRegId
+  tcrMaskEl2 : SysRegId
+  tcr2MaskEl2 : SysRegId
   idAa64Dfr1El1 : SysRegId
   idAa64Dfr2El1 : SysRegId
   oslarEl1 : SysRegId
@@ -629,6 +635,12 @@ sysRegCode hacrEl2 = 0xD53C11E0
 sysRegCode idAa64Afr0El1 = 0xD5380580
 sysRegCode idAa64Afr1El1 = 0xD53805A0
 sysRegCode idAfr0El1 = 0xD5380160
+sysRegCode sctlrMaskEl2 = 0xD53C1400
+sysRegCode actlrMaskEl2 = 0xD53C1420
+sysRegCode cptrMaskEl2 = 0xD53C1440
+sysRegCode sctlr2MaskEl2 = 0xD53C1460
+sysRegCode tcrMaskEl2 = 0xD53C2740
+sysRegCode tcr2MaskEl2 = 0xD53C2760
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
