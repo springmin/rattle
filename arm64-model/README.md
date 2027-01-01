@@ -1015,6 +1015,10 @@ Implemented in `arm64/lean`:
   VDISR_EL2 (VSESR_EL2 syndrome, clearing HCR_EL2.VSE), and delegated
   SError into VDISR_EL3 (VSESR_EL3 syndrome, clearing SCR_EL3.DSE),
   tested in Arm64Example/DisrSerror.lean,
+  virtual/delegated SError delivery syndrome wiring: VSESR_EL2/VSESR_EL3
+  [24:0] reported in ESR_ELx on virtual/delegated SError delivery with
+  HCR_EL2.VSE/SCR_EL3.DSE clearing, tested in
+  Arm64Example/SerrorSyndrome.lean,
   SVE2.1/SME2.1 quadword vector segment reductions ADDQV/ANDQV/EORQV/
   ORQV/SMAXQV/SMINQV/UMAXQV/UMINQV/FADDQV/FMAXQV/FMINQV/FMAXNMQV/
   FMINNMQV over 128-bit segments at VL 128..2048, predicate per-element

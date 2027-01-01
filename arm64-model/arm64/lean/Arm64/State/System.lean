@@ -4637,10 +4637,14 @@ def deliverPendingDelegatedSerror (m : MachineState) : MachineState :=
         let source : ExceptionSource :=
           if m.sys.currentEl == .el2 then svcSource m.sys.pstate
           else .lowerA64
-        takeExceptionToEl2 m' .serror source
+        let esr :=
+          (m.sys.fgt2.vsesrEl3 &&& vsesrSyndromeMask).toUInt32
+        takeExceptionToEl2 m' .serror source esr
     | .toEl1 =>
         let m' := clearDelegatedSerrorPending m
-        takeExceptionToEl1 m' .serror (svcSource m.sys.pstate)
+        let esr :=
+          (m.sys.fgt2.vsesrEl3 &&& vsesrSyndromeMask).toUInt32
+        takeExceptionToEl1 m' .serror (svcSource m.sys.pstate) esr
 
 
 /-- ESR value for an AArch64 SVC exception: EC=0x15, IL=1, ISS=imm16. -/

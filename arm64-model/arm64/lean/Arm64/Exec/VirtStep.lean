@@ -126,8 +126,14 @@ def VirtMachineState.takeVirtSerror? (v : VirtMachineState) :
   if !v.el2.inGuest then none
   else if (v.el2.hcrEl2 &&& hcrAmoBit) == 0 || v.host.sys.pstate.a then none
   else if v.el2.hasForcedVirtualSerror then
-    some { v with host :=
-      takeExceptionToEl1 v.host .serror (svcSource v.host.sys.pstate) }
+    let esr :=
+      (v.host.sys.fgt2.vsesrEl2 &&& vsesrSyndromeMask).toUInt32
+    let host := takeExceptionToEl1 v.host .serror
+      (svcSource v.host.sys.pstate) esr
+    let host := { host with sys := { host.sys with
+      hcrEl2 := host.sys.hcrEl2 &&& ~~~hcrVseBit } }
+    let el2 := { v.el2 with hcrEl2 := v.el2.hcrEl2 &&& ~~~hcrVseBit }
+    some { v with host := host, el2 := el2 }
   else none
 
 /-- Raise an IRQ in the virtual GIC and deliver to the guest when unmasked.

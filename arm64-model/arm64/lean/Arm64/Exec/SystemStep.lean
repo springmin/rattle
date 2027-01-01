@@ -65,7 +65,8 @@ def injectIrq (m : MachineState) (irq : Nat) : MachineState :=
 def deliverPendingVirtualInterrupt (m : MachineState) : MachineState :=
   let src := svcSource m.sys.pstate
   if !m.sys.pstate.a && virtualSerrorPending m then
-    takeExceptionToEl1 m .serror src
+    let esr := (m.sys.fgt2.vsesrEl2 &&& vsesrSyndromeMask).toUInt32
+    takeExceptionToEl1 (clearVirtualSerrorPending m) .serror src esr
   else if virtualFiqPending m &&
       !interruptBlockedAt m .fiq .el1 (virtualFiqSuperpriority m) then
     takeExceptionToEl1 m .fiq src
