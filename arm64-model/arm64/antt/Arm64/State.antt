@@ -2481,13 +2481,13 @@ sctlr2Cptm0Bit = 0x1000
 abbrev pub sctlr2Enidcp128Bit : ℕ
 sctlr2Enidcp128Bit = 0x40
 abbrev pub sctlr2WritableMask : ℕ
-sctlr2WritableMask = 0x1E40
+sctlr2WritableMask = 0x1FC0
 abbrev pub sctlr2EmecBit : ℕ
 sctlr2EmecBit = 2
 abbrev pub sctlr2El2WritableMask : ℕ
-sctlr2El2WritableMask = 0x1E42
+sctlr2El2WritableMask = 0x1FC2
 abbrev pub sctlr2El3WritableMask : ℕ
-sctlr2El3WritableMask = 0x1E02
+sctlr2El3WritableMask = 0x1F82
 abbrev pub cpaTopByteMask : ℕ
 cpaTopByteMask = 0xFF00000000000000
 abbrev pub cpaTop9Mask : ℕ
@@ -2817,3 +2817,13 @@ abbrev pub lpa2DsDescHighMask : ℕ
 lpa2DsDescHighMask = 0x300
 abbrev pub lpa2DsDesc49Mask : ℕ
 lpa2DsDesc49Mask = 0x3000000000000
+
+-- FEAT_PAuth_LR SPSR/PACM/SCTLR2/HCRX control constants.
+abbrev pub spsrPacmBit : ℕ
+spsrPacmBit = 0x800000000
+abbrev pub sctlr2EnPacmBit : ℕ
+sctlr2EnPacmBit = 0x80
+abbrev pub sctlr2EnPacm0Bit : ℕ
+sctlr2EnPacm0Bit = 0x100
+abbrev pub hcrxPacmenBit : ℕ
+hcrxPacmenBit = 0x1000000

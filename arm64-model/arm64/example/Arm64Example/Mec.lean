@@ -30,8 +30,8 @@ def mecRunWord (m : MachineState) : MachineState :=
 theorem mec_constants_and_encodings :
     scrMecenBit = 0x2000000000000 ∧
     sctlr2EmecBit = 2 ∧
-    sctlr2El2WritableMask = 0x1E42 ∧
-    sctlr2El3WritableMask = 0x1E02 ∧
+    sctlr2El2WritableMask = 0x1FC2 ∧
+    sctlr2El3WritableMask = 0x1F82 ∧
     tcr2Amec0Bit = 0x1000 ∧
     tcr2Amec1Bit = 0x2000 ∧
     tcr2El2WritableMask = 0xF83F ∧
@@ -97,11 +97,11 @@ theorem mec_register_masks_and_direct_el3_access :
     wrId.sys.fgt2.mecidP0El2 = 0xFFFF ∧
     wrId.sys.fgt2.mecidRlAEl3 = 0x2468 ∧
     readSysReg (writeSysReg ({} : MachineState) .sctlr2El2
-      0xFFFFFFFFFFFFFFFF) .sctlr2El2 = 0x1E42 ∧
+      0xFFFFFFFFFFFFFFFF) .sctlr2El2 = 0x1FC2 ∧
     readSysReg (writeSysReg ({} : MachineState) .sctlr2El3
-      0xFFFFFFFFFFFFFFFF) .sctlr2El3 = 0x1E02 ∧
+      0xFFFFFFFFFFFFFFFF) .sctlr2El3 = 0x1F82 ∧
     readSysReg (writeSysReg ({} : MachineState) .sctlr2El1
-      0xFFFFFFFFFFFFFFFF) .sctlr2El1 = 0x1E40 ∧
+      0xFFFFFFFFFFFFFFFF) .sctlr2El1 = 0x1FC0 ∧
     let tcr2On : MachineState :=
       { sys := { scrEl3 := scrTcr2enBit } }
     readSysReg (writeSysReg tcr2On .tcr2El2 0xFFFFFFFFFFFFFFFF)

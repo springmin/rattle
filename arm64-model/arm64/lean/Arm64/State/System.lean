@@ -75,6 +75,8 @@ structure PState where
   allint : Bool := false
   /-- PSTATE.PM: profiling exception mask (SPSR bit 32). -/
   pm : Bool := false
+  /-- PSTATE.PACM: FEAT_PAuth_LR PAC instruction modifier (SPSR bit 35). -/
+  pacm : Bool := false
 deriving DecidableEq, Repr, Inhabited
 
 def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
@@ -2256,6 +2258,7 @@ def sctlrNmiBit : UInt64 := (1 : UInt64) <<< 61
 def sctlrSpintmaskBit : UInt64 := (1 : UInt64) <<< 62
 def spsrAllintBit : UInt64 := (1 : UInt64) <<< 13
 def spsrPmBit : UInt64 := (1 : UInt64) <<< 32
+def spsrPacmBit : UInt64 := (1 : UInt64) <<< 35
 
 def elToBits (el : ExceptionLevel) : UInt64 :=
   match el with
@@ -2277,6 +2280,7 @@ def packPState (p : PState) : UInt64 :=
   (if p.ssbs then spsrSsbsBit else 0) |||
   (if p.allint then spsrAllintBit else 0) |||
   (if p.pm then spsrPmBit else 0) |||
+  (if p.pacm then spsrPacmBit else 0) |||
   (((p.btype &&& (3 : UInt32)).toUInt64) <<< 10) |||
   (if p.exlock then spsrExlockBit else 0) |||
   ((if p.virtualEl2 then (2 : UInt64) else elToBits p.el) <<< 2) |||
@@ -2293,11 +2297,13 @@ def sctlr2Cpta0Bit : UInt64 := (1 : UInt64) <<< 10
 def sctlr2CptmBit : UInt64 := (1 : UInt64) <<< 11
 def sctlr2Cptm0Bit : UInt64 := (1 : UInt64) <<< 12
 def sctlr2Enidcp128Bit : UInt64 := (1 : UInt64) <<< 6
-def sctlr2WritableMask : UInt64 := 0x1E40
+def sctlr2EnPacmBit : UInt64 := (1 : UInt64) <<< 7
+def sctlr2EnPacm0Bit : UInt64 := (1 : UInt64) <<< 8
+def sctlr2WritableMask : UInt64 := 0x1FC0
 /-- FEAT_MEC SCTLR2_EL2/EL3.EMEC bit 1 and their writable masks. -/
 def sctlr2EmecBit : UInt64 := (1 : UInt64) <<< 1
-def sctlr2El2WritableMask : UInt64 := 0x1E42
-def sctlr2El3WritableMask : UInt64 := 0x1E02
+def sctlr2El2WritableMask : UInt64 := 0x1FC2
+def sctlr2El3WritableMask : UInt64 := 0x1F82
 
 /-- Writable/implemented FPMR fields: F8S1[2:0], F8S2[5:3], F8D[8:6],
     OSM[14], OSC[15], LSCALE[22:16], NSCALE[31:24], LSCALE2[37:32]. -/
@@ -4159,6 +4165,32 @@ def effectiveCptm (m : MachineState) : Bool :=
         (m.sys.fgt2.sctlr2El1 &&&
           (if el == .el0 then sctlr2Cptm0Bit else sctlr2CptmBit)) != 0
 
+/-- FEAT_PAuth_LR IsPACMEnabled() at an exception level: HCRX_EL2.PACMEn
+    gates EL1 and non-host EL0, then SCTLR2_ELx.EnPACM/EnPACM0 selects the
+    behaviour (EL0 host and non-host use the *0 fields of EL2/EL1). -/
+def isPacmEnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  let hostEl0 := el == .el0 && elIsInHost m .el0
+  let enabled :=
+    if (el == .el0 || el == .el1) && !hostEl0 then
+      isHcrxEl2Enabled m && (m.sys.hcrxEl2 &&& hcrxPacmenBit) != 0
+    else true
+  if !enabled then false
+  else if el == .el3 then
+    (m.sys.fgt2.sctlr2El3 &&& sctlr2EnPacmBit) != 0
+  else if el == .el2 then
+    isSctlr2El2Enabled m &&
+      (m.sys.fgt2.sctlr2El2 &&& sctlr2EnPacmBit) != 0
+  else if hostEl0 then
+    isSctlr2El2Enabled m &&
+      (m.sys.fgt2.sctlr2El2 &&& sctlr2EnPacm0Bit) != 0
+  else
+    isSctlr2El1Enabled m &&
+      (m.sys.fgt2.sctlr2El1 &&&
+        (if el == .el0 then sctlr2EnPacm0Bit else sctlr2EnPacmBit)) != 0
+
+def isPacmEnabled (m : MachineState) : Bool :=
+  isPacmEnabledAt m m.sys.currentEl
+
 def syncCpaToCpu (m : MachineState) : MachineState :=
   { m with cpu := { m.cpu with
       cpaCpta := effectiveCpta m
@@ -4326,6 +4358,8 @@ def btiTargetCompatible (m : MachineState) (w : UInt32) : Bool :=
     else if imm == 25 || imm == 27 then
       btiPacCompatible m
     else false
+  else if w == 0xDAC1A3FE || w == 0xDAC1A7FE then
+    btiPacCompatible m
   else
     ((w &&& (0xFFE0001F : UInt32)) == (0xD4200000 : UInt32)) ||
     ((w &&& (0xFFE0001F : UInt32)) == (0xD4400000 : UInt32))
@@ -4378,6 +4412,8 @@ def syncPstateToCpu (m : MachineState) : MachineState :=
       dit := m.sys.pstate.dit
       ssbs := m.sys.pstate.ssbs
       allint := m.sys.pstate.allint
+      pacm := m.sys.pstate.pacm
+      pacmEnabled := isPacmEnabled m
       daif := pstateDaifBits m.sys.pstate
       spSel := m.sys.pstate.spSel } }
 
@@ -4394,7 +4430,8 @@ def syncPstateFromCpu (m : MachineState) : MachineState :=
         uao := m.cpu.uao
         dit := m.cpu.dit
         ssbs := m.cpu.ssbs
-        allint := m.cpu.allint } } }
+        allint := m.cpu.allint
+        pacm := m.cpu.pacm } } }
 
 /-- EL2 is executing in host mode with HCR_EL2.E2H=1. -/
 def vheActive (m : MachineState) : Bool :=
@@ -4588,7 +4625,7 @@ def exceptionEntryPstate (m : MachineState) (target : ExceptionLevel)
     else (sctlrForExceptionTarget m target &&& sctlrSpintmaskBit) == 0
   { saved with
       d := true, a := true, i := true, f := true, el := target,
-      spSel := true, tco := true, btype := 0,
+      spSel := true, tco := true, btype := 0, pacm := false,
       exlock := (gcsExceptionEntryExlock m target),
       uao := false, ssbs := ssbs, pan := pan, allint := allint, pm := true }
 
@@ -4835,24 +4872,30 @@ def currentElElr (m : MachineState) : UInt64 :=
   else if m.sys.currentEl == .el2 then m.sys.elrEl2
   else m.sys.elrEl1
 
+private def eretPstate (m : MachineState) (spsr : PState) : PState :=
+  { spsr with
+      pacm := if isPacmEnabledAt m spsr.el then spsr.pacm else false }
+
 def eretWithTarget (m : MachineState) (target : UInt64) : MachineState :=
   if m.sys.currentEl == .el3 then
     let spsr := m.sys.spsrEl3
+    let pstate := eretPstate m spsr
     let cpu := { m.cpu with pc := target, flags := spsr.toFlags }
     let security :=
-      if spsr.el == .el3 then .secure else m.sys.lowerSecurity
-    let sys :=
-      { m.sys with currentEl := spsr.el, pstate := spsr, security := security }
+      if pstate.el == .el3 then .secure else m.sys.lowerSecurity
+    let sys := { m.sys with currentEl := pstate.el, pstate := pstate, security := security }
     { m with cpu := cpu, sys := sys }
   else if m.sys.currentEl == .el2 then
     let spsr := m.sys.spsrEl2
+    let pstate := eretPstate m spsr
     let cpu := { m.cpu with pc := target, flags := spsr.toFlags }
-    let sys := { m.sys with currentEl := spsr.el, pstate := spsr }
+    let sys := { m.sys with currentEl := pstate.el, pstate := pstate }
     { m with cpu := cpu, sys := sys }
   else
     let spsr := m.sys.spsrEl1
+    let pstate := eretPstate m spsr
     let cpu := { m.cpu with pc := target, flags := spsr.toFlags }
-    let sys := { m.sys with currentEl := spsr.el, pstate := spsr }
+    let sys := { m.sys with currentEl := pstate.el, pstate := pstate }
     { m with cpu := cpu, sys := sys }
 
 def eret (m : MachineState) : MachineState :=
@@ -8510,17 +8553,17 @@ theorem exception_masks_daif (m : MachineState) :
 theorem eret_restores_pc (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).cpu.pc = m.cpu.pc := by
   by_cases h : exceptionTargetsEl3 m .irq
-  · simp [eret, eretWithTarget, currentElElr, takeException, h]
+  · simp [eret, eretWithTarget, eretPstate, currentElElr, takeException, h]
   · by_cases h2 : exceptionTargetsEl2 m .irq
-    · simp [eret, eretWithTarget, currentElElr, takeException, h, h2]
-    · simp [eret, eretWithTarget, currentElElr, takeException, takeExceptionToEl1, h, h2]
+    · simp [eret, eretWithTarget, eretPstate, currentElElr, takeException, h, h2]
+    · simp [eret, eretWithTarget, eretPstate, currentElElr, takeException, takeExceptionToEl1, h, h2]
 
 theorem eret_restores_el (m : MachineState) :
     (eret (takeException m .irq .lowerA64)).sys.currentEl = m.sys.pstate.el := by
   by_cases h : exceptionTargetsEl3 m .irq
-  · simp [eret, eretWithTarget, currentElElr, takeException, h, PState.ofFlags]
+  · simp [eret, eretWithTarget, eretPstate, currentElElr, takeException, h, PState.ofFlags]
   · by_cases h2 : exceptionTargetsEl2 m .irq
-    · simp [eret, eretWithTarget, currentElElr, takeException, h, h2, PState.ofFlags]
-    · simp [eret, eretWithTarget, currentElElr, takeException, takeExceptionToEl1, h, h2, PState.ofFlags] <;> split <;> rfl
+    · simp [eret, eretWithTarget, eretPstate, currentElElr, takeException, h, h2, PState.ofFlags]
+    · simp [eret, eretWithTarget, eretPstate, currentElElr, takeException, takeExceptionToEl1, h, h2, PState.ofFlags] <;> split <;> rfl
 
 end Arm64

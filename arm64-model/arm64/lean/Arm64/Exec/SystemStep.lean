@@ -1328,6 +1328,15 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
             match pauthBranchTrapTarget? m isKeyB with
             | some target => some { kind := .pacTrap, target := target }
             | none => none
+      | .pauthSppcImm _ isKeyB _ =>
+          match pauthBranchTrapTarget? m isKeyB with
+          | some target => some { kind := .pacTrap, target := target }
+          | none => none
+      | .pauthRetSppcReg isKeyB _ =>
+          match pauthBranchTrapTarget? m isKeyB with
+          | some target => some { kind := .pacTrap, target := target }
+          | none => none
+      | .pauthPacm => none
       | .fp8Mopa _ _ _ _ _ _ =>
           firstAccessTrap (checkFpmrEnabledTarget m)
             (checkStreamingSveAndZaEnabledTarget m)
@@ -2106,6 +2115,10 @@ def gcsBranchActionOf : Instr → Option GcsBranchAction
       if op.isLink then some .pushReturn else none
   | .ret rn => some (.retCheck gcsItPret rn)
   | .vFp (.misc (.smeZtOp (.pauthRet false isKeyB))) =>
+      some (.retCheck (if isKeyB then gcsItPretab else gcsItPretaa) (x 30))
+  | .vFp (.misc (.smeZtOp (.pauthSppcImm true isKeyB _))) =>
+      some (.retCheck (if isKeyB then gcsItPretab else gcsItPretaa) (x 30))
+  | .vFp (.misc (.smeZtOp (.pauthRetSppcReg isKeyB _))) =>
       some (.retCheck (if isKeyB then gcsItPretab else gcsItPretaa) (x 30))
   | _ => none
 

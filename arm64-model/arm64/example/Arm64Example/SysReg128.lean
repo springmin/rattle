@@ -52,17 +52,17 @@ theorem sysreg128_encodings_and_controls :
     scrD128enBit = 0x800000000000 ∧
     scrEnIdcp128Bit = 0x80000000000000 ∧
     sctlr2Enidcp128Bit = 0x40 ∧
-    sctlr2WritableMask = 0x1E40 ∧
-    sctlr2El2WritableMask = 0x1E42 ∧
-    sctlr2El3WritableMask = 0x1E02 ∧
+    sctlr2WritableMask = 0x1FC0 ∧
+    sctlr2El2WritableMask = 0x1FC2 ∧
+    sctlr2El3WritableMask = 0x1F82 ∧
     rcwMaskHiWritableMask = 0x9E7BF01FF8000000 ∧
     rcwSmaskHiWritableMask = 0x9E7BF01FF8000000 ∧
     readSysReg (writeSysReg ({} : MachineState) .hcrxEl2
       0xFFFFFFFFFFFFFFFF) .hcrxEl2 = 0x5C2DFFF ∧
     readSysReg (writeSysReg ({} : MachineState) .sctlr2El1
-      0xFFFFFFFFFFFFFFFF) .sctlr2El1 = 0x1E40 ∧
+      0xFFFFFFFFFFFFFFFF) .sctlr2El1 = 0x1FC0 ∧
     readSysReg (writeSysReg ({} : MachineState) .sctlr2El2
-      0xFFFFFFFFFFFFFFFF) .sctlr2El2 = 0x1E42 ∧
+      0xFFFFFFFFFFFFFFFF) .sctlr2El2 = 0x1FC2 ∧
     esrForSysReg128Trap .rcwMaskEl1 false (x 4) = 0x523C3501 ∧
     esrForSysReg128Trap .rcwMaskEl1 true (x 2) = 0x523C3480 := by
   native_decide

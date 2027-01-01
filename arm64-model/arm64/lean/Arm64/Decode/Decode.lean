@@ -3198,6 +3198,42 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.pauth .autibz (x 30) (x 0) (x 0)))))
   else if w = 0xD50320FF then
     some (.vFp (.misc (.smeZtOp (.pauth .xpaclri (x 30) (x 0) (x 0)))))
+  else if w = 0xDAC18BFE then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacia171615
+      (x 17) (x 16) (x 15)))))
+  else if w = 0xDAC18FFE then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacib171615
+      (x 17) (x 16) (x 15)))))
+  else if w = 0xDAC1BBFE then
+    some (.vFp (.misc (.smeZtOp (.pauth .autia171615
+      (x 17) (x 16) (x 15)))))
+  else if w = 0xDAC1BFFE then
+    some (.vFp (.misc (.smeZtOp (.pauth .autib171615
+      (x 17) (x 16) (x 15)))))
+  else if w = 0xDAC1A3FE then
+    some (.vFp (.misc (.smeZtOp (.pauth .paciasppc (x 30) (x 31) (x 0)))))
+  else if w = 0xDAC1A7FE then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacibsppc (x 30) (x 31) (x 0)))))
+  else if w = 0xDAC183FE then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacnbiasppc (x 30) (x 31) (x 0)))))
+  else if w = 0xDAC187FE then
+    some (.vFp (.misc (.smeZtOp (.pauth .pacnbibsppc (x 30) (x 31) (x 0)))))
+  else if (w &&& 0xFFFFFC1F) = 0xDAC1901E then
+    some (.vFp (.misc (.smeZtOp (.pauth .autiasppcr
+      (x 30) (x 31) (regField w 5)))))
+  else if (w &&& 0xFFFFFC1F) = 0xDAC1941E then
+    some (.vFp (.misc (.smeZtOp (.pauth .autibsppcr
+      (x 30) (x 31) (regField w 5)))))
+  else if (w &&& 0xFFE0001F) = 0xF380001F then
+    some (.vFp (.misc (.smeZtOp (.pauthSppcImm false false
+      (field w 5 16)))))
+  else if (w &&& 0xFFE0001F) = 0xF3A0001F then
+    some (.vFp (.misc (.smeZtOp (.pauthSppcImm false true
+      (field w 5 16)))))
+  else if (w &&& 0xFFC0001F) = 0x5500001F then
+    let isKeyB := ((w >>> 21) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.pauthSppcImm true isKeyB
+      (field w 5 16)))))
   else if w = 0xD65F0BFF then
     some (.vFp (.misc (.smeZtOp (.pauthRet false false))))
   else if w = 0xD65F0FFF then
@@ -3206,6 +3242,12 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.pauthRet true false))))
   else if w = 0xD69F0FFF then
     some (.vFp (.misc (.smeZtOp (.pauthRet true true))))
+  else if (w &&& 0xFFFFFBE0) = 0xD65F0BE0 then
+    let rm := regField w 0
+    if rm.val == 31 then none
+    else
+      let isKeyB := ((w >>> 10) &&& 1) != 0
+      some (.vFp (.misc (.smeZtOp (.pauthRetSppcReg isKeyB rm))))
   else if (w &&& 0xFFFFFC00) = 0xD71F0800 then
     some (.vFp (.misc (.smeZtOp (.pauthBranch .braa
       (regField w 5) (regField w 0)))))
@@ -3856,6 +3898,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.bti op))))
   else if w = 0xD503251F then
     some (.vFp (.misc (.smeZtOp (.gcs .chkfeat))))
+  else if w = 0xD50324FF then
+    some (.vFp (.misc (.smeZtOp .pauthPacm)))
   else if (w &&& 0xFFFFF01F) = 0xD503201F then
     some (.vFp (.misc (.hint (field w 5 7))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7380 then

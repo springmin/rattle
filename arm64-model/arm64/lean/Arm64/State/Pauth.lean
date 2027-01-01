@@ -102,6 +102,12 @@ def pauthComputePac (data modifier keyHi keyLo : UInt64) : UInt64 :=
 def pauthCanonicalHigh (signBit : UInt64) : UInt64 :=
   if signBit == 0 then 0 else (0xFFFF000000000000 : UInt64)
 
+/-- Combine two modifiers for FEAT_PAuth_LR ComputePAC2: the QARMA
+    implementation concatenates modifier2[36:5] with modifier1[35:4]. -/
+def pauthCombineModifiers (modifier1 modifier2 : UInt64) : UInt64 :=
+  (((modifier2 >>> 5) &&& (0xFFFFFFFF : UInt64)) <<< 32) |||
+    ((modifier1 >>> 4) &&& (0xFFFFFFFF : UInt64))
+
 /-- Sign `ptr` with `modifier`, key and PAuth mode (non-PAuth2 replacement or
     PAuth2 XOR insertion, with TBI top-byte and MTX tag-nibble preservation). -/
 def pauthAddPacMode (mode : PauthMode) (data : Bool)
@@ -159,6 +165,14 @@ def pauthAddPacMode (mode : PauthMode) (data : Bool)
         (selbit <<< 55) |||
         ((ptr &&& pauthPacMidMask) ^^^ (pac0 &&& pauthPacMidMask)) |||
         (ptr &&& pauthLow48Mask)
+
+/-- FEAT_PAuth_LR two-modifier signing: CombinePAC2(data, modifier1,
+    modifier2) maps to the modeled deterministic PAC using the concatenated
+    modifier. -/
+def pauthAddPacMode2 (mode : PauthMode) (data : Bool)
+    (ptr modifier1 modifier2 keyHi keyLo : UInt64) : UInt64 :=
+  pauthAddPacMode mode data ptr
+    (pauthCombineModifiers modifier1 modifier2) keyHi keyLo
 
 /-- Compatibility wrapper using the default non-TBI/non-PAuth2 mode. -/
 def pauthAddPac (ptr modifier keyHi keyLo : UInt64) : UInt64 :=
@@ -242,6 +256,12 @@ def pauthAuthPointerMode (mode : PauthMode) (data : Bool)
           (if sign55 == 1 then (0xFFFF000000000000 : UInt64) else 0)
     { value := result, failed := !canonical }
 
+/-- FEAT_PAuth_LR two-modifier authentication. -/
+def pauthAuthPointerMode2 (mode : PauthMode) (data : Bool)
+    (ptr modifier1 modifier2 keyHi keyLo keyNumber : UInt64) : PauthAuthResult :=
+  pauthAuthPointerMode mode data ptr
+    (pauthCombineModifiers modifier1 modifier2) keyHi keyLo keyNumber
+
 /-- Compatibility wrapper using the default non-TBI/non-PAuth2 mode. -/
 def pauthAuthPointer (ptr modifier keyHi keyLo keyNumber : UInt64) : UInt64 :=
   (pauthAuthPointerMode {} false ptr modifier keyHi keyLo keyNumber).value
@@ -272,9 +292,13 @@ def pauthFailSyndrome (data : Bool) (keyNumber : UInt64) : UInt32 :=
 /-- Key kind selected by an instruction. -/
 def PauthOp.keyKind? : PauthOp → Option PauthKeyKind
   | .pacia | .autia | .paciza | .autiza
-  | .pacia1716 | .autia1716 | .paciasp | .autiasp | .paciaz | .autiaz => some .ia
+  | .pacia1716 | .autia1716 | .paciasp | .autiasp | .paciaz | .autiaz
+  | .pacia171615 | .autia171615 | .paciasppc | .pacnbiasppc
+  | .autiasppc | .autiasppcr => some .ia
   | .pacib | .autib | .pacizb | .autizb
-  | .pacib1716 | .autib1716 | .pacibsp | .autibsp | .pacibz | .autibz => some .ib
+  | .pacib1716 | .autib1716 | .pacibsp | .autibsp | .pacibz | .autibz
+  | .pacib171615 | .autib171615 | .pacibsppc | .pacnbibsppc
+  | .autibsppc | .autibsppcr => some .ib
   | .pacda | .autda | .pacdza | .autdza => some .da
   | .pacdb | .autdb | .pacdzb | .autdzb => some .db
   | .pacga => some .ga
@@ -284,7 +308,9 @@ def PauthOp.isAuth : PauthOp → Bool
   | .autia | .autib | .autda | .autdb
   | .autiza | .autizb | .autdza | .autdzb
   | .autia1716 | .autib1716 | .autiasp | .autibsp
-  | .autiaz | .autibz => true
+  | .autiaz | .autibz
+  | .autia171615 | .autib171615 | .autiasppc | .autibsppc
+  | .autiasppcr | .autibsppcr => true
   | _ => false
 
 def PauthOp.isZeroModifier : PauthOp → Bool
@@ -337,6 +363,19 @@ def PauthState.branchAuthTarget (p : PauthState) (keyB : Bool)
     (ptr modifier : UInt64) : UInt64 :=
   (p.branchAuthTargetResult keyB ptr modifier).value
 
+/-- Two-modifier branch authentication for RETAASPPC/RETABSPPC forms. -/
+def PauthState.branchAuthTargetResult2 (p : PauthState) (keyB : Bool)
+    (ptr modifier1 modifier2 : UInt64) : PauthAuthResult :=
+  let k : PauthKeyKind := if keyB then .ib else .ia
+  if !p.keyEnabled k then { value := ptr, failed := false }
+  else
+    pauthAuthPointerMode2 p.mode false ptr modifier1 modifier2
+      (p.keyHi k) (p.keyLo k) k.keyNumber
+
+def PauthState.branchAuthTarget2 (p : PauthState) (keyB : Bool)
+    (ptr modifier1 modifier2 : UInt64) : UInt64 :=
+  (p.branchAuthTargetResult2 keyB ptr modifier1 modifier2).value
+
 inductive PauthResult where
   | ok (value : UInt64)
   | pacFail (syndrome : UInt32)
@@ -373,6 +412,28 @@ def PauthState.execPauthResult (p : PauthState) (op : PauthOp)
             else
               .ok (pauthAddPacMode p.mode data rdVal modifier keyHi keyLo)
       | none => .ok rdVal
+
+/-- FEAT_PAuth_LR two-modifier PAC/AUT execution using the same key
+    enable, deterministic QARMA-modeled PAC and FPAC failure rules. -/
+def PauthState.execPauthTwoResult (p : PauthState) (op : PauthOp)
+    (rdVal modifier1 modifier2 : UInt64) : PauthResult :=
+  match op.keyKind? with
+  | some k =>
+      if !p.keyEnabled k then .ok rdVal
+      else
+        let data := k.isData
+        let keyHi := p.keyHi k
+        let keyLo := p.keyLo k
+        if op.isAuth then
+          let res := pauthAuthPointerMode2 p.mode data rdVal
+            modifier1 modifier2 keyHi keyLo k.keyNumber
+          if res.failed && (p.mode.fpacCombine || p.mode.fpac) then
+            .pacFail (pauthFailSyndrome data k.keyNumber)
+          else .ok res.value
+        else
+          .ok (pauthAddPacMode2 p.mode data rdVal
+            modifier1 modifier2 keyHi keyLo)
+  | none => .ok rdVal
 
 /-- Value-only compatibility wrapper for `execPauthResult`. -/
 def PauthState.execPauth (p : PauthState) (op : PauthOp)

@@ -763,6 +763,7 @@ private def writeSpsrEl1State (m : MachineState) (v : UInt64) : MachineState :=
     ssbs := (v &&& spsrSsbsBit) != 0,
     allint := (v &&& spsrAllintBit) != 0,
     pm := (v &&& spsrPmBit) != 0,
+    pacm := (v &&& spsrPacmBit) != 0,
     btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
     exlock := (v &&& spsrExlockBit) != 0,
     virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -1133,6 +1134,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         ssbs := (v &&& spsrSsbsBit) != 0,
         allint := (v &&& spsrAllintBit) != 0,
         pm := (v &&& spsrPmBit) != 0,
+        pacm := (v &&& spsrPacmBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }
@@ -1845,6 +1847,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         ssbs := (v &&& spsrSsbsBit) != 0,
         allint := (v &&& spsrAllintBit) != 0,
         pm := (v &&& spsrPmBit) != 0,
+        pacm := (v &&& spsrPacmBit) != 0,
         btype := ((v >>> 10) &&& (3 : UInt64)).toUInt32,
         exlock := (v &&& spsrExlockBit) != 0,
         virtualEl2 := ((v >>> 2) &&& 3) == 2 }

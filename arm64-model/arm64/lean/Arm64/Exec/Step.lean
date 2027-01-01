@@ -14609,8 +14609,31 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     if post || pre then st1.setReg rn wbAddr true else st1
                   .running st2
               | .pauth op rd rn rm =>
-                  match s.pauth.execPauthResult op
-                      (s.getReg rd) (s.getReg rn true) (s.getReg rm) with
+                  let rdVal := s.getReg rd
+                  let rnVal := s.getReg rn true
+                  let rmVal := s.getReg rm
+                  let res :=
+                    if op.isTwoModifier then
+                      let mod2 := if op.usesPcSecond then s.pc else rmVal
+                      s.pauth.execPauthTwoResult op rdVal rnVal mod2
+                    else
+                      match op with
+                      | .paciasp | .pacibsp =>
+                          if s.pacm then
+                            s.pauth.execPauthTwoResult op rdVal rnVal s.pc
+                          else s.pauth.execPauthResult op rdVal rnVal rmVal
+                      | .autiasp | .autibsp =>
+                          if s.pacm then
+                            s.pauth.execPauthTwoResult op rdVal rnVal
+                              (s.getReg (x 16))
+                          else s.pauth.execPauthResult op rdVal rnVal rmVal
+                      | .pacia1716 | .pacib1716 | .autia1716 | .autib1716 =>
+                          if s.pacm then
+                            s.pauth.execPauthTwoResult op rdVal rnVal
+                              (s.getReg (x 15))
+                          else s.pauth.execPauthResult op rdVal rnVal rmVal
+                      | _ => s.pauth.execPauthResult op rdVal rnVal rmVal
+                  match res with
                   | .ok v => .running (next.setReg rd v)
                   | .pacFail syndrome => .pacFail next syndrome
               | .pauthBranch op rn rm =>
@@ -14636,6 +14659,35 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       .pacFail next
                         (pauthFailSyndrome false (if isKeyB then 1 else 0))
                     else .running { next with pc := res.value }
+              | .pauthSppcImm isRet isKeyB imm16 =>
+                  let mod1 := s.getReg (x 31) true
+                  let mod2 := s.pc - (imm16.toUInt64 <<< 2)
+                  if !isRet then
+                    let op : PauthOp := if isKeyB then .autibsppc else .autiasppc
+                    match s.pauth.execPauthTwoResult op
+                        (s.getReg (x 30)) mod1 mod2 with
+                    | .ok v => .running (next.setReg (x 30) v)
+                    | .pacFail syndrome => .pacFail next syndrome
+                  else
+                    let ptr := s.getReg (x 30)
+                    let res := s.pauth.branchAuthTargetResult2 isKeyB
+                      ptr mod1 mod2
+                    if res.failed && s.pauth.mode.fpacCombine then
+                      .pacFail next
+                        (pauthFailSyndrome false (if isKeyB then 1 else 0))
+                    else .running { next with pc := res.value }
+              | .pauthRetSppcReg isKeyB rm =>
+                  let ptr := s.getReg (x 30)
+                  let mod1 := s.getReg (x 31) true
+                  let mod2 := s.getReg rm
+                  let res := s.pauth.branchAuthTargetResult2 isKeyB
+                    ptr mod1 mod2
+                  if res.failed && s.pauth.mode.fpacCombine then
+                    .pacFail next
+                      (pauthFailSyndrome false (if isKeyB then 1 else 0))
+                  else .running { next with pc := res.value }
+              | .pauthPacm =>
+                  .running { next with pacm := s.pacmEnabled }
               | .cpaAdd isSub rd rn rm =>
                   let a := s.getReg rn
                   let b := s.getReg rm

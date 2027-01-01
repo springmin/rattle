@@ -307,6 +307,18 @@ pub data PauthOp : Type 0 where
   autiaz : PauthOp
   autibz : PauthOp
   xpaclri : PauthOp
+  pacia171615 : PauthOp
+  pacib171615 : PauthOp
+  autia171615 : PauthOp
+  autib171615 : PauthOp
+  paciasppc : PauthOp
+  pacibsppc : PauthOp
+  pacnbiasppc : PauthOp
+  pacnbibsppc : PauthOp
+  autiasppc : PauthOp
+  autibsppc : PauthOp
+  autiasppcr : PauthOp
+  autibsppcr : PauthOp
 
 pub data PauthBranchOp : Type 0 where
   braa : PauthBranchOp
@@ -748,6 +760,9 @@ pub data Instr : Type 0 where
   pauth : PauthOp → Reg → Reg → Reg → Instr
   pauthBranch : PauthBranchOp → Reg → Reg → Instr
   pauthRet : Bool → Bool → Instr
+  pauthSppcImm : Bool → Bool → ℕ → Instr
+  pauthRetSppcReg : Bool → Reg → Instr
+  pauthPacm : Instr
   msrTcoImm : ℕ → Instr
   msrPstateImm : PstateImmField → ℕ → Instr
   condFlag : CondFlagOp → Instr
@@ -6663,3 +6678,49 @@ abbrev pub casaltEncoding : ℕ
 casaltEncoding = 0xC9C0FC41
 abbrev pub casptEncoding : ℕ
 casptEncoding = 0x49807C82
+
+-- FEAT_PAuth_LR two-modifier and SPPC/PACM encodings and masks.
+abbrev pub pauthPacia171615Encoding : ℕ
+pauthPacia171615Encoding = 0xDAC18BFE
+abbrev pub pauthPacib171615Encoding : ℕ
+pauthPacib171615Encoding = 0xDAC18FFE
+abbrev pub pauthAutia171615Encoding : ℕ
+pauthAutia171615Encoding = 0xDAC1BBFE
+abbrev pub pauthAutib171615Encoding : ℕ
+pauthAutib171615Encoding = 0xDAC1BFFE
+abbrev pub pauthPaciasppcEncoding : ℕ
+pauthPaciasppcEncoding = 0xDAC1A3FE
+abbrev pub pauthPacibsppcEncoding : ℕ
+pauthPacibsppcEncoding = 0xDAC1A7FE
+abbrev pub pauthPacnbiasppcEncoding : ℕ
+pauthPacnbiasppcEncoding = 0xDAC183FE
+abbrev pub pauthPacnbibsppcEncoding : ℕ
+pauthPacnbibsppcEncoding = 0xDAC187FE
+abbrev pub pauthAutiasppcrBase : ℕ
+pauthAutiasppcrBase = 0xDAC1901E
+abbrev pub pauthAutibsppcrBase : ℕ
+pauthAutibsppcrBase = 0xDAC1941E
+abbrev pub pauthSppcrMask : ℕ
+pauthSppcrMask = 0xFFFFFC1F
+abbrev pub pauthAutiasppcImmBase : ℕ
+pauthAutiasppcImmBase = 0xF380001F
+abbrev pub pauthAutibsppcImmBase : ℕ
+pauthAutibsppcImmBase = 0xF3A0001F
+abbrev pub pauthSppcImmMask : ℕ
+pauthSppcImmMask = 0xFFE0001F
+abbrev pub pauthRetasppcImmBase : ℕ
+pauthRetasppcImmBase = 0x5500001F
+abbrev pub pauthRetasppcKeyBBit : ℕ
+pauthRetasppcKeyBBit = 0x00200000
+abbrev pub pauthRetasppcImmMask : ℕ
+pauthRetasppcImmMask = 0xFFC0001F
+abbrev pub pauthRetasppcrBase : ℕ
+pauthRetasppcrBase = 0xD65F0BE0
+abbrev pub pauthRetasppcrKeyBBit : ℕ
+pauthRetasppcrKeyBBit = 0x00000400
+abbrev pub pauthRetasppcrMask : ℕ
+pauthRetasppcrMask = 0xFFFFFBE0
+abbrev pub pauthSppcImmShift : ℕ
+pauthSppcImmShift = 5
+abbrev pub pauthPacmEncoding : ℕ
+pauthPacmEncoding = 0xD50324FF

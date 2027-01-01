@@ -362,7 +362,22 @@ inductive PauthOp where
   | paciasp | pacibsp | autiasp | autibsp
   | paciaz | pacibz | autiaz | autibz
   | xpaclri
+  | pacia171615 | pacib171615 | autia171615 | autib171615
+  | paciasppc | pacibsppc | pacnbiasppc | pacnbibsppc
+  | autiasppc | autibsppc
+  | autiasppcr | autibsppcr
 deriving DecidableEq, Repr, Inhabited
+
+def PauthOp.isTwoModifier : PauthOp → Bool
+  | .pacia171615 | .pacib171615 | .autia171615 | .autib171615
+  | .paciasppc | .pacibsppc | .pacnbiasppc | .pacnbibsppc
+  | .autiasppc | .autibsppc
+  | .autiasppcr | .autibsppcr => true
+  | _ => false
+
+def PauthOp.usesPcSecond : PauthOp → Bool
+  | .paciasppc | .pacibsppc | .pacnbiasppc | .pacnbibsppc => true
+  | _ => false
 
 inductive PauthBranchOp where
   | braa | brab | blraa | blrab
@@ -654,6 +669,9 @@ inductive SmeZtOp where
   | pauth (op : PauthOp) (rd rn rm : Reg)
   | pauthBranch (op : PauthBranchOp) (rn rm : Reg)
   | pauthRet (isEret isKeyB : Bool)
+  | pauthSppcImm (isRet isKeyB : Bool) (imm16 : UInt32)
+  | pauthRetSppcReg (isKeyB : Bool) (rm : Reg)
+  | pauthPacm
   | cpaAdd (isSub : Bool) (rd rn rm : Reg)
   | cpaMul (isSub : Bool) (rd rn rm ra : Reg)
   | sveCpaAdd (isSub predicated : Bool) (pg : UInt32) (zd zn zm : Reg)

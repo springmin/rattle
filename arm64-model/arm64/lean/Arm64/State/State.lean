@@ -263,6 +263,10 @@ structure State where
   spSel : Bool := false
   /-- PSTATE.BTYPE carried into the next instruction for FEAT_BTI. -/
   btype : UInt32 := 0
+  /-- PSTATE.PACM: FEAT_PAuth_LR two-modifier PAC instruction control. -/
+  pacm : Bool := false
+  /-- Effective IsPACMEnabled() at the current exception level. -/
+  pacmEnabled : Bool := false
   /-- Whether the current instruction was fetched from a guarded page (GP). -/
   inGuardedPage : Bool := false
   /-- Modeled GCR_EL1.Exclude[15:0]. -/

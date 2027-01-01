@@ -3783,6 +3783,17 @@ def encode (i : Instr) : UInt32 :=
                     | .autiaz => some 0xD503239F
                     | .autibz => some 0xD50323DF
                     | .xpaclri => some 0xD50320FF
+                    | .pacia171615 => some 0xDAC18BFE
+                    | .pacib171615 => some 0xDAC18FFE
+                    | .autia171615 => some 0xDAC1BBFE
+                    | .autib171615 => some 0xDAC1BFFE
+                    | .paciasppc => some 0xDAC1A3FE
+                    | .pacibsppc => some 0xDAC1A7FE
+                    | .pacnbiasppc => some 0xDAC183FE
+                    | .pacnbibsppc => some 0xDAC187FE
+                    | .autiasppcr => some 0xDAC1901E
+                    | .autibsppcr => some 0xDAC1941E
+                    | .autiasppc | .autibsppc => none
                   match base? with
                   | none => 0
                   | some base =>
@@ -3793,7 +3804,13 @@ def encode (i : Instr) : UInt32 :=
                       | .pacia1716 | .pacib1716 | .autia1716 | .autib1716
                       | .paciasp | .pacibsp | .autiasp | .autibsp
                       | .paciaz | .pacibz | .autiaz | .autibz
-                      | .xpaclri => base
+                      | .xpaclri | .pacia171615 | .pacib171615
+                      | .autia171615 | .autib171615
+                      | .paciasppc | .pacibsppc
+                      | .pacnbiasppc | .pacnbibsppc => base
+                      | .autiasppcr | .autibsppcr =>
+                          if rm.val >= 32 then 0
+                          else base ||| (rm.val.toUInt32 <<< 5)
                       | .pacga =>
                           if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
                           else base ||| (rm.val.toUInt32 <<< 16) |||
@@ -3826,6 +3843,22 @@ def encode (i : Instr) : UInt32 :=
                     if isKeyB then 0xD69F0FFF else 0xD69F0BFF
                   else
                     if isKeyB then 0xD65F0FFF else 0xD65F0BFF
+              | .pauthSppcImm isRet isKeyB imm16 =>
+                  if imm16 > 0xFFFF then 0
+                  else
+                    let base : UInt32 :=
+                      if isRet then
+                        if isKeyB then 0x5520001F else 0x5500001F
+                      else
+                        if isKeyB then 0xF3A0001F else 0xF380001F
+                    base ||| ((imm16 &&& 0xFFFF) <<< 5)
+              | .pauthRetSppcReg isKeyB rm =>
+                  if rm.val == 31 then 0
+                  else
+                    let base : UInt32 :=
+                      if isKeyB then 0xD65F0FE0 else 0xD65F0BE0
+                    base ||| rm.val.toUInt32
+              | .pauthPacm => (0xD50324FF : UInt32)
               | .cpaAdd isSub rd rn rm =>
                   if rd.val >= 32 || rn.val >= 32 || rm.val >= 32 then 0
                   else
