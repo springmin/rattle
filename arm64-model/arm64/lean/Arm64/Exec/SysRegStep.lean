@@ -197,6 +197,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmccntrEl0 => m.sys.pmccntrEl0
   | .pmccfiltrEl0 => m.sys.pmccfiltrEl0
   | .pmuserenrEl0 => m.sys.pmuserenrEl0 &&& pmuPmuserenrWritableMask
+  | .pmzrEl0 => 0
   | .pmintensetEl1 | .pmintenclrEl1 =>
       m.sys.pmintensetEl1 &&& pmuControlAccessMask m
   | .pmmirEl1 => 0
@@ -334,7 +335,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmiarEl1 => m.sys.fgt2.pmiarEl1
   | .pmicntrEl0 => m.sys.fgt2.pmicntrEl0
   | .pmicfiltrEl0 => m.sys.fgt2.pmicfiltrEl0
-  | .pmuacrEl1 => m.sys.fgt2.pmuacrEl1
+  | .pmuacrEl1 => m.sys.fgt2.pmuacrEl1 &&& pmuAllCounterMask
   | .mdselrEl1 => m.sys.fgt2.mdselrEl1 &&& mdselrWritableMask
   | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1 &&& mdstepopOpcodeMask
   | .trfcrEl1 =>
@@ -929,6 +930,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmuserenrEl0 =>
       { m with sys := { m.sys with
           pmuserenrEl0 := v &&& pmuPmuserenrWritableMask } }
+  | .pmzrEl0 => writePmzrEl0 m v
   | .pmmirEl1 | .oslsrEl1 => m
   | .pmintensetEl1 =>
       { m with sys := { m.sys with
@@ -1151,7 +1153,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmiarEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmiarEl1 := v } } }
   | .pmicntrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicntrEl0 := v } } }
   | .pmicfiltrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicfiltrEl0 := v } } }
-  | .pmuacrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmuacrEl1 := v } } }
+  | .pmuacrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmuacrEl1 := v &&& pmuAllCounterMask } } }
   | .mdselrEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with mdselrEl1 := v &&& mdselrWritableMask } } }

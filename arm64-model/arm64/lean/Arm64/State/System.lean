@@ -574,7 +574,17 @@ def pmuInstrRetiredEvent : UInt64 := 0x0008
 def pmuCpuCyclesEvent : UInt64 := 0x0011
 def pmuChainEvent : UInt64 := 0x001E
 def pmuIrqNum : Nat := 23
-def pmuPmuserenrWritableMask : UInt64 := 0xF
+def pmuPmuserenrWritableMask : UInt64 := 0x7F
+def pmuserenrEnBit : UInt64 := 1
+def pmuserenrSwBit : UInt64 := 2
+def pmuserenrCrBit : UInt64 := 4
+def pmuserenrErBit : UInt64 := 8
+def pmuserenrUenBit : UInt64 := 16
+def pmuserenrIrBit : UInt64 := 32
+def pmuserenrTidBit : UInt64 := 64
+def pmzrEventMask : UInt64 := 0x7FFFFFFF
+def pmzrCycleBit : UInt64 := (1 : UInt64) <<< 31
+def pmzrInstrBit : UInt64 := (1 : UInt64) <<< 32
 
 def mdcrEl2HpmeBit : UInt64 := (1 : UInt64) <<< 7
 def mdcrEl2TpmcrBit : UInt64 := (1 : UInt64) <<< 5
@@ -4769,7 +4779,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .mdccsrEl0 | .dbgdtrEl0 | .dbgdtrrxEl0 | .dbgdtrtxEl0
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0 | .pmovssetEl0
   | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0 | .pmccntrEl0
-  | .pmccfiltrEl0 | .pmuserenrEl0
+  | .pmccfiltrEl0 | .pmuserenrEl0 | .pmzrEl0
   | .pmicntrEl0 | .pmicfiltrEl0
   | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0 | .spmovsclrEl0
   | .spmovssetEl0 | .spmselrEl0 | .spmzrEl0 | .spmSpec .evcntr _ | .spmSpec .evtyper _
@@ -5135,6 +5145,7 @@ def fgt2DebugWriteBit? : SysRegId → Option Nat
   | .spmSpec .evcntr _ | .spmzrEl0 => some 8
   | .pmbmarEl1 => some 24
   | .pmsdsfrEl1 => some 19
+  | .pmzrEl0 => some 21
   | _ => none
 
 def fgt2TrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
@@ -6747,13 +6758,70 @@ def pmuSnapshotTrapTarget (m : MachineState) (id : SysRegId)
             (m.sys.mdcrEl3 &&& mdcrEl3EnPmssBit) == 0 then .toEl3
         else .none
 
+/-- GetPMUAccessMask/GetPMUWriteMask combined for a PMZR_EL0 write:
+    FEAT_PMUv3p9 EL0 UEN/PMUACR/read-only restrictions, EnPM2 F0 masking,
+    and FGT2 nPMICNTR_EL0 blocking of the indirect instruction-counter zero. -/
+def pmzrWriteMask (m : MachineState) (v : UInt64) : UInt64 :=
+  let el := m.sys.currentEl
+  let pmu := m.sys.pmuserenrEl0
+  let uen := (pmu &&& pmuserenrUenBit) != 0
+  let base : UInt64 :=
+    if el == .el0 && !uen then
+      pmzrEventMask ||| pmzrCycleBit
+    else
+      pmzrEventMask ||| pmzrCycleBit ||| pmzrInstrBit
+  let access :=
+    if el == .el0 && uen then base &&& m.sys.fgt2.pmuacrEl1 else base
+  let withIgnores :=
+    if el == .el0 && uen then
+      let m1 := if (pmu &&& pmuserenrIrBit) != 0 then
+                  access &&& ~~~pmzrInstrBit else access
+      let m2 := if (pmu &&& pmuserenrCrBit) != 0 then
+                  m1 &&& ~~~pmzrCycleBit else m1
+      if (pmu &&& pmuserenrErBit) != 0 then
+        m2 &&& ~~~pmzrEventMask
+      else m2
+    else access
+  let enPm2 := (m.sys.mdcrEl3 &&& mdcrEl3EnPm2Bit) != 0
+  let afterPm2 :=
+    if el != .el3 && !enPm2 then withIgnores &&& ~~~pmzrInstrBit
+    else withIgnores
+  let fgt2BlocksInstr :=
+    (el == .el0 || el == .el1) && !elIsInHost m .el0 &&
+      (m.sys.scrEl3 &&& scrFgten2Bit) != 0 &&
+      ((m.sys.hdfgwtr2El2 >>> 2) &&& 1) == 0
+  let afterFgt :=
+    if fgt2BlocksInstr then afterPm2 &&& ~~~pmzrInstrBit else afterPm2
+  v &&& afterFgt
+
+private def pmuZeroMaskedAux (mask : UInt64) (n : Nat) :
+    List UInt64 → List UInt64
+  | [] => []
+  | x :: xs =>
+      (if ((mask >>> UInt64.ofNat n) &&& 1) != 0 then 0 else x) ::
+        pmuZeroMaskedAux mask (n + 1) xs
+
+/-- Write PMZR_EL0: zero selected event/cycle/instruction counters according
+    to the effective PMU write mask. -/
+def writePmzrEl0 (m : MachineState) (v : UInt64) : MachineState :=
+  let mask := pmzrWriteMask m v
+  let p := m.sys.pmuEvents
+  let cyc := if (mask &&& pmzrCycleBit) != 0 then 0 else m.sys.pmccntrEl0
+  let instr := if (mask &&& pmzrInstrBit) != 0 then 0 else
+      m.sys.fgt2.pmicntrEl0
+  { m with sys := { m.sys with
+      pmccntrEl0 := cyc,
+      pmuEvents := { p with
+        counters := pmuZeroMaskedAux mask 0 p.counters },
+      fgt2 := { m.sys.fgt2 with pmicntrEl0 := instr } } }
+
 def isPmuTpmSysReg : SysRegId → Bool
   | .pmcrEl0 | .pmcntensetEl0 | .pmcntenclrEl0 | .pmovsclrEl0
   | .pmovssetEl0 | .pmswincEl0 | .pmselrEl0 | .pmceid0El0 | .pmceid1El0
   | .pmccntrEl0 | .pmccfiltrEl0 | .pmuserenrEl0
   | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0
   | .pmintensetEl1 | .pmintenclrEl1 | .pmmirEl1
-  | .pmicntrEl0 | .pmicfiltrEl0 | .pmecrEl1 => true
+  | .pmicntrEl0 | .pmicfiltrEl0 | .pmecrEl1 | .pmzrEl0 => true
   | _ => false
 
 def isPmuEnPm2SysReg : SysRegId → Bool
@@ -6768,20 +6836,27 @@ def pmuTpmCovers (id : SysRegId) (isWrite : Bool) (mdcr3 : Bool) : Bool :=
   | .pmovssetEl0 | .pmswincEl0 | .pmselrEl0 | .pmccntrEl0
   | .pmccfiltrEl0 | .pmuserenrEl0 | .pmevcntr _ | .pmevtyper _
   | .pmxevcntrEl0 | .pmxevtyperEl0 | .pmintensetEl1 | .pmintenclrEl1
-  | .pmecrEl1 => true
+  | .pmecrEl1 | .pmzrEl0 => true
   | _ => false
 
 def pmuTrapTarget (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
-  if (!isPmuTpmSysReg id && !isPmuEnPm2SysReg id) || el == .el3 then .none
+  let pmu := m.sys.pmuserenrEl0
+  let userGateDisabled :=
+    el == .el0 && (pmu &&& pmuserenrEnBit) == 0 &&
+      (pmu &&& pmuserenrUenBit) == 0
+  if id == .pmzrEl0 && userGateDisabled then
+    if effectiveTge m then .toEl2 else .toEl1
+  else if (!isPmuTpmSysReg id && !isPmuEnPm2SysReg id) || el == .el3 then .none
   else
     let tpm3 := (m.sys.mdcrEl3 &&& mdcrEl3TpmBit) != 0
     let enPm2 := (m.sys.mdcrEl3 &&& mdcrEl3EnPm2Bit) != 0
     let tpm2 := (m.sys.mdcrEl2 &&& mdcrEl2TpmBit) != 0
     let tpmcr := (m.sys.mdcrEl2 &&& mdcrEl2TpmcrBit) != 0
     let enPm2Reg := isPmuEnPm2SysReg id
-    let el0Enabled := el == .el0 && (m.sys.pmuserenrEl0 &&& 1) != 0
+    let el0Enabled := el == .el0 &&
+      ((pmu &&& pmuserenrEnBit) != 0 || (pmu &&& pmuserenrUenBit) != 0)
     if el == .el2 then
       if enPm2Reg && !enPm2 then .toEl3
       else if tpm3 && pmuTpmCovers id isWrite true then .toEl3

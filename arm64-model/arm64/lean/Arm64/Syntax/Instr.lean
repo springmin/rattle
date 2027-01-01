@@ -1169,7 +1169,7 @@ inductive SysRegId where
   | hdfgrtr2El2 | hdfgwtr2El2 | hfgrtr2El2 | hfgwtr2El2 | hfgitr2El2
   | pmcrEl0 | pmcntensetEl0 | pmcntenclrEl0 | pmovsclrEl0 | pmovssetEl0
   | pmswincEl0 | pmselrEl0 | pmceid0El0 | pmceid1El0 | pmccntrEl0
-  | pmccfiltrEl0 | pmuserenrEl0
+  | pmccfiltrEl0 | pmuserenrEl0 | pmzrEl0
   | pmevcntr (n : UInt32) | pmevtyper (n : UInt32)
   | pmevcntsvr (n : UInt32) | pmccntsvrEl1 | pmicntsvrEl1 | pmsscrEl1
   | pmxevcntrEl0 | pmxevtyperEl0
@@ -1441,6 +1441,7 @@ def SysRegId.code : SysRegId → UInt32
   | .pmccntrEl0 => 0xD53B9D00
   | .pmccfiltrEl0 => 0xD53BEFE0
   | .pmuserenrEl0 => 0xD53B9E00
+  | .pmzrEl0 => 0xD53B9D80
   | .pmovssetEl0 => 0xD53B9E60
   | .pmintensetEl1 => 0xD5389E20
   | .pmintenclrEl1 => 0xD5389E40

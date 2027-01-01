@@ -113,6 +113,7 @@ pub data SysRegId : Type 0 where
   pmccntrEl0 : SysRegId
   pmccfiltrEl0 : SysRegId
   pmuserenrEl0 : SysRegId
+  pmzrEl0 : SysRegId
   pmintensetEl1 : SysRegId
   pmintenclrEl1 : SysRegId
   pmmirEl1 : SysRegId
@@ -511,6 +512,7 @@ sysRegCode pmceid1El0 = 0xD53B9CE0
 sysRegCode pmccntrEl0 = 0xD53B9D00
 sysRegCode pmccfiltrEl0 = 0xD53BEFE0
 sysRegCode pmuserenrEl0 = 0xD53B9E00
+sysRegCode pmzrEl0 = 0xD53B9D80
 sysRegCode pmintensetEl1 = 0xD5389E20
 sysRegCode pmintenclrEl1 = 0xD5389E40
 sysRegCode pmmirEl1 = 0xD5389EC0
@@ -1728,7 +1730,27 @@ pmuChainEvent = 0x1E
 abbrev pub pmuIrqNum : ℕ
 pmuIrqNum = 23
 abbrev pub pmuPmuserenrWritableMask : ℕ
-pmuPmuserenrWritableMask = 0xF
+pmuPmuserenrWritableMask = 0x7F
+abbrev pub pmuserenrEnBit : ℕ
+pmuserenrEnBit = 1
+abbrev pub pmuserenrSwBit : ℕ
+pmuserenrSwBit = 2
+abbrev pub pmuserenrCrBit : ℕ
+pmuserenrCrBit = 4
+abbrev pub pmuserenrErBit : ℕ
+pmuserenrErBit = 8
+abbrev pub pmuserenrUenBit : ℕ
+pmuserenrUenBit = 16
+abbrev pub pmuserenrIrBit : ℕ
+pmuserenrIrBit = 32
+abbrev pub pmuserenrTidBit : ℕ
+pmuserenrTidBit = 64
+abbrev pub pmzrEventMask : ℕ
+pmzrEventMask = 0x7FFFFFFF
+abbrev pub pmzrCycleBit : ℕ
+pmzrCycleBit = 0x80000000
+abbrev pub pmzrInstrBit : ℕ
+pmzrInstrBit = 0x100000000
 abbrev pub mdcrEl2TpmcrBit : ℕ
 mdcrEl2TpmcrBit = 0x20
 abbrev pub mdcrEl2TpmBit : ℕ

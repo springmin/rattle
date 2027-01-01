@@ -66,7 +66,7 @@ theorem pmu_pmcr_and_pmuserenr_semantics :
     readSysReg mResetC (.pmevcntr 0) = 0x77 ∧
     readSysReg mResetC .pmccntrEl0 = 0 ∧
     readSysReg mResetC .pmovssetEl0 = 0x3 ∧
-    readSysReg mUser .pmuserenrEl0 = 0xF := by
+    readSysReg mUser .pmuserenrEl0 = 0x7F := by
   native_decide
 
 theorem pmu_event_counting_and_swinc :
