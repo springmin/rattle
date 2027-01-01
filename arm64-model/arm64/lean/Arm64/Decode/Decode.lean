@@ -3949,6 +3949,8 @@ def decode? (w : UInt32) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.predRctx .cosp (regField w 0)))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B73E0 then
     some (.vFp (.misc (.smeZtOp (.predRctx .cpp (regField w 0)))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50B72E0 then
+    some (.vFp (.misc (.smeZtOp (.trcit (regField w 0)))))
   else if (w &&& 0xFFF00000) = 0xD5700000 then
     if (w &&& 1) != 0 then none
     else

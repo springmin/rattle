@@ -11789,6 +11789,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.cmpBrSmall _ _ _ _ _) => false
   | .smeZtOp (.tlbip _ _ _ _) => false
   | .smeZtOp (.tlbipOp _ _ _ _) => false
+  | .smeZtOp (.trcit _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13783,6 +13784,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .tlbip next isVa isInner rt rt2
               | .tlbipOp op2 isInner rt rt2 =>
                   .tlbipOp next op2 isInner rt rt2
+              | .trcit _ => .running next
               | .unprivExclStore bits release ws rt rn =>
                   let addr := s.getReg rn true
                   let bytes := (bits / 8).toNat

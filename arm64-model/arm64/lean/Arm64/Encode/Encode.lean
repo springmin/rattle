@@ -4174,6 +4174,8 @@ def encode (i : Instr) : UInt32 :=
                     base ||| ((cc &&& 7) <<< 21) |||
                       (rm.val.toUInt32 <<< 16) |||
                       ((imm9 &&& 0x1FF) <<< 5) ||| rt.val.toUInt32
+              | .trcit rt =>
+                  (0xD50B72E0 : UInt32) ||| (rt.val.toUInt32 &&& 31)
               | .tlbip isVa isInner rt rt2 =>
                   if !tlbipPairValid rt rt2 then 0
                   else

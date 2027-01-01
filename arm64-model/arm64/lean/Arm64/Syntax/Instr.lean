@@ -835,6 +835,7 @@ inductive SmeZtOp where
       (imm9 : UInt32) (rt : Reg)
   | tlbip (isVa isInner : Bool) (rt rt2 : Reg)
   | tlbipOp (op2 : UInt32) (isInner : Bool) (rt rt2 : Reg)
+  | trcit (rt : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

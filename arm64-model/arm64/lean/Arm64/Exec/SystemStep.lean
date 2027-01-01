@@ -1252,6 +1252,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .cmpBrSmall _ _ _ _ _ => none
       | .tlbip _ _ _ _ => none
       | .tlbipOp _ _ _ _ => none
+      | .trcit _ => none
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none

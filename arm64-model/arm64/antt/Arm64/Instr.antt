@@ -481,6 +481,7 @@ pub data Instr : Type 0 where
   tlbiOp : ℕ → Bool → Reg → Instr
   tlbip : Bool → Bool → Reg → Reg → Instr
   tlbipOp : ℕ → Bool → Reg → Reg → Instr
+  trcit : Reg → Instr
   dcZva : Reg → Instr
   dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
@@ -6859,3 +6860,21 @@ abbrev pub tlbipVae1X30X31Encoding : ℕ
 tlbipVae1X30X31Encoding = 0xD548871E
 abbrev pub tlbipVae1XzrXzrEncoding : ℕ
 tlbipVae1XzrXzrEncoding = 0xD548873F
+
+-- FEAT_ITE TRCIT SYS alias encodings and masks.
+abbrev pub trcitMask : ℕ
+trcitMask = 0xFFFFFFE0
+abbrev pub trcitBase : ℕ
+trcitBase = 0xD50B72E0
+abbrev pub trcitOp1 : ℕ
+trcitOp1 = 3
+abbrev pub trcitCrn : ℕ
+trcitCrn = 7
+abbrev pub trcitX0Encoding : ℕ
+trcitX0Encoding = 0xD50B72E0
+abbrev pub trcitX5Encoding : ℕ
+trcitX5Encoding = 0xD50B72E5
+abbrev pub trcitX30Encoding : ℕ
+trcitX30Encoding = 0xD50B72FE
+abbrev pub trcitXzrEncoding : ℕ
+trcitXzrEncoding = 0xD50B72FF
