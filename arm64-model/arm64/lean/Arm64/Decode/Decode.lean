@@ -2685,6 +2685,11 @@ def decode? (w : UInt32) : Option Instr :=
       (((w >>> 11) &&& (1 : UInt32)) <<< 3)
     some (.vFp (.misc (.smeZtOp (.vFp8Fmlall true sel index
       (regField w 0) (regField w 5) (x (field w 16 3).toNat)))))
+  else if (w &&& 0x9FFFFC00) = 0x0EA1C800 then
+    let isSqrt := ((w >>> 29) &&& (1 : UInt32)) != 0
+    let q := ((w >>> 30) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeZtOp (.vUnsignedEstimate isSqrt q
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
   else if (w &&& 0x8FFFFC00) = 0x0EF9D800 then
     let isSqrt := ((w >>> 29) &&& 1) != 0

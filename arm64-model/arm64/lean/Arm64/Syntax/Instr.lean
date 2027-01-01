@@ -840,6 +840,7 @@ inductive SmeZtOp where
   | bfmW (rd rn : Reg) (immr imms : UInt32)
   | fnmul (bits : UInt32) (rd rn rm : Reg)
   | vFp8Fmlall (isElem : Bool) (sel index : UInt32) (vd vn vm : Reg)
+  | vUnsignedEstimate (isSqrt q : Bool) (vd vn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

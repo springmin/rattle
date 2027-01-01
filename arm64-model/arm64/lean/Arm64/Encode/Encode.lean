@@ -4184,6 +4184,11 @@ def encode (i : Instr) : UInt32 :=
                   (0x33000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) |||
                     ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
                     rd.val.toUInt32
+              | .vUnsignedEstimate isSqrt q vd vn =>
+                  (if isSqrt then (0x2EA1C800 : UInt32)
+                   else (0x0EA1C800 : UInt32)) |||
+                    (if q then (0x40000000 : UInt32) else 0) |||
+                    (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .vFp8Fmlall isElem sel index vd vn vm =>
                   if sel > 3 || vd.val >= 32 || vn.val >= 32 then 0
                   else if isElem then

@@ -486,6 +486,7 @@ pub data Instr : Type 0 where
   bfmW : Reg → Reg → ℕ → ℕ → Instr
   fnmul : ℕ → Reg → Reg → Reg → Instr
   vFp8Fmlall : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
+  vUnsignedEstimate : Bool → Bool → Reg → Reg → Instr
   dcZva : Reg → Instr
   dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
@@ -6944,3 +6945,21 @@ abbrev pub fmlallTtElemEncoding : ℕ
 fmlallTtElemEncoding = 0x6F458083
 abbrev pub fmlallElemIdx15Encoding : ℕ
 fmlallElemIdx15Encoding = 0x2F3D8883
+
+-- AdvSIMD URECPE/URSQRTE unsigned reciprocal estimate encodings and masks.
+abbrev pub unsignedEstMask : ℕ
+unsignedEstMask = 0x9FFFFC00
+abbrev pub unsignedEstBase : ℕ
+unsignedEstBase = 0x0EA1C800
+abbrev pub unsignedEstUBit : ℕ
+unsignedEstUBit = 0x20000000
+abbrev pub unsignedEstQBit : ℕ
+unsignedEstQBit = 0x40000000
+abbrev pub urecpe2sEncoding : ℕ
+urecpe2sEncoding = 0x0EA1C820
+abbrev pub urecpe4sEncoding : ℕ
+urecpe4sEncoding = 0x4EA1C820
+abbrev pub ursqrte2sEncoding : ℕ
+ursqrte2sEncoding = 0x2EA1C862
+abbrev pub ursqrte4sEncoding : ℕ
+ursqrte4sEncoding = 0x6EA1C862
