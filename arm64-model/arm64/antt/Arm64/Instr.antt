@@ -515,6 +515,9 @@ pub data Instr : Type 0 where
   unprivExclLoadPlain : ℕ → Reg → Reg → Instr
   unprivExclStore : ℕ → Bool → Reg → Reg → Reg → Instr
   unprivPair : Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
+  cmpBrImm : Bool → ℕ → ℕ → ℕ → Reg → Instr
+  cmpBrReg : Bool → ℕ → Reg → ℕ → Reg → Instr
+  cmpBrSmall : Bool → ℕ → Reg → ℕ → Reg → Instr
   atomicCas : ℕ → Bool → Bool → Reg → Reg → Reg → Instr
   svePtrue : Bool → ℕ → ℕ → ℕ → Instr
   sveMovGpr : ℕ → Reg → Reg → Instr
@@ -6778,3 +6781,45 @@ abbrev pub sttpXOffsetEncoding : ℕ
 sttpXOffsetEncoding = 0xE93F90A3
 abbrev pub sttpXNoAllocEncoding : ℕ
 sttpXNoAllocEncoding = 0xE8000440
+
+-- FEAT_CMPBR compare-and-branch encodings and masks.
+abbrev pub cmpBrImmMask : ℕ
+cmpBrImmMask = 0x7F004000
+abbrev pub cmpBrImmBase : ℕ
+cmpBrImmBase = 0x75000000
+abbrev pub cmpBrImmSfBit : ℕ
+cmpBrImmSfBit = 0x80000000
+abbrev pub cmpBrRegMask : ℕ
+cmpBrRegMask = 0x7F00C000
+abbrev pub cmpBrRegBase : ℕ
+cmpBrRegBase = 0x74000000
+abbrev pub cmpBrSmallMask : ℕ
+cmpBrSmallMask = 0xFF008000
+abbrev pub cmpBrSmallBase : ℕ
+cmpBrSmallBase = 0x74008000
+abbrev pub cmpBrSmallHalfBit : ℕ
+cmpBrSmallHalfBit = 0x4000
+abbrev pub cmpBrCcShift : ℕ
+cmpBrCcShift = 21
+abbrev pub cmpBrImm6Shift : ℕ
+cmpBrImm6Shift = 15
+abbrev pub cmpBrRmShift : ℕ
+cmpBrRmShift = 16
+abbrev pub cmpBrImm9Shift : ℕ
+cmpBrImm9Shift = 5
+abbrev pub cmpBrImm6Mask : ℕ
+cmpBrImm6Mask = 0x3F
+abbrev pub cmpBrImm9Mask : ℕ
+cmpBrImm9Mask = 0x1FF
+abbrev pub cmpBrGtWImmEncoding : ℕ
+cmpBrGtWImmEncoding = 0x75028021
+abbrev pub cmpBrLtXImmEncoding : ℕ
+cmpBrLtXImmEncoding = 0xF53FBFE2
+abbrev pub cmpBrGeXRegEncoding : ℕ
+cmpBrGeXRegEncoding = 0xF4240043
+abbrev pub cmpBrHiWRegEncoding : ℕ
+cmpBrHiWRegEncoding = 0x74463FC5
+abbrev pub cmpBrBgtEncoding : ℕ
+cmpBrBgtEncoding = 0x74028021
+abbrev pub cmpBrHeqEncoding : ℕ
+cmpBrHeqEncoding = 0x74C4FFC3

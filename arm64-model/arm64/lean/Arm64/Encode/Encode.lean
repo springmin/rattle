@@ -4141,6 +4141,33 @@ def encode (i : Instr) : UInt32 :=
                     base ||| ((imm7 &&& 0x7F) <<< 15) |||
                       (rt2.val.toUInt32 <<< 10) |||
                       (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .cmpBrImm is64 cc imm6 imm9 rt =>
+                  if cc == 4 || cc == 5 || cc > 7 || imm6 > 0x3F ||
+                      imm9 > 0x1FF || rt.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if is64 then 0xF5000000 else 0x75000000
+                    base ||| ((cc &&& 7) <<< 21) |||
+                      ((imm6 &&& 0x3F) <<< 15) |||
+                      ((imm9 &&& 0x1FF) <<< 5) ||| rt.val.toUInt32
+              | .cmpBrReg is64 cc rm imm9 rt =>
+                  if cc == 4 || cc == 5 || cc > 7 || imm9 > 0x1FF ||
+                      rm.val >= 32 || rt.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if is64 then 0xF4000000 else 0x74000000
+                    base ||| ((cc &&& 7) <<< 21) |||
+                      (rm.val.toUInt32 <<< 16) |||
+                      ((imm9 &&& 0x1FF) <<< 5) ||| rt.val.toUInt32
+              | .cmpBrSmall isHalf cc rm imm9 rt =>
+                  if cc == 4 || cc == 5 || cc > 7 || imm9 > 0x1FF ||
+                      rm.val >= 32 || rt.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      if isHalf then 0x7400C000 else 0x74008000
+                    base ||| ((cc &&& 7) <<< 21) |||
+                      (rm.val.toUInt32 <<< 16) |||
+                      ((imm9 &&& 0x1FF) <<< 5) ||| rt.val.toUInt32
               | .ldiapp is64 postindex rt rt2 rn =>
                   if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
                   else

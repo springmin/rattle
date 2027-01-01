@@ -179,6 +179,42 @@ def flagsOfNzcv (nzcv : UInt32) : Flags :=
 def pairAddress32 (base : UInt64) (imm7 : UInt32) : UInt64 :=
   base + UInt64.ofInt (sextBits imm7 7 * 4)
 
+def cmpBrInt (bits : Nat) (unsigned : Bool) (x : UInt64) : Int :=
+  let mask : UInt64 :=
+    if bits == 64 then 0xFFFFFFFFFFFFFFFF
+    else ((1 : UInt64) <<< UInt64.ofNat bits) - 1
+  let v := x &&& mask
+  if unsigned then (v.toNat : Int)
+  else
+    let signBit : UInt64 := (1 : UInt64) <<< UInt64.ofNat (bits - 1)
+    if (v &&& signBit) != 0 then
+      (v.toNat : Int) - (2 ^ bits : Int)
+    else (v.toNat : Int)
+
+def cmpBrImmHolds (cc : UInt32) (is64 : Bool) (x : UInt64)
+    (imm : UInt32) : Bool :=
+  let a := cmpBrInt (if is64 then 64 else 32) (cc >= 2) x
+  let b : Int := ((imm &&& 0x3F).toNat : Int)
+  if cc == 0 then a > b
+  else if cc == 1 then a < b
+  else if cc == 2 then a > b
+  else if cc == 3 then a < b
+  else if cc == 6 then a == b
+  else if cc == 7 then a != b
+  else false
+
+def cmpBrRegHolds (cc : UInt32) (bits : Nat) (x y : UInt64) : Bool :=
+  let unsigned := cc >= 2
+  let a := cmpBrInt bits unsigned x
+  let b := cmpBrInt bits unsigned y
+  if cc == 0 then a > b
+  else if cc == 1 then a >= b
+  else if cc == 2 then a > b
+  else if cc == 3 then a >= b
+  else if cc == 6 then a == b
+  else if cc == 7 then a != b
+  else false
+
 def se9Address (base : UInt64) (imm9 : UInt32) : UInt64 :=
   base + UInt64.ofInt (sextBits imm9 9)
 
@@ -11746,6 +11782,9 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.unprivExclLoadPlain _ _ _) => false
   | .smeZtOp (.unprivExclStore _ _ _ _ _) => false
   | .smeZtOp (.unprivPair _ _ _ _ _ _) => false
+  | .smeZtOp (.cmpBrImm _ _ _ _ _) => false
+  | .smeZtOp (.cmpBrReg _ _ _ _ _) => false
+  | .smeZtOp (.cmpBrSmall _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13718,6 +13757,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       .running { next with mem := mem2 }
                     else
                       .running { (next.setReg rn addr true) with mem := mem2 }
+              | .cmpBrImm is64 cc imm6 imm9 rt =>
+                  if cmpBrImmHolds cc is64 (s.getReg rt) imm6 then
+                    .running { next with pc := branchTarget s.pc imm9 9 }
+                  else .running next
+              | .cmpBrReg is64 cc rm imm9 rt =>
+                  if cmpBrRegHolds cc (if is64 then 64 else 32)
+                      (s.getReg rt) (s.getReg rm) then
+                    .running { next with pc := branchTarget s.pc imm9 9 }
+                  else .running next
+              | .cmpBrSmall isHalf cc rm imm9 rt =>
+                  if cmpBrRegHolds cc (if isHalf then 16 else 8)
+                      (s.getReg rt) (s.getReg rm) then
+                    .running { next with pc := branchTarget s.pc imm9 9 }
+                  else .running next
               | .unprivExclStore bits release ws rt rn =>
                   let addr := s.getReg rn true
                   let bytes := (bits / 8).toNat

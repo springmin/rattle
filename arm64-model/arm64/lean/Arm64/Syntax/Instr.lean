@@ -828,6 +828,11 @@ inductive SmeZtOp where
   | unprivExclStore (bits : UInt32) (release : Bool) (ws rt rn : Reg)
   | unprivPair (isLoad : Bool) (mode : PairMode)
       (rt rt2 rn : Reg) (imm7 : UInt32)
+  | cmpBrImm (is64 : Bool) (cc imm6 imm9 : UInt32) (rt : Reg)
+  | cmpBrReg (is64 : Bool) (cc : UInt32) (rm : Reg)
+      (imm9 : UInt32) (rt : Reg)
+  | cmpBrSmall (isHalf : Bool) (cc : UInt32) (rm : Reg)
+      (imm9 : UInt32) (rt : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

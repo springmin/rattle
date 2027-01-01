@@ -1197,6 +1197,9 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .unprivExclLoadPlain _ _ _ => none
       | .unprivExclStore _ _ _ _ _ => none
       | .unprivPair _ _ _ _ _ _ => none
+      | .cmpBrImm _ _ _ _ _ => none
+      | .cmpBrReg _ _ _ _ _ => none
+      | .cmpBrSmall _ _ _ _ _ => none
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none
@@ -2189,6 +2192,12 @@ def brbeBranchType? (mBefore mAfter : MachineState) : Option UInt64 :=
   | some (.cbz32 _ _) => if taken then some 8 else none
   | some (.cbnz32 _ _) => if taken then some 8 else none
   | some (.vFp (.misc (.tbz _ _ _ _))) =>
+      if taken then some 8 else none
+  | some (.vFp (.misc (.smeZtOp (.cmpBrImm _ _ _ _ _)))) =>
+      if taken then some 8 else none
+  | some (.vFp (.misc (.smeZtOp (.cmpBrReg _ _ _ _ _)))) =>
+      if taken then some 8 else none
+  | some (.vFp (.misc (.smeZtOp (.cmpBrSmall _ _ _ _ _)))) =>
       if taken then some 8 else none
   | _ => none
 
