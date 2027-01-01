@@ -955,9 +955,11 @@ Implemented in `arm64/lean`:
   SPMDEVARCH/SPMDEVAFF values, MDSCR_EL1.EnSPM, MDCR_EL2.EnSPM,
   MDCR_EL3.EnPM2 and FGT2 HDFGRTR2/HDFGWTR2 bits 10-18 traps,
   ID_AA64DFR1_EL1 SPMU=2 (IMP_SPMZR) reporting with Neoverse-N2 profile,
-  4 event counters with SPMEVCNTR/TYPER/FILTR/FILT2R per-bank access,
-  SPMZR_EL0 masked zeroing, SPMCR.P reset, and SPMCGCR read-as-zero,
-  tested in Arm64Example/Spmu.lean,
+  16 64-bit event counters (SPMCFGR N=15, SIZE=0x3F) with 16-bit
+  counter masks, SPMEVCNTR/TYPER/FILTR/FILT2R access for bank 0 and
+  unimplemented bank 1-3 RAZ/WI behavior, SPMZR_EL0 masked zeroing,
+  SPMCR.P reset of all counters, and SPMCGCR read-as-zero, tested in
+  Arm64Example/Spmu.lean and Arm64Example/SpmuFullCounters.lean,
   FEAT_SPE_nVM profiling buffer memory attributes: PMBMAR_EL1 with
   SH[9:8]/Attr[7:0] mask 0x3FF, EL0 undefined access, MDCR_EL3.EnPMS4
   bit 55, NSPB/NSPBE and MDCR_EL2.E2PB traps, FGT2 HDFGRTR2/HDFGWTR2

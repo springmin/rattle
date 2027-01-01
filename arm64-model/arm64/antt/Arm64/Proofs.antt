@@ -10222,7 +10222,7 @@ spm_selr_writable_mask_value : spmSelrWritableMask ≡ 0x3F3
 spm_selr_writable_mask_value = refl
 spm_accessr_writable_mask_value : spmAccessrWritableMask ≡ 3
 spm_accessr_writable_mask_value = refl
-spm_counter_mask_value : spmCounterMask ≡ 0xF
+spm_counter_mask_value : spmCounterMask ≡ 0xFFFF
 spm_counter_mask_value = refl
 spmcr_writable_mask_value : spmcrWritableMask ≡ 0xE11
 spmcr_writable_mask_value = refl
@@ -10234,7 +10234,7 @@ spmrootcr_writable_mask_value : spmrootcrWritableMask ≡ 0xFFFFFFFF0000000B
 spmrootcr_writable_mask_value = refl
 spmrootcr_rao_bit_value : spmrootcrRaoBit ≡ 0x80000000
 spmrootcr_rao_bit_value = refl
-spmcfgr_value_value : spmcfgrValue ≡ 0x1FB1F03
+spmcfgr_value_value : spmcfgrValue ≡ 0x1FB3F0F
 spmcfgr_value_value = refl
 spmiidr_value_value : spmiidrValue ≡ 0x43B
 spmiidr_value_value = refl

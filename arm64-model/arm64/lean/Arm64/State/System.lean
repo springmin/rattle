@@ -139,10 +139,10 @@ structure SpmuRegs where
   spmcntensetEl0 : UInt64 := 0
   spmintensetEl1 : UInt64 := 0
   spmovssetEl0 : UInt64 := 0
-  spmevcntr : List UInt64 := List.replicate 4 0
-  spmevtyper : List UInt64 := List.replicate 4 0
-  spmevfiltr : List UInt64 := List.replicate 4 0
-  spmevfilt2r : List UInt64 := List.replicate 4 0
+  spmevcntr : List UInt64 := List.replicate 16 0
+  spmevtyper : List UInt64 := List.replicate 16 0
+  spmevfiltr : List UInt64 := List.replicate 16 0
+  spmevfilt2r : List UInt64 := List.replicate 16 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
@@ -1827,13 +1827,13 @@ def spmSelMask : UInt64 := 0x3F
 def spmBankMask : UInt64 := 3
 def spmSelrWritableMask : UInt64 := 0x3F3
 def spmAccessrWritableMask : UInt64 := 3
-def spmCounterMask : UInt64 := 0xF
+def spmCounterMask : UInt64 := 0xFFFF
 def spmcrWritableMask : UInt64 := 0xE11
 def spmscrWritableMask : UInt64 := 0xFFFFFFFF00000011
 def spmscrRaoBit : UInt64 := (1 : UInt64) <<< 31
 def spmrootcrWritableMask : UInt64 := 0xFFFFFFFF0000000B
 def spmrootcrRaoBit : UInt64 := (1 : UInt64) <<< 31
-def spmcfgrValue : UInt64 := 0x1FB1F03
+def spmcfgrValue : UInt64 := 0x1FB3F0F
 def spmiidrValue : UInt64 := 0x43B
 def spmdevarchValue : UInt64 := 0x4770143B
 def spmdevaffValue : UInt64 := 0x80000000
@@ -6214,7 +6214,7 @@ def spmCounterIndex (m : MachineState) (m0 : UInt32) : Nat :=
   spmBank m * 16 + m0.toNat
 
 def spmCounterImplemented (m : MachineState) (idx : Nat) : Bool :=
-  spmSelectedImplemented m && idx < 4
+  spmSelectedImplemented m && idx < 16
 
 def spmCounterValue (m : MachineState) (idx : Nat) : UInt64 :=
   m.sys.fgt2.spmu.spmevcntr.getD idx 0
@@ -6229,28 +6229,28 @@ def spmEvFilt2RValue (m : MachineState) (idx : Nat) : UInt64 :=
   m.sys.fgt2.spmu.spmevfilt2r.getD idx 0
 
 def spmSetCounterValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
-  if idx < 4 then
+  if idx < 16 then
     { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
         { m.sys.fgt2.spmu with
           spmevcntr := pmuListSetAux m.sys.fgt2.spmu.spmevcntr idx v } } } }
   else m
 
 def spmSetEvTyperValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
-  if idx < 4 then
+  if idx < 16 then
     { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
         { m.sys.fgt2.spmu with
           spmevtyper := pmuListSetAux m.sys.fgt2.spmu.spmevtyper idx v } } } }
   else m
 
 def spmSetEvFiltrValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
-  if idx < 4 then
+  if idx < 16 then
     { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
         { m.sys.fgt2.spmu with
           spmevfiltr := pmuListSetAux m.sys.fgt2.spmu.spmevfiltr idx v } } } }
   else m
 
 def spmSetEvFilt2RValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
-  if idx < 4 then
+  if idx < 16 then
     { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
         { m.sys.fgt2.spmu with
           spmevfilt2r := pmuListSetAux m.sys.fgt2.spmu.spmevfilt2r idx v } } } }

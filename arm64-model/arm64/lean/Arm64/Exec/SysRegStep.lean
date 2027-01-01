@@ -1441,7 +1441,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
         let sp := m.sys.fgt2.spmu
         let sp' := { sp with spmcrEl0 := v &&& spmcrWritableMask,
                              spmevcntr :=
-                               if (v &&& 2) != 0 then List.replicate 4 0
+                               if (v &&& 2) != 0 then List.replicate 16 0
                                else sp.spmevcntr }
         { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu := sp' } } }
       else m

@@ -94,12 +94,12 @@ theorem spmu_constants_and_fgt2_maps :
     dbgMdscrEnSpmBit = 0x400000000 ∧
     spmSelShift = 4 ∧ spmSelMask = 0x3F ∧ spmBankMask = 3 ∧
     spmSelrWritableMask = 0x3F3 ∧ spmAccessrWritableMask = 3 ∧
-    spmCounterMask = 0xF ∧ spmcrWritableMask = 0xE11 ∧
+    spmCounterMask = 0xFFFF ∧ spmcrWritableMask = 0xE11 ∧
     spmscrWritableMask = 0xFFFFFFFF00000011 ∧
     spmscrRaoBit = 0x80000000 ∧
     spmrootcrWritableMask = 0xFFFFFFFF0000000B ∧
     spmrootcrRaoBit = 0x80000000 ∧
-    spmcfgrValue = 0x1FB1F03 ∧ spmiidrValue = 0x43B ∧
+    spmcfgrValue = 0x1FB3F0F ∧ spmiidrValue = 0x43B ∧
     spmdevarchValue = 0x4770143B ∧ spmdevaffValue = 0x80000000 ∧
     spmrootcrFgwte3Bit = 17 ∧ nv2SpmaccessrOffset = 0x8E8 ∧
     readSysReg ({} : MachineState) .idAa64Dfr1El1 = 0x0000000200000000 ∧
@@ -153,19 +153,19 @@ theorem spmu_register_storage_masks_and_selection :
     let host := spmState .el2 0 (hcr := hcrE2hBit)
     let mHost := writeSysReg host .spmaccessrEl1 2
     readSysReg mCr .spmcrEl0 = 0xE11 ∧
-    readSysReg m0 .spmcfgrEl1 = 0x1FB1F03 ∧
+    readSysReg m0 .spmcfgrEl1 = 0x1FB3F0F ∧
     readSysReg m0 .spmiidrEl1 = 0x43B ∧
     readSysReg m0 .spmdevarchEl1 = 0x4770143B ∧
     readSysReg m0 .spmdevaffEl1 = 0x80000000 ∧
-    readSysReg mCntSet .spmcntensetEl0 = 0xF ∧
-    readSysReg mCntSet .spmcntenclrEl0 = 0xF ∧
-    readSysReg mCntClr .spmcntensetEl0 = 0xC ∧
-    readSysReg mOvsSet .spmovssetEl0 = 0xF ∧
-    readSysReg mOvsSet .spmovsclrEl0 = 0xF ∧
-    readSysReg mOvsClr .spmovssetEl0 = 0xA ∧
-    readSysReg mIntSet .spmintensetEl1 = 0xF ∧
-    readSysReg mIntSet .spmintenclrEl1 = 0xF ∧
-    readSysReg mIntClr .spmintensetEl1 = 0xE ∧
+    readSysReg mCntSet .spmcntensetEl0 = 0xFFFF ∧
+    readSysReg mCntSet .spmcntenclrEl0 = 0xFFFF ∧
+    readSysReg mCntClr .spmcntensetEl0 = 0xFFFC ∧
+    readSysReg mOvsSet .spmovssetEl0 = 0xFF ∧
+    readSysReg mOvsSet .spmovsclrEl0 = 0xFF ∧
+    readSysReg mOvsClr .spmovssetEl0 = 0xFA ∧
+    readSysReg mIntSet .spmintensetEl1 = 0xFF ∧
+    readSysReg mIntSet .spmintenclrEl1 = 0xFF ∧
+    readSysReg mIntClr .spmintensetEl1 = 0xFE ∧
     readSysReg mScr .spmscrEl1 = 0xFFFFFFFF80000011 ∧
     readSysReg mScr0 .spmscrEl1 = 0x80000000 ∧
     readSysReg m0 .spmrootcrEl3 = 0x80000008 ∧
@@ -362,7 +362,7 @@ theorem spmu_undefined_nv2_el3_and_ro :
     rRootWr.sys.currentEl = .el3 ∧ rRootWr.cpu.pc = 0x2004 ∧
     rRootWr.sys.fgt2.spmu.spmrootcrEl3 = 0xFFFFFFFF0000000B ∧
     rRootRdFgw.cpu.getReg (x 0) = 0x80000008 ∧
-    rIdCfgr.cpu.getReg (x 0) = 0x1FB1F03 ∧
+    rIdCfgr.cpu.getReg (x 0) = 0x1FB3F0F ∧
     rIdSel1.cpu.getReg (x 0) = 0 := by
   native_decide
 
@@ -394,7 +394,7 @@ theorem spmu_counters_events_zero_and_access :
     let mType := writeSysReg m0 (.spmSpec .evtyper 1) 0xABCD
     let mFilt := writeSysReg mType (.spmSpec .evfiltr 2) 0x1234
     let mFilt2 := writeSysReg mFilt (.spmSpec .evfilt2r 3) 0x5678
-    let mOob := writeSysReg mFilt2 (.spmSpec .evcntr 4) 0x99
+    let mOob := writeSysReg mFilt2 (.spmSpec .evcntr 16) 0x99
     let mBank1 := spmSetCounterValue (spmState .el1 0 (selr := 1)) 0 0x55
     let mBank1W := writeSysReg mBank1 (.spmSpec .evcntr 0) 0xAA
     let mSel1 := spmSetCounterValue (spmState .el1 0 (selr := 0x10)) 0 0x77
@@ -435,8 +435,8 @@ theorem spmu_counters_events_zero_and_access :
     spmEvFiltrValue mFilt 2 = 0x1234 ∧
     readSysReg mFilt2 (.spmSpec .evfilt2r 3) = 0x5678 ∧
     spmEvFilt2RValue mFilt2 3 = 0x5678 ∧
-    readSysReg mOob (.spmSpec .evcntr 4) = 0 ∧
-    (writeSysReg mFilt2 (.spmSpec .evtyper 4) 0x99).sys.fgt2.spmu ==
+    readSysReg mOob (.spmSpec .evcntr 16) = 0 ∧
+    (writeSysReg mFilt2 (.spmSpec .evtyper 16) 0x99).sys.fgt2.spmu ==
       mFilt2.sys.fgt2.spmu ∧
     readSysReg mBank1 (.spmSpec .evcntr 0) = 0 ∧
     spmCounterValue mBank1W 0 = 0x55 ∧

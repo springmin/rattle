@@ -2113,7 +2113,7 @@ spmSelrWritableMask = 0x3F3
 abbrev pub spmAccessrWritableMask : ℕ
 spmAccessrWritableMask = 3
 abbrev pub spmCounterMask : ℕ
-spmCounterMask = 0xF
+spmCounterMask = 0xFFFF
 abbrev pub spmcrWritableMask : ℕ
 spmcrWritableMask = 0xE11
 abbrev pub spmscrWritableMask : ℕ
@@ -2125,7 +2125,7 @@ spmrootcrWritableMask = 0xFFFFFFFF0000000B
 abbrev pub spmrootcrRaoBit : ℕ
 spmrootcrRaoBit = 0x80000000
 abbrev pub spmcfgrValue : ℕ
-spmcfgrValue = 0x1FB1F03
+spmcfgrValue = 0x1FB3F0F
 abbrev pub spmiidrValue : ℕ
 spmiidrValue = 0x43B
 abbrev pub spmdevarchValue : ℕ
