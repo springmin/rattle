@@ -45,7 +45,7 @@ def fpMachine (el : ExceptionLevel) (w : UInt32)
     (x1 : UInt64 := 0) (scr : UInt64 := 0) (hcr : UInt64 := 0)
     (hfgrtr : UInt64 := 0) (hfgwtr : UInt64 := 0)
     (hdfgrtr : UInt64 := 0) (hdfgwtr : UInt64 := 0)
-    (hfgitr : UInt64 := 0) : MachineState :=
+    (hfgitr : UInt64 := 0) (pmuserenr : UInt64 := 0) : MachineState :=
   { cpu := { pc := 0x2000
              regs := RegFile.zero.set (x 1) x1
              mem := Memory.zero.write32 0x2000 w }
@@ -53,7 +53,7 @@ def fpMachine (el : ExceptionLevel) (w : UInt32)
              scrEl3 := scr, hcrEl2 := hcr,
              hfgrtrEl2 := hfgrtr, hfgwtrEl2 := hfgwtr,
              hdfgrtrEl2 := hdfgrtr, hdfgwtrEl2 := hdfgwtr,
-             hfgitrEl2 := hfgitr,
+             hfgitrEl2 := hfgitr, pmuserenrEl0 := pmuserenr,
              vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
 
 def fpRun (m : MachineState) : MachineState :=
@@ -214,22 +214,22 @@ theorem fgt_debug_pmu_register_traps :
     let rMdscrDisabled := fpRun (fpMachine .el1 mrsMdscr
       (hdfgrtr := fpBit 4))
     let rPmcrWriteTrap := fpRun (fpMachine .el0 msrPmcr (x1 := 5)
-      (scr := scrFgtenBit) (hdfgwtr := fpBit 21))
+      (scr := scrFgtenBit) (hdfgwtr := fpBit 21) (pmuserenr := 1))
     let rPmcrWriteOk := fpRun (fpMachine .el0 msrPmcr (x1 := 5)
-      (scr := scrFgtenBit))
+      (scr := scrFgtenBit) (pmuserenr := 1))
     let rPmcrReadNoTrap := fpRun (fpMachine .el0 mrsPmcr
-      (scr := scrFgtenBit) (hdfgrtr := fpBit 21))
+      (scr := scrFgtenBit) (hdfgrtr := fpBit 21) (pmuserenr := 1))
     let rPmswincTrap := fpRun (fpMachine .el0 msrPmswinc (x1 := 1)
-      (scr := scrFgtenBit) (hdfgwtr := fpBit 20))
+      (scr := scrFgtenBit) (hdfgwtr := fpBit 20) (pmuserenr := 2))
     let rPmselrReadTrap := fpRun (fpMachine .el0 mrsPmselr
-      (scr := scrFgtenBit) (hdfgrtr := fpBit 19))
+      (scr := scrFgtenBit) (hdfgrtr := fpBit 19) (pmuserenr := 8))
     let rPmselrWriteTrap := fpRun (fpMachine .el0 msrPmselr (x1 := 0x3F)
-      (scr := scrFgtenBit) (hdfgwtr := fpBit 19))
+      (scr := scrFgtenBit) (hdfgwtr := fpBit 19) (pmuserenr := 8))
     let rPmselrWriteOk := fpRun (fpMachine .el0 msrPmselr (x1 := 0x3F)
-      (scr := scrFgtenBit))
+      (scr := scrFgtenBit) (pmuserenr := 8))
     let rPmuserReadTrap := fpRun (fpMachine .el0 mrsPmuser
       (scr := scrFgtenBit) (hdfgrtr := fpBit 57))
-    let rPmuserWriteTrap := fpRun (fpMachine .el0 msrPmuser (x1 := 3)
+    let rPmuserWriteTrap := fpRun (fpMachine .el1 msrPmuser (x1 := 3)
       (scr := scrFgtenBit) (hdfgwtr := fpBit 57))
     let hostHcr := hcrE2hBit ||| hcrTgeBit
     let rPmuserHost := fpRun (fpMachine .el0 mrsPmuser

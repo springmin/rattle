@@ -978,6 +978,15 @@ Implemented in `arm64/lean`:
   HDFGWTR2 nPMZR_EL0 bit 21 traps, MDCR_EL2.TPM/MDCR_EL3.TPM traps, and
   indirect PMICNTR write blocking through nPMICNTR_EL0/FGTEn2, tested in
   Arm64Example/Pmzr.lean,
+  FEAT_PMUv3p9 PMUSERENR_EL0 UEN/TID and PMUACR_EL1 EL0 access
+  controls: EN/UEN/ER/CR/SW per-register EL0 gates (including PMCR UEN
+  trapping, PMSWINC SW enable, PMCCNTR CR read enable, PMEVCNTR/PMSELR ER
+  read/select enable, PMICNTR/PMICFILTR UEN-only access), PMCEID0/1 TID
+  read trapping, EL0 PMUSERENR write undefined, PMUACR P/C/F0 PMUACR
+  read-as-zero and ER/CR/IR read-only write suppression for counters,
+  event types, cycle filter, instruction counters and control masks,
+  PMSWINC masked increments, EnPM2/FGT2 indirect instruction-counter
+  masking, tested in Arm64Example/PmuUen.lean,
   SVE2.1/SME2.1 quadword vector segment reductions ADDQV/ANDQV/EORQV/
   ORQV/SMAXQV/SMINQV/UMAXQV/UMINQV/FADDQV/FMAXQV/FMINQV/FMAXNMQV/
   FMINNMQV over 128-bit segments at VL 128..2048, predicate per-element

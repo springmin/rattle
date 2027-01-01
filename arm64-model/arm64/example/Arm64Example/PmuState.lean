@@ -160,7 +160,8 @@ def pmuExecMem : Memory :=
 
 def pmuExecState : MachineState :=
   { cpu := { pc := 0x2000, mem := pmuExecMem }
-    sys := { currentEl := .el0, pstate := { el := .el0, i := true } } }
+    sys := { currentEl := .el0, pstate := { el := .el0, i := true }
+             pmuserenrEl0 := 1 } }
 
 def pmuExecSteps : Nat → MachineState → MachineState
   | 0, m => m
@@ -998,8 +999,9 @@ theorem pmu_mdcr_tpm_and_tpmcr_traps :
     rEl3Tpm3.cpu.pc = 0x2004 ∧
     rBoth.sys.currentEl = .el2 ∧
     rBoth.sys.esrEl2 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
-    rEl0Off.sys.currentEl = .el0 ∧
-    rEl0Off.cpu.pc = 0x2004 ∧
+    rEl0Off.sys.currentEl = .el1 ∧
+    rEl0Off.cpu.pc = 0x400400 ∧
+    rEl0Off.sys.esrEl1 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
     rEl0On.sys.currentEl = .el2 ∧
     rEl0On.sys.esrEl2 = esrForSysRegTrap .pmcrEl0 false (x 1) ∧
     rEl0On.cpu.pc = 0x800400 ∧
@@ -1118,12 +1120,18 @@ theorem pmu_mdcr_el3_enpm2_traps :
     rEl1PmicfiltrOff.sys.esrEl3 = esrForSysRegTrap .pmicfiltrEl0 false (x 1) ∧
     rEl1PmicntrOn.sys.currentEl = .el1 ∧
     rEl1PmicntrOn.cpu.pc = 0x2004 ∧
-    rEl0PmicntrOffNoUser.sys.currentEl = .el0 ∧
-    rEl0PmicntrOffNoUser.cpu.pc = 0x2004 ∧
-    rEl0PmicntrOffUser.sys.currentEl = .el3 ∧
-    rEl0PmicntrOffUser.sys.esrEl3 = esrForSysRegTrap .pmicntrEl0 false (x 1) ∧
-    rEl0PmicntrOnUser.sys.currentEl = .el0 ∧
-    rEl0PmicntrOnUser.cpu.pc = 0x2004 := by
+    rEl0PmicntrOffNoUser.sys.currentEl = .el1 ∧
+    rEl0PmicntrOffNoUser.cpu.pc = 0x400400 ∧
+    rEl0PmicntrOffNoUser.sys.esrEl1 =
+      esrForSysRegTrap .pmicntrEl0 false (x 1) ∧
+    rEl0PmicntrOffUser.sys.currentEl = .el1 ∧
+    rEl0PmicntrOffUser.cpu.pc = 0x400400 ∧
+    rEl0PmicntrOffUser.sys.esrEl1 =
+      esrForSysRegTrap .pmicntrEl0 false (x 1) ∧
+    rEl0PmicntrOnUser.sys.currentEl = .el1 ∧
+    rEl0PmicntrOnUser.cpu.pc = 0x400400 ∧
+    rEl0PmicntrOnUser.sys.esrEl1 =
+      esrForSysRegTrap .pmicntrEl0 false (x 1) := by
   native_decide
 
 theorem pmu_mdcr_el3_enpm2_f0_access_mask :

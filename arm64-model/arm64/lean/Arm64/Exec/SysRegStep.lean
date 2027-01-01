@@ -188,18 +188,20 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .fgwte3El3 => m.sys.fgwte3El3 &&& fgwte3El3ValidMask
   | .pmcrEl0 => readPmuPmcr m
   | .pmcntensetEl0 | .pmcntenclrEl0 =>
-      m.sys.pmcntensetEl0 &&& pmuControlAccessMask m
+      m.sys.pmcntensetEl0 &&& pmuControlReadMask m
   | .pmovsclrEl0 | .pmovssetEl0 =>
-      m.sys.pmovssetEl0 &&& pmuControlAccessMask m
+      m.sys.pmovssetEl0 &&& pmuControlReadMask m
   | .pmswincEl0 => m.sys.pmswincEl0
   | .pmselrEl0 => m.sys.pmselrEl0 &&& 0x1F
   | .pmceid0El0 | .pmceid1El0 => 0
-  | .pmccntrEl0 => m.sys.pmccntrEl0
-  | .pmccfiltrEl0 => m.sys.pmccfiltrEl0
+  | .pmccntrEl0 =>
+      if pmuUserCycleReadBlocked m then 0 else m.sys.pmccntrEl0
+  | .pmccfiltrEl0 =>
+      if pmuUserCycleReadBlocked m then 0 else m.sys.pmccfiltrEl0
   | .pmuserenrEl0 => m.sys.pmuserenrEl0 &&& pmuPmuserenrWritableMask
   | .pmzrEl0 => 0
   | .pmintensetEl1 | .pmintenclrEl1 =>
-      m.sys.pmintensetEl1 &&& pmuControlAccessMask m
+      m.sys.pmintensetEl1 &&& pmuControlReadMask m
   | .pmmirEl1 => 0
   | .amcrEl0 => m.sys.pmuEvents.amcrEl0 &&& amuAmcrWritableMask
   | .amcfgrEl0 => amuAmcfgrValue
@@ -277,18 +279,27 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .pmsnevfrEl1 => m.sys.fgt2.pmsnevfrEl1
   | .pmsicrEl1 => m.sys.fgt2.pmsicrEl1 &&& pmsicrWritableMask
   | .pmsirrEl1 => m.sys.fgt2.pmsirrEl1 &&& pmsirrWritableMask
-  | .pmevcntr n => pmuEventCounterValue m n.toNat
-  | .pmevtyper n => m.sys.pmuEvents.eventType n.toNat
+  | .pmevcntr n =>
+      if pmuUserEventReadBlocked m n.toNat then 0
+      else pmuEventCounterValue m n.toNat
+  | .pmevtyper n =>
+      if pmuUserEventReadBlocked m n.toNat then 0
+      else m.sys.pmuEvents.eventType n.toNat
   | .pmccntsvrEl1 => m.sys.pmuEvents.savedCycle
   | .pmicntsvrEl1 => m.sys.pmuEvents.savedInstr
   | .pmevcntsvr n => m.sys.pmuEvents.savedCounter n.toNat
   | .pmsscrEl1 => m.sys.pmuEvents.pmsscrEl1 &&& (pmsscrNCBit ||| pmsscrSSBit)
   | .pmxevcntrEl0 =>
       let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
-      pmuCounterValue m idx
+      if idx == pmuCycleCounterIdx then
+        if pmuUserCycleReadBlocked m then 0 else m.sys.pmccntrEl0
+      else if pmuUserEventReadBlocked m idx then 0
+      else pmuEventCounterValue m idx
   | .pmxevtyperEl0 =>
       let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
-      if idx == pmuCycleCounterIdx then m.sys.pmccfiltrEl0
+      if idx == pmuCycleCounterIdx then
+        if pmuUserCycleReadBlocked m then 0 else m.sys.pmccfiltrEl0
+      else if pmuUserEventReadBlocked m idx then 0
       else m.sys.pmuEvents.eventType idx
   | .mdscrEl1 => m.sys.mdscrEl1
   | .mdccintEl1 => m.sys.debug.mdccintEl1 &&& mdccintWritableMask
@@ -333,8 +344,10 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .actlrAliasEl1 => m.sys.fgt2.actlrAliasEl1
   | .pmecrEl1 => m.sys.fgt2.pmecrEl1
   | .pmiarEl1 => m.sys.fgt2.pmiarEl1
-  | .pmicntrEl0 => m.sys.fgt2.pmicntrEl0
-  | .pmicfiltrEl0 => m.sys.fgt2.pmicfiltrEl0
+  | .pmicntrEl0 =>
+      if pmuUserInstrReadBlocked m then 0 else m.sys.fgt2.pmicntrEl0
+  | .pmicfiltrEl0 =>
+      if pmuUserInstrReadBlocked m then 0 else m.sys.fgt2.pmicfiltrEl0
   | .pmuacrEl1 => m.sys.fgt2.pmuacrEl1 &&& pmuAllCounterMask
   | .mdselrEl1 => m.sys.fgt2.mdselrEl1 &&& mdselrWritableMask
   | .mdstepopEl1 => m.sys.fgt2.mdstepopEl1 &&& mdstepopOpcodeMask
@@ -910,23 +923,27 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmcntensetEl0 =>
       { m with sys := { m.sys with
           pmcntensetEl0 := m.sys.pmcntensetEl0 |||
-            (v &&& pmuControlAccessMask m) } }
+            (v &&& pmuControlWriteMask m) } }
   | .pmcntenclrEl0 =>
       { m with sys := { m.sys with
           pmcntensetEl0 := m.sys.pmcntensetEl0 &&&
-            ~~~(v &&& pmuControlAccessMask m) } }
+            ~~~(v &&& pmuControlWriteMask m) } }
   | .pmovssetEl0 =>
       { m with sys := { m.sys with
           pmovssetEl0 := m.sys.pmovssetEl0 |||
-            (v &&& pmuControlAccessMask m) } }
+            (v &&& pmuControlWriteMask m) } }
   | .pmovsclrEl0 =>
       { m with sys := { m.sys with
           pmovssetEl0 := m.sys.pmovssetEl0 &&&
-            ~~~(v &&& pmuControlAccessMask m) } }
+            ~~~(v &&& pmuControlWriteMask m) } }
   | .pmswincEl0 => writePmswincEl0 m v
   | .pmselrEl0 => { m with sys := { m.sys with pmselrEl0 := v &&& 0x1F } }
-  | .pmccntrEl0 => { m with sys := { m.sys with pmccntrEl0 := v } }
-  | .pmccfiltrEl0 => { m with sys := { m.sys with pmccfiltrEl0 := v } }
+  | .pmccntrEl0 =>
+      if pmuUserCycleWriteBlocked m then m
+      else { m with sys := { m.sys with pmccntrEl0 := v } }
+  | .pmccfiltrEl0 =>
+      if pmuUserCycleWriteBlocked m then m
+      else { m with sys := { m.sys with pmccfiltrEl0 := v } }
   | .pmuserenrEl0 =>
       { m with sys := { m.sys with
           pmuserenrEl0 := v &&& pmuPmuserenrWritableMask } }
@@ -935,11 +952,11 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmintensetEl1 =>
       { m with sys := { m.sys with
           pmintensetEl1 := m.sys.pmintensetEl1 |||
-            (v &&& pmuControlAccessMask m) } }
+            (v &&& pmuControlWriteMask m) } }
   | .pmintenclrEl1 =>
       { m with sys := { m.sys with
           pmintensetEl1 := m.sys.pmintensetEl1 &&&
-            ~~~(v &&& pmuControlAccessMask m) } }
+            ~~~(v &&& pmuControlWriteMask m) } }
   | .amcrEl0 =>
       { m with sys := { m.sys with pmuEvents :=
           { m.sys.pmuEvents with amcrEl0 := v &&& amuAmcrWritableMask } } }
@@ -1060,17 +1077,27 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmsirrEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmsirrEl1 := v &&& pmsirrWritableMask } } }
-  | .pmevcntr n => pmuSetEventCounter m n.toNat v
-  | .pmevtyper n => pmuSetEventType m n.toNat v
+  | .pmevcntr n =>
+      if pmuUserEventWriteBlocked m n.toNat then m
+      else pmuSetEventCounter m n.toNat v
+  | .pmevtyper n =>
+      if pmuUserEventWriteBlocked m n.toNat then m
+      else pmuSetEventType m n.toNat v
   | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 => m
   | .pmsscrEl1 => writePmsScrEl1 m v
   | .pmxevcntrEl0 =>
       let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
-      pmuSetCounterValue m idx v
+      if idx == pmuCycleCounterIdx then
+        if pmuUserCycleWriteBlocked m then m
+        else pmuSetCounterValue m idx v
+      else if pmuUserEventWriteBlocked m idx then m
+      else pmuSetCounterValue m idx v
   | .pmxevtyperEl0 =>
       let idx := (m.sys.pmselrEl0 &&& 0x1F).toNat
       if idx == pmuCycleCounterIdx then
-        { m with sys := { m.sys with pmccfiltrEl0 := v } }
+        if pmuUserCycleWriteBlocked m then m
+        else { m with sys := { m.sys with pmccfiltrEl0 := v } }
+      else if pmuUserEventWriteBlocked m idx then m
       else pmuSetEventType m idx v
   | .mdscrEl1 => { m with sys := { m.sys with mdscrEl1 := v } }
   | .mdccintEl1 =>
@@ -1151,8 +1178,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .actlrAliasEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with actlrAliasEl1 := v } } }
   | .pmecrEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmecrEl1 := v } } }
   | .pmiarEl1 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmiarEl1 := v } } }
-  | .pmicntrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicntrEl0 := v } } }
-  | .pmicfiltrEl0 => { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicfiltrEl0 := v } } }
+  | .pmicntrEl0 =>
+      if pmuUserInstrWriteBlocked m then m
+      else { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicntrEl0 := v } } }
+  | .pmicfiltrEl0 =>
+      if pmuUserInstrWriteBlocked m then m
+      else { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with pmicfiltrEl0 := v } } }
   | .pmuacrEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmuacrEl1 := v &&& pmuAllCounterMask } } }
@@ -1585,6 +1616,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
     else if !featRngImplemented m then
       some (raiseUndefinedInstruction { m with cpu := s })
     else none
+  else if id == .pmuserenrEl0 && isWrite && m.sys.currentEl == .el0 then
+    some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .spEl0 && !m.sys.pstate.spSel then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .daif && m.sys.currentEl == .el0 &&

@@ -35,7 +35,8 @@ def fwMachine (el : ExceptionLevel) (w : UInt32)
     (hfgrtr : UInt64 := 0) (hfgwtr : UInt64 := 0)
     (hdfgrtr : UInt64 := 0) (hdfgwtr : UInt64 := 0)
     (hfgrtr2 : UInt64 := 0) (hfgwtr2 : UInt64 := 0)
-    (hdfgrtr2 : UInt64 := 0) (hdfgwtr2 : UInt64 := 0) : MachineState :=
+    (hdfgrtr2 : UInt64 := 0) (hdfgwtr2 : UInt64 := 0)
+    (pmuserenr : UInt64 := 0) (pmuacr : UInt64 := 0) : MachineState :=
   { cpu := { pc := 0x2000
              regs := RegFile.zero.set (x 1) x1
              mem := Memory.zero.write32 0x2000 w }
@@ -49,6 +50,8 @@ def fwMachine (el : ExceptionLevel) (w : UInt32)
              hdfgrtrEl2 := hdfgrtr, hdfgwtrEl2 := hdfgwtr,
              hfgrtr2El2 := hfgrtr2, hfgwtr2El2 := hfgwtr2,
              hdfgrtr2El2 := hdfgrtr2, hdfgwtr2El2 := hdfgwtr2,
+             pmuserenrEl0 := pmuserenr,
+             fgt2 := { pmuacrEl1 := pmuacr },
              vbarEl1 := 0x400000, vbarEl2 := 0x800000, vbarEl3 := 0x600000 } }
 
 def fwRun (m : MachineState) : MachineState :=
@@ -161,7 +164,8 @@ theorem fgt2_hdf_active_low_pmu_debug_traps :
     let mrsMdstepop := encode (.mrs (x 0) .mdstepopEl1)
     let hostHcr := hcrE2hBit ||| hcrTgeBit
     let rHostPmicntr := fwRun (fwMachine .el0 mrsPmicntr
-      (scr := scrFgten2Bit) (hcr := hostHcr) (hdfgrtr2 := 0))
+      (scr := scrFgten2Bit) (hcr := hostHcr) (hdfgrtr2 := 0)
+      (pmuserenr := 0x10) (pmuacr := 0x1FFFFFFFF))
     let rPmecrRTrap := fwRun (fwMachine .el1 mrsPmecr
       (scr := scrFgten2Bit) (hdfgrtr2 := 0))
     let rPmecrROk := fwRun (fwMachine .el1 mrsPmecr
@@ -171,13 +175,17 @@ theorem fgt2_hdf_active_low_pmu_debug_traps :
     let rPmecrWOk := fwRun (fwMachine .el1 msrPmecr (x1 := 0x21)
       (scr := scrFgten2Bit) (hdfgwtr2 := fwBit 0))
     let rPmicntrTrap := fwRun (fwMachine .el0 mrsPmicntr
-      (scr := scrFgten2Bit) (hdfgrtr2 := 0))
+      (scr := scrFgten2Bit) (hdfgrtr2 := 0)
+      (pmuserenr := 0x10) (pmuacr := 0x1FFFFFFFF))
     let rPmicntrOk := fwRun (fwMachine .el0 mrsPmicntr
-      (scr := scrFgten2Bit) (hdfgrtr2 := fwBit 2))
+      (scr := scrFgten2Bit) (hdfgrtr2 := fwBit 2)
+      (pmuserenr := 0x10) (pmuacr := 0x1FFFFFFFF))
     let rPmicfiltrWTrap := fwRun (fwMachine .el0 msrPmicfiltr (x1 := 0x3)
-      (scr := scrFgten2Bit) (hdfgwtr2 := 0))
+      (scr := scrFgten2Bit) (hdfgwtr2 := 0)
+      (pmuserenr := 0x10) (pmuacr := 0x1FFFFFFFF))
     let rPmicfiltrWOk := fwRun (fwMachine .el0 msrPmicfiltr (x1 := 0x3)
-      (scr := scrFgten2Bit) (hdfgwtr2 := fwBit 3))
+      (scr := scrFgten2Bit) (hdfgwtr2 := fwBit 3)
+      (pmuserenr := 0x10) (pmuacr := 0x1FFFFFFFF))
     let rPmuacrRTrap := fwRun (fwMachine .el1 mrsPmuacr
       (scr := scrFgten2Bit) (hdfgrtr2 := 0))
     let rPmuacrWTrap := fwRun (fwMachine .el1 msrPmuacr (x1 := 0x11)
