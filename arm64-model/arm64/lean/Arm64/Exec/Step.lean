@@ -11741,6 +11741,9 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.ldiapp _ _ _ _ _) => false
   | .smeZtOp (.stilp _ _ _ _ _) => false
   | .smeZtOp (.unprivAtomicOp _ _ _ _ _ _ _) => false
+  | .smeZtOp (.unprivCas _ _ _ _ _ _) => false
+  | .smeZtOp (.unprivExclLoad _ _ _) => false
+  | .smeZtOp (.unprivExclStore _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13662,6 +13665,43 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     | _ => old
                   let mem' := writeLeAux s.mem addr newVal bytes 0
                   .running { (next.setReg rt old) with mem := mem' }
+              | .unprivCas isPair acquire release rs rt rn =>
+                  let addr := s.getReg rn true
+                  if !isPair then
+                    let old := readLeAux s.mem addr 8 0
+                    let expected := s.getReg rs
+                    let next1 := next.setReg rs old
+                    if old == expected then
+                      let mem' := writeLeAux s.mem addr (s.getReg rt) 8 0
+                      .running { next1 with mem := mem' }
+                    else .running next1
+                  else
+                    let oldLo := readLeAux s.mem addr 8 0
+                    let oldHi := readLeAux s.mem (addr + 8) 8 0
+                    let rs1 := x (rs.val + 1)
+                    let rt1 := x (rt.val + 1)
+                    let mem' :=
+                      if oldLo == s.getReg rs && oldHi == s.getReg rs1 then
+                        let m1 := writeLeAux s.mem addr (s.getReg rt) 8 0
+                        writeLeAux m1 (addr + 8) (s.getReg rt1) 8 0
+                      else s.mem
+                    let next1 := (next.setReg rs oldLo).setReg rs1 oldHi
+                    .running { next1 with mem := mem' }
+              | .unprivExclLoad bits rt rn =>
+                  let addr := s.getReg rn true
+                  let bytes := (bits / 8).toNat
+                  let raw := readLeAux s.mem addr bytes 0
+                  let next1 := next.setReg rt raw
+                  .running { next1 with exclusive := some addr }
+              | .unprivExclStore bits release ws rt rn =>
+                  let addr := s.getReg rn true
+                  let bytes := (bits / 8).toNat
+                  if s.exclusive == some addr then
+                    let next1 := next.setReg ws 0
+                    let mem' := writeLeAux s.mem addr (s.getReg rt) bytes 0
+                    .running { next1 with mem := mem', exclusive := none }
+                  else
+                    .running (next.setReg ws 1)
               | .rmif shift mask rn =>
                   let x := ror64 (s.getReg rn) shift.toNat
                   let f := next.flags

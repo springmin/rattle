@@ -440,6 +440,64 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
             | .ok _ m2 => mmuNextOk (m2.setReg rt old) pc
             | .fault m2 _ => .running m2
         | .fault m1 _ => .running m1
+    | some (.vFp (.misc (.smeZtOp (.unprivCas isPair acquire release rs rt rn)))) =>
+        let va := m.cpu.getReg rn true
+        let priv := unprivAccessPrivilege m
+        if !isPair then
+          match mmuLoadSizedPriv m va 8 priv with
+          | .ok old m1 =>
+              let expected := m1.cpu.getReg rs
+              if old == expected then
+                match mmuStoreSizedPriv m1 va (m1.cpu.getReg rt) 8 priv with
+                | .ok _ m2 => mmuNextOk (m2.setReg rs old) pc
+                | .fault m2 _ => .running m2
+              else mmuNextOk (m1.setReg rs old) pc
+          | .fault m1 _ => .running m1
+        else
+          match mmuLoadSizedPriv m va 8 priv with
+          | .ok oldLo m1 =>
+              match mmuLoadSizedPriv m1 (va + 8) 8 priv with
+              | .ok oldHi m2 =>
+                  let rs1 := x (rs.val + 1)
+                  let rt1 := x (rt.val + 1)
+                  if oldLo == m2.cpu.getReg rs && oldHi == m2.cpu.getReg rs1 then
+                    match mmuStoreSizedPriv m2 va (m2.cpu.getReg rt) 8 priv with
+                    | .ok _ m3 =>
+                        match mmuStoreSizedPriv m3 (va + 8)
+                            (m3.cpu.getReg rt1) 8 priv with
+                        | .ok _ m4 =>
+                            let next1 := (m4.setReg rs oldLo).setReg rs1 oldHi
+                            mmuNextOk next1 pc
+                        | .fault m4 _ => .running m4
+                    | .fault m3 _ => .running m3
+                  else
+                    let next1 := (m2.setReg rs oldLo).setReg rs1 oldHi
+                    mmuNextOk next1 pc
+              | .fault m2 _ => .running m2
+          | .fault m1 _ => .running m1
+    | some (.vFp (.misc (.smeZtOp (.unprivExclLoad bits rt rn)))) =>
+        let va := m.cpu.getReg rn true
+        let bytes := bits.toNat / 8
+        let priv := unprivAccessPrivilege m
+        match mmuLoadSizedPriv m va bytes priv with
+        | .ok raw m1 =>
+            let m2 := m1.setReg rt raw
+            let m3 := { m2 with cpu := { m2.cpu with exclusive := some va } }
+            mmuNextOk m3 pc
+        | .fault m1 _ => .running m1
+    | some (.vFp (.misc (.smeZtOp (.unprivExclStore bits release ws rt rn)))) =>
+        let va := m.cpu.getReg rn true
+        let bytes := bits.toNat / 8
+        let priv := unprivAccessPrivilege m
+        if m.cpu.exclusive == some va then
+          match mmuStoreSizedPriv m va (m.cpu.getReg rt) bytes priv with
+          | .ok _ m1 =>
+              let m2 := m1.setReg ws 0
+              let m3 := { m2 with cpu := { m2.cpu with exclusive := none } }
+              mmuNextOk m3 pc
+          | .fault m1 _ => .running m1
+        else
+          mmuNextOk (m.setReg ws 1) pc
     | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
         match mopsExecStageMmu m kind stage options rd rs rn with
         | .ok m' =>

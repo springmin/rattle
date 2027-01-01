@@ -498,6 +498,9 @@ pub data Instr : Type 0 where
   structReplicate : ℕ → VecSize → Bool → Reg → Reg → Reg → Instr
   atomicOp : ℕ → AtomicOp → Bool → Bool → Reg → Reg → Reg → Instr
   unprivAtomicOp : ℕ → AtomicOp → Bool → Bool → Reg → Reg → Reg → Instr
+  unprivCas : Bool → Bool → Bool → Reg → Reg → Reg → Instr
+  unprivExclLoad : ℕ → Reg → Reg → Instr
+  unprivExclStore : ℕ → Bool → Reg → Reg → Reg → Instr
   atomicCas : ℕ → Bool → Bool → Reg → Reg → Reg → Instr
   svePtrue : Bool → ℕ → ℕ → ℕ → Instr
   sveMovGpr : ℕ → Reg → Reg → Instr
@@ -6610,3 +6613,53 @@ abbrev pub sttclrXEncoding : ℕ
 sttclrXEncoding = 0x5921147F
 abbrev pub sttsetXEncoding : ℕ
 sttsetXEncoding = 0x5921347F
+
+-- FEAT_LSUI unprivileged compare-and-swap/exclusive encodings and masks.
+abbrev pub lsuiCasMask : ℕ
+lsuiCasMask = 0xFFA07C00
+abbrev pub lsuiCasSingleBase : ℕ
+lsuiCasSingleBase = 0xC9807C00
+abbrev pub lsuiCasPairBase : ℕ
+lsuiCasPairBase = 0x49807C00
+abbrev pub lsuiCasAcquireBit : ℕ
+lsuiCasAcquireBit = 0x00400000
+abbrev pub lsuiCasReleaseBit : ℕ
+lsuiCasReleaseBit = 0x00008000
+abbrev pub lsuiCasRsShift : ℕ
+lsuiCasRsShift = 16
+abbrev pub lsuiCasRnShift : ℕ
+lsuiCasRnShift = 5
+abbrev pub lsuiExclLoadMask : ℕ
+lsuiExclLoadMask = 0xBFFFFC00
+abbrev pub lsuiExclLoad32Base : ℕ
+lsuiExclLoad32Base = 0x895FFC00
+abbrev pub lsuiExclLoad64Base : ℕ
+lsuiExclLoad64Base = 0xC95FFC00
+abbrev pub lsuiExclStoreMask : ℕ
+lsuiExclStoreMask = 0xBFE07C00
+abbrev pub lsuiExclStore32Base : ℕ
+lsuiExclStore32Base = 0x89007C00
+abbrev pub lsuiExclStore64Base : ℕ
+lsuiExclStore64Base = 0xC9007C00
+abbrev pub lsuiExclSizeBit : ℕ
+lsuiExclSizeBit = 0x40000000
+abbrev pub lsuiExclReleaseBit : ℕ
+lsuiExclReleaseBit = 0x8000
+abbrev pub ldatxrXEncoding : ℕ
+ldatxrXEncoding = 0xC95FFC20
+abbrev pub ldatxrWEncoding : ℕ
+ldatxrWEncoding = 0x895FFC62
+abbrev pub sttxrXEncoding : ℕ
+sttxrXEncoding = 0xC9027C20
+abbrev pub stltxrXEncoding : ℕ
+stltxrXEncoding = 0xC902FC20
+abbrev pub castEncoding : ℕ
+castEncoding = 0xC9807C41
+abbrev pub casatEncoding : ℕ
+casatEncoding = 0xC9C07C41
+abbrev pub casltEncoding : ℕ
+casltEncoding = 0xC980FC41
+abbrev pub casaltEncoding : ℕ
+casaltEncoding = 0xC9C0FC41
+abbrev pub casptEncoding : ℕ
+casptEncoding = 0x49807C82

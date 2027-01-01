@@ -804,6 +804,9 @@ inductive SmeZtOp where
   | stilp (is64 preindex : Bool) (rt rt2 rn : Reg)
   | unprivAtomicOp (bits : UInt32) (op : AtomicOp) (acquire release : Bool)
       (rs rt rn : Reg)
+  | unprivCas (isPair acquire release : Bool) (rs rt rn : Reg)
+  | unprivExclLoad (bits : UInt32) (rt rn : Reg)
+  | unprivExclStore (bits : UInt32) (release : Bool) (ws rt rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

@@ -7735,6 +7735,15 @@ def decode? (w : UInt32) : Option Instr :=
     let release := ((w >>> 15) &&& 1) != 0
     some (.vFp (.misc (.atomicExclStore bits release
       (regField w 16) (regField w 0) (regField w 5))))
+  else if (w &&& 0xBFFFFC00) = 0x895FFC00 then
+    let bits : UInt32 := if ((w >>> 30) &&& 1) != 0 then 64 else 32
+    some (.vFp (.misc (.smeZtOp (.unprivExclLoad bits
+      (regField w 0) (regField w 5)))))
+  else if (w &&& 0xBFE07C00) = 0x89007C00 then
+    let bits : UInt32 := if ((w >>> 30) &&& 1) != 0 then 64 else 32
+    let release := ((w >>> 15) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.unprivExclStore bits release
+      (regField w 16) (regField w 0) (regField w 5)))))
   else if (w &&& 0xFFE0FC00) = 0xF8200000 then
     some (.ldadd64 (regField w 16) (regField w 0) (regField w 5))
   else if (w &&& 0xFFE0FC00) = 0xB8200000 then
@@ -7854,6 +7863,17 @@ def decode? (w : UInt32) : Option Instr :=
     let release := ((w >>> 15) &&& 1) != 0
     some (.vFp (.misc (.atomicCas bits acquire release
       (regField w 16) (regField w 0) (regField w 5))))
+  else if (w &&& 0xFFA07C00) = 0xC9807C00 ||
+      (w &&& 0xFFA07C00) = 0x49807C00 then
+    let isPair := ((w >>> 31) &&& 1) == 0
+    let rs := regField w 16
+    let rt := regField w 0
+    if isPair && (rs.val % 2 != 0 || rt.val % 2 != 0) then none
+    else
+      let acquire := ((w >>> 22) &&& 1) != 0
+      let release := ((w >>> 15) &&& 1) != 0
+      some (.vFp (.misc (.smeZtOp (.unprivCas isPair acquire release
+        rs rt (regField w 5)))))
   else if (w &&& 0xFF200400) = 0xF8200400 then
     let keyB := ((w >>> 23) &&& (1 : UInt32)) != 0
     let wb := ((w >>> 11) &&& (1 : UInt32)) != 0

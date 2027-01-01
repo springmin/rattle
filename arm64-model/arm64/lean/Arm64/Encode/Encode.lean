@@ -4062,6 +4062,29 @@ def encode (i : Instr) : UInt32 :=
                     (if release then (0x00400000 : UInt32) else 0) |||
                     (rs.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
                     (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .unprivCas isPair acquire release rs rt rn =>
+                  if isPair && ((rs.val % 2) != 0 || (rt.val % 2) != 0) then 0
+                  else
+                    let base : UInt32 :=
+                      if isPair then 0x49807C00 else 0xC9807C00
+                    base ||| (if acquire then (0x00400000 : UInt32) else 0) |||
+                      (if release then (0x00008000 : UInt32) else 0) |||
+                      (rs.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) |||
+                      rt.val.toUInt32
+              | .unprivExclLoad bits rt rn =>
+                  if bits != 32 && bits != 64 then 0
+                  else
+                    (0x895FFC00 : UInt32) |||
+                      (if bits == 64 then (0x40000000 : UInt32) else 0) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .unprivExclStore bits release ws rt rn =>
+                  if bits != 32 && bits != 64 then 0
+                  else
+                    (0x89007C00 : UInt32) |||
+                      (if bits == 64 then (0x40000000 : UInt32) else 0) |||
+                      (if release then (0x00008000 : UInt32) else 0) |||
+                      (ws.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) |||
+                      rt.val.toUInt32
               | .ldiapp is64 postindex rt rt2 rn =>
                   if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
                   else
