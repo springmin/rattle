@@ -619,6 +619,7 @@ pub data Instr : Type 0 where
   svePredLogicSetFlags : SvePredLogicKind → ℕ → ℕ → ℕ → ℕ → Instr
   addPl : Reg → Reg → ℕ → Instr
   svePtrues : ℕ → ℕ → ℕ → Instr
+  sveCnot : Bool → ℕ → ℕ → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -7042,3 +7043,19 @@ abbrev pub svePtruesD3Encoding : ℕ
 svePtruesD3Encoding = 0x25D9E3E3
 abbrev pub svePtruesVl4Encoding : ℕ
 svePtruesVl4Encoding = 0x2519E080
+
+-- SVE CNOT boolean inversion encodings and masks.
+abbrev pub sveCnotMask : ℕ
+sveCnotMask = 0xFF2FE000
+abbrev pub sveCnotMergingBase : ℕ
+sveCnotMergingBase = 0x041BA000
+abbrev pub sveCnotZeroBase : ℕ
+sveCnotZeroBase = 0x040BA000
+abbrev pub sveCnotMergingBit : ℕ
+sveCnotMergingBit = 0x00100000
+abbrev pub sveCnotBEncoding : ℕ
+sveCnotBEncoding = 0x041BA440
+abbrev pub sveCnotSMergingEncoding : ℕ
+sveCnotSMergingEncoding = 0x049BB0A3
+abbrev pub sveCnotBZeroEncoding : ℕ
+sveCnotBZeroEncoding = 0x040BA440

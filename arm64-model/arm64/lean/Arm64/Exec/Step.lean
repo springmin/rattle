@@ -5917,6 +5917,23 @@ def svePredBreakApply (kind : SvePredBreakKind) (vl : Nat)
   | .brkns =>
       (svePredBreakNextMask vl pg pn pd, some (svePtrueMask 31 8 vl))
 
+/-- SVE CNOT boolean inversion with merging or zeroing predication. -/
+def sveCnotZ (merging : Bool) (bits vl : Nat) (pred : PReg)
+    (zd zn : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let acc0 := if merging then zd else ZReg.zero
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let src := zn.getLane bits i &&& mask
+          let r : UInt64 := if src == 0 then 1 else 0
+          go fuel (i + 1) (acc.setLane bits i r)
+        else go fuel (i + 1) acc
+  go lanes 0 acc0
+
 def sveShiftZ (kind : SveShiftKind) (bits vl : Nat) (amount : UInt32)
     (zn : ZReg) : ZReg :=
   let mask := laneMaskN bits
@@ -12001,6 +12018,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.svePredLogicSetFlags _ _ _ _ _) => true
   | .smeZtOp (.addPl _ _ _) => true
   | .smeZtOp (.svePtrues _ _ _) => true
+  | .smeZtOp (.sveCnot _ _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -14019,6 +14037,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let flags := svePredTestFlags p p bits.toNat s.sve.vl
                   .running { next with
                     sve := s.sve.setP pd.toNat p, flags := flags }
+              | .sveCnot merging bits pg zd zn =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveCnotZ merging bits.toNat s.sve.vl pred
+                    (s.sve.getZ zd) (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setZ zd z }
               | .svePredLogicSetFlags op pd pg pn pm =>
                   let pgr := s.sve.getP pg.toNat
                   let r := svePredLogicApply op pgr (s.sve.getP pn.toNat)

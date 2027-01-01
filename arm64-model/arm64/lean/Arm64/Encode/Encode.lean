@@ -4190,6 +4190,14 @@ def encode (i : Instr) : UInt32 :=
               | .addPl xd xn imm6 =>
                   (0x04605000 : UInt32) ||| (xn.val.toUInt32 <<< 16) |||
                     ((imm6 &&& 0x3F) <<< 5) ||| xd.val.toUInt32
+              | .sveCnot merging bits pg zd zn =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (if merging then (0x041BA000 : UInt32)
+                   else (0x040BA000 : UInt32)) |||
+                    (sz <<< 22) ||| ((pg &&& 7) <<< 10) |||
+                    (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .svePtrues bits pattern pd =>
                   let sz : UInt32 :=
                     if bits == 8 then 0 else if bits == 16 then 1
