@@ -4118,6 +4118,29 @@ def encode (i : Instr) : UInt32 :=
                       (if release then (0x00008000 : UInt32) else 0) |||
                       (ws.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5) |||
                       rt.val.toUInt32
+              | .unprivExclLoadPlain bits rt rn =>
+                  if bits != 32 && bits != 64 then 0
+                  else
+                    (0x895F7C00 : UInt32) |||
+                      (if bits == 64 then (0x40000000 : UInt32) else 0) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .unprivPair isLoad mode rt rt2 rn imm7 =>
+                  if imm7 > 0x7F || rt.val >= 32 || rt2.val >= 32 ||
+                      rn.val >= 32 then 0
+                  else
+                    let base : UInt32 :=
+                      match isLoad, mode with
+                      | true, .pre => 0xE9C00000
+                      | true, .post => 0xE8C00000
+                      | true, .offset => 0xE9400000
+                      | true, .noAlloc => 0xE8400000
+                      | false, .pre => 0xE9800000
+                      | false, .post => 0xE8800000
+                      | false, .offset => 0xE9000000
+                      | false, .noAlloc => 0xE8000000
+                    base ||| ((imm7 &&& 0x7F) <<< 15) |||
+                      (rt2.val.toUInt32 <<< 10) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .ldiapp is64 postindex rt rt2 rn =>
                   if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
                   else

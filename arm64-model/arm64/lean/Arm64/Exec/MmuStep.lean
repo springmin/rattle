@@ -498,6 +498,42 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
           | .fault m1 _ => .running m1
         else
           mmuNextOk (m.setReg ws 1) pc
+    | some (.vFp (.misc (.smeZtOp (.unprivExclLoadPlain bits rt rn)))) =>
+        let va := m.cpu.getReg rn true
+        let bytes := bits.toNat / 8
+        let priv := unprivAccessPrivilege m
+        match mmuLoadSizedPriv m va bytes priv with
+        | .ok raw m1 =>
+            let m2 := m1.setReg rt raw
+            let m3 := { m2 with cpu := { m2.cpu with exclusive := some va } }
+            mmuNextOk m3 pc
+        | .fault m1 _ => .running m1
+    | some (.vFp (.misc (.smeZtOp (.unprivPair isLoad mode rt rt2 rn imm7)))) =>
+        let base := m.cpu.getReg rn true
+        let addr := pairAddress base imm7
+        let va := if mode == .post then base else addr
+        let priv := unprivAccessPrivilege m
+        if isLoad then
+          match mmuLoadSizedPriv m va 8 priv with
+          | .ok v1 m1 =>
+              match mmuLoadSizedPriv m1 (va + 8) 8 priv with
+              | .ok v2 m2 =>
+                  let m3 := (m2.setReg rt v1).setReg rt2 v2
+                  if mode == .offset || mode == .noAlloc then
+                    mmuNextOk m3 pc
+                  else mmuNextOk (m3.setReg rn addr true) pc
+              | .fault m2 _ => .running m2
+          | .fault m1 _ => .running m1
+        else
+          match mmuStoreSizedPriv m va (m.cpu.getReg rt) 8 priv with
+          | .ok _ m1 =>
+              match mmuStoreSizedPriv m1 (va + 8) (m.cpu.getReg rt2) 8 priv with
+              | .ok _ m2 =>
+                  if mode == .offset || mode == .noAlloc then
+                    mmuNextOk m2 pc
+                  else mmuNextOk (m2.setReg rn addr true) pc
+              | .fault m2 _ => .running m2
+          | .fault m1 _ => .running m1
     | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
         match mopsExecStageMmu m kind stage options rd rs rn with
         | .ok m' =>

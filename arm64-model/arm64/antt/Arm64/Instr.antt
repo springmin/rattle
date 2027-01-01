@@ -512,7 +512,9 @@ pub data Instr : Type 0 where
   unprivAtomicOp : ℕ → AtomicOp → Bool → Bool → Reg → Reg → Reg → Instr
   unprivCas : Bool → Bool → Bool → Reg → Reg → Reg → Instr
   unprivExclLoad : ℕ → Reg → Reg → Instr
+  unprivExclLoadPlain : ℕ → Reg → Reg → Instr
   unprivExclStore : ℕ → Bool → Reg → Reg → Reg → Instr
+  unprivPair : Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
   atomicCas : ℕ → Bool → Bool → Reg → Reg → Reg → Instr
   svePtrue : Bool → ℕ → ℕ → ℕ → Instr
   sveMovGpr : ℕ → Reg → Reg → Instr
@@ -6724,3 +6726,55 @@ abbrev pub pauthSppcImmShift : ℕ
 pauthSppcImmShift = 5
 abbrev pub pauthPacmEncoding : ℕ
 pauthPacmEncoding = 0xD50324FF
+
+-- FEAT_LSUI unprivileged pair and non-acquire exclusive encodings and masks.
+abbrev pub lsuiExclLoadPlainMask : ℕ
+lsuiExclLoadPlainMask = 0xBFFFFC00
+abbrev pub lsuiExclLoadPlain32Base : ℕ
+lsuiExclLoadPlain32Base = 0x895F7C00
+abbrev pub lsuiExclLoadPlain64Base : ℕ
+lsuiExclLoadPlain64Base = 0xC95F7C00
+abbrev pub lsuiPairMask : ℕ
+lsuiPairMask = 0xFFC00000
+abbrev pub lsuiPairLdPreBase : ℕ
+lsuiPairLdPreBase = 0xE9C00000
+abbrev pub lsuiPairLdPostBase : ℕ
+lsuiPairLdPostBase = 0xE8C00000
+abbrev pub lsuiPairLdOffsetBase : ℕ
+lsuiPairLdOffsetBase = 0xE9400000
+abbrev pub lsuiPairLdNoAllocBase : ℕ
+lsuiPairLdNoAllocBase = 0xE8400000
+abbrev pub lsuiPairStPreBase : ℕ
+lsuiPairStPreBase = 0xE9800000
+abbrev pub lsuiPairStPostBase : ℕ
+lsuiPairStPostBase = 0xE8800000
+abbrev pub lsuiPairStOffsetBase : ℕ
+lsuiPairStOffsetBase = 0xE9000000
+abbrev pub lsuiPairStNoAllocBase : ℕ
+lsuiPairStNoAllocBase = 0xE8000000
+abbrev pub lsuiPairImm7Shift : ℕ
+lsuiPairImm7Shift = 15
+abbrev pub lsuiPairRt2Shift : ℕ
+lsuiPairRt2Shift = 10
+abbrev pub lsuiPairRnShift : ℕ
+lsuiPairRnShift = 5
+abbrev pub ldtxrXEncoding : ℕ
+ldtxrXEncoding = 0xC95F7C20
+abbrev pub ldtxrWEncoding : ℕ
+ldtxrWEncoding = 0x895F7C62
+abbrev pub ldtpXPreEncoding : ℕ
+ldtpXPreEncoding = 0xE9C08440
+abbrev pub ldtpXPostEncoding : ℕ
+ldtpXPostEncoding = 0xE8FF0440
+abbrev pub ldtpXOffsetEncoding : ℕ
+ldtpXOffsetEncoding = 0xE97F90A3
+abbrev pub ldtpXNoAllocEncoding : ℕ
+ldtpXNoAllocEncoding = 0xE8400440
+abbrev pub sttpXPreEncoding : ℕ
+sttpXPreEncoding = 0xE9808440
+abbrev pub sttpXPostEncoding : ℕ
+sttpXPostEncoding = 0xE8BF0440
+abbrev pub sttpXOffsetEncoding : ℕ
+sttpXOffsetEncoding = 0xE93F90A3
+abbrev pub sttpXNoAllocEncoding : ℕ
+sttpXNoAllocEncoding = 0xE8000440

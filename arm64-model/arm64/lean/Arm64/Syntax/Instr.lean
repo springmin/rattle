@@ -824,7 +824,10 @@ inductive SmeZtOp where
       (rs rt rn : Reg)
   | unprivCas (isPair acquire release : Bool) (rs rt rn : Reg)
   | unprivExclLoad (bits : UInt32) (rt rn : Reg)
+  | unprivExclLoadPlain (bits : UInt32) (rt rn : Reg)
   | unprivExclStore (bits : UInt32) (release : Bool) (ws rt rn : Reg)
+  | unprivPair (isLoad : Bool) (mode : PairMode)
+      (rt rt2 rn : Reg) (imm7 : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

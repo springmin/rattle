@@ -11743,7 +11743,9 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.unprivAtomicOp _ _ _ _ _ _ _) => false
   | .smeZtOp (.unprivCas _ _ _ _ _ _) => false
   | .smeZtOp (.unprivExclLoad _ _ _) => false
+  | .smeZtOp (.unprivExclLoadPlain _ _ _) => false
   | .smeZtOp (.unprivExclStore _ _ _ _ _) => false
+  | .smeZtOp (.unprivPair _ _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13693,6 +13695,29 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let raw := readLeAux s.mem addr bytes 0
                   let next1 := next.setReg rt raw
                   .running { next1 with exclusive := some addr }
+              | .unprivExclLoadPlain bits rt rn =>
+                  let addr := s.getReg rn true
+                  let bytes := (bits / 8).toNat
+                  let raw := readLeAux s.mem addr bytes 0
+                  let next1 := next.setReg rt raw
+                  .running { next1 with exclusive := some addr }
+              | .unprivPair isLoad mode rt rt2 rn imm7 =>
+                  let base := s.getReg rn true
+                  let addr := pairAddress base imm7
+                  let memAddr := if mode == .post then base else addr
+                  if isLoad then
+                    let next1 := next.setReg rt (s.mem.read64 memAddr)
+                    let next2 := next1.setReg rt2 (s.mem.read64 (memAddr + 8))
+                    if mode == .offset || mode == .noAlloc then
+                      .running next2
+                    else .running (next2.setReg rn addr true)
+                  else
+                    let mem1 := s.mem.write64 memAddr (s.getReg rt)
+                    let mem2 := mem1.write64 (memAddr + 8) (s.getReg rt2)
+                    if mode == .offset || mode == .noAlloc then
+                      .running { next with mem := mem2 }
+                    else
+                      .running { (next.setReg rn addr true) with mem := mem2 }
               | .unprivExclStore bits release ws rt rn =>
                   let addr := s.getReg rn true
                   let bytes := (bits / 8).toNat

@@ -7783,6 +7783,10 @@ def decode? (w : UInt32) : Option Instr :=
     let bits : UInt32 := if ((w >>> 30) &&& 1) != 0 then 64 else 32
     some (.vFp (.misc (.smeZtOp (.unprivExclLoad bits
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xBFFFFC00) = 0x895F7C00 then
+    let bits : UInt32 := if ((w >>> 30) &&& 1) != 0 then 64 else 32
+    some (.vFp (.misc (.smeZtOp (.unprivExclLoadPlain bits
+      (regField w 0) (regField w 5)))))
   else if (w &&& 0xBFE07C00) = 0x89007C00 then
     let bits : UInt32 := if ((w >>> 30) &&& 1) != 0 then 64 else 32
     let release := ((w >>> 15) &&& 1) != 0
@@ -8093,6 +8097,30 @@ def decode? (w : UInt32) : Option Instr :=
     some (.ldp64 .noAlloc (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
   else if (w &&& 0xFFC00000) = 0xA8000000 then
     some (.stp64 .noAlloc (regField w 0) (regField w 10) (regField w 5) (field w 15 7))
+  else if (w &&& 0xFFC00000) = 0xE9C00000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair true .pre
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
+  else if (w &&& 0xFFC00000) = 0xE8C00000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair true .post
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
+  else if (w &&& 0xFFC00000) = 0xE9400000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair true .offset
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
+  else if (w &&& 0xFFC00000) = 0xE8400000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair true .noAlloc
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
+  else if (w &&& 0xFFC00000) = 0xE9800000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair false .pre
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
+  else if (w &&& 0xFFC00000) = 0xE8800000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair false .post
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
+  else if (w &&& 0xFFC00000) = 0xE9000000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair false .offset
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
+  else if (w &&& 0xFFC00000) = 0xE8000000 then
+    some (.vFp (.misc (.smeZtOp (.unprivPair false .noAlloc
+      (regField w 0) (regField w 10) (regField w 5) (field w 15 7)))))
   else if (w &&& 0xFFE0001F) = 0xD4000001 then
     some (.svc (field w 5 16))
   else if (w &&& 0xFFE0001F) = 0xD4000002 then
