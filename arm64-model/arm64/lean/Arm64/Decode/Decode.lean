@@ -2668,7 +2668,24 @@ private def decodeTlbip? (w : UInt32) : Option Instr :=
     | _ => none
 
 def decode? (w : UInt32) : Option Instr :=
-  if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
+  if (w &&& 0xBFA0FC00) = 0x0E00C400 then
+    let sel : UInt32 :=
+      (((w >>> 30) &&& (1 : UInt32)) <<< 1) |||
+        ((w >>> 22) &&& (1 : UInt32))
+    some (.vFp (.misc (.smeZtOp (.vFp8Fmlall false sel 0
+      (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xBF80F400) = 0x2F008000 then
+    let sel : UInt32 :=
+      (((w >>> 30) &&& (1 : UInt32)) <<< 1) |||
+        ((w >>> 22) &&& (1 : UInt32))
+    let index : UInt32 :=
+      ((w >>> 19) &&& (1 : UInt32)) |||
+      (((w >>> 20) &&& (1 : UInt32)) <<< 1) |||
+      (((w >>> 21) &&& (1 : UInt32)) <<< 2) |||
+      (((w >>> 11) &&& (1 : UInt32)) <<< 3)
+    some (.vFp (.misc (.smeZtOp (.vFp8Fmlall true sel index
+      (regField w 0) (regField w 5) (x (field w 16 3).toNat)))))
+  else if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
   else if (w &&& 0x8FFFFC00) = 0x0EF9D800 then
     let isSqrt := ((w >>> 29) &&& 1) != 0
     let q := ((w >>> 30) &&& 1) != 0

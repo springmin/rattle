@@ -4184,6 +4184,28 @@ def encode (i : Instr) : UInt32 :=
                   (0x33000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) |||
                     ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
                     rd.val.toUInt32
+              | .vFp8Fmlall isElem sel index vd vn vm =>
+                  if sel > 3 || vd.val >= 32 || vn.val >= 32 then 0
+                  else if isElem then
+                    if vm.val >= 8 || index > 15 then 0
+                    else
+                      let idxBits : UInt32 :=
+                        (((index &&& 1) <<< 19) |||
+                         (((index >>> 1) &&& 1) <<< 20) |||
+                         (((index >>> 2) &&& 1) <<< 21) |||
+                         (((index >>> 3) &&& 1) <<< 11))
+                      (0x2F008000 : UInt32) |||
+                        (if sel >= 2 then (0x40000000 : UInt32) else 0) |||
+                        (if sel % 2 == 1 then (0x00400000 : UInt32) else 0) |||
+                        idxBits ||| (vm.val.toUInt32 <<< 16) |||
+                        (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
+                  else if vm.val >= 32 then 0
+                  else
+                    (0x0E00C400 : UInt32) |||
+                      (if sel >= 2 then (0x40000000 : UInt32) else 0) |||
+                      (if sel % 2 == 1 then (0x00400000 : UInt32) else 0) |||
+                      (vm.val.toUInt32 <<< 16) |||
+                      (vn.val.toUInt32 <<< 5) ||| vd.val.toUInt32
               | .fnmul bits rd rn rm =>
                   if bits == 16 then
                     (0x1EE08800 : UInt32) ||| (rm.val.toUInt32 <<< 16) |||

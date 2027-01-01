@@ -1256,6 +1256,9 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .bfm _ _ _ _ => none
       | .bfmW _ _ _ _ => none
       | .fnmul _ _ _ _ => checkFpEnabledTarget m
+      | .vFp8Fmlall _ _ _ _ _ _ =>
+          firstAccessTrap (checkFpmrEnabledTarget m)
+            (checkFpEnabledTarget m)
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none

@@ -8977,6 +8977,24 @@ def fp8DotAddLane (M E : Nat) (addend op1 op2 fpmr : UInt64) : UInt64 :=
         let mag : Nat := if neg then (-total).toNat else total.toNat
         roundFpDotMag M satoflo neg mag eMin
 
+/-- Read byte lane `i` (0..15) of a VReg. -/
+def fp8VRegByte (v : VReg) (i : Nat) : UInt64 :=
+  if i < 8 then (v.lo >>> UInt64.ofNat (8 * i)) &&& 0xFF
+  else (v.hi >>> UInt64.ofNat (8 * (i - 8))) &&& 0xFF
+
+/-- AdvSIMD FEAT_FP8FMA FMLALLBB/BT/TB/TT: select one byte of each 32-bit
+    container of Vn (and either the same byte of Vm or the indexed byte of Vm)
+    and perform FP8 multiply-add into the four FP32 destination lanes. -/
+def vFp8FmlallResult (isElem : Bool) (sel index : Nat) (fpmr : UInt64)
+    (vd vn vm : VReg) : VReg :=
+  let lane (e : Nat) : UInt64 :=
+    let k := 4 * e + sel
+    let av := fp8VRegByte vn k
+    let bv := if isElem then fp8VRegByte vm index else fp8VRegByte vm k
+    let ov := vWord32 vd e
+    fp8DotAddLane 32 1 ov av bv fpmr &&& 0xFFFFFFFF
+  vFromWords32 (lane 0) (lane 1) (lane 2) (lane 3)
+
 def fp8BitsOfFormat (fmt : Fp8Format) : Nat × Int :=
   match fmt with
   | .e4m3 => (3, -6)
@@ -11818,6 +11836,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.bfm _ _ _ _) => false
   | .smeZtOp (.bfmW _ _ _ _) => false
   | .smeZtOp (.fnmul _ _ _ _) => true
+  | .smeZtOp (.vFp8Fmlall _ _ _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13820,6 +13839,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running (next.setReg rd
                     (bfmValue32 (s.getReg rd).toUInt32 (s.getReg rn).toUInt32
                       immr imms).toUInt64)
+              | .vFp8Fmlall isElem sel index vd vn vm =>
+                  let out := vFp8FmlallResult isElem sel.toNat index.toNat
+                    s.fpmr (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
               | .fnmul bits rd rn rm =>
                   if bits == 16 then
                     let prod := fp16MulLane (s.fp.getH rn).toUInt64

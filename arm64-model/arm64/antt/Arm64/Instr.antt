@@ -485,6 +485,7 @@ pub data Instr : Type 0 where
   bfm : Reg → Reg → ℕ → ℕ → Instr
   bfmW : Reg → Reg → ℕ → ℕ → Instr
   fnmul : ℕ → Reg → Reg → Reg → Instr
+  vFp8Fmlall : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   dcZva : Reg → Instr
   dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
@@ -6915,3 +6916,31 @@ abbrev pub fnmulDEncoding : ℕ
 fnmulDEncoding = 0x1E628820
 abbrev pub fnmulHEncoding : ℕ
 fnmulHEncoding = 0x1EE28820
+
+-- AdvSIMD FEAT_FP8FMA FMLALLBB/BT/TB/TT encodings and masks.
+abbrev pub fmlallVecMask : ℕ
+fmlallVecMask = 0xBFA0FC00
+abbrev pub fmlallVecBase : ℕ
+fmlallVecBase = 0x0E00C400
+abbrev pub fmlallElemMask : ℕ
+fmlallElemMask = 0xBF80F400
+abbrev pub fmlallElemBase : ℕ
+fmlallElemBase = 0x2F008000
+abbrev pub fmlallBbVecEncoding : ℕ
+fmlallBbVecEncoding = 0x0E02C420
+abbrev pub fmlallBtVecEncoding : ℕ
+fmlallBtVecEncoding = 0x0E42C420
+abbrev pub fmlallTbVecEncoding : ℕ
+fmlallTbVecEncoding = 0x4E02C420
+abbrev pub fmlallTtVecEncoding : ℕ
+fmlallTtVecEncoding = 0x4E42C420
+abbrev pub fmlallBbElemEncoding : ℕ
+fmlallBbElemEncoding = 0x2F058083
+abbrev pub fmlallBtElemEncoding : ℕ
+fmlallBtElemEncoding = 0x2F458083
+abbrev pub fmlallTbElemEncoding : ℕ
+fmlallTbElemEncoding = 0x6F058083
+abbrev pub fmlallTtElemEncoding : ℕ
+fmlallTtElemEncoding = 0x6F458083
+abbrev pub fmlallElemIdx15Encoding : ℕ
+fmlallElemIdx15Encoding = 0x2F3D8883
