@@ -479,6 +479,8 @@ pub data Instr : Type 0 where
   smc : ℕ → Instr
   tlbi : Bool → Bool → Reg → Instr
   tlbiOp : ℕ → Bool → Reg → Instr
+  tlbip : Bool → Bool → Reg → Reg → Instr
+  tlbipOp : ℕ → Bool → Reg → Reg → Instr
   dcZva : Reg → Instr
   dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
@@ -6823,3 +6825,37 @@ abbrev pub cmpBrBgtEncoding : ℕ
 cmpBrBgtEncoding = 0x74028021
 abbrev pub cmpBrHeqEncoding : ℕ
 cmpBrHeqEncoding = 0x74C4FFC3
+
+-- FEAT_SYSINSTR128 TLBIP encodings, pair rules, and masks.
+abbrev pub tlbipBasicBase : ℕ
+tlbipBasicBase = 0xD5488300
+abbrev pub tlbipBasicVaBit : ℕ
+tlbipBasicVaBit = 0x20
+abbrev pub tlbipBasicInnerBit : ℕ
+tlbipBasicInnerBit = 0x400
+abbrev pub tlbipRangeBase : ℕ
+tlbipRangeBase = 0xD5488000
+abbrev pub tlbipOsBase : ℕ
+tlbipOsBase = 0xD5488100
+abbrev pub tlbipStage2RangeBase : ℕ
+tlbipStage2RangeBase = 0xD54C8000
+abbrev pub tlbipClassMask : ℕ
+tlbipClassMask = 0xFFF00000
+abbrev pub tlbipClassBase : ℕ
+tlbipClassBase = 0xD5400000
+abbrev pub tlbipVae1X0X1Encoding : ℕ
+tlbipVae1X0X1Encoding = 0xD5488720
+abbrev pub tlbipVae1isX2X3Encoding : ℕ
+tlbipVae1isX2X3Encoding = 0xD5488322
+abbrev pub tlbipVmalle1X0X1Encoding : ℕ
+tlbipVmalle1X0X1Encoding = 0xD5488700
+abbrev pub tlbipRvae1isX0X1Encoding : ℕ
+tlbipRvae1isX0X1Encoding = 0xD5488220
+abbrev pub tlbipVae1osX4X5Encoding : ℕ
+tlbipVae1osX4X5Encoding = 0xD5488124
+abbrev pub tlbipVmallws2e1X6X7Encoding : ℕ
+tlbipVmallws2e1X6X7Encoding = 0xD54C8646
+abbrev pub tlbipVae1X30X31Encoding : ℕ
+tlbipVae1X30X31Encoding = 0xD548871E
+abbrev pub tlbipVae1XzrXzrEncoding : ℕ
+tlbipVae1XzrXzrEncoding = 0xD548873F

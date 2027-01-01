@@ -2625,6 +2625,45 @@ private def decodeTlbiRange? (w : UInt32) : Option Instr :=
         mk ((0x300 : UInt32) + crm * 16 + op2) (crm == 0)
       else none
 
+/-- Decode the classic and range TLBI SYS instruction encodings. -/
+private def decodeTlbi? (w : UInt32) : Option Instr :=
+  if (w &&& 0xFFFFF000) = 0xD5088000 &&
+      (let crm := field w 8 4; crm == 1 || crm == 2 || crm == 5 || crm == 6) then
+    decodeTlbiRange? w
+  else if (w &&& 0xFFFFF000) = 0xD50C8000 &&
+      (let crm := field w 8 4; crm == 0 || crm == 2 || crm == 4 || crm == 5 || crm == 6) then
+    decodeTlbiRange? w
+  else if (w &&& 0xFFFFFB00) = 0xD5088300 &&
+      (field w 5 3 == 0 || field w 5 3 == 1) then
+    let op2 := field w 5 3
+    let isVa := op2 == 1
+    if !isVa && field w 0 5 != 31 then none
+    else
+      let isInner := ((w >>> 10) &&& (1 : UInt32)) == 0
+      some (.vFp (.misc (.tlbi isVa isInner (regField w 0))))
+  else if (w &&& 0xFFFFFB00) = 0xD5088300 &&
+      (field w 5 3 == 2 || field w 5 3 == 3 || field w 5 3 == 5 || field w 5 3 == 7) then
+    let op2 := field w 5 3
+    let isInner := ((w >>> 10) &&& (1 : UInt32)) == 0
+    some (.vFp (.misc (.tlbiOp op2 isInner (regField w 0))))
+  else none
+
+/-- Decode FEAT_SYSINSTR128 TLBIP aliases of SYSP. The Rt field encodes an
+    even/odd register pair (or both XZR), and the remaining opcode bits match
+    the corresponding TLBI encoding with the SYSP bit (bit 22) set. -/
+private def decodeTlbip? (w : UInt32) : Option Instr :=
+  let rt := regField w 0
+  if (rt.val % 2) != 0 && rt.val != 31 then none
+  else
+    let rt2 : Reg := if rt.val == 31 then x 31 else x (rt.val + 1)
+    let classWord := (w &&& 0xFFBFFFE0) ||| 31
+    match decodeTlbi? classWord with
+    | some (.vFp (.misc (.tlbi isVa isInner _))) =>
+        some (.vFp (.misc (.smeZtOp (.tlbip isVa isInner rt rt2))))
+    | some (.vFp (.misc (.tlbiOp op2 isInner _))) =>
+        some (.vFp (.misc (.smeZtOp (.tlbipOp op2 isInner rt rt2))))
+    | _ => none
+
 def decode? (w : UInt32) : Option Instr :=
   if (w &&& 0xFB200C00) = 0x19000400 then decodeMops? w
   else if (w &&& 0x8FFFFC00) = 0x0EF9D800 then
@@ -3935,25 +3974,10 @@ def decode? (w : UInt32) : Option Instr :=
     match atOpOfWord? w with
     | some op => some (.vFp (.misc (.smeZtOp (.atOp op (regField w 0)))))
     | none => none
-  else if (w &&& 0xFFFFF000) = 0xD5088000 &&
-      (let crm := field w 8 4; crm == 1 || crm == 2 || crm == 5 || crm == 6) then
-    decodeTlbiRange? w
-  else if (w &&& 0xFFFFF000) = 0xD50C8000 &&
-      (let crm := field w 8 4; crm == 0 || crm == 2 || crm == 4 || crm == 5 || crm == 6) then
-    decodeTlbiRange? w
-  else if (w &&& 0xFFFFFB00) = 0xD5088300 &&
-      (field w 5 3 == 0 || field w 5 3 == 1) then
-    let op2 := field w 5 3
-    let isVa := op2 == 1
-    if !isVa && field w 0 5 != 31 then none
-    else
-      let isInner := ((w >>> 10) &&& (1 : UInt32)) == 0
-      some (.vFp (.misc (.tlbi isVa isInner (regField w 0))))
-  else if (w &&& 0xFFFFFB00) = 0xD5088300 &&
-      (field w 5 3 == 2 || field w 5 3 == 3 || field w 5 3 == 5 || field w 5 3 == 7) then
-    let op2 := field w 5 3
-    let isInner := ((w >>> 10) &&& (1 : UInt32)) == 0
-    some (.vFp (.misc (.tlbiOp op2 isInner (regField w 0))))
+  else if (w &&& 0xFFF00000) = 0xD5400000 then
+    decodeTlbip? w
+  else if let some i := decodeTlbi? w then
+    some i
   else if (w &&& 0xFFFFFFE0) = 0xD50B7420 then
     some (.vFp (.misc (.dcZva (regField w 0))))
   else if (w &&& 0xFFFFFFE0) = 0xD50B7460 then

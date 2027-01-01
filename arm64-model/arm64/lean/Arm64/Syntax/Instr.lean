@@ -833,6 +833,8 @@ inductive SmeZtOp where
       (imm9 : UInt32) (rt : Reg)
   | cmpBrSmall (isHalf : Bool) (cc : UInt32) (rm : Reg)
       (imm9 : UInt32) (rt : Reg)
+  | tlbip (isVa isInner : Bool) (rt rt2 : Reg)
+  | tlbipOp (op2 : UInt32) (isInner : Bool) (rt rt2 : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

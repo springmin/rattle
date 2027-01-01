@@ -224,6 +224,37 @@ def tlbiOpFgtBit (op2 : UInt32) (isInner : Bool) : Nat :=
       else if op2 == 5 then 46 else 47
     if isInner then base - 14 else base
 
+/-- Apply the invalidation portion of an extended TLBI operation after
+    privilege and trap checks have succeeded. -/
+def applyTlbiOpInvalidate (m : MachineState) (s : State) (op2 : UInt32)
+    (isInner : Bool) (rt : Reg) : MachineState :=
+  let broadcast := tlbiEffectiveBroadcast m
+    (tlbiOpInstrBroadcast op2 isInner)
+  let mOut :=
+    if op2 >= 0x400 then
+      let variant := (op2 - 0x400) &&& 7
+      if variant == 0 then tlbiVmalle1 m
+      else if variant == 2 then
+        let asid := (s.getReg rt >>> 48) &&& 0xFFFF
+        tlbiAside1 m asid
+      else tlbiVae1 m (s.getReg rt)
+    else if op2 >= 0x100 then
+      let value := s.getReg rt
+      let tg := (value >>> 46) &&& 3
+      if tg != 1 then m
+      else
+        let num := (value >>> 39) &&& 0x1F
+        let scale := (value >>> 44) &&& 3
+        let base := (value &&& 0x1FFFFFFFFF) <<< 12
+        let shift : UInt64 := UInt64.ofNat (5 * scale.toNat + 13)
+        let length : UInt64 := (num + 1) <<< shift
+        { m with tlb := m.tlb.invalidateRange base length }
+    else if op2 == 2 then
+      let asid := (s.getReg rt >>> 48) &&& 0xFFFF
+      tlbiAside1 m asid
+    else tlbiVae1 m (s.getReg rt)
+  { mOut with lastTlbiBroadcast := broadcast }
+
 /-- Execute an extended TLBI operation (ASIDE1/VAAE1/VALE1/VAALE1 variants). -/
 def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
     (isInner : Bool) (rt : Reg) : MachineState :=
@@ -246,32 +277,51 @@ def executeTlbiOp (m : MachineState) (s : State) (op2 : UInt32)
       hfgitrTrapsToEl2 m' (tlbiOpFgtBit op2 isInner) then
     takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
   else
+    applyTlbiOpInvalidate m' s op2 isInner rt
+
+/-- Execute FEAT_SYSINSTR128 TLBIP basic VMALLE1/VAE1 pair operations. -/
+def executeTlbip (m : MachineState) (s : State) (isVa isInner : Bool)
+    (rt rt2 : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  if m.sys.currentEl == .el0 then
+    takeException m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
+  else if ttlbTrapsToEl2 m' || ttlbisTrapsToEl2 m' isInner ||
+      hfgitrTrapsToEl2 m' (tlbiFgtBit isVa isInner) then
+    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiTrap isVa isInner rt)
+  else
     let broadcast := tlbiEffectiveBroadcast m'
-      (tlbiOpInstrBroadcast op2 isInner)
+      (if isInner then .innerShareable else .nonShareable)
     let mOut :=
-      if op2 >= 0x400 then
-        let variant := (op2 - 0x400) &&& 7
-        if variant == 0 then tlbiVmalle1 m'
-        else if variant == 2 then
-          let asid := (s.getReg rt >>> 48) &&& 0xFFFF
-          tlbiAside1 m' asid
-        else tlbiVae1 m' (s.getReg rt)
-      else if op2 >= 0x100 then
-        let value := s.getReg rt
-        let tg := (value >>> 46) &&& 3
-        if tg != 1 then m'
-        else
-          let num := (value >>> 39) &&& 0x1F
-          let scale := (value >>> 44) &&& 3
-          let base := (value &&& 0x1FFFFFFFFF) <<< 12
-          let shift : UInt64 := UInt64.ofNat (5 * scale.toNat + 13)
-          let length : UInt64 := (num + 1) <<< shift
-          { m' with tlb := m'.tlb.invalidateRange base length }
-      else if op2 == 2 then
-        let asid := (s.getReg rt >>> 48) &&& 0xFFFF
-        tlbiAside1 m' asid
-      else tlbiVae1 m' (s.getReg rt)
+      if isVa then
+        let m1 := tlbiVae1 m' (s.getReg rt)
+        tlbiVae1 m1 (s.getReg rt2)
+      else tlbiVmalle1 m'
     { mOut with lastTlbiBroadcast := broadcast }
+
+/-- Execute FEAT_SYSINSTR128 TLBIP extended pair operations. -/
+def executeTlbipOp (m : MachineState) (s : State) (op2 : UInt32)
+    (isInner : Bool) (rt rt2 : Reg) : MachineState :=
+  let m' := { m with cpu := s }
+  if op2 >= 0x500 && op2 <= 0x502 then
+    if m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
+      raiseUndefinedInstruction m'
+    else
+      let broadcast := tlbiEffectiveBroadcast m'
+        (tlbiOpInstrBroadcast op2 isInner)
+      { m' with tlb := m'.tlb.clearStage2Dirty,
+                 lastTlbiBroadcast := broadcast }
+  else if op2 >= 0x200 && op2 < 0x400 && m.sys.currentEl != .el2 && m.sys.currentEl != .el3 then
+    raiseUndefinedInstruction m'
+  else if m.sys.currentEl == .el0 then
+    takeException m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
+  else if ttlbTrapsToEl2 m' || ttlbisTrapsToEl2 m' isInner ||
+      ttlbosTrapsToEl2 m' ((op2 >= 0x400 && op2 <= 0x407) ||
+        (op2 >= 0x110 && op2 <= 0x117)) ||
+      hfgitrTrapsToEl2 m' (tlbiOpFgtBit op2 isInner) then
+    takeExceptionToEl2 m' .synchronous .lowerA64 (esrForTlbiOpTrap op2 isInner rt)
+  else
+    let m1 := applyTlbiOpInvalidate m' s op2 isInner rt
+    applyTlbiOpInvalidate m1 s op2 isInner rt2
 
 /-- ESR_EL2 value for a DC ZVA instruction trapped by HCR_EL2.TDZ (EC=0x18).
     The SYS instruction has Op0=1, Op1=3, CRn=7, CRm=4, Op2=1 and Rt. -/
@@ -1200,6 +1250,8 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .cmpBrImm _ _ _ _ _ => none
       | .cmpBrReg _ _ _ _ _ => none
       | .cmpBrSmall _ _ _ _ _ => none
+      | .tlbip _ _ _ _ => none
+      | .tlbipOp _ _ _ _ => none
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none
@@ -2278,6 +2330,10 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
       .running (advance (executeTlbi m s isVa isInner rt))
   | .tlbiOp s op2 isInner rt =>
       .running (advance (executeTlbiOp m s op2 isInner rt))
+  | .tlbip s isVa isInner rt rt2 =>
+      .running (advance (executeTlbip m s isVa isInner rt rt2))
+  | .tlbipOp s op2 isInner rt rt2 =>
+      .running (advance (executeTlbipOp m s op2 isInner rt rt2))
   | .dcZva s rt =>
       .running (advance (executeDcZva m s rt))
   | .dcSetWay s op rt =>

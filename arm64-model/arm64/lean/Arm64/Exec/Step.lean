@@ -36,6 +36,8 @@ inductive Outcome where
   | sysWrite128 (s : State) (id : SysRegId) (rn : Reg)
   | tlbi (s : State) (isVa isInner : Bool) (rt : Reg)
   | tlbiOp (s : State) (op2 : UInt32) (isInner : Bool) (rt : Reg)
+  | tlbip (s : State) (isVa isInner : Bool) (rt rt2 : Reg)
+  | tlbipOp (s : State) (op2 : UInt32) (isInner : Bool) (rt rt2 : Reg)
   | dcZva (s : State) (rt : Reg)
   | dcSetWay (s : State) (op : UInt32) (rt : Reg)
   | atOp (s : State) (op : AtOp) (rt : Reg)
@@ -11785,6 +11787,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.cmpBrImm _ _ _ _ _) => false
   | .smeZtOp (.cmpBrReg _ _ _ _ _) => false
   | .smeZtOp (.cmpBrSmall _ _ _ _ _) => false
+  | .smeZtOp (.tlbip _ _ _ _) => false
+  | .smeZtOp (.tlbipOp _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -11828,6 +11832,10 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
       .tlbi { s with sve := { s.sve with vl := vl } } isVa isInner rt
   | .tlbiOp s op2 isInner rt =>
       .tlbiOp { s with sve := { s.sve with vl := vl } } op2 isInner rt
+  | .tlbip s isVa isInner rt rt2 =>
+      .tlbip { s with sve := { s.sve with vl := vl } } isVa isInner rt rt2
+  | .tlbipOp s op2 isInner rt rt2 =>
+      .tlbipOp { s with sve := { s.sve with vl := vl } } op2 isInner rt rt2
   | .dcZva s rt => .dcZva { s with sve := { s.sve with vl := vl } } rt
   | .dcSetWay s op rt => .dcSetWay { s with sve := { s.sve with vl := vl } } op rt
   | .atOp s op rt => .atOp { s with sve := { s.sve with vl := vl } } op rt
@@ -13771,6 +13779,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                       (s.getReg rt) (s.getReg rm) then
                     .running { next with pc := branchTarget s.pc imm9 9 }
                   else .running next
+              | .tlbip isVa isInner rt rt2 =>
+                  .tlbip next isVa isInner rt rt2
+              | .tlbipOp op2 isInner rt rt2 =>
+                  .tlbipOp next op2 isInner rt rt2
               | .unprivExclStore bits release ws rt rn =>
                   let addr := s.getReg rn true
                   let bytes := (bits / 8).toNat

@@ -872,6 +872,8 @@ private def vstepMopsStage2 (v : VirtMachineState) (kind : MopsKind)
 private def isTlbiwWord (w : UInt32) : Bool :=
   match decode? w with
   | some (.vFp (.misc (.tlbiOp op2 _ _))) => op2 >= 0x500 && op2 <= 0x502
+  | some (.vFp (.misc (.smeZtOp (.tlbipOp op2 _ _ _)))) =>
+      op2 >= 0x500 && op2 <= 0x502
   | _ => false
 
 /-- Execute LDR/STR 64/32 or FEAT_GCS accesses through stage-1 + stage-2

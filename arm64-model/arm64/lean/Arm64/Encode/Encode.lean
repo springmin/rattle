@@ -63,6 +63,12 @@ private def vecFp3SameEncode (base : UInt32) (size : VecSize) (rd rn rm : Reg) :
 private def vecFpUnaryEncode (base : UInt32) (size : VecSize) (rd rn : Reg) : UInt32 :=
   base ||| vecFpSizeFields size ||| (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
 
+/-- Whether a TLBIP Rt field names a valid 128-bit SYSP register pair:
+    an even Rt from 0..30 with Rt2 = Rt + 1, or both XZR (31). -/
+def tlbipPairValid (rt rt2 : Reg) : Bool :=
+  (rt.val == 31 && rt2.val == 31) ||
+  (rt.val % 2 == 0 && rt.val < 31 && rt2.val == rt.val + 1 && rt2.val < 32)
+
 /-- Encode the modelled A64 instruction subset to its 32-bit little-endian machine word. -/
 def encode (i : Instr) : UInt32 :=
   match i with
@@ -4168,6 +4174,51 @@ def encode (i : Instr) : UInt32 :=
                     base ||| ((cc &&& 7) <<< 21) |||
                       (rm.val.toUInt32 <<< 16) |||
                       ((imm9 &&& 0x1FF) <<< 5) ||| rt.val.toUInt32
+              | .tlbip isVa isInner rt rt2 =>
+                  if !tlbipPairValid rt rt2 then 0
+                  else
+                    (0xD5488300 : UInt32) |||
+                      (if isVa then (1 : UInt32) <<< 5 else 0) |||
+                      (if isInner then (0 : UInt32) else (1 : UInt32) <<< 10) |||
+                      (rt.val.toUInt32 &&& 31)
+              | .tlbipOp op2 isInner rt rt2 =>
+                  if !tlbipPairValid rt rt2 then 0
+                  else if op2 >= 0x500 then
+                    let idx := op2 - 0x500
+                    let crm : UInt32 :=
+                      if idx == 0 then 6 else if idx == 1 then 2 else 5
+                    (0xD54C8000 : UInt32) ||| (crm <<< 8) |||
+                      ((2 : UInt32) <<< 5) ||| (rt.val.toUInt32 &&& 31)
+                  else if op2 >= 0x400 then
+                    let variant := (op2 - 0x400) &&& 7
+                    (0xD5488100 : UInt32) ||| (variant <<< 5) |||
+                      (rt.val.toUInt32 &&& 31)
+                  else if op2 >= 0x300 then
+                    let idx := op2 - 0x300
+                    let crm := (idx / 16) &&& 0xF
+                    let variant := idx % 16
+                    (0xD54C8000 : UInt32) ||| (crm <<< 8) |||
+                      ((variant &&& 7) <<< 5) ||| (rt.val.toUInt32 &&& 31)
+                  else if op2 >= 0x200 then
+                    let idx := op2 - 0x200
+                    let share := idx / 16
+                    let variant := idx % 16
+                    let crm : UInt32 :=
+                      if share == 0 then 2 else if share == 1 then 5 else 6
+                    (0xD54C8000 : UInt32) ||| (crm <<< 8) |||
+                      ((variant &&& 7) <<< 5) ||| (rt.val.toUInt32 &&& 31)
+                  else if op2 >= 0x100 then
+                    let idx := op2 - 0x100
+                    let share := idx / 16
+                    let variant := idx % 16
+                    let crm : UInt32 :=
+                      if share == 0 then 2 else if share == 1 then 5 else 6
+                    (0xD5488000 : UInt32) ||| ((crm &&& 0xF) <<< 8) |||
+                      ((variant &&& 7) <<< 5) ||| (rt.val.toUInt32 &&& 31)
+                  else
+                    (0xD5488300 : UInt32) ||| ((op2 &&& 7) <<< 5) |||
+                      (if isInner then (0 : UInt32) else (1 : UInt32) <<< 10) |||
+                      (rt.val.toUInt32 &&& 31)
               | .ldiapp is64 postindex rt rt2 rn =>
                   if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
                   else

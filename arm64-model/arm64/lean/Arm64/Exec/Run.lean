@@ -29,6 +29,8 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .smc _ _ => .fault "SMC requires the system-state executor"
     | .tlbi _ _ _ _ => .fault "TLBI requires the system-state executor"
     | .tlbiOp _ _ _ _ => .fault "TLBI requires the system-state executor"
+    | .tlbip _ _ _ _ _ => .fault "TLBIP requires the system-state executor"
+    | .tlbipOp _ _ _ _ _ => .fault "TLBIP requires the system-state executor"
     | .dcZva s' rt => run? (dcZvaState s' rt) n
     | .dcSetWay s' _ _ => run? s' n
     | .atOp _ _ _ => .fault "AT requires the system-state executor"

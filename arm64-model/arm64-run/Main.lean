@@ -3385,6 +3385,12 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
         | .tlbiOp _ _ _ _ =>
             IO.eprintln "arm64-run: TLBI is not supported by the user-mode runner"
             return 1
+        | .tlbip _ _ _ _ _ =>
+            IO.eprintln "arm64-run: TLBIP is not supported by the user-mode runner"
+            return 1
+        | .tlbipOp _ _ _ _ _ =>
+            IO.eprintln "arm64-run: TLBIP is not supported by the user-mode runner"
+            return 1
         | .dcZva s' rt =>
             let s'' := dcZvaState s' rt
             proc := { proc with mem := s''.mem }

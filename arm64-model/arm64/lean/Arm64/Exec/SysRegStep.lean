@@ -2200,6 +2200,10 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
       .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
   | .tlbiOp s op2 isInner rt =>
       .running (tickAndService (executeTlbiOp m s op2 isInner rt) 1)
+  | .tlbip s isVa isInner rt rt2 =>
+      .running (tickAndService (executeTlbip m s isVa isInner rt rt2) 1)
+  | .tlbipOp s op2 isInner rt rt2 =>
+      .running (tickAndService (executeTlbipOp m s op2 isInner rt rt2) 1)
   | .dcZva s rt =>
       .running (tickAndService (executeDcZva m s rt) 1)
   | .dcSetWay s op rt =>
