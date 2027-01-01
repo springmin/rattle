@@ -21,6 +21,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   match id with
   | .ttbr0El1 => m.sys.ttbr0El1
   | .ttbr1El1 => m.sys.ttbr1El1
+  | .ttbr0El12 => m.sys.ttbr0El1
+  | .ttbr1El12 => m.sys.ttbr1El1
   | .sctlrEl1 => m.sys.sctlrEl1
   | .sctlr2El1 => m.sys.fgt2.sctlr2El1
   | .actlrEl1 => m.sys.actlrEl1
@@ -699,6 +701,8 @@ def readSysReg (m : MachineState) (id : SysRegId) : UInt64 :=
       else if disrEl1MapsToVdisrEl3 m then readSysRegRaw m .vdisrEl3
       else if disrEl1ReadsZero m then 0
       else readSysRegRaw m .disrEl1
+  | .ttbr0El12 => readSysRegRaw m .ttbr0El1
+  | .ttbr1El12 => readSysRegRaw m .ttbr1El1
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
@@ -711,6 +715,8 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   match id with
   | .ttbr0El1 => writeTtbr0El1 m v
   | .ttbr1El1 => writeTtbr1El1 m v
+  | .ttbr0El12 => writeTtbr0El1 m v
+  | .ttbr1El12 => writeTtbr1El1 m v
   | .sctlrEl1 => writeSctlrEl1 m v
   | .sctlr2El1 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with sctlr2El1 := v &&& sctlr2WritableMask } } }
@@ -1786,6 +1792,8 @@ def writeSysReg (m : MachineState) (id : SysRegId) (v : UInt64) : MachineState :
       else if disrEl1MapsToVdisrEl3 m then writeSysRegRaw m .vdisrEl3 v
       else if disrEl1ReadsZero m then m
       else writeSysRegRaw m .disrEl1 v
+  | .ttbr0El12 => writeSysRegRaw m .ttbr0El1 v
+  | .ttbr1El12 => writeSysRegRaw m .ttbr1El1 v
   | .sctlrEl1 | .sctlr2El1 | .tcr2El1 | .ttbr0El1 | .tcrEl1 | .mairEl1 | .smcrEl1 | .zcrEl1 | .vbarEl1 | .elrEl1
   | .pirEl1 | .pire0El1 | .porEl1
   | .spsrEl1 | .esrEl1 | .farEl1 | .spEl1 | .cntkctlEl1 | .scxtnumEl1
@@ -1811,6 +1819,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .pmuserenrEl0 && isWrite && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .spEl0 && !m.sys.pstate.spSel then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if ttbrEl12UndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .daif && m.sys.currentEl == .el0 &&
       ((if elIsInHost m .el0 then m.sys.sctlrEl2 else m.sys.sctlrEl1) &&&

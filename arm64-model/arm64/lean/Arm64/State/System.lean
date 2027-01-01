@@ -3436,6 +3436,10 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
         if effectiveHcrNvx m == (7 : UInt32) then some 0x200 else none
     | .ttbr1El1 =>
         if effectiveHcrNvx m == (7 : UInt32) then some 0x210 else none
+    | .ttbr0El12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x200 else none
+    | .ttbr1El12 =>
+        if effectiveHcrNvx m == (5 : UInt32) then some 0x210 else none
     | .farEl1 => if nv1 then some 0x220 else none
     | .elrEl1 => if nv1 then some 0x230 else none
     | .vbarEl1 => if nv1 then some 0x250 else none
@@ -5158,6 +5162,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .dbgbvr _ | .dbgbcr _ | .dbgwvr _ | .dbgwcr _
   | .pfarEl1 | .erxgsrEl1 | .rcwSmaskEl1 | .rcwMaskEl1 | .cpacrmaskEl1 | .sctlrMaskEl1 | .sctlr2MaskEl1 | .tcrMaskEl1 | .tcr2MaskEl1 | .cpacrAliasEl1 | .sctlrAliasEl1 | .sctlr2AliasEl1 | .tcrAliasEl1 | .tcr2AliasEl1 | .actlrMaskEl1 | .actlrAliasEl1 | .pmecrEl1 | .pmiarEl1 | .pmuacrEl1 | .mdselrEl1 | .mdstepopEl1 | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1 | .brbcrEl1 | .brbfcrEl1 | .brbidr0El1 | .brbtsEl1 | .brbInj _ | .brbRec _ _ | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbidrEl1 | .pmsidrEl1 | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1 | .pmsnevfrEl1 | .pmccntsvrEl1 | .pmevcntsvr _ | .pmicntsvrEl1 | .pmsscrEl1 => .el1
   | .tcr2El12 | .pirEl12 | .pire0El12 | .porEl12
+  | .ttbr0El12 | .ttbr1El12
   | .tcr2El2 | .pirEl2 | .pire0El2 | .porEl2 | .s2pirEl2
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
@@ -7785,8 +7790,28 @@ def a32BankedSpsrTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarge
 def isSysReg128Supported : SysRegId → Bool
   | .rcwMaskEl1 | .rcwSmaskEl1
   | .ttbr0El1 | .ttbr1El1 | .ttbr0El2 | .ttbr1El2 | .vttbrEl2
-  | .parEl1 => true
+  | .ttbr0El12 | .ttbr1El12 | .parEl1 => true
   | _ => false
+
+/-- TTBR0_EL12/TTBR1_EL12 aliases (VHE EL1-bank views). -/
+def isTtbrEl12Reg : SysRegId → Bool
+  | .ttbr0El12 | .ttbr1El12 => true
+  | _ => false
+
+def ttbrEl12UndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isTtbrEl12Reg id then false
+  else
+    let el := m.sys.currentEl
+    if el == .el0 then true
+    else if el == .el1 then (effectiveHcrNvx m &&& (1 : UInt32)) == 0
+    else if el == .el2 || el == .el3 then !effectiveHcrE2H m
+    else true
+
+def ttbrEl12TrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  if !isTtbrEl12Reg id then .none
+  else if m.sys.currentEl == .el1 then
+    if effectiveHcrNvx m == (5 : UInt32) then .none else .toEl2
+  else .none
 
 def isTtbr128Reg : SysRegId → Bool
   | .ttbr0El1 | .ttbr1El1 | .ttbr0El2 | .ttbr1El2 | .vttbrEl2 => true
@@ -7794,6 +7819,7 @@ def isTtbr128Reg : SysRegId → Bool
 
 def sysReg128UndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
   if !isSysReg128Supported id then true
+  else if isTtbrEl12Reg id then ttbrEl12UndefinedAccess m id
   else
     let el := m.sys.currentEl
     if el == .el0 then true
@@ -7812,6 +7838,8 @@ def sysReg128Nv2Offset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     match id with
     | .ttbr0El1 => if nvx == (7 : UInt32) then some 0x200 else none
     | .ttbr1El1 => if nvx == (7 : UInt32) then some 0x210 else none
+    | .ttbr0El12 => if nvx == (5 : UInt32) then some 0x200 else none
+    | .ttbr1El12 => if nvx == (5 : UInt32) then some 0x210 else none
     | .vttbrEl2 =>
         if (nvx &&& (5 : UInt32)) == (5 : UInt32) then some 0x20 else none
     | _ => none
@@ -7830,6 +7858,8 @@ def readSysReg128High (m : MachineState) (id : SysRegId) : UInt64 :=
   | .ttbr1El1 => m.sys128.ttbr1El1Hi &&& ttbr128HiWritableMask
   | .ttbr0El2 => m.sys128.ttbr0El2Hi &&& ttbr128HiWritableMask
   | .ttbr1El2 => m.sys128.ttbr1El2Hi &&& ttbr128HiWritableMask
+  | .ttbr0El12 => m.sys128.ttbr0El1Hi &&& ttbr128HiWritableMask
+  | .ttbr1El12 => m.sys128.ttbr1El1Hi &&& ttbr128HiWritableMask
   | .vttbrEl2 => m.sys128.vttbrEl2Hi &&& ttbr128HiWritableMask
   | .parEl1 => m.sys128.parEl1Hi
   | _ => 0
@@ -7850,6 +7880,10 @@ def writeSysReg128High (m : MachineState) (id : SysRegId)
       ttbr0El2Hi := hi &&& ttbr128HiWritableMask } }
   | .ttbr1El2 => { m with sys128 := { m.sys128 with
       ttbr1El2Hi := hi &&& ttbr128HiWritableMask } }
+  | .ttbr0El12 => { m with sys128 := { m.sys128 with
+      ttbr0El1Hi := hi &&& ttbr128HiWritableMask } }
+  | .ttbr1El12 => { m with sys128 := { m.sys128 with
+      ttbr1El1Hi := hi &&& ttbr128HiWritableMask } }
   | .vttbrEl2 => { m with sys128 := { m.sys128 with
       vttbrEl2Hi := hi &&& ttbr128HiWritableMask } }
   | .parEl1 => { m with sys128 := { m.sys128 with parEl1Hi := hi } }
@@ -7903,6 +7937,12 @@ def sysReg128TrapTarget (m : MachineState) (id : SysRegId)
     else if el == .el2 then
       if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3 else .none
     else .none
+  else if isTtbrEl12Reg id then
+    if el == .el1 then
+      if effectiveHcrNvx m == (5 : UInt32) then .none else .toEl2
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3 else .none
+    else .none
   else if id == .parEl1 then
     if el == .el1 then
       let fgtTraps := fgtActive m && fgtSystemRegTrapBit m id isWrite
@@ -7919,6 +7959,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
   if id == .tpidr2El0 then tpidr2TrapTarget m
+  else if isTtbrEl12Reg id then ttbrEl12TrapTarget m id
   else if isA32BankedSpsr id then a32BankedSpsrTrapTarget m id
   else if isAmuSysReg id then amuTrapTarget m id isWrite
   else if isAmuVoffSysReg id then amuVoffTrapTarget m id

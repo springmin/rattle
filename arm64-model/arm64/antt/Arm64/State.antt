@@ -506,6 +506,8 @@ pub data SysRegId : Type 0 where
   ttbr0El1 : SysRegId
   ttbr1El1 : SysRegId
   vttbrEl2 : SysRegId
+  ttbr0El12 : SysRegId
+  ttbr1El12 : SysRegId
 
 abbrev pub sysRegCode : SysRegId → ℕ
 sysRegCode actlrEl1 = 0xD5381020
@@ -932,6 +934,8 @@ sysRegCode tfsrEl3 = 0xD53E5600
 sysRegCode ttbr0El1 = 0xD5382000
 sysRegCode ttbr1El1 = 0xD5382020
 sysRegCode vttbrEl2 = 0xD53C2100
+sysRegCode ttbr0El12 = 0xD53D2000
+sysRegCode ttbr1El12 = 0xD53D2020
 
 -- SCR_EL3 routing bits used by the EL3 exception path.
 abbrev pub scrNsBit : ℕ

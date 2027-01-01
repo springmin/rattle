@@ -1293,6 +1293,8 @@ inductive SysRegId where
   | ifsr32El2
   | sder32El2
   | sder32El3
+  | ttbr0El12
+  | ttbr1El12
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1301,6 +1303,8 @@ def SysRegId.code : SysRegId → UInt32
   | .gmidEl1 => 0xD5390080
   | .ttbr0El1 => 0xD5382000
   | .ttbr1El1 => 0xD5382020
+  | .ttbr0El12 => 0xD53D2000
+  | .ttbr1El12 => 0xD53D2020
   | .sctlrEl1 => 0xD5381000
   | .sctlr2El1 => 0xD5381060
   | .tcrEl1 => 0xD5382040
