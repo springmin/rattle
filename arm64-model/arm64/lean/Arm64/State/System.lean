@@ -284,6 +284,10 @@ structure Fgt2Regs where
   afsr0El3 : UInt64 := 0
   afsr1El3 : UInt64 := 0
   amairEl3 : UInt64 := 0
+  /-- ACTLR_EL2/EL3 auxiliary controls and HPFAR_EL2 IPA fault address. -/
+  actlrEl2 : UInt64 := 0
+  actlrEl3 : UInt64 := 0
+  hpfarEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -2247,6 +2251,7 @@ def hfgrtr2El2ValidMask : UInt64 := 0x7FFF
 def hfgwtr2El2ValidMask : UInt64 := 0x7FFD
 def hfgitr2El2ValidMask : UInt64 := 0x3
 def fgwte3El3ValidMask : UInt64 := 0x7FFFFF
+def actlrEl3Fgwte3Bit : Nat := 0
 def afsr0El3Fgwte3Bit : Nat := 1
 def afsr1El3Fgwte3Bit : Nat := 2
 def amairEl3Fgwte3Bit : Nat := 3
@@ -4935,7 +4940,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthpsCtlEl2 | .cnthpsTvalEl2 | .cnthpsCvalEl2
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
-  | .afsr0El2 | .afsr1El2 | .amairEl2
+  | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -4963,7 +4968,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .pirEl3 | .porEl3 | .mpam3El3 | .pmbsrEl3 | .trbsrEl3
   | .mair2El3 | .amair2El3 | .mecidRlAEl3 | .gpccrEl3 | .gptbrEl3
   | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3
-  | .afsr0El3 | .afsr1El3 | .amairEl3 => .el3
+  | .afsr0El3 | .afsr1El3 | .amairEl3
+  | .actlrEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -7289,11 +7295,11 @@ def pmuServicePending (m : MachineState) : MachineState :=
 
 /-- AFSR0/1_EL2, AMAIR_EL2 and AFSR0/1_EL3, AMAIR_EL3 register family. -/
 def isAuxFaultEl2Reg : SysRegId → Bool
-  | .afsr0El2 | .afsr1El2 | .amairEl2 => true
+  | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2 => true
   | _ => false
 
 def isAuxFaultEl3Reg : SysRegId → Bool
-  | .afsr0El3 | .afsr1El3 | .amairEl3 => true
+  | .afsr0El3 | .afsr1El3 | .amairEl3 | .actlrEl3 => true
   | _ => false
 
 def isAuxFaultReg (id : SysRegId) : Bool :=
@@ -7319,7 +7325,8 @@ def auxFaultTrapTarget (m : MachineState) (id : SysRegId)
       (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
   else if isAuxFaultEl3Reg id && el == .el3 && isWrite then
     let bit :=
-      if id == .afsr0El3 then afsr0El3Fgwte3Bit
+      if id == .actlrEl3 then actlrEl3Fgwte3Bit
+      else if id == .afsr0El3 then afsr0El3Fgwte3Bit
       else if id == .afsr1El3 then afsr1El3Fgwte3Bit
       else amairEl3Fgwte3Bit
     if fgtTrapBitSet m.sys.fgwte3El3 bit then .toEl3 else .none
