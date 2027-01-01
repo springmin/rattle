@@ -638,6 +638,9 @@ pub data Instr : Type 0 where
   sveVarShiftRev : SveShiftKind → ℕ → ℕ → Reg → Reg → Instr
   sveDivRev : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveAsrd : ℕ → ℕ → Reg → ℕ → Instr
+  sveCmlaIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
+  sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
+  sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -7171,3 +7174,29 @@ abbrev pub sveDivRevSdivrSEncoding : ℕ
 sveDivRevSdivrSEncoding = 0x04960420
 abbrev pub sveDivRevUdivrSEncoding : ℕ
 sveDivRevUdivrSEncoding = 0x04970420
+
+-- SVE2 complex integer CMLA (indexed) and CDOT masks and encodings.
+abbrev pub sveCdotVecMask : ℕ
+sveCdotVecMask = 0xFF20F000
+abbrev pub sveCdotVecBase : ℕ
+sveCdotVecBase = 0x44001000
+abbrev pub sveComplexIdxMask : ℕ
+sveComplexIdxMask = 0xFFE0F000
+abbrev pub sveCmlaIdxHBase : ℕ
+sveCmlaIdxHBase = 0x44A06000
+abbrev pub sveCmlaIdxSBase : ℕ
+sveCmlaIdxSBase = 0x44E06000
+abbrev pub sveCdotIdxSBase : ℕ
+sveCdotIdxSBase = 0x44A04000
+abbrev pub sveCdotIdxDBase : ℕ
+sveCdotIdxDBase = 0x44E04000
+abbrev pub sveCdotSEncoding : ℕ
+sveCdotSEncoding = 0x44821C20
+abbrev pub sveCmlaIdxHEncoding : ℕ
+sveCmlaIdxHEncoding = 0x44BA6420
+abbrev pub sveCmlaIdxSEncoding : ℕ
+sveCmlaIdxSEncoding = 0x44F56483
+abbrev pub sveCdotIdxSEncoding : ℕ
+sveCdotIdxSEncoding = 0x44BD4483
+abbrev pub sveCdotIdxDEncoding : ℕ
+sveCdotIdxDEncoding = 0x44F24C20

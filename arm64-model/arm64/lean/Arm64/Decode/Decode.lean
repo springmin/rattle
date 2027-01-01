@@ -2668,7 +2668,34 @@ private def decodeTlbip? (w : UInt32) : Option Instr :=
     | _ => none
 
 def decode? (w : UInt32) : Option Instr :=
-  if (w &&& 0xFF38E3C0) = 0x65188000 then
+  if (w &&& 0xFF20F000) = 0x44001000 then
+    let size := field w 22 2
+    if size < 2 then none
+    else
+      let bits : UInt32 := if size == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveCdot bits (field w 10 2)
+        (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFE0F000) = 0x44A06000 then
+    let index := field w 19 2
+    let zm : Reg := x (field w 16 3).toNat
+    some (.vFp (.misc (.smeZtOp (.sveCmlaIdx 16 index (field w 10 2)
+      (regField w 0) (regField w 5) zm))))
+  else if (w &&& 0xFFE0F000) = 0x44E06000 then
+    let index := field w 20 1
+    let zm : Reg := x (field w 16 4).toNat
+    some (.vFp (.misc (.smeZtOp (.sveCmlaIdx 32 index (field w 10 2)
+      (regField w 0) (regField w 5) zm))))
+  else if (w &&& 0xFFE0F000) = 0x44A04000 then
+    let index := field w 19 2
+    let zm : Reg := x (field w 16 3).toNat
+    some (.vFp (.misc (.smeZtOp (.sveCdotIdx 32 index (field w 10 2)
+      (regField w 0) (regField w 5) zm))))
+  else if (w &&& 0xFFE0F000) = 0x44E04000 then
+    let index := field w 20 1
+    let zm : Reg := x (field w 16 4).toNat
+    some (.vFp (.misc (.smeZtOp (.sveCdotIdx 64 index (field w 10 2)
+      (regField w 0) (regField w 5) zm))))
+  else if (w &&& 0xFF38E3C0) = 0x65188000 then
     let sz := field w 22 2
     if sz == 0 then none
     else

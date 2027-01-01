@@ -866,6 +866,9 @@ inductive SmeZtOp where
   | sveVarShiftRev (kind : SveShiftKind) (bits pg : UInt32) (zd zm : Reg)
   | sveDivRev (unsigned : Bool) (bits pg : UInt32) (zd zm : Reg)
   | sveAsrd (bits pg : UInt32) (zd : Reg) (amount : UInt32)
+  | sveCmlaIdx (bits index rot : UInt32) (zda zn zm : Reg)
+  | sveCdot (bits rot : UInt32) (zda zn zm : Reg)
+  | sveCdotIdx (bits index rot : UInt32) (zda zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

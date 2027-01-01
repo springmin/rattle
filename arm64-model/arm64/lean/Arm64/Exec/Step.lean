@@ -6471,6 +6471,87 @@ def sveAsrdZ (bits vl : Nat) (pred : PReg) (zd : ZReg)
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+def sveCdotTermAt (srcBits : Nat) (rot : UInt32) (zn zm : ZReg)
+    (base i : Nat) : Int :=
+  let selA : Nat := (rot &&& (1 : UInt32)).toNat
+  let selB : Nat := 1 - selA
+  let idx := base + 2 * i
+  let r := laneSignedN (zn.getLane srcBits idx) srcBits
+  let im := laneSignedN (zn.getLane srcBits (idx + 1)) srcBits
+  let a := laneSignedN (zm.getLane srcBits (idx + selA)) srcBits
+  let b := laneSignedN (zm.getLane srcBits (idx + selB)) srcBits
+  let subI := (rot &&& (1 : UInt32)) == ((rot >>> 1) &&& (1 : UInt32))
+  if subI then r * a - im * b else r * a + im * b
+
+/-- SVE2 CDOT (vectors) complex integer dot product. -/
+def sveCdotZ (bits vl : Nat) (rot : UInt32)
+    (zda zn zm : ZReg) : ZReg :=
+  let srcBits := bits / 4
+  let lanes := vl / bits
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let base := laneSignedN (zda.getLane bits e) bits
+        let res := base + sveCdotTermAt srcBits rot zn zm (4 * e) 0 +
+          sveCdotTermAt srcBits rot zn zm (4 * e) 1
+        go fuel (e + 1)
+          (acc.setLane bits e (signedLaneToBits res bits &&& mask))
+  go lanes 0 zda
+
+/-- SVE2 CDOT (indexed) complex integer dot product. -/
+def sveCdotIdxZ (bits vl : Nat) (index rot : UInt32)
+    (zda zn zm : ZReg) : ZReg :=
+  let srcBits := bits / 4
+  let lanes := vl / bits
+  let seg := 128 / bits
+  let mask := laneMaskN bits
+  let idxN := index.toNat
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let s := (e - (e % seg)) + idxN
+        let base := laneSignedN (zda.getLane bits e) bits
+        let res := base + sveCdotTermAt srcBits rot zn zm (4 * s) 0 +
+          sveCdotTermAt srcBits rot zn zm (4 * s) 1
+        go fuel (e + 1)
+          (acc.setLane bits e (signedLaneToBits res bits &&& mask))
+  go lanes 0 zda
+
+/-- SVE2 CMLA (indexed) complex integer multiply-add. -/
+def sveCmlaIdxZ (bits vl : Nat) (index rot : UInt32)
+    (zda zn zm : ZReg) : ZReg :=
+  let pairs := vl / (2 * bits)
+  let seg := 128 / (2 * bits)
+  let mask := laneMaskN bits
+  let idxN := index.toNat
+  let selA : Nat := (rot &&& (1 : UInt32)).toNat
+  let selB : Nat := 1 - selA
+  let rot0 := (rot &&& (1 : UInt32)) != 0
+  let rot1 := ((rot >>> 1) &&& (1 : UInt32)) != 0
+  let subR := rot0 != rot1
+  let subI := rot1
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, p, acc =>
+        let p1 := 2 * p
+        let s := (p - (p % seg)) + idxN
+        let s1 := 2 * s
+        let elt1 := laneSignedN (zn.getLane bits (p1 + selA)) bits
+        let elt2a := laneSignedN (zm.getLane bits (s1 + selA)) bits
+        let elt2b := laneSignedN (zm.getLane bits (s1 + selB)) bits
+        let baseR := laneSignedN (zda.getLane bits p1) bits
+        let baseI := laneSignedN (zda.getLane bits (p1 + 1)) bits
+        let prodR := elt1 * elt2a
+        let prodI := elt1 * elt2b
+        let r := if subR then baseR - prodR else baseR + prodR
+        let i := if subI then baseI - prodI else baseI + prodI
+        let acc := acc.setLane bits p1 (signedLaneToBits r bits &&& mask)
+        let acc := acc.setLane bits (p1 + 1)
+          (signedLaneToBits i bits &&& mask)
+        go fuel (p + 1) acc
+  go pairs 0 zda
+
 def sveDupLaneZ (bits vl : Nat) (zn : ZReg) (index : UInt32) : ZReg :=
   let lanes := vl / bits
   let v := zn.getLane bits index.toNat
@@ -12181,6 +12262,9 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveVarShiftRev _ _ _ _ _) => true
   | .smeZtOp (.sveDivRev _ _ _ _ _) => true
   | .smeZtOp (.sveAsrd _ _ _ _) => true
+  | .smeZtOp (.sveCmlaIdx _ _ _ _ _ _) => true
+  | .smeZtOp (.sveCdot _ _ _ _ _) => true
+  | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -14236,6 +14320,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveAsrdZ bits.toNat s.sve.vl pred
                     (s.sve.getZ zd) amount.toNat
                   .running { next with sve := s.sve.setZ zd z }
+              | .sveCmlaIdx bits index rot zda zn zm =>
+                  let z := sveCmlaIdxZ bits.toNat s.sve.vl index rot
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .sveCdot bits rot zda zn zm =>
+                  let z := sveCdotZ bits.toNat s.sve.vl rot
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .sveCdotIdx bits index rot zda zn zm =>
+                  let z := sveCdotIdxZ bits.toNat s.sve.vl index rot
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
               | .sveRdffrs pd pg =>
                   let vlMask := svePtrueMask 31 8 s.sve.vl
                   let ffr := s.sve.ffr.bitAnd vlMask

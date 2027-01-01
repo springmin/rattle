@@ -4222,6 +4222,33 @@ def encode (i : Instr) : UInt32 :=
                   (0x65038000 : UInt32) ||| (sz <<< 22) |||
                     ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
                     zd.val.toUInt32
+              | .sveCdot bits rot zda zn zm =>
+                  let size : UInt32 := if bits == 32 then 2 else 3
+                  (0x44001000 : UInt32) ||| (size <<< 22) |||
+                    (zm.val.toUInt32 <<< 16) ||| ((rot &&& 3) <<< 10) |||
+                    (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .sveCmlaIdx bits index rot zda zn zm =>
+                  if bits == 16 then
+                    (0x44A06000 : UInt32) ||| ((index &&& 3) <<< 19) |||
+                      ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                      ((rot &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                      zda.val.toUInt32
+                  else
+                    (0x44E06000 : UInt32) ||| ((index &&& 1) <<< 20) |||
+                      ((zm.val.toUInt32 &&& 15) <<< 16) |||
+                      ((rot &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                      zda.val.toUInt32
+              | .sveCdotIdx bits index rot zda zn zm =>
+                  if bits == 32 then
+                    (0x44A04000 : UInt32) ||| ((index &&& 3) <<< 19) |||
+                      ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                      ((rot &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                      zda.val.toUInt32
+                  else
+                    (0x44E04000 : UInt32) ||| ((index &&& 1) <<< 20) |||
+                      ((zm.val.toUInt32 &&& 15) <<< 16) |||
+                      ((rot &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                      zda.val.toUInt32
               | .sveAsrd bits pg zd amount =>
                   let combined := (bits <<< 1) - amount
                   (0x04048000 : UInt32) |||
