@@ -63,6 +63,15 @@ def granuleGeometry : TranslationGranule → Nat × Nat × List Nat
   | .g16k => (14, 11, [47, 36, 25, 14])
   | .g64k => (16, 13, [42, 29, 16])
 
+/-- FEAT_LPA2 DS field bit positions and descriptor address packing. -/
+def tcrDsBit : UInt64 := (1 : UInt64) <<< 59
+def tcrEl2DsBit : UInt64 := (1 : UInt64) <<< 32
+def vtcrEl2DsBit : UInt64 := (1 : UInt64) <<< 32
+def lpa2DsMinT0sz : Nat := 12
+def lpa2DsDescHighShift : Nat := 42
+def lpa2DsDescHighMask : UInt64 := 0x300
+def lpa2DsDesc49Mask : UInt64 := 0x0003000000000000
+
 private def outputAddrMask (shift : Nat) : UInt64 :=
   (0x0000FFFFFFFFFFFF : UInt64) &&&
     ~~~(((1 : UInt64) <<< UInt64.ofNat shift) - 1)
@@ -214,6 +223,12 @@ structure S1PermConfig where
   /-- FEAT_THE Protected attribute enable (TCR2_EL1/EL2 or TCR_EL3 PnCH);
       descriptor bit[52] is the Protected bit and not the Contiguous bit. -/
   pnch : Bool := false
+  /-- FEAT_LPA2 DS=1: 52-bit output addresses and DS descriptor packing. -/
+  ds : Bool := false
+  /-- Effective TCR T0SZ for DS initial level/root-alignment rules. -/
+  t0sz : Nat := 16
+  /-- Effective TCR.SH0 shareability used for DS Block/Page descriptors. -/
+  sh0 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Decoded indirect permission nibble (PIR/PIRE0 entry). -/
@@ -328,6 +343,12 @@ structure S2PermConfig where
   /-- VMSAv9-128 stage 2 forces S2PIE on and widens the PI/PO indices to
       4 bits. -/
   d128 : Bool := false
+  /-- FEAT_LPA2 VTCR_EL2.DS=1 for 52-bit stage-2 output addresses. -/
+  ds : Bool := false
+  /-- Effective VTCR_EL2.T0SZ for DS initial level/root-alignment rules. -/
+  t0sz : Nat := 16
+  /-- Effective VTCR_EL2.SH0 shareability used for DS stage-2 descriptors. -/
+  sh0 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 def S2PermConfig.make (pien : Bool) (vtcr s2pir s2por : UInt64) : S2PermConfig :=
@@ -337,7 +358,70 @@ def S2PermConfig.make (pien : Bool) (vtcr s2pir s2por : UInt64) : S2PermConfig :
     s2poe := pie && (vtcr &&& vtcrEl2S2poeBit) != 0
     s2pir := if pien then s2pir else 0
     s2por := if pien then s2por else 0
-    d128 := d128 }
+    d128 := d128
+    ds := !d128 && (vtcr &&& vtcrEl2DsBit) != 0
+    t0sz := (vtcr &&& 0x3F).toNat
+    sh0 := (vtcr >>> 12) &&& 3 }
+
+/-- FEAT_LPA2 DS is defined only for the 4 KiB and 16 KiB granules. -/
+def dsGranuleAllowed : TranslationGranule → Bool
+  | .g4k | .g16k => true
+  | .g64k => false
+
+/-- Effective DS enable after FEAT_D128 and 64 KiB RES0 rules. -/
+def dsEnabledForTranslation (g : TranslationGranule) (ds d128 : Bool) : Bool :=
+  ds && !d128 && dsGranuleAllowed g
+
+private def dsGranuleShifts (g : TranslationGranule) (ds : Bool) (t0sz : Nat) :
+    List Nat :=
+  match g with
+  | .g4k =>
+      if ds && t0sz < 16 then [48, 39, 30, 21, 12] else [39, 30, 21, 12]
+  | .g16k => [47, 36, 25, 14]
+  | .g64k => [42, 29, 16]
+
+private def dsRootAlignBits (g : TranslationGranule) (ds : Bool) (t0sz : Nat) :
+    Nat :=
+  let gb : Nat := match g with | .g4k => 12 | .g16k => 14 | .g64k => 16
+  if !ds || g == .g64k || t0sz < lpa2DsMinT0sz then gb
+  else match g with
+  | .g4k =>
+      if t0sz < 16 then max 6 (16 - t0sz + 3) else gb
+  | .g16k =>
+      if t0sz < 17 then max 6 (20 - t0sz) else gb
+  | .g64k => gb
+
+private def outputAddrWithDs (d : UInt64) (shift : Nat) (ds : Bool) : UInt64 :=
+  let base := d &&& outputAddrMask shift
+  if ds then
+    ((base &&& (0x0000FFFFFFFFFFFF : UInt64)) |||
+      (d &&& lpa2DsDesc49Mask) |||
+      ((d &&& lpa2DsDescHighMask) <<< UInt64.ofNat lpa2DsDescHighShift))
+  else base
+
+private def descTableAddrWithDs (d : UInt64) (offsetBits : Nat) (ds : Bool) : UInt64 :=
+  outputAddrWithDs d offsetBits ds
+
+private def rootTableAddrWithDs (ttbr : UInt64) (alignBits : Nat) (ds : Bool) : UInt64 :=
+  if ds then
+    let alignMask := ~~~(((1 : UInt64) <<< UInt64.ofNat alignBits) - 1)
+    let low := (ttbr &&& alignMask) &&& (0x0000FFFFFFFFFFFF : UInt64)
+    low ||| (((ttbr >>> 2) &&& 0xF) <<< 48)
+  else
+    ttbr &&& outputAddrMask alignBits
+
+private def applyDsShareability (attrs : UInt64) (ds : Bool) (sh : UInt64) : UInt64 :=
+  if ds then
+    (attrs &&& ~~~(0x300 : UInt64)) ||| ((sh &&& 3) <<< 8)
+  else attrs
+
+private def s1ConfigForGranule (g : TranslationGranule) (cfg : S1PermConfig) :
+    S1PermConfig :=
+  { cfg with ds := dsEnabledForTranslation g cfg.ds cfg.d128 }
+
+private def s2ConfigForGranule (g : TranslationGranule) (cfg : S2PermConfig) :
+    S2PermConfig :=
+  { cfg with ds := dsEnabledForTranslation g cfg.ds cfg.d128 }
 
 /-- Decoded stage-2 indirect/overlay permission nibble. -/
 structure S2Perm where
@@ -400,28 +484,36 @@ private def traverseStage2 (mem : Memory) (va : UInt64) (offsetBits indexBits : 
       else if !descAccessFlag d then .fault .accessFlag
       else if !checkStage2Permission d access priv cfg then .fault .permission
       else
-        let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
-        .ok pa (leafAttrs d)
+        let pa := outputAddrWithDs d last cfg.ds |||
+          (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
+        .ok pa (applyDsShareability (leafAttrs d) cfg.ds cfg.sh0)
   | shift :: rest, table =>
       let d := readDescriptor mem table (tableIndex va indexBits shift)
       if !descValid d then .fault .invalidDescriptor
       else if descIsTable d then
-        traverseStage2 mem va offsetBits indexBits access priv cfg false rest (descTableAddr d offsetBits)
+        traverseStage2 mem va offsetBits indexBits access priv cfg false rest
+          (descTableAddrWithDs d offsetBits cfg.ds)
       else if isRoot then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
       else if !checkStage2Permission d access priv cfg then .fault .permission
       else
-        let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
-        .ok pa (leafAttrs d)
+        let pa := outputAddrWithDs d shift cfg.ds |||
+          (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
+        .ok pa (applyDsShareability (leafAttrs d) cfg.ds cfg.sh0)
 
 /-- Generic stage-2 translation for 4 KiB, 16 KiB and 64 KiB granules with
     FEAT_S2PIE/S2POE controls. -/
 def translateStage2Access (g : TranslationGranule) (vttbrEl2 : UInt64)
     (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
-    (cfg : S2PermConfig) : TranslationResult :=
-  let (offsetBits, indexBits, shifts) := granuleGeometry g
-  let root := vttbrEl2 &&& outputAddrMask offsetBits
-  traverseStage2 mem va offsetBits indexBits access priv cfg true shifts root
+    (cfg0 : S2PermConfig) : TranslationResult :=
+  let cfg := s2ConfigForGranule g cfg0
+  if cfg.ds && cfg.t0sz < lpa2DsMinT0sz then .fault (.translationAt 0)
+  else
+    let (offsetBits, indexBits, defaultShifts) := granuleGeometry g
+    let shifts := if cfg.ds then dsGranuleShifts g true cfg.t0sz else defaultShifts
+    let alignBits := if cfg.ds then dsRootAlignBits g true cfg.t0sz else offsetBits
+    let root := rootTableAddrWithDs vttbrEl2 alignBits cfg.ds
+    traverseStage2 mem va offsetBits indexBits access priv cfg true shifts root
 
 /-- Stage-2 descriptor hardware AF/dirty update (FEAT_HAF/HAFDBS/HAFT).
     Returns both the translation result and the possibly updated descriptor
@@ -467,9 +559,9 @@ private def traverseStage2Hw (mem : Memory) (va : UInt64)
               else dAF &&& ~~~((1 : UInt64) <<< 7)
             else dAF
           let memFinal := if dFinal != d then mem.write64 descAddr dFinal else memAF
-          let pa := (dFinal &&& outputAddrMask last) |||
+          let pa := outputAddrWithDs dFinal last cfg.ds |||
             (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
-          (.ok pa (leafAttrs dFinal), memFinal)
+          (.ok pa (applyDsShareability (leafAttrs dFinal) cfg.ds cfg.sh0), memFinal)
   | shift :: rest, table =>
       let descAddr := table + tableIndex va indexBits shift * 8
       let d := readDescriptor mem table (tableIndex va indexBits shift)
@@ -480,7 +572,7 @@ private def traverseStage2Hw (mem : Memory) (va : UInt64)
           else d
         let mem1 := if dAF != d then mem.write64 descAddr dAF else mem
         traverseStage2Hw mem1 va offsetBits indexBits access priv cfg false
-          ha hd haft rest (descTableAddr d offsetBits)
+          ha hd haft rest (descTableAddrWithDs d offsetBits cfg.ds)
       else if isRoot then (.fault .invalidDescriptor, mem)
       else if !descAccessFlag d && !ha then (.fault .accessFlag, mem)
       else
@@ -509,24 +601,28 @@ private def traverseStage2Hw (mem : Memory) (va : UInt64)
               else dAF &&& ~~~((1 : UInt64) <<< 7)
             else dAF
           let memFinal := if dFinal != d then mem.write64 descAddr dFinal else memAF
-          let pa := (dFinal &&& outputAddrMask shift) |||
+          let pa := outputAddrWithDs dFinal shift cfg.ds |||
             (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
-          (.ok pa (leafAttrs dFinal), memFinal)
+          (.ok pa (applyDsShareability (leafAttrs dFinal) cfg.ds cfg.sh0), memFinal)
 
 /-- Generic stage-2 translation for 4 KiB, 16 KiB and 64 KiB granules with
     FEAT_HAF/HAFDBS/HAFT hardware descriptor AF/dirty updates driven by
     VTCR_EL2.HA/HD/HAFT. Returns the updated descriptor memory as well. -/
 def translateStage2AccessWithHwUpdate (g : TranslationGranule) (vttbrEl2 : UInt64)
     (mem : Memory) (vtcrEl2 : UInt64) (va : UInt64) (access : AccessType)
-    (priv : AccessPrivilege) (cfg : S2PermConfig) : TranslationResult × Memory :=
+    (priv : AccessPrivilege) (cfg0 : S2PermConfig) : TranslationResult × Memory :=
   let ha := (vtcrEl2 &&& vtcrEl2HaBit) != 0
   let hd := ha && (vtcrEl2 &&& vtcrEl2HdBit) != 0
   let haft := ha && (vtcrEl2 &&& vtcrEl2HaftBit) != 0
-  if !ha then
+  let cfg := s2ConfigForGranule g cfg0
+  if cfg.ds && cfg.t0sz < lpa2DsMinT0sz then (.fault (.translationAt 0), mem)
+  else if !ha then
     (translateStage2Access g vttbrEl2 mem va access priv cfg, mem)
   else
-    let (offsetBits, indexBits, shifts) := granuleGeometry g
-    let root := vttbrEl2 &&& outputAddrMask offsetBits
+    let (offsetBits, indexBits, defaultShifts) := granuleGeometry g
+    let shifts := if cfg.ds then dsGranuleShifts g true cfg.t0sz else defaultShifts
+    let alignBits := if cfg.ds then dsRootAlignBits g true cfg.t0sz else offsetBits
+    let root := rootTableAddrWithDs vttbrEl2 alignBits cfg.ds
     traverseStage2Hw mem va offsetBits indexBits access priv cfg true
       ha hd haft shifts root
 
@@ -542,28 +638,36 @@ private def traverse (mem : Memory) (va : UInt64) (offsetBits indexBits : Nat)
       else if !descAccessFlag d then .fault .accessFlag
       else if !checkPermissionFull d access priv nv1 pan epan cfg then .fault .permission
       else
-        let pa := (d &&& outputAddrMask last) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
-        .ok pa (s1LeafAttrs d cfg.pnch)
+        let pa := outputAddrWithDs d last cfg.ds |||
+          (va &&& (((1 : UInt64) <<< UInt64.ofNat last) - 1))
+        .ok pa (applyDsShareability (s1LeafAttrs d cfg.pnch) cfg.ds cfg.sh0)
   | shift :: rest, table =>
       let d := readDescriptor mem table (tableIndex va indexBits shift)
       if !descValid d then .fault .invalidDescriptor
       else if descIsTable d then
-        traverse mem va offsetBits indexBits access priv nv1 pan epan false cfg rest (descTableAddr d offsetBits)
+        traverse mem va offsetBits indexBits access priv nv1 pan epan false cfg rest
+          (descTableAddrWithDs d offsetBits cfg.ds)
       else if isRoot then .fault .invalidDescriptor
       else if !descAccessFlag d then .fault .accessFlag
       else if !checkPermissionFull d access priv nv1 pan epan cfg then .fault .permission
       else
-        let pa := (d &&& outputAddrMask shift) ||| (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
-        .ok pa (s1LeafAttrs d cfg.pnch)
+        let pa := outputAddrWithDs d shift cfg.ds |||
+          (va &&& (((1 : UInt64) <<< UInt64.ofNat shift) - 1))
+        .ok pa (applyDsShareability (s1LeafAttrs d cfg.pnch) cfg.ds cfg.sh0)
 
 /-- Generic stage-1 translation for 4 KiB, 16 KiB and 64 KiB granules, with
     FEAT_NV1 stage-1 permission interpretation and FEAT_PAN/PAN3 gates. -/
 def translateAccessWithConfig (g : TranslationGranule) (ttbr0El1 : UInt64)
     (mem : Memory) (va : UInt64) (access : AccessType) (priv : AccessPrivilege)
-    (nv1 pan epan : Bool) (cfg : S1PermConfig) : TranslationResult :=
-  let (offsetBits, indexBits, shifts) := granuleGeometry g
-  let root := ttbr0El1 &&& outputAddrMask offsetBits
-  traverse mem va offsetBits indexBits access priv nv1 pan epan true cfg shifts root
+    (nv1 pan epan : Bool) (cfg0 : S1PermConfig) : TranslationResult :=
+  let cfg := s1ConfigForGranule g cfg0
+  if cfg.ds && cfg.t0sz < lpa2DsMinT0sz then .fault (.translationAt 0)
+  else
+    let (offsetBits, indexBits, defaultShifts) := granuleGeometry g
+    let shifts := if cfg.ds then dsGranuleShifts g true cfg.t0sz else defaultShifts
+    let alignBits := if cfg.ds then dsRootAlignBits g true cfg.t0sz else offsetBits
+    let root := rootTableAddrWithDs ttbr0El1 alignBits cfg.ds
+    traverse mem va offsetBits indexBits access priv nv1 pan epan true cfg shifts root
 
 /-- Shared leaf handling for stage-1 hardware AF/dirty updates. In direct
     mode descriptor[7] is AP[2] (read-only when 1); DBM bit[51] with HD=1
@@ -598,9 +702,9 @@ private def stage1LeafHw (mem : Memory) (descAddr : UInt64) (d : UInt64)
       let dFinal :=
         if dirtyUpdate then dAF &&& ~~~stage1DirtyStateBit else dAF
       let memFinal := if dFinal != d then mem.write64 descAddr dFinal else memAF
-      let pa := (dFinal &&& outputAddrMask paMaskShift) |||
+      let pa := outputAddrWithDs dFinal paMaskShift cfg.ds |||
         (va &&& (((1 : UInt64) <<< UInt64.ofNat paMaskShift) - 1))
-      (.ok pa (s1LeafAttrs dFinal cfg.pnch), memFinal)
+      (.ok pa (applyDsShareability (s1LeafAttrs dFinal cfg.pnch) cfg.ds cfg.sh0), memFinal)
 
 /-- Generic stage-1 hardware AF/dirty walker for 4/16/64 KiB spaces.
     Leaf AF[10] is set with HA=1; table-descriptor AF is set when HAFT=1.
@@ -627,7 +731,7 @@ private def traverseStage1Hw (mem : Memory) (va : UInt64)
           else d
         let mem1 := if dAF != d then mem.write64 descAddr dAF else mem
         traverseStage1Hw mem1 va offsetBits indexBits access priv nv1 pan epan
-          cfg ha hd haft false rest (descTableAddr d offsetBits)
+          cfg ha hd haft false rest (descTableAddrWithDs d offsetBits cfg.ds)
       else if isRoot then (.fault .invalidDescriptor, mem)
       else stage1LeafHw mem descAddr d va shift access priv nv1 pan epan cfg ha hd
 
@@ -635,15 +739,20 @@ private def traverseStage1Hw (mem : Memory) (va : UInt64)
 def translateAccessWithConfigHwUpdate (g : TranslationGranule)
     (ttbr0El1 : UInt64) (mem : Memory) (va : UInt64)
     (access : AccessType) (priv : AccessPrivilege)
-    (nv1 pan epan : Bool) (cfg : S1PermConfig)
+    (nv1 pan epan : Bool) (cfg0 : S1PermConfig)
     (ha hd haft : Bool) : TranslationResult × Memory :=
   let hdOn := ha && hd
   let haftOn := ha && haft
-  if !ha then
+  let cfg := s1ConfigForGranule g cfg0
+  if cfg.ds && cfg.t0sz < lpa2DsMinT0sz then
+    (.fault (.translationAt 0), mem)
+  else if !ha then
     (translateAccessWithConfig g ttbr0El1 mem va access priv nv1 pan epan cfg, mem)
   else
-    let (offsetBits, indexBits, shifts) := granuleGeometry g
-    let root := ttbr0El1 &&& outputAddrMask offsetBits
+    let (offsetBits, indexBits, defaultShifts) := granuleGeometry g
+    let shifts := if cfg.ds then dsGranuleShifts g true cfg.t0sz else defaultShifts
+    let alignBits := if cfg.ds then dsRootAlignBits g true cfg.t0sz else offsetBits
+    let root := rootTableAddrWithDs ttbr0El1 alignBits cfg.ds
     traverseStage1Hw mem va offsetBits indexBits access priv nv1 pan epan cfg
       ha hdOn haftOn true shifts root
 

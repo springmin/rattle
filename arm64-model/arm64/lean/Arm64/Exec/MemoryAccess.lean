@@ -20,7 +20,16 @@ def translateStage1ForUpdate (m : MachineState) (va : UInt64) (access : AccessTy
           (s1PermConfig m) w ha hd haft
     | none => (.fault (.translationAt 0), m.cpu.mem)
   else
-    translateAccessWithConfigHwUpdate .g4k m.sys.ttbr0El1 m.cpu.mem va access priv
+    let inEl2Regime := m.sys.currentEl == .el2 ||
+      (m.sys.currentEl == .el0 && elIsInHost m .el0)
+    let tcr := if m.sys.currentEl == .el3 then m.sys.tcrEl3
+               else if inEl2Regime then m.sys.tcrEl2
+               else m.sys.tcrEl1
+    let ttbr := if m.sys.currentEl == .el3 then m.sys.ttbr0El3
+                else if inEl2Regime then m.sys.ttbr0El2
+                else m.sys.ttbr0El1
+    let g := (decodeTcrGranule tcr).getD .g4k
+    translateAccessWithConfigHwUpdate g ttbr m.cpu.mem va access priv
       (nv1Stage1Enabled m) (dataPanEnabled m) (dataEpanEnabled m) (s1PermConfig m)
       ha hd haft
 

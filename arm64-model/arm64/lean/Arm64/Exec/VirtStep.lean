@@ -295,8 +295,11 @@ def VirtMachineState.translateStage2Update (v : VirtMachineState) (gpa : UInt64)
           vtcr gpa access priv v.s2PermConfig w
     | none => (.fault (.translationAt 0), v.host.cpu.mem)
   else
-    translateStage2AccessWithHwUpdate .g4k v.el2.vttbrEl2 v.host.cpu.mem
-      vtcr gpa access priv v.s2PermConfig
+    match decodeTcrGranule vtcr with
+    | some g =>
+        translateStage2AccessWithHwUpdate g v.el2.vttbrEl2 v.host.cpu.mem
+          vtcr gpa access priv v.s2PermConfig
+    | none => (.fault (.translationAt 0), v.host.cpu.mem)
 
 /-- Translate a guest physical address through the active stage-2 table
     format, selecting VMSAv9-128 when VTCR_EL2.D128 is set. -/

@@ -2789,3 +2789,19 @@ abbrev pub d128ContiguousHiBit : ℕ
 d128ContiguousHiBit = 0x800000000000
 abbrev pub d128DischHiBit : ℕ
 d128DischHiBit = 0x1000000000000
+
+-- FEAT_LPA2 DS constants and 52-bit descriptor packing.
+abbrev pub tcrDsBit : ℕ
+tcrDsBit = 0x800000000000000
+abbrev pub tcrEl2DsBit : ℕ
+tcrEl2DsBit = 0x100000000
+abbrev pub vtcrEl2DsBit : ℕ
+vtcrEl2DsBit = 0x100000000
+abbrev pub lpa2DsMinT0sz : ℕ
+lpa2DsMinT0sz = 12
+abbrev pub lpa2DsDescHighShift : ℕ
+lpa2DsDescHighShift = 42
+abbrev pub lpa2DsDescHighMask : ℕ
+lpa2DsDescHighMask = 0x300
+abbrev pub lpa2DsDesc49Mask : ℕ
+lpa2DsDesc49Mask = 0x3000000000000

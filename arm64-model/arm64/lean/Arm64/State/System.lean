@@ -3963,6 +3963,65 @@ def isD128EnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
 def d128Enabled (m : MachineState) : Bool :=
   isD128EnabledAt m m.sys.currentEl
 
+/-- Whether FEAT_LPA2 DS is effective for the stage-1 translation regime at
+    `el`: 4 KiB/16 KiB only, disabled by D128, TCR_EL3 bit 32, non-VHE
+    TCR_EL2 bit 32, and VHE TCR_EL2 / TCR_EL1 bit 59. -/
+def isDsEnabledAt (m : MachineState) (el : ExceptionLevel) : Bool :=
+  match el with
+  | .el3 =>
+      match decodeTcrGranule m.sys.tcrEl3 with
+      | some g =>
+          let tcr := effectiveTcrEl3 m
+          dsEnabledForTranslation g ((tcr &&& tcr3DsBit) != 0)
+            (isD128EnabledAt m .el3)
+      | none => false
+  | .el2 =>
+      let tcr := m.sys.tcrEl2
+      let dsBit := if effectiveHcrE2H m then tcrDsBit else tcrEl2DsBit
+      match decodeTcrGranule tcr with
+      | some g =>
+          dsEnabledForTranslation g ((tcr &&& dsBit) != 0)
+            (isD128EnabledAt m .el2)
+      | none => false
+  | .el1 =>
+      let tcr := m.sys.tcrEl1
+      match decodeTcrGranule tcr with
+      | some g =>
+          dsEnabledForTranslation g ((tcr &&& tcrDsBit) != 0)
+            (isD128EnabledAt m .el1)
+      | none => false
+  | .el0 =>
+      if elIsInHost m .el0 then
+        let tcr := m.sys.tcrEl2
+        match decodeTcrGranule tcr with
+        | some g =>
+            dsEnabledForTranslation g ((tcr &&& tcrDsBit) != 0)
+              (isD128EnabledAt m .el0)
+        | none => false
+      else
+        let tcr := m.sys.tcrEl1
+        match decodeTcrGranule tcr with
+        | some g =>
+            dsEnabledForTranslation g ((tcr &&& tcrDsBit) != 0)
+              (isD128EnabledAt m .el0)
+        | none => false
+
+/-- Effective DS enable for the current exception level. -/
+def dsEnabled (m : MachineState) : Bool := isDsEnabledAt m m.sys.currentEl
+
+def tcrEl1DsEnabled (m : MachineState) : Bool := isDsEnabledAt m .el1
+def tcrEl2DsEnabled (m : MachineState) : Bool := isDsEnabledAt m .el2
+def tcrEl3DsEnabled (m : MachineState) : Bool := isDsEnabledAt m .el3
+
+/-- Whether FEAT_LPA2 VTCR_EL2.DS is effective for the stage-2 regime. -/
+def vtcrEl2DsEnabled (m : MachineState) : Bool :=
+  let vtcr := m.sys.vtcrEl2
+  match decodeTcrGranule vtcr with
+  | some g =>
+      dsEnabledForTranslation g ((vtcr &&& vtcrEl2DsBit) != 0)
+        ((vtcr &&& vtcrEl2D128Bit) != 0)
+  | none => false
+
 /-- Resolve the current translation regime's TCR/TTBR values into D128 walk
     parameters. Returns `none` for an invalid TG0 encoding. -/
 def stage1D128Setup (m : MachineState) :
@@ -3996,7 +4055,8 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
   let scrPien := (m.sys.scrEl3 &&& scrPienBit) != 0
   let d128 := d128Enabled m
   if m.sys.currentEl == .el3 then
-    let tcr3 := m.sys.tcrEl3
+    let tcr3 := effectiveTcrEl3 m
+    let tcr3Raw := m.sys.tcrEl3
     { pie := d128 || (tcr3 &&& tcr3PieBit) != 0
       poePriv := (tcr3 &&& tcr3PoeBit) != 0
       poeUser := false
@@ -4005,10 +4065,15 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
       porPriv := s.porEl3
       porUser := 0
       d128 := d128
-      pnch := (effectiveTcrEl3 m &&& tcr3PnchBit) != 0 }
+      pnch := (tcr3 &&& tcr3PnchBit) != 0
+      ds := !d128 && (tcr3 &&& tcr3DsBit) != 0
+      t0sz := (tcr3Raw &&& 0x3F).toNat
+      sh0 := (tcr3Raw >>> 12) &&& 3 }
   else if m.sys.currentEl == .el2 ||
       (m.sys.currentEl == .el0 && elIsInHost m .el0) then
     let tcr2 := effectiveTcr2El2 m
+    let tcr2Raw := m.sys.tcrEl2
+    let dsBit := if effectiveHcrE2H m then tcrDsBit else tcrEl2DsBit
     { pie := d128 || (tcr2 &&& tcr2PieBit) != 0
       poePriv := (tcr2 &&& tcr2PoeBit) != 0
       poeUser := (tcr2 &&& tcr2E0poeBit) != 0
@@ -4017,9 +4082,13 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
       porPriv := if scrPien then s.porEl2 else 0
       porUser := if scrPien then s.porEl0 else 0
       d128 := d128
-      pnch := (effectiveTcr2El2 m &&& tcr2PnchBit) != 0 }
+      pnch := (tcr2 &&& tcr2PnchBit) != 0
+      ds := !d128 && (tcr2Raw &&& dsBit) != 0
+      t0sz := (tcr2Raw &&& 0x3F).toNat
+      sh0 := (tcr2Raw >>> 12) &&& 3 }
   else
     let tcr2 := effectiveTcr2El1 m
+    let tcr1Raw := m.sys.tcrEl1
     let nv1 := (effectiveHcrNvx m &&& (2 : UInt32)) != 0
     { pie := d128 || (tcr2 &&& tcr2PieBit) != 0
       poePriv := (tcr2 &&& tcr2PoeBit) != 0
@@ -4029,7 +4098,10 @@ def s1PermConfig (m : MachineState) : S1PermConfig :=
       porPriv := if scrPien then s.porEl1 else 0
       porUser := if scrPien then s.porEl0 else 0
       d128 := d128
-      pnch := (effectiveTcr2El1 m &&& tcr2PnchBit) != 0 }
+      pnch := (tcr2 &&& tcr2PnchBit) != 0
+      ds := !d128 && (tcr1Raw &&& tcrDsBit) != 0
+      t0sz := (tcr1Raw &&& 0x3F).toNat
+      sh0 := (tcr1Raw >>> 12) &&& 3 }
 /-- Stage-2 permission configuration from VTCR_EL2, S2PIR_EL2 and S2POR_EL1. -/
 def s2PermConfig (m : MachineState) : S2PermConfig :=
   S2PermConfig.make ((m.sys.scrEl3 &&& scrPienBit) != 0)
