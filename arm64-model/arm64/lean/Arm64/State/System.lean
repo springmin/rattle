@@ -291,6 +291,13 @@ structure Fgt2Regs where
   /-- FEAT_PFAR physical fault address registers PFAR_EL2 and MFAR_EL3. -/
   pfarEl2 : UInt64 := 0
   mfarEl3 : UInt64 := 0
+  /-- FEAT_RAS / FEAT_E3DSE deferred interrupt status and virtual SError
+      syndrome registers DISR_EL1/VDISR_EL2/VDISR_EL3/VSESR_EL2/VSESR_EL3. -/
+  disrEl1 : UInt64 := 0
+  vdisrEl2 : UInt64 := 0
+  vdisrEl3 : UInt64 := 0
+  vsesrEl2 : UInt64 := 0
+  vsesrEl3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -2258,6 +2265,8 @@ def actlrEl3Fgwte3Bit : Nat := 0
 def afsr0El3Fgwte3Bit : Nat := 1
 def afsr1El3Fgwte3Bit : Nat := 2
 def amairEl3Fgwte3Bit : Nat := 3
+def vsesrSyndromeMask : UInt64 := 0x1FFFFFF
+def disrDeferredABit : UInt64 := 0x80000000
 
 def hfgitr2TsbcsyncBit : Nat := 0
 def hfgitr2NdccivapsBit : Nat := 1
@@ -3077,6 +3086,26 @@ def delegatedSerrorPending (m : MachineState) : Bool :=
   m.sys.currentEl != .el3 && effectiveEnDse m &&
     (m.sys.scrEl3 &&& scrDseBit) != 0
 
+/-- DISR_EL1 access redirection to VDISR_EL2 at EL1 when HCR_EL2.AMO or
+    HCRX_EL2.TMEA is active (FEAT_DoubleFault2). -/
+def disrEl1MapsToVdisrEl2 (m : MachineState) : Bool :=
+  m.sys.currentEl == .el1 &&
+    ((m.sys.hcrEl2 &&& hcrAmoBit) != 0 || hcrxTmeaEnabled m)
+
+/-- DISR_EL1 access redirection to VDISR_EL3 at EL1/EL2 when FEAT_E3DSE
+    effective delegation is enabled. -/
+def disrEl1MapsToVdisrEl3 (m : MachineState) : Bool :=
+  (m.sys.currentEl == .el1 || m.sys.currentEl == .el2) &&
+    effectiveEnDse m
+
+def disrEl1ReadsZero (m : MachineState) : Bool :=
+  (m.sys.currentEl == .el1 || m.sys.currentEl == .el2) &&
+    (m.sys.scrEl3 &&& scrEaBit) != 0
+
+def clearVirtualSerrorPending (m : MachineState) : MachineState :=
+  { m with sys := { m.sys with
+      hcrEl2 := m.sys.hcrEl2 &&& ~~~hcrVseBit } }
+
 /-- Effective HCR_EL2.AMO used by the delegated SError target rules. -/
 def effectiveHcrAmo (m : MachineState) : Bool :=
   if effectiveTge m then !effectiveHcrE2H m
@@ -3118,12 +3147,31 @@ def clearDelegatedSerrorPending (m : MachineState) : MachineState :=
 /-- AArch64 ESB instruction encoding (Hint #17). -/
 def esbEncoding : UInt32 := 0xD503223F
 
-/-- AArch64_dESBOperation for a masked delegated SError: clear SCR_EL3.DSE.
-    An unmasked pending delegated SError remains pending for exception entry. -/
+/-- AArch64 ESB operation: defer a masked pending physical SError into
+    DISR_EL1, a masked virtual SError into VDISR_EL2 (using VSESR_EL2),
+    or a masked delegated SError into VDISR_EL3 (using VSESR_EL3), clearing
+    the corresponding pending source. The model uses the deterministic
+    uncategorized physical syndrome (zero ISS/IDS) with DISR.A set. -/
 def esbOperation (m : MachineState) : MachineState :=
-  if delegatedSerrorPending m &&
+  let physMasked :=
+    m.serrorPending && m.sys.pstate.a &&
+      !(m.sys.currentEl == .el3 && (m.sys.scrEl3 &&& scrNmeaBit) != 0)
+  if physMasked then
+    { m with serrorPending := false, sys := { m.sys with fgt2 :=
+        { m.sys.fgt2 with disrEl1 := disrDeferredABit } } }
+  else if virtualSerrorPending m && (m.sys.pstate.a || m.cpu.halted) then
+    let syn := disrDeferredABit |||
+      (m.sys.fgt2.vsesrEl2 &&& vsesrSyndromeMask)
+    let m1 := { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with vdisrEl2 := syn } } }
+    clearVirtualSerrorPending m1
+  else if delegatedSerrorPending m &&
       delegatedSerrorTargetOf m == .masked then
-    clearDelegatedSerrorPending m
+    let syn := disrDeferredABit |||
+      (m.sys.fgt2.vsesrEl3 &&& vsesrSyndromeMask)
+    let m1 := { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with vdisrEl3 := syn } } }
+    clearDelegatedSerrorPending m1
   else m
 
 def virtualInterruptPending (m : MachineState) : Bool :=
@@ -3207,6 +3255,8 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
         if effectiveHcrNvx m == (7 : UInt32) then some nv2SpmaccessrOffset
         else none
     | .pmsdsfrEl1 => some nv2PmsdsfrOffset
+    | .vdisrEl2 => some 0x500
+    | .vsesrEl2 => some 0x508
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -4904,7 +4954,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
   | .spmaccessrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 | .spmcfgrEl1
   | .spmintensetEl1 | .spmintenclrEl1 | .spmscrEl1 | .spmSpec .cgcr _
-  | .pmbmarEl1 | .pmsdsfrEl1
+  | .pmbmarEl1 | .pmsdsfrEl1 | .disrEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1 | .smpriEl1
   | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
@@ -4944,7 +4994,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
-  | .pfarEl2
+  | .pfarEl2 | .vdisrEl2 | .vsesrEl2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -4973,7 +5023,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .mair2El3 | .amair2El3 | .mecidRlAEl3 | .gpccrEl3 | .gptbrEl3
   | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3
   | .afsr0El3 | .afsr1El3 | .amairEl3
-  | .actlrEl3 | .mfarEl3 => .el3
+  | .actlrEl3 | .mfarEl3 | .vdisrEl3 | .vsesrEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -7300,11 +7350,12 @@ def pmuServicePending (m : MachineState) : MachineState :=
 /-- AFSR0/1_EL2, AMAIR_EL2 and AFSR0/1_EL3, AMAIR_EL3 register family. -/
 def isAuxFaultEl2Reg : SysRegId → Bool
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
-  | .pfarEl2 => true
+  | .pfarEl2 | .vdisrEl2 | .vsesrEl2 => true
   | _ => false
 
 def isAuxFaultEl3Reg : SysRegId → Bool
-  | .afsr0El3 | .afsr1El3 | .amairEl3 | .actlrEl3 | .mfarEl3 => true
+  | .afsr0El3 | .afsr1El3 | .amairEl3 | .actlrEl3 | .mfarEl3
+  | .vdisrEl3 | .vsesrEl3 => true
   | _ => false
 
 def isAuxFaultReg (id : SysRegId) : Bool :=
@@ -7323,6 +7374,13 @@ def auxFaultUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
 /-- Trap targets for auxiliary fault/attribute registers: EL1 access to the
     EL2 bank traps to EL2 when EffectiveHCR_EL2_NVx bit 0 is set, and EL3
     writes are trapped by the matching FGWTE3_EL3 bits. -/
+def auxFaultEl3Fgwte3Bit? : SysRegId → Option Nat
+  | .actlrEl3 => some actlrEl3Fgwte3Bit
+  | .afsr0El3 => some afsr0El3Fgwte3Bit
+  | .afsr1El3 => some afsr1El3Fgwte3Bit
+  | .amairEl3 => some amairEl3Fgwte3Bit
+  | _ => none
+
 def auxFaultTrapTarget (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -7330,13 +7388,11 @@ def auxFaultTrapTarget (m : MachineState) (id : SysRegId)
       (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
   else if id == .pfarEl2 && el == .el2 &&
       (m.sys.scrEl3 &&& scrPfarenBit) == 0 then .toEl3
-  else if isAuxFaultEl3Reg id && id != .mfarEl3 && el == .el3 && isWrite then
-    let bit :=
-      if id == .actlrEl3 then actlrEl3Fgwte3Bit
-      else if id == .afsr0El3 then afsr0El3Fgwte3Bit
-      else if id == .afsr1El3 then afsr1El3Fgwte3Bit
-      else amairEl3Fgwte3Bit
-    if fgtTrapBitSet m.sys.fgwte3El3 bit then .toEl3 else .none
+  else if isAuxFaultEl3Reg id && el == .el3 && isWrite then
+    match auxFaultEl3Fgwte3Bit? id with
+    | some bit =>
+        if fgtTrapBitSet m.sys.fgwte3El3 bit then .toEl3 else .none
+    | none => .none
   else .none
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
@@ -7374,6 +7430,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isTrbeSysReg id then trbeTrapTarget m id
   else if isTrfcrReg id then trfcrTrapTarget m id
   else if isAuxFaultReg id then auxFaultTrapTarget m id isWrite
+  else if id == .disrEl1 then .none
   else
   match mdcrDebugTrapTarget? m id with
   | some target => target
