@@ -2668,7 +2668,11 @@ private def decodeTlbip? (w : UInt32) : Option Instr :=
     | _ => none
 
 def decode? (w : UInt32) : Option Instr :=
-  if (w &&& 0xFF2FE000) = 0x040BA000 then
+  if (w &&& 0xFF3FC200) = 0x25228000 then
+    let bits := sveElemBitsOf (field w 22 2)
+    some (.vFp (.misc (.smeZtOp (.sveLastp bits (regField w 0)
+      (field w 10 4) (field w 5 4)))))
+  else if (w &&& 0xFF2FE000) = 0x040BA000 then
     let merging := ((w >>> 20) &&& (1 : UInt32)) != 0
     let bits := sveElemBitsOf (field w 22 2)
     some (.vFp (.misc (.smeZtOp (.sveCnot merging bits

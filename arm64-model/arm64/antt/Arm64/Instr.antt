@@ -622,6 +622,7 @@ pub data Instr : Type 0 where
   sveCnot : Bool → ℕ → ℕ → Reg → Reg → Instr
   svePredUnpk : Bool → ℕ → ℕ → Instr
   sveRdffrs : ℕ → ℕ → Instr
+  sveLastp : ℕ → Reg → ℕ → ℕ → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -7083,3 +7084,15 @@ abbrev pub sveRdffrsEncoding : ℕ
 sveRdffrsEncoding = 0x2558F020
 abbrev pub sveRdffrsP2P3Encoding : ℕ
 sveRdffrsP2P3Encoding = 0x2558F062
+
+-- SVE2p2 LASTP scalar last-true-predicate-element encodings and masks.
+abbrev pub sveLastpMask : ℕ
+sveLastpMask = 0xFF3FC200
+abbrev pub sveLastpBase : ℕ
+sveLastpBase = 0x25228000
+abbrev pub sveLastpBEncoding : ℕ
+sveLastpBEncoding = 0x25228440
+abbrev pub sveLastpHEncoding : ℕ
+sveLastpHEncoding = 0x2562A965
+abbrev pub sveLastpDEncoding : ℕ
+sveLastpDEncoding = 0x25E2BDDE

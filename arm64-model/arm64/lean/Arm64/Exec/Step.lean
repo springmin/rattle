@@ -5917,6 +5917,17 @@ def svePredBreakApply (kind : SvePredBreakKind) (vl : Nat)
   | .brkns =>
       (svePredBreakNextMask vl pg pn pd, some (svePtrueMask 31 8 vl))
 
+/-- SVE LASTP: index of the last active and true predicate element, or -1. -/
+def sveLastpIndex (bits vl : Nat) (pg pn : PReg) : Int :=
+  let eb := bits / 8
+  let elements := vl / bits
+  let rec go : Nat → Int
+    | 0 => -1
+    | n + 1 =>
+        if svePredLane pg eb n && svePredLane pn eb n then (n : Int)
+        else go n
+  go elements
+
 /-- SVE PUNPKLO/PUNPKHI: unpack low/high half of a B predicate into even
     bit positions of a wider predicate element layout. -/
 def svePredUnpkMask (hi : Bool) (vl : Nat) (pn : PReg) : PReg :=
@@ -12034,6 +12045,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveCnot _ _ _ _ _) => true
   | .smeZtOp (.svePredUnpk _ _ _) => true
   | .smeZtOp (.sveRdffrs _ _) => true
+  | .smeZtOp (.sveLastp _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -14060,6 +14072,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .svePredUnpk hi pd pn =>
                   let r := svePredUnpkMask hi s.sve.vl (s.sve.getP pn.toNat)
                   .running { next with sve := s.sve.setP pd.toNat r }
+              | .sveLastp bits xd pg pn =>
+                  let idx := sveLastpIndex bits.toNat s.sve.vl
+                    (s.sve.getP pg.toNat) (s.sve.getP pn.toNat)
+                  .running (next.setReg xd (UInt64.ofInt idx))
               | .sveRdffrs pd pg =>
                   let vlMask := svePtrueMask 31 8 s.sve.vl
                   let ffr := s.sve.ffr.bitAnd vlMask

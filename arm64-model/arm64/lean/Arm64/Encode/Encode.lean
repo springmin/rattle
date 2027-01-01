@@ -4190,6 +4190,13 @@ def encode (i : Instr) : UInt32 :=
               | .addPl xd xn imm6 =>
                   (0x04605000 : UInt32) ||| (xn.val.toUInt32 <<< 16) |||
                     ((imm6 &&& 0x3F) <<< 5) ||| xd.val.toUInt32
+              | .sveLastp bits xd pg pn =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (0x25228000 : UInt32) ||| (sz <<< 22) |||
+                    ((pg &&& 0xF) <<< 10) ||| ((pn &&& 0xF) <<< 5) |||
+                    xd.val.toUInt32
               | .svePredUnpk hi pd pn =>
                   (if hi then (0x05314000 : UInt32)
                    else (0x05304000 : UInt32)) |||
