@@ -546,6 +546,8 @@ structure MachineState where
   /-- Secure EL2 hypervisor timers (CNTHPS/CNTHVS). -/
   hpsTimer : GenericTimer := {}
   hvsTimer : GenericTimer := {}
+  /-- Secure EL1 physical timer (CNTPS_*_EL1). -/
+  sptimer : GenericTimer := {}
   gic : GicState := {}
   tlb : TlbState := {}
   idExt : IdExtRegs := {}
@@ -2014,6 +2016,8 @@ def scrNmeaBit : UInt64 := (1 : UInt64) <<< 20
 /-- FEAT_E3DSE delegated SError controls. -/
 def scrEnDseBit : UInt64 := (1 : UInt64) <<< 58
 def scrDseBit : UInt64 := (1 : UInt64) <<< 57
+def scrStBit : UInt64 := (1 : UInt64) <<< 11
+def scrEel2Bit : UInt64 := (1 : UInt64) <<< 18
 
 /-- SCTLR_EL1/EL2.EnFPM enable for indirect FPMR accesses (FEAT_FPMR). -/
 def sctlrEnfpmBit : UInt64 := (1 : UInt64) <<< 34
@@ -2958,6 +2962,11 @@ def hypervisorSecurePhysicalTimerPending (m : MachineState) : Bool :=
 def hypervisorSecureVirtualTimerPending (m : MachineState) : Bool :=
   m.hvsTimer.enabled && !m.hvsTimer.masked &&
     m.vtimer.cntpct >= m.hvsTimer.cntpCval
+
+/-- Secure EL1 physical timer: raw physical counter vs CNTPS_CVAL_EL1. -/
+def securePhysicalTimerPending (m : MachineState) : Bool :=
+  m.sptimer.enabled && !m.sptimer.masked &&
+    m.timer.cntpct >= m.sptimer.cntpCval
 
 /-- Effective physical EL1 timer interrupt request after CNTPOFF_EL2 and
     CNTHCTL masking. -/
@@ -4976,6 +4985,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .spmaccessrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 | .spmcfgrEl1
   | .spmintensetEl1 | .spmintenclrEl1 | .spmscrEl1 | .spmSpec .cgcr _
   | .pmbmarEl1 | .pmsdsfrEl1 | .disrEl1
+  | .cntpsCtlEl1 | .cntpsCvalEl1 | .cntpsTvalEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1 | .smpriEl1
   | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
@@ -7455,6 +7465,34 @@ def srmaskEl2TrapTarget (m : MachineState) (id : SysRegId)
   else if el == .el2 && (m.sys.scrEl3 &&& scrSrmaskenBit) == 0 then .toEl3
   else .none
 
+/-- Secure EL1 physical timer registers CNTPS_CTL/CVAL/TVAL_EL1. -/
+def isCntpsReg : SysRegId → Bool
+  | .cntpsCtlEl1 | .cntpsCvalEl1 | .cntpsTvalEl1 => true
+  | _ => false
+
+def cntpsSecureState (m : MachineState) : Bool :=
+  m.sys.security == .secure || m.sys.security == .root
+
+/-- Architectural UNDEFINED checks for CNTPS_*_EL1: non-Secure or EL0/EL2
+    access and secure EL1 access when SCR_EL3.EEL2 is set. -/
+def cntpsUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isCntpsReg id then false
+  else
+    let el := m.sys.currentEl
+    if el == .el0 then true
+    else if el == .el1 then
+      !(m.sys.security == .secure) ||
+        (m.sys.scrEl3 &&& scrEel2Bit) != 0
+    else if el == .el2 then true
+    else false
+
+def cntpsTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
+  if !isCntpsReg id then .none
+  else if m.sys.currentEl == .el1 && m.sys.security == .secure &&
+      (m.sys.scrEl3 &&& scrEel2Bit) == 0 &&
+      (m.sys.scrEl3 &&& scrStBit) == 0 then .toEl3
+  else .none
+
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
@@ -7492,6 +7530,7 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
   else if isAuxFaultReg id then auxFaultTrapTarget m id isWrite
   else if id == .disrEl1 then .none
   else if isSrmaskEl2Reg id then srmaskEl2TrapTarget m id isWrite
+  else if isCntpsReg id then cntpsTrapTarget m id
   else
   match mdcrDebugTrapTarget? m id with
   | some target => target

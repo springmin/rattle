@@ -576,6 +576,14 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
       else ctl &&& ~~~GenericTimer.istatusBit
   | .cnthvsTvalEl2 =>
       (m.hvsTimer.cntpCval - m.vtimer.cntpct) &&& 0xFFFFFFFF
+  | .cntpsCvalEl1 => m.sptimer.cntpCval
+  | .cntpsCtlEl1 =>
+      let ctl := m.sptimer.cntpCtl
+      if m.timer.cntpct >= m.sptimer.cntpCval then
+        ctl ||| GenericTimer.istatusBit
+      else ctl &&& ~~~GenericTimer.istatusBit
+  | .cntpsTvalEl1 =>
+      (m.sptimer.cntpCval - m.timer.cntpct) &&& 0xFFFFFFFF
   | .sctlrEl2 => m.sys.sctlrEl2
   | .sctlr2El2 => m.sys.fgt2.sctlr2El2
   | .ttbr0El2 => m.sys.ttbr0El2
@@ -1584,6 +1592,13 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .cnthvsTvalEl2 =>
       { m with hvsTimer := { m.hvsTimer with
           cntpCval := m.vtimer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) } }
+  | .cntpsCvalEl1 =>
+      { m with sptimer := { m.sptimer with cntpCval := v } }
+  | .cntpsCtlEl1 =>
+      { m with sptimer := { m.sptimer with cntpCtl := v } }
+  | .cntpsTvalEl1 =>
+      { m with sptimer := { m.sptimer with
+          cntpCval := m.timer.cntpct + signExtend32 (v &&& 0xFFFFFFFF) } }
   | .sctlrEl2 => { m with sys := { m.sys with sctlrEl2 := v } }
   | .sctlr2El2 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with sctlr2El2 := v &&& sctlr2El2WritableMask } } }
@@ -1763,6 +1778,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if id == .disrEl1 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isSrmaskEl2Reg id && srmaskEl2UndefinedAccess m id isWrite then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isCntpsReg id && cntpsUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if id == .dbgvcr32El2 && m.sys.currentEl == .el0 then
     some (raiseUndefinedInstruction { m with cpu := s })

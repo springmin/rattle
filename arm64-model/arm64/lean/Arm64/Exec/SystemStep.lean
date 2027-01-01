@@ -90,8 +90,10 @@ def tickAndService (m : MachineState) (delta : UInt64 := 1) : MachineState :=
   let m0 := syncPhysicalTimerStatus
     { mPmu with timer := timer', vtimer := vtimer' }
   let gic1 := if physicalTimerPending m0 then m0.gic.raiseIrq 30 else m0.gic
+  let gic1s :=
+    if securePhysicalTimerPending m0 then gic1.raiseIrq 29 else gic1
   let gic1h :=
-    if hypervisorPhysicalTimerPending m0 then gic1.raiseIrq 26 else gic1
+    if hypervisorPhysicalTimerPending m0 then gic1s.raiseIrq 26 else gic1s
   let m1 := { m0 with gic := gic1h }
   let higherSerrPending := m1.serrorPending || virtualSerrorPending m1
   let mDone :=
