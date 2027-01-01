@@ -288,6 +288,9 @@ structure Fgt2Regs where
   actlrEl2 : UInt64 := 0
   actlrEl3 : UInt64 := 0
   hpfarEl2 : UInt64 := 0
+  /-- FEAT_PFAR physical fault address registers PFAR_EL2 and MFAR_EL3. -/
+  pfarEl2 : UInt64 := 0
+  mfarEl3 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- Debug breakpoint/watchpoint register storage (16 BRP and 16 WRP slots). -/
@@ -4941,6 +4944,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .cnthvsCtlEl2 | .cnthvsTvalEl2 | .cnthvsCvalEl2
   | .mdcrEl2 | .gcscrEl2 | .gcsprEl2 | .gcscrEl12 | .gcsprEl12
   | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
+  | .pfarEl2
   | .trfcrEl2 | .trfcrEl12 | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
   | .mecidA1El2 | .vmecidPEl2 | .vmecidAEl2 | .mecidrEl2
@@ -4969,7 +4973,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .mair2El3 | .amair2El3 | .mecidRlAEl3 | .gpccrEl3 | .gptbrEl3
   | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3
   | .afsr0El3 | .afsr1El3 | .amairEl3
-  | .actlrEl3 => .el3
+  | .actlrEl3 | .mfarEl3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -7295,11 +7299,12 @@ def pmuServicePending (m : MachineState) : MachineState :=
 
 /-- AFSR0/1_EL2, AMAIR_EL2 and AFSR0/1_EL3, AMAIR_EL3 register family. -/
 def isAuxFaultEl2Reg : SysRegId → Bool
-  | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2 => true
+  | .afsr0El2 | .afsr1El2 | .amairEl2 | .actlrEl2 | .hpfarEl2
+  | .pfarEl2 => true
   | _ => false
 
 def isAuxFaultEl3Reg : SysRegId → Bool
-  | .afsr0El3 | .afsr1El3 | .amairEl3 | .actlrEl3 => true
+  | .afsr0El3 | .afsr1El3 | .amairEl3 | .actlrEl3 | .mfarEl3 => true
   | _ => false
 
 def isAuxFaultReg (id : SysRegId) : Bool :=
@@ -7323,7 +7328,9 @@ def auxFaultTrapTarget (m : MachineState) (id : SysRegId)
   let el := m.sys.currentEl
   if isAuxFaultEl2Reg id && el == .el1 &&
       (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
-  else if isAuxFaultEl3Reg id && el == .el3 && isWrite then
+  else if id == .pfarEl2 && el == .el2 &&
+      (m.sys.scrEl3 &&& scrPfarenBit) == 0 then .toEl3
+  else if isAuxFaultEl3Reg id && id != .mfarEl3 && el == .el3 && isWrite then
     let bit :=
       if id == .actlrEl3 then actlrEl3Fgwte3Bit
       else if id == .afsr0El3 then afsr0El3Fgwte3Bit

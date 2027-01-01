@@ -48,6 +48,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .actlrEl2 => m.sys.fgt2.actlrEl2
   | .actlrEl3 => m.sys.fgt2.actlrEl3
   | .hpfarEl2 => m.sys.fgt2.hpfarEl2
+  | .pfarEl2 => m.sys.fgt2.pfarEl2
+  | .mfarEl3 => m.sys.fgt2.mfarEl3
   | .zcrEl1 => m.sys.zcrEl1
   | .zcrEl2 => m.zcrEl2
   | .zcrEl3 => m.zcrEl3
@@ -697,6 +699,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2 with actlrEl3 := v } } }
   | .hpfarEl2 => { m with sys := { m.sys with fgt2 :=
       { m.sys.fgt2 with hpfarEl2 := v } } }
+  | .pfarEl2 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with pfarEl2 := v } } }
+  | .mfarEl3 => { m with sys := { m.sys with fgt2 :=
+      { m.sys.fgt2 with mfarEl3 := v } } }
   | .zcrEl1 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
   | .zcrEl2 => { m with zcrEl2 := v &&& smcrLenMask }
   | .zcrEl3 => { m with zcrEl3 := v &&& smcrLenMask }

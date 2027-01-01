@@ -197,6 +197,8 @@ pub data SysRegId : Type 0 where
   actlrEl2 : SysRegId
   actlrEl3 : SysRegId
   hpfarEl2 : SysRegId
+  mfarEl3 : SysRegId
+  pfarEl2 : SysRegId
   idAa64Dfr1El1 : SysRegId
   idAa64Dfr2El1 : SysRegId
   oslarEl1 : SysRegId
@@ -607,6 +609,8 @@ sysRegCode amairEl3 = 0xD53EA300
 sysRegCode actlrEl2 = 0xD53C1020
 sysRegCode actlrEl3 = 0xD53E1020
 sysRegCode hpfarEl2 = 0xD53C6080
+sysRegCode mfarEl3 = 0xD53E60A0
+sysRegCode pfarEl2 = 0xD53C60A0
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
