@@ -1051,7 +1051,7 @@ scrEnDseBit = 0x400000000000000
 abbrev pub scrDseBit : ℕ
 scrDseBit = 0x200000000000000
 abbrev pub esbEncoding : ℕ
-esbEncoding = 0xD503223F
+esbEncoding = 0xD503221F
 abbrev pub scrApkBit : ℕ
 scrApkBit = 0x10000
 abbrev pub scrApiBit : ℕ
@@ -2827,3 +2827,19 @@ abbrev pub sctlr2EnPacm0Bit : ℕ
 sctlr2EnPacm0Bit = 0x100
 abbrev pub hcrxPacmenBit : ℕ
 hcrxPacmenBit = 0x1000000
+
+-- FEAT_CSV2/FEAT_CSV2p2/FEAT_PCDPHINT/FEAT_SPE system hint encodings.
+abbrev pub psbEncoding : ℕ
+psbEncoding = 0xD503223F
+abbrev pub csdbEncoding : ℕ
+csdbEncoding = 0xD503229F
+abbrev pub clrbhbEncoding : ℕ
+clrbhbEncoding = 0xD50322DF
+abbrev pub stshhKeepEncoding : ℕ
+stshhKeepEncoding = 0xD503261F
+abbrev pub stshhStrmEncoding : ℕ
+stshhStrmEncoding = 0xD503263F
+abbrev pub ssbbEncoding : ℕ
+ssbbEncoding = 0xD503309F
+abbrev pub pssbbEncoding : ℕ
+pssbbEncoding = 0xD503349F

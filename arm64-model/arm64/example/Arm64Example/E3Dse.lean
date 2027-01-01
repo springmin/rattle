@@ -6,14 +6,14 @@ open Arm64
 /-! FEAT_E3DSE delegated SError exceptions: SCR_EL3.EnDSE/DSE pending
     state, AArch64_DelegatedSErrorTarget routing/masking (HCR_EL2.AMO,
     HCRX_EL2.TMEA, PSTATE.A, host TGE), exception delivery clearing DSE,
-    ISR_EL1.A delegated view, and ESB Hint #17 synchronization. -/
+    ISR_EL1.A delegated view, and ESB Hint #16 synchronization. -/
 
 theorem e3dse_encodings_and_pending_helpers :
     scrEnDseBit = 0x400000000000000 ∧
     scrDseBit = 0x200000000000000 ∧
-    esbEncoding = 0xD503223F ∧
-    encode (.vFp (.misc (.hint 17))) = 0xD503223F ∧
-    decode? 0xD503223F = some (.vFp (.misc (.hint 17))) := by
+    esbEncoding = 0xD503221F ∧
+    encode (.vFp (.misc (.hint 16))) = 0xD503221F ∧
+    decode? 0xD503221F = some (.vFp (.misc (.hint 16))) := by
   decide +kernel
 
 def e3State (el : ExceptionLevel) (scr : UInt64) (hcr : UInt64 := 0)

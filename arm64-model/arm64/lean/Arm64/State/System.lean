@@ -3299,8 +3299,25 @@ def clearDelegatedSerrorPending (m : MachineState) : MachineState :=
   { m with sys := { m.sys with
       scrEl3 := m.sys.scrEl3 &&& ~~~scrDseBit } }
 
-/-- AArch64 ESB instruction encoding (Hint #17). -/
-def esbEncoding : UInt32 := 0xD503223F
+/-- AArch64 ESB instruction encoding (Hint #16). -/
+def esbEncoding : UInt32 := 0xD503221F
+
+/-- FEAT_SPE PSB CSYNC profiling synchronization barrier (Hint #17). -/
+def psbEncoding : UInt32 := 0xD503223F
+
+/-- FEAT_CSV2 CSDB consumption of speculative data barrier (Hint #20). -/
+def csdbEncoding : UInt32 := 0xD503229F
+
+/-- FEAT_CLRBHB CLRBHB clear branch history (Hint #22). -/
+def clrbhbEncoding : UInt32 := 0xD50322DF
+
+/-- FEAT_PCDPHINT STSHH KEEP and STRM store-shared hints (Hints #48/#49). -/
+def stshhKeepEncoding : UInt32 := 0xD503261F
+def stshhStrmEncoding : UInt32 := 0xD503263F
+
+/-- FEAT_CSV2 SSBB and PSSBB (DSB #0 and DSB #4 aliases). -/
+def ssbbEncoding : UInt32 := 0xD503309F
+def pssbbEncoding : UInt32 := 0xD503349F
 
 /-- AArch64 ESB operation: defer a masked pending physical SError into
     DISR_EL1, a masked virtual SError into VDISR_EL2 (using VSESR_EL2),
