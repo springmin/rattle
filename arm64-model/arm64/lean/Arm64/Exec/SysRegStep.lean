@@ -445,6 +445,11 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
         m.sys.fgt2.trfcrEl2 else m.sys.fgt2.trfcrEl1) &&& trfcrWritableMask
   | .trfcrEl2 => m.sys.fgt2.trfcrEl2 &&& trfcrWritableMask
   | .trfcrEl12 => m.sys.fgt2.trfcrEl1 &&& trfcrWritableMask
+  | .trcitecrEl1 =>
+      (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        m.trcitecrEl2 else m.trcitecrEl1) &&& trcitecrWritableMask
+  | .trcitecrEl2 => m.trcitecrEl2 &&& trcitecrWritableMask
+  | .trcitecrEl12 => m.trcitecrEl1 &&& trcitecrWritableMask
   | .trblimitrEl1 => m.sys.fgt2.trblimitrEl1 &&& trblimitrWritableMask
   | .trbbaserEl1 => m.sys.fgt2.trbbaserEl1 &&& trbbaserWritableMask
   | .trbptrEl1 => m.sys.fgt2.trbptrEl1
@@ -1450,6 +1455,15 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .trfcrEl12 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with trfcrEl1 := v &&& trfcrWritableMask } } }
+  | .trcitecrEl1 =>
+      if m.sys.currentEl == .el2 && effectiveHcrE2H m then
+        { m with trcitecrEl2 := v &&& trcitecrWritableMask }
+      else
+        { m with trcitecrEl1 := v &&& trcitecrWritableMask }
+  | .trcitecrEl2 =>
+      { m with trcitecrEl2 := v &&& trcitecrWritableMask }
+  | .trcitecrEl12 =>
+      { m with trcitecrEl1 := v &&& trcitecrWritableMask }
   | .pmbmarEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmbmarEl1 := v &&& pmbmarWritableMask } } }
@@ -1933,6 +1947,8 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
   else if isTrbeSysReg id && trbeUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isTrfcrReg id && trfcrUndefinedAccess m id then
+    some (raiseUndefinedInstruction { m with cpu := s })
+  else if isTrcitecrReg id && trcitecrUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })
   else if isAuxFaultReg id && auxFaultUndefinedAccess m id then
     some (raiseUndefinedInstruction { m with cpu := s })

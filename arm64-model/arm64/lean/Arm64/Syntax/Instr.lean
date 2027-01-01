@@ -1332,6 +1332,7 @@ inductive SysRegId where
   | pmscrEl12
   | mpam1El12
   | spmaccessrEl12
+  | trcitecrEl1 | trcitecrEl2 | trcitecrEl12
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1623,6 +1624,9 @@ def SysRegId.code : SysRegId → UInt32
   | .trfcrEl1 => 0xD5381220
   | .trfcrEl2 => 0xD53C1220
   | .trfcrEl12 => 0xD53D1220
+  | .trcitecrEl1 => 0xD5381260
+  | .trcitecrEl2 => 0xD53C1260
+  | .trcitecrEl12 => 0xD53D1260
   | .trblimitrEl1 => 0xD5389B00
   | .trbptrEl1 => 0xD5389B20
   | .trbbaserEl1 => 0xD5389B40

@@ -162,6 +162,9 @@ pub data SysRegId : Type 0 where
   trfcrEl1 : SysRegId
   trfcrEl2 : SysRegId
   trfcrEl12 : SysRegId
+  trcitecrEl1 : SysRegId
+  trcitecrEl2 : SysRegId
+  trcitecrEl12 : SysRegId
   trblimitrEl1 : SysRegId
   trbbaserEl1 : SysRegId
   trbptrEl1 : SysRegId
@@ -668,6 +671,9 @@ sysRegCode dbgvcr32El2 = 0xD5340700
 sysRegCode trfcrEl1 = 0xD5381220
 sysRegCode trfcrEl2 = 0xD53C1220
 sysRegCode trfcrEl12 = 0xD53D1220
+sysRegCode trcitecrEl1 = 0xD5381260
+sysRegCode trcitecrEl2 = 0xD53C1260
+sysRegCode trcitecrEl12 = 0xD53D1260
 sysRegCode trblimitrEl1 = 0xD5389B00
 sysRegCode trbbaserEl1 = 0xD5389B40
 sysRegCode trbptrEl1 = 0xD5389B20
@@ -2149,6 +2155,12 @@ abbrev pub trfcrWritableMask : ℕ
 trfcrWritableMask = 0xF6B
 abbrev pub nv2TrfcrEl1Offset : ℕ
 nv2TrfcrEl1Offset = 0x880
+abbrev pub trcitecrWritableMask : ℕ
+trcitecrWritableMask = 3
+abbrev pub mdcrEl3EnItBit : ℕ
+mdcrEl3EnItBit = 0x800000000000
+abbrev pub nv2TrcitecrEl1Offset : ℕ
+nv2TrcitecrEl1Offset = 0x888
 abbrev pub trblimitrWritableMask : ℕ
 trblimitrWritableMask = 0xFFFFFFFFFFFFF03F
 abbrev pub trbbaserWritableMask : ℕ
