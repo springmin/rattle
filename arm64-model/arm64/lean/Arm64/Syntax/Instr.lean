@@ -141,6 +141,11 @@ inductive SvePredLogicKind where
   | and | orr | eor | bic
 deriving DecidableEq, Repr, Inhabited
 
+inductive SvePredBreakKind where
+  | brkas | brkbs | brkn | brkns
+  | brkpa | brkpb | brkpas | brkpbs
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveShiftKind where
   | lsl | lsr | asr
 deriving DecidableEq, Repr, Inhabited
@@ -841,6 +846,7 @@ inductive SmeZtOp where
   | fnmul (bits : UInt32) (rd rn rm : Reg)
   | vFp8Fmlall (isElem : Bool) (sel index : UInt32) (vd vn vm : Reg)
   | vUnsignedEstimate (isSqrt q : Bool) (vd vn : Reg)
+  | svePredBreak (kind : SvePredBreakKind) (pd pg pn pm : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

@@ -4184,6 +4184,24 @@ def encode (i : Instr) : UInt32 :=
                   (0x33000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) |||
                     ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
                     rd.val.toUInt32
+              | .svePredBreak kind pd pg pn pm =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .brkas => 0x25504000
+                    | .brkbs => 0x25D04000
+                    | .brkn => 0x25184000
+                    | .brkns => 0x25584000
+                    | .brkpa => 0x2500C000
+                    | .brkpb => 0x2500C010
+                    | .brkpas => 0x2540C000
+                    | .brkpbs => 0x2540C010
+                  let pmBits : UInt32 :=
+                    match kind with
+                    | .brkpa | .brkpb | .brkpas | .brkpbs =>
+                        ((pm &&& 0xF) <<< 16)
+                    | _ => 0
+                  base ||| pmBits ||| ((pg &&& 0xF) <<< 10) |||
+                    ((pn &&& 0xF) <<< 5) ||| (pd &&& 0xF)
               | .vUnsignedEstimate isSqrt q vd vn =>
                   (if isSqrt then (0x2EA1C800 : UInt32)
                    else (0x0EA1C800 : UInt32)) |||

@@ -487,6 +487,7 @@ pub data Instr : Type 0 where
   fnmul : ℕ → Reg → Reg → Reg → Instr
   vFp8Fmlall : Bool → ℕ → ℕ → Reg → Reg → Reg → Instr
   vUnsignedEstimate : Bool → Bool → Reg → Reg → Instr
+  svePredBreak : ℕ → ℕ → ℕ → ℕ → ℕ → Instr
   dcZva : Reg → Instr
   dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
@@ -6963,3 +6964,27 @@ abbrev pub ursqrte2sEncoding : ℕ
 ursqrte2sEncoding = 0x2EA1C862
 abbrev pub ursqrte4sEncoding : ℕ
 ursqrte4sEncoding = 0x6EA1C862
+
+-- SVE predicate break family encodings and masks.
+abbrev pub brkasBase : ℕ
+brkasBase = 0x25504000
+abbrev pub brkbsBase : ℕ
+brkbsBase = 0x25D04000
+abbrev pub brknBase : ℕ
+brknBase = 0x25184000
+abbrev pub brknsBase : ℕ
+brknsBase = 0x25584000
+abbrev pub brkpaBase : ℕ
+brkpaBase = 0x2500C000
+abbrev pub brkpbBase : ℕ
+brkpbBase = 0x2500C010
+abbrev pub brkpasBase : ℕ
+brkpasBase = 0x2540C000
+abbrev pub brkpbsBase : ℕ
+brkpbsBase = 0x2540C010
+abbrev pub brkaFamilyMask : ℕ
+brkaFamilyMask = 0xFF7FC210
+abbrev pub brkpaFamilyMask : ℕ
+brkpaFamilyMask = 0xFFB0C200
+abbrev pub brknFamilyMask : ℕ
+brknFamilyMask = 0xFFBFC210

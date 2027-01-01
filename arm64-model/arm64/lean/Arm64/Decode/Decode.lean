@@ -5702,6 +5702,25 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFF7FC210) = 0x25104000 then
     let isAfter := ((w >>> 23) &&& 1) == 0
     some (.vFp (.misc (.sveBrk isAfter (field w 0 4) (field w 10 4) (field w 5 4))))
+  else if (w &&& 0xFF7FC210) = 0x25504000 then
+    let kind : SvePredBreakKind :=
+      if ((w >>> 23) &&& 1) != 0 then .brkbs else .brkas
+    some (.vFp (.misc (.smeZtOp (.svePredBreak kind
+      (field w 0 4) (field w 10 4) (field w 5 4) 0))))
+  else if (w &&& 0xFFB0C200) = 0x2500C000 then
+    let isS := ((w >>> 22) &&& 1) != 0
+    let isB := ((w >>> 4) &&& 1) != 0
+    let kind : SvePredBreakKind :=
+      if isS then (if isB then .brkpbs else .brkpas)
+      else (if isB then .brkpb else .brkpa)
+    some (.vFp (.misc (.smeZtOp (.svePredBreak kind
+      (field w 0 4) (field w 10 4) (field w 5 4) (field w 16 4)))))
+  else if (w &&& 0xFFBFC210) = 0x25184000 then
+    let kind : SvePredBreakKind :=
+      if ((w >>> 22) &&& 1) != 0 then .brkns else .brkn
+    let pd := field w 0 4
+    some (.vFp (.misc (.smeZtOp (.svePredBreak kind pd
+      (field w 10 4) (field w 5 4) pd))))
   else if (w &&& 0xFFF0C210) = 0x25004000 || (w &&& 0xFFF0C210) = 0x25804000
       || (w &&& 0xFFF0C210) = 0x25004200 || (w &&& 0xFFF0C210) = 0x25004010 then
     let fixed := w &&& 0xFFF0C210

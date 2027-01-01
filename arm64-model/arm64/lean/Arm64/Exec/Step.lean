@@ -5878,6 +5878,42 @@ def sveBrkMask (isAfter : Bool) (vl : Nat) (pg pn : PReg) : PReg :=
         else go fuel (i + 1) broken acc
   go vl 0 false PReg.zero
 
+/-- BRKPA/BRKPB: break propagation across active predicate elements. -/
+def svePredBreakPropMask (excludeFirst : Bool) (vl : Nat)
+    (pg pn pm : PReg) : PReg :=
+  let elements := vl / 8
+  if !svePredLastActiveBit pg pn 1 elements then PReg.zero
+  else
+    let rec go : Nat → Nat → Bool → PReg → PReg
+      | 0, _, _, acc => acc
+      | fuel + 1, i, active, acc =>
+          if svePredLane pg 1 i then
+            let nextActive := active && !svePredLane pm 1 i
+            let setHere := if excludeFirst then nextActive else active
+            go fuel (i + 1) nextActive (if setHere then acc.setBit i else acc)
+          else go fuel (i + 1) active acc
+    go elements 0 true PReg.zero
+
+/-- BRKN: propagate the last active predicate bit to the destination predicate. -/
+def svePredBreakNextMask (vl : Nat) (pg pn pd : PReg) : PReg :=
+  let elements := vl / 8
+  if svePredLastActiveBit pg pn 1 elements then pd else PReg.zero
+
+/-- Apply a predicate break variant, returning the result predicate and an
+    optional PredTest flag mask when the instruction sets PSTATE flags. -/
+def svePredBreakApply (kind : SvePredBreakKind) (vl : Nat)
+    (pd pg pn pm : PReg) : PReg × Option PReg :=
+  match kind with
+  | .brkas => (sveBrkMask true vl pg pn, some pg)
+  | .brkbs => (sveBrkMask false vl pg pn, some pg)
+  | .brkpa => (svePredBreakPropMask false vl pg pn pm, none)
+  | .brkpb => (svePredBreakPropMask true vl pg pn pm, none)
+  | .brkpas => (svePredBreakPropMask false vl pg pn pm, some pg)
+  | .brkpbs => (svePredBreakPropMask true vl pg pn pm, some pg)
+  | .brkn => (svePredBreakNextMask vl pg pn pd, none)
+  | .brkns =>
+      (svePredBreakNextMask vl pg pn pd, some (svePtrueMask 31 8 vl))
+
 def sveShiftZ (kind : SveShiftKind) (bits vl : Nat) (amount : UInt32)
     (zn : ZReg) : ZReg :=
   let mask := laneMaskN bits
@@ -11958,6 +11994,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.fnmul _ _ _ _) => true
   | .smeZtOp (.vFp8Fmlall _ _ _ _ _ _) => true
   | .smeZtOp (.vUnsignedEstimate _ _ _ _) => true
+  | .smeZtOp (.svePredBreak _ _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13967,6 +14004,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vUnsignedEstimate isSqrt q vd vn =>
                   .running { next with fp :=
                     vUnsignedEstimateResult isSqrt q vd vn s.fp }
+              | .svePredBreak kind pd pg pn pm =>
+                  let pgr := s.sve.getP pg.toNat
+                  let pnr := s.sve.getP pn.toNat
+                  let pmr := s.sve.getP pm.toNat
+                  let pdr := s.sve.getP pd.toNat
+                  let (result, flagMask?) :=
+                    svePredBreakApply kind s.sve.vl pdr pgr pnr pmr
+                  let sve' := s.sve.setP pd.toNat result
+                  match flagMask? with
+                  | some mask =>
+                      .running { next with
+                        sve := sve'
+                        flags := svePredTestFlags mask result 8 s.sve.vl }
+                  | none => .running { next with sve := sve' }
               | .fnmul bits rd rn rm =>
                   if bits == 16 then
                     let prod := fp16MulLane (s.fp.getH rn).toUInt64
