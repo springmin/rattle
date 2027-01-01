@@ -186,6 +186,7 @@ pub data SysRegId : Type 0 where
   spmrootcrEl3 : SysRegId
   spmzrEl0 : SysRegId
   pmbmarEl1 : SysRegId
+  pmsdsfrEl1 : SysRegId
   idAa64Dfr1El1 : SysRegId
   idAa64Dfr2El1 : SysRegId
   oslarEl1 : SysRegId
@@ -585,6 +586,7 @@ sysRegCode spmzrEl0 = 0xD5339C80
 sysRegCode idAa64Dfr1El1 = 0xD5380520
 sysRegCode idAa64Dfr2El1 = 0xD5380540
 sysRegCode pmbmarEl1 = 0xD5389AA0
+sysRegCode pmsdsfrEl1 = 0xD5389A80
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
 sysRegCode osdlrEl1 = 0xD5301380
@@ -2059,6 +2061,15 @@ abbrev pub mdcrEl3EnPms4Bit : ℕ
 mdcrEl3EnPms4Bit = 0x80000000000000
 abbrev pub mdcrEl3NspbeBit : ℕ
 mdcrEl3NspbeBit = 0x800
+-- FEAT_SPE_FDS constants.
+abbrev pub pmsdsfrWritableMask : ℕ
+pmsdsfrWritableMask = 0xFFFFFFFFFFFFFFFF
+abbrev pub mdcrEl3EnPms3Bit : ℕ
+mdcrEl3EnPms3Bit = 0x40000000000
+abbrev pub nv2PmsdsfrOffset : ℕ
+nv2PmsdsfrOffset = 0x858
+abbrev pub pmsfcrFdsBit : ℕ
+pmsfcrFdsBit = 0x10
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ

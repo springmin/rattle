@@ -187,6 +187,8 @@ structure Fgt2Regs where
   trfcrEl2 : UInt64 := 0
   /-- FEAT_SPE_nVM profiling buffer memory attribute register. -/
   pmbmarEl1 : UInt64 := 0
+  /-- FEAT_SPE_FDS sampling data source filter register. -/
+  pmsdsfrEl1 : UInt64 := 0
   /-- FEAT_AIE extended attribute indirection register storage. -/
   mair2El1 : UInt64 := 0
   mair2El2 : UInt64 := 0
@@ -1045,12 +1047,12 @@ def brbInvalidateAllOperate (sys : SystemRegs) : SystemRegs :=
 
 /-- FEAT_SPE v1.0 subset constants: ID values, writable masks and trap bits. -/
 def pmbidrValue : UInt64 := 0x120
-def pmsidrValue : UInt64 := 0x3844F
+def pmsidrValue : UInt64 := 0x384CF
 def pmscrWritableMask : UInt64 := 0x7FB
 def pmblimitrWritableMask : UInt64 := 0xFFFFFFFFFFFFF027
 def pmbsrWritableMask : UInt64 := 0x00FFFFFFFC0FFFFF
 def mdcrEl2TpmsBit : UInt64 := (1 : UInt64) <<< 14
-def pmsfcrWritableMask : UInt64 := 0x0007000F
+def pmsfcrWritableMask : UInt64 := 0x0007001F
 def pmslatfrWritableMask : UInt64 := 0xFFFF
 def pmsicrWritableMask : UInt64 := 0xFFFFFFFF
 def pmsirrWritableMask : UInt64 := 0xFFFFFF01
@@ -1693,6 +1695,11 @@ def nv2SpmaccessrOffset : UInt64 := 0x8E8
 def pmbmarWritableMask : UInt64 := 0x3FF
 def mdcrEl3EnPms4Bit : UInt64 := (1 : UInt64) <<< 55
 def mdcrEl3NspbeBit : UInt64 := (1 : UInt64) <<< 11
+/-- FEAT_SPE_FDS PMSDSFR_EL1 controls and NV2 offset. -/
+def pmsdsfrWritableMask : UInt64 := 0xFFFFFFFFFFFFFFFF
+def mdcrEl3EnPms3Bit : UInt64 := (1 : UInt64) <<< 42
+def nv2PmsdsfrOffset : UInt64 := 0x858
+def pmsfcrFdsBit : UInt64 := (1 : UInt64) <<< 4
 /-- FEAT_MEC controls and MECID storage constants. -/
 def scrMecenBit : UInt64 := (1 : UInt64) <<< 49
 def tcr2Amec0Bit : UInt64 := (1 : UInt64) <<< 12
@@ -3094,6 +3101,7 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .spmaccessrEl1 =>
         if effectiveHcrNvx m == (7 : UInt32) then some nv2SpmaccessrOffset
         else none
+    | .pmsdsfrEl1 => some nv2PmsdsfrOffset
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -4788,7 +4796,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
   | .spmaccessrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 | .spmcfgrEl1
   | .spmintensetEl1 | .spmintenclrEl1 | .spmscrEl1 | .spmSpec .cgcr _
-  | .pmbmarEl1
+  | .pmbmarEl1 | .pmsdsfrEl1
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1 | .smpriEl1
   | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
@@ -5103,6 +5111,7 @@ def fgt2DebugReadBit? : SysRegId → Option Nat
   | .spmSpec .evcntr _ | .spmzrEl0 => some 8
   | .spmSpec .cgcr _ => some 17
   | .pmbmarEl1 => some 24
+  | .pmsdsfrEl1 => some 19
   | _ => none
 
 def fgt2DebugWriteBit? : SysRegId → Option Nat
@@ -5125,6 +5134,7 @@ def fgt2DebugWriteBit? : SysRegId → Option Nat
   | .spmSpec .evtyper _ | .spmSpec .evfiltr _ | .spmSpec .evfilt2r _ => some 9
   | .spmSpec .evcntr _ | .spmzrEl0 => some 8
   | .pmbmarEl1 => some 24
+  | .pmsdsfrEl1 => some 19
   | _ => none
 
 def fgt2TrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
@@ -6788,7 +6798,7 @@ def isSpeSysReg : SysRegId → Bool
   | .pmscrEl1 | .pmscrEl2 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmbidrEl1 | .pmsidrEl1
   | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1 | .pmslatfrEl1
-  | .pmsnevfrEl1 | .pmbmarEl1
+  | .pmsnevfrEl1 | .pmbmarEl1 | .pmsdsfrEl1
   | .pmbsrEl2 | .pmbsrEl3 => true
   | _ => false
 
@@ -6805,7 +6815,7 @@ def speUndefinedAccess (m : MachineState) (id : SysRegId)
   | .pmbsrEl3 => el != .el3
   | .pmscrEl1 | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1
   | .pmsicrEl1 | .pmsirrEl1 | .pmsfcrEl1 | .pmsevfrEl1
-  | .pmslatfrEl1 | .pmsnevfrEl1 | .pmbmarEl1 => el == .el0
+  | .pmslatfrEl1 | .pmsnevfrEl1 | .pmbmarEl1 | .pmsdsfrEl1 => el == .el0
   | _ => false
 
 /-- FEAT_FGT HDFGRTR_EL2/HDFGWTR_EL2 traps for EL1 SPE accesses (active-high
@@ -6849,6 +6859,7 @@ def speMdcrEl2TrapsToEl2 (m : MachineState) (id : SysRegId)
     | .pmsidrEl1 => !isWrite && tpms
     | .pmblimitrEl1 | .pmbptrEl1 | .pmbsrEl1 | .pmbmarEl1 =>
         e2pb == 0 || e2pb == 2
+    | .pmsdsfrEl1 => tpms
     | _ => false
 
 /-- MDCR_EL3.NSPB (bits [13:12]) without FEAT_RME: 00/10 trap all EL1/EL2
@@ -6870,10 +6881,14 @@ def speTrapTarget (m : MachineState) (id : SysRegId)
   else if el == .el1 && speMdcrEl2TrapsToEl2 m id isWrite then .toEl2
   else if el == .el1 && id == .pmbmarEl1 &&
       (m.sys.mdcrEl3 &&& mdcrEl3EnPms4Bit) == 0 then .toEl3
+  else if el == .el1 && id == .pmsdsfrEl1 &&
+      (m.sys.mdcrEl3 &&& mdcrEl3EnPms3Bit) == 0 then .toEl3
   else if id != .pmbidrEl1 && (el == .el1 || el == .el2) &&
       speNspbTrapsToEl3 m then .toEl3
   else if el == .el2 && id == .pmbmarEl1 &&
       (m.sys.mdcrEl3 &&& mdcrEl3EnPms4Bit) == 0 then .toEl3
+  else if el == .el2 && id == .pmsdsfrEl1 &&
+      (m.sys.mdcrEl3 &&& mdcrEl3EnPms3Bit) == 0 then .toEl3
   else if id == .pmsnevfrEl1 && (el == .el1 || el == .el2) &&
       (m.sys.mdcrEl3 &&& mdcrEl3EnPmsnBit) == 0 then .toEl3
   else .none
@@ -6915,6 +6930,14 @@ def speAcceptSample (m : MachineState) (eventBits opTypeBits latency : UInt64) :
   let latOk :=
     if fl then latency >= (p.pmslatfrEl1 &&& pmslatfrWritableMask) else true
   eventOk && nevtOk && typeOk && latOk
+
+/-- FEAT_SPE_FDS data source filter: when PMSFCR_EL1.FDS=1, a load with
+    low six-bit data source code m is recorded only if PMSDSFR_EL1.S[m]=1. -/
+def speDataSourceAccepted (m : MachineState) (dataSource : UInt64) : Bool :=
+  if (m.sys.fgt2.pmsfcrEl1 &&& pmsfcrFdsBit) == 0 then true
+  else
+    let bit := dataSource &&& 0x3F
+    ((m.sys.fgt2.pmsdsfrEl1 >>> UInt64.ofNat bit.toNat) &&& 1) != 0
 
 /-- Select the timestamp packet value from PMSCR_EL1.PCT: virtual counter,
     physical counter, or physical counter minus the active physical offset. -/

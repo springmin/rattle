@@ -88,8 +88,8 @@ theorem spe_register_masks_and_host_alias :
     readSysReg m4 .pmbptrEl1 = 0x123456789ABCDEF0 ∧
     readSysReg m5 .pmbsrEl1 = 0x00FFFFFFFC0FFFFF ∧
     readSysReg m6 .pmbidrEl1 = 0x120 ∧
-    readSysReg m7 .pmsidrEl1 = 0x3844F ∧
-    readSysReg f0 .pmsfcrEl1 = 0x0007000F ∧
+    readSysReg m7 .pmsidrEl1 = 0x384CF ∧
+    readSysReg f0 .pmsfcrEl1 = 0x0007001F ∧
     readSysReg f1 .pmsevfrEl1 = 0xFFFFFFFFFFFFFFFF ∧
     readSysReg f2 .pmslatfrEl1 = 0xFFFF ∧
     readSysReg f3 .pmsicrEl1 = 0xFFFFFFFF ∧

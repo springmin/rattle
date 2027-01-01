@@ -115,6 +115,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .idAa64Dfr1El1 => m.idExt.idAa64Dfr1El1
   | .idAa64Dfr2El1 => m.idExt.idAa64Dfr2El1
   | .pmbmarEl1 => m.sys.fgt2.pmbmarEl1 &&& pmbmarWritableMask
+  | .pmsdsfrEl1 => m.sys.fgt2.pmsdsfrEl1 &&& pmsdsfrWritableMask
   | .idAa64Isar1El1 => m.idExt.idAa64Isar1El1
   | .idAa64Isar2El1 => m.idExt.idAa64Isar2El1
   | .idAa64Pfr2El1 => m.idExt.idAa64Pfr2El1
@@ -1173,6 +1174,9 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .pmbmarEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with pmbmarEl1 := v &&& pmbmarWritableMask } } }
+  | .pmsdsfrEl1 =>
+      { m with sys := { m.sys with fgt2 :=
+          { m.sys.fgt2 with pmsdsfrEl1 := v &&& pmsdsfrWritableMask } } }
   | .trblimitrEl1 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with trblimitrEl1 := v &&& trblimitrWritableMask } } }

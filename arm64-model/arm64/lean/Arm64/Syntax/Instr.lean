@@ -1252,7 +1252,7 @@ inductive SysRegId where
   | spmintensetEl1 | spmintenclrEl1
   | spmcrEl0 | spmcntensetEl0 | spmcntenclrEl0 | spmovsclrEl0 | spmselrEl0
   | spmovssetEl0 | spmscrEl1 | spmrootcrEl3 | spmzrEl0
-  | pmbmarEl1
+  | pmbmarEl1 | pmsdsfrEl1
   | idAa64Dfr1El1 | idAa64Dfr2El1
 deriving DecidableEq, Repr, Inhabited
 
@@ -1555,6 +1555,7 @@ def SysRegId.code : SysRegId → UInt32
   | .idAa64Dfr1El1 => 0xD5380520
   | .idAa64Dfr2El1 => 0xD5380540
   | .pmbmarEl1 => 0xD5389AA0
+  | .pmsdsfrEl1 => 0xD5389A80
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180
   | .osdlrEl1 => 0xD5301380

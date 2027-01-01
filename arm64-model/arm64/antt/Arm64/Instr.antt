@@ -6175,7 +6175,7 @@ pmsidrEl1Code = 0xD53899E0
 abbrev pub pmbidrValue : ℕ
 pmbidrValue = 0x120
 abbrev pub pmsidrValue : ℕ
-pmsidrValue = 0x3844F
+pmsidrValue = 0x384CF
 abbrev pub pmscrWritableMask : ℕ
 pmscrWritableMask = 0x7FB
 abbrev pub pmblimitrWritableMask : ℕ
@@ -6199,7 +6199,7 @@ pmsevfrEl1Code = 0xD53899A0
 abbrev pub pmslatfrEl1Code : ℕ
 pmslatfrEl1Code = 0xD53899C0
 abbrev pub pmsfcrWritableMask : ℕ
-pmsfcrWritableMask = 0x0007000F
+pmsfcrWritableMask = 0x0007001F
 abbrev pub pmslatfrWritableMask : ℕ
 pmslatfrWritableMask = 0xFFFF
 abbrev pub pmsicrWritableMask : ℕ
