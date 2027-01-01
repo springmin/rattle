@@ -38,6 +38,18 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .afsr0El12 => m.sys.afsr0El1
   | .afsr1El12 => m.sys.afsr1El1
   | .amairEl12 => m.sys.amairEl1
+  | .zcrEl12 => m.sys.zcrEl1
+  | .tfsrEl12 => m.sys.mte.tfsrEl1
+  | .cntkctlEl12 => m.sys.cntkctlEl1
+  | .scxtnumEl12 => m.sys.fgt2.scxtnumEl1
+  | .pfarEl12 => m.sys.fgt2.pfarEl1
+  | .brbcrEl12 => m.sys.fgt2.brbcrEl1 &&& brbcrWritableMask
+  | .pmscrEl12 => m.sys.fgt2.pmscrEl1 &&& pmscrWritableMask
+  | .mpam1El12 =>
+      (m.sys.fgt2.mpam1El1 &&& mpamLowFieldMask) |||
+        (m.sys.fgt2.mpam3El3 &&& mpamMpamEnBit)
+  | .spmaccessrEl12 =>
+      m.sys.fgt2.spmu.spmaccessrEl1 &&& spmAccessrWritableMask
   | .sctlrEl1 => m.sys.sctlrEl1
   | .sctlr2El1 => m.sys.fgt2.sctlr2El1
   | .actlrEl1 => m.sys.actlrEl1
@@ -773,6 +785,24 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .afsr0El12 => { m with sys := { m.sys with afsr0El1 := v } }
   | .afsr1El12 => { m with sys := { m.sys with afsr1El1 := v } }
   | .amairEl12 => { m with sys := { m.sys with amairEl1 := v } }
+  | .zcrEl12 => { m with sys := { m.sys with zcrEl1 := v &&& smcrLenMask } }
+  | .tfsrEl12 => { m with sys := { m.sys with
+      mte := { m.sys.mte with tfsrEl1 := v &&& tfsrWritableMask } } }
+  | .cntkctlEl12 => { m with sys := { m.sys with cntkctlEl1 := v } }
+  | .scxtnumEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with scxtnumEl1 := v } } }
+  | .pfarEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with pfarEl1 := v } } }
+  | .brbcrEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with brbcrEl1 := v &&& brbcrWritableMask } } }
+  | .pmscrEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with pmscrEl1 := v &&& pmscrWritableMask } } }
+  | .mpam1El12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with mpam1El1 := v &&& mpamLowFieldMask } } }
+  | .spmaccessrEl12 => { m with sys := { m.sys with
+      fgt2 := { m.sys.fgt2 with spmu :=
+        { m.sys.fgt2.spmu with
+          spmaccessrEl1 := v &&& spmAccessrWritableMask } } } }
   | .sctlrEl1 => writeSctlrEl1 m v
   | .sctlr2El1 => { m with sys := { m.sys with
       fgt2 := { m.sys.fgt2 with sctlr2El1 := v &&& sctlr2WritableMask } } }
@@ -1932,6 +1962,32 @@ def trapSysRegAccess (m : MachineState) (s : State) (id : SysRegId)
       some (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
         (esrForSysRegTrap id isWrite rt) 0)
     else some (raiseUndefinedInstruction { m with cpu := s })
+  else if id == .zcrEl12 && m.sys.currentEl == .el2 &&
+      effectiveHcrE2H m then
+    if (m.sys.cptrEl3 &&& cptrEl3EzBit) == 0 then
+      some (takeAccessTrap { m with cpu := s }
+        { kind := .sveAccess, target := .el3 })
+    else if (cpacrZenBits m.sys.cptrEl2 &&& 1) == 0 then
+      some (takeAccessTrap { m with cpu := s }
+        { kind := .sveAccess, target := .el2 })
+    else none
+  else if id == .zcrEl12 && m.sys.currentEl == .el3 &&
+      effectiveHcrE2H m && (m.sys.cptrEl3 &&& cptrEl3EzBit) == 0 then
+    some (takeAccessTrap { m with cpu := s }
+      { kind := .sveAccess, target := .el3 })
+  else if id == .smcrEl12 && m.sys.currentEl == .el2 &&
+      effectiveHcrE2H m then
+    if (cpacrSmenBits m.sys.cptrEl2 &&& 1) == 0 then
+      some (takeAccessTrap { m with cpu := s }
+        { kind := .sme .accessTrap, target := .el2 })
+    else if (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then
+      some (takeAccessTrap { m with cpu := s }
+        { kind := .sme .accessTrap, target := .el3 })
+    else none
+  else if id == .smcrEl12 && m.sys.currentEl == .el3 &&
+      effectiveHcrE2H m && (m.sys.cptrEl3 &&& cptrEl3EsmBit) == 0 then
+    some (takeAccessTrap { m with cpu := s }
+      { kind := .sme .accessTrap, target := .el3 })
   else match sysRegTrapTarget m id isWrite with
   | .none => none
   | .toEl1 =>

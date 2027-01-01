@@ -523,6 +523,15 @@ pub data SysRegId : Type 0 where
   afsr0El12 : SysRegId
   afsr1El12 : SysRegId
   amairEl12 : SysRegId
+  zcrEl12 : SysRegId
+  tfsrEl12 : SysRegId
+  cntkctlEl12 : SysRegId
+  scxtnumEl12 : SysRegId
+  pfarEl12 : SysRegId
+  brbcrEl12 : SysRegId
+  pmscrEl12 : SysRegId
+  mpam1El12 : SysRegId
+  spmaccessrEl12 : SysRegId
 
 abbrev pub sysRegCode : SysRegId → ℕ
 sysRegCode actlrEl1 = 0xD5381020
@@ -966,6 +975,15 @@ sysRegCode contextidrEl12 = 0xD53DD020
 sysRegCode afsr0El12 = 0xD53D5100
 sysRegCode afsr1El12 = 0xD53D5120
 sysRegCode amairEl12 = 0xD53DA300
+sysRegCode zcrEl12 = 0xD53D1200
+sysRegCode tfsrEl12 = 0xD53D5600
+sysRegCode cntkctlEl12 = 0xD53DE100
+sysRegCode scxtnumEl12 = 0xD53DD0E0
+sysRegCode pfarEl12 = 0xD53D60A0
+sysRegCode brbcrEl12 = 0xD5359000
+sysRegCode pmscrEl12 = 0xD53D9900
+sysRegCode mpam1El12 = 0xD53DA500
+sysRegCode spmaccessrEl12 = 0xD5359D60
 
 -- SCR_EL3 routing bits used by the EL3 exception path.
 abbrev pub scrNsBit : ℕ

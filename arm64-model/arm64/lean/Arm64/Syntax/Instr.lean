@@ -1319,6 +1319,15 @@ inductive SysRegId where
   | afsr0El12
   | afsr1El12
   | amairEl12
+  | zcrEl12
+  | tfsrEl12
+  | cntkctlEl12
+  | scxtnumEl12
+  | pfarEl12
+  | brbcrEl12
+  | pmscrEl12
+  | mpam1El12
+  | spmaccessrEl12
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -1344,6 +1353,15 @@ def SysRegId.code : SysRegId → UInt32
   | .afsr0El12 => 0xD53D5100
   | .afsr1El12 => 0xD53D5120
   | .amairEl12 => 0xD53DA300
+  | .zcrEl12 => 0xD53D1200
+  | .tfsrEl12 => 0xD53D5600
+  | .cntkctlEl12 => 0xD53DE100
+  | .scxtnumEl12 => 0xD53DD0E0
+  | .pfarEl12 => 0xD53D60A0
+  | .brbcrEl12 => 0xD5359000
+  | .pmscrEl12 => 0xD53D9900
+  | .mpam1El12 => 0xD53DA500
+  | .spmaccessrEl12 => 0xD5359D60
   | .sctlrEl1 => 0xD5381000
   | .sctlr2El1 => 0xD5381060
   | .tcrEl1 => 0xD5382040
