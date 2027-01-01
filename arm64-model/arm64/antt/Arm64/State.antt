@@ -215,6 +215,9 @@ pub data SysRegId : Type 0 where
   tcrMaskEl2 : SysRegId
   tcr2MaskEl2 : SysRegId
   idAa64Fpfr0El1 : SysRegId
+  mvfr0El1 : SysRegId
+  mvfr1El1 : SysRegId
+  mvfr2El1 : SysRegId
   ttbr1El2 : SysRegId
   cntpsCtlEl1 : SysRegId
   cntpsCvalEl1 : SysRegId
@@ -663,6 +666,9 @@ sysRegCode sctlr2MaskEl2 = 0xD53C1460
 sysRegCode tcrMaskEl2 = 0xD53C2740
 sysRegCode tcr2MaskEl2 = 0xD53C2760
 sysRegCode idAa64Fpfr0El1 = 0xD53804E0
+sysRegCode mvfr0El1 = 0xD5380300
+sysRegCode mvfr1El1 = 0xD5380320
+sysRegCode mvfr2El1 = 0xD5380340
 sysRegCode ttbr1El2 = 0xD53C2020
 sysRegCode cntpsCtlEl1 = 0xD53FE220
 sysRegCode cntpsCvalEl1 = 0xD53FE240
@@ -1675,6 +1681,14 @@ abbrev pub rmrEl3Aa64Bit : ℕ
 rmrEl3Aa64Bit = 1
 abbrev pub rvbarEl3ResetAddress : ℕ
 rvbarEl3ResetAddress = 0
+abbrev pub mvfr0Value : ℕ
+mvfr0Value = 0x10110222
+abbrev pub mvfr1Fp16Value : ℕ
+mvfr1Fp16Value = 0x13211111
+abbrev pub mvfr1NoFp16Value : ℕ
+mvfr1NoFp16Value = 0x12111111
+abbrev pub mvfr2Value : ℕ
+mvfr2Value = 0x43
 abbrev pub hfgwtrEl2ValidMask : ℕ
 hfgwtrEl2ValidMask = 0xFFF7BAFFE9DB39FB
 abbrev pub hdfgrtrEl2ValidMask : ℕ

@@ -410,6 +410,9 @@ structure IdExtRegs where
   idAa64Afr1El1 : UInt64 := 0
   idAfr0El1 : UInt64 := 0
   idAa64Fpfr0El1 : UInt64 := 0xF0000003
+  mvfr0El1 : UInt64 := 0x10110222
+  mvfr1El1 : UInt64 := 0x13211111
+  mvfr2El1 : UInt64 := 0x43
 deriving DecidableEq, Repr, Inhabited
 
 /-- System registers needed by the initial EL1 exception/MMU model. -/
@@ -2307,6 +2310,12 @@ def rcwSmaskWritableMask : UInt64 := 0xFFFC00000003FFFE
 def rmrEl3RrBit : UInt64 := 2
 def rmrEl3Aa64Bit : UInt64 := 1
 def rvbarEl3ResetAddress : UInt64 := 0
+
+/-- AArch32 Media and VFP feature register values reported in AArch64. -/
+def mvfr0Value : UInt64 := 0x10110222
+def mvfr1Fp16Value : UInt64 := 0x13211111
+def mvfr1NoFp16Value : UInt64 := 0x12111111
+def mvfr2Value : UInt64 := 0x43
 def hdfgrtrEl2ValidMask : UInt64 := 0xFFFDFB3FFFCFFEFF
 def hdfgwtrEl2ValidMask : UInt64 := 0x73F7763BBFBFFDBF
 def hfgitrEl2ValidMask : UInt64 := 0xDFFFFFFFFFFFFFFF
@@ -5020,6 +5029,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .idAa64Pfr2El1 | .idAa64Isar3El1 | .idAa64Mmfr4El1
   | .idAa64Mmfr1El1 | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
   | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1
+  | .mvfr0El1 | .mvfr1El1 | .mvfr2El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1
   | .idPfr0El1 | .impDefCrn11El1 | .impDefCrn15El1
   | .lorSaEl1 | .lorEaEl1 | .lorNEl1 | .lorCEl1 | .lorIdEl1
@@ -6599,7 +6609,8 @@ def isScrTid3Reg : SysRegId → Bool
   | .idAa64Isar1El1 | .idAa64Isar2El1 | .idAa64Pfr2El1
   | .idAa64Isar3El1 | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
-  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1 => true
+  | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1
+  | .mvfr0El1 | .mvfr1El1 | .mvfr2El1 => true
   | _ => false
 
 def tpidr2TrapTarget (m : MachineState) : SysRegTrapTarget :=
@@ -7765,7 +7776,8 @@ def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
            id == .idAa64Mmfr1El1 || id == .idAa64Mmfr2El1 ||
            id == .idAa64Zfr0El1 || id == .idAa64Smfr0El1 ||
            id == .idAa64Afr0El1 || id == .idAa64Afr1El1 ||
-           id == .idAfr0El1 || id == .idAa64Fpfr0El1) &&
+           id == .idAfr0El1 || id == .idAa64Fpfr0El1 ||
+           id == .mvfr0El1 || id == .mvfr1El1 || id == .mvfr2El1) &&
           (m.sys.hcrEl2 &&& hcrTid3Bit) != 0 then .toEl2
       else if el == .el1 &&
           (id == .revidrEl1 || id == .aidrEl1 || id == .smidrEl1) &&

@@ -4,6 +4,7 @@ import Arm64
 open Arm64
 
 set_option maxHeartbeats 800000
+set_option maxRecDepth 20000
 
 /-! FEAT_MOPS memory copy and set instructions:
     CPYFP/CPYFM/CPYFE, CPYP/CPYM/CPYE, SETP/SETM/SETE and

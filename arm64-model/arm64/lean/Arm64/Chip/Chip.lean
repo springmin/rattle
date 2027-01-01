@@ -193,6 +193,8 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
   let dfr1 : UInt64 := if has .spmu then (2 : UInt64) <<< 32 else 0
   let dfr2 : UInt64 := if has .spe then 0x0000000000110000 else 0
   let fpfr0 : UInt64 := if has .fp8 then 0xF0000003 else 0
+  let mvfr1 : UInt64 :=
+    if has .fp16 then mvfr1Fp16Value else mvfr1NoFp16Value
   { idAa64Pfr1El1 := pfr1
     idAa64Dfr0El1 := dfr0
     idAa64Dfr1El1 := dfr1
@@ -206,7 +208,10 @@ def Chip.idExtRegs (c : Chip) : IdExtRegs :=
     idAa64Mmfr2El1 := 0x11102111111
     idAa64Zfr0El1 := zfr0
     idAa64Smfr0El1 := smfr0
-    idAa64Fpfr0El1 := fpfr0 }
+    idAa64Fpfr0El1 := fpfr0
+    mvfr0El1 := mvfr0Value
+    mvfr1El1 := mvfr1
+    mvfr2El1 := mvfr2Value }
 
 /-- Implementation cache line size in bytes. -/
 def Chip.cacheLineBytes : Chip → Nat
@@ -264,6 +269,9 @@ def Chip.readSysReg? (c : Chip) (id : SysRegId) : Option UInt64 :=
   | .idAa64Afr1El1 => some c.idExtRegs.idAa64Afr1El1
   | .idAfr0El1 => some c.idExtRegs.idAfr0El1
   | .idAa64Fpfr0El1 => some c.idExtRegs.idAa64Fpfr0El1
+  | .mvfr0El1 => some c.idExtRegs.mvfr0El1
+  | .mvfr1El1 => some c.idExtRegs.mvfr1El1
+  | .mvfr2El1 => some c.idExtRegs.mvfr2El1
   | .revidrEl1 => some 0
   | .aidrEl1 => some 0
   | .smidrEl1 => some 0

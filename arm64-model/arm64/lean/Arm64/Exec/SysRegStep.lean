@@ -162,6 +162,9 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .idAa64Afr1El1 => m.idExt.idAa64Afr1El1
   | .idAfr0El1 => m.idExt.idAfr0El1
   | .idAa64Fpfr0El1 => m.idExt.idAa64Fpfr0El1
+  | .mvfr0El1 => m.idExt.mvfr0El1
+  | .mvfr1El1 => m.idExt.mvfr1El1
+  | .mvfr2El1 => m.idExt.mvfr2El1
   | .revidrEl1 => m.sys.revidrEl1
   | .aidrEl1 => m.sys.aidrEl1
   | .smidrEl1 => m.sys.smidrEl1
@@ -956,6 +959,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .idAa64Mmfr4El1 | .idAa64Mmfr1El1
   | .idAa64Mmfr2El1 | .idAa64Zfr0El1 | .idAa64Smfr0El1
   | .idAa64Afr0El1 | .idAa64Afr1El1 | .idAfr0El1 | .idAa64Fpfr0El1
+  | .mvfr0El1 | .mvfr1El1 | .mvfr2El1
   | .revidrEl1 | .aidrEl1 | .smidrEl1 | .idPfr0El1
   | .ctrEl0 | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 => m
   | .ichVtrEl2 | .ichMisrEl2 | .ichEisrEl2 | .ichElrsrEl2 => m
