@@ -850,6 +850,8 @@ inductive SmeZtOp where
   | svePredBreak (kind : SvePredBreakKind) (pd pg pn pm : UInt32)
   | svePredLogicSetFlags (op : SvePredLogicKind)
       (pd pg pn pm : UInt32)
+  | addPl (xd xn : Reg) (imm6 : UInt32)
+  | svePtrues (bits pattern pd : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

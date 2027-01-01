@@ -11999,6 +11999,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.vUnsignedEstimate _ _ _ _) => true
   | .smeZtOp (.svePredBreak _ _ _ _ _) => true
   | .smeZtOp (.svePredLogicSetFlags _ _ _ _ _) => true
+  | .smeZtOp (.addPl _ _ _) => true
+  | .smeZtOp (.svePtrues _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -14008,6 +14010,15 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vUnsignedEstimate isSqrt q vd vn =>
                   .running { next with fp :=
                     vUnsignedEstimateResult isSqrt q vd vn s.fp }
+              | .addPl xd xn imm6 =>
+                  let delta := sextBits imm6 6 * Int.ofNat (s.sve.vl / 64)
+                  let base := s.getReg xn true
+                  .running (next.setReg xd (base + UInt64.ofInt delta) true)
+              | .svePtrues bits pattern pd =>
+                  let p := svePtrueMask pattern bits.toNat s.sve.vl
+                  let flags := svePredTestFlags p p bits.toNat s.sve.vl
+                  .running { next with
+                    sve := s.sve.setP pd.toNat p, flags := flags }
               | .svePredLogicSetFlags op pd pg pn pm =>
                   let pgr := s.sve.getP pg.toNat
                   let r := svePredLogicApply op pgr (s.sve.getP pn.toNat)

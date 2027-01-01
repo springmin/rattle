@@ -5239,6 +5239,12 @@ def decode? (w : UInt32) : Option Instr :=
     let elemBits : UInt32 :=
       if bits == 0 then 8 else if bits == 1 then 16 else if bits == 2 then 32 else 64
     some (.vFp (.misc (.svePtrue false elemBits (field w 5 5) (field w 0 4))))
+  else if (w &&& 0xFF3FFC10) = 0x2519E000 then
+    let bits := field w 22 2
+    let elemBits : UInt32 :=
+      if bits == 0 then 8 else if bits == 1 then 16 else if bits == 2 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.svePtrues elemBits
+      (field w 5 5) (field w 0 4)))))
   else if (w &&& 0xFE60C000) = 0xA4000000 then
     let sz : UInt32 := (if ((w >>> 23) &&& 1) != 0 then (1 : UInt32) else 0) |||
       (if ((w >>> 24) &&& 1) != 0 then (2 : UInt32) else 0)
@@ -5515,6 +5521,9 @@ def decode? (w : UInt32) : Option Instr :=
       (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFE0F800) = 0x04205000 then
     some (.vFp (.misc (.sveAddvl (regField w 0) (regField w 16) (field w 5 6))))
+  else if (w &&& 0xFFE0F800) = 0x04605000 then
+    some (.vFp (.misc (.smeZtOp (.addPl
+      (regField w 0) (regField w 16) (field w 5 6)))))
   else if (w &&& 0xFFFFF800) = 0x04BF5000 then
     some (.vFp (.misc (.sveRdvl (regField w 0) (field w 5 6))))
   else if (w &&& 0xFFE0F800) = 0x04205800 then

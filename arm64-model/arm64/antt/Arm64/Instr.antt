@@ -617,6 +617,8 @@ pub data Instr : Type 0 where
   sveMovPredGpr : ℕ → Reg → Reg → ℕ → Instr
   svePredLogic : SvePredLogicKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredLogicSetFlags : SvePredLogicKind → ℕ → ℕ → ℕ → ℕ → Instr
+  addPl : Reg → Reg → ℕ → Instr
+  svePtrues : ℕ → ℕ → ℕ → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -7018,3 +7020,25 @@ abbrev pub svePredLogicNandEncoding : ℕ
 svePredLogicNandEncoding = 0x25834650
 abbrev pub svePredLogicNotsEncoding : ℕ
 svePredLogicNotsEncoding = 0x25414640
+
+-- SVE ADDPL and PTRUES encodings and masks.
+abbrev pub sveAddplMask : ℕ
+sveAddplMask = 0xFFE0F800
+abbrev pub sveAddplBase : ℕ
+sveAddplBase = 0x04605000
+abbrev pub sveAddplX0X1Encoding : ℕ
+sveAddplX0X1Encoding = 0x04615020
+abbrev pub sveAddplSpEncoding : ℕ
+sveAddplSpEncoding = 0x047F541F
+abbrev pub svePtruesMask : ℕ
+svePtruesMask = 0xFF3FFC10
+abbrev pub svePtruesBase : ℕ
+svePtruesBase = 0x2519E000
+abbrev pub svePtruesAllEncoding : ℕ
+svePtruesAllEncoding = 0x2519E3E0
+abbrev pub svePtruesS4Encoding : ℕ
+svePtruesS4Encoding = 0x2599E3E2
+abbrev pub svePtruesD3Encoding : ℕ
+svePtruesD3Encoding = 0x25D9E3E3
+abbrev pub svePtruesVl4Encoding : ℕ
+svePtruesVl4Encoding = 0x2519E080
