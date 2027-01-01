@@ -4238,6 +4238,17 @@ def encode (i : Instr) : UInt32 :=
                       ((zm.val.toUInt32 &&& 15) <<< 16) |||
                       ((rot &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                       zda.val.toUInt32
+              | .sveSqrdcmlaIdx bits index rot zda zn zm =>
+                  if bits == 16 then
+                    (0x44A07000 : UInt32) ||| ((index &&& 3) <<< 19) |||
+                      ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                      ((rot &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                      zda.val.toUInt32
+                  else
+                    (0x44E07000 : UInt32) ||| ((index &&& 1) <<< 20) |||
+                      ((zm.val.toUInt32 &&& 15) <<< 16) |||
+                      ((rot &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                      zda.val.toUInt32
               | .sveCdotIdx bits index rot zda zn zm =>
                   if bits == 32 then
                     (0x44A04000 : UInt32) ||| ((index &&& 3) <<< 19) |||

@@ -6620,6 +6620,46 @@ def sveClampSignedInt (v : Int) (bits : Nat) : Int :=
 def sveClampSigned (v : Int) (bits : Nat) : UInt64 :=
   signedLaneToBits (sveClampSignedInt v bits) bits
 
+/-- SVE2 SQRDCMLAH (indexed) saturating rounding doubling complex integer
+    multiply-add high by indexed element. -/
+def sveSqrdcmlaIdxZ (bits vl : Nat) (index rot : UInt32)
+    (zda zn zm : ZReg) : ZReg :=
+  let pairs := vl / (2 * bits)
+  let seg := 128 / (2 * bits)
+  let mask := laneMaskN bits
+  let idxN := index.toNat
+  let selA : Nat := (rot &&& (1 : UInt32)).toNat
+  let selB : Nat := 1 - selA
+  let rot0 := (rot &&& (1 : UInt32)) != 0
+  let rot1 := ((rot >>> 1) &&& (1 : UInt32)) != 0
+  let subR := rot0 != rot1
+  let subI := rot1
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, p, acc =>
+        let p1 := 2 * p
+        let s := (p - (p % seg)) + idxN
+        let s1 := 2 * s
+        let elt1 := laneSignedN (zn.getLane bits (p1 + selA)) bits
+        let elt2a := laneSignedN (zm.getLane bits (s1 + selA)) bits
+        let elt2b := laneSignedN (zm.getLane bits (s1 + selB)) bits
+        let dr := laneSignedN (zda.getLane bits p1) bits
+        let di := laneSignedN (zda.getLane bits (p1 + 1)) bits
+        let prodR := elt1 * elt2a
+        let prodI := elt1 * elt2b
+        let termR := if subR then -2 * prodR else 2 * prodR
+        let termI := if subI then -2 * prodI else 2 * prodI
+        let hr := floorDivIntNat (termR + ((2 : Int) ^ (bits - 1)))
+          (2 ^ bits)
+        let hi := floorDivIntNat (termI + ((2 : Int) ^ (bits - 1)))
+          (2 ^ bits)
+        let r := sveClampSigned (dr + hr) bits &&& mask
+        let i := sveClampSigned (di + hi) bits &&& mask
+        let acc := acc.setLane bits p1 r
+        let acc := acc.setLane bits (p1 + 1) i
+        go fuel (p + 1) acc
+  go pairs 0 zda
+
 def svePredShiftLane (kind : SveImmShiftKind) (bits : Nat) (x : UInt64)
     (amount : Nat) : UInt64 :=
   let mask := laneMaskN bits
@@ -12263,6 +12303,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveDivRev _ _ _ _ _) => true
   | .smeZtOp (.sveAsrd _ _ _ _) => true
   | .smeZtOp (.sveCmlaIdx _ _ _ _ _ _) => true
+  | .smeZtOp (.sveSqrdcmlaIdx _ _ _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14322,6 +14363,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running { next with sve := s.sve.setZ zd z }
               | .sveCmlaIdx bits index rot zda zn zm =>
                   let z := sveCmlaIdxZ bits.toNat s.sve.vl index rot
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .sveSqrdcmlaIdx bits index rot zda zn zm =>
+                  let z := sveSqrdcmlaIdxZ bits.toNat s.sve.vl index rot
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
               | .sveCdot bits rot zda zn zm =>

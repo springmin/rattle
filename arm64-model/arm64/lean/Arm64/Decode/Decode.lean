@@ -2685,6 +2685,16 @@ def decode? (w : UInt32) : Option Instr :=
     let zm : Reg := x (field w 16 4).toNat
     some (.vFp (.misc (.smeZtOp (.sveCmlaIdx 32 index (field w 10 2)
       (regField w 0) (regField w 5) zm))))
+  else if (w &&& 0xFFE0F000) = 0x44A07000 then
+    let index := field w 19 2
+    let zm : Reg := x (field w 16 3).toNat
+    some (.vFp (.misc (.smeZtOp (.sveSqrdcmlaIdx 16 index (field w 10 2)
+      (regField w 0) (regField w 5) zm))))
+  else if (w &&& 0xFFE0F000) = 0x44E07000 then
+    let index := field w 20 1
+    let zm : Reg := x (field w 16 4).toNat
+    some (.vFp (.misc (.smeZtOp (.sveSqrdcmlaIdx 32 index (field w 10 2)
+      (regField w 0) (regField w 5) zm))))
   else if (w &&& 0xFFE0F000) = 0x44A04000 then
     let index := field w 19 2
     let zm : Reg := x (field w 16 3).toNat
