@@ -799,6 +799,8 @@ inductive SmeZtOp where
       (rs rt rt2 rn : Reg)
   | rmif (shift mask : UInt32) (rn : Reg)
   | setf (is16 : Bool) (rn : Reg)
+  | ldiapp (is64 postindex : Bool) (rt rt2 rn : Reg)
+  | stilp (is64 preindex : Bool) (rt rt2 rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

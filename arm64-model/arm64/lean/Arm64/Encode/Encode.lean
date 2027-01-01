@@ -4042,6 +4042,23 @@ def encode (i : Instr) : UInt32 :=
                       (0x38200000 : UInt32) ||| common |||
                         (rs.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
                         (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .ldiapp is64 postindex rt rt2 rn =>
+                  if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
+                  else
+                    (0x99000800 : UInt32) |||
+                      (if is64 then (0x40000000 : UInt32) else 0) |||
+                      (0x00400000 : UInt32) |||
+                      (if postindex then 0 else (0x1000 : UInt32)) |||
+                      (rt2.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .stilp is64 preindex rt rt2 rn =>
+                  if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
+                  else
+                    (0x99000800 : UInt32) |||
+                      (if is64 then (0x40000000 : UInt32) else 0) |||
+                      (if preindex then 0 else (0x1000 : UInt32)) |||
+                      (rt2.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .rmif shift mask rn =>
                   if rn.val >= 32 then 0
                   else

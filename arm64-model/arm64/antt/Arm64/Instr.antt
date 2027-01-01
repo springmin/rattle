@@ -748,6 +748,8 @@ pub data Instr : Type 0 where
   condFlag : CondFlagOp → Instr
   rmif : ℕ → ℕ → Reg → Instr
   setf : Bool → Reg → Instr
+  ldiapp : Bool → Bool → Reg → Reg → Reg → Instr
+  stilp : Bool → Bool → Reg → Reg → Reg → Instr
   atOp : AtOp → Reg → Instr
   unprivMem : Bool → ℕ → Bool → Bool → Bool → Bool → Bool → Reg → Reg → ℕ → Instr
   mops : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
@@ -6520,3 +6522,31 @@ abbrev pub setf8Encoding : ℕ
 setf8Encoding = 0x3A00080D
 abbrev pub setf16Encoding : ℕ
 setf16Encoding = 0x3A00480D
+
+-- FEAT_LRCPC3 LDIAPP/STILP encodings and masks.
+abbrev pub ldiappBase : ℕ
+ldiappBase = 0x99000800
+abbrev pub ldiappMask : ℕ
+ldiappMask = 0xBFA0EC00
+abbrev pub ldiappSizeBit : ℕ
+ldiappSizeBit = 0x40000000
+abbrev pub ldiappLoadBit : ℕ
+ldiappLoadBit = 0x00400000
+abbrev pub ldiappNoWbBit : ℕ
+ldiappNoWbBit = 0x1000
+abbrev pub ldiappRt2Shift : ℕ
+ldiappRt2Shift = 16
+abbrev pub ldiappRnShift : ℕ
+ldiappRnShift = 5
+abbrev pub ldiappEncoding : ℕ
+ldiappEncoding = 0xD9421861
+abbrev pub ldiappPostEncoding : ℕ
+ldiappPostEncoding = 0xD9420861
+abbrev pub ldiappWEncoding : ℕ
+ldiappWEncoding = 0x99421861
+abbrev pub stilpEncoding : ℕ
+stilpEncoding = 0xD9021861
+abbrev pub stilpPreEncoding : ℕ
+stilpPreEncoding = 0xD9020861
+abbrev pub stilpWEncoding : ℕ
+stilpWEncoding = 0x99021861

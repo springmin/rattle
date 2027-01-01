@@ -11737,6 +11737,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.rcw _ _ _ _ _ _ _ _ _) => false
   | .smeZtOp (.rmif _ _ _) => false
   | .smeZtOp (.setf _ _) => false
+  | .smeZtOp (.ldiapp _ _ _ _ _) => false
+  | .smeZtOp (.stilp _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13620,6 +13622,30 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .atOp op rt => .atOp next op rt
               | .rcw op is128 soft acquire release rs rt rt2 rn =>
                   .rcw next op is128 soft acquire release rs rt rt2 rn
+              | .ldiapp is64 postindex rt rt2 rn =>
+                  let base := s.getReg rn true
+                  let bytes : Nat := if is64 then 8 else 4
+                  let mask : UInt64 := if is64 then 0xFFFFFFFFFFFFFFFF else 0xFFFFFFFF
+                  let v1 := readLeAux s.mem base bytes 0 &&& mask
+                  let v2 := readLeAux s.mem (base + UInt64.ofNat bytes) bytes 0 &&& mask
+                  let next1 := (next.setReg rt v1).setReg rt2 v2
+                  let next2 :=
+                    if postindex then
+                      next1.setReg rn (base + UInt64.ofNat (2 * bytes)) true
+                    else next1
+                  .running next2
+              | .stilp is64 preindex rt rt2 rn =>
+                  let base := s.getReg rn true
+                  let bytes : Nat := if is64 then 8 else 4
+                  let mask : UInt64 := if is64 then 0xFFFFFFFFFFFFFFFF else 0xFFFFFFFF
+                  let addr :=
+                    if preindex then base - UInt64.ofNat (2 * bytes) else base
+                  let mem1 := writeLeAux s.mem addr (s.getReg rt &&& mask) bytes 0
+                  let mem2 := writeLeAux mem1 (addr + UInt64.ofNat bytes)
+                    (s.getReg rt2 &&& mask) bytes 0
+                  let next1 :=
+                    if preindex then next.setReg rn addr true else next
+                  .running { next1 with mem := mem2 }
               | .rmif shift mask rn =>
                   let x := ror64 (s.getReg rn) shift.toNat
                   let f := next.flags

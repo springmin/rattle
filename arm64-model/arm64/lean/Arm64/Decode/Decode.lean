@@ -7734,6 +7734,17 @@ def decode? (w : UInt32) : Option Instr :=
     some (.cas64 (regField w 16) (regField w 0) (regField w 5))
   else if (w &&& 0xFFE0FC00) = 0x88A07C00 then
     some (.cas32 (regField w 16) (regField w 0) (regField w 5))
+  else if (w &&& 0xBFA0EC00) = 0x99000800 then
+    let is64 := ((w >>> 30) &&& 1) != 0
+    let isLoad := ((w >>> 22) &&& 1) != 0
+    let wb := ((w >>> 12) &&& 1) == 0
+    let rt2 := regField w 16
+    let rn := regField w 5
+    let rt := regField w 0
+    if isLoad then
+      some (.vFp (.misc (.smeZtOp (.ldiapp is64 wb rt rt2 rn))))
+    else
+      some (.vFp (.misc (.smeZtOp (.stilp is64 wb rt rt2 rn))))
   else if (w &&& 0x3F200C00) = 0x38200000 &&
       (let opc := field w 12 4; opc >= 9 && opc <= 11) then
     let opc := field w 12 4
