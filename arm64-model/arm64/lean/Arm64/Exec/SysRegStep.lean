@@ -418,6 +418,17 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .spmiidrEl1 => if spmSelectedImplemented m then spmiidrValue else 0
   | .spmdevarchEl1 => if spmSelectedImplemented m then spmdevarchValue else 0
   | .spmdevaffEl1 => if spmSelectedImplemented m then spmdevaffValue else 0
+  | .spmzrEl0 => 0
+  | .spmSpec .cgcr _ => 0
+  | .spmSpec kind n =>
+      let idx := spmCounterIndex m n
+      if !spmCounterImplemented m idx then 0
+      else match kind with
+        | .evcntr => spmCounterValue m idx
+        | .evtyper => spmEvTyperValue m idx
+        | .evfiltr => spmEvFiltrValue m idx
+        | .evfilt2r => spmEvFilt2RValue m idx
+        | .cgcr => 0
   | .iccIar0El1 => 1023
   | .iccEoir0El1 => 0
   | .iccIar1El1 => 1023
@@ -1265,8 +1276,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m.sys.fgt2.spmu with spmselrEl0 := v &&& spmSelrWritableMask } } } }
   | .spmcrEl0 =>
       if spmSelectedImplemented m then
-        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
-            { m.sys.fgt2.spmu with spmcrEl0 := v &&& spmcrWritableMask } } } }
+        let sp := m.sys.fgt2.spmu
+        let sp' := { sp with spmcrEl0 := v &&& spmcrWritableMask,
+                             spmevcntr :=
+                               if (v &&& 2) != 0 then List.replicate 4 0
+                               else sp.spmevcntr }
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu := sp' } } }
       else m
   | .spmcntensetEl0 =>
       if spmSelectedImplemented m then
@@ -1323,6 +1338,24 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
               spmrootcrEl3 := v &&& spmrootcrWritableMask } } } }
       else m
   | .spmcfgrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 => m
+  | .spmSpec .cgcr _ => m
+  | .spmzrEl0 =>
+      if spmSelectedImplemented m then
+        { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+            { m.sys.fgt2.spmu with
+              spmevcntr := spmZeroCounters m.sys.fgt2.spmu.spmevcntr
+                (v &&& spmCounterMask) } } } }
+      else m
+  | .spmSpec kind n =>
+      let idx := spmCounterIndex m n
+      if !spmCounterImplemented m idx then m
+      else if kind == .cgcr then m
+      else match kind with
+        | .evcntr => spmSetCounterValue m idx v
+        | .evtyper => spmSetEvTyperValue m idx v
+        | .evfiltr => spmSetEvFiltrValue m idx v
+        | .evfilt2r => spmSetEvFilt2RValue m idx v
+        | .cgcr => m
   | .erxgsrEl1 => m
   | .iccEoir0El1 =>
       let irq := v.toNat

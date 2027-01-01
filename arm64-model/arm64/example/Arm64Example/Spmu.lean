@@ -50,17 +50,46 @@ def spmEncodingSamples : List (SysRegId × UInt32) :=
   , (.spmovssetEl0, 0xD5339E60), (.spmscrEl1, 0xD5379EE0)
   , (.spmrootcrEl3, 0xD5369EE0), (.idAa64Dfr1El1, 0xD5380520) ]
 
+def spmWithCounters (m : MachineState) : MachineState :=
+  spmSetCounterValue (spmSetCounterValue (spmSetCounterValue
+    (spmSetCounterValue m 0 0x11) 1 0x22) 2 0x33) 3 0x44
+
+def spmPrep (m : MachineState) (w : UInt32) (x1 : UInt64 := 0) : MachineState :=
+  { m with cpu := { m.cpu with
+      pc := 0x2000
+      regs := m.cpu.regs.set (x 1) x1
+      mem := (m.cpu.mem.write32 0x2000 w).write32 0x2004 (encode .nop) } }
+
 theorem spmu_constants_encodings_and_id :
     spmEncodingSamples.all (fun p =>
       decide (SysRegId.code p.1 = p.2) &&
       decide (decode? (encode (.mrs (x 5) p.1)) = some (.mrs (x 5) p.1))) =
       true ∧
     encode (.msr .spmcrEl0 (x 1)) = 0xD5139C01 ∧
+    encode (.mrs (x 0) .spmzrEl0) = 0xD5339C80 ∧
+    encode (.msr .spmzrEl0 (x 1)) = 0xD5139C81 ∧
+    encode (.mrs (x 0) (.spmSpec .evcntr 0)) = 0xD533E000 ∧
+    encode (.msr (.spmSpec .evcntr 0) (x 1)) = 0xD513E001 ∧
+    encode (.mrs (x 0) (.spmSpec .evcntr 5)) = 0xD533E0A0 ∧
+    encode (.mrs (x 0) (.spmSpec .evtyper 5)) = 0xD533E2A0 ∧
+    encode (.mrs (x 0) (.spmSpec .evfiltr 15)) = 0xD533E5E0 ∧
+    encode (.mrs (x 0) (.spmSpec .evfilt2r 9)) = 0xD533E720 ∧
+    encode (.mrs (x 0) (.spmSpec .cgcr 1)) = 0xD5309D20 ∧
+    decode? 0xD5339C80 = some (.mrs (x 0) .spmzrEl0) ∧
+    decode? 0xD533E000 = some (.mrs (x 0) (.spmSpec .evcntr 0)) ∧
+    decode? 0xD533E0A0 = some (.mrs (x 0) (.spmSpec .evcntr 5)) ∧
+    decode? 0xD533E2A0 = some (.mrs (x 0) (.spmSpec .evtyper 5)) ∧
+    decode? 0xD533E5E0 = some (.mrs (x 0) (.spmSpec .evfiltr 15)) ∧
+    decode? 0xD533E720 = some (.mrs (x 0) (.spmSpec .evfilt2r 9)) ∧
+    decode? 0xD5309D20 = some (.mrs (x 0) (.spmSpec .cgcr 1)) ∧
     encode (.msr .spmaccessrEl1 (x 1)) = 0xD5109D61 ∧
     encode (.msr .spmrootcrEl3 (x 1)) = 0xD5169EE1 ∧
     decode? 0xD5139C01 = some (.msr .spmcrEl0 (x 1)) ∧
     decode? 0xD5109D61 = some (.msr .spmaccessrEl1 (x 1)) ∧
-    decode? 0xD5169EE1 = some (.msr .spmrootcrEl3 (x 1)) ∧
+    decode? 0xD5169EE1 = some (.msr .spmrootcrEl3 (x 1)) := by
+  native_decide
+
+theorem spmu_constants_and_fgt2_maps :
     mdcrEl2EnSpmBit = 0x8000 ∧
     dbgMdscrEnSpmBit = 0x400000000 ∧
     spmSelShift = 4 ∧ spmSelMask = 0x3F ∧ spmBankMask = 3 ∧
@@ -73,10 +102,10 @@ theorem spmu_constants_encodings_and_id :
     spmcfgrValue = 0x1FB1F03 ∧ spmiidrValue = 0x43B ∧
     spmdevarchValue = 0x4770143B ∧ spmdevaffValue = 0x80000000 ∧
     spmrootcrFgwte3Bit = 17 ∧ nv2SpmaccessrOffset = 0x8E8 ∧
-    readSysReg ({} : MachineState) .idAa64Dfr1El1 = 0x0000000100000000 ∧
-    ((({} : MachineState).idExt.idAa64Dfr1El1 >>> 32) &&& 0xF) = 1 ∧
+    readSysReg ({} : MachineState) .idAa64Dfr1El1 = 0x0000000200000000 ∧
+    ((({} : MachineState).idExt.idAa64Dfr1El1 >>> 32) &&& 0xF) = 2 ∧
     ((({} : MachineState).idExt.idAa64Dfr1El1) &&& 0xFF) = 0 ∧
-    Chip.neoverseN2.idExtRegs.idAa64Dfr1El1 = 0x0000000100000000 ∧
+    Chip.neoverseN2.idExtRegs.idAa64Dfr1El1 = 0x0000000200000000 ∧
     Chip.cortexA53.idExtRegs.idAa64Dfr1El1 = 0 ∧
     fgt2DebugReadBit? .spmcrEl0 = some 14 ∧
     fgt2DebugWriteBit? .spmcrEl0 = some 14 ∧
@@ -92,7 +121,15 @@ theorem spmu_constants_encodings_and_id :
     fgt2DebugWriteBit? .spmaccessrEl1 = some 15 ∧
     fgt2DebugReadBit? .spmovssetEl0 = some 13 ∧
     fgt2DebugReadBit? .spmintensetEl1 = some 12 ∧
-    fgt2DebugReadBit? .spmcntensetEl0 = some 11 := by
+    fgt2DebugReadBit? .spmcntensetEl0 = some 11 ∧
+    fgt2DebugReadBit? (.spmSpec .evcntr 0) = some 8 ∧
+    fgt2DebugWriteBit? (.spmSpec .evcntr 0) = some 8 ∧
+    fgt2DebugReadBit? (.spmSpec .evtyper 0) = some 9 ∧
+    fgt2DebugWriteBit? (.spmSpec .evtyper 0) = some 9 ∧
+    fgt2DebugReadBit? (.spmSpec .evfiltr 0) = some 9 ∧
+    fgt2DebugReadBit? (.spmSpec .evfilt2r 0) = some 9 ∧
+    fgt2DebugReadBit? (.spmSpec .cgcr 0) = some 17 ∧
+    fgt2DebugWriteBit? (.spmSpec .cgcr 0) = none := by
   native_decide
 
 theorem spmu_register_storage_masks_and_selection :
@@ -349,4 +386,88 @@ theorem spmu_rootcr_fgwte3_write_trap :
     rRd.cpu.getReg (x 0) = 0x80000008 ∧
     rWrOk.sys.currentEl = .el3 ∧ rWrOk.cpu.pc = 0x2004 ∧
     rWrOk.sys.fgt2.spmu.spmrootcrEl3 = 0xA := by
+  native_decide
+
+
+theorem spmu_counters_events_zero_and_access :
+    let m0 := spmWithCounters (spmState .el1 0)
+    let mType := writeSysReg m0 (.spmSpec .evtyper 1) 0xABCD
+    let mFilt := writeSysReg mType (.spmSpec .evfiltr 2) 0x1234
+    let mFilt2 := writeSysReg mFilt (.spmSpec .evfilt2r 3) 0x5678
+    let mOob := writeSysReg mFilt2 (.spmSpec .evcntr 4) 0x99
+    let mBank1 := spmSetCounterValue (spmState .el1 0 (selr := 1)) 0 0x55
+    let mBank1W := writeSysReg mBank1 (.spmSpec .evcntr 0) 0xAA
+    let mSel1 := spmSetCounterValue (spmState .el1 0 (selr := 0x10)) 0 0x77
+    let mSel1W := writeSysReg mSel1 (.spmSpec .evcntr 0) 0xAA
+    let rZero5 := spmRunWord (spmPrep m0 (encode (.msr .spmzrEl0 (x 1))) 0x5)
+    let mEl3Sel1 := spmSetCounterValue (spmState .el3 0 (selr := 0x10)) 0 0x77
+    let rZeroSel1 := spmRunWord (spmPrep mEl3Sel1
+      (encode (.msr .spmzrEl0 (x 1))) 0x1)
+    let rPReset := spmRunWord (spmPrep m0
+      (encode (.msr .spmcrEl0 (x 1))) 0x3)
+    let rTypeWr := spmRunWord (spmPrep (spmState .el1 0)
+      (encode (.msr (.spmSpec .evtyper 0) (x 1))) 0xCAFE)
+    let rCntRd := spmRunWord (spmPrep m0
+      (encode (.mrs (x 0) (.spmSpec .evcntr 2))))
+    let rEl0CntAcc1 := spmRunWord (spmState .el0
+      (encode (.mrs (x 0) (.spmSpec .evcntr 0))) 0 (acc1 := 0))
+    let rEl0CntFgt := spmRunWord (spmState .el0
+      (encode (.mrs (x 0) (.spmSpec .evcntr 0))) 0
+      (scr := scrFgten2Bit) (hdfgrtr2 := 0))
+    let rEl0TyperFgtOk := spmRunWord (spmState .el0
+      (encode (.mrs (x 0) (.spmSpec .evtyper 0))) 0
+      (scr := scrFgten2Bit) (hdfgrtr2 := (1 : UInt64) <<< 9))
+    let rEl0Cgcr := spmRunWord (spmState .el0
+      (encode (.mrs (x 0) (.spmSpec .cgcr 0))) 0)
+    let rEl1Cgcr := spmRunWord (spmState .el1
+      (encode (.mrs (x 0) (.spmSpec .cgcr 0))) 0)
+    let rEl1CgcrFgt := spmRunWord (spmState .el1
+      (encode (.mrs (x 0) (.spmSpec .cgcr 0))) 0
+      (scr := scrFgten2Bit) (hdfgrtr2 := 0))
+    readSysReg m0 (.spmSpec .evcntr 0) = 0x11 ∧
+    readSysReg m0 (.spmSpec .evcntr 1) = 0x22 ∧
+    readSysReg m0 (.spmSpec .evcntr 2) = 0x33 ∧
+    readSysReg m0 (.spmSpec .evcntr 3) = 0x44 ∧
+    spmCounterValue m0 0 = 0x11 ∧ spmCounterValue m0 3 = 0x44 ∧
+    readSysReg mType (.spmSpec .evtyper 1) = 0xABCD ∧
+    spmEvTyperValue mType 1 = 0xABCD ∧
+    readSysReg mFilt (.spmSpec .evfiltr 2) = 0x1234 ∧
+    spmEvFiltrValue mFilt 2 = 0x1234 ∧
+    readSysReg mFilt2 (.spmSpec .evfilt2r 3) = 0x5678 ∧
+    spmEvFilt2RValue mFilt2 3 = 0x5678 ∧
+    readSysReg mOob (.spmSpec .evcntr 4) = 0 ∧
+    (writeSysReg mFilt2 (.spmSpec .evtyper 4) 0x99).sys.fgt2.spmu ==
+      mFilt2.sys.fgt2.spmu ∧
+    readSysReg mBank1 (.spmSpec .evcntr 0) = 0 ∧
+    spmCounterValue mBank1W 0 = 0x55 ∧
+    readSysReg mBank1W (.spmSpec .evcntr 0) = 0 ∧
+    readSysReg mSel1 (.spmSpec .evcntr 0) = 0 ∧
+    spmCounterValue mSel1W 0 = 0x77 ∧
+    readSysReg m0 (.spmSpec .cgcr 0) = 0 ∧
+    readSysReg m0 (.spmSpec .cgcr 1) = 0 ∧
+    readSysReg m0 .spmzrEl0 = 0 ∧
+    spmCounterValue rZero5 0 = 0 ∧ spmCounterValue rZero5 1 = 0x22 ∧
+    spmCounterValue rZero5 2 = 0 ∧ spmCounterValue rZero5 3 = 0x44 ∧
+    readSysReg rZero5 .spmzrEl0 = 0 ∧
+    spmCounterValue rZeroSel1 0 = 0x77 ∧
+    spmCounterValue rPReset 0 = 0 ∧ spmCounterValue rPReset 3 = 0 ∧
+    readSysReg rPReset .spmcrEl0 = 0x1 ∧
+    rTypeWr.cpu.pc = 0x2004 ∧
+    spmEvTyperValue rTypeWr 0 = 0xCAFE ∧
+    rCntRd.cpu.pc = 0x2004 ∧ rCntRd.cpu.getReg (x 0) = 0x33 ∧
+    rEl0CntAcc1.sys.currentEl = .el1 ∧ rEl0CntAcc1.cpu.pc = 0x400400 ∧
+    rEl0CntAcc1.sys.esrEl1 =
+      esrForSysRegTrap (.spmSpec .evcntr 0) false (x 0) ∧
+    rEl0CntFgt.sys.currentEl = .el2 ∧ rEl0CntFgt.cpu.pc = 0x800400 ∧
+    rEl0CntFgt.sys.esrEl2 =
+      esrForSysRegTrap (.spmSpec .evcntr 0) false (x 0) ∧
+    rEl0TyperFgtOk.sys.currentEl = .el0 ∧
+    rEl0TyperFgtOk.cpu.pc = 0x2004 ∧
+    rEl0Cgcr.sys.currentEl = .el1 ∧ rEl0Cgcr.cpu.pc = 0x400400 ∧
+    rEl0Cgcr.sys.esrEl1 = esrForUndefinedInstruction ∧
+    rEl1Cgcr.sys.currentEl = .el1 ∧ rEl1Cgcr.cpu.pc = 0x2004 ∧
+    rEl1Cgcr.cpu.getReg (x 0) = 0 ∧
+    rEl1CgcrFgt.sys.currentEl = .el2 ∧ rEl1CgcrFgt.cpu.pc = 0x800400 ∧
+    rEl1CgcrFgt.sys.esrEl2 =
+      esrForSysRegTrap (.spmSpec .cgcr 0) false (x 0) := by
   native_decide

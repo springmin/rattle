@@ -184,6 +184,7 @@ pub data SysRegId : Type 0 where
   spmovssetEl0 : SysRegId
   spmscrEl1 : SysRegId
   spmrootcrEl3 : SysRegId
+  spmzrEl0 : SysRegId
   idAa64Dfr1El1 : SysRegId
   oslarEl1 : SysRegId
   oslsrEl1 : SysRegId
@@ -578,6 +579,7 @@ sysRegCode spmselrEl0 = 0xD5339CA0
 sysRegCode spmovssetEl0 = 0xD5339E60
 sysRegCode spmscrEl1 = 0xD5379EE0
 sysRegCode spmrootcrEl3 = 0xD5369EE0
+sysRegCode spmzrEl0 = 0xD5339C80
 sysRegCode idAa64Dfr1El1 = 0xD5380520
 sysRegCode oslarEl1 = 0xD5301080
 sysRegCode oslsrEl1 = 0xD5301180
@@ -2026,6 +2028,26 @@ abbrev pub spmrootcrFgwte3Bit : ℕ
 spmrootcrFgwte3Bit = 17
 abbrev pub nv2SpmaccessrOffset : ℕ
 nv2SpmaccessrOffset = 0x8E8
+abbrev pub spmevcntr0Code : ℕ
+spmevcntr0Code = 0xD533E000
+abbrev pub spmevcntr15Code : ℕ
+spmevcntr15Code = 0xD533E1E0
+abbrev pub spmevtyper0Code : ℕ
+spmevtyper0Code = 0xD533E200
+abbrev pub spmevtyper15Code : ℕ
+spmevtyper15Code = 0xD533E3E0
+abbrev pub spmevfiltr0Code : ℕ
+spmevfiltr0Code = 0xD533E400
+abbrev pub spmevfiltr15Code : ℕ
+spmevfiltr15Code = 0xD533E5E0
+abbrev pub spmevfilt2r0Code : ℕ
+spmevfilt2r0Code = 0xD533E600
+abbrev pub spmevfilt2r15Code : ℕ
+spmevfilt2r15Code = 0xD533E7E0
+abbrev pub spmcgcr0Code : ℕ
+spmcgcr0Code = 0xD5309D00
+abbrev pub spmcgcr1Code : ℕ
+spmcgcr1Code = 0xD5309D20
 abbrev pub mdcrEl2DebugMask : ℕ
 mdcrEl2DebugMask = 0x8000F00
 abbrev pub mdcrEl3DebugMask : ℕ

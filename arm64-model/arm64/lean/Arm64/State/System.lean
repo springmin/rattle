@@ -139,6 +139,10 @@ structure SpmuRegs where
   spmcntensetEl0 : UInt64 := 0
   spmintensetEl1 : UInt64 := 0
   spmovssetEl0 : UInt64 := 0
+  spmevcntr : List UInt64 := List.replicate 4 0
+  spmevtyper : List UInt64 := List.replicate 4 0
+  spmevfiltr : List UInt64 := List.replicate 4 0
+  spmevfilt2r : List UInt64 := List.replicate 4 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- FEAT_FGT2 coarse storage for the FGT2-controlled EL1/EL0 mask/alias and
@@ -346,7 +350,7 @@ structure IdExtRegs where
   idAa64Mmfr4El1 : UInt64 := 0
   idAa64Mmfr1El1 : UInt64 := 0x100000011114
   idAa64Mmfr2El1 : UInt64 := 0x11102111111
-  idAa64Dfr1El1 : UInt64 := 0x0000000100000000
+  idAa64Dfr1El1 : UInt64 := 0x0000000200000000
   idAa64Zfr0El1 : UInt64 := 0x0010000100111112
   idAa64Smfr0El1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
@@ -4753,7 +4757,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .pmccfiltrEl0 | .pmuserenrEl0
   | .pmicntrEl0 | .pmicfiltrEl0
   | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0 | .spmovsclrEl0
-  | .spmovssetEl0 | .spmselrEl0
+  | .spmovssetEl0 | .spmselrEl0 | .spmzrEl0 | .spmSpec .evcntr _ | .spmSpec .evtyper _
+  | .spmSpec .evfiltr _ | .spmSpec .evfilt2r _
   | .pmevcntr _ | .pmevtyper _ | .pmxevcntrEl0 | .pmxevtyperEl0
   | .amcrEl0 | .amcfgrEl0 | .amcgcrEl0 | .amuserenrEl0
   | .amcntenclr0El0 | .amcntenset0El0 | .amcntenclr1El0 | .amcntenset1El0
@@ -4775,7 +4780,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .erxAddrEl1 | .erxMisc0El1 | .erxMisc1El1 | .erxMisc2El1 | .erxMisc3El1
   | .erxPfGfEl1 | .erxPfGctlEl1 | .erxPfGcdnEl1
   | .spmaccessrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 | .spmcfgrEl1
-  | .spmintensetEl1 | .spmintenclrEl1 | .spmscrEl1
+  | .spmintensetEl1 | .spmintenclrEl1 | .spmscrEl1 | .spmSpec .cgcr _
   | .ccsidrEl1 | .clidrEl1 | .ccsidr2El1 | .csselrEl1 => .el1
   | .actlrEl1 | .ttbr0El1 | .ttbr1El1 | .sctlrEl1 | .sctlr2El1 | .tcrEl1 | .mairEl1 | .cpacrEl1 | .smcrEl1 | .smpriEl1
   | .tcr2El1 | .pirEl1 | .pire0El1 | .porEl1 | .s2porEl1
@@ -5086,6 +5091,9 @@ def fgt2DebugReadBit? : SysRegId → Option Nat
   | .spmintensetEl1 | .spmintenclrEl1 => some 12
   | .spmcntensetEl0 | .spmcntenclrEl0 => some 11
   | .spmselrEl0 => some 10
+  | .spmSpec .evtyper _ | .spmSpec .evfiltr _ | .spmSpec .evfilt2r _ => some 9
+  | .spmSpec .evcntr _ | .spmzrEl0 => some 8
+  | .spmSpec .cgcr _ => some 17
   | _ => none
 
 def fgt2DebugWriteBit? : SysRegId → Option Nat
@@ -5105,6 +5113,8 @@ def fgt2DebugWriteBit? : SysRegId → Option Nat
   | .spmintensetEl1 | .spmintenclrEl1 => some 12
   | .spmcntensetEl0 | .spmcntenclrEl0 => some 11
   | .spmselrEl0 => some 10
+  | .spmSpec .evtyper _ | .spmSpec .evfiltr _ | .spmSpec .evfilt2r _ => some 9
+  | .spmSpec .evcntr _ | .spmzrEl0 => some 8
   | _ => none
 
 def fgt2TrapBitSet (reg : UInt64) (bit : Nat) : Bool :=
@@ -5939,7 +5949,8 @@ def isSpmuReg : SysRegId → Bool
   | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1 | .spmcfgrEl1
   | .spmintensetEl1 | .spmintenclrEl1
   | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0 | .spmovsclrEl0
-  | .spmselrEl0 | .spmovssetEl0 | .spmscrEl1 | .spmrootcrEl3 => true
+  | .spmselrEl0 | .spmovssetEl0 | .spmscrEl1 | .spmrootcrEl3
+  | .spmzrEl0 | .spmSpec _ _ => true
   | _ => false
 
 def spmSelected (m : MachineState) : UInt64 :=
@@ -5947,6 +5958,65 @@ def spmSelected (m : MachineState) : UInt64 :=
 
 def spmSelectedImplemented (m : MachineState) : Bool :=
   spmSelected m == 0
+
+def spmBank (m : MachineState) : Nat :=
+  (m.sys.fgt2.spmu.spmselrEl0 &&& spmBankMask).toNat
+
+def spmCounterIndex (m : MachineState) (m0 : UInt32) : Nat :=
+  spmBank m * 16 + m0.toNat
+
+def spmCounterImplemented (m : MachineState) (idx : Nat) : Bool :=
+  spmSelectedImplemented m && idx < 4
+
+def spmCounterValue (m : MachineState) (idx : Nat) : UInt64 :=
+  m.sys.fgt2.spmu.spmevcntr.getD idx 0
+
+def spmEvTyperValue (m : MachineState) (idx : Nat) : UInt64 :=
+  m.sys.fgt2.spmu.spmevtyper.getD idx 0
+
+def spmEvFiltrValue (m : MachineState) (idx : Nat) : UInt64 :=
+  m.sys.fgt2.spmu.spmevfiltr.getD idx 0
+
+def spmEvFilt2RValue (m : MachineState) (idx : Nat) : UInt64 :=
+  m.sys.fgt2.spmu.spmevfilt2r.getD idx 0
+
+def spmSetCounterValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
+  if idx < 4 then
+    { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+        { m.sys.fgt2.spmu with
+          spmevcntr := pmuListSetAux m.sys.fgt2.spmu.spmevcntr idx v } } } }
+  else m
+
+def spmSetEvTyperValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
+  if idx < 4 then
+    { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+        { m.sys.fgt2.spmu with
+          spmevtyper := pmuListSetAux m.sys.fgt2.spmu.spmevtyper idx v } } } }
+  else m
+
+def spmSetEvFiltrValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
+  if idx < 4 then
+    { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+        { m.sys.fgt2.spmu with
+          spmevfiltr := pmuListSetAux m.sys.fgt2.spmu.spmevfiltr idx v } } } }
+  else m
+
+def spmSetEvFilt2RValue (m : MachineState) (idx : Nat) (v : UInt64) : MachineState :=
+  if idx < 4 then
+    { m with sys := { m.sys with fgt2 := { m.sys.fgt2 with spmu :=
+        { m.sys.fgt2.spmu with
+          spmevfilt2r := pmuListSetAux m.sys.fgt2.spmu.spmevfilt2r idx v } } } }
+  else m
+
+private def spmZeroCountersAux (mask : UInt64) : List UInt64 → Nat → List UInt64
+  | [], _ => []
+  | x :: xs, i =>
+      (if ((mask >>> UInt64.ofNat i) &&& 1) != 0 then 0 else x) ::
+        spmZeroCountersAux mask xs (i + 1)
+
+/-- Zero counters selected by a SPMZR_EL0 write mask. -/
+def spmZeroCounters (cs : List UInt64) (mask : UInt64) : List UInt64 :=
+  spmZeroCountersAux mask cs 0
 
 def spmAccessPair (reg sel : UInt64) : UInt64 :=
   if sel == 0 then reg &&& spmAccessrWritableMask else 0
@@ -5967,12 +6037,14 @@ def spmMdscrEnSpm (m : MachineState) : Bool :=
 
 def spmUsesAccessR1 : SysRegId → Bool
   | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0
-  | .spmovssetEl0 | .spmovsclrEl0 => true
+  | .spmovssetEl0 | .spmovsclrEl0 | .spmzrEl0
+  | .spmSpec .evcntr _ | .spmSpec .evtyper _
+  | .spmSpec .evfiltr _ | .spmSpec .evfilt2r _ => true
   | _ => false
 
 def spmUsesAccessR2 : SysRegId → Bool
   | .spmcrEl0 | .spmcntensetEl0 | .spmcntenclrEl0
-  | .spmovssetEl0 | .spmovsclrEl0
+  | .spmovssetEl0 | .spmovsclrEl0 | .spmzrEl0 | .spmSpec _ _
   | .spmintensetEl1 | .spmintenclrEl1
   | .spmcfgrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1
   | .spmscrEl1 => true
@@ -5994,6 +6066,7 @@ def spmUndefinedAccess (m : MachineState) (id : SysRegId)
     | .spmscrEl1 => m.sys.security != .secure || el == .el0
     | .spmcfgrEl1 | .spmiidrEl1 | .spmdevarchEl1 | .spmdevaffEl1
     | .spmintensetEl1 | .spmintenclrEl1 => el == .el0
+    | .spmSpec .cgcr _ => el == .el0
     | _ => false
 
 def spmTrapTarget (m : MachineState) (id : SysRegId)

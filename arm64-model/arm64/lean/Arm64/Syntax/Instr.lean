@@ -1116,6 +1116,11 @@ inductive BrbRecKind where
   | inf | src | tgt
 deriving DecidableEq, Repr, Inhabited
 
+/-- Parameterized FEAT_SPMU event/group register kind. -/
+inductive SpmRegKind where
+  | evcntr | evtyper | evfiltr | evfilt2r | cgcr
+deriving DecidableEq, Repr, Inhabited
+
 inductive SysRegId where
   | actlrEl1
   | parEl1
@@ -1188,6 +1193,7 @@ inductive SysRegId where
   | dbgwvr (n : UInt32) | dbgwcr (n : UInt32)
   | brbInj (kind : BrbRecKind)
   | brbRec (kind : BrbRecKind) (n : UInt32)
+  | spmSpec (kind : SpmRegKind) (n : UInt32)
   | pfarEl1 | erxgsrEl1 | rcwSmaskEl1
   | cpacrmaskEl1 | sctlrMaskEl1 | sctlr2MaskEl1 | tcrMaskEl1 | tcr2MaskEl1
   | cpacrAliasEl1 | sctlrAliasEl1 | sctlr2AliasEl1 | tcrAliasEl1 | tcr2AliasEl1
@@ -1245,7 +1251,7 @@ inductive SysRegId where
   | spmiidrEl1 | spmdevarchEl1 | spmdevaffEl1 | spmcfgrEl1
   | spmintensetEl1 | spmintenclrEl1
   | spmcrEl0 | spmcntensetEl0 | spmcntenclrEl0 | spmovsclrEl0 | spmselrEl0
-  | spmovssetEl0 | spmscrEl1 | spmrootcrEl3
+  | spmovssetEl0 | spmscrEl1 | spmrootcrEl3 | spmzrEl0
   | idAa64Dfr1El1
 deriving DecidableEq, Repr, Inhabited
 
@@ -1534,6 +1540,17 @@ def SysRegId.code : SysRegId → UInt32
   | .spmovssetEl0 => 0xD5339E60
   | .spmscrEl1 => 0xD5379EE0
   | .spmrootcrEl3 => 0xD5369EE0
+  | .spmzrEl0 => 0xD5339C80
+  | .spmSpec kind n =>
+      let base : UInt32 :=
+        match kind with
+        | .evcntr => 0xD533E000
+        | .evtyper => 0xD533E200
+        | .evfiltr => 0xD533E400
+        | .evfilt2r => 0xD533E600
+        | .cgcr => 0xD5309D00
+      let mask : UInt32 := if kind == .cgcr then 1 else 0xF
+      base + ((n &&& mask) <<< 5)
   | .idAa64Dfr1El1 => 0xD5380520
   | .oslarEl1 => 0xD5301080
   | .oslsrEl1 => 0xD5301180

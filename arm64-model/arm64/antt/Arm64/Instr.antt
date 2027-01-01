@@ -6153,7 +6153,7 @@ idAa64Dfr0BrbeShift = 52
 abbrev pub chipNeoverseN2Dfr0 : ℕ
 chipNeoverseN2Dfr0 = 0x0010000100000006
 abbrev pub chipNeoverseN2Dfr1 : ℕ
-chipNeoverseN2Dfr1 = 0x0000000100000000
+chipNeoverseN2Dfr1 = 0x0000000200000000
 
 -- FEAT_SPE v1.0 subset register codes, ID values, masks and trap bits.
 abbrev pub pmscrEl1Code : ℕ
