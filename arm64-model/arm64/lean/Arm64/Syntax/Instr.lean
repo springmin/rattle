@@ -2037,8 +2037,8 @@ inductive Instr where
   | rev16 (rd rn : Reg)
   | rev32 (rd rn : Reg)
   | rev (rd rn : Reg)
-  | mrs (rd : Reg) (id : SysRegId)
-  | msr (id : SysRegId) (rn : Reg)
+  | mrs (rd : Reg) (id : SysRegId) (wide : Bool := false)
+  | msr (id : SysRegId) (rn : Reg) (wide : Bool := false)
   | eret
   | b (imm26 : UInt32)
   | bl (imm26 : UInt32)

@@ -968,7 +968,7 @@ def VirtMachineState.timerAccessTrap? (v : VirtMachineState) :
     let tvtBit : UInt64 := (1 : UInt64) <<< 13
     let tvctBit : UInt64 := (1 : UInt64) <<< 14
     match decode? w with
-    | some (.mrs rt id) =>
+    | some (.mrs rt id _) =>
         match id with
         | .cntpctEl0 =>
             if (hctl &&& pctEnBit) == 0 then some (id, false, rt) else none
@@ -980,7 +980,7 @@ def VirtMachineState.timerAccessTrap? (v : VirtMachineState) :
             if (hctl &&& tvtBit) != 0 then some (id, false, rt) else none
         | .cntvCtlEl0 => if (hctl &&& tvtBit) != 0 then some (id, false, rt) else none
         | _ => none
-    | some (.msr id rt) =>
+    | some (.msr id rt _) =>
         match id with
         | .cntpCvalEl0 | .cntpTvalEl0 =>
             if (hctl &&& pcEnBit) == 0 then some (id, true, rt) else none
@@ -996,7 +996,7 @@ def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachine
   else
     let w := v.host.instructionWord
     match decode? w with
-    | some (.mrs rt .iccIar1El1) =>
+    | some (.mrs rt .iccIar1El1 _) =>
         if v.vgic.pendingNmiListIrq?.isSome || v.vgic.pendingNmi?.isSome ||
             v.vgic.pendingNmiVlpi?.isSome then
           let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt
@@ -1008,7 +1008,7 @@ def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachine
             match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
           let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
           some { v with host := { v.host with cpu := cpu }, vgic := gic' }
-    | some (.mrs rt .iccNmiar1El1) =>
+    | some (.mrs rt .iccNmiar1El1 _) =>
         if v.host.sys.currentEl == .el0 ||
             (v.host.sys.sctlrEl1 &&& sctlrNmiBit) == 0 then none
         else
@@ -1017,30 +1017,30 @@ def VirtMachineState.guestGicSysReg? (v : VirtMachineState) : Option VirtMachine
             match irq? with | some irq => UInt64.ofNat irq | none => intidSpurious.toUInt64
           let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
           some { v with host := { v.host with cpu := cpu }, vgic := gic' }
-    | some (.mrs rt .isrEl1) =>
+    | some (.mrs rt .isrEl1 _) =>
         let m := { v.host with gic := v.vgic, sys := { v.host.sys with hcrEl2 := v.el2.hcrEl2 } }
         let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt
           (isrEl1Value m)
         some { v with host := { v.host with cpu := cpu } }
-    | some (.msr .iccEoir1El1 rt) =>
+    | some (.msr .iccEoir1El1 rt _) =>
         let irq := (v.host.cpu.getReg rt).toNat
         let cpu := { v.host.cpu with pc := v.host.cpu.pc + 4 }
         let ichHcr := v.host.sys.ichHcrEl2
         some { v with host := { v.host with cpu := cpu },
                       vgic := v.vgic.afterGuestEoi ichHcr irq }
-    | some (.mrs rt .iccRprEl1) =>
+    | some (.mrs rt .iccRprEl1 _) =>
         let val : UInt64 := v.vgic.guestRunningPriority.toUInt64 |||
           (if v.vgic.activeNmi then iccRprNmiBit else 0)
         let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
         some { v with host := { v.host with cpu := cpu } }
-    | some (.mrs rt .iccHppir1El1) =>
+    | some (.mrs rt .iccHppir1El1 _) =>
         let val : UInt64 :=
           match v.vgic.guestHppir1? with
           | some irq => UInt64.ofNat irq
           | none => 1023
         let cpu := ({ v.host.cpu with pc := v.host.cpu.pc + 4 }).setReg rt val
         some { v with host := { v.host with cpu := cpu } }
-    | some (.msr .iccDirEl1 rt) =>
+    | some (.msr .iccDirEl1 rt _) =>
         let irq := (v.host.cpu.getReg rt).toNat
         let cpu := { v.host.cpu with pc := v.host.cpu.pc + 4 }
         let gic' := (v.vgic.deactivate irq).eoiListReg irq

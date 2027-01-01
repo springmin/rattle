@@ -3065,6 +3065,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
         | .pacFail _ _ =>
             IO.eprintln "arm64-run: PACFail exception encountered"
             return 1
+        | .sysRead128 _ _ _ =>
+            IO.eprintln "arm64-run: MRRS is not supported by the user-mode runner"
+            return 1
         | .sysRead s' rd id =>
             if id == .spsel || id == .currentEl || id == .spEl0 || id == .daif ||
                 id == .pan || id == .uao || id == .allint ||
@@ -3137,6 +3140,9 @@ private def runImage (vl : Nat) (chip : Chip) (img : Arm64User.Elf.Image) : IO U
               | none =>
                   IO.eprintln s!"arm64-run: unsupported MRS system register {repr id}"
                   return 1
+        | .sysWrite128 _ _ _ =>
+            IO.eprintln "arm64-run: MSRR is not supported by the user-mode runner"
+            return 1
         | .sysWrite s' id rn =>
             match id with
             | .spsel | .currentEl | .spEl0 | .daif | .rndr | .rndrrs

@@ -23,6 +23,8 @@ def run? (s : State) (fuel : Nat := 100000) : RunResult :=
     | .pacFail _ _ => .fault "PACFail requires the system-state executor"
     | .sysRead _ _ _ => .fault "MRS requires the system-state executor"
     | .sysWrite _ _ _ => .fault "MSR requires the system-state executor"
+    | .sysRead128 _ _ _ => .fault "MRRS requires the system-state executor"
+    | .sysWrite128 _ _ _ => .fault "MSRR requires the system-state executor"
     | .hvc _ _ => .fault "HVC requires the system-state executor"
     | .smc _ _ => .fault "SMC requires the system-state executor"
     | .tlbi _ _ _ _ => .fault "TLBI requires the system-state executor"

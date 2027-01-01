@@ -32,6 +32,8 @@ inductive Outcome where
   | pacFail (s : State) (syndrome : UInt32)
   | sysRead (s : State) (rd : Reg) (id : SysRegId)
   | sysWrite (s : State) (id : SysRegId) (rn : Reg)
+  | sysRead128 (s : State) (rd : Reg) (id : SysRegId)
+  | sysWrite128 (s : State) (id : SysRegId) (rn : Reg)
   | tlbi (s : State) (isVa isInner : Bool) (rt : Reg)
   | tlbiOp (s : State) (op2 : UInt32) (isInner : Bool) (rt : Reg)
   | dcZva (s : State) (rt : Reg)
@@ -11765,6 +11767,10 @@ def restoreOutcomeVl (vl : Nat) : Outcome → Outcome
   | .pacFail s syndrome => .pacFail { s with sve := { s.sve with vl := vl } } syndrome
   | .sysRead s rd id => .sysRead { s with sve := { s.sve with vl := vl } } rd id
   | .sysWrite s id rn => .sysWrite { s with sve := { s.sve with vl := vl } } id rn
+  | .sysRead128 s rd id =>
+      .sysRead128 { s with sve := { s.sve with vl := vl } } rd id
+  | .sysWrite128 s id rn =>
+      .sysWrite128 { s with sve := { s.sve with vl := vl } } id rn
   | .tlbi s isVa isInner rt =>
       .tlbi { s with sve := { s.sve with vl := vl } } isVa isInner rt
   | .tlbiOp s op2 isInner rt =>
@@ -15694,10 +15700,14 @@ def execCore (s : State) (i : Instr) : Outcome :=
       .running (next.setReg rd (rev32_64 (s.getReg rn)))
   | .rev rd rn =>
       .running (next.setReg rd (rev64 (s.getReg rn)))
-  | .mrs rd id =>
+  | .mrs rd id false =>
       .sysRead next rd id
-  | .msr id rn =>
+  | .mrs rd id true =>
+      .sysRead128 next rd id
+  | .msr id rn false =>
       .sysWrite next id rn
+  | .msr id rn true =>
+      .sysWrite128 next id rn
   | .eret =>
       .eret next
   | .b imm26 =>

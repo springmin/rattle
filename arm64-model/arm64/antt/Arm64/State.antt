@@ -994,8 +994,10 @@ abbrev pub scrApiBit : ℕ
 scrApiBit = 0x20000
 abbrev pub hcrxTmeaBit : ℕ
 hcrxTmeaBit = 0x1000
+abbrev pub hcrxD128enBit : ℕ
+hcrxD128enBit = 0x20000
 abbrev pub hcrxEl2ValidMask : ℕ
-hcrxEl2ValidMask = 0x5C0DFFF
+hcrxEl2ValidMask = 0x5C2DFFF
 abbrev pub hstrEl2ValidMask : ℕ
 hstrEl2ValidMask = 0x3FFFF
 abbrev pub sctlrNtwiBit : ℕ
@@ -1727,8 +1729,12 @@ abbrev pub scrFgtenBit : ℕ
 scrFgtenBit = 0x8000000
 abbrev pub hfgrtrEl2ValidMask : ℕ
 hfgrtrEl2ValidMask = 0xFFF7FFFFFFFFFFFF
+abbrev pub rcwMaskHiWritableMask : ℕ
+rcwMaskHiWritableMask = 0x9E7BF01FF8000000
 abbrev pub rcwMaskWritableMask : ℕ
 rcwMaskWritableMask = 0xFFEC00000003FFFE
+abbrev pub rcwSmaskHiWritableMask : ℕ
+rcwSmaskHiWritableMask = 0x9E7BF01FF8000000
 abbrev pub rcwSmaskWritableMask : ℕ
 rcwSmaskWritableMask = 0xFFFC00000003FFFE
 abbrev pub rmrEl3RrBit : ℕ
@@ -2394,12 +2400,14 @@ abbrev pub sctlr2CptmBit : ℕ
 sctlr2CptmBit = 0x800
 abbrev pub sctlr2Cptm0Bit : ℕ
 sctlr2Cptm0Bit = 0x1000
+abbrev pub sctlr2Enidcp128Bit : ℕ
+sctlr2Enidcp128Bit = 0x40
 abbrev pub sctlr2WritableMask : ℕ
-sctlr2WritableMask = 0x1E00
+sctlr2WritableMask = 0x1E40
 abbrev pub sctlr2EmecBit : ℕ
 sctlr2EmecBit = 2
 abbrev pub sctlr2El2WritableMask : ℕ
-sctlr2El2WritableMask = 0x1E02
+sctlr2El2WritableMask = 0x1E42
 abbrev pub sctlr2El3WritableMask : ℕ
 sctlr2El3WritableMask = 0x1E02
 abbrev pub cpaTopByteMask : ℕ
@@ -2665,6 +2673,8 @@ abbrev pub scrPienBit : ℕ
 scrPienBit = 0x200000000000
 abbrev pub scrD128enBit : ℕ
 scrD128enBit = 0x800000000000
+abbrev pub scrEnIdcp128Bit : ℕ
+scrEnIdcp128Bit = 0x80000000000000
 abbrev pub cpacrE0poeBit : ℕ
 cpacrE0poeBit = 0x20000000
 abbrev pub porWritableMask : ℕ

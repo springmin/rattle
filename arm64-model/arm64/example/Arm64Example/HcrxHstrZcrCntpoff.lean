@@ -15,12 +15,12 @@ def hzBase (el : ExceptionLevel) (hcr : UInt64) : MachineState :=
 
 theorem hcrx_hstr_masks_and_hxen_gate :
     hcrxTmeaBit = 0x1000 ∧
-    hcrxEl2ValidMask = 0x5C0DFFF ∧
+    hcrxEl2ValidMask = 0x5C2DFFF ∧
     hstrEl2ValidMask = 0x3FFFF ∧
     scrHxenBit = 0x4000000000 ∧
     scrEcvenBit = 0x10000000 ∧
     (let m := writeSysReg (hzBase .el2 0) .hcrxEl2 0xFFFFFFFFFFFFFFFF
-     m.sys.hcrxEl2 = 0x5C0DFFF ∧ readSysReg m .hcrxEl2 = 0x5C0DFFF) ∧
+     m.sys.hcrxEl2 = 0x5C2DFFF ∧ readSysReg m .hcrxEl2 = 0x5C2DFFF) ∧
     (let m := writeSysReg (hzBase .el2 0) .hstrEl2 0xFFFFFFFFFFFFFFFF
      m.sys.hstrEl2 = 0x3FFFF ∧ readSysReg m .hstrEl2 = 0x3FFFF) ∧
     isHcrxEl2Enabled (hzBase .el2 0) = false ∧

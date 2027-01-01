@@ -6243,8 +6243,12 @@ def encode (i : Instr) : UInt32 :=
   | .rev16 rd rn => oneSourceEncode 1 rd rn
   | .rev32 rd rn => oneSourceEncode 2 rd rn
   | .rev rd rn => oneSourceEncode 3 rd rn
-  | .mrs rd id => id.code ||| rd.val.toUInt32
-  | .msr id rn => (id.code &&& 0xFFDFFFFF) ||| rn.val.toUInt32
+  | .mrs rd id false => id.code ||| rd.val.toUInt32
+  | .mrs rd id true =>
+      (id.code ||| 0x00400000) ||| rd.val.toUInt32
+  | .msr id rn false => (id.code &&& 0xFFDFFFFF) ||| rn.val.toUInt32
+  | .msr id rn true =>
+      ((id.code &&& 0xFFDFFFFF) ||| 0x00400000) ||| rn.val.toUInt32
   | .eret => (0xD69F03E0 : UInt32)
   | .b imm26 => (0x14000000 : UInt32) ||| (imm26 &&& 0x03FFFFFF)
   | .bl imm26 => (0x94000000 : UInt32) ||| (imm26 &&& 0x03FFFFFF)

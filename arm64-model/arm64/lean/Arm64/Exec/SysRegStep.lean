@@ -2029,6 +2029,43 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
                         (takeAccessTrap { m with cpu := s } trap) 1)
                   | none =>
                       finishNormalStep m (writeSysReg { m with cpu := s } id (s.getReg rn))
+  | .sysRead128 s rd id =>
+      if sysReg128UndefinedAccess m id then
+        .running (tickAndService (raiseUndefinedInstruction { m with cpu := s }) 1)
+      else
+        match sysReg128TrapTarget m id false with
+        | .toEl2 =>
+            .running (tickAndService
+              (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
+                (esrForSysReg128Trap id false rd) 0) 1)
+        | .toEl3 =>
+            .running (tickAndService
+              (takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
+                (esrForSysReg128Trap id false rd) 0) 1)
+        | _ =>
+            let lo := readSysReg m id
+            let hi := readSysReg128High m id
+            let s' := (s.setReg rd lo).setReg (x (rd.val + 1)) hi
+            finishNormalStep m { m with cpu := s' }
+  | .sysWrite128 s id rn =>
+      if sysReg128UndefinedAccess m id then
+        .running (tickAndService (raiseUndefinedInstruction { m with cpu := s }) 1)
+      else
+        match sysReg128TrapTarget m id true with
+        | .toEl2 =>
+            .running (tickAndService
+              (takeExceptionToEl2 { m with cpu := s } .synchronous .lowerA64
+                (esrForSysReg128Trap id true rn) 0) 1)
+        | .toEl3 =>
+            .running (tickAndService
+              (takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
+                (esrForSysReg128Trap id true rn) 0) 1)
+        | _ =>
+            let lo := s.getReg rn
+            let hi := s.getReg (x (rn.val + 1))
+            let m1 := writeSysReg { m with cpu := s } id lo
+            let m2 := writeSysReg128High m1 id hi
+            finishNormalStep m m2
   | .tlbi s isVa isInner rt =>
       .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
   | .tlbiOp s op2 isInner rt =>

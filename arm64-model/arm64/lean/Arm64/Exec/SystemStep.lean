@@ -1493,8 +1493,8 @@ def accessTrapOfInstr? (m : MachineState) (i : Instr) : Option AccessTrap :=
         | .crc32 _ _ _ _ => false
         | .misc op => miscNeedsFa64 op
       if needsFa64 then checkFa64StreamingTarget m else none
-  | .mrs _ id => if id == .svcr then checkSmeEnabledTarget m else none
-  | .msr id _ => if id == .svcr then checkSmeEnabledTarget m else none
+  | .mrs _ id _ => if id == .svcr then checkSmeEnabledTarget m else none
+  | .msr id _ _ => if id == .svcr then checkSmeEnabledTarget m else none
   | _ => if instrNeedsFa64 i then checkFa64StreamingTarget m else none
 
 /-- Decode the current instruction and, if it is trapped before execution,
@@ -2028,6 +2028,8 @@ def stepSystem (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
       .running (advance (pacFailException m' syndrome))
   | .sysRead _ _ _ => .fault "MRS requires the extended system step"
   | .sysWrite _ _ _ => .fault "MSR requires the extended system step"
+  | .sysRead128 _ _ _ => .fault "MRRS requires the extended system step"
+  | .sysWrite128 _ _ _ => .fault "MSRR requires the extended system step"
   | .tlbi s isVa isInner rt =>
       .running (advance (executeTlbi m s isVa isInner rt))
   | .tlbiOp s op2 isInner rt =>

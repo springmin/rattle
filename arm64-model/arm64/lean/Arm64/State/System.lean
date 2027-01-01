@@ -575,6 +575,12 @@ structure SystemRegs where
   cntkctlEl1 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- Upper 64-bit halves of modeled 128-bit System registers (FEAT_SYSREG128). -/
+structure SysReg128State where
+  rcwMaskEl1Hi : UInt64 := 0
+  rcwSmaskEl1Hi : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- A processor core state paired with its EL1 system-register state and local devices. -/
 structure MachineState where
   cpu : State := {}
@@ -613,6 +619,8 @@ structure MachineState where
   /-- Minimum WFE* trap delay cycles from FEAT_TWED, or zero when not
       delayed (WFI, disabled TWEDEn, or no trap). -/
   lastWaitTrapDelay : UInt64 := 0
+  /-- Upper halves of 128-bit system registers. -/
+  sys128 : SysReg128State := {}
 deriving Inhabited
 
 /-- Instruction word for the current machine step (translated-fetch override
@@ -2057,6 +2065,7 @@ def scrTrndrBit : UInt64 := (1 : UInt64) <<< 40
 def scrEnscxtBit : UInt64 := (1 : UInt64) <<< 25
 def scrEntp2Bit : UInt64 := (1 : UInt64) <<< 41
 def scrD128enBit : UInt64 := (1 : UInt64) <<< 47
+def scrEnIdcp128Bit : UInt64 := (1 : UInt64) <<< 55
 def scrEnfpmBit : UInt64 := (1 : UInt64) <<< 50
 def scrAmvoffenBit : UInt64 := (1 : UInt64) <<< 35
 def scrTid3Bit : UInt64 := (1 : UInt64) <<< 22
@@ -2164,6 +2173,21 @@ def esrForSysInstrTrapWord (w : UInt32) : UInt32 :=
     (op1 <<< 14) ||| (crn <<< 10) ||| (rt <<< 5) |||
     (crm <<< 1) ||| dir
 
+/-- ESR_ELx syndrome for a trapped MRRS/MSRR 128-bit System register access
+    (EC=0x14, IL=1) with the 128-bit ISS layout (Rt at bits [9:6]). -/
+def esrForSysReg128Trap (id : SysRegId) (isWrite : Bool) (rt : Reg) : UInt32 :=
+  let code := id.code
+  let op0 := (code >>> 19) &&& 3
+  let op2 := (code >>> 5) &&& 7
+  let op1 := (code >>> 16) &&& 7
+  let crn := (code >>> 12) &&& 15
+  let crm := (code >>> 8) &&& 15
+  let rtbits := rt.val.toUInt32 &&& 31
+  let dir : UInt32 := if isWrite then 0 else 1
+  (0x52000000 : UInt32) ||| (op0 <<< 20) ||| (op2 <<< 17) |||
+    (op1 <<< 14) ||| (crn <<< 10) ||| (rtbits <<< 6) |||
+    (crm <<< 1) ||| dir
+
 /-- ESR_ELx for an EL0 MSR DAIFSet/DAIFClr trap when SCTLR_EL1.UMA=0.
     EC=0x18 with Op0=0, Op1=6/7, CRn=4, CRm=imm4, Rt=31. -/
 def esrForDaifImmTrap (isClr : Bool) (imm : UInt32) : UInt32 :=
@@ -2254,10 +2278,11 @@ def sctlr2CptaBit : UInt64 := (1 : UInt64) <<< 9
 def sctlr2Cpta0Bit : UInt64 := (1 : UInt64) <<< 10
 def sctlr2CptmBit : UInt64 := (1 : UInt64) <<< 11
 def sctlr2Cptm0Bit : UInt64 := (1 : UInt64) <<< 12
-def sctlr2WritableMask : UInt64 := 0x1E00
+def sctlr2Enidcp128Bit : UInt64 := (1 : UInt64) <<< 6
+def sctlr2WritableMask : UInt64 := 0x1E40
 /-- FEAT_MEC SCTLR2_EL2/EL3.EMEC bit 1 and their writable masks. -/
 def sctlr2EmecBit : UInt64 := (1 : UInt64) <<< 1
-def sctlr2El2WritableMask : UInt64 := 0x1E02
+def sctlr2El2WritableMask : UInt64 := 0x1E42
 def sctlr2El3WritableMask : UInt64 := 0x1E02
 
 /-- Writable/implemented FPMR fields: F8S1[2:0], F8S2[5:3], F8D[8:6],
@@ -2315,9 +2340,10 @@ def hcrxSctlr2enBit : UInt64 := (1 : UInt64) <<< 15
 def hcrxGcsenBit : UInt64 := (1 : UInt64) <<< 22
 def hcrxEnfpmBit : UInt64 := (1 : UInt64) <<< 23
 def hcrxPacmenBit : UInt64 := (1 : UInt64) <<< 24
+def hcrxD128enBit : UInt64 := (1 : UInt64) <<< 17
 def hcrxSrmaskenBit : UInt64 := (1 : UInt64) <<< 26
 
-def hcrxEl2ValidMask : UInt64 := 0x5C0DFFF
+def hcrxEl2ValidMask : UInt64 := 0x5C2DFFF
 
 /-- HSTR_EL2 modeled CP15 trap bits [15:0] plus TEE/TJDBX [17:16]. -/
 def hstrEl2ValidMask : UInt64 := 0x3FFFF
@@ -2330,6 +2356,9 @@ def hfgwtrEl2ValidMask : UInt64 := 0xFFF7BAFFE9DB39FB
     bits [49:18] and bit [0] are RES0; RCWMASK_EL1 bit [52] is RES0. -/
 def rcwMaskWritableMask : UInt64 := 0xFFEC00000003FFFE
 def rcwSmaskWritableMask : UInt64 := 0xFFFC00000003FFFE
+
+def rcwMaskHiWritableMask : UInt64 := 0x9E7BF01FF8000000
+def rcwSmaskHiWritableMask : UInt64 := 0x9E7BF01FF8000000
 
 /-- Reset management registers: RMR_EL3 RR bit, RAO/WI AA64 bit, and the
     implementation-defined aligned RVBAR_EL3 reset vector address. -/
@@ -7731,6 +7760,52 @@ def a32CompatUndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
 def a32BankedSpsrTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
   if isA32BankedSpsr id && m.sys.currentEl == .el1 &&
       (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
+  else .none
+
+/-- FEAT_SYSREG128 register support and traps for the implemented 128-bit
+    RCW mask views. -/
+def isSysReg128Supported : SysRegId → Bool
+  | .rcwMaskEl1 | .rcwSmaskEl1 => true
+  | _ => false
+
+def sysReg128UndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
+  if !isSysReg128Supported id then true
+  else m.sys.currentEl == .el0
+
+def readSysReg128High (m : MachineState) (id : SysRegId) : UInt64 :=
+  match id with
+  | .rcwMaskEl1 => m.sys128.rcwMaskEl1Hi &&& rcwMaskHiWritableMask
+  | .rcwSmaskEl1 => m.sys128.rcwSmaskEl1Hi &&& rcwSmaskHiWritableMask
+  | _ => 0
+
+def writeSysReg128High (m : MachineState) (id : SysRegId)
+    (hi : UInt64) : MachineState :=
+  match id with
+  | .rcwMaskEl1 => { m with sys128 := { m.sys128 with
+      rcwMaskEl1Hi := hi &&& rcwMaskHiWritableMask } }
+  | .rcwSmaskEl1 => { m with sys128 := { m.sys128 with
+      rcwSmaskEl1Hi := hi &&& rcwSmaskHiWritableMask } }
+  | _ => m
+
+def sysReg128TrapTarget (m : MachineState) (id : SysRegId)
+    (isWrite : Bool) : SysRegTrapTarget :=
+  let el := m.sys.currentEl
+  if !isSysReg128Supported id || el == .el3 then .none
+  else if el == .el1 then
+    let fgtTraps :=
+      if id == .rcwMaskEl1 then
+        fgtActive m && fgtSystemRegTrapBit m id isWrite
+      else
+        fgt2Active m && fgt2SystemRegTrapBit m id isWrite
+    if fgtTraps then .toEl2
+    else if (effectiveHcrxEl2 m &&& hcrxD128enBit) == 0 then .toEl2
+    else if (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
+    else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+    else .none
+  else if el == .el2 then
+    if (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
+    else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+    else .none
   else .none
 
 def sysRegTrapTargetBase (m : MachineState) (id : SysRegId)
