@@ -1325,6 +1325,9 @@ def encode (i : Instr) : UInt32 :=
                 | .orr => 0x25804000
                 | .eor => 0x25004200
                 | .bic => 0x25004010
+                | .nand => 0x25804210
+                | .nor => 0x25804200
+                | .orn => 0x25804010
               base ||| ((pm &&& 0xF) <<< 16) ||| ((pg &&& 0xF) <<< 10)
                 ||| ((pn &&& 0xF) <<< 5) ||| (pd &&& 0xF)
           | .svePredPerm kind bits pd pn pm =>
@@ -4184,6 +4187,18 @@ def encode (i : Instr) : UInt32 :=
                   (0x33000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) |||
                     ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
                     rd.val.toUInt32
+              | .svePredLogicSetFlags op pd pg pn pm =>
+                  let base : UInt32 :=
+                    match op with
+                    | .and => 0x25404000
+                    | .orr => 0x25C04000
+                    | .eor => 0x25404200
+                    | .bic => 0x25404010
+                    | .nand => 0x25C04210
+                    | .nor => 0x25C04200
+                    | .orn => 0x25C04010
+                  base ||| ((pm &&& 0xF) <<< 16) ||| ((pg &&& 0xF) <<< 10)
+                    ||| ((pn &&& 0xF) <<< 5) ||| (pd &&& 0xF)
               | .svePredBreak kind pd pg pn pm =>
                   let base : UInt32 :=
                     match kind with

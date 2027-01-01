@@ -5721,17 +5721,33 @@ def decode? (w : UInt32) : Option Instr :=
     let pd := field w 0 4
     some (.vFp (.misc (.smeZtOp (.svePredBreak kind pd
       (field w 10 4) (field w 5 4) pd))))
-  else if (w &&& 0xFFF0C210) = 0x25004000 || (w &&& 0xFFF0C210) = 0x25804000
-      || (w &&& 0xFFF0C210) = 0x25004200 || (w &&& 0xFFF0C210) = 0x25004010 then
-    let fixed := w &&& 0xFFF0C210
+  else if (w &&& 0xFFB0C210) = 0x25004000 ||
+      (w &&& 0xFFB0C210) = 0x25804000 ||
+      (w &&& 0xFFB0C210) = 0x25004200 ||
+      (w &&& 0xFFB0C210) = 0x25804200 ||
+      (w &&& 0xFFB0C210) = 0x25004010 ||
+      (w &&& 0xFFB0C210) = 0x25804010 ||
+      (w &&& 0xFFB0C210) = 0x25804210 then
+    let fixed := w &&& 0xFFB0C210
     let op? : Option SvePredLogicKind :=
       if fixed = 0x25004000 then some .and
       else if fixed = 0x25804000 then some .orr
       else if fixed = 0x25004200 then some .eor
-      else some .bic
+      else if fixed = 0x25804200 then some .nor
+      else if fixed = 0x25004010 then some .bic
+      else if fixed = 0x25804010 then some .orn
+      else some .nand
     match op? with
-    | some op => some (.vFp (.misc (.svePredLogic op
-        (field w 0 4) (field w 10 4) (field w 5 4) (field w 16 4))))
+    | some op =>
+        let pd := field w 0 4
+        let pg := field w 10 4
+        let pn := field w 5 4
+        let pm := field w 16 4
+        if ((w >>> 22) &&& (1 : UInt32)) != 0 then
+          some (.vFp (.misc (.smeZtOp (.svePredLogicSetFlags op
+            pd pg pn pm))))
+        else
+          some (.vFp (.misc (.svePredLogic op pd pg pn pm)))
     | none => none
   else if (w &&& 0xFF3EE000) = 0x4408A000 then
     let sz := field w 22 2

@@ -5794,6 +5794,9 @@ def svePredLogicApply (op : SvePredLogicKind) (pg pn pm : PReg) (vl : Nat) : PRe
     | .orr => n.bitOr m
     | .eor => n.bitXor m
     | .bic => n.bitAndNot m
+    | .nand => full.bitAndNot (n.bitAnd m)
+    | .nor => full.bitAndNot (n.bitOr m)
+    | .orn => n.bitOr (full.bitAndNot m)
   g.bitAnd r
 
 def svePredCopyGroup (src acc : PReg) (eb srcGroup dstGroup : Nat) : PReg :=
@@ -11995,6 +11998,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.vFp8Fmlall _ _ _ _ _ _) => true
   | .smeZtOp (.vUnsignedEstimate _ _ _ _) => true
   | .smeZtOp (.svePredBreak _ _ _ _ _) => true
+  | .smeZtOp (.svePredLogicSetFlags _ _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -14004,6 +14008,13 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .vUnsignedEstimate isSqrt q vd vn =>
                   .running { next with fp :=
                     vUnsignedEstimateResult isSqrt q vd vn s.fp }
+              | .svePredLogicSetFlags op pd pg pn pm =>
+                  let pgr := s.sve.getP pg.toNat
+                  let r := svePredLogicApply op pgr (s.sve.getP pn.toNat)
+                    (s.sve.getP pm.toNat) s.sve.vl
+                  let flags := svePredTestFlags pgr r 8 s.sve.vl
+                  .running { next with
+                    sve := s.sve.setP pd.toNat r, flags := flags }
               | .svePredBreak kind pd pg pn pm =>
                   let pgr := s.sve.getP pg.toNat
                   let pnr := s.sve.getP pn.toNat

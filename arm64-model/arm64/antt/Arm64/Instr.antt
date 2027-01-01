@@ -86,6 +86,9 @@ pub data SvePredLogicKind : Type 0 where
   orr : SvePredLogicKind
   eor : SvePredLogicKind
   bic : SvePredLogicKind
+  nand : SvePredLogicKind
+  nor : SvePredLogicKind
+  orn : SvePredLogicKind
 
 pub data SveSqxtnKind : Type 0 where
   sqxtn : SveSqxtnKind
@@ -613,6 +616,7 @@ pub data Instr : Type 0 where
   sveMovPredImm : ℕ → Reg → ℕ → Bool → ℕ → Instr
   sveMovPredGpr : ℕ → Reg → Reg → ℕ → Instr
   svePredLogic : SvePredLogicKind → ℕ → ℕ → ℕ → ℕ → Instr
+  svePredLogicSetFlags : SvePredLogicKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
   svePredRev : ℕ → ℕ → ℕ → Instr
   sveBrk : Bool → ℕ → ℕ → ℕ → Instr
@@ -6988,3 +6992,29 @@ abbrev pub brkpaFamilyMask : ℕ
 brkpaFamilyMask = 0xFFB0C200
 abbrev pub brknFamilyMask : ℕ
 brknFamilyMask = 0xFFBFC210
+
+-- SVE predicate logical encodings and masks (including NAND/NOR/ORN and S variants).
+abbrev pub svePredLogicMask : ℕ
+svePredLogicMask = 0xFFB0C210
+abbrev pub svePredLogicAndBase : ℕ
+svePredLogicAndBase = 0x25004000
+abbrev pub svePredLogicOrrBase : ℕ
+svePredLogicOrrBase = 0x25804000
+abbrev pub svePredLogicEorBase : ℕ
+svePredLogicEorBase = 0x25004200
+abbrev pub svePredLogicBicBase : ℕ
+svePredLogicBicBase = 0x25004010
+abbrev pub svePredLogicNandBase : ℕ
+svePredLogicNandBase = 0x25804210
+abbrev pub svePredLogicNorBase : ℕ
+svePredLogicNorBase = 0x25804200
+abbrev pub svePredLogicOrnBase : ℕ
+svePredLogicOrnBase = 0x25804010
+abbrev pub svePredLogicFlagsBit : ℕ
+svePredLogicFlagsBit = 0x00400000
+abbrev pub svePredLogicAndsEncoding : ℕ
+svePredLogicAndsEncoding = 0x25434440
+abbrev pub svePredLogicNandEncoding : ℕ
+svePredLogicNandEncoding = 0x25834650
+abbrev pub svePredLogicNotsEncoding : ℕ
+svePredLogicNotsEncoding = 0x25414640

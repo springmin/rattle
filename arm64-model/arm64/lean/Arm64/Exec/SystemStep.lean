@@ -1261,6 +1261,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
             (checkFpEnabledTarget m)
       | .vUnsignedEstimate _ _ _ _ => checkFpEnabledTarget m
       | .svePredBreak _ _ _ _ _ => checkSveEnabledTarget m
+      | .svePredLogicSetFlags _ _ _ _ _ => checkSveEnabledTarget m
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none

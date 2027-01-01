@@ -139,6 +139,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive SvePredLogicKind where
   | and | orr | eor | bic
+  | nand | nor | orn
 deriving DecidableEq, Repr, Inhabited
 
 inductive SvePredBreakKind where
@@ -847,6 +848,8 @@ inductive SmeZtOp where
   | vFp8Fmlall (isElem : Bool) (sel index : UInt32) (vd vn vm : Reg)
   | vUnsignedEstimate (isSqrt q : Bool) (vd vn : Reg)
   | svePredBreak (kind : SvePredBreakKind) (pd pg pn pm : UInt32)
+  | svePredLogicSetFlags (op : SvePredLogicKind)
+      (pd pg pn pm : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where
