@@ -838,6 +838,7 @@ inductive SmeZtOp where
   | trcit (rt : Reg)
   | bfm (rd rn : Reg) (immr imms : UInt32)
   | bfmW (rd rn : Reg) (immr imms : UInt32)
+  | fnmul (bits : UInt32) (rd rn rm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where

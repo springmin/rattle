@@ -484,6 +484,7 @@ pub data Instr : Type 0 where
   trcit : Reg → Instr
   bfm : Reg → Reg → ℕ → ℕ → Instr
   bfmW : Reg → Reg → ℕ → ℕ → Instr
+  fnmul : ℕ → Reg → Reg → Reg → Instr
   dcZva : Reg → Instr
   dcSetWay : ℕ → Reg → Instr
   fmovGprToH : Bool → Reg → Reg → Instr
@@ -6898,3 +6899,19 @@ abbrev pub bfmWEncoding : ℕ
 bfmWEncoding = 0x330620A4
 abbrev pub bfmWBfcEncoding : ℕ
 bfmWBfcEncoding = 0x331C1FEB
+
+-- Scalar FNMUL H/S/D multiply-negate encodings and masks.
+abbrev pub fnmulMask : ℕ
+fnmulMask = 0xFFE0FC00
+abbrev pub fnmulSBase : ℕ
+fnmulSBase = 0x1E208800
+abbrev pub fnmulDBase : ℕ
+fnmulDBase = 0x1E608800
+abbrev pub fnmulHBase : ℕ
+fnmulHBase = 0x1EE08800
+abbrev pub fnmulSEncoding : ℕ
+fnmulSEncoding = 0x1E228820
+abbrev pub fnmulDEncoding : ℕ
+fnmulDEncoding = 0x1E628820
+abbrev pub fnmulHEncoding : ℕ
+fnmulHEncoding = 0x1EE28820

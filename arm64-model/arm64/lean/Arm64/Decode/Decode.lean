@@ -2352,6 +2352,9 @@ def decodeScalarH? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE0FC00) = 0x1EE00800 then
     some (.vFp (.misc (.smeZtOp (.vFpScalarH .fmul
       (regField w 0) (regField w 5) (regField w 16) (x 0)))))
+  else if (w &&& 0xFFE0FC00) = 0x1EE08800 then
+    some (.vFp (.misc (.smeZtOp (.fnmul 16
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFE0FC00) = 0x1EE01800 then
     some (.vFp (.misc (.smeZtOp (.vFpScalarH .fdiv
       (regField w 0) (regField w 5) (regField w 16) (x 0)))))
@@ -6552,6 +6555,9 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fsubS (regField w 0) (regField w 5) (regField w 16))
   else if (w &&& 0xFFE0FC00) = 0x1E200800 then
     some (.fmulS (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E208800 then
+    some (.vFp (.misc (.smeZtOp (.fnmul 32
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFE0FC00) = 0x1E201800 then
     some (.fdivS (regField w 0) (regField w 5) (regField w 16))
   else if (w &&& 0xFFE0FC00) = 0x1E204800 then
@@ -6694,6 +6700,9 @@ def decode? (w : UInt32) : Option Instr :=
     some (.fsub (regField w 0) (regField w 5) (regField w 16))
   else if (w &&& 0xFFE0FC00) = 0x1E600800 then
     some (.fmul (regField w 0) (regField w 5) (regField w 16))
+  else if (w &&& 0xFFE0FC00) = 0x1E608800 then
+    some (.vFp (.misc (.smeZtOp (.fnmul 64
+      (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFFE0FC00) = 0x1E601800 then
     some (.fdiv (regField w 0) (regField w 5) (regField w 16))
   else if (w &&& 0xFFFFFC00) = 0x1E60C000 then

@@ -4184,6 +4184,17 @@ def encode (i : Instr) : UInt32 :=
                   (0x33000000 : UInt32) ||| ((immr &&& 0x3F) <<< 16) |||
                     ((imms &&& 0x3F) <<< 10) ||| (rn.val.toUInt32 <<< 5) |||
                     rd.val.toUInt32
+              | .fnmul bits rd rn rm =>
+                  if bits == 16 then
+                    (0x1EE08800 : UInt32) ||| (rm.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+                  else if bits == 32 then
+                    (0x1E208800 : UInt32) ||| (rm.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+                  else if bits == 64 then
+                    (0x1E608800 : UInt32) ||| (rm.val.toUInt32 <<< 16) |||
+                      (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
+                  else 0
               | .tlbip isVa isInner rt rt2 =>
                   if !tlbipPairValid rt rt2 then 0
                   else

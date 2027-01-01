@@ -11817,6 +11817,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.trcit _) => false
   | .smeZtOp (.bfm _ _ _ _) => false
   | .smeZtOp (.bfmW _ _ _ _) => false
+  | .smeZtOp (.fnmul _ _ _ _) => true
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13819,6 +13820,25 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .running (next.setReg rd
                     (bfmValue32 (s.getReg rd).toUInt32 (s.getReg rn).toUInt32
                       immr imms).toUInt64)
+              | .fnmul bits rd rn rm =>
+                  if bits == 16 then
+                    let prod := fp16MulLane (s.fp.getH rn).toUInt64
+                      (s.fp.getH rm).toUInt64
+                    let out := (prod ^^^ (0x8000 : UInt64)) &&& 0xFFFF
+                    let v : VReg := { lo := out, hi := 0 }
+                    .running { next with fp := s.fp.setV rd v }
+                  else if bits == 32 then
+                    let prod := bitsFloat32
+                      (float32Bits (s.fp.getS rn) * float32Bits (s.fp.getS rm))
+                    let fp' := s.fp.setS rd (prod ^^^ (0x80000000 : UInt32))
+                    .running { next with fp := fp' }
+                  else if bits == 64 then
+                    let prod := bitsFloat
+                      (floatBits (s.fp.getD rn) * floatBits (s.fp.getD rm))
+                    let fp' := s.fp.setD rd
+                      (prod ^^^ (0x8000000000000000 : UInt64))
+                    .running { next with fp := fp' }
+                  else .running next
               | .unprivExclStore bits release ws rt rn =>
                   let addr := s.getReg rn true
                   let bytes := (bits / 8).toNat
