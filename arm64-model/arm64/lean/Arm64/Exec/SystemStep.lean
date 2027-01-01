@@ -1191,6 +1191,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .setf _ _ => none
       | .ldiapp _ _ _ _ _ => none
       | .stilp _ _ _ _ _ => none
+      | .unprivAtomicOp _ _ _ _ _ _ _ => none
       | .ldapr _ _ _ => none
       | .ldapur _ _ _ _ _ _ => none
       | .stlur _ _ _ _ => none

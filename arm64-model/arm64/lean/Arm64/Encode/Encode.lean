@@ -4042,6 +4042,19 @@ def encode (i : Instr) : UInt32 :=
                       (0x38200000 : UInt32) ||| common |||
                         (rs.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
                         (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
+              | .unprivAtomicOp bits op acquire release rs rt rn =>
+                  let sz : UInt32 := if bits == 64 then 1 else 0
+                  let opc : UInt32 :=
+                    match op with
+                    | .ldadd => 0
+                    | .ldclr => 1
+                    | .ldset => 3
+                    | _ => 0
+                  (0x19200400 : UInt32) ||| (sz <<< 30) |||
+                    (if acquire then (0x00800000 : UInt32) else 0) |||
+                    (if release then (0x00400000 : UInt32) else 0) |||
+                    (rs.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
+                    (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .ldiapp is64 postindex rt rt2 rn =>
                   if rt.val >= 32 || rt2.val >= 32 || rn.val >= 32 then 0
                   else

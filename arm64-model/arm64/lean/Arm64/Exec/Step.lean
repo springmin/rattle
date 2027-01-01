@@ -11739,6 +11739,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.setf _ _) => false
   | .smeZtOp (.ldiapp _ _ _ _ _) => false
   | .smeZtOp (.stilp _ _ _ _ _) => false
+  | .smeZtOp (.unprivAtomicOp _ _ _ _ _ _ _) => false
   | .smeZtOp _ => true
   | .smeAddZa _ _ _ _ _ => true
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => true
@@ -13646,6 +13647,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let next1 :=
                     if preindex then next.setReg rn addr true else next
                   .running { next1 with mem := mem2 }
+              | .unprivAtomicOp bits op acquire release rs rt rn =>
+                  let addr := s.getReg rn true
+                  let bytes := (bits / 8).toNat
+                  let mask := laneMaskN bits.toNat
+                  let old := readLeAux s.mem addr bytes 0
+                  let operand := s.getReg rs &&& mask
+                  let newVal : UInt64 :=
+                    match op with
+                    | .ldadd => (old + operand) &&& mask
+                    | .ldclr => (old &&& ~~~operand) &&& mask
+                    | .ldset => (old ||| operand) &&& mask
+                    | _ => old
+                  let mem' := writeLeAux s.mem addr newVal bytes 0
+                  .running { (next.setReg rt old) with mem := mem' }
               | .rmif shift mask rn =>
                   let x := ror64 (s.getReg rn) shift.toNat
                   let f := next.flags

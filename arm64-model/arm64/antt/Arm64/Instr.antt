@@ -497,6 +497,7 @@ pub data Instr : Type 0 where
   structGroup : Bool → ℕ → VecSize → Bool → Reg → Reg → Reg → Instr
   structReplicate : ℕ → VecSize → Bool → Reg → Reg → Reg → Instr
   atomicOp : ℕ → AtomicOp → Bool → Bool → Reg → Reg → Reg → Instr
+  unprivAtomicOp : ℕ → AtomicOp → Bool → Bool → Reg → Reg → Reg → Instr
   atomicCas : ℕ → Bool → Bool → Reg → Reg → Reg → Instr
   svePtrue : Bool → ℕ → ℕ → ℕ → Instr
   sveMovGpr : ℕ → Reg → Reg → Instr
@@ -6550,3 +6551,49 @@ abbrev pub stilpPreEncoding : ℕ
 stilpPreEncoding = 0xD9020861
 abbrev pub stilpWEncoding : ℕ
 stilpWEncoding = 0x99021861
+
+-- FEAT_LSUI unprivileged atomic LDTADD/LDTCLR/LDTSET encodings and masks.
+abbrev pub lsuiAtomicBase : ℕ
+lsuiAtomicBase = 0x19200400
+abbrev pub lsuiAtomicMask : ℕ
+lsuiAtomicMask = 0xBF20CC00
+abbrev pub lsuiAtomicSizeBit : ℕ
+lsuiAtomicSizeBit = 0x40000000
+abbrev pub lsuiAtomicAcquireBit : ℕ
+lsuiAtomicAcquireBit = 0x00800000
+abbrev pub lsuiAtomicReleaseBit : ℕ
+lsuiAtomicReleaseBit = 0x00400000
+abbrev pub lsuiAtomicOpShift : ℕ
+lsuiAtomicOpShift = 12
+abbrev pub lsuiAtomicAddOp : ℕ
+lsuiAtomicAddOp = 0
+abbrev pub lsuiAtomicClrOp : ℕ
+lsuiAtomicClrOp = 1
+abbrev pub lsuiAtomicSetOp : ℕ
+lsuiAtomicSetOp = 3
+abbrev pub lsuiAtomicRsShift : ℕ
+lsuiAtomicRsShift = 16
+abbrev pub lsuiAtomicRnShift : ℕ
+lsuiAtomicRnShift = 5
+abbrev pub ldtaddWEncoding : ℕ
+ldtaddWEncoding = 0x19210462
+abbrev pub ldtaddXEncoding : ℕ
+ldtaddXEncoding = 0x59210462
+abbrev pub ldtaddaXEncoding : ℕ
+ldtaddaXEncoding = 0x59A10462
+abbrev pub ldtaddlXEncoding : ℕ
+ldtaddlXEncoding = 0x59610462
+abbrev pub ldtaddalXEncoding : ℕ
+ldtaddalXEncoding = 0x59E10462
+abbrev pub ldtclrWEncoding : ℕ
+ldtclrWEncoding = 0x19211462
+abbrev pub ldtsetXEncoding : ℕ
+ldtsetXEncoding = 0x59213462
+abbrev pub sttaddWEncoding : ℕ
+sttaddWEncoding = 0x1921047F
+abbrev pub sttaddlXEncoding : ℕ
+sttaddlXEncoding = 0x5961047F
+abbrev pub sttclrXEncoding : ℕ
+sttclrXEncoding = 0x5921147F
+abbrev pub sttsetXEncoding : ℕ
+sttsetXEncoding = 0x5921347F

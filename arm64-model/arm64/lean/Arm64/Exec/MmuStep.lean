@@ -422,6 +422,24 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
             match mmuStoreSizedPriv m va (m.cpu.getReg rt) (bits.toNat / 8) priv with
             | .ok _ m' => mmuNextOk m' pc
             | .fault m' _ => .running m'
+    | some (.vFp (.misc (.smeZtOp (.unprivAtomicOp bits op acquire release rs rt rn)))) =>
+        let va := m.cpu.getReg rn true
+        let bytes := bits.toNat / 8
+        let mask := laneMaskN bits.toNat
+        let priv := unprivAccessPrivilege m
+        match mmuLoadSizedPriv m va bytes priv with
+        | .ok old m1 =>
+            let operand := m1.cpu.getReg rs &&& mask
+            let newVal : UInt64 :=
+              match op with
+              | .ldadd => (old + operand) &&& mask
+              | .ldclr => (old &&& ~~~operand) &&& mask
+              | .ldset => (old ||| operand) &&& mask
+              | _ => old
+            match mmuStoreSizedPriv m1 va newVal bytes priv with
+            | .ok _ m2 => mmuNextOk (m2.setReg rt old) pc
+            | .fault m2 _ => .running m2
+        | .fault m1 _ => .running m1
     | some (.vFp (.misc (.smeZtOp (.mops kind stage options rd rs rn)))) =>
         match mopsExecStageMmu m kind stage options rd rs rn with
         | .ok m' =>

@@ -801,6 +801,8 @@ inductive SmeZtOp where
   | setf (is16 : Bool) (rn : Reg)
   | ldiapp (is64 postindex : Bool) (rt rt2 rn : Reg)
   | stilp (is64 preindex : Bool) (rt rt2 rn : Reg)
+  | unprivAtomicOp (bits : UInt32) (op : AtomicOp) (acquire release : Bool)
+      (rs rt rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where
