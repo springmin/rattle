@@ -748,9 +748,9 @@ private def bitsAbove (v : UInt64) (width : Nat) : Bool :=
   if width >= 64 then false else (v >>> UInt64.ofNat width) != 0
 
 /-- Compute the initial stage-1/stage-2 D128 translation table base from a
-    TTBR/VTTBR value, including the initial-table alignment. The 64-bit model
-    TTBR fields carry OA[47:5]; OA[55:48] is zero in the modelled 64-bit
-    TTBR register (the 128-bit MRRS view is not modelled). -/
+    TTBR/VTTBR value, including the initial-table alignment. The 64-bit walker
+    input carries OA[47:5]; the 128-bit TTBR/VTTBR MRRS/MSRR view and its
+    OA[55:48] high-word storage are modeled separately in `SysReg128State`. -/
 def d128RootTableBase (g : TranslationGranule) (w : D128WalkConfig)
     (ttbr : UInt64) : UInt64 :=
   let gb := granuleOffsetBits g

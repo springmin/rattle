@@ -503,6 +503,9 @@ pub data SysRegId : Type 0 where
   tcrEl3 : SysRegId
   mairEl3 : SysRegId
   tfsrEl3 : SysRegId
+  ttbr0El1 : SysRegId
+  ttbr1El1 : SysRegId
+  vttbrEl2 : SysRegId
 
 abbrev pub sysRegCode : SysRegId → ℕ
 sysRegCode actlrEl1 = 0xD5381020
@@ -926,6 +929,9 @@ sysRegCode ttbr0El3 = 0xD53E2000
 sysRegCode tcrEl3 = 0xD53E2040
 sysRegCode mairEl3 = 0xD53EA200
 sysRegCode tfsrEl3 = 0xD53E5600
+sysRegCode ttbr0El1 = 0xD5382000
+sysRegCode ttbr1El1 = 0xD5382020
+sysRegCode vttbrEl2 = 0xD53C2100
 
 -- SCR_EL3 routing bits used by the EL3 exception path.
 abbrev pub scrNsBit : ℕ
@@ -1737,6 +1743,8 @@ abbrev pub rcwSmaskHiWritableMask : ℕ
 rcwSmaskHiWritableMask = 0x9E7BF01FF8000000
 abbrev pub rcwSmaskWritableMask : ℕ
 rcwSmaskWritableMask = 0xFFFC00000003FFFE
+abbrev pub ttbr128HiWritableMask : ℕ
+ttbr128HiWritableMask = 0xFF0000
 abbrev pub rmrEl3RrBit : ℕ
 rmrEl3RrBit = 2
 abbrev pub rmrEl3Aa64Bit : ℕ

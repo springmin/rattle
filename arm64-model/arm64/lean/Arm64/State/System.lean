@@ -579,6 +579,11 @@ deriving DecidableEq, Repr, Inhabited
 structure SysReg128State where
   rcwMaskEl1Hi : UInt64 := 0
   rcwSmaskEl1Hi : UInt64 := 0
+  ttbr0El1Hi : UInt64 := 0
+  ttbr1El1Hi : UInt64 := 0
+  ttbr0El2Hi : UInt64 := 0
+  ttbr1El2Hi : UInt64 := 0
+  vttbrEl2Hi : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A processor core state paired with its EL1 system-register state and local devices. -/
@@ -2360,6 +2365,10 @@ def rcwSmaskWritableMask : UInt64 := 0xFFFC00000003FFFE
 def rcwMaskHiWritableMask : UInt64 := 0x9E7BF01FF8000000
 def rcwSmaskHiWritableMask : UInt64 := 0x9E7BF01FF8000000
 
+/-- FEAT_D128 TTBR/VTTBR 128-bit high-word writable mask:
+    bits [23:16] are BADDR[55:48]; all other bits are RES0. -/
+def ttbr128HiWritableMask : UInt64 := 0x00FF0000
+
 /-- Reset management registers: RMR_EL3 RR bit, RAO/WI AA64 bit, and the
     implementation-defined aligned RVBAR_EL3 reset vector address. -/
 def rmrEl3RrBit : UInt64 := 2
@@ -3420,8 +3429,10 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .mairEl1 => if nv1 then some 0x140 else none
     | .esrEl1 => if nv1 then some 0x138 else none
     | .spsrEl1 => if nv1 then some 0x160 else none
-    | .ttbr0El1 => if nv1 then some 0x200 else none
-    | .ttbr1El1 => if nv1 then some 0x210 else none
+    | .ttbr0El1 =>
+        if effectiveHcrNvx m == (7 : UInt32) then some 0x200 else none
+    | .ttbr1El1 =>
+        if effectiveHcrNvx m == (7 : UInt32) then some 0x210 else none
     | .farEl1 => if nv1 then some 0x220 else none
     | .elrEl1 => if nv1 then some 0x230 else none
     | .vbarEl1 => if nv1 then some 0x250 else none
@@ -7762,49 +7773,127 @@ def a32BankedSpsrTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarge
       (effectiveHcrNvx m &&& (1 : UInt32)) != 0 then .toEl2
   else .none
 
-/-- FEAT_SYSREG128 register support and traps for the implemented 128-bit
-    RCW mask views. -/
+/-- FEAT_SYSREG128 supported 128-bit register views: RCW masks and the
+    architected 128-bit TTBR/VTTBR views.  TTBR0_EL3 remains a 64-bit
+    register (its D128 BADDR field occupies bits [55:5] of the low word) and
+    therefore has no MRRS/MSRR 128-bit view. -/
 def isSysReg128Supported : SysRegId → Bool
-  | .rcwMaskEl1 | .rcwSmaskEl1 => true
+  | .rcwMaskEl1 | .rcwSmaskEl1
+  | .ttbr0El1 | .ttbr1El1 | .ttbr0El2 | .ttbr1El2 | .vttbrEl2 => true
+  | _ => false
+
+def isTtbr128Reg : SysRegId → Bool
+  | .ttbr0El1 | .ttbr1El1 | .ttbr0El2 | .ttbr1El2 | .vttbrEl2 => true
   | _ => false
 
 def sysReg128UndefinedAccess (m : MachineState) (id : SysRegId) : Bool :=
   if !isSysReg128Supported id then true
-  else m.sys.currentEl == .el0
+  else
+    let el := m.sys.currentEl
+    if el == .el0 then true
+    else if isTtbr128Reg id && el == .el1 &&
+        (id == .ttbr0El2 || id == .ttbr1El2 || id == .vttbrEl2) then
+      (effectiveHcrNvx m &&& (1 : UInt32)) == 0
+    else false
+
+/-- FEAT_NV2 memory offsets used by MRRS/MSRR 128-bit views.  TTBR0/1_EL1
+    redirect only for EffectiveHCR_EL2_NVx == '111'; VTTBR_EL2 redirects for
+    '1x1' (NV=1, NV2=1). -/
+def sysReg128Nv2Offset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
+  if m.sys.currentEl != .el1 then none
+  else
+    let nvx := effectiveHcrNvx m
+    match id with
+    | .ttbr0El1 => if nvx == (7 : UInt32) then some 0x200 else none
+    | .ttbr1El1 => if nvx == (7 : UInt32) then some 0x210 else none
+    | .vttbrEl2 =>
+        if (nvx &&& (5 : UInt32)) == (5 : UInt32) then some 0x20 else none
+    | _ => none
+
+def sysReg128Nv2Address? (m : MachineState) (id : SysRegId) : Option UInt64 :=
+  match sysReg128Nv2Offset? m id with
+  | some off => some ((m.sys.vncrEl2 &&& ~~~(0xFFF : UInt64)) + off)
+  | none => none
 
 def readSysReg128High (m : MachineState) (id : SysRegId) : UInt64 :=
-  match id with
+  let id' := vheSysRegRedirect m id
+  match id' with
   | .rcwMaskEl1 => m.sys128.rcwMaskEl1Hi &&& rcwMaskHiWritableMask
   | .rcwSmaskEl1 => m.sys128.rcwSmaskEl1Hi &&& rcwSmaskHiWritableMask
+  | .ttbr0El1 => m.sys128.ttbr0El1Hi &&& ttbr128HiWritableMask
+  | .ttbr1El1 => m.sys128.ttbr1El1Hi &&& ttbr128HiWritableMask
+  | .ttbr0El2 => m.sys128.ttbr0El2Hi &&& ttbr128HiWritableMask
+  | .ttbr1El2 => m.sys128.ttbr1El2Hi &&& ttbr128HiWritableMask
+  | .vttbrEl2 => m.sys128.vttbrEl2Hi &&& ttbr128HiWritableMask
   | _ => 0
 
 def writeSysReg128High (m : MachineState) (id : SysRegId)
     (hi : UInt64) : MachineState :=
-  match id with
+  let id' := vheSysRegRedirect m id
+  match id' with
   | .rcwMaskEl1 => { m with sys128 := { m.sys128 with
       rcwMaskEl1Hi := hi &&& rcwMaskHiWritableMask } }
   | .rcwSmaskEl1 => { m with sys128 := { m.sys128 with
       rcwSmaskEl1Hi := hi &&& rcwSmaskHiWritableMask } }
+  | .ttbr0El1 => { m with sys128 := { m.sys128 with
+      ttbr0El1Hi := hi &&& ttbr128HiWritableMask } }
+  | .ttbr1El1 => { m with sys128 := { m.sys128 with
+      ttbr1El1Hi := hi &&& ttbr128HiWritableMask } }
+  | .ttbr0El2 => { m with sys128 := { m.sys128 with
+      ttbr0El2Hi := hi &&& ttbr128HiWritableMask } }
+  | .ttbr1El2 => { m with sys128 := { m.sys128 with
+      ttbr1El2Hi := hi &&& ttbr128HiWritableMask } }
+  | .vttbrEl2 => { m with sys128 := { m.sys128 with
+      vttbrEl2Hi := hi &&& ttbr128HiWritableMask } }
   | _ => m
 
 def sysReg128TrapTarget (m : MachineState) (id : SysRegId)
     (isWrite : Bool) : SysRegTrapTarget :=
   let el := m.sys.currentEl
+  let isRcw := id == .rcwMaskEl1 || id == .rcwSmaskEl1
+  let isTtbrEl1 := id == .ttbr0El1 || id == .ttbr1El1
   if !isSysReg128Supported id || el == .el3 then .none
-  else if el == .el1 then
-    let fgtTraps :=
-      if id == .rcwMaskEl1 then
-        fgtActive m && fgtSystemRegTrapBit m id isWrite
-      else
-        fgt2Active m && fgt2SystemRegTrapBit m id isWrite
-    if fgtTraps then .toEl2
-    else if (effectiveHcrxEl2 m &&& hcrxD128enBit) == 0 then .toEl2
-    else if (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
-    else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+  else if isRcw then
+    if el == .el1 then
+      let fgtTraps :=
+        if id == .rcwMaskEl1 then
+          fgtActive m && fgtSystemRegTrapBit m id isWrite
+        else
+          fgt2Active m && fgt2SystemRegTrapBit m id isWrite
+      if fgtTraps then .toEl2
+      else if (effectiveHcrxEl2 m &&& hcrxD128enBit) == 0 then .toEl2
+      else if (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
+      else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+      else .none
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
+      else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+      else .none
     else .none
-  else if el == .el2 then
-    if (m.sys.scrEl3 &&& scrRcwmaskenBit) == 0 then .toEl3
-    else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+  else if isTtbrEl1 then
+    if el == .el1 then
+      let trvm := (m.sys.hcrEl2 &&& hcrTrvmBit) != 0
+      let tvm := (m.sys.hcrEl2 &&& hcrTvmBit) != 0
+      let fgtTraps := fgtActive m && fgtSystemRegTrapBit m id isWrite
+      if (isWrite && tvm) || (!isWrite && trvm) then .toEl2
+      else if fgtTraps then .toEl2
+      else if (effectiveHcrxEl2 m &&& hcrxD128enBit) == 0 then .toEl2
+      else if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3
+      else .none
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3 else .none
+    else .none
+  else if id == .ttbr0El2 || id == .ttbr1El2 then
+    if el == .el1 then .toEl2
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3 else .none
+    else .none
+  else if id == .vttbrEl2 then
+    if el == .el1 then
+      if (effectiveHcrNvx m &&& (5 : UInt32)) == (5 : UInt32) then .none
+      else .toEl2
+    else if el == .el2 then
+      if (m.sys.scrEl3 &&& scrD128enBit) == 0 then .toEl3 else .none
     else .none
   else .none
 

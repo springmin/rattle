@@ -2043,10 +2043,17 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
               (takeExceptionToEl3 { m with cpu := s } .synchronous .lowerA64
                 (esrForSysReg128Trap id false rd) 0) 1)
         | _ =>
-            let lo := readSysReg m id
-            let hi := readSysReg128High m id
-            let s' := (s.setReg rd lo).setReg (x (rd.val + 1)) hi
-            finishNormalStep m { m with cpu := s' }
+            match sysReg128Nv2Address? m id with
+            | some addr =>
+                let lo := s.mem.read64 addr
+                let hi := s.mem.read64 (addr + 8)
+                let s' := (s.setReg rd lo).setReg (x (rd.val + 1)) hi
+                finishNormalStep m { m with cpu := s' }
+            | none =>
+                let lo := readSysReg m id
+                let hi := readSysReg128High m id
+                let s' := (s.setReg rd lo).setReg (x (rd.val + 1)) hi
+                finishNormalStep m { m with cpu := s' }
   | .sysWrite128 s id rn =>
       if sysReg128UndefinedAccess m id then
         .running (tickAndService (raiseUndefinedInstruction { m with cpu := s }) 1)
@@ -2063,9 +2070,14 @@ def stepSystemWithSysRegs (m : MachineState) (takeSvc : Bool := true) : SystemOu
         | _ =>
             let lo := s.getReg rn
             let hi := s.getReg (x (rn.val + 1))
-            let m1 := writeSysReg { m with cpu := s } id lo
-            let m2 := writeSysReg128High m1 id hi
-            finishNormalStep m m2
+            match sysReg128Nv2Address? m id with
+            | some addr =>
+                let mem' := (s.mem.write64 addr lo).write64 (addr + 8) hi
+                finishNormalStep m { m with cpu := { s with mem := mem' } }
+            | none =>
+                let m1 := writeSysReg { m with cpu := s } id lo
+                let m2 := writeSysReg128High m1 id hi
+                finishNormalStep m m2
   | .tlbi s isVa isInner rt =>
       .running (tickAndService (executeTlbi m s isVa isInner rt) 1)
   | .tlbiOp s op2 isInner rt =>
