@@ -615,6 +615,10 @@ structure TrcRegs where
   bbctlr : UInt64 := 0
   traceidr : UInt64 := 0
   victlr : UInt64 := 0
+  seqrstevr : UInt64 := 0
+  seqstr : UInt64 := 0
+  /-- Numbered resource/counter/sequencer fields, indexed by kind slot. -/
+  regs : List UInt64 := List.replicate 0x160 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A processor core state paired with its EL1 system-register state and local devices. -/
@@ -1236,6 +1240,38 @@ def trcIdr10Value : UInt64 := 0x00000000
 def trcIdr11Value : UInt64 := 0x00000000
 def trcIdr12Value : UInt64 := 0x00000000
 def trcIdr13Value : UInt64 := 0x00000000
+
+def trcRsctlrMask : UInt64 := 0x003FFFFF
+def trcSsccrMask : UInt64 := 0x01FFFFFF
+def trcSscsrMask : UInt64 := 0xFFFFFFFF
+def trcSspcicrMask : UInt64 := 0xFF
+def trcSeqevrMask : UInt64 := 0xFFFFFFFF
+def trcSeqrstevrMask : UInt64 := 0xFFFFFFFF
+def trcSeqstrMask : UInt64 := 0xFFFFFFFF
+def trcImspecMask : UInt64 := 0xFFFFFFFF
+def trcCntrldvrMask : UInt64 := 0xFFFFFFFF
+def trcCntctlrMask : UInt64 := 0x0003FFFF
+def trcCntvrMask : UInt64 := 0xFFFFFFFF
+
+def trcRegMask : TrcRegKind → UInt64
+  | .rsel => trcRsctlrMask
+  | .ssccr => trcSsccrMask
+  | .sscsr => trcSscsrMask
+  | .sspcicr => trcSspcicrMask
+  | .seqevr => trcSeqevrMask
+  | .imspec => trcImspecMask
+  | .cntrldvr => trcCntrldvrMask
+  | .cntctlr => trcCntctlrMask
+  | .cntvr => trcCntvrMask
+
+def trcRegRead (m : MachineState) (kind : TrcRegKind) (n : Nat) : UInt64 :=
+  m.trc.regs.getD (kind.slot n.toUInt32).toNat 0 &&& trcRegMask kind
+
+def trcRegWrite (m : MachineState) (kind : TrcRegKind) (n : Nat)
+    (v : UInt64) : MachineState :=
+  { m with trc := { m.trc with
+      regs := mpuSetListAt m.trc.regs (kind.slot n.toUInt32).toNat
+        (v &&& trcRegMask kind) } }
 
 /-- FEAT_BRBE constants: BRBIDR0 value, control masks and trap bit positions. -/
 def brbIdr0Value : UInt64 := 0x5040
@@ -5402,7 +5438,7 @@ inductive SysRegClass where
   | el0 | el0Timer | el1 | el2 | el3
 deriving DecidableEq, Repr, Inhabited
 
-def sysRegClass : SysRegId → SysRegClass
+def sysRegClassAux : SysRegId → SysRegClass
   | .tpidrEl0 | .tpidr2El0 | .tpidrroEl0 | .scxtnumEl0 | .nzcv | .daif
   | .fpcr | .fpsr
   | .svcr | .fpmr | .tco | .dit | .ssbs | .porEl0
@@ -5475,6 +5511,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccHppir1El1 | .iccDirEl1 | .iccNmiar1El1 | .isrEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 | .spEl0 | .currentEl
   | .iccIar0El1 | .iccEoir0El1 | .iccHppir0El1 | .iccBpr0El1 | .iccIgrpen0El1
   | .mpuirEl1 | .prenrEl1 | .prselrEl1 | .prbarEl1 | .prlarEl1
+  | .trcSeqrstevr | .trcSeqstr
   | .trcPrgctlr | .trcStatr | .trcConfigr | .trcEventctl0r | .trcEventctl1r | .trcStallctlr | .trcTsctlr | .trcSyncpr | .trcCcctlr | .trcBbctlr | .trcTraceidr | .trcVictlr | .trcIdr0 | .trcIdr1 | .trcIdr2 | .trcIdr3 | .trcIdr4 | .trcIdr5 | .trcIdr6 | .trcIdr7 | .trcIdr8 | .trcIdr9 | .trcIdr10 | .trcIdr11 | .trcIdr12 | .trcIdr13
   | .iccAp0r0El1 | .iccAp0r1El1 | .iccAp0r2El1 | .iccAp0r3El1
   | .iccAp1r0El1 | .iccAp1r1El1 | .iccAp1r2El1 | .iccAp1r3El1
@@ -5563,6 +5600,11 @@ def sysRegClass : SysRegId → SysRegClass
   | .actlrEl3 | .mfarEl3 | .vdisrEl3 | .vsesrEl3
   | .mpambw3El3 | .rmrEl3 | .rvbarEl3
   | .iccCtlrEl3 | .iccSreEl3 | .iccIgrpen1El3 => .el3
+
+def sysRegClass (id : SysRegId) : SysRegClass :=
+  match id with
+  | .mpamVpm n => if n <= 7 then .el2 else .el1
+  | _ => sysRegClassAux id
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
@@ -7228,12 +7270,13 @@ def amuVoffTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
 
 def isMpamSysReg : SysRegId → Bool
   | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1
-  | .mpam2El2 | .mpam3El3 | .mpamHcrEl2 | .mpamVpm _
-  | .mpamVpmvEl2 => true
+  | .mpam2El2 | .mpam3El3 | .mpamHcrEl2 | .mpamVpmvEl2 => true
+  | .mpamVpm n => n <= 7
   | _ => false
 
 def isMpamVpmSysReg : SysRegId → Bool
-  | .mpamVpm _ | .mpamVpmvEl2 => true
+  | .mpamVpm n => n <= 7
+  | .mpamVpmvEl2 => true
   | _ => false
 
 /-- Architectural UNDEFINED access checks for FEAT_MPAM v1.0 registers:
@@ -7245,7 +7288,11 @@ def mpamUndefinedAccess (m : MachineState) (id : SysRegId)
   match id with
   | .mpamidrEl1 => isWrite || el == .el0
   | .mpam0El1 | .mpam1El1 | .mpamSmEl1 => el == .el0
-  | .mpamVpm _ | .mpamVpmvEl2 =>
+  | .mpamVpm n =>
+      n <= 7 &&
+        (el == .el0 ||
+          (el == .el1 && (effectiveHcrNvx m &&& (1 : UInt32)) == 0))
+  | .mpamVpmvEl2 =>
       el == .el0 ||
         (el == .el1 && (effectiveHcrNvx m &&& (1 : UInt32)) == 0)
   | .mpam2El2 | .mpamHcrEl2 => el == .el0 || el == .el1

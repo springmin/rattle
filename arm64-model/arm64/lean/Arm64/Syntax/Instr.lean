@@ -1285,6 +1285,77 @@ inductive SpmRegKind where
   | evcntr | evtyper | evfiltr | evfilt2r | cgcr
 deriving DecidableEq, Repr, Inhabited
 
+inductive TrcRegKind where
+  | rsel | ssccr | sscsr | sspcicr | seqevr | imspec | cntrldvr | cntctlr | cntvr
+deriving DecidableEq, Repr, Inhabited
+
+namespace TrcRegKind
+
+def valid : TrcRegKind → UInt32 → Bool
+  | .rsel, n => n >= 2 && n <= 31
+  | .ssccr, n => n <= 7
+  | .sscsr, n => n <= 7
+  | .sspcicr, n => n <= 7
+  | .seqevr, n => n <= 2
+  | .imspec, n => n <= 7
+  | .cntrldvr, n => n <= 3
+  | .cntctlr, n => n <= 3
+  | .cntvr, n => n <= 3
+
+def encoding? : TrcRegKind → UInt32 → Option UInt32
+  | kind, n =>
+      if !kind.valid n then none
+      else
+        let base : UInt32 := 0xD5310000
+        let code : UInt32 :=
+          match kind with
+          | .rsel =>
+              base ||| ((1 : UInt32) <<< 12) |||
+                ((n &&& 15) <<< 8) ||| (((n >>> 4) &&& 1) <<< 5)
+          | .ssccr =>
+              base ||| ((1 : UInt32) <<< 12) ||| (n <<< 8) |||
+                ((2 : UInt32) <<< 5)
+          | .sscsr =>
+              base ||| ((1 : UInt32) <<< 12) ||| ((n + 8) <<< 8) |||
+                ((2 : UInt32) <<< 5)
+          | .sspcicr =>
+              base ||| ((1 : UInt32) <<< 12) ||| (n <<< 8) |||
+                ((3 : UInt32) <<< 5)
+          | .seqevr => base ||| (n <<< 8) ||| ((4 : UInt32) <<< 5)
+          | .imspec => base ||| (n <<< 8) ||| ((7 : UInt32) <<< 5)
+          | .cntrldvr => base ||| (n <<< 8) ||| ((5 : UInt32) <<< 5)
+          | .cntctlr => base ||| ((n + 4) <<< 8) ||| ((5 : UInt32) <<< 5)
+          | .cntvr => base ||| ((n + 8) <<< 8) ||| ((5 : UInt32) <<< 5)
+        some code
+
+
+def slotBase : TrcRegKind → UInt32
+  | .rsel => 0x100
+  | .ssccr => 0x120
+  | .sscsr => 0x128
+  | .sspcicr => 0x130
+  | .seqevr => 0x138
+  | .imspec => 0x140
+  | .cntrldvr => 0x148
+  | .cntctlr => 0x14C
+  | .cntvr => 0x150
+
+def slot (kind : TrcRegKind) (n : UInt32) : UInt32 := kind.slotBase + n
+
+def ofSlot? (s : UInt32) : Option (TrcRegKind × UInt32) :=
+  if s >= 0x100 && s <= 0x11F then some (.rsel, s - 0x100)
+  else if s >= 0x120 && s <= 0x127 then some (.ssccr, s - 0x120)
+  else if s >= 0x128 && s <= 0x12F then some (.sscsr, s - 0x128)
+  else if s >= 0x130 && s <= 0x137 then some (.sspcicr, s - 0x130)
+  else if s >= 0x138 && s <= 0x13A then some (.seqevr, s - 0x138)
+  else if s >= 0x140 && s <= 0x147 then some (.imspec, s - 0x140)
+  else if s >= 0x148 && s <= 0x14B then some (.cntrldvr, s - 0x148)
+  else if s >= 0x14C && s <= 0x14F then some (.cntctlr, s - 0x14C)
+  else if s >= 0x150 && s <= 0x153 then some (.cntvr, s - 0x150)
+  else none
+
+end TrcRegKind
+
 inductive SysRegId where
   | actlrEl1
   | parEl1
@@ -1486,6 +1557,7 @@ inductive SysRegId where
   | spmaccessrEl12
   | trcitecrEl1 | trcitecrEl2 | trcitecrEl12
   | iccSreEl2 | iccCtlrEl3 | iccSreEl3 | iccIgrpen1El3
+  | trcSeqrstevr | trcSeqstr
   | mpuirEl1 | mpuirEl2 | prenrEl1 | prenrEl2
   | prselrEl1 | prselrEl2 | prbarEl1 | prbarEl2 | prlarEl1 | prlarEl2
   | trcPrgctlr
@@ -1958,7 +2030,10 @@ def SysRegId.code : SysRegId → UInt32
   | .mpam3El3 => 0xD53EA500
   | .mpamHcrEl2 => 0xD53CA400
   | .mpamVpm n =>
-      if n <= 7 then (0xD53CA600 : UInt32) + (n <<< 5) else 0
+      if n <= 7 then (0xD53CA600 : UInt32) + (n <<< 5)
+      else match TrcRegKind.ofSlot? n with
+        | some (kind, idx) => (kind.encoding? idx).getD 0
+        | none => 0
   | .mpamVpmvEl2 => 0xD53CA420
   | .brbcrEl1 => 0xD5319000
   | .brbcrEl2 => 0xD5349000
@@ -2017,6 +2092,8 @@ def SysRegId.code : SysRegId → UInt32
   | .iccAp1r1El1 => 0xD538C920
   | .iccAp1r2El1 => 0xD538C940
   | .iccAp1r3El1 => 0xD538C960
+  | .trcSeqrstevr => 0xD5310680
+  | .trcSeqstr => 0xD5310780
   | .iccSreEl2 => 0xD53CC9A0
   | .iccCtlrEl3 => 0xD53ECC80
   | .iccSreEl3 => 0xD53ECCA0

@@ -329,7 +329,11 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
         (m.sys.fgt2.mpam3El3 &&& mpamMpamEnBit)
   | .mpam3El3 => m.sys.fgt2.mpam3El3 &&& mpam3WritableMask
   | .mpamHcrEl2 => m.sys.fgt2.mpamHcrEl2 &&& mpamHcrWritableMask
-  | .mpamVpm n => if n <= 7 then mpamVpmValue m n.toNat else 0
+  | .mpamVpm n =>
+      if n <= 7 then mpamVpmValue m n.toNat
+      else match TrcRegKind.ofSlot? n with
+        | some (kind, idx) => trcRegRead m kind idx.toNat
+        | none => 0
   | .mpamVpmvEl2 => m.sys.fgt2.mpamVpmvEl2 &&& mpamVpmvWritableMask
   | .brbcrEl1 =>
       (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
@@ -560,6 +564,8 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .iccSreEl1 => m.gic.iccSreEl1
   | .mpuirEl1 => mpuirEl1Value
   | .mpuirEl2 => mpuirEl2Value
+  | .trcSeqrstevr => m.trc.seqrstevr &&& trcSeqrstevrMask
+  | .trcSeqstr => m.trc.seqstr &&& trcSeqstrMask
   | .trcPrgctlr => m.trc.prgctlr &&& trcPrgctlrMask
   | .trcStatr => trcStatrValue m.trc.prgctlr
   | .trcConfigr => m.trc.configr &&& trcConfigrMask
@@ -1283,7 +1289,11 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .mpamHcrEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with mpamHcrEl2 := v &&& mpamHcrWritableMask } } }
-  | .mpamVpm n => if n <= 7 then writeMpamVpmReg m n.toNat v else m
+  | .mpamVpm n =>
+      if n <= 7 then writeMpamVpmReg m n.toNat v
+      else match TrcRegKind.ofSlot? n with
+        | some (kind, idx) => trcRegWrite m kind idx.toNat v
+        | none => m
   | .mpamVpmvEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with mpamVpmvEl2 := v &&& mpamVpmvWritableMask } } }
@@ -1710,6 +1720,10 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with gic := m.gic.setPriorityMaskFor (m.sys.security == .secure) v.toUInt8 }
   | .iccSreEl1 => { m with gic := { m.gic with iccSreEl1 := v } }
   | .mpuirEl1 | .mpuirEl2 => m
+  | .trcSeqrstevr => { m with trc := { m.trc with
+      seqrstevr := v &&& trcSeqrstevrMask } }
+  | .trcSeqstr => { m with trc := { m.trc with
+      seqstr := v &&& trcSeqstrMask } }
   | .trcPrgctlr => { m with trc := { m.trc with prgctlr := v &&& trcPrgctlrMask } }
   | .trcConfigr => { m with trc := { m.trc with configr := v &&& trcConfigrMask } }
   | .trcEventctl0r => { m with trc := { m.trc with eventctl0r := v &&& trcEventctl0rMask } }
