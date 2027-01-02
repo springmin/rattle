@@ -160,6 +160,18 @@ private def encodeSveAddSubWide (unsigned subtract top : Bool)
       (if top then (1 : UInt32) <<< 10 else 0) |||
       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
 
+private def encodeSveCountVec (isDec : Bool) (bits : UInt32) (zd : Reg)
+    (pattern imm4 : UInt32) : UInt32 :=
+  let sz : UInt32 :=
+    if bits == 16 then 1 else if bits == 32 then 2
+    else if bits == 64 then 3 else 0
+  if sz == 0 then 0
+  else
+    (0x0430C000 : UInt32) ||| (sz <<< 22) |||
+      ((imm4 &&& 15) <<< 16) |||
+      ((if isDec then (1 : UInt32) else 0) <<< 10) |||
+      ((pattern &&& 31) <<< 5) ||| zd.val.toUInt32
+
 private def encodeVFp8CvtW (bf16 src2 upper : Bool)
     (vd vn : Reg) : UInt32 :=
   (0x2E217800 : UInt32) |||
@@ -4668,6 +4680,8 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.sveCountVec isDec bits zd pattern imm4) =>
+                  encodeSveCountVec isDec bits zd pattern imm4
               | .smeExt (.vFp8CvtW bf16 src2 upper vd vn) =>
                   encodeVFp8CvtW bf16 src2 upper vd vn
               | .smeExt (.vFp8Narrow16 q vd vn vm) =>

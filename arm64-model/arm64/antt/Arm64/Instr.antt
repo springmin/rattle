@@ -703,6 +703,7 @@ pub data Instr : Type 0 where
   vFp8CvtW : Bool → Bool → Bool → Reg → Reg → Instr
   vFp8Narrow16 : Bool → Reg → Reg → Reg → Instr
   vFp8Narrow32 : Bool → Reg → Reg → Reg → Instr
+  sveCountVec : Bool → ℕ → Reg → ℕ → ℕ → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7834,3 +7835,21 @@ abbrev pub vFp8Narrow32Encoding : ℕ
 vFp8Narrow32Encoding = 0x0E14F672
 abbrev pub vFp8Narrow32QEncoding : ℕ
 vFp8Narrow32QEncoding = 0x4E17F6D5
+
+-- SVE non-saturating vector count increment/decrement mask, base and encodings.
+abbrev pub sveCountVecMask : ℕ
+sveCountVecMask = 0xFF30F800
+abbrev pub sveCountVecBase : ℕ
+sveCountVecBase = 0x0430C000
+abbrev pub sveCountVecIncdEncoding : ℕ
+sveCountVecIncdEncoding = 0x04F0C3E0
+abbrev pub sveCountVecInchEncoding : ℕ
+sveCountVecInchEncoding = 0x0470C3E1
+abbrev pub sveCountVecIncwEncoding : ℕ
+sveCountVecIncwEncoding = 0x04B0C3E2
+abbrev pub sveCountVecDecdEncoding : ℕ
+sveCountVecDecdEncoding = 0x04F0C7E3
+abbrev pub sveCountVecDechEncoding : ℕ
+sveCountVecDechEncoding = 0x0470C7E4
+abbrev pub sveCountVecDecwEncoding : ℕ
+sveCountVecDecwEncoding = 0x04B0C7E5

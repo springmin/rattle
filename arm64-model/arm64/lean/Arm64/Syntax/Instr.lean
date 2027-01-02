@@ -615,6 +615,8 @@ inductive SmeZtExtOp where
   | vFp8CvtW (bf16 src2 upper : Bool) (vd vn : Reg)
   | vFp8Narrow16 (q : Bool) (vd vn vm : Reg)
   | vFp8Narrow32 (q : Bool) (vd vn vm : Reg)
+  | sveCountVec (isDec : Bool) (bits : UInt32) (zd : Reg)
+      (pattern imm4 : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

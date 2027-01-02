@@ -2824,7 +2824,7 @@ def decode? (w : UInt32) : Option Instr :=
     let isDec := ((w >>> 11) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeZtOp (.sveSatIncDecScalar unsigned isDec bits
       sf64 (regField w 0) (field w 16 4) (field w 5 5)))))
-  else if (w &&& 0xFF20F000) = 0x0420C000 then
+  else if (w &&& 0xFF30F000) = 0x0420C000 then
     let sz := field w 22 2
     if sz == 0 then none
     else
@@ -5502,6 +5502,15 @@ def decode? (w : UInt32) : Option Instr :=
     decodeVFp8DotElem? w true
   else if (w &&& 0xBFC0F400) = 0x0F000000 then
     decodeVFp8DotElem? w false
+  else if (w &&& 0xFF30F800) = 0x0430C000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 :=
+        if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let isDec := ((w >>> 10) &&& 1) != 0
+      some (.vFp (.misc (.smeZtOp (.smeExt (.sveCountVec isDec bits
+        (regField w 0) (field w 5 5) (field w 16 4))))))
   else if (w &&& 0xFFA0D000) = 0x64A04000 then
     decodeSveFpWideningFmaIdx? w
   else if (w &&& 0xFFE0EC00) = 0x64A08800 then

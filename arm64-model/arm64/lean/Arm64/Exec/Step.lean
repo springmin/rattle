@@ -8052,6 +8052,26 @@ def sveIncDecPSatVal (unsigned isDec : Bool) (old : UInt64) (count : Nat) : UInt
     let v := if isDec then oldI - delta else oldI + delta
     sveClampSigned v 64
 
+def svePredConstCount (bits vl pattern : Nat) : Nat :=
+  let lanes := vl / bits
+  if pattern == 31 then lanes
+  else if pattern == 0 then min lanes 1
+  else min lanes pattern
+
+def sveCountVecZ (isDec : Bool) (bits vl imm4 pattern : Nat)
+    (zd : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let count := svePredConstCount bits vl pattern
+  let delta := UInt64.ofNat (count * (imm4 + 1))
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let old := zd.getLane bits e
+        let v := if isDec then old - delta else old + delta
+        go fuel (e + 1) (acc.setLane bits e (v &&& mask))
+  go lanes 0 ZReg.zero
+
 def svePredCount (bits vl : Nat) (pred : PReg) : Nat :=
   let lanes := vl / bits
   let eb := bits / 8
@@ -15220,6 +15240,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveCountVec isDec bits zd pattern imm4) =>
+                  let z := sveCountVecZ isDec bits.toNat s.sve.vl
+                    imm4.toNat pattern.toNat (s.sve.getZ zd)
+                  .running { next with sve := s.sve.setZ zd z }
               | .smeExt (.vFp8CvtW bf16 src2 upper vd vn) =>
                   let out := vFp8CvtWResult bf16 src2 upper s.fpmr
                     (s.fp.getV vn)
