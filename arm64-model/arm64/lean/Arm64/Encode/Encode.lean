@@ -4319,6 +4319,16 @@ def encode (i : Instr) : UInt32 :=
                     ((if zeroing then (1 : UInt32) else 0) <<< 13) |||
                     ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                     zd.val.toUInt32
+              | .sveShiftLong unsigned top bits zd zn amount =>
+                  let combined := bits + amount
+                  let tsize := combined >>> 3
+                  let tszHi := (tsize >>> 2) &&& 1
+                  let tszLo := tsize &&& 3
+                  (0x4500A000 : UInt32) ||| (tszHi <<< 22) |||
+                    (tszLo <<< 19) ||| ((combined &&& 7) <<< 16) |||
+                    ((if unsigned then (1 : UInt32) else 0) <<< 11) |||
+                    ((if top then (1 : UInt32) else 0) <<< 10) |||
+                    (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .svePredUnpk hi pd pn =>
                   (if hi then (0x05314000 : UInt32)
                    else (0x05304000 : UInt32)) |||

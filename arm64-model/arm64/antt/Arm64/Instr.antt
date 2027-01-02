@@ -644,6 +644,7 @@ pub data Instr : Type 0 where
   sveQshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveQrshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveRevWithin : ℕ → Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveShiftLong : Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7261,3 +7262,21 @@ abbrev pub sveRevWithinHZeroEncoding : ℕ
 sveRevWithinHZeroEncoding = 0x05E5AC82
 abbrev pub sveRevWithinWZeroEncoding : ℕ
 sveRevWithinWZeroEncoding = 0x05E6A000
+
+-- SVE2 shift-left-long by immediate masks and encodings.
+abbrev pub sveShiftLongMask : ℕ
+sveShiftLongMask = 0xFFA0F000
+abbrev pub sveShiftLongBase : ℕ
+sveShiftLongBase = 0x4500A000
+abbrev pub sveShiftLongSshllb0Encoding : ℕ
+sveShiftLongSshllb0Encoding = 0x4508A020
+abbrev pub sveShiftLongSshllb3Encoding : ℕ
+sveShiftLongSshllb3Encoding = 0x450BA020
+abbrev pub sveShiftLongSshllt5Encoding : ℕ
+sveShiftLongSshllt5Encoding = 0x4515A420
+abbrev pub sveShiftLongUshllb7Encoding : ℕ
+sveShiftLongUshllb7Encoding = 0x4547A820
+abbrev pub sveShiftLongUshllt7Encoding : ℕ
+sveShiftLongUshllt7Encoding = 0x4547AC20
+abbrev pub sveShiftLongUshllt8Encoding : ℕ
+sveShiftLongUshllt8Encoding = 0x450FAFDF

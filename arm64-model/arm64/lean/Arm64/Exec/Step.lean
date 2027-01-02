@@ -8176,6 +8176,26 @@ def sveRevWithinZ (swBits bits vl : Nat) (zeroing : Bool) (pred : PReg)
         else go fuel (i + 1) acc
   go lanes 0 (if zeroing then ZReg.zero else zd)
 
+/-- SVE2 shift left long by immediate (bottom/top), widening source
+    elements to double width. -/
+def sveShiftLongZ (unsigned top : Bool) (bits vl : Nat)
+    (zd zn : ZReg) (amount : Nat) : ZReg :=
+  let wideBits := 2 * bits
+  let lanes := vl / wideBits
+  let srcMask := laneMaskN bits
+  let wideMask := laneMaskN wideBits
+  let srcOff := if top then 1 else 0
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let raw := zn.getLane bits (2 * e + srcOff) &&& srcMask
+        let v : Int :=
+          if unsigned then (raw.toNat : Int) else laneSignedN raw bits
+        let r := signedLaneToBits (v * ((2 : Int) ^ amount)) wideBits
+          &&& wideMask
+        go fuel (e + 1) (acc.setLane wideBits e r)
+  go lanes 0 zd
+
 def smeFloorLog2 (n : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -12397,6 +12417,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveQshlRev _ _ _ _ _) => true
   | .smeZtOp (.sveQrshlRev _ _ _ _ _) => true
   | .smeZtOp (.sveRevWithin _ _ _ _ _ _) => true
+  | .smeZtOp (.sveShiftLong _ _ _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14481,6 +14502,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let pred := s.sve.getP pg.toNat
                   let z := sveRevWithinZ swBits.toNat bits.toNat s.sve.vl
                     zeroing pred (s.sve.getZ zd) (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveShiftLong unsigned top bits zd zn amount =>
+                  let z := sveShiftLongZ unsigned top bits.toNat s.sve.vl
+                    (s.sve.getZ zd) (s.sve.getZ zn) amount.toNat
                   .running { next with sve := s.sve.setZ zd z }
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot

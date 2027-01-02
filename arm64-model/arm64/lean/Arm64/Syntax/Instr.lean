@@ -873,6 +873,8 @@ inductive SmeZtOp where
   | sveQrshlRev (unsigned : Bool) (bits pg : UInt32) (zd zm : Reg)
   | sveRevWithin (swBits : UInt32) (zeroing : Bool) (bits pg : UInt32)
       (zd zn : Reg)
+  | sveShiftLong (unsigned top : Bool) (bits : UInt32) (zd zn : Reg)
+      (amount : UInt32)
   | sveCdot (bits rot : UInt32) (zda zn zm : Reg)
   | sveCdotIdx (bits index rot : UInt32) (zda zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited

@@ -2683,6 +2683,21 @@ def decode? (w : UInt32) : Option Instr :=
       let zeroing := ((w >>> 13) &&& (1 : UInt32)) != 0
       some (.vFp (.misc (.smeZtOp (.sveRevWithin swBits zeroing bits
         (field w 10 3) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFFA0F000) = 0x4500A000 then
+    let tszHi := (w >>> 22) &&& (1 : UInt32)
+    let tszLo := field w 19 2
+    let tsize := (tszHi <<< 2) ||| tszLo
+    if tsize == 0 then none
+    else
+      let esize : UInt32 :=
+        if (tsize &&& 4) != 0 then 32
+        else if tsize >= 2 then 16 else 8
+      let combined := (tsize <<< 3) ||| (field w 16 3)
+      let shift := combined - esize
+      let unsigned := ((w >>> 11) &&& (1 : UInt32)) != 0
+      let top := ((w >>> 10) &&& (1 : UInt32)) != 0
+      some (.vFp (.misc (.smeZtOp (.sveShiftLong unsigned top esize
+        (regField w 0) (regField w 5) shift))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none
