@@ -699,6 +699,7 @@ pub data Instr : Type 0 where
   sveFpWideningFmaIdx : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveExpand : ℕ → ℕ → Reg → Reg → Instr
   vFp8Dot : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  vFp8Fmmla : Bool → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7788,3 +7789,15 @@ abbrev pub vFp8DotF16ElemEncoding : ℕ
 vFp8DotF16ElemEncoding = 0x4F720020
 abbrev pub vFp8DotF32ElemEncoding : ℕ
 vFp8DotF32ElemEncoding = 0x4F0908E6
+
+-- AdvSIMD FP8 widening FMMLA masks, bases and encodings.
+abbrev pub vFp8FmmlaMask : ℕ
+vFp8FmmlaMask = 0xFFE0FC00
+abbrev pub vFp8FmmlaF16Base : ℕ
+vFp8FmmlaF16Base = 0x6E00EC00
+abbrev pub vFp8FmmlaF32Base : ℕ
+vFp8FmmlaF32Base = 0x6E80EC00
+abbrev pub vFp8FmmlaF32Encoding : ℕ
+vFp8FmmlaF32Encoding = 0x6E82EC20
+abbrev pub vFp8FmmlaF16Encoding : ℕ
+vFp8FmmlaF16Encoding = 0x6E05EC83

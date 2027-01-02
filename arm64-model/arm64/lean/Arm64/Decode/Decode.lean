@@ -5474,6 +5474,12 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSveFp8Widen? w .bf1cvtlt
   else if (w &&& 0xFFFFFC00) = 0x65093C00 then
     decodeSveFp8Widen? w .bf2cvtlt
+  else if (w &&& 0xFFE0FC00) = 0x6E00EC00 then
+    some (.vFp (.misc (.smeZtOp (.smeExt (.vFp8Fmmla true
+      (regField w 0) (regField w 5) (regField w 16))))))
+  else if (w &&& 0xFFE0FC00) = 0x6E80EC00 then
+    some (.vFp (.misc (.smeZtOp (.smeExt (.vFp8Fmmla false
+      (regField w 0) (regField w 5) (regField w 16))))))
   else if (w &&& 0xBFE0FC00) = 0x0E40FC00 then
     decodeVFp8DotVec? w true
   else if (w &&& 0xBFE0FC00) = 0x0E00FC00 then

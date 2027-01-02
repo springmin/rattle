@@ -12671,6 +12671,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.smeExt (.vLdapStl1 _ _ _ _)) => true
   | .smeZtOp (.smeExt (.atomicFp _ _ _ _ _ _ _ _)) => true
   | .smeZtOp (.smeExt (.vFp8Dot _ _ _ _ _ _ _)) => true
+  | .smeZtOp (.smeExt (.vFp8Fmmla _ _ _ _)) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -15173,6 +15174,14 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.vFp8Fmmla is16 vd vn vm) =>
+                  let zda := vregToZreg (s.fp.getV vd)
+                  let zn := vregToZreg (s.fp.getV vn)
+                  let zm := vregToZreg (s.fp.getV vm)
+                  let z :=
+                    if is16 then sveFmmlaFp8F16Z 128 s.fpmr zda zn zm
+                    else sveFmmlaFp8F32Z 128 s.fpmr zda zn zm
+                  .running { next with fp := s.fp.setV vd (zregToVreg z) }
               | .smeExt (.vFp8Dot is16 isElem q index vd vn vm) =>
                   let out := vFp8DotResult is16 isElem q index.toNat s.fpmr
                     (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
