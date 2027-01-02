@@ -604,6 +604,8 @@ inductive SmeZtExtOp where
       (acquire release : Bool) (rs rt rn : Reg)
   | sveFdot (kind : SveFdotKind) (indexed : Bool) (index : UInt32)
       (zda zn zm : Reg)
+  | sveFp8Fmlal (top indexed : Bool) (index : UInt32)
+      (zda zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

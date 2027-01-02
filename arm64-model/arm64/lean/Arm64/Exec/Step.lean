@@ -9916,6 +9916,27 @@ def sveFdotZ (kind : SveFdotKind) (indexed : Bool) (index vl : Nat)
             go8S fuel (e + 1) (acc.setLane 32 e r)
       go8S lanes 0 ZReg.zero
 
+/-- SVE2 FP8FMA FMLALB/FMLALT vector and indexed forms: multiply one FP8
+    byte per 16-bit container with one byte from Zm into FP16 lanes. -/
+def sveFp8FmlalZ (top indexed : Bool) (index vl : Nat)
+    (fpmr : UInt64) (zda zn zm : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let k := 2 * e + (if top then 1 else 0)
+        let av := zn.getLane 8 k &&& 0xFF
+        let bv :=
+          if indexed then
+            let segBase := e - (e % 8)
+            let s := 2 * segBase + index
+            zm.getLane 8 s &&& 0xFF
+          else zm.getLane 8 k &&& 0xFF
+        let oldBits := zda.getLane 16 e &&& 0xFFFF
+        let r := fp8DotAddLane 16 1 oldBits av bv fpmr &&& 0xFFFF
+        go fuel (e + 1) (acc.setLane 16 e r)
+  go lanes 0 ZReg.zero
+
 def sveFp8FmlallZ (indexed : Bool) (sel index vl : Nat)
     (fpmr : UInt64) (zda zn zm : ZReg) : ZReg :=
   let lanes := vl / 32
@@ -15037,6 +15058,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .smeExt (.sqdmlalIdx subtract top bits zda zn zm index) =>
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveFp8Fmlal top indexed index zda zn zm) =>
+                  let z := sveFp8FmlalZ top indexed index.toNat s.sve.vl
+                    s.fpmr (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
               | .smeExt (.sveFdot kind indexed index zda zn zm) =>
                   let z := sveFdotZ kind indexed index.toNat s.sve.vl s.fpmr
