@@ -4385,6 +4385,16 @@ def encode (i : Instr) : UInt32 :=
                       ((index &&& 1) <<< 11) |||
                       ((if top then (1 : UInt32) else 0) <<< 10) |||
                       (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .smeExt (.vCmpZero kind size rd rn) =>
+                  let base : UInt32 :=
+                    match kind with
+                    | .cmeq => 0x0E209800
+                    | .cmge => 0x2E208800
+                    | .cmgt => 0x0E208800
+                    | .cmle => 0x2E209800
+                    | .cmlt => 0x0E20A800
+                  base ||| vecSizeQBit size ||| (vecSizeField size <<< 22) |||
+                    (rn.val.toUInt32 <<< 5) ||| rd.val.toUInt32
               | .smeExt (.pmlal zda zn zm) =>
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||

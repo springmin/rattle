@@ -12328,6 +12328,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.vFabdScalar _ _ _ _) => true
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
+  | .smeZtOp (.smeExt (.vCmpZero _ _ _ _)) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -14825,6 +14826,22 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.vCmpZero kind size rd rn) =>
+                  let bits := vecSizeBits size
+                  let mask := laneMaskN bits
+                  let f : UInt64 → UInt64 := fun x =>
+                    let lane := x &&& mask
+                    let sx := laneSignedN lane bits
+                    let cond : Bool :=
+                      match kind with
+                      | .cmeq => lane == 0
+                      | .cmge => sx >= 0
+                      | .cmgt => sx > 0
+                      | .cmle => sx <= 0
+                      | .cmlt => sx < 0
+                    if cond then mask else 0
+                  let v := s.fp.setV rd (vecMap1 size f (s.fp.getV rn))
+                  .running { next with fp := v }
               | .smeExt (.pmlal zda zn zm) =>
                   let zda2 : Reg := x (zda.val + 1)
                   let (a, b) := svePmlalZ s.sve.vl (s.sve.getZ zda)

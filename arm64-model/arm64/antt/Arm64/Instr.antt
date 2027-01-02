@@ -222,6 +222,13 @@ pub data VecFpBinKind : Type 0 where
   fmaxnm : VecFpBinKind
   fminnm : VecFpBinKind
 
+pub data VCmpZeroKind : Type 0 where
+  cmeq : VCmpZeroKind
+  cmge : VCmpZeroKind
+  cmgt : VCmpZeroKind
+  cmle : VCmpZeroKind
+  cmlt : VCmpZeroKind
+
 pub data SveFpImmOp : Type 0 where
   fadd : SveFpImmOp
   fsub : SveFpImmOp
@@ -658,6 +665,7 @@ pub data Instr : Type 0 where
   sveSqrdmlIdx : Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
   sveSubLtb : ℕ → Reg → Reg → Reg → Instr
   svePmlal : Reg → Reg → Reg → Instr
+  vCmpZero : VCmpZeroKind → VecSize → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7461,3 +7469,27 @@ abbrev pub svePmlalZ4Encoding : ℕ
 svePmlalZ4Encoding = 0x4527FCC4
 abbrev pub svePmlalZ30Encoding : ℕ
 svePmlalZ30Encoding = 0x453DFFFE
+
+-- AdvSIMD integer compare-to-zero masks, bases and encodings.
+abbrev pub vCmpZeroMask : ℕ
+vCmpZeroMask = 0xBF3FFC00
+abbrev pub vCmpZeroCmeqBase : ℕ
+vCmpZeroCmeqBase = 0x0E209800
+abbrev pub vCmpZeroCmgeBase : ℕ
+vCmpZeroCmgeBase = 0x2E208800
+abbrev pub vCmpZeroCmgtBase : ℕ
+vCmpZeroCmgtBase = 0x0E208800
+abbrev pub vCmpZeroCmleBase : ℕ
+vCmpZeroCmleBase = 0x2E209800
+abbrev pub vCmpZeroCmltBase : ℕ
+vCmpZeroCmltBase = 0x0E20A800
+abbrev pub vCmpZeroCmeqEncoding : ℕ
+vCmpZeroCmeqEncoding = 0x4E209820
+abbrev pub vCmpZeroCmgeEncoding : ℕ
+vCmpZeroCmgeEncoding = 0x6EA08820
+abbrev pub vCmpZeroCmgtEncoding : ℕ
+vCmpZeroCmgtEncoding = 0x4EA08820
+abbrev pub vCmpZeroCmleEncoding : ℕ
+vCmpZeroCmleEncoding = 0x6EA09820
+abbrev pub vCmpZeroCmltEncoding : ℕ
+vCmpZeroCmltEncoding = 0x4EA0A820

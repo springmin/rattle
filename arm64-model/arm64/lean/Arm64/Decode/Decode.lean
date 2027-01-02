@@ -2800,6 +2800,23 @@ def decode? (w : UInt32) : Option Instr :=
     let zda : Reg := x ((w &&& 0x1E).toNat)
     some (.vFp (.misc (.smeZtOp (.smeExt (.pmlal zda
       (regField w 5) (regField w 16))))))
+  else if (w &&& 0xBF3FFC00) = 0x0E209800 ||
+      (w &&& 0xBF3FFC00) = 0x2E208800 ||
+      (w &&& 0xBF3FFC00) = 0x0E208800 ||
+      (w &&& 0xBF3FFC00) = 0x2E209800 ||
+      (w &&& 0xBF3FFC00) = 0x0E20A800 then
+    let key := w &&& 0xBF3FFC00
+    let kind : VCmpZeroKind :=
+      if key == 0x0E209800 then .cmeq
+      else if key == 0x2E208800 then .cmge
+      else if key == 0x0E208800 then .cmgt
+      else if key == 0x2E209800 then .cmle
+      else .cmlt
+    match vecSizeOf? (field w 30 1) (field w 22 2) with
+    | some vs =>
+        some (.vFp (.misc (.smeZtOp (.smeExt (.vCmpZero kind vs
+          (regField w 0) (regField w 5))))))
+    | none => none
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none

@@ -93,6 +93,10 @@ inductive VecFpCvtKind where
   | scvtf | ucvtf | fcvtzs | fcvtzu
 deriving DecidableEq, Repr, Inhabited
 
+inductive VCmpZeroKind where
+  | cmeq | cmge | cmgt | cmle | cmlt
+deriving DecidableEq, Repr, Inhabited
+
 inductive VecFpCmpKind where
   | fcmeq | fcmgt | fcmge | facge | facgt | fcmle | fcmlt
 deriving DecidableEq, Repr, Inhabited
@@ -577,6 +581,7 @@ inductive SmeZtExtOp where
       (zda zn zm : Reg) (index : UInt32)
   | subltb (bits : UInt32) (zd zn zm : Reg)
   | pmlal (zda zn zm : Reg)
+  | vCmpZero (kind : VCmpZeroKind) (size : VecSize) (rd rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where
