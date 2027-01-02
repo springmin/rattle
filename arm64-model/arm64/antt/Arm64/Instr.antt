@@ -696,6 +696,7 @@ pub data Instr : Type 0 where
   atomicFp : Bool → FpAtomicOp → ℕ → Bool → Bool → Reg → Reg → Reg → Instr
   sveFdot : SveFdotKind → Bool → ℕ → Reg → Reg → Reg → Instr
   sveFp8Fmlal : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  sveFpWideningFmaIdx : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7709,3 +7710,25 @@ abbrev pub sveFp8FmlalBIdxEncoding : ℕ
 sveFp8FmlalBIdxEncoding = 0x643558E6
 abbrev pub sveFp8FmlalTIdxEncoding : ℕ
 sveFp8FmlalTIdxEncoding = 0x64BD5D49
+
+-- SVE2 FP16/BF16 widening indexed FMLAL/FMLSL mask, base and encodings.
+abbrev pub sveFpWideningFmaIdxMask : ℕ
+sveFpWideningFmaIdxMask = 0xFFA0D000
+abbrev pub sveFpWideningFmaIdxBase : ℕ
+sveFpWideningFmaIdxBase = 0x64A04000
+abbrev pub sveFpWideningFmaIdxFmlalBEncoding : ℕ
+sveFpWideningFmaIdxFmlalBEncoding = 0x64AA4820
+abbrev pub sveFpWideningFmaIdxFmlalTEncoding : ℕ
+sveFpWideningFmaIdxFmlalTEncoding = 0x64BD4483
+abbrev pub sveFpWideningFmaIdxFmlslBEncoding : ℕ
+sveFpWideningFmaIdxFmlslBEncoding = 0x64B968E6
+abbrev pub sveFpWideningFmaIdxFmlslTEncoding : ℕ
+sveFpWideningFmaIdxFmlslTEncoding = 0x64B26528
+abbrev pub sveFpWideningFmaIdxBfmlalBEncoding : ℕ
+sveFpWideningFmaIdxBfmlalBEncoding = 0x64F3496A
+abbrev pub sveFpWideningFmaIdxBfmlalTEncoding : ℕ
+sveFpWideningFmaIdxBfmlalTEncoding = 0x64E44DAC
+abbrev pub sveFpWideningFmaIdxBfmlslBEncoding : ℕ
+sveFpWideningFmaIdxBfmlslBEncoding = 0x64E561EE
+abbrev pub sveFpWideningFmaIdxBfmlslTEncoding : ℕ
+sveFpWideningFmaIdxBfmlslTEncoding = 0x64EE6630

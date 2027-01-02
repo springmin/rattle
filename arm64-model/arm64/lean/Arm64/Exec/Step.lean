@@ -9916,6 +9916,30 @@ def sveFdotZ (kind : SveFdotKind) (indexed : Bool) (index vl : Nat)
             go8S fuel (e + 1) (acc.setLane 32 e r)
       go8S lanes 0 ZReg.zero
 
+/-- SVE2 indexed FP16/BF16 widening multiply-add/subtract FMLALB/FMLALT/
+    FMLSLB/FMLSLT with per-128-bit-segment halfword selection from Zm. -/
+def sveFpWideningFmaIdxZ (bf16 sub top : Bool) (index vl : Nat)
+    (zda zn zm : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let segBase := e - (e % 4)
+        let s := 2 * segBase + index
+        let idx := 2 * e + (if top then 1 else 0)
+        let a16 := (zn.getLane 16 idx &&& 0xFFFF).toUInt32
+        let b16 := (zm.getLane 16 s &&& 0xFFFF).toUInt32
+        let faBits := if bf16 then bf16ToFloat32Bits a16
+          else fp16ToFloat32Bits a16
+        let fbBits := if bf16 then bf16ToFloat32Bits b16
+          else fp16ToFloat32Bits b16
+        let fdBits := zda.getLane 32 e &&& (0xFFFFFFFF : UInt64)
+        let negA := faBits ^^^ (0x80000000 : UInt32)
+        let r := vecFpFmaLane .s4 fdBits (if sub then negA else faBits).toUInt64
+          fbBits.toUInt64
+        go fuel (e + 1) (acc.setLane 32 e (r &&& 0xFFFFFFFF))
+  go lanes 0 ZReg.zero
+
 /-- SVE2 FP8FMA FMLALB/FMLALT vector and indexed forms: multiply one FP8
     byte per 16-bit container with one byte from Zm into FP16 lanes. -/
 def sveFp8FmlalZ (top indexed : Bool) (index vl : Nat)
@@ -15058,6 +15082,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .smeExt (.sqdmlalIdx subtract top bits zda zn zm index) =>
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveFpWideningFmaIdx bf16 sub top index zda zn zm) =>
+                  let z := sveFpWideningFmaIdxZ bf16 sub top index.toNat
+                    s.sve.vl (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
               | .smeExt (.sveFp8Fmlal top indexed index zda zn zm) =>
                   let z := sveFp8FmlalZ top indexed index.toNat s.sve.vl

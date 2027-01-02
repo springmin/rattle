@@ -766,6 +766,18 @@ def decodeSveFp8Narrow? (w : UInt32) (kind : SveFp8CvtKind) : Option Instr :=
   let zd := regField w 0
   some (.vFp (.misc (.smeZtOp (.sveFp8Cvt kind zd zn))))
 
+/-- Decode SVE2 FP16/BF16 widening indexed FMLALB/FMLALT/FMLSLB/FMLSLT. -/
+def decodeSveFpWideningFmaIdx? (w : UInt32) : Option Instr :=
+  let bf16 := ((w >>> 22) &&& 1) != 0
+  let sub := ((w >>> 13) &&& 1) != 0
+  let top := ((w >>> 10) &&& 1) != 0
+  let index : UInt32 := (field w 19 2 <<< 1) ||| ((w >>> 11) &&& 1)
+  let zda := regField w 0
+  let zn := regField w 5
+  let zm := x (field w 16 3).toNat
+  some (.vFp (.misc (.smeZtOp (.smeExt
+    (.sveFpWideningFmaIdx bf16 sub top index zda zn zm)))))
+
 /-- Decode SVE2 FP8FMA FMLALB/FMLALT vector forms. -/
 def decodeSveFp8FmlalVec? (w : UInt32) : Option Instr :=
   let top := ((w >>> 12) &&& 1) != 0
@@ -5435,6 +5447,8 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSveFp8Widen? w .bf1cvtlt
   else if (w &&& 0xFFFFFC00) = 0x65093C00 then
     decodeSveFp8Widen? w .bf2cvtlt
+  else if (w &&& 0xFFA0D000) = 0x64A04000 then
+    decodeSveFpWideningFmaIdx? w
   else if (w &&& 0xFFE0EC00) = 0x64A08800 then
     decodeSveFp8FmlalVec? w
   else if (w &&& 0xFF60F000) = 0x64205000 then
