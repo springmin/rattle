@@ -4310,6 +4310,15 @@ def encode (i : Instr) : UInt32 :=
                     (0x44008000 : UInt32) ||| (sz <<< 22) ||| (op <<< 16)
                       ||| ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5)
                       ||| zd.val.toUInt32
+              | .sveRevWithin swBits zeroing bits pg zd zn =>
+                  let sz : UInt32 :=
+                    if bits == 16 then 1 else if bits == 32 then 2 else 3
+                  let opc : UInt32 :=
+                    if swBits == 8 then 4 else if swBits == 16 then 5 else 6
+                  (0x05208000 : UInt32) ||| (sz <<< 22) ||| (opc <<< 16) |||
+                    ((if zeroing then (1 : UInt32) else 0) <<< 13) |||
+                    ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
               | .svePredUnpk hi pd pn =>
                   (if hi then (0x05314000 : UInt32)
                    else (0x05304000 : UInt32)) |||

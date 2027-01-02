@@ -1278,6 +1278,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .sveRshlRev _ _ _ _ _ => checkSveEnabledTarget m
       | .sveQshlRev _ _ _ _ _ => checkSveEnabledTarget m
       | .sveQrshlRev _ _ _ _ _ => checkSveEnabledTarget m
+      | .sveRevWithin _ _ _ _ _ _ => checkSveEnabledTarget m
       | .sveCdot _ _ _ _ _ => checkSveEnabledTarget m
       | .sveCdotIdx _ _ _ _ _ _ => checkSveEnabledTarget m
       | .ldapr _ _ _ => none

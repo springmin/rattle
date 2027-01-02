@@ -8151,6 +8151,31 @@ def sveRevZ (bits vl : Nat) (zn : ZReg) : ZReg :=
           go fuel (i + 1) (acc.setLane bits i (zn.getLane bits (lanes - 1 - i)))
     go lanes 0 ZReg.zero
 
+/-- SVE REVB/REVH/REVW: reverse groups of swBits within active elements,
+    with merging or zeroing predication. -/
+def sveRevWithinZ (swBits bits vl : Nat) (zeroing : Bool) (pred : PReg)
+    (zd zn : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let mask := laneMaskN bits
+  let groups := bits / swBits
+  let groupMask := laneMaskN swBits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let src := zn.getLane bits i &&& mask
+          let rec rev : Nat → Nat → UInt64 → UInt64
+            | 0, _, out => out &&& mask
+            | n + 1, g, out =>
+                let srcShift := UInt64.ofNat ((groups - 1 - g) * swBits)
+                let dstShift := UInt64.ofNat (g * swBits)
+                let chunk := (src >>> srcShift) &&& groupMask
+                rev n (g + 1) (out ||| (chunk <<< dstShift))
+          go fuel (i + 1) (acc.setLane bits i (rev groups 0 0))
+        else go fuel (i + 1) acc
+  go lanes 0 (if zeroing then ZReg.zero else zd)
+
 def smeFloorLog2 (n : Nat) : Nat :=
   let rec go : Nat → Nat → Nat → Nat
     | 0, _, acc => acc
@@ -12371,6 +12396,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveRshlRev _ _ _ _ _) => true
   | .smeZtOp (.sveQshlRev _ _ _ _ _) => true
   | .smeZtOp (.sveQrshlRev _ _ _ _ _) => true
+  | .smeZtOp (.sveRevWithin _ _ _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14450,6 +14476,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let pred := s.sve.getP pg.toNat
                   let z := sveQrshlRevZ unsigned bits.toNat s.sve.vl pred
                     (s.sve.getZ zd) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveRevWithin swBits zeroing bits pg zd zn =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveRevWithinZ swBits.toNat bits.toNat s.sve.vl
+                    zeroing pred (s.sve.getZ zd) (s.sve.getZ zn)
                   .running { next with sve := s.sve.setZ zd z }
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot

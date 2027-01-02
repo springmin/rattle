@@ -643,6 +643,7 @@ pub data Instr : Type 0 where
   sveRshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveQshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveQrshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveRevWithin : ℕ → Bool → ℕ → ℕ → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7236,3 +7237,27 @@ abbrev pub sveQshlRevH3Encoding : ℕ
 sveQshlRevH3Encoding = 0x444C9523
 abbrev pub sveQrshlRevUDEncoding : ℕ
 sveQrshlRevUDEncoding = 0x44CF8CA2
+
+-- SVE REVB/REVH/REVW reverse-within-element masks and encodings.
+abbrev pub sveRevWithinMask : ℕ
+sveRevWithinMask = 0xFF38C000
+abbrev pub sveRevWithinBase : ℕ
+sveRevWithinBase = 0x05208000
+abbrev pub sveRevWithinBHEncoding : ℕ
+sveRevWithinBHEncoding = 0x05648420
+abbrev pub sveRevWithinBSEncoding : ℕ
+sveRevWithinBSEncoding = 0x05A48420
+abbrev pub sveRevWithinBDEncoding : ℕ
+sveRevWithinBDEncoding = 0x05E48420
+abbrev pub sveRevWithinHSEncoding : ℕ
+sveRevWithinHSEncoding = 0x05A58000
+abbrev pub sveRevWithinHDEncoding : ℕ
+sveRevWithinHDEncoding = 0x05E58C82
+abbrev pub sveRevWithinWDEncoding : ℕ
+sveRevWithinWDEncoding = 0x05E68000
+abbrev pub sveRevWithinBZeroEncoding : ℕ
+sveRevWithinBZeroEncoding = 0x05A4A420
+abbrev pub sveRevWithinHZeroEncoding : ℕ
+sveRevWithinHZeroEncoding = 0x05E5AC82
+abbrev pub sveRevWithinWZeroEncoding : ℕ
+sveRevWithinWZeroEncoding = 0x05E6A000

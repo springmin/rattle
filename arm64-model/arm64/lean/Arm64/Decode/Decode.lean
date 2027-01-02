@@ -2668,7 +2668,22 @@ private def decodeTlbip? (w : UInt32) : Option Instr :=
     | _ => none
 
 def decode? (w : UInt32) : Option Instr :=
-  if (w &&& 0xFF20F000) = 0x44001000 then
+  let revWithinOpc := field w 16 3
+  if (w &&& 0xFF38C000) = 0x05208000 &&
+      (revWithinOpc == 4 || revWithinOpc == 5 || revWithinOpc == 6) then
+    let sz := field w 22 2
+    let opc := revWithinOpc
+    let sizeValid := sz >= 1 && (opc != 5 || sz >= 2) &&
+      (opc != 6 || sz >= 3)
+    if !sizeValid then none
+    else
+      let bits : UInt32 :=
+        if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let swBits : UInt32 := if opc == 4 then 8 else if opc == 5 then 16 else 32
+      let zeroing := ((w >>> 13) &&& (1 : UInt32)) != 0
+      some (.vFp (.misc (.smeZtOp (.sveRevWithin swBits zeroing bits
+        (field w 10 3) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none
     else
