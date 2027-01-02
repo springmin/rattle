@@ -618,7 +618,7 @@ structure TrcRegs where
   seqrstevr : UInt64 := 0
   seqstr : UInt64 := 0
   /-- Numbered resource/counter/sequencer fields, indexed by kind slot. -/
-  regs : List UInt64 := List.replicate 0x160 0
+  regs : List UInt64 := List.replicate 0x1B0 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A processor core state paired with its EL1 system-register state and local devices. -/
@@ -1252,6 +1252,14 @@ def trcImspecMask : UInt64 := 0xFFFFFFFF
 def trcCntrldvrMask : UInt64 := 0xFFFFFFFF
 def trcCntctlrMask : UInt64 := 0x0003FFFF
 def trcCntvrMask : UInt64 := 0xFFFFFFFF
+def trcAcvrMask : UInt64 := 0xFFFFFFFFFFFFFFFF
+def trcAcatrMask : UInt64 := 0x00007FFF
+def trcDvcvrMask : UInt64 := 0xFFFFFFFFFFFFFFFF
+def trcDvcmrMask : UInt64 := 0xFFFFFFFFFFFFFFFF
+def trcCidcvrMask : UInt64 := 0xFFFFFFFF
+def trcVmidcvrMask : UInt64 := 0xFFFFFFFF
+def trcCidcctlrMask : UInt64 := 0xFFFFFFFF
+def trcVmidcctlrMask : UInt64 := 0xFFFFFFFF
 
 def trcRegMask : TrcRegKind → UInt64
   | .rsel => trcRsctlrMask
@@ -1263,6 +1271,14 @@ def trcRegMask : TrcRegKind → UInt64
   | .cntrldvr => trcCntrldvrMask
   | .cntctlr => trcCntctlrMask
   | .cntvr => trcCntvrMask
+  | .acvr => trcAcvrMask
+  | .acatr => trcAcatrMask
+  | .dvcvr => trcDvcvrMask
+  | .dvcmr => trcDvcmrMask
+  | .cidcvr => trcCidcvrMask
+  | .vmidcvr => trcVmidcvrMask
+  | .cidcctlr => trcCidcctlrMask
+  | .vmidcctlr => trcVmidcctlrMask
 
 def trcRegRead (m : MachineState) (kind : TrcRegKind) (n : Nat) : UInt64 :=
   m.trc.regs.getD (kind.slot n.toUInt32).toNat 0 &&& trcRegMask kind

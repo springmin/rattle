@@ -1287,6 +1287,7 @@ deriving DecidableEq, Repr, Inhabited
 
 inductive TrcRegKind where
   | rsel | ssccr | sscsr | sspcicr | seqevr | imspec | cntrldvr | cntctlr | cntvr
+  | acvr | acatr | dvcvr | dvcmr | cidcvr | vmidcvr | cidcctlr | vmidcctlr
 deriving DecidableEq, Repr, Inhabited
 
 namespace TrcRegKind
@@ -1301,6 +1302,14 @@ def valid : TrcRegKind → UInt32 → Bool
   | .cntrldvr, n => n <= 3
   | .cntctlr, n => n <= 3
   | .cntvr, n => n <= 3
+  | .acvr, n => n <= 15
+  | .acatr, n => n <= 15
+  | .dvcvr, n => n <= 7
+  | .dvcmr, n => n <= 7
+  | .cidcvr, n => n <= 7
+  | .vmidcvr, n => n <= 7
+  | .cidcctlr, n => n <= 1
+  | .vmidcctlr, n => n <= 1
 
 def encoding? : TrcRegKind → UInt32 → Option UInt32
   | kind, n =>
@@ -1326,6 +1335,29 @@ def encoding? : TrcRegKind → UInt32 → Option UInt32
           | .cntrldvr => base ||| (n <<< 8) ||| ((5 : UInt32) <<< 5)
           | .cntctlr => base ||| ((n + 4) <<< 8) ||| ((5 : UInt32) <<< 5)
           | .cntvr => base ||| ((n + 8) <<< 8) ||| ((5 : UInt32) <<< 5)
+          | .acvr =>
+              base ||| ((2 : UInt32) <<< 12) |||
+                (((n &&& 7) <<< 9)) ||| (((n >>> 3) &&& 1) <<< 5)
+          | .acatr =>
+              base ||| ((2 : UInt32) <<< 12) ||| ((2 : UInt32) <<< 5) |||
+                (((n &&& 7) <<< 9)) ||| (((n >>> 3) &&& 1) <<< 5)
+          | .dvcvr =>
+              base ||| ((2 : UInt32) <<< 12) ||| ((4 : UInt32) <<< 5) |||
+                (((n &&& 3) <<< 10)) ||| (((n >>> 2) &&& 1) <<< 5)
+          | .dvcmr =>
+              base ||| ((2 : UInt32) <<< 12) ||| ((6 : UInt32) <<< 5) |||
+                (((n &&& 3) <<< 10)) ||| (((n >>> 2) &&& 1) <<< 5)
+          | .cidcvr =>
+              base ||| ((3 : UInt32) <<< 12) ||| (n <<< 9)
+          | .vmidcvr =>
+              base ||| ((3 : UInt32) <<< 12) ||| ((1 : UInt32) <<< 5) |||
+                (n <<< 9)
+          | .cidcctlr =>
+              base ||| ((3 : UInt32) <<< 12) ||| ((2 : UInt32) <<< 5) |||
+                (n <<< 8)
+          | .vmidcctlr =>
+              base ||| ((3 : UInt32) <<< 12) ||| ((2 : UInt32) <<< 5) |||
+                ((2 : UInt32) <<< 8) ||| (n <<< 8)
         some code
 
 
@@ -1339,6 +1371,14 @@ def slotBase : TrcRegKind → UInt32
   | .cntrldvr => 0x148
   | .cntctlr => 0x14C
   | .cntvr => 0x150
+  | .acvr => 0x160
+  | .acatr => 0x170
+  | .dvcvr => 0x180
+  | .dvcmr => 0x188
+  | .cidcvr => 0x190
+  | .vmidcvr => 0x198
+  | .cidcctlr => 0x1A0
+  | .vmidcctlr => 0x1A2
 
 def slot (kind : TrcRegKind) (n : UInt32) : UInt32 := kind.slotBase + n
 
@@ -1352,6 +1392,14 @@ def ofSlot? (s : UInt32) : Option (TrcRegKind × UInt32) :=
   else if s >= 0x148 && s <= 0x14B then some (.cntrldvr, s - 0x148)
   else if s >= 0x14C && s <= 0x14F then some (.cntctlr, s - 0x14C)
   else if s >= 0x150 && s <= 0x153 then some (.cntvr, s - 0x150)
+  else if s >= 0x160 && s <= 0x16F then some (.acvr, s - 0x160)
+  else if s >= 0x170 && s <= 0x17F then some (.acatr, s - 0x170)
+  else if s >= 0x180 && s <= 0x187 then some (.dvcvr, s - 0x180)
+  else if s >= 0x188 && s <= 0x18F then some (.dvcmr, s - 0x188)
+  else if s >= 0x190 && s <= 0x197 then some (.cidcvr, s - 0x190)
+  else if s >= 0x198 && s <= 0x19F then some (.vmidcvr, s - 0x198)
+  else if s >= 0x1A0 && s <= 0x1A1 then some (.cidcctlr, s - 0x1A0)
+  else if s >= 0x1A2 && s <= 0x1A3 then some (.vmidcctlr, s - 0x1A2)
   else none
 
 end TrcRegKind

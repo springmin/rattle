@@ -8435,3 +8435,232 @@ trcCntctlrMask = 0x0003FFFF
 abbrev pub trcCntvrMask : ℕ
 trcCntvrMask = 0xFFFFFFFF
 
+-- ETMv4 comparator and context comparator registers.
+abbrev pub trcAcvr0Code : ℕ
+trcAcvr0Code = 0x00000000D5312000
+
+abbrev pub trcAcvr1Code : ℕ
+trcAcvr1Code = 0x00000000D5312200
+
+abbrev pub trcAcvr2Code : ℕ
+trcAcvr2Code = 0x00000000D5312400
+
+abbrev pub trcAcvr3Code : ℕ
+trcAcvr3Code = 0x00000000D5312600
+
+abbrev pub trcAcvr4Code : ℕ
+trcAcvr4Code = 0x00000000D5312800
+
+abbrev pub trcAcvr5Code : ℕ
+trcAcvr5Code = 0x00000000D5312A00
+
+abbrev pub trcAcvr6Code : ℕ
+trcAcvr6Code = 0x00000000D5312C00
+
+abbrev pub trcAcvr7Code : ℕ
+trcAcvr7Code = 0x00000000D5312E00
+
+abbrev pub trcAcvr8Code : ℕ
+trcAcvr8Code = 0x00000000D5312020
+
+abbrev pub trcAcvr9Code : ℕ
+trcAcvr9Code = 0x00000000D5312220
+
+abbrev pub trcAcvr10Code : ℕ
+trcAcvr10Code = 0x00000000D5312420
+
+abbrev pub trcAcvr11Code : ℕ
+trcAcvr11Code = 0x00000000D5312620
+
+abbrev pub trcAcvr12Code : ℕ
+trcAcvr12Code = 0x00000000D5312820
+
+abbrev pub trcAcvr13Code : ℕ
+trcAcvr13Code = 0x00000000D5312A20
+
+abbrev pub trcAcvr14Code : ℕ
+trcAcvr14Code = 0x00000000D5312C20
+
+abbrev pub trcAcvr15Code : ℕ
+trcAcvr15Code = 0x00000000D5312E20
+
+abbrev pub trcAcatr0Code : ℕ
+trcAcatr0Code = 0x00000000D5312040
+
+abbrev pub trcAcatr1Code : ℕ
+trcAcatr1Code = 0x00000000D5312240
+
+abbrev pub trcAcatr2Code : ℕ
+trcAcatr2Code = 0x00000000D5312440
+
+abbrev pub trcAcatr3Code : ℕ
+trcAcatr3Code = 0x00000000D5312640
+
+abbrev pub trcAcatr4Code : ℕ
+trcAcatr4Code = 0x00000000D5312840
+
+abbrev pub trcAcatr5Code : ℕ
+trcAcatr5Code = 0x00000000D5312A40
+
+abbrev pub trcAcatr6Code : ℕ
+trcAcatr6Code = 0x00000000D5312C40
+
+abbrev pub trcAcatr7Code : ℕ
+trcAcatr7Code = 0x00000000D5312E40
+
+abbrev pub trcAcatr8Code : ℕ
+trcAcatr8Code = 0x00000000D5312060
+
+abbrev pub trcAcatr9Code : ℕ
+trcAcatr9Code = 0x00000000D5312260
+
+abbrev pub trcAcatr10Code : ℕ
+trcAcatr10Code = 0x00000000D5312460
+
+abbrev pub trcAcatr11Code : ℕ
+trcAcatr11Code = 0x00000000D5312660
+
+abbrev pub trcAcatr12Code : ℕ
+trcAcatr12Code = 0x00000000D5312860
+
+abbrev pub trcAcatr13Code : ℕ
+trcAcatr13Code = 0x00000000D5312A60
+
+abbrev pub trcAcatr14Code : ℕ
+trcAcatr14Code = 0x00000000D5312C60
+
+abbrev pub trcAcatr15Code : ℕ
+trcAcatr15Code = 0x00000000D5312E60
+
+abbrev pub trcDvcvr0Code : ℕ
+trcDvcvr0Code = 0x00000000D5312080
+
+abbrev pub trcDvcvr1Code : ℕ
+trcDvcvr1Code = 0x00000000D5312480
+
+abbrev pub trcDvcvr2Code : ℕ
+trcDvcvr2Code = 0x00000000D5312880
+
+abbrev pub trcDvcvr3Code : ℕ
+trcDvcvr3Code = 0x00000000D5312C80
+
+abbrev pub trcDvcvr4Code : ℕ
+trcDvcvr4Code = 0x00000000D53120A0
+
+abbrev pub trcDvcvr5Code : ℕ
+trcDvcvr5Code = 0x00000000D53124A0
+
+abbrev pub trcDvcvr6Code : ℕ
+trcDvcvr6Code = 0x00000000D53128A0
+
+abbrev pub trcDvcvr7Code : ℕ
+trcDvcvr7Code = 0x00000000D5312CA0
+
+abbrev pub trcDvcmr0Code : ℕ
+trcDvcmr0Code = 0x00000000D53120C0
+
+abbrev pub trcDvcmr1Code : ℕ
+trcDvcmr1Code = 0x00000000D53124C0
+
+abbrev pub trcDvcmr2Code : ℕ
+trcDvcmr2Code = 0x00000000D53128C0
+
+abbrev pub trcDvcmr3Code : ℕ
+trcDvcmr3Code = 0x00000000D5312CC0
+
+abbrev pub trcDvcmr4Code : ℕ
+trcDvcmr4Code = 0x00000000D53120E0
+
+abbrev pub trcDvcmr5Code : ℕ
+trcDvcmr5Code = 0x00000000D53124E0
+
+abbrev pub trcDvcmr6Code : ℕ
+trcDvcmr6Code = 0x00000000D53128E0
+
+abbrev pub trcDvcmr7Code : ℕ
+trcDvcmr7Code = 0x00000000D5312CE0
+
+abbrev pub trcCidcvr0Code : ℕ
+trcCidcvr0Code = 0x00000000D5313000
+
+abbrev pub trcCidcvr1Code : ℕ
+trcCidcvr1Code = 0x00000000D5313200
+
+abbrev pub trcCidcvr2Code : ℕ
+trcCidcvr2Code = 0x00000000D5313400
+
+abbrev pub trcCidcvr3Code : ℕ
+trcCidcvr3Code = 0x00000000D5313600
+
+abbrev pub trcCidcvr4Code : ℕ
+trcCidcvr4Code = 0x00000000D5313800
+
+abbrev pub trcCidcvr5Code : ℕ
+trcCidcvr5Code = 0x00000000D5313A00
+
+abbrev pub trcCidcvr6Code : ℕ
+trcCidcvr6Code = 0x00000000D5313C00
+
+abbrev pub trcCidcvr7Code : ℕ
+trcCidcvr7Code = 0x00000000D5313E00
+
+abbrev pub trcVmidcvr0Code : ℕ
+trcVmidcvr0Code = 0x00000000D5313020
+
+abbrev pub trcVmidcvr1Code : ℕ
+trcVmidcvr1Code = 0x00000000D5313220
+
+abbrev pub trcVmidcvr2Code : ℕ
+trcVmidcvr2Code = 0x00000000D5313420
+
+abbrev pub trcVmidcvr3Code : ℕ
+trcVmidcvr3Code = 0x00000000D5313620
+
+abbrev pub trcVmidcvr4Code : ℕ
+trcVmidcvr4Code = 0x00000000D5313820
+
+abbrev pub trcVmidcvr5Code : ℕ
+trcVmidcvr5Code = 0x00000000D5313A20
+
+abbrev pub trcVmidcvr6Code : ℕ
+trcVmidcvr6Code = 0x00000000D5313C20
+
+abbrev pub trcVmidcvr7Code : ℕ
+trcVmidcvr7Code = 0x00000000D5313E20
+
+abbrev pub trcCidcctlr0Code : ℕ
+trcCidcctlr0Code = 0x00000000D5313040
+
+abbrev pub trcCidcctlr1Code : ℕ
+trcCidcctlr1Code = 0x00000000D5313140
+
+abbrev pub trcVmidcctlr0Code : ℕ
+trcVmidcctlr0Code = 0x00000000D5313240
+
+abbrev pub trcVmidcctlr1Code : ℕ
+trcVmidcctlr1Code = 0x00000000D5313340
+
+abbrev pub trcAcvrMask : ℕ
+trcAcvrMask = 0xFFFFFFFFFFFFFFFF
+
+abbrev pub trcAcatrMask : ℕ
+trcAcatrMask = 0x0000000000007FFF
+
+abbrev pub trcDvcvrMask : ℕ
+trcDvcvrMask = 0xFFFFFFFFFFFFFFFF
+
+abbrev pub trcDvcmrMask : ℕ
+trcDvcmrMask = 0xFFFFFFFFFFFFFFFF
+
+abbrev pub trcCidcvrMask : ℕ
+trcCidcvrMask = 0x00000000FFFFFFFF
+
+abbrev pub trcVmidcvrMask : ℕ
+trcVmidcvrMask = 0x00000000FFFFFFFF
+
+abbrev pub trcCidcctlrMask : ℕ
+trcCidcctlrMask = 0x00000000FFFFFFFF
+
+abbrev pub trcVmidcctlrMask : ℕ
+trcVmidcctlrMask = 0x00000000FFFFFFFF
+
