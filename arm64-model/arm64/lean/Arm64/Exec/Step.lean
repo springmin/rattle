@@ -5995,6 +5995,17 @@ def sveLastpIndex (bits vl : Nat) (pg pn : PReg) : Int :=
         else go n
   go elements
 
+/-- SVE2p2 FIRSTP: index of the first active and true predicate element. -/
+def sveFirstpIndex (bits vl : Nat) (pg pn : PReg) : Int :=
+  let eb := bits / 8
+  let elements := vl / bits
+  let rec go : Nat → Nat → Int
+    | 0, _ => -1
+    | n + 1, idx =>
+        if svePredLane pg eb idx && svePredLane pn eb idx then (idx : Int)
+        else go n (idx + 1)
+  go elements 0
+
 /-- SVE PUNPKLO/PUNPKHI: unpack low/high half of a B predicate into even
     bit positions of a wider predicate element layout. -/
 def svePredUnpkMask (hi : Bool) (vl : Nat) (pn : PReg) : PReg :=
@@ -12562,6 +12573,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.svePredSubr _ _ _ _) => true
   | .smeZtOp (.sveImmSubr _ _ _ _) => true
   | .smeZtOp (.sveSatSubr _ _ _ _ _) => true
+  | .smeZtOp (.sveFirstp _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14682,6 +14694,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSatSubrZ unsigned bits.toNat s.sve.vl pred
                     (s.sve.getZ zd) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zd z }
+              | .sveFirstp bits xd pg pn =>
+                  let idx := sveFirstpIndex bits.toNat s.sve.vl
+                    (s.sve.getP pg.toNat) (s.sve.getP pn.toNat)
+                  .running (next.setReg xd (UInt64.ofInt idx))
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)

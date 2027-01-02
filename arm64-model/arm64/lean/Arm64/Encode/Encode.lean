@@ -4349,6 +4349,13 @@ def encode (i : Instr) : UInt32 :=
                     ((if isDec then (1 : UInt32) else 0) <<< 11) |||
                     ((if unsigned then (1 : UInt32) else 0) <<< 10) |||
                     ((pattern &&& 31) <<< 5) ||| zd.val.toUInt32
+              | .sveFirstp bits xd pg pn =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (0x25218000 : UInt32) ||| (sz <<< 22) |||
+                    ((pg &&& 0xF) <<< 10) ||| ((pn &&& 0xF) <<< 5) |||
+                    xd.val.toUInt32
               | .svePredSubr bits pg zd zm =>
                   let sz : UInt32 :=
                     if bits == 8 then 0 else if bits == 16 then 1

@@ -2744,6 +2744,10 @@ def decode? (w : UInt32) : Option Instr :=
     let unsigned := ((w >>> 16) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.smeZtOp (.sveSatSubr unsigned bits
       (field w 10 3) (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF3FC200) = 0x25218000 then
+    let bits := sveElemBitsOf (field w 22 2)
+    some (.vFp (.misc (.smeZtOp (.sveFirstp bits (regField w 0)
+      (field w 10 4) (field w 5 4)))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none

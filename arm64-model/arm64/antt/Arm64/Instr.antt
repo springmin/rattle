@@ -652,6 +652,7 @@ pub data Instr : Type 0 where
   svePredSubr : ℕ → ℕ → Reg → Reg → Instr
   sveImmSubr : Bool → ℕ → Reg → ℕ → Instr
   sveSatSubr : Bool → ℕ → ℕ → Reg → Reg → Instr
+  sveFirstp : ℕ → Reg → ℕ → ℕ → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7373,3 +7374,15 @@ abbrev pub sveSatSubrSqBEncoding : ℕ
 sveSatSubrSqBEncoding = 0x441E9D24
 abbrev pub sveSatSubrUqHEncoding : ℕ
 sveSatSubrUqHEncoding = 0x445F8046
+
+-- SVE2p2 FIRSTP encodings and masks.
+abbrev pub sveFirstpMask : ℕ
+sveFirstpMask = 0xFF3FC200
+abbrev pub sveFirstpBase : ℕ
+sveFirstpBase = 0x25218000
+abbrev pub sveFirstpBEncoding : ℕ
+sveFirstpBEncoding = 0x25218440
+abbrev pub sveFirstpHEncoding : ℕ
+sveFirstpHEncoding = 0x2561A965
+abbrev pub sveFirstpDEncoding : ℕ
+sveFirstpDEncoding = 0x25E1BDDE
