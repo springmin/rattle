@@ -2604,6 +2604,8 @@ def encode (i : Instr) : UInt32 :=
                 | .f32 => 0x64A0E400
                 | .f64 => 0x64E0E400
                 | .f16f32 => 0x6420E400
+                | .fp8ToFp16 => 0x6460E000
+                | .fp8ToFp32 => 0x6420E000
               base ||| (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
                 zda.val.toUInt32
           | .sveBitperm kind bits zd zn zm =>

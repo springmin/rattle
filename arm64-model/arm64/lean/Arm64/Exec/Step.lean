@@ -9879,6 +9879,54 @@ def vFp8FmlallResult (isElem : Bool) (sel index : Nat) (fpmr : UInt64)
     fp8DotAddLane 32 1 ov av bv fpmr &&& 0xFFFFFFFF
   vFromWords32 (lane 0) (lane 1) (lane 2) (lane 3)
 
+/-- SVE2 FP8-to-FP16 widening FMMLA: 64-bit segments, 2x2 matrix of four
+    4-way FP8 dot products accumulating into FP16 lanes. -/
+def sveFmmlaFp8F16Z (vl : Nat) (fpmr : UInt64)
+    (zda zn zm : ZReg) : ZReg :=
+  let segments := vl / 64
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, s, acc =>
+        let op1 := zn.getWord s
+        let op2 := zm.getWord s
+        let addChunk := zda.getWord s
+        let compute (i j : Nat) : UInt64 :=
+          let elt1 := if i == 0 then op1 &&& 0xFFFFFFFF else op1 >>> 32
+          let elt2 := if j == 0 then op2 &&& 0xFFFFFFFF else op2 >>> 32
+          let add :=
+            (addChunk >>> UInt64.ofNat (16 * (2 * i + j))) &&& 0xFFFF
+          fp8DotAddLane 16 4 add elt1 elt2 fpmr &&& 0xFFFF
+        let chunk :=
+          (compute 0 0) ||| ((compute 0 1) <<< 16) |||
+          ((compute 1 0) <<< 32) ||| ((compute 1 1) <<< 48)
+        go fuel (s + 1) (acc.setWord s chunk)
+  go segments 0 zda
+
+/-- SVE2 FP8-to-FP32 widening FMMLA: 128-bit segments, 2x2 matrix of four
+    8-way FP8 dot products accumulating into FP32 lanes. -/
+def sveFmmlaFp8F32Z (vl : Nat) (fpmr : UInt64)
+    (zda zn zm : ZReg) : ZReg :=
+  let segments := vl / 128
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, s, acc =>
+        let op10 := zn.getWord (2 * s)
+        let op11 := zn.getWord (2 * s + 1)
+        let op20 := zm.getWord (2 * s)
+        let op21 := zm.getWord (2 * s + 1)
+        let compute (i j : Nat) : UInt64 :=
+          let elt1 := if i == 0 then op10 else op11
+          let elt2 := if j == 0 then op20 else op21
+          let lane := 4 * s + 2 * i + j
+          let add := zda.getLane 32 lane &&& 0xFFFFFFFF
+          fp8DotAddLane 32 8 add elt1 elt2 fpmr &&& 0xFFFFFFFF
+        let acc := acc.setLane 32 (4 * s) (compute 0 0)
+        let acc := acc.setLane 32 (4 * s + 1) (compute 0 1)
+        let acc := acc.setLane 32 (4 * s + 2) (compute 1 0)
+        let acc := acc.setLane 32 (4 * s + 3) (compute 1 1)
+        go fuel (s + 1) acc
+  go segments 0 zda
+
 /-- SVE2 FDOT: FP16 2-way to FP32, FP8 2-way to FP16 and FP8 4-way to
     FP32, vector and indexed forms. -/
 def sveFdotZ (kind : SveFdotKind) (indexed : Bool) (index vl : Nat)
@@ -14507,6 +14555,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                 | .f32 => sveFmmlaZ false s.sve.vl
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                 | .f64 => sveFmmlaZ true s.sve.vl
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                | .fp8ToFp16 => sveFmmlaFp8F16Z s.sve.vl s.fpmr
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                | .fp8ToFp32 => sveFmmlaFp8F32Z s.sve.vl s.fpmr
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
               .running { next with sve := s.sve.setZ zda z }
           | .sveBitperm kind bits zd zn zm =>

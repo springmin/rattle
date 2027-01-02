@@ -1570,6 +1570,12 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
   | .smeMopa _ _ _ _ _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeFpMopa _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
   | .smeBfMopa _ _ _ _ _ _ => checkStreamingSveAndZaEnabledTarget m
+  | .sveFmmla .fp8ToFp16 _ _ _ =>
+      firstAccessTrap (checkFpmrEnabledTarget m)
+        (checkNonStreamingSveEnabledTarget m)
+  | .sveFmmla .fp8ToFp32 _ _ _ =>
+      firstAccessTrap (checkFpmrEnabledTarget m)
+        (checkNonStreamingSveEnabledTarget m)
   | .smeLuti _ _ _ _ _ _ =>
       firstAccessTrap (checkStreamingSveEnabledTarget m)
         (checkSmeZt0EnabledTarget m)

@@ -7749,3 +7749,15 @@ abbrev pub sveExpandDEncoding : ℕ
 sveExpandDEncoding = 0x05F18443
 abbrev pub sveExpandZ31Encoding : ℕ
 sveExpandZ31Encoding = 0x05319FFF
+
+-- SVE2 FP8 widening FMMLA masks, bases and encodings.
+abbrev pub sveFmmlaFp8F16Base : ℕ
+sveFmmlaFp8F16Base = 0x6460E000
+abbrev pub sveFmmlaFp8F32Base : ℕ
+sveFmmlaFp8F32Base = 0x6420E000
+abbrev pub sveFmmlaFp8Mask : ℕ
+sveFmmlaFp8Mask = 0xFFE0FC00
+abbrev pub sveFmmlaFp8F32Encoding : ℕ
+sveFmmlaFp8F32Encoding = 0x6422E020
+abbrev pub sveFmmlaFp8F16Encoding : ℕ
+sveFmmlaFp8F16Encoding = 0x6465E083

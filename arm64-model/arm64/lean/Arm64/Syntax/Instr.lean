@@ -936,7 +936,7 @@ inductive SmeZtOp where
 deriving DecidableEq, Repr, Inhabited
 
 inductive SveFmmlaKind where
-  | f32 | f64 | f16f32
+  | f32 | f64 | f16f32 | fp8ToFp16 | fp8ToFp32
 deriving DecidableEq, Repr, Inhabited
 
 inductive MiscOp where

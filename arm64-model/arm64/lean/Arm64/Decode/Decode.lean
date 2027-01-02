@@ -5837,6 +5837,12 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE0FC00) = 0x6420E400 then
     some (.vFp (.misc (.sveFmmla .f16f32
       (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x6420E000 then
+    some (.vFp (.misc (.sveFmmla .fp8ToFp32
+      (regField w 0) (regField w 5) (regField w 16))))
+  else if (w &&& 0xFFE0FC00) = 0x6460E000 then
+    some (.vFp (.misc (.sveFmmla .fp8ToFp16
+      (regField w 0) (regField w 5) (regField w 16))))
   else if (w &&& 0xFFA0FC00) = 0x64A0E400 then
     let isDouble := ((w >>> 22) &&& (1 : UInt32)) != 0
     some (.vFp (.misc (.sveFmmla (if isDouble then .f64 else .f32)
