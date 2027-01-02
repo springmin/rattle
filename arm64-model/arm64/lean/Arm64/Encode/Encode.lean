@@ -4385,6 +4385,12 @@ def encode (i : Instr) : UInt32 :=
                       ((index &&& 1) <<< 11) |||
                       ((if top then (1 : UInt32) else 0) <<< 10) |||
                       (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .smeExt (.subltb bits zd zn zm) =>
+                  let sz : UInt32 :=
+                    if bits == 16 then 1 else if bits == 32 then 2 else 3
+                  (0x45008C00 : UInt32) ||| (sz <<< 22) |||
+                    (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
               | .smeExt (.sqrdmlIdx subtract bits zda zn zm index) =>
                   if bits == 16 then
                     (0x44201000 : UInt32) |||

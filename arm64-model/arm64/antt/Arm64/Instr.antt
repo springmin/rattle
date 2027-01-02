@@ -656,6 +656,7 @@ pub data Instr : Type 0 where
   sveMlalIdx : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
   sveSqdmlalIdx : Bool → Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
   sveSqrdmlIdx : Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
+  sveSubLtb : ℕ → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7433,3 +7434,17 @@ abbrev pub sveSqrdmlIdxS1Encoding : ℕ
 sveSqrdmlIdxS1Encoding = 0x44AA1020
 abbrev pub sveSqrdmlIdxDSubEncoding : ℕ
 sveSqrdmlIdxDSubEncoding = 0x44F21420
+
+-- SVE2 SSUBLTB mask, base and encodings.
+abbrev pub sveSubLtbMask : ℕ
+sveSubLtbMask = 0xFF20FC00
+abbrev pub sveSubLtbBase : ℕ
+sveSubLtbBase = 0x45008C00
+abbrev pub sveSubLtbHEncoding : ℕ
+sveSubLtbHEncoding = 0x45428C20
+abbrev pub sveSubLtbSEncoding : ℕ
+sveSubLtbSEncoding = 0x45828C20
+abbrev pub sveSubLtbDEncoding : ℕ
+sveSubLtbDEncoding = 0x45C28C20
+abbrev pub sveSubLtb31Encoding : ℕ
+sveSubLtb31Encoding = 0x45DD8FDF

@@ -6993,6 +6993,23 @@ def sveMullZ (unsigned top : Bool) (bits vl : Nat)
         go fuel (i + 1) (acc.setLane bits i r)
   go lanes 0 ZReg.zero
 
+/-- SVE2 SSUBLTB: signed subtract long (odd first source - even second
+    source). -/
+def sveSubLtbZ (bits vl : Nat) (zn zm : ZReg) : ZReg :=
+  let srcBits := bits / 2
+  let srcMask := laneMaskN srcBits
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let aRaw := zn.getLane srcBits (2 * i + 1) &&& srcMask
+        let bRaw := zm.getLane srcBits (2 * i) &&& srcMask
+        let v := laneSignedN aRaw srcBits - laneSignedN bRaw srcBits
+        let r := signedLaneToBits v bits &&& mask
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 ZReg.zero
+
 def sveSqdmlalZ (subtract top : Bool) (bits vl : Nat)
     (zd zn zm : ZReg) : ZReg :=
   let srcBits := bits / 2
@@ -14777,6 +14794,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.subltb bits zd zn zm) =>
+                  let r := sveSubLtbZ bits.toNat s.sve.vl
+                    (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd r }
               | .smeExt (.sqrdmlIdx subtract bits zda zn zm index) =>
                   let z := sveSqrdmlIdxZ subtract bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
