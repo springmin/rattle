@@ -645,6 +645,7 @@ pub data Instr : Type 0 where
   sveQrshlRev : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveRevWithin : ℕ → Bool → ℕ → ℕ → Reg → Reg → Instr
   sveShiftLong : Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
+  sveFpCvtXnt : Bool → ℕ → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7280,3 +7281,19 @@ abbrev pub sveShiftLongUshllt7Encoding : ℕ
 sveShiftLongUshllt7Encoding = 0x4547AC20
 abbrev pub sveShiftLongUshllt8Encoding : ℕ
 sveShiftLongUshllt8Encoding = 0x450FAFDF
+
+-- SVE2 FCVTXNT masks, bases and encodings.
+abbrev pub sveFpCvtXntMask : ℕ
+sveFpCvtXntMask = 0xFFF7E000
+abbrev pub sveFpCvtXntMergingBase : ℕ
+sveFpCvtXntMergingBase = 0x640AA000
+abbrev pub sveFpCvtXntZeroBase : ℕ
+sveFpCvtXntZeroBase = 0x6402A000
+abbrev pub sveFpCvtXntMergingEncoding : ℕ
+sveFpCvtXntMergingEncoding = 0x640AA420
+abbrev pub sveFpCvtXntZeroEncoding : ℕ
+sveFpCvtXntZeroEncoding = 0x6402A420
+abbrev pub sveFpCvtXntMerging31Encoding : ℕ
+sveFpCvtXntMerging31Encoding = 0x640ABFDF
+abbrev pub sveFpCvtXntZero31Encoding : ℕ
+sveFpCvtXntZero31Encoding = 0x6402BFDF

@@ -1948,6 +1948,23 @@ def sveFpCvtXZ (vl : Nat) (pred : PReg) (zd zn : ZReg) : ZReg :=
         else go fuel (i + 1) acc
   go lanes 0 zd
 
+/-- SVE2p2 FCVTXNT: double-to-single round-to-odd conversion writing the odd
+    32-bit half element, with merging or zeroing predication. -/
+def sveFpCvtXntZ (vl : Nat) (zeroing : Bool) (pred : PReg)
+    (zd zn : ZReg) : ZReg :=
+  let lanes := vl / 64
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if pred.getBit (i * 8) then
+          let src := zn.getLane 64 i
+          let c := (f64ToF32RoundOddBits src).toUInt64 &&& 0xFFFFFFFF
+          go fuel (i + 1) (acc.setLane 32 (2 * i + 1) c)
+        else if zeroing then
+          go fuel (i + 1) (acc.setLane 32 (2 * i + 1) 0)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
 def sveFcaddZ (rot270 : Bool) (bits vl : Nat) (pred : PReg)
     (zd zm : ZReg) : ZReg :=
   let mask := laneMaskN bits
@@ -12418,6 +12435,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveQrshlRev _ _ _ _ _) => true
   | .smeZtOp (.sveRevWithin _ _ _ _ _ _) => true
   | .smeZtOp (.sveShiftLong _ _ _ _ _ _) => true
+  | .smeZtOp (.sveFpCvtXnt _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14506,6 +14524,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .sveShiftLong unsigned top bits zd zn amount =>
                   let z := sveShiftLongZ unsigned top bits.toNat s.sve.vl
                     (s.sve.getZ zd) (s.sve.getZ zn) amount.toNat
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveFpCvtXnt zeroing pg zd zn =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveFpCvtXntZ s.sve.vl zeroing pred
+                    (s.sve.getZ zd) (s.sve.getZ zn)
                   .running { next with sve := s.sve.setZ zd z }
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot

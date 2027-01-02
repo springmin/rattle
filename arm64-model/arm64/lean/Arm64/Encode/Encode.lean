@@ -4319,6 +4319,11 @@ def encode (i : Instr) : UInt32 :=
                     ((if zeroing then (1 : UInt32) else 0) <<< 13) |||
                     ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                     zd.val.toUInt32
+              | .sveFpCvtXnt zeroing pg zd zn =>
+                  (if zeroing then (0x6402A000 : UInt32)
+                   else (0x640AA000 : UInt32)) |||
+                    ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
               | .sveShiftLong unsigned top bits zd zn amount =>
                   let combined := bits + amount
                   let tsize := combined >>> 3
