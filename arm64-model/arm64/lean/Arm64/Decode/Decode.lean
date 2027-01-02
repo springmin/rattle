@@ -4033,6 +4033,11 @@ def decode? (w : UInt32) : Option Instr :=
       if ((w >>> 22) &&& 1) == 0 then 32 else 64
     some (.vFp (.misc (.smeZtOp (.sveCtermeq bits
       (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFFA0FC1F) = 0x25A02010 then
+    let bits : UInt32 :=
+      if ((w >>> 22) &&& 1) == 0 then 32 else 64
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sveCtermne bits
+      (regField w 5) (regField w 16))))))
   else if (w &&& 0xFF20FC10) = 0x25203010 then
     let sz := field w 22 2
     let bits : UInt32 :=

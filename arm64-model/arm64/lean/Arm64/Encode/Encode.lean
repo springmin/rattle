@@ -4680,6 +4680,13 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.sveCtermne bits rn rm) =>
+                  if (bits != 32 && bits != 64) ||
+                      rn.val >= 32 || rm.val >= 32 then 0
+                  else
+                    let szBit : UInt32 := if bits == 64 then 1 else 0
+                    (0x25A02010 : UInt32) ||| (szBit <<< 22) |||
+                      (rm.val.toUInt32 <<< 16) ||| (rn.val.toUInt32 <<< 5)
               | .smeExt (.sveCountVec isDec bits zd pattern imm4) =>
                   encodeSveCountVec isDec bits zd pattern imm4
               | .smeExt (.vFp8CvtW bf16 src2 upper vd vn) =>

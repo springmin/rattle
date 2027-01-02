@@ -704,6 +704,7 @@ pub data Instr : Type 0 where
   vFp8Narrow16 : Bool → Reg → Reg → Reg → Instr
   vFp8Narrow32 : Bool → Reg → Reg → Reg → Instr
   sveCountVec : Bool → ℕ → Reg → ℕ → ℕ → Instr
+  sveCtermne : ℕ → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7853,3 +7854,15 @@ abbrev pub sveCountVecDechEncoding : ℕ
 sveCountVecDechEncoding = 0x0470C7E4
 abbrev pub sveCountVecDecwEncoding : ℕ
 sveCountVecDecwEncoding = 0x04B0C7E5
+
+-- SVE CTERMNE mask, base and encodings.
+abbrev pub sveCtermneMask : ℕ
+sveCtermneMask = 0xFFA0FC1F
+abbrev pub sveCtermneBase : ℕ
+sveCtermneBase = 0x25A02010
+abbrev pub sveCtermne64Encoding : ℕ
+sveCtermne64Encoding = 0x25E52090
+abbrev pub sveCtermne32Encoding : ℕ
+sveCtermne32Encoding = 0x25A720D0
+abbrev pub sveCtermneZ31Encoding : ℕ
+sveCtermneZ31Encoding = 0x25FF23F0

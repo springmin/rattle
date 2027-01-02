@@ -15240,6 +15240,13 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveCtermne bits rn rm) =>
+                  let mask := laneMaskN bits.toNat
+                  let neq := (s.getReg rn &&& mask) != (s.getReg rm &&& mask)
+                  let flags := { next.flags with
+                    n := neq
+                    v := if neq then false else !next.flags.c }
+                  .running (next.setFlags flags)
               | .smeExt (.sveCountVec isDec bits zd pattern imm4) =>
                   let z := sveCountVecZ isDec bits.toNat s.sve.vl
                     imm4.toNat pattern.toNat (s.sve.getZ zd)
