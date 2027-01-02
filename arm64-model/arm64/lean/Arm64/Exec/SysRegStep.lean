@@ -558,6 +558,10 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .iccPmrEl1 =>
       (m.gic.priorityMaskFor (m.sys.security == .secure)).toUInt64
   | .iccSreEl1 => m.gic.iccSreEl1
+  | .iccSreEl2 => m.gic.iccSreEl2 &&& iccSreWritableMask
+  | .iccSreEl3 => m.gic.iccSreEl3 &&& iccSreWritableMask
+  | .iccCtlrEl3 => m.gic.iccCtlrEl3 &&& iccCtlrEl3WritableMask
+  | .iccIgrpen1El3 => m.gic.iccIgrpen1El3 &&& iccIgrpen1El3WritableMask
   | .iccIgrpen1El1 => m.gic.iccIgrpen1El1
   | .iccBpr1El1 => m.gic.iccBpr1El1
   | .iccCtlrEl1 => m.gic.iccCtlrEl1
@@ -1669,6 +1673,14 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .iccPmrEl1 =>
       { m with gic := m.gic.setPriorityMaskFor (m.sys.security == .secure) v.toUInt8 }
   | .iccSreEl1 => { m with gic := { m.gic with iccSreEl1 := v } }
+  | .iccSreEl2 => { m with gic := { m.gic with
+      iccSreEl2 := v &&& iccSreWritableMask } }
+  | .iccSreEl3 => { m with gic := { m.gic with
+      iccSreEl3 := v &&& iccSreWritableMask } }
+  | .iccCtlrEl3 => { m with gic := { m.gic with
+      iccCtlrEl3 := v &&& iccCtlrEl3WritableMask } }
+  | .iccIgrpen1El3 => { m with gic := { m.gic with
+      iccIgrpen1El3 := v &&& iccIgrpen1El3WritableMask } }
   | .iccIgrpen1El1 => { m with gic := { m.gic with iccIgrpen1El1 := v } }
   | .iccBpr1El1 => { m with gic := { m.gic with iccBpr1El1 := v } }
   | .iccIgrpen0El1 => { m with gic := { m.gic with iccIgrpen0El1 := v } }

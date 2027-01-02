@@ -7965,3 +7965,19 @@ abbrev pub apasX0Encoding : ℕ
 apasX0Encoding = 0xD50E7000
 abbrev pub apasX31Encoding : ℕ
 apasX31Encoding = 0xD50E701F
+
+-- GICv3 EL2/EL3 CPU-interface register codes and field masks.
+abbrev pub iccSreEl2Code : ℕ
+iccSreEl2Code = 0xD53CC9A0
+abbrev pub iccCtlrEl3Code : ℕ
+iccCtlrEl3Code = 0xD53ECC80
+abbrev pub iccSreEl3Code : ℕ
+iccSreEl3Code = 0xD53ECCA0
+abbrev pub iccIgrpen1El3Code : ℕ
+iccIgrpen1El3Code = 0xD53ECCE0
+abbrev pub iccSreWritableMask : ℕ
+iccSreWritableMask = 0xF
+abbrev pub iccCtlrEl3WritableMask : ℕ
+iccCtlrEl3WritableMask = 0x2C07F
+abbrev pub iccIgrpen1El3WritableMask : ℕ
+iccIgrpen1El3WritableMask = 0x3

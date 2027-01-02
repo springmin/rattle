@@ -220,6 +220,10 @@ structure GicState where
   iccIgrpen1El1 : UInt64 := 1
   iccBpr1El1 : UInt64 := 0
   iccCtlrEl1 : UInt64 := 0
+  iccSreEl2 : UInt64 := 0xF
+  iccSreEl3 : UInt64 := 0xF
+  iccCtlrEl3 : UInt64 := 0
+  iccIgrpen1El3 : UInt64 := 0
   iccIgrpen0El1 : UInt64 := 1
   iccBpr0El1 : UInt64 := 0
   iccAp : IccApRegs := {}
@@ -277,6 +281,15 @@ structure GicState where
   vlpiEntries : List VlpiEntry := []
   vsgiEntries : List VsgiEntry := []
 deriving DecidableEq, Repr, Inhabited
+
+/-- GICv3 EL2/EL3 CPU-interface register field masks. -/
+def iccSreWritableMask : UInt64 := 0xF
+def iccCtlrEl3WritableMask : UInt64 := 0x0002C07F
+def iccIgrpen1El3WritableMask : UInt64 := 0x3
+def iccSreEnableBit : UInt64 := (1 : UInt64) <<< 3
+def iccIgrpen1El3EnableG1nsBit : UInt64 := 1
+def iccIgrpen1El3EnableG1sBit : UInt64 := 2
+
 
 def gicBit (irq : Nat) : UInt64 :=
   if irq >= 64 then 0 else (1 : UInt64) <<< UInt64.ofNat irq

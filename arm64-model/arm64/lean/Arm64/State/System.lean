@@ -5439,7 +5439,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .pfarEl2 | .vdisrEl2 | .vsesrEl2 | .hacrEl2
   | .sctlrMaskEl2 | .actlrMaskEl2 | .cptrMaskEl2 | .sctlr2MaskEl2
   | .tcrMaskEl2 | .tcr2MaskEl2 | .ttbr1El2 | .vsttbrEl2 | .vstcrEl2
-  | .mpambwCapEl2 | .mpambw2El2
+  | .mpambwCapEl2 | .mpambw2El2 | .iccSreEl2
   | .trfcrEl2 | .trfcrEl12 | .trcitecrEl2 | .trcitecrEl12
   | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2
@@ -5472,7 +5472,8 @@ def sysRegClass : SysRegId → SysRegClass
   | .gpcbwEl3 | .spmaccessrEl3 | .spmrootcrEl3
   | .afsr0El3 | .afsr1El3 | .amairEl3
   | .actlrEl3 | .mfarEl3 | .vdisrEl3 | .vsesrEl3
-  | .mpambw3El3 | .rmrEl3 | .rvbarEl3 => .el3
+  | .mpambw3El3 | .rmrEl3 | .rvbarEl3
+  | .iccCtlrEl3 | .iccSreEl3 | .iccIgrpen1El3 => .el3
 
 /-- Whether a system register is only accessible from EL3. -/
 def isEl3OnlySysReg (id : SysRegId) : Bool := sysRegClass id == .el3
