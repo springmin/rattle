@@ -4385,6 +4385,11 @@ def encode (i : Instr) : UInt32 :=
                       ((index &&& 1) <<< 11) |||
                       ((if top then (1 : UInt32) else 0) <<< 10) |||
                       (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .smeExt (.vLdapStl1 isLoad index rt rn) =>
+                  let base : UInt32 :=
+                    if isLoad then 0x0D418400 else 0x0D018400
+                  base ||| ((if index then (1 : UInt32) else 0) <<< 30) |||
+                    (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
               | .smeExt (.vCmpZero kind size rd rn) =>
                   let base : UInt32 :=
                     match kind with

@@ -2817,6 +2817,14 @@ def decode? (w : UInt32) : Option Instr :=
         some (.vFp (.misc (.smeZtOp (.smeExt (.vCmpZero kind vs
           (regField w 0) (regField w 5))))))
     | none => none
+  else if (w &&& 0xBFFFFC00) = 0x0D418400 then
+    let index := ((w >>> 30) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.vLdapStl1 true index
+      (regField w 0) (regField w 5))))))
+  else if (w &&& 0xBFFFFC00) = 0x0D018400 then
+    let index := ((w >>> 30) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.vLdapStl1 false index
+      (regField w 0) (regField w 5))))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none

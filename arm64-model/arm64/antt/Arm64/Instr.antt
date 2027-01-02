@@ -666,6 +666,7 @@ pub data Instr : Type 0 where
   sveSubLtb : ℕ → Reg → Reg → Reg → Instr
   svePmlal : Reg → Reg → Reg → Instr
   vCmpZero : VCmpZeroKind → VecSize → Reg → Reg → Instr
+  vLdapStl1 : Bool → Bool → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7493,3 +7494,19 @@ abbrev pub vCmpZeroCmleEncoding : ℕ
 vCmpZeroCmleEncoding = 0x6EA09820
 abbrev pub vCmpZeroCmltEncoding : ℕ
 vCmpZeroCmltEncoding = 0x4EA0A820
+
+-- AdvSIMD LDAP1/STL1 masks, bases and encodings.
+abbrev pub vLdapStl1Mask : ℕ
+vLdapStl1Mask = 0xBFFFFC00
+abbrev pub vLdap1Base : ℕ
+vLdap1Base = 0x0D418400
+abbrev pub vStl1Base : ℕ
+vStl1Base = 0x0D018400
+abbrev pub vLdap1Lane0Encoding : ℕ
+vLdap1Lane0Encoding = 0x0D418420
+abbrev pub vLdap1Lane1Encoding : ℕ
+vLdap1Lane1Encoding = 0x4D418420
+abbrev pub vStl1Lane0Encoding : ℕ
+vStl1Lane0Encoding = 0x0D018420
+abbrev pub vStl1Lane1Encoding : ℕ
+vStl1Lane1Encoding = 0x4D018420

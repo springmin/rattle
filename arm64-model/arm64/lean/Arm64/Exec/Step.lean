@@ -12329,6 +12329,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.sveCpaAdd _ _ _ _ _ _) => true
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | .smeZtOp (.smeExt (.vCmpZero _ _ _ _)) => true
+  | .smeZtOp (.smeExt (.vLdapStl1 _ _ _ _)) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -14826,6 +14827,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.vLdapStl1 isLoad index rt rn) =>
+                  let addr := s.getReg rn true
+                  if isLoad then
+                    let v := readLeAux s.mem addr 8 0
+                    let old := s.fp.getV rt
+                    let nv := if index then { old with hi := v }
+                      else { old with lo := v }
+                    .running { next with fp := s.fp.setV rt nv }
+                  else
+                    let old := s.fp.getV rt
+                    let v := if index then old.hi else old.lo
+                    let mem' := writeLeAux s.mem addr v 8 0
+                    .running { next with mem := mem' }
               | .smeExt (.vCmpZero kind size rd rn) =>
                   let bits := vecSizeBits size
                   let mask := laneMaskN bits
