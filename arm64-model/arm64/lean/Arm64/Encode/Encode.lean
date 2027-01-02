@@ -160,6 +160,40 @@ private def encodeSveAddSubWide (unsigned subtract top : Bool)
       (if top then (1 : UInt32) <<< 10 else 0) |||
       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
 
+private def sveBfOpc (kind : SveBfArithKind) : UInt32 :=
+  match kind with
+  | .add => 0 | .sub => 1 | .mul => 2
+  | .maxnm => 4 | .minnm => 5 | .max => 6 | .min => 7
+
+private def encodeSveBfUnpred (kind : SveBfArithKind)
+    (zd zn zm : Reg) : UInt32 :=
+  (0x65000000 : UInt32) ||| (sveBfOpc kind <<< 10) |||
+    (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+    zd.val.toUInt32
+
+private def encodeSveBfPred (kind : SveBfArithKind)
+    (pg : UInt32) (zdn zm : Reg) : UInt32 :=
+  (0x65008000 : UInt32) ||| (sveBfOpc kind <<< 16) |||
+    ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
+    zdn.val.toUInt32
+
+private def encodeSveBfFma (isSub : Bool) (pg : UInt32)
+    (zda zn zm : Reg) : UInt32 :=
+  (0x65200000 : UInt32) ||| ((if isSub then (1 : UInt32) else 0) <<< 13) |||
+    ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 16) |||
+    (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+
+private def encodeSveBfFmaIdx (isSub : Bool) (index : UInt32)
+    (zda zn zm : Reg) : UInt32 :=
+  if index > 7 || zm.val >= 8 then 0
+  else
+    (0x64200800 : UInt32) |||
+      (((index >>> 2) &&& 1) <<< 22) |||
+      ((index &&& 3) <<< 19) |||
+      (zm.val.toUInt32 <<< 16) |||
+      ((if isSub then (1 : UInt32) else 0) <<< 10) |||
+      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+
 private def encodeSveCountVec (isDec : Bool) (bits : UInt32) (zd : Reg)
     (pattern imm4 : UInt32) : UInt32 :=
   let sz : UInt32 :=
@@ -3084,25 +3118,23 @@ def encode (i : Instr) : UInt32 :=
                       (rm.val.toUInt32 <<< 16) |||
                       (rn.val.toUInt32 <<< 5) ||| (pd &&& 0xF)
               | .sveClamp3 kind bits zd zn zm =>
-                  let base? : Option UInt32 :=
+                  let base : UInt32 :=
                     match kind with
-                    | .fclamp => some 0x64202400
-                    | .sclamp => some 0x4400C000
-                    | .uclamp => some 0x4400C400
-                    | .bfclamp => none
-                  match base? with
-                  | none => 0
-                  | some base =>
-                      if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
-                          (kind == .fclamp && bits == 8) ||
-                          zd.val >= 32 || zn.val >= 32 || zm.val >= 32 then 0
-                      else
-                        let sz : UInt32 :=
-                          if bits == 8 then 0 else if bits == 16 then 1
-                          else if bits == 32 then 2 else 3
-                        base ||| (sz <<< 22) |||
-                          (zm.val.toUInt32 <<< 16) |||
-                          (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+                    | .fclamp | .bfclamp => 0x64202400
+                    | .sclamp => 0x4400C000
+                    | .uclamp => 0x4400C400
+                  if (bits != 8 && bits != 16 && bits != 32 && bits != 64) ||
+                      (kind == .fclamp && bits == 8) ||
+                      (kind == .bfclamp && bits != 16) ||
+                      zd.val >= 32 || zn.val >= 32 || zm.val >= 32 then 0
+                  else
+                    let sz : UInt32 :=
+                      if kind == .bfclamp then 0
+                      else if bits == 8 then 0 else if bits == 16 then 1
+                      else if bits == 32 then 2 else 3
+                    base ||| (sz <<< 22) |||
+                      (zm.val.toUInt32 <<< 16) |||
+                      (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
               | .sveFamaxMin isMax bits pg zdn zm =>
                   if (bits != 16 && bits != 32 && bits != 64) ||
                       pg > 7 || zdn.val >= 32 || zm.val >= 32 then 0
@@ -4680,6 +4712,14 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.sveBfUnpred kind zd zn zm) =>
+                  encodeSveBfUnpred kind zd zn zm
+              | .smeExt (.sveBfPred kind pg zdn zm) =>
+                  encodeSveBfPred kind pg zdn zm
+              | .smeExt (.sveBfFma isSub pg zda zn zm) =>
+                  encodeSveBfFma isSub pg zda zn zm
+              | .smeExt (.sveBfFmaIdx isSub index zda zn zm) =>
+                  encodeSveBfFmaIdx isSub index zda zn zm
               | .smeExt (.sveCtermne bits rn rm) =>
                   if (bits != 32 && bits != 64) ||
                       rn.val >= 32 || rm.val >= 32 then 0

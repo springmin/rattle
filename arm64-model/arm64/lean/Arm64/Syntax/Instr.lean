@@ -572,6 +572,10 @@ deriving DecidableEq, Repr, Inhabited
 
 /-- Extended SME/SVE operation constructors (kept in a nested inductive to
     stay within the runtime constructor-tag budget for `SmeZtOp`). -/
+inductive SveBfArithKind where
+  | add | sub | mul | max | maxnm | min | minnm
+deriving DecidableEq, Repr, Inhabited
+
 inductive SveFdotKind where
   | f16 | fp8ToFp16 | fp8ToFp32
 deriving DecidableEq, Repr, Inhabited
@@ -618,6 +622,10 @@ inductive SmeZtExtOp where
   | sveCountVec (isDec : Bool) (bits : UInt32) (zd : Reg)
       (pattern imm4 : UInt32)
   | sveCtermne (bits : UInt32) (rn rm : Reg)
+  | sveBfUnpred (kind : SveBfArithKind) (zd zn zm : Reg)
+  | sveBfPred (kind : SveBfArithKind) (pg : UInt32) (zdn zm : Reg)
+  | sveBfFma (isSub : Bool) (pg : UInt32) (zda zn zm : Reg)
+  | sveBfFmaIdx (isSub : Bool) (index : UInt32) (zda zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

@@ -9325,6 +9325,72 @@ def fpAtomicOpLane (op : FpAtomicOp) (bits : Nat) (x y : UInt64) : UInt64 :=
     | .bfminnm => bf16OpLane .fminnm x y
   r &&& mask
 
+def sveBfArithLane (kind : SveBfArithKind) (a b : UInt64) : UInt64 :=
+  match kind with
+  | .add => bf16OpLane .fadd a b
+  | .sub => bf16OpLane .fsub a b
+  | .mul => bf16OpLane .fmul a b
+  | .max => bf16OpLane .fmax a b
+  | .maxnm => bf16OpLane .fmaxnm a b
+  | .min => bf16OpLane .fmin a b
+  | .minnm => bf16OpLane .fminnm a b
+
+def sveBfUnpredZ (kind : SveBfArithKind) (vl : Nat)
+    (zd zn zm : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let r := sveBfArithLane kind (zn.getLane 16 e &&& 0xFFFF)
+          (zm.getLane 16 e &&& 0xFFFF)
+        go fuel (e + 1) (acc.setLane 16 e r)
+  go lanes 0 ZReg.zero
+
+def sveBfPredZ (kind : SveBfArithKind) (vl : Nat) (pred : PReg)
+    (zdn zm : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let a := zdn.getLane 16 e &&& 0xFFFF
+        let r :=
+          if svePredLane pred 2 e then
+            sveBfArithLane kind a (zm.getLane 16 e &&& 0xFFFF)
+          else a
+        go fuel (e + 1) (acc.setLane 16 e r)
+  go lanes 0 ZReg.zero
+
+def sveBfFmaZ (isSub : Bool) (vl : Nat) (pred : PReg)
+    (zda zn zm : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let old := zda.getLane 16 e &&& 0xFFFF
+        let r :=
+          if svePredLane pred 2 e then
+            let a := zn.getLane 16 e &&& 0xFFFF
+            let an := if isSub then a ^^^ 0x8000 else a
+            bfFmaBits old an (zm.getLane 16 e &&& 0xFFFF) &&& 0xFFFF
+          else old
+        go fuel (e + 1) (acc.setLane 16 e r)
+  go lanes 0 ZReg.zero
+
+def sveBfFmaIdxZ (isSub : Bool) (index vl : Nat)
+    (zda zn zm : ZReg) : ZReg :=
+  let lanes := vl / 16
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let segBase := e - (e % 8)
+        let s := segBase + index
+        let old := zda.getLane 16 e &&& 0xFFFF
+        let a := zn.getLane 16 e &&& 0xFFFF
+        let an := if isSub then a ^^^ 0x8000 else a
+        let r := bfFmaBits old an (zm.getLane 16 s &&& 0xFFFF) &&& 0xFFFF
+        go fuel (e + 1) (acc.setLane 16 e r)
+  go lanes 0 ZReg.zero
+
 /-- Element semantics of SME2 multi-vector integer arithmetic instructions. -/
 def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
     (a b : UInt64) : UInt64 :=
@@ -15239,6 +15305,22 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .smeExt (.sqdmlalIdx subtract top bits zda zn zm index) =>
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveBfUnpred kind zd zn zm) =>
+                  let z := sveBfUnpredZ kind s.sve.vl
+                    (s.sve.getZ zd) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .smeExt (.sveBfPred kind pg zdn zm) =>
+                  let z := sveBfPredZ kind s.sve.vl (s.sve.getP pg.toNat)
+                    (s.sve.getZ zdn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zdn z }
+              | .smeExt (.sveBfFma isSub pg zda zn zm) =>
+                  let z := sveBfFmaZ isSub s.sve.vl (s.sve.getP pg.toNat)
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveBfFmaIdx isSub index zda zn zm) =>
+                  let z := sveBfFmaIdxZ isSub index.toNat s.sve.vl
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
               | .smeExt (.sveCtermne bits rn rm) =>
                   let mask := laneMaskN bits.toNat

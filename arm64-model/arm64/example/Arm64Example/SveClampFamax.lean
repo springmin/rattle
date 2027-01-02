@@ -15,7 +15,8 @@ def cfFamaxMin (isMax : Bool) (bits pg : UInt32)
   .vFp (.misc (.smeZtOp (.sveFamaxMin isMax bits pg zdn zm)))
 
 def cfEncodingSamples : List (Instr × UInt32) :=
-  [ (cfClamp .fclamp 16 (x 4) (x 2) (x 3), 0x64632444)
+  [ (cfClamp .bfclamp 16 (x 4) (x 2) (x 3), 0x64232444)
+  , (cfClamp .fclamp 16 (x 4) (x 2) (x 3), 0x64632444)
   , (cfClamp .fclamp 32 (x 5) (x 3) (x 4), 0x64A42465)
   , (cfClamp .fclamp 64 (x 6) (x 4) (x 5), 0x64E52486)
   , (cfClamp .sclamp 8 (x 4) (x 2) (x 3), 0x4403C044)
@@ -37,11 +38,11 @@ def cfEncodingSamples : List (Instr × UInt32) :=
 theorem sve_clamp_famax_encodings :
     cfEncodingSamples.all (fun p =>
       decide (encode p.1 = p.2) && decide (decode? p.2 = some p.1)) = true ∧
-    decode? 0x64202400 = none ∧
+    decode? 0x64202400 = some (cfClamp .bfclamp 16 (x 0) (x 0) (x 0)) ∧
     decode? 0x650E8000 = none ∧
     decode? 0x650F8000 = none ∧
     encode (cfClamp .fclamp 8 (x 0) (x 0) (x 0)) = 0 ∧
-    encode (cfClamp .bfclamp 16 (x 0) (x 0) (x 0)) = 0 ∧
+    encode (cfClamp .bfclamp 32 (x 0) (x 0) (x 0)) = 0 ∧
     encode (cfClamp .sclamp 24 (x 0) (x 0) (x 0)) = 0 ∧
     encode (cfFamaxMin true 8 0 (x 0) (x 0)) = 0 ∧
     encode (cfFamaxMin false 32 8 (x 0) (x 0)) = 0 := by

@@ -229,6 +229,15 @@ pub data VCmpZeroKind : Type 0 where
   cmle : VCmpZeroKind
   cmlt : VCmpZeroKind
 
+pub data SveBfArithKind : Type 0 where
+  add : SveBfArithKind
+  sub : SveBfArithKind
+  mul : SveBfArithKind
+  max : SveBfArithKind
+  maxnm : SveBfArithKind
+  min : SveBfArithKind
+  minnm : SveBfArithKind
+
 pub data SveFdotKind : Type 0 where
   f16 : SveFdotKind
   fp8ToFp16 : SveFdotKind
@@ -705,6 +714,10 @@ pub data Instr : Type 0 where
   vFp8Narrow32 : Bool → Reg → Reg → Reg → Instr
   sveCountVec : Bool → ℕ → Reg → ℕ → ℕ → Instr
   sveCtermne : ℕ → Reg → Reg → Instr
+  sveBfUnpred : SveBfArithKind → Reg → Reg → Reg → Instr
+  sveBfPred : SveBfArithKind → ℕ → Reg → Reg → Instr
+  sveBfFma : Bool → ℕ → Reg → Reg → Reg → Instr
+  sveBfFmaIdx : Bool → ℕ → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7866,3 +7879,39 @@ abbrev pub sveCtermne32Encoding : ℕ
 sveCtermne32Encoding = 0x25A720D0
 abbrev pub sveCtermneZ31Encoding : ℕ
 sveCtermneZ31Encoding = 0x25FF23F0
+
+-- SVE non-widening BFloat16 arithmetic masks, bases and encodings.
+abbrev pub sveBfUnpredMask : ℕ
+sveBfUnpredMask = 0xFFE0E000
+abbrev pub sveBfUnpredBase : ℕ
+sveBfUnpredBase = 0x65000000
+abbrev pub sveBfPredMask : ℕ
+sveBfPredMask = 0xFFF0E000
+abbrev pub sveBfPredBase : ℕ
+sveBfPredBase = 0x65008000
+abbrev pub sveBfFmaMask : ℕ
+sveBfFmaMask = 0xFFE0C000
+abbrev pub sveBfFmaBase : ℕ
+sveBfFmaBase = 0x65200000
+abbrev pub sveBfFmaIdxMask : ℕ
+sveBfFmaIdxMask = 0xFFA0F800
+abbrev pub sveBfFmaIdxBase : ℕ
+sveBfFmaIdxBase = 0x64200800
+abbrev pub sveBfAddEncoding : ℕ
+sveBfAddEncoding = 0x65020020
+abbrev pub sveBfSubEncoding : ℕ
+sveBfSubEncoding = 0x65050483
+abbrev pub sveBfMulEncoding : ℕ
+sveBfMulEncoding = 0x650808E6
+abbrev pub sveBfPredMaxEncoding : ℕ
+sveBfPredMaxEncoding = 0x65069149
+abbrev pub sveBfPredMinNmEncoding : ℕ
+sveBfPredMinNmEncoding = 0x65059E0F
+abbrev pub sveBfFmaEncoding : ℕ
+sveBfFmaEncoding = 0x65330651
+abbrev pub sveBfFmsEncoding : ℕ
+sveBfFmsEncoding = 0x65362AB4
+abbrev pub sveBfFmaIdxEncoding : ℕ
+sveBfFmaIdxEncoding = 0x643F0B17
+abbrev pub sveBfFmsIdxEncoding : ℕ
+sveBfFmsIdxEncoding = 0x646F0F59

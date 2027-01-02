@@ -793,6 +793,22 @@ def decodeVFp8DotElem? (w : UInt32) (is16 : Bool) : Option Instr :=
     some (.vFp (.misc (.smeZtOp (.smeExt
       (.vFp8Dot false true q index vd vn vm)))))
 
+private def sveBfKindOfOpc? (opc : UInt32) : Option SveBfArithKind :=
+  if opc == 0 then some .add
+  else if opc == 1 then some .sub
+  else if opc == 2 then some .mul
+  else if opc == 4 then some .maxnm
+  else if opc == 5 then some .minnm
+  else if opc == 6 then some .max
+  else if opc == 7 then some .min
+  else none
+
+private def sveBfUnpredKindOfOpc? (opc : UInt32) : Option SveBfArithKind :=
+  if opc == 0 then some .add
+  else if opc == 1 then some .sub
+  else if opc == 2 then some .mul
+  else none
+
 /-- Decode SVE2 FP16/BF16 widening indexed FMLALB/FMLALT/FMLSLB/FMLSLT. -/
 def decodeSveFpWideningFmaIdx? (w : UInt32) : Option Instr :=
   let bf16 := ((w >>> 22) &&& 1) != 0
@@ -4052,7 +4068,9 @@ def decode? (w : UInt32) : Option Instr :=
       (field w 0 4) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFF20FC00) = 0x64202400 then
     let sz := field w 22 2
-    if sz == 0 then none
+    if sz == 0 then
+      some (.vFp (.misc (.smeZtOp (.sveClamp3 .bfclamp 16
+        (regField w 0) (regField w 5) (regField w 16)))))
     else
       let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
       some (.vFp (.misc (.smeZtOp (.sveClamp3 .fclamp bits
@@ -5518,6 +5536,28 @@ def decode? (w : UInt32) : Option Instr :=
         (regField w 0) (field w 5 5) (field w 16 4))))))
   else if (w &&& 0xFFA0D000) = 0x64A04000 then
     decodeSveFpWideningFmaIdx? w
+  else if (w &&& 0xFFE0E000) = 0x65000000 then
+    match sveBfUnpredKindOfOpc? (field w 10 3) with
+    | none => none
+    | some kind =>
+        some (.vFp (.misc (.smeZtOp (.smeExt (.sveBfUnpred kind
+          (regField w 0) (regField w 5) (regField w 16))))))
+  else if (w &&& 0xFFF0E000) = 0x65008000 then
+    match sveBfKindOfOpc? (field w 16 4) with
+    | none => none
+    | some kind =>
+        some (.vFp (.misc (.smeZtOp (.smeExt (.sveBfPred kind
+          (field w 10 3) (regField w 0) (regField w 5))))))
+  else if (w &&& 0xFFE0C000) = 0x65200000 then
+    let isSub := ((w >>> 13) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sveBfFma isSub
+      (field w 10 3) (regField w 0) (regField w 5) (regField w 16))))))
+  else if (w &&& 0xFFA0F800) = 0x64200800 then
+    let isSub := ((w >>> 10) &&& 1) != 0
+    let index : UInt32 :=
+      (((w >>> 22) &&& 1) <<< 2) ||| (field w 19 2)
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sveBfFmaIdx isSub index
+      (regField w 0) (regField w 5) (x (field w 16 3).toNat))))))
   else if (w &&& 0xFFE0EC00) = 0x64A08800 then
     decodeSveFp8FmlalVec? w
   else if (w &&& 0xFF60F000) = 0x64205000 then
