@@ -1622,6 +1622,7 @@ inductive SysRegId where
   | spmaccessrEl12
   | trcitecrEl1 | trcitecrEl2 | trcitecrEl12
   | iccSreEl2 | iccCtlrEl3 | iccSreEl3 | iccIgrpen1El3
+  | cntscaleEl2 | cntiscaleEl2 | cntvfrqEl2
   | trcSeqrstevr | trcSeqstr
   | mpuirEl1 | mpuirEl2 | prenrEl1 | prenrEl2
   | prselrEl1 | prselrEl2 | prbarEl1 | prbarEl2 | prlarEl1 | prlarEl2
@@ -1829,6 +1830,9 @@ def SysRegId.code : SysRegId → UInt32
   | .tpidrEl2 => 0xD53CD040
   | .scxtnumEl2 => 0xD53CD0E0
   | .vmpidrEl2 => 0xD53C00A0
+  | .cntscaleEl2 => 0xD53CE080
+  | .cntiscaleEl2 => 0xD53CE0A0
+  | .cntvfrqEl2 => 0xD53CE0E0
   | .cntpoffEl2 => 0xD53CE0C0
   | .hcrxEl2 => 0xD53C1240
   | .mdcrEl2 => 0xD53C1120

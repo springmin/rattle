@@ -257,6 +257,9 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .scxtnumEl2 => m.sys.fgt2.scxtnumEl2
   | .vmpidrEl2 => m.sys.vmpidrEl2
   | .cntpoffEl2 => m.sys.cntpoffEl2
+  | .cntscaleEl2 => m.timer.cntscaleEl2 &&& cntscaleEl2Mask
+  | .cntiscaleEl2 => m.timer.cntiscaleEl2 &&& cntiscaleEl2Mask
+  | .cntvfrqEl2 => m.timer.cntvfrqEl2 &&& cntvfrqEl2Mask
   | .hcrxEl2 => m.sys.hcrxEl2
   | .hstrEl2 => m.sys.hstrEl2
   | .tfsrEl2 => m.sys.tfsrEl2
@@ -1194,6 +1197,12 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .vmpidrEl2 => { m with sys := { m.sys with vmpidrEl2 := v } }
   | .cntpoffEl2 =>
       syncPhysicalTimerStatus { m with sys := { m.sys with cntpoffEl2 := v } }
+  | .cntscaleEl2 => { m with timer :=
+      { m.timer with cntscaleEl2 := v &&& cntscaleEl2Mask } }
+  | .cntiscaleEl2 => { m with timer :=
+      { m.timer with cntiscaleEl2 := v &&& cntiscaleEl2Mask } }
+  | .cntvfrqEl2 => { m with timer :=
+      { m.timer with cntvfrqEl2 := v &&& cntvfrqEl2Mask } }
   | .hcrxEl2 => { m with sys := { m.sys with hcrxEl2 := v &&& hcrxEl2ValidMask } }
   | .hstrEl2 => { m with sys := { m.sys with hstrEl2 := v &&& hstrEl2ValidMask } }
   | .tfsrEl2 => { m with sys := { m.sys with tfsrEl2 := v &&& tfsrWritableMask } }

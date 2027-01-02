@@ -7,6 +7,10 @@ structure GenericTimer where
   cntpct : UInt64 := 0
   cntpCval : UInt64 := 0
   cntpCtl : UInt64 := 0
+  /-- FEAT_ECV EL2 counter scale/frequency controls. -/
+  cntscaleEl2 : UInt64 := 0
+  cntiscaleEl2 : UInt64 := 0
+  cntvfrqEl2 : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
 def GenericTimer.enableBit : UInt64 := 1

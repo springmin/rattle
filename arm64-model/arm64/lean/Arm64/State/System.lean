@@ -3274,6 +3274,10 @@ def timerMaskedByCnthctl (m : MachineState) (isVirtual : Bool) : Bool :=
 
 /-- CNTPOFF_EL2 is applied when FEAT_ECV offset is enabled (CNTHCTL_EL2.ECV
     and SCR_EL3.ECVEn) and not executing as host EL0. -/
+def cntscaleEl2Mask : UInt64 := 0xFFFFFFFFFFFFFFFF
+def cntiscaleEl2Mask : UInt64 := 0xFFFFFFFFFFFFFFFF
+def cntvfrqEl2Mask : UInt64 := 0xFFFFFFFFFFFFFFFF
+
 def physicalTimerOffset (m : MachineState) : UInt64 :=
   if !(m.sys.hcrEl2 &&& hcrE2hBit != 0 && m.sys.hcrEl2 &&& hcrTgeBit != 0) &&
       (m.sys.cnthctlEl2 &&& cnthctlEcvBit) != 0 &&
@@ -5632,7 +5636,7 @@ def sysRegClassAux : SysRegId → SysRegClass
   | .hcrEl2 | .cptrEl2 | .smcrEl2 | .smprimapEl2 | .scxtnumEl2 | .vttbrEl2 | .vncrEl2 | .vtcrEl2 | .vbarEl2 | .elrEl2 | .spsrEl2
   | .esrEl2 | .farEl2 | .spEl2 | .cntvoffEl2 | .cnthctlEl2
   | .sctlrEl2 | .sctlr2El2 | .ttbr0El2 | .tcrEl2 | .mairEl2 | .vpidrEl2 | .zcrEl2
-  | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
+  | .tpidrEl2 | .vmpidrEl2 | .cntpoffEl2 | .cntscaleEl2 | .cntiscaleEl2 | .cntvfrqEl2 | .hcrxEl2 | .hstrEl2 | .tfsrEl2
   | .cnthpCtlEl2 | .cnthpTvalEl2 | .cnthpCvalEl2
   | .cnthvCtlEl2 | .cnthvTvalEl2 | .cnthvCvalEl2
   | .cnthpsCtlEl2 | .cnthpsTvalEl2 | .cnthpsCvalEl2

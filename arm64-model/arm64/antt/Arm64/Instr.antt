@@ -6020,6 +6020,13 @@ abbrev pub cntpctssEl0Code : ℕ
 cntpctssEl0Code = 0xD53BE0A0
 abbrev pub cntvctssEl0Code : ℕ
 cntvctssEl0Code = 0xD53BE0C0
+-- FEAT_ECV counter scale/frequency system-register encodings.
+abbrev pub cntscaleEl2Code : ℕ
+cntscaleEl2Code = 0xD53CE080
+abbrev pub cntiscaleEl2Code : ℕ
+cntiscaleEl2Code = 0xD53CE0A0
+abbrev pub cntvfrqEl2Code : ℕ
+cntvfrqEl2Code = 0xD53CE0E0
 
 -- FEAT_SME TPIDR2_EL0 system-register encoding and FGT trap bit.
 abbrev pub tpidr2El0Code : ℕ
