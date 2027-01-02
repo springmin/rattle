@@ -7981,3 +7981,31 @@ abbrev pub iccCtlrEl3WritableMask : ℕ
 iccCtlrEl3WritableMask = 0x2C07F
 abbrev pub iccIgrpen1El3WritableMask : ℕ
 iccIgrpen1El3WritableMask = 0x3
+
+-- PMSAv8 MPU register codes, region count and MPUIR values.
+abbrev pub mpuirEl1Code : ℕ
+mpuirEl1Code = 0xD5380080
+abbrev pub mpuirEl2Code : ℕ
+mpuirEl2Code = 0xD53C0080
+abbrev pub prenrEl1Code : ℕ
+prenrEl1Code = 0xD5386120
+abbrev pub prenrEl2Code : ℕ
+prenrEl2Code = 0xD53C6120
+abbrev pub prselrEl1Code : ℕ
+prselrEl1Code = 0xD5386220
+abbrev pub prselrEl2Code : ℕ
+prselrEl2Code = 0xD53C6220
+abbrev pub prbarEl1Code : ℕ
+prbarEl1Code = 0xD5386800
+abbrev pub prbarEl2Code : ℕ
+prbarEl2Code = 0xD53C6800
+abbrev pub prlarEl1Code : ℕ
+prlarEl1Code = 0xD5386820
+abbrev pub prlarEl2Code : ℕ
+prlarEl2Code = 0xD53C6820
+abbrev pub mpuNumRegions : ℕ
+mpuNumRegions = 16
+abbrev pub mpuirEl1Value : ℕ
+mpuirEl1Value = 0x1000
+abbrev pub mpuirEl2Value : ℕ
+mpuirEl2Value = 0x10

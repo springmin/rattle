@@ -85,6 +85,17 @@ def PState.ofFlags (f : Flags) (p : PState := {}) : PState :=
 def PState.toFlags (p : PState) : Flags :=
   { n := p.n, z := p.z, c := p.c, v := p.v }
 
+/-- PMSAv8 MPU region register state (16 implemented regions per EL).
+    PRENR bit n aliases the enable bit in PRLAR<n> bit 0. -/
+structure MpuRegs where
+  prselrEl1 : UInt64 := 0
+  prselrEl2 : UInt64 := 0
+  prbarEl1 : List UInt64 := List.replicate 16 0
+  prlarEl1 : List UInt64 := List.replicate 16 0
+  prbarEl2 : List UInt64 := List.replicate 16 0
+  prlarEl2 : List UInt64 := List.replicate 16 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- FEAT_GCS control and pointer registers, grouped to preserve SystemRegs
     field arity. -/
 structure GcsRegs where
@@ -634,6 +645,8 @@ structure MachineState where
   lastWaitTrapDelay : UInt64 := 0
   /-- Upper halves of 128-bit system registers. -/
   sys128 : SysReg128State := {}
+  /-- PMSAv8 MPU protection-region register state. -/
+  mpu : MpuRegs := {}
 deriving Inhabited
 
 /-- Instruction word for the current machine step (translated-fetch override
@@ -1151,6 +1164,32 @@ def writeMpamVpmReg (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
     { m with sys := { m.sys with
         mte := { m.sys.mte with
           mpamVpmHi := mpamSetListAt m.sys.mte.mpamVpmHi (n - 1) v } } }
+
+/-- PMSAv8 MPU constants: implemented region count and MPUIR identification. -/
+def mpuNumRegions : Nat := 16
+def mpuirEl1Value : UInt64 := (16 : UInt64) <<< 8
+def mpuirEl2Value : UInt64 := 16
+
+def mpuSetListAt : List UInt64 → Nat → UInt64 → List UInt64
+  | [], _, _ => []
+  | _ :: xs, 0, v => v :: xs
+  | x :: xs, n + 1, v => x :: mpuSetListAt xs n v
+
+def mpuPrenrValue (xs : List UInt64) : UInt64 :=
+  let rec go : Nat → List UInt64 → UInt64
+    | _, [] => 0
+    | i, x :: rest =>
+        (if (x &&& 1) != 0 then (1 : UInt64) <<< UInt64.ofNat i else 0) |||
+          go (i + 1) rest
+  go 0 xs
+
+def mpuSetPrenr (xs : List UInt64) (bits : UInt64) : List UInt64 :=
+  let rec go : Nat → List UInt64 → List UInt64
+    | _, [] => []
+    | i, x :: rest =>
+        let b : UInt64 := if ((bits >>> UInt64.ofNat i) &&& 1) != 0 then 1 else 0
+        ((x &&& ~~~(1 : UInt64)) ||| b) :: go (i + 1) rest
+  go 0 xs
 
 /-- FEAT_BRBE constants: BRBIDR0 value, control masks and trap bit positions. -/
 def brbIdr0Value : UInt64 := 0x5040
@@ -2790,7 +2829,8 @@ def waitTrapsToEl2 (m : MachineState) (isWfe : Bool) : Bool :=
 /-- EL1 virtual-memory control registers trapped by HCR_EL2.TVM/TRVM. -/
 def isEl1VmControlReg : SysRegId → Bool
   | .sctlrEl1 | .sctlr2El1 | .ttbr0El1 | .ttbr1El1 | .tcrEl1 | .mairEl1
-  | .esrEl1 | .farEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .contextidrEl1 => true
+  | .esrEl1 | .farEl1 | .afsr0El1 | .afsr1El1 | .amairEl1 | .contextidrEl1
+  | .prselrEl1 | .prbarEl1 | .prlarEl1 | .prenrEl1 => true
   | _ => false
 
 def SystemRegs.lowerSecurity (sys : SystemRegs) : SecurityState :=
@@ -5388,6 +5428,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccIgrpen1El1 | .iccBpr1El1 | .iccCtlrEl1 | .iccRprEl1
   | .iccHppir1El1 | .iccDirEl1 | .iccNmiar1El1 | .isrEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 | .spEl0 | .currentEl
   | .iccIar0El1 | .iccEoir0El1 | .iccHppir0El1 | .iccBpr0El1 | .iccIgrpen0El1
+  | .mpuirEl1 | .prenrEl1 | .prselrEl1 | .prbarEl1 | .prlarEl1
   | .iccAp0r0El1 | .iccAp0r1El1 | .iccAp0r2El1 | .iccAp0r3El1
   | .iccAp1r0El1 | .iccAp1r1El1 | .iccAp1r2El1 | .iccAp1r3El1
   | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1
@@ -5440,6 +5481,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .sctlrMaskEl2 | .actlrMaskEl2 | .cptrMaskEl2 | .sctlr2MaskEl2
   | .tcrMaskEl2 | .tcr2MaskEl2 | .ttbr1El2 | .vsttbrEl2 | .vstcrEl2
   | .mpambwCapEl2 | .mpambw2El2 | .iccSreEl2
+  | .mpuirEl2 | .prenrEl2 | .prselrEl2 | .prbarEl2 | .prlarEl2
   | .trfcrEl2 | .trfcrEl12 | .trcitecrEl2 | .trcitecrEl12
   | .trbsrEl2 | .trbsrEl12 | .mair2El2 | .mair2El12
   | .amair2El2 | .amair2El12 | .mecidP0El2 | .mecidA0El2 | .mecidP1El2

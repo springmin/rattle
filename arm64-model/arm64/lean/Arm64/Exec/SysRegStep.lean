@@ -558,6 +558,16 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .iccPmrEl1 =>
       (m.gic.priorityMaskFor (m.sys.security == .secure)).toUInt64
   | .iccSreEl1 => m.gic.iccSreEl1
+  | .mpuirEl1 => mpuirEl1Value
+  | .mpuirEl2 => mpuirEl2Value
+  | .prenrEl1 => mpuPrenrValue m.mpu.prlarEl1
+  | .prenrEl2 => mpuPrenrValue m.mpu.prlarEl2
+  | .prselrEl1 => m.mpu.prselrEl1
+  | .prselrEl2 => m.mpu.prselrEl2
+  | .prbarEl1 => m.mpu.prbarEl1.getD m.mpu.prselrEl1.toNat 0
+  | .prbarEl2 => m.mpu.prbarEl2.getD m.mpu.prselrEl2.toNat 0
+  | .prlarEl1 => m.mpu.prlarEl1.getD m.mpu.prselrEl1.toNat 0
+  | .prlarEl2 => m.mpu.prlarEl2.getD m.mpu.prselrEl2.toNat 0
   | .iccSreEl2 => m.gic.iccSreEl2 &&& iccSreWritableMask
   | .iccSreEl3 => m.gic.iccSreEl3 &&& iccSreWritableMask
   | .iccCtlrEl3 => m.gic.iccCtlrEl3 &&& iccCtlrEl3WritableMask
@@ -1673,6 +1683,39 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .iccPmrEl1 =>
       { m with gic := m.gic.setPriorityMaskFor (m.sys.security == .secure) v.toUInt8 }
   | .iccSreEl1 => { m with gic := { m.gic with iccSreEl1 := v } }
+  | .mpuirEl1 | .mpuirEl2 => m
+  | .prenrEl1 => { m with mpu := { m.mpu with
+      prlarEl1 := mpuSetPrenr m.mpu.prlarEl1 v } }
+  | .prenrEl2 => { m with mpu := { m.mpu with
+      prlarEl2 := mpuSetPrenr m.mpu.prlarEl2 v } }
+  | .prselrEl1 =>
+      if v.toNat < mpuNumRegions then
+        { m with mpu := { m.mpu with prselrEl1 := v } }
+      else m
+  | .prselrEl2 =>
+      if v.toNat < mpuNumRegions then
+        { m with mpu := { m.mpu with prselrEl2 := v } }
+      else m
+  | .prbarEl1 =>
+      if m.mpu.prselrEl1.toNat < mpuNumRegions then
+        { m with mpu := { m.mpu with
+            prbarEl1 := mpuSetListAt m.mpu.prbarEl1 m.mpu.prselrEl1.toNat v } }
+      else m
+  | .prbarEl2 =>
+      if m.mpu.prselrEl2.toNat < mpuNumRegions then
+        { m with mpu := { m.mpu with
+            prbarEl2 := mpuSetListAt m.mpu.prbarEl2 m.mpu.prselrEl2.toNat v } }
+      else m
+  | .prlarEl1 =>
+      if m.mpu.prselrEl1.toNat < mpuNumRegions then
+        { m with mpu := { m.mpu with
+            prlarEl1 := mpuSetListAt m.mpu.prlarEl1 m.mpu.prselrEl1.toNat v } }
+      else m
+  | .prlarEl2 =>
+      if m.mpu.prselrEl2.toNat < mpuNumRegions then
+        { m with mpu := { m.mpu with
+            prlarEl2 := mpuSetListAt m.mpu.prlarEl2 m.mpu.prselrEl2.toNat v } }
+      else m
   | .iccSreEl2 => { m with gic := { m.gic with
       iccSreEl2 := v &&& iccSreWritableMask } }
   | .iccSreEl3 => { m with gic := { m.gic with
