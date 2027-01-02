@@ -2702,6 +2702,14 @@ def decode? (w : UInt32) : Option Instr :=
     let zeroing := ((w >>> 19) &&& (1 : UInt32)) == 0
     some (.vFp (.misc (.smeZtOp (.sveFpCvtXnt zeroing (field w 10 3)
       (regField w 0) (regField w 5)))))
+  else if (w &&& 0xFF20F800) = 0x44000800 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let subtract := ((w >>> 10) &&& (1 : UInt32)) != 0
+      some (.vFp (.misc (.smeZtOp (.sveSqdmLongBT subtract bits
+        (regField w 0) (regField w 5) (regField w 16)))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none

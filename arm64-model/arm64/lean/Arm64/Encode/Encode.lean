@@ -4324,6 +4324,13 @@ def encode (i : Instr) : UInt32 :=
                    else (0x640AA000 : UInt32)) |||
                     ((pg &&& 7) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
                     zd.val.toUInt32
+              | .sveSqdmLongBT subtract bits zda zn zm =>
+                  let sz : UInt32 :=
+                    if bits == 16 then 1 else if bits == 32 then 2 else 3
+                  (0x44000800 : UInt32) ||| (sz <<< 22) |||
+                    (zm.val.toUInt32 <<< 16) |||
+                    ((if subtract then (1 : UInt32) else 0) <<< 10) |||
+                    (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
               | .sveShiftLong unsigned top bits zd zn amount =>
                   let combined := bits + amount
                   let tsize := combined >>> 3

@@ -6948,6 +6948,23 @@ def sveSqdmlalZ (subtract top : Bool) (bits vl : Nat)
         go fuel (i + 1) (acc.setLane bits i (sveClampSigned sum bits))
   go lanes 0 zd
 
+/-- SVE2 SQDMLALBT/SQDMLSLBT signed saturating doubling multiply-add/sub
+    (bottom from first source, top from second source). -/
+def sveSqdmLongBTZ (subtract : Bool) (bits vl : Nat)
+    (zda zn zm : ZReg) : ZReg :=
+  let srcBits := bits / 2
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let a := laneSignedN (zn.getLane srcBits (2 * i)) srcBits
+        let b := laneSignedN (zm.getLane srcBits (2 * i + 1)) srcBits
+        let prod := sveClampSignedInt (2 * a * b) bits
+        let d := laneSignedN (zda.getLane bits i) bits
+        let sum := if subtract then d - prod else d + prod
+        go fuel (i + 1) (acc.setLane bits i (sveClampSigned sum bits))
+  go lanes 0 zda
+
 def sveSqdmullZ (top : Bool) (bits vl : Nat) (zn zm : ZReg) : ZReg :=
   let srcBits := bits / 2
   let lanes := vl / bits
@@ -12436,6 +12453,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveRevWithin _ _ _ _ _ _) => true
   | .smeZtOp (.sveShiftLong _ _ _ _ _ _) => true
   | .smeZtOp (.sveFpCvtXnt _ _ _ _) => true
+  | .smeZtOp (.sveSqdmLongBT _ _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14530,6 +14548,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveFpCvtXntZ s.sve.vl zeroing pred
                     (s.sve.getZ zd) (s.sve.getZ zn)
                   .running { next with sve := s.sve.setZ zd z }
+              | .sveSqdmLongBT subtract bits zda zn zm =>
+                  let z := sveSqdmLongBTZ subtract bits.toNat s.sve.vl
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
