@@ -2728,6 +2728,22 @@ def decode? (w : UInt32) : Option Instr :=
       let isDec := ((w >>> 11) &&& (1 : UInt32)) != 0
       some (.vFp (.misc (.smeZtOp (.sveSatIncDecVec unsigned isDec bits
         (regField w 0) (field w 16 4) (field w 5 5)))))
+  else if (w &&& 0xFF3FC000) = 0x2523C000 then
+    let sz := field w 22 2
+    let shift8 := ((w >>> 13) &&& (1 : UInt32)) != 0
+    if sz == 0 && shift8 then none
+    else
+      let bits : UInt32 :=
+        if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+      some (.vFp (.misc (.smeZtOp (.sveImmSubr shift8 bits
+        (regField w 0) (field w 5 8)))))
+  else if (w &&& 0xFF3EE000) = 0x441E8000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let unsigned := ((w >>> 16) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeZtOp (.sveSatSubr unsigned bits
+      (field w 10 3) (regField w 0) (regField w 5)))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none
@@ -6066,10 +6082,14 @@ def decode? (w : UInt32) : Option Instr :=
       else if opc = 0x19 then some .eor
       else if opc = 0x1A then some .and
       else none
-    match op? with
-    | some op => some (.vFp (.misc (.svePredBin (field w 10 4) bits op
-        (regField w 0) (regField w 5))))
-    | none => none
+    if opc == 3 then
+      some (.vFp (.misc (.smeZtOp (.svePredSubr bits (field w 10 4)
+        (regField w 0) (regField w 5)))))
+    else
+      match op? with
+      | some op => some (.vFp (.misc (.svePredBin (field w 10 4) bits op
+          (regField w 0) (regField w 5))))
+      | none => none
   else if (w &&& 0xFF3EC000) = 0x2520C000 then
     let sz := field w 22 2
     let bits : UInt32 :=

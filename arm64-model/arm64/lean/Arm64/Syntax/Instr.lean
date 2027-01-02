@@ -881,6 +881,9 @@ inductive SmeZtOp where
       (sf64 : Bool) (rd : Reg) (imm4 pattern : UInt32)
   | sveSatIncDecVec (unsigned isDec : Bool) (bits : UInt32)
       (zd : Reg) (imm4 pattern : UInt32)
+  | svePredSubr (bits pg : UInt32) (zd zm : Reg)
+  | sveImmSubr (shift8 : Bool) (bits : UInt32) (zd : Reg) (imm8 : UInt32)
+  | sveSatSubr (unsigned : Bool) (bits pg : UInt32) (zd zm : Reg)
   | sveCdot (bits rot : UInt32) (zda zn zm : Reg)
   | sveCdotIdx (bits index rot : UInt32) (zda zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited

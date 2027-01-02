@@ -4349,6 +4349,28 @@ def encode (i : Instr) : UInt32 :=
                     ((if isDec then (1 : UInt32) else 0) <<< 11) |||
                     ((if unsigned then (1 : UInt32) else 0) <<< 10) |||
                     ((pattern &&& 31) <<< 5) ||| zd.val.toUInt32
+              | .svePredSubr bits pg zd zm =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (0x04000000 : UInt32) ||| (sz <<< 22) |||
+                    ((3 : UInt32) <<< 16) ||| ((pg &&& 15) <<< 10) |||
+                    (zm.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+              | .sveImmSubr shift8 bits zd imm8 =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (0x2523C000 : UInt32) ||| (sz <<< 22) |||
+                    ((if shift8 then (1 : UInt32) else 0) <<< 13) |||
+                    ((imm8 &&& 0xFF) <<< 5) ||| zd.val.toUInt32
+              | .sveSatSubr unsigned bits pg zd zm =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (0x441E8000 : UInt32) ||| (sz <<< 22) |||
+                    ((if unsigned then (1 : UInt32) else 0) <<< 16) |||
+                    ((pg &&& 7) <<< 10) ||| (zm.val.toUInt32 <<< 5) |||
+                    zd.val.toUInt32
               | .sveShiftLong unsigned top bits zd zn amount =>
                   let combined := bits + amount
                   let tsize := combined >>> 3

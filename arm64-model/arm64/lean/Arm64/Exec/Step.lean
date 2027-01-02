@@ -3312,6 +3312,56 @@ def sveImmArithZ (isSub shift8 : Bool) (bits vl : Nat) (imm8 : UInt32)
         go fuel (i + 1) (acc.setLane bits i r)
   go lanes 0 ZReg.zero
 
+def svePredSubrZ (bits vl : Nat) (pred : PReg)
+    (zd zm : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let a := zd.getLane bits i
+          let b := zm.getLane bits i
+          go fuel (i + 1) (acc.setLane bits i ((b - a) &&& mask))
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
+def sveImmSubrZ (shift8 : Bool) (bits vl : Nat) (imm8 : UInt32)
+    (zd : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let imm := ((imm8 &&& 0xFF).toUInt64) <<< UInt64.ofNat (if shift8 then 8 else 0)
+  let immMasked := imm &&& mask
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let a := zd.getLane bits i
+        go fuel (i + 1) (acc.setLane bits i ((immMasked - a) &&& mask))
+  go lanes 0 zd
+
+def sveSatSubrZ (unsigned : Bool) (bits vl : Nat) (pred : PReg)
+    (zd zm : ZReg) : ZReg :=
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        if svePredLane pred eb i then
+          let r : UInt64 :=
+            if unsigned then
+              let a := (zd.getLane bits i &&& mask).toNat
+              let b := (zm.getLane bits i &&& mask).toNat
+              UInt64.ofNat (if b >= a then b - a else 0) &&& mask
+            else
+              let a := laneSignedN (zd.getLane bits i) bits
+              let b := laneSignedN (zm.getLane bits i) bits
+              signedLaneToBits (clampSignedLane (b - a) bits) bits &&& mask
+          go fuel (i + 1) (acc.setLane bits i r)
+        else go fuel (i + 1) acc
+  go lanes 0 zd
+
 def sveDupImmZ (vl : Nat) (imm : UInt64) : ZReg :=
   let words := vl / 64
   let rec go : Nat → Nat → ZReg → ZReg
@@ -12509,6 +12559,9 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveSqdmLongBT _ _ _ _ _) => true
   | .smeZtOp (.sveSatIncDecScalar _ _ _ _ _ _ _) => true
   | .smeZtOp (.sveSatIncDecVec _ _ _ _ _ _) => true
+  | .smeZtOp (.svePredSubr _ _ _ _) => true
+  | .smeZtOp (.sveImmSubr _ _ _ _) => true
+  | .smeZtOp (.sveSatSubr _ _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14614,6 +14667,20 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .sveSatIncDecVec unsigned isDec bits zd imm4 pattern =>
                   let z := sveSatIncDecVecZ unsigned isDec bits.toNat s.sve.vl
                     (s.sve.getZ zd) imm4 pattern
+                  .running { next with sve := s.sve.setZ zd z }
+              | .svePredSubr bits pg zd zm =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := svePredSubrZ bits.toNat s.sve.vl pred
+                    (s.sve.getZ zd) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveImmSubr shift8 bits zd imm8 =>
+                  let z := sveImmSubrZ shift8 bits.toNat s.sve.vl imm8
+                    (s.sve.getZ zd)
+                  .running { next with sve := s.sve.setZ zd z }
+              | .sveSatSubr unsigned bits pg zd zm =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveSatSubrZ unsigned bits.toNat s.sve.vl pred
+                    (s.sve.getZ zd) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zd z }
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot

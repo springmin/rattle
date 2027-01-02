@@ -649,6 +649,9 @@ pub data Instr : Type 0 where
   sveSqdmLongBT : Bool → ℕ → Reg → Reg → Reg → Instr
   sveSatIncDecScalar : Bool → Bool → ℕ → Bool → Reg → ℕ → ℕ → Instr
   sveSatIncDecVec : Bool → Bool → ℕ → Reg → ℕ → ℕ → Instr
+  svePredSubr : ℕ → ℕ → Reg → Reg → Instr
+  sveImmSubr : Bool → ℕ → Reg → ℕ → Instr
+  sveSatSubr : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7340,3 +7343,33 @@ abbrev pub sveSatIncDecSqdecdEncoding : ℕ
 sveSatIncDecSqdecdEncoding = 0x04E2C800
 abbrev pub sveSatIncDecUqdecdEncoding : ℕ
 sveSatIncDecUqdecdEncoding = 0x04E2CC00
+
+-- SVE/SVE2 reversed subtract masks, bases and encodings.
+abbrev pub sveImmSubrMask : ℕ
+sveImmSubrMask = 0xFF3FC000
+abbrev pub sveImmSubrBase : ℕ
+sveImmSubrBase = 0x2523C000
+abbrev pub sveSatSubrMask : ℕ
+sveSatSubrMask = 0xFF3EE000
+abbrev pub sveSatSubrBase : ℕ
+sveSatSubrBase = 0x441E8000
+abbrev pub svePredSubrSEncoding : ℕ
+svePredSubrSEncoding = 0x04830420
+abbrev pub svePredSubrDEncoding : ℕ
+svePredSubrDEncoding = 0x04C30D45
+abbrev pub sveImmSubrS5Encoding : ℕ
+sveImmSubrS5Encoding = 0x25A3C0A0
+abbrev pub sveImmSubrB255Encoding : ℕ
+sveImmSubrB255Encoding = 0x2523DFE2
+abbrev pub sveImmSubrHShiftEncoding : ℕ
+sveImmSubrHShiftEncoding = 0x2563E0A4
+abbrev pub sveImmSubrD7Encoding : ℕ
+sveImmSubrD7Encoding = 0x25E3C0FF
+abbrev pub sveSatSubrSqSEncoding : ℕ
+sveSatSubrSqSEncoding = 0x449E8420
+abbrev pub sveSatSubrUqDEncoding : ℕ
+sveSatSubrUqDEncoding = 0x44DF8860
+abbrev pub sveSatSubrSqBEncoding : ℕ
+sveSatSubrSqBEncoding = 0x441E9D24
+abbrev pub sveSatSubrUqHEncoding : ℕ
+sveSatSubrUqHEncoding = 0x445F8046
