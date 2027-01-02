@@ -16,7 +16,7 @@ theorem mpam_register_encodings :
     SysRegId.code .mpam2El2 = 0xD53CA500 ∧
     SysRegId.code .mpam3El3 = 0xD53EA500 ∧
     SysRegId.code .mpamHcrEl2 = 0xD53CA400 ∧
-    SysRegId.code .mpamVpm0El2 = 0xD53CA600 ∧
+    SysRegId.code (.mpamVpm 0) = 0xD53CA600 ∧
     SysRegId.code .mpamVpmvEl2 = 0xD53CA420 ∧
     encode (.mrs (x 0) .mpamidrEl1) = 0xD538A480 ∧
     encode (.mrs (x 0) .mpam3El3) = 0xD53EA500 ∧
@@ -28,7 +28,7 @@ theorem mpam_register_encodings :
     decode? 0xD53CA500 = some (.mrs (x 0) .mpam2El2) ∧
     decode? 0xD53EA500 = some (.mrs (x 0) .mpam3El3) ∧
     decode? 0xD53CA400 = some (.mrs (x 0) .mpamHcrEl2) ∧
-    decode? 0xD53CA600 = some (.mrs (x 0) .mpamVpm0El2) ∧
+    decode? 0xD53CA600 = some (.mrs (x 0) (.mpamVpm 0)) ∧
     decode? 0xD53CA420 = some (.mrs (x 0) .mpamVpmvEl2) ∧
     decode? (encode (.msr .mpam3El3 (x 1))) =
       some (.msr .mpam3El3 (x 1)) := by
@@ -54,7 +54,7 @@ theorem mpam_register_masks_and_aliases :
     let m5 := writeSysReg m4 .mpamSmEl1 0xFFFFFFFFFFFFFFFF
     let m6 := writeSysReg m5 .mpamHcrEl2 0xFFFFFFFFFFFFFFFF
     let m7 := writeSysReg m6 .mpamVpmvEl2 0xFFFFFFFFFFFFFFFF
-    let m8 := writeSysReg m7 .mpamVpm0El2 0x123456789ABCDEF0
+    let m8 := writeSysReg m7 (.mpamVpm 0) 0x123456789ABCDEF0
     let m9 := writeSysReg m8 .mpamidrEl1 0
     let mNoEn := writeSysReg m0 .mpam1El1 0x8000000000001111
     readSysReg m0 .mpam3El3 = 0x4000000000000000 ∧
@@ -67,9 +67,9 @@ theorem mpam_register_masks_and_aliases :
     readSysReg m4 .mpam2El2 = 0x8007FFFFFFFFFFFF ∧
     readSysReg m5 .mpamSmEl1 = 0x0000FF00FFFF0000 ∧
     readSysReg m6 .mpamHcrEl2 = 0x80000103 ∧
-    readSysReg m7 .mpamVpmvEl2 = 0xF ∧
-    readSysReg m8 .mpamVpm0El2 = 0x123456789ABCDEF0 ∧
-    readSysReg m9 .mpamidrEl1 = 0x000000FF0002FFFF ∧
+    readSysReg m7 .mpamVpmvEl2 = 0xFFFFFFFF ∧
+    readSysReg m8 (.mpamVpm 0) = 0x123456789ABCDEF0 ∧
+    readSysReg m9 .mpamidrEl1 = 0x000000FF001EFFFF ∧
     readSysReg mNoEn .mpam1El1 = 0x0000000000001111 ∧
     readSysReg mNoEn .mpam2El2 = 0 ∧
     readSysReg m0 .mpamHcrEl2 = 0 := by
@@ -122,7 +122,7 @@ theorem mpam_traplower_and_access_rules :
     el2TrapEl3.sys.currentEl = .el3 ∧
     el2TrapEl3.sys.esrEl3 = esrForSysRegTrap .mpamHcrEl2 false (x 1) ∧
     allowedEl1.sys.currentEl = .el1 ∧ allowedEl1.cpu.pc = 0x2004 ∧
-    allowedEl1.cpu.getReg (x 1) = 0x000000FF0002FFFF ∧
+    allowedEl1.cpu.getReg (x 1) = 0x000000FF001EFFFF ∧
     trapMpam0.sys.currentEl = .el2 ∧
     trapMpam0.sys.esrEl2 = esrForSysRegTrap .mpam0El1 false (x 1) ∧
     trapMpam1.sys.currentEl = .el2 ∧
@@ -219,14 +219,15 @@ theorem mpam_access_label_generation :
       let m := writeSysReg (mpamLabelState .el1 .nonSecure) .mpam3El3 mpam3LabelValue
       let m := writeSysReg m .mpam1El1 0x0000995566660002
       let m := writeSysReg m .mpamHcrEl2 mpamHcrEl1VpmenBit
-      let m := writeSysReg m .mpamVpmvEl2 0xF
-      writeSysReg m .mpamVpm0El2 0x0008000700060005
+      let m := writeSysReg m .mpamVpmvEl2 0x5F
+      let m := writeSysReg m (.mpamVpm 0) 0x0008000700060005
+      writeSysReg m (.mpamVpm 1) 0x0000000700000000
     let vDefault :=
       let m := writeSysReg (mpamLabelState .el1 .nonSecure) .mpam3El3 mpam3LabelValue
       let m := writeSysReg m .mpam1El1 0x0000995566660002
       let m := writeSysReg m .mpamHcrEl2 mpamHcrEl1VpmenBit
       let m := writeSysReg m .mpamVpmvEl2 0x1
-      writeSysReg m .mpamVpm0El2 0x0008000700060005
+      writeSysReg m (.mpamVpm 0) 0x0008000700060005
     let vNone :=
       let m := writeSysReg (mpamLabelState .el1 .nonSecure) .mpam3El3 mpam3LabelValue
       let m := writeSysReg m .mpam1El1 0x0000995566660002

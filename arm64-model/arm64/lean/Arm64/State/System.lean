@@ -390,6 +390,8 @@ structure MteRegs where
   rcwMaskEl1 : UInt64 := 0
   /-- RMR_EL3 reset request state (AA64 is RAO/WI). -/
   rmrEl3 : UInt64 := 0
+  /-- MPAMVPM1_EL2..MPAMVPM7_EL2 virtual PARTID mapping storage. -/
+  mpamVpmHi : List UInt64 := List.replicate 7 0
   /-- Debug state saved DLR_EL0/DSPSR_EL0 registers. -/
   dlrEl0 : UInt64 := 0
   dspsrEl0 : UInt64 := 0
@@ -1097,7 +1099,7 @@ def amuSetVoff1 (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
   else m
 
 /-- FEAT_MPAM v1.0 constants: MPAMIDR value, field masks and control bits. -/
-def mpamIdrValue : UInt64 := 0x000000FF0002FFFF
+def mpamIdrValue : UInt64 := 0x000000FF001EFFFF
 def mpamMpamEnBit : UInt64 := (1 : UInt64) <<< 63
 def mpam3TrapLowerBit : UInt64 := (1 : UInt64) <<< 62
 def mpam3WritableMask : UInt64 := 0xC000FFFFFFFFFFFF
@@ -1121,7 +1123,7 @@ def mpambw2WritableMask : UInt64 := 0x601E0000FFFFFFFF
 def mpambw3WritableMask : UInt64 := 0x60020000FFFFFFFF
 def mpambwCapWritableMask : UInt64 := 0x40000000FFFFFFFF
 def mpamHcrWritableMask : UInt64 := 0x80000103
-def mpamVpmvWritableMask : UInt64 := 0xF
+def mpamVpmvWritableMask : UInt64 := 0xFFFFFFFF
 def mpamHcrEl0VpmenBit : UInt64 := 1
 def mpamHcrEl1VpmenBit : UInt64 := 2
 def mpamHcrGstappPlkBit : UInt64 := (1 : UInt64) <<< 8
@@ -1129,6 +1131,26 @@ def mpamIdrHasHcrBit : UInt64 := (1 : UInt64) <<< 17
 def mpamPartidMaxValue : UInt64 := mpamIdrValue &&& 0xFFFF
 def mpamPmgMaxValue : UInt64 := (mpamIdrValue >>> 32) &&& 0xFF
 def mpamVpmrMaxValue : UInt64 := (mpamIdrValue >>> 18) &&& 7
+
+private def mpamSetListAt : List UInt64 → Nat → UInt64 → List UInt64
+  | [], _, _ => []
+  | _ :: xs, 0, v => v :: xs
+  | x :: xs, n + 1, v => x :: mpamSetListAt xs n v
+
+/-- MPAMVPM<n>_EL2 value for n = 0..7. -/
+def mpamVpmValue (m : MachineState) (n : Nat) : UInt64 :=
+  if n == 0 then m.sys.fgt2.mpamVpm0El2
+  else m.sys.mte.mpamVpmHi.getD (n - 1) 0
+
+/-- Update MPAMVPM<n>_EL2 for n = 0..7. -/
+def writeMpamVpmReg (m : MachineState) (n : Nat) (v : UInt64) : MachineState :=
+  if n == 0 then
+    { m with sys := { m.sys with
+        fgt2 := { m.sys.fgt2 with mpamVpm0El2 := v } } }
+  else
+    { m with sys := { m.sys with
+        mte := { m.sys.mte with
+          mpamVpmHi := mpamSetListAt m.sys.mte.mpamVpmHi (n - 1) v } } }
 
 /-- FEAT_BRBE constants: BRBIDR0 value, control masks and trap bit positions. -/
 def brbIdr0Value : UInt64 := 0x5040
@@ -2933,10 +2955,8 @@ def mpamMapVpartid (m : MachineState) (vpartid : UInt64) : UInt64 × Bool :=
   let virt :=
     if vpartid > vpartidMax then vpartid % (vpartidMax + 1) else vpartid
   let vpmv := m.sys.fgt2.mpamVpmvEl2
-  let field :=
-    if virt < 4 then
-      (m.sys.fgt2.mpamVpm0El2 >>> (virt * 16)) &&& 0xFFFF
-    else 0
+  let vpmReg := mpamVpmValue m (virt / 4).toNat
+  let field := (vpmReg >>> ((virt % 4) * 16)) &&& 0xFFFF
   if ((vpmv >>> virt) &&& 1) != 0 then
     if field <= mpamPartidMaxValue then (field, false) else (0, true)
   else if (vpmv &&& 1) != 0 then
@@ -3446,6 +3466,9 @@ def nv2RedirectOffset? (m : MachineState) (id : SysRegId) : Option UInt64 :=
     | .mpambwCapEl2 => some 0x910
     | .mpambw1El1 =>
         if effectiveHcrNvx m == (7 : UInt32) then some 0x908 else none
+    | .mpamVpmvEl2 => some 0x938
+    | .mpamVpm n =>
+        if n <= 7 then some (0x940 + (n.toUInt64 * 8)) else none
     | .gcscrEl1 => if nv1 then some nv2GcscrEl1Offset else none
     | .gcsprEl1 => if nv1 then some nv2GcsprEl1Offset else none
     | .tcr2El1 => if nv1 then some 0x270 else none
@@ -5437,7 +5460,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .ichLr13El2 | .ichLr14El2 | .ichLr15El2
   | .cntpTvalEl02 | .cntpCtlEl02 | .cntpCvalEl02
   | .cntvTvalEl02 | .cntvCtlEl02 | .cntvCvalEl02
-  | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2
+  | .mpam2El2 | .mpamHcrEl2 | .mpamVpm _ | .mpamVpmvEl2
   | .contextidrEl2 | .brbcrEl2 | .pmscrEl2 | .pmbsrEl2 | .dbgvcr32El2
   | .spsrIrq  | .spsrAbt  | .spsrUnd  | .spsrFiq  | .dacr32El2  | .fpexc32El2  | .ifsr32El2  | .sder32El2  | .sder32El3
   | .rmrEl2 | .rvbarEl2 => .el2
@@ -7115,8 +7138,12 @@ def amuVoffTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
 
 def isMpamSysReg : SysRegId → Bool
   | .mpamidrEl1 | .mpam0El1 | .mpam1El1 | .mpamSmEl1
-  | .mpam2El2 | .mpam3El3 | .mpamHcrEl2 | .mpamVpm0El2
+  | .mpam2El2 | .mpam3El3 | .mpamHcrEl2 | .mpamVpm _
   | .mpamVpmvEl2 => true
+  | _ => false
+
+def isMpamVpmSysReg : SysRegId → Bool
+  | .mpamVpm _ | .mpamVpmvEl2 => true
   | _ => false
 
 /-- Architectural UNDEFINED access checks for FEAT_MPAM v1.0 registers:
@@ -7128,8 +7155,10 @@ def mpamUndefinedAccess (m : MachineState) (id : SysRegId)
   match id with
   | .mpamidrEl1 => isWrite || el == .el0
   | .mpam0El1 | .mpam1El1 | .mpamSmEl1 => el == .el0
-  | .mpam2El2 | .mpamHcrEl2 | .mpamVpm0El2 | .mpamVpmvEl2 =>
-      el == .el0 || el == .el1
+  | .mpamVpm _ | .mpamVpmvEl2 =>
+      el == .el0 ||
+        (el == .el1 && (effectiveHcrNvx m &&& (1 : UInt32)) == 0)
+  | .mpam2El2 | .mpamHcrEl2 => el == .el0 || el == .el1
   | .mpam3El3 => el != .el3
   | _ => false
 
@@ -7142,6 +7171,16 @@ def mpamTrapTarget (m : MachineState) (id : SysRegId) : SysRegTrapTarget :=
   let mpam2 := m.sys.fgt2.mpam2El2
   let trapLower := (mpam3 &&& mpam3TrapLowerBit) != 0
   if !isMpamSysReg id || el == .el3 then .none
+  else if isMpamVpmSysReg id then
+    if el == .el1 then
+      let nvx := effectiveHcrNvx m
+      if (nvx &&& (4 : UInt32)) != 0 then .none
+      else if (nvx &&& (1 : UInt32)) != 0 then
+        if trapLower then .toEl3 else .toEl2
+      else .none
+    else if el == .el2 then
+      if trapLower then .toEl3 else .none
+    else .none
   else if trapLower then .toEl3
   else if el == .el1 && id == .mpamidrEl1 then
     if (m.sys.fgt2.mpamHcrEl2 &&& mpamHcrTrapIdrBit) != 0 then .toEl2 else .none

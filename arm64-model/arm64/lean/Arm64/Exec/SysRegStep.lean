@@ -329,7 +329,7 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
         (m.sys.fgt2.mpam3El3 &&& mpamMpamEnBit)
   | .mpam3El3 => m.sys.fgt2.mpam3El3 &&& mpam3WritableMask
   | .mpamHcrEl2 => m.sys.fgt2.mpamHcrEl2 &&& mpamHcrWritableMask
-  | .mpamVpm0El2 => m.sys.fgt2.mpamVpm0El2
+  | .mpamVpm n => if n <= 7 then mpamVpmValue m n.toNat else 0
   | .mpamVpmvEl2 => m.sys.fgt2.mpamVpmvEl2 &&& mpamVpmvWritableMask
   | .brbcrEl1 =>
       (if m.sys.currentEl == .el2 && effectiveHcrE2H m then
@@ -1243,9 +1243,7 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
   | .mpamHcrEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with mpamHcrEl2 := v &&& mpamHcrWritableMask } } }
-  | .mpamVpm0El2 =>
-      { m with sys := { m.sys with fgt2 :=
-          { m.sys.fgt2 with mpamVpm0El2 := v } } }
+  | .mpamVpm n => if n <= 7 then writeMpamVpmReg m n.toNat v else m
   | .mpamVpmvEl2 =>
       { m with sys := { m.sys with fgt2 :=
           { m.sys.fgt2 with mpamVpmvEl2 := v &&& mpamVpmvWritableMask } } }

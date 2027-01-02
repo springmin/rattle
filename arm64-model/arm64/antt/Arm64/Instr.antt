@@ -6280,8 +6280,22 @@ abbrev pub mpamVpm0El2Code : ℕ
 mpamVpm0El2Code = 0xD53CA600
 abbrev pub mpamVpmvEl2Code : ℕ
 mpamVpmvEl2Code = 0xD53CA420
+abbrev pub mpamVpm1El2Code : ℕ
+mpamVpm1El2Code = 0xD53CA620
+abbrev pub mpamVpm2El2Code : ℕ
+mpamVpm2El2Code = 0xD53CA640
+abbrev pub mpamVpm3El2Code : ℕ
+mpamVpm3El2Code = 0xD53CA660
+abbrev pub mpamVpm4El2Code : ℕ
+mpamVpm4El2Code = 0xD53CA680
+abbrev pub mpamVpm5El2Code : ℕ
+mpamVpm5El2Code = 0xD53CA6A0
+abbrev pub mpamVpm6El2Code : ℕ
+mpamVpm6El2Code = 0xD53CA6C0
+abbrev pub mpamVpmvWritableMask : ℕ
+mpamVpmvWritableMask = 0xFFFFFFFF
 abbrev pub mpamIdrValue : ℕ
-mpamIdrValue = 0x000000FF0002FFFF
+mpamIdrValue = 0x000000FF001EFFFF
 abbrev pub mpamMpamEnBit : ℕ
 mpamMpamEnBit = 0x8000000000000000
 abbrev pub mpam3TrapLowerBit : ℕ
@@ -6478,7 +6492,7 @@ mpamPartidMaxValue = 0xFFFF
 abbrev pub mpamPmgMaxValue : ℕ
 mpamPmgMaxValue = 0xFF
 abbrev pub mpamVpmrMaxValue : ℕ
-mpamVpmrMaxValue = 0
+mpamVpmrMaxValue = 7
 
 -- FEAT_SPE_FnE inverted event filter register and trap constants.
 abbrev pub pmsnevfrEl1Code : ℕ

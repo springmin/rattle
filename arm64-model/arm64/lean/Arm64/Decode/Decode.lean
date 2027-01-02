@@ -1607,7 +1607,8 @@ private def sysRegIdOfCode? (w : UInt32) : Option SysRegId :=
   else if base = 0xD53CA500 then some .mpam2El2
   else if base = 0xD53EA500 then some .mpam3El3
   else if base = 0xD53CA400 then some .mpamHcrEl2
-  else if base = 0xD53CA600 then some .mpamVpm0El2
+  else if base >= 0xD53CA600 && base <= 0xD53CA6E0 then
+    some (.mpamVpm ((base - 0xD53CA600) >>> 5))
   else if base = 0xD53CA420 then some .mpamVpmvEl2
   else if base = 0xD5319000 then some .brbcrEl1
   else if base = 0xD5349000 then some .brbcrEl2

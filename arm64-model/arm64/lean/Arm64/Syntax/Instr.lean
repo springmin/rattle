@@ -1358,6 +1358,7 @@ inductive SysRegId where
   | brbInj (kind : BrbRecKind)
   | brbRec (kind : BrbRecKind) (n : UInt32)
   | spmSpec (kind : SpmRegKind) (n : UInt32)
+  | mpamVpm (n : UInt32)
   | pfarEl1 | erxgsrEl1 | rcwSmaskEl1 | rcwMaskEl1
   | rmrEl1 | rmrEl2 | rmrEl3 | rvbarEl1 | rvbarEl2 | rvbarEl3
   | cpacrmaskEl1 | sctlrMaskEl1 | sctlr2MaskEl1 | tcrMaskEl1 | tcr2MaskEl1
@@ -1366,7 +1367,7 @@ inductive SysRegId where
   | pmecrEl1 | pmiarEl1 | pmuacrEl1 | mdselrEl1 | mdstepopEl1
   | pmicntrEl0 | pmicfiltrEl0
   | mpamidrEl1 | mpam0El1 | mpam1El1 | mpamSmEl1
-  | mpam2El2 | mpam3El3 | mpamHcrEl2 | mpamVpm0El2 | mpamVpmvEl2
+  | mpam2El2 | mpam3El3 | mpamHcrEl2 | mpamVpmvEl2
   | brbcrEl1 | brbcrEl2 | brbfcrEl1 | brbidr0El1 | brbtsEl1
   | pmscrEl1 | pmscrEl2 | pmblimitrEl1 | pmbptrEl1 | pmbsrEl1
   | pmbidrEl1 | pmsidrEl1
@@ -1927,7 +1928,8 @@ def SysRegId.code : SysRegId → UInt32
   | .mpam2El2 => 0xD53CA500
   | .mpam3El3 => 0xD53EA500
   | .mpamHcrEl2 => 0xD53CA400
-  | .mpamVpm0El2 => 0xD53CA600
+  | .mpamVpm n =>
+      if n <= 7 then (0xD53CA600 : UInt32) + (n <<< 5) else 0
   | .mpamVpmvEl2 => 0xD53CA420
   | .brbcrEl1 => 0xD5319000
   | .brbcrEl2 => 0xD5349000
