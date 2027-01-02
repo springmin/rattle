@@ -229,6 +229,10 @@ pub data VCmpZeroKind : Type 0 where
   cmle : VCmpZeroKind
   cmlt : VCmpZeroKind
 
+pub data SmeZaDotForm : Type 0 where
+  zzv : SmeZaDotForm
+  zzw : SmeZaDotForm
+
 pub data SveFpImmOp : Type 0 where
   fadd : SveFpImmOp
   fsub : SveFpImmOp
@@ -667,6 +671,8 @@ pub data Instr : Type 0 where
   svePmlal : Reg → Reg → Reg → Instr
   vCmpZero : VCmpZeroKind → VecSize → Reg → Reg → Instr
   vLdapStl1 : Bool → Bool → Reg → Reg → Instr
+  zaBfmlal : Bool → SmeZaDotForm → ℕ → Reg → ℕ → Reg → Reg → Instr
+  zaBfmlalIdx : Bool → ℕ → Reg → ℕ → Reg → Reg → ℕ → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7510,3 +7516,47 @@ abbrev pub vStl1Lane0Encoding : ℕ
 vStl1Lane0Encoding = 0x0D018420
 abbrev pub vStl1Lane1Encoding : ℕ
 vStl1Lane1Encoding = 0x4D018420
+
+-- SME2 ZA widening BF16-to-single BFMLAL/BFMLSL masks, bases and encodings.
+abbrev pub smeZaBfmlalZzvOneBase : ℕ
+smeZaBfmlalZzvOneBase = 0xC1200C10
+abbrev pub smeZaBfmlalZzvTwoBase : ℕ
+smeZaBfmlalZzvTwoBase = 0xC1200810
+abbrev pub smeZaBfmlalZzvFourBase : ℕ
+smeZaBfmlalZzvFourBase = 0xC1300810
+abbrev pub smeZaBfmlalZzwTwoBase : ℕ
+smeZaBfmlalZzwTwoBase = 0xC1A00810
+abbrev pub smeZaBfmlalZzwFourBase : ℕ
+smeZaBfmlalZzwFourBase = 0xC1A10810
+abbrev pub smeZaBfmlalZzvOneMask : ℕ
+smeZaBfmlalZzvOneMask = 0xFFF09C10
+abbrev pub smeZaBfmlalZzvTwoMask : ℕ
+smeZaBfmlalZzvTwoMask = 0xFFF09C14
+abbrev pub smeZaBfmlalZzvFourMask : ℕ
+smeZaBfmlalZzvFourMask = 0xFFF09C14
+abbrev pub smeZaBfmlalZzwTwoMask : ℕ
+smeZaBfmlalZzwTwoMask = 0xFFE19C34
+abbrev pub smeZaBfmlalZzwFourMask : ℕ
+smeZaBfmlalZzwFourMask = 0xFFE39C74
+abbrev pub smeZaBfmlalSubBit : ℕ
+smeZaBfmlalSubBit = 0x8
+abbrev pub smeZaBfmlalIdxOneBase : ℕ
+smeZaBfmlalIdxOneBase = 0xC1801010
+abbrev pub smeZaBfmlalIdxTwoBase : ℕ
+smeZaBfmlalIdxTwoBase = 0xC1901010
+abbrev pub smeZaBfmlalIdxFourBase : ℕ
+smeZaBfmlalIdxFourBase = 0xC1909010
+abbrev pub smeZaBfmlalIdxOneMask : ℕ
+smeZaBfmlalIdxOneMask = 0xFFF01010
+abbrev pub smeZaBfmlalIdxTwoMask : ℕ
+smeZaBfmlalIdxTwoMask = 0xFFF09030
+abbrev pub smeZaBfmlalIdxFourMask : ℕ
+smeZaBfmlalIdxFourMask = 0xFFF09070
+abbrev pub smeZaBfmlalZzvOneFmlalEncoding : ℕ
+smeZaBfmlalZzvOneFmlalEncoding = 0xC1220C10
+abbrev pub smeZaBfmlalZzvOneFmlslEncoding : ℕ
+smeZaBfmlalZzvOneFmlslEncoding = 0xC1220C18
+abbrev pub smeZaBfmlalIdxOneFmlalEncoding : ℕ
+smeZaBfmlalIdxOneFmlalEncoding = 0xC1821010
+abbrev pub smeZaBfmlalIdxOneFmlslEncoding : ℕ
+smeZaBfmlalIdxOneFmlslEncoding = 0xC1821018

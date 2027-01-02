@@ -69,6 +69,83 @@ def tlbipPairValid (rt rt2 : Reg) : Bool :=
   (rt.val == 31 && rt2.val == 31) ||
   (rt.val % 2 == 0 && rt.val < 31 && rt2.val == rt.val + 1 && rt2.val < 32)
 
+private def encodeZaBfmlal (isSub : Bool) (form : SmeZaDotForm)
+    (nreg : UInt32) (wv : Reg) (offset : UInt32) (zn zm : Reg) : UInt32 :=
+  let base? : Option UInt32 :=
+    match form with
+    | .zzv =>
+        if nreg == 1 then some 0xC1200C10
+        else if nreg == 2 then some 0xC1200810
+        else if nreg == 4 then some 0xC1300810
+        else none
+    | .zzw =>
+        if nreg == 2 then some 0xC1A00810
+        else if nreg == 4 then some 0xC1A10810
+        else none
+  let sBit : UInt32 := if isSub then 8 else 0
+  match base? with
+  | none => 0
+  | some base =>
+      let wvBits : UInt32 :=
+        if wv.val >= 8 && wv.val < 12 then
+          (wv.val - 8).toUInt32 <<< 13
+        else 0
+      let offBits : UInt32 :=
+        if nreg == 1 then (offset / 2) &&& 7
+        else (offset / 2) &&& 3
+      let (znBits, zmBits) : UInt32 × UInt32 :=
+        match form with
+        | .zzv =>
+            (UInt32.ofNat (zn.val % 32) <<< 5,
+              UInt32.ofNat (zm.val % 16) <<< 16)
+        | .zzw =>
+            if nreg == 2 then
+              (UInt32.ofNat ((zn.val / 2) % 16) <<< 6,
+                UInt32.ofNat ((zm.val / 2) % 16) <<< 17)
+            else
+              (UInt32.ofNat ((zn.val / 4) % 8) <<< 7,
+                UInt32.ofNat ((zm.val / 4) % 8) <<< 18)
+      base ||| sBit ||| wvBits ||| offBits ||| znBits ||| zmBits
+
+private def encodeZaBfmlalIdx (isSub : Bool) (nreg : UInt32) (wv : Reg)
+    (offset : UInt32) (zn zm : Reg) (index : UInt32) : UInt32 :=
+  let base? : Option UInt32 :=
+    if nreg == 1 then some 0xC1801010
+    else if nreg == 2 then some 0xC1901010
+    else if nreg == 4 then some 0xC1909010
+    else none
+  let sBit : UInt32 := if isSub then 8 else 0
+  match base? with
+  | none => 0
+  | some base =>
+      if index > 7 then 0
+      else
+        let wvBits : UInt32 :=
+          if wv.val >= 8 && wv.val < 12 then
+            (wv.val - 8).toUInt32 <<< 13
+          else 0
+        let offBits : UInt32 :=
+          if nreg == 1 then (offset / 2) &&& 7
+          else (offset / 2) &&& 3
+        let zmBits : UInt32 :=
+          UInt32.ofNat (zm.val % 16) <<< 16
+        let znBits : UInt32 :=
+          if nreg == 1 then
+            UInt32.ofNat (zn.val % 32) <<< 5
+          else if nreg == 2 then
+            UInt32.ofNat ((zn.val / 2) % 16) <<< 6
+          else
+            UInt32.ofNat ((zn.val / 4) % 8) <<< 7
+        let idxBits : UInt32 :=
+          if nreg == 1 then
+            (((index >>> 2) &&& 1) <<< 15) |||
+              ((index &&& 3) <<< 10)
+          else
+            (((index >>> 1) &&& 3) <<< 10) |||
+              ((index &&& 1) <<< 2)
+        base ||| sBit ||| wvBits ||| offBits ||| znBits |||
+          zmBits ||| idxBits
+
 /-- Encode the modelled A64 instruction subset to its 32-bit little-endian machine word. -/
 def encode (i : Instr) : UInt32 :=
   match i with
@@ -5774,6 +5851,10 @@ def encode (i : Instr) : UInt32 :=
                                 UInt32.ofNat ((zm.val / 4) % 8) <<< 18)
                       base ||| uBit ||| sBit ||| wvBits ||| offBits |||
                         znBits ||| zmBits
+              | .smeExt (.zaBfmlal isSub form nreg wv offset zn zm) =>
+                  encodeZaBfmlal isSub form nreg wv offset zn zm
+              | .smeExt (.zaBfmlalIdx isSub nreg wv offset zn zm index) =>
+                  encodeZaBfmlalIdx isSub nreg wv offset zn zm index
               | .zaFmlal kind form nreg wv offset zn zm =>
                   let base? : Option UInt32 :=
                     match form with

@@ -583,6 +583,10 @@ inductive SmeZtExtOp where
   | pmlal (zda zn zm : Reg)
   | vCmpZero (kind : VCmpZeroKind) (size : VecSize) (rd rn : Reg)
   | vLdapStl1 (isLoad index : Bool) (rt rn : Reg)
+  | zaBfmlal (isSub : Bool) (form : SmeZaDotForm) (nreg : UInt32)
+      (wv : Reg) (offset : UInt32) (zn zm : Reg)
+  | zaBfmlalIdx (isSub : Bool) (nreg : UInt32) (wv : Reg)
+      (offset : UInt32) (zn zm : Reg) (index : UInt32)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

@@ -369,7 +369,7 @@ def decodeSmeZaWide? (w : UInt32) (form : SmeZaDotForm)
 /-- Decode SME2 ZA widening FP16-to-FP32 FMLAL/FMLSL over 1/2/4 ZA
     double-vector groups in zzv form or 2/4 in zzw form. -/
 def decodeSmeZaFmlal? (w : UInt32) (form : SmeZaDotForm)
-    (nreg : UInt32) : Option Instr :=
+    (nreg : UInt32) (bf : Bool := false) : Option Instr :=
   let kind : SmeZaFmlalKind :=
     if ((w >>> 3) &&& 1) != 0 then .fmlsl else .fmlal
   let wv := x (8 + ((w >>> 13) &&& 3).toNat)
@@ -388,11 +388,16 @@ def decodeSmeZaFmlal? (w : UInt32) (form : SmeZaDotForm)
         else
           (x ((((w >>> 7) &&& 0x7).toNat) * 4),
             x ((((w >>> 18) &&& 0x7).toNat) * 4))
-  some (.vFp (.misc (.smeZtOp (.zaFmlal kind form nreg wv offset zn zm))))
+  if bf then
+    some (.vFp (.misc (.smeZtOp (.smeExt (.zaBfmlal (kind == .fmlsl)
+      form nreg wv offset zn zm)))))
+  else
+    some (.vFp (.misc (.smeZtOp (.zaFmlal kind form nreg wv offset zn zm))))
 
 /-- Decode SME2 ZA widening FP16-to-FP32 indexed FMLAL/FMLSL over
     1/2/4 ZA double-vector groups with one indexed halfword from Zm. -/
-def decodeSmeZaFmlalIdx? (w : UInt32) (nreg : UInt32) : Option Instr :=
+def decodeSmeZaFmlalIdx? (w : UInt32) (nreg : UInt32)
+    (bf : Bool := false) : Option Instr :=
   let kind : SmeZaFmlalKind :=
     if ((w >>> 3) &&& 1) != 0 then .fmlsl else .fmlal
   let wv := x (8 + ((w >>> 13) &&& 3).toNat)
@@ -412,8 +417,12 @@ def decodeSmeZaFmlalIdx? (w : UInt32) (nreg : UInt32) : Option Instr :=
       (((w >>> 15) &&& 1) <<< 2) ||| ((w >>> 10) &&& 3)
     else
       (((w >>> 10) &&& 3) <<< 1) ||| ((w >>> 2) &&& 1)
-  some (.vFp (.misc (.smeZtOp
-    (.zaFmlalIdx kind nreg wv offset zn zm index))))
+  if bf then
+    some (.vFp (.misc (.smeZtOp (.smeExt (.zaBfmlalIdx (kind == .fmlsl)
+      nreg wv offset zn zm index)))))
+  else
+    some (.vFp (.misc (.smeZtOp
+      (.zaFmlalIdx kind nreg wv offset zn zm index))))
 
 /-- Decode SME2 ZA widening FP8-to-FP16 FMLAL over 1/2/4 ZA
     double-vector groups in zzv form or 2/4 in zzw form. -/
@@ -4573,6 +4582,16 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFmlal? w .zzw 2
   else if (w &&& 0xFFE39C74) = 0xC1A10800 then
     decodeSmeZaFmlal? w .zzw 4
+  else if (w &&& 0xFFF09C10) = 0xC1200C10 then
+    decodeSmeZaFmlal? w .zzv 1 true
+  else if (w &&& 0xFFF09C14) = 0xC1200810 then
+    decodeSmeZaFmlal? w .zzv 2 true
+  else if (w &&& 0xFFF09C14) = 0xC1300810 then
+    decodeSmeZaFmlal? w .zzv 4 true
+  else if (w &&& 0xFFE19C34) = 0xC1A00810 then
+    decodeSmeZaFmlal? w .zzw 2 true
+  else if (w &&& 0xFFE39C74) = 0xC1A10810 then
+    decodeSmeZaFmlal? w .zzw 4 true
   else if (w &&& 0xFFF09C18) = 0xC1201000 then
     decodeSmeZaFdot? w .zzv 2
   else if (w &&& 0xFFF09C18) = 0xC1301000 then
@@ -4635,6 +4654,12 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSmeZaFmlalIdx? w 2
   else if (w &&& 0xFFF09070) = 0xC1909000 then
     decodeSmeZaFmlalIdx? w 4
+  else if (w &&& 0xFFF01010) = 0xC1801010 then
+    decodeSmeZaFmlalIdx? w 1 true
+  else if (w &&& 0xFFF09030) = 0xC1901010 then
+    decodeSmeZaFmlalIdx? w 2 true
+  else if (w &&& 0xFFF09070) = 0xC1909010 then
+    decodeSmeZaFmlalIdx? w 4 true
   else if (w &&& 0xFFF09038) = 0xC1501008 then
     decodeSmeZaFdotIdx? w 2
   else if (w &&& 0xFFF09078) = 0xC1509008 then

@@ -1288,6 +1288,10 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .sveImmSubr _ _ _ _ => checkSveEnabledTarget m
       | .sveSatSubr _ _ _ _ _ => checkSveEnabledTarget m
       | .sveFirstp _ _ _ _ => checkSveEnabledTarget m
+      | .smeExt (.zaBfmlal _ _ _ _ _ _ _) =>
+          checkStreamingSveAndZaEnabledTarget m
+      | .smeExt (.zaBfmlalIdx _ _ _ _ _ _ _) =>
+          checkStreamingSveAndZaEnabledTarget m
       | .smeExt (.vLdapStl1 _ _ _ _) => checkFpEnabledTarget m
       | .smeExt (.vCmpZero _ _ _ _) => checkFpEnabledTarget m
       | .smeExt (.pmlal _ _ _) => checkNonStreamingSveEnabledTarget m
