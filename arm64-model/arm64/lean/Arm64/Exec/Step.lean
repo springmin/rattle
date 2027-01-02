@@ -8011,6 +8011,17 @@ def sveCompactZ (bits vl : Nat) (pred : PReg) (zn : ZReg) : ZReg :=
         else go fuel (i + 1) outIdx acc
   go lanes 0 0 ZReg.zero
 
+def sveExpandZ (bits vl : Nat) (pred : PReg) (zn : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let eb := bits / 8
+  let rec go : Nat → Nat → Nat → ZReg → ZReg
+    | 0, _, _, acc => acc
+    | fuel + 1, i, x, acc =>
+        if svePredLane pred eb i then
+          go fuel (i + 1) (x + 1) (acc.setLane bits i (zn.getLane bits x))
+        else go fuel (i + 1) x acc
+  go lanes 0 0 ZReg.zero
+
 def sveSpliceZ (bits vl : Nat) (pred : PReg) (zd zm : ZReg) : ZReg :=
   let lanes := vl / bits
   let eb := bits / 8
@@ -15083,6 +15094,11 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveExpand bits pg zd zn) =>
+                  let pred := s.sve.getP pg.toNat
+                  let z := sveExpandZ bits.toNat s.sve.vl pred
+                    (s.sve.getZ zn)
+                  .running { next with sve := s.sve.setZ zd z }
               | .smeExt (.sveFpWideningFmaIdx bf16 sub top index zda zn zm) =>
                   let z := sveFpWideningFmaIdxZ bf16 sub top index.toNat
                     s.sve.vl (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)

@@ -5718,6 +5718,10 @@ def decode? (w : UInt32) : Option Instr :=
       let bits : UInt32 := if sz == 2 then 32 else 64
       some (.vFp (.misc (.sveCompact bits (field w 10 3)
         (regField w 0) (regField w 5))))
+  else if (w &&& 0xFF3FE000) = 0x05318000 then
+    let bits := sveElemBitsOf (field w 22 2)
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sveExpand bits
+      (field w 10 3) (regField w 0) (regField w 5))))))
   else if (w &&& 0xFF3FE000) = 0x05288000 then
     let bits := sveElemBitsOf (field w 22 2)
     some (.vFp (.misc (.sveClast true bits (field w 10 3)
