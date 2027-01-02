@@ -7544,6 +7544,37 @@ def clmul64 (a b : UInt64) : UInt64 :=
           go fuel (b >>> 1) (a <<< 1) acc'
   go 64 b a 0
 
+def clmul128 (a b : UInt64) : UInt64 × UInt64 :=
+  let rec go (n : Nat) (bb mLo mHi lo hi : UInt64) : UInt64 × UInt64 :=
+    match n with
+    | 0 => (lo, hi)
+    | n + 1 =>
+        if bb == 0 then (lo, hi)
+        else
+          let (lo1, hi1) :=
+            if (bb &&& (1 : UInt64)) != 0 then (lo ^^^ mLo, hi ^^^ mHi)
+            else (lo, hi)
+          let mHi' := (mHi <<< 1) ||| (mLo >>> 63)
+          let mLo' := mLo <<< 1
+          go n (bb >>> 1) mLo' mHi' lo1 hi1
+  go 64 b a 0 0 0
+
+/-- SVE2 PMLAL multi-vector polynomial multiply long accumulate. -/
+def svePmlalZ (vl : Nat) (zda1 zda2 zn zm : ZReg) : ZReg × ZReg :=
+  let chunks := vl / 128
+  let rec go : Nat → Nat → ZReg → ZReg → ZReg × ZReg
+    | 0, _, a, b => (a, b)
+    | n + 1, e, a, b =>
+        let (loLo, loHi) := clmul128 (zn.getWord (2 * e)) (zm.getWord (2 * e))
+        let (hiLo, hiHi) :=
+          clmul128 (zn.getWord (2 * e + 1)) (zm.getWord (2 * e + 1))
+        let a' := (a.setWord (2 * e) (a.getWord (2 * e) ^^^ loLo)).setWord
+          (2 * e + 1) (a.getWord (2 * e + 1) ^^^ loHi)
+        let b' := (b.setWord (2 * e) (b.getWord (2 * e) ^^^ hiLo)).setWord
+          (2 * e + 1) (b.getWord (2 * e + 1) ^^^ hiHi)
+        go n (e + 1) a' b'
+  go chunks 0 zda1 zda2
+
 def svePmullZ (top : Bool) (bits vl : Nat) (zd zn zm : ZReg) : ZReg :=
   let srcBits := bits / 2
   let lanes := vl / bits
@@ -14794,6 +14825,12 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.pmlal zda zn zm) =>
+                  let zda2 : Reg := x (zda.val + 1)
+                  let (a, b) := svePmlalZ s.sve.vl (s.sve.getZ zda)
+                    (s.sve.getZ zda2) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with
+                    sve := (s.sve.setZ zda a).setZ zda2 b }
               | .smeExt (.subltb bits zd zn zm) =>
                   let r := sveSubLtbZ bits.toNat s.sve.vl
                     (s.sve.getZ zn) (s.sve.getZ zm)

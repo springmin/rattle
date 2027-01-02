@@ -4385,6 +4385,10 @@ def encode (i : Instr) : UInt32 :=
                       ((index &&& 1) <<< 11) |||
                       ((if top then (1 : UInt32) else 0) <<< 10) |||
                       (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .smeExt (.pmlal zda zn zm) =>
+                  (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
+                    (zn.val.toUInt32 <<< 5) |||
+                    (zda.val.toUInt32 &&& 0x1E)
               | .smeExt (.subltb bits zd zn zm) =>
                   let sz : UInt32 :=
                     if bits == 16 then 1 else if bits == 32 then 2 else 3

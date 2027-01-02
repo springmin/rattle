@@ -576,6 +576,7 @@ inductive SmeZtExtOp where
   | sqrdmlIdx (subtract : Bool) (bits : UInt32)
       (zda zn zm : Reg) (index : UInt32)
   | subltb (bits : UInt32) (zd zn zm : Reg)
+  | pmlal (zda zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

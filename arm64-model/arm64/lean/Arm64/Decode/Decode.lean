@@ -2796,6 +2796,10 @@ def decode? (w : UInt32) : Option Instr :=
     let subtract := ((w >>> 10) &&& 1) != 0
     some (.vFp (.misc (.smeZtOp (.smeExt (.sqrdmlIdx subtract 64
       (regField w 0) (regField w 5) zm index)))))
+  else if (w &&& 0xFFE0FC01) = 0x4520FC00 then
+    let zda : Reg := x ((w &&& 0x1E).toNat)
+    some (.vFp (.misc (.smeZtOp (.smeExt (.pmlal zda
+      (regField w 5) (regField w 16))))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none
