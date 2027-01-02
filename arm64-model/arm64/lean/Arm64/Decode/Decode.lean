@@ -8353,6 +8353,13 @@ def decode? (w : UInt32) : Option Instr :=
           let release := ((w >>> 22) &&& 1) != 0
           some (.vFp (.misc (.smeZtOp (.rcw op true soft acquire release
             (x 0) rt rt2 rn))))
+  else if (w &&& 0xBF20FC00) = 0x19208400 then
+    let bits : UInt32 := if ((w >>> 30) &&& 1) == 0 then 32 else 64
+    let rt := regField w 0
+    let acquire := ((w >>> 23) &&& 1) != 0 && rt.val != 31
+    let release := ((w >>> 22) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.unprivAtomicOp bits .swp acquire release
+      (regField w 16) rt (regField w 5)))))
   else if (w &&& 0xBF20CC00) = 0x19200400 then
     let bits : UInt32 := if ((w >>> 30) &&& 1) == 0 then 32 else 64
     let opbits := field w 12 2

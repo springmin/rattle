@@ -435,6 +435,7 @@ def stepSystemMmu (m : MachineState) (takeSvc : Bool := true) : SystemOutcome :=
               | .ldadd => (old + operand) &&& mask
               | .ldclr => (old &&& ~~~operand) &&& mask
               | .ldset => (old ||| operand) &&& mask
+              | .swp => operand &&& mask
               | _ => old
             match mmuStoreSizedPriv m1 va newVal bytes priv with
             | .ok _ m2 => mmuNextOk (m2.setReg rt old) pc

@@ -7646,3 +7646,19 @@ abbrev pub fpAtomicStbfmaxnmHEncoding : ℕ
 fpAtomicStbfmaxnmHEncoding = 0x3C61E05F
 abbrev pub fpAtomicStfminnmDEncoding : ℕ
 fpAtomicStfminnmDEncoding = 0xFC22F0DF
+
+-- FEAT_LSUI unprivileged atomic swap mask, base and encodings.
+abbrev pub lsuiSwptMask : ℕ
+lsuiSwptMask = 0xBF20FC00
+abbrev pub lsuiSwptBase : ℕ
+lsuiSwptBase = 0x19208400
+abbrev pub lsuiSwpt32Encoding : ℕ
+lsuiSwpt32Encoding = 0x19218440
+abbrev pub lsuiSwpt64Encoding : ℕ
+lsuiSwpt64Encoding = 0x59218440
+abbrev pub lsuiSwpta64Encoding : ℕ
+lsuiSwpta64Encoding = 0x59A384A4
+abbrev pub lsuiSwptal32Encoding : ℕ
+lsuiSwptal32Encoding = 0x19E78506
+abbrev pub lsuiSwptl64Encoding : ℕ
+lsuiSwptl64Encoding = 0x5969856A

@@ -14780,6 +14780,7 @@ def execCore (s : State) (i : Instr) : Outcome :=
                     | .ldadd => (old + operand) &&& mask
                     | .ldclr => (old &&& ~~~operand) &&& mask
                     | .ldset => (old ||| operand) &&& mask
+                    | .swp => operand &&& mask
                     | _ => old
                   let mem' := writeLeAux s.mem addr newVal bytes 0
                   .running { (next.setReg rt old) with mem := mem' }

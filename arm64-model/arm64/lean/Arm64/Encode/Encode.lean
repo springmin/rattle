@@ -4242,8 +4242,14 @@ def encode (i : Instr) : UInt32 :=
                     | .ldclr => 1
                     | .ldset => 3
                     | _ => 0
-                  (0x19200400 : UInt32) ||| (sz <<< 30) |||
-                    (if acquire then (0x00800000 : UInt32) else 0) |||
+                  let base : UInt32 :=
+                    match op with
+                    | .swp => 0x19208400
+                    | _ => 0x19200400
+                  let acquireBit : Bool :=
+                    if op == .swp then acquire && rt.val != 31 else acquire
+                  base ||| (sz <<< 30) |||
+                    (if acquireBit then (0x00800000 : UInt32) else 0) |||
                     (if release then (0x00400000 : UInt32) else 0) |||
                     (rs.val.toUInt32 <<< 16) ||| (opc <<< 12) |||
                     (rn.val.toUInt32 <<< 5) ||| rt.val.toUInt32
