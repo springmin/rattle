@@ -6007,6 +6007,16 @@ def decode? (w : UInt32) : Option Instr :=
       let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
       some (.vFp (.misc (.smeZtOp (.smeExt (.subltb bits
         (regField w 0) (regField w 5) (regField w 16))))))
+  else if (w &&& 0xFF20E000) = 0x45004000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let top := ((w >>> 10) &&& 1) != 0
+      let unsigned := ((w >>> 11) &&& 1) != 0
+      let subtract := ((w >>> 12) &&& 1) != 0
+      some (.vFp (.misc (.smeZtOp (.smeExt (.sveAddSubWide unsigned
+        subtract top bits (regField w 0) (regField w 5) (regField w 16))))))
   else if (w &&& 0xFF20F800) = 0x04200000 then
     let bits := field w 22 2
     let elemBits : UInt32 :=

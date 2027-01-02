@@ -7680,6 +7680,31 @@ def sveAddSubLongBTZ (subtract : Bool) (bits vl : Nat)
         go fuel (i + 1) (acc.setLane bits i r)
   go lanes 0 ZReg.zero
 
+def sveAddSubWideZ (unsigned subtract top : Bool) (bits vl : Nat)
+    (zn zm : ZReg) : ZReg :=
+  let srcBits := bits / 2
+  let srcMask := laneMaskN srcBits
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let aRaw := zn.getLane bits i &&& mask
+        let bRaw := zm.getLane srcBits (2 * i + (if top then 1 else 0)) &&& srcMask
+        let r : UInt64 :=
+          if unsigned then
+            let a : Int := aRaw.toNat
+            let b : Int := bRaw.toNat
+            let v := if subtract then a - b else a + b
+            signedLaneToBits v bits &&& mask
+          else
+            let a := laneSignedN aRaw bits
+            let b := laneSignedN bRaw srcBits
+            let v := if subtract then a - b else a + b
+            signedLaneToBits v bits &&& mask
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 ZReg.zero
+
 def sveAbalZ (unsigned top : Bool) (bits vl : Nat) (zd zn zm : ZReg) : ZReg :=
   let srcBits := bits / 2
   let srcMask := laneMaskN srcBits
@@ -14921,6 +14946,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveAddSubWide unsigned subtract top bits zd zn zm) =>
+                  let r := sveAddSubWideZ unsigned subtract top bits.toNat
+                    s.sve.vl (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zd r }
               | .smeExt (.zaBfmlal isSub form nreg wv offset zn zm) =>
                   let wvVal := s.getReg wv
                   let sme' := smeZaBfmlalState isSub form nreg.toNat

@@ -673,6 +673,7 @@ pub data Instr : Type 0 where
   vLdapStl1 : Bool → Bool → Reg → Reg → Instr
   zaBfmlal : Bool → SmeZaDotForm → ℕ → Reg → ℕ → Reg → Reg → Instr
   zaBfmlalIdx : Bool → ℕ → Reg → ℕ → Reg → Reg → ℕ → Instr
+  sveAddSubWide : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7560,3 +7561,25 @@ abbrev pub smeZaBfmlalIdxOneFmlalEncoding : ℕ
 smeZaBfmlalIdxOneFmlalEncoding = 0xC1821010
 abbrev pub smeZaBfmlalIdxOneFmlslEncoding : ℕ
 smeZaBfmlalIdxOneFmlslEncoding = 0xC1821018
+
+-- SVE2 add/subtract wide masks, base and encodings.
+abbrev pub sveAddSubWideBase : ℕ
+sveAddSubWideBase = 0x45004000
+abbrev pub sveAddSubWideMask : ℕ
+sveAddSubWideMask = 0xFF20E000
+abbrev pub sveAddSubWideSaddwbHEncoding : ℕ
+sveAddSubWideSaddwbHEncoding = 0x45424020
+abbrev pub sveAddSubWideSaddwtSEncoding : ℕ
+sveAddSubWideSaddwtSEncoding = 0x45854483
+abbrev pub sveAddSubWideSsubwbDEncoding : ℕ
+sveAddSubWideSsubwbDEncoding = 0x45C850E6
+abbrev pub sveAddSubWideSsubwtHEncoding : ℕ
+sveAddSubWideSsubwtHEncoding = 0x454B5549
+abbrev pub sveAddSubWideUaddwbSEncoding : ℕ
+sveAddSubWideUaddwbSEncoding = 0x458E49AC
+abbrev pub sveAddSubWideUaddwtDEncoding : ℕ
+sveAddSubWideUaddwtDEncoding = 0x45D14E0F
+abbrev pub sveAddSubWideUsubwbHEncoding : ℕ
+sveAddSubWideUsubwbHEncoding = 0x45545A72
+abbrev pub sveAddSubWideUsubwtSEncoding : ℕ
+sveAddSubWideUsubwtSEncoding = 0x45975ED5

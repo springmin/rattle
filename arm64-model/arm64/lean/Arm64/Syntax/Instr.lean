@@ -587,6 +587,8 @@ inductive SmeZtExtOp where
       (wv : Reg) (offset : UInt32) (zn zm : Reg)
   | zaBfmlalIdx (isSub : Bool) (nreg : UInt32) (wv : Reg)
       (offset : UInt32) (zn zm : Reg) (index : UInt32)
+  | sveAddSubWide (unsigned subtract top : Bool) (bits : UInt32)
+      (zd zn zm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

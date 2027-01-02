@@ -146,6 +146,20 @@ private def encodeZaBfmlalIdx (isSub : Bool) (nreg : UInt32) (wv : Reg)
         base ||| sBit ||| wvBits ||| offBits ||| znBits |||
           zmBits ||| idxBits
 
+private def encodeSveAddSubWide (unsigned subtract top : Bool)
+    (bits : UInt32) (zd zn zm : Reg) : UInt32 :=
+  let sz : UInt32 :=
+    if bits == 16 then 1 else if bits == 32 then 2
+    else if bits == 64 then 3 else 0
+  if sz == 0 then 0
+  else
+    (0x45004000 : UInt32) ||| (sz <<< 22) |||
+      (zm.val.toUInt32 <<< 16) |||
+      (if subtract then (1 : UInt32) <<< 12 else 0) |||
+      (if unsigned then (1 : UInt32) <<< 11 else 0) |||
+      (if top then (1 : UInt32) <<< 10 else 0) |||
+      (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
+
 /-- Encode the modelled A64 instruction subset to its 32-bit little-endian machine word. -/
 def encode (i : Instr) : UInt32 :=
   match i with
@@ -4481,6 +4495,8 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.sveAddSubWide unsigned subtract top bits zd zn zm) =>
+                  encodeSveAddSubWide unsigned subtract top bits zd zn zm
               | .smeExt (.subltb bits zd zn zm) =>
                   let sz : UInt32 :=
                     if bits == 16 then 1 else if bits == 32 then 2 else 3
