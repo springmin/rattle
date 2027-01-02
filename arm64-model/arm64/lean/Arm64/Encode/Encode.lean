@@ -160,6 +160,41 @@ private def encodeSveAddSubWide (unsigned subtract top : Bool)
       (if top then (1 : UInt32) <<< 10 else 0) |||
       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
 
+private def encodeSveFdot (kind : SveFdotKind) (indexed : Bool)
+    (index : UInt32) (zda zn zm : Reg) : UInt32 :=
+  let isFp8 := kind != .f16
+  let op4 := kind == .fp8ToFp32
+  let commonTop : UInt32 :=
+    (0x64000000 : UInt32) ||| ((if op4 then (1 : UInt32) else 0) <<< 22) |||
+      ((1 : UInt32) <<< 21)
+  if !indexed then
+    commonTop ||| (zm.val.toUInt32 <<< 16) |||
+      ((1 : UInt32) <<< 15) |||
+      ((if isFp8 then (1 : UInt32) else 0) <<< 10) |||
+      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+  else if zm.val >= 8 then 0
+  else
+    match kind with
+    | .f16 =>
+        if index > 3 then 0
+        else
+          commonTop ||| (index <<< 19) ||| (zm.val.toUInt32 <<< 16) |||
+            ((1 : UInt32) <<< 14) ||| (zn.val.toUInt32 <<< 5) |||
+            zda.val.toUInt32
+    | .fp8ToFp16 =>
+        if index > 7 then 0
+        else
+          commonTop ||| ((index >>> 1) <<< 19) |||
+            (zm.val.toUInt32 <<< 16) ||| ((1 : UInt32) <<< 14) |||
+            ((index &&& 1) <<< 11) ||| ((1 : UInt32) <<< 10) |||
+            (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+    | .fp8ToFp32 =>
+        if index > 3 then 0
+        else
+          commonTop ||| (index <<< 19) ||| (zm.val.toUInt32 <<< 16) |||
+            ((1 : UInt32) <<< 14) ||| ((1 : UInt32) <<< 10) |||
+            (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+
 private def encodeAtomicFp (isStore : Bool) (op : FpAtomicOp)
     (bits : UInt32) (acquire release : Bool)
     (rs rt rn : Reg) : UInt32 :=
@@ -4553,6 +4588,8 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.sveFdot kind indexed index zda zn zm) =>
+                  encodeSveFdot kind indexed index zda zn zm
               | .smeExt (.atomicFp isStore op bits acquire release rs rt rn) =>
                   encodeAtomicFp isStore op bits acquire release rs rt rn
               | .smeExt (.sveFp8Fmlall sel zda zn zm) =>

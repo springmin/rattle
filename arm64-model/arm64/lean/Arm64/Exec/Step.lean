@@ -9868,6 +9868,54 @@ def vFp8FmlallResult (isElem : Bool) (sel index : Nat) (fpmr : UInt64)
     fp8DotAddLane 32 1 ov av bv fpmr &&& 0xFFFFFFFF
   vFromWords32 (lane 0) (lane 1) (lane 2) (lane 3)
 
+/-- SVE2 FDOT: FP16 2-way to FP32, FP8 2-way to FP16 and FP8 4-way to
+    FP32, vector and indexed forms. -/
+def sveFdotZ (kind : SveFdotKind) (indexed : Bool) (index vl : Nat)
+    (fpmr : UInt64) (zda zn zm : ZReg) : ZReg :=
+  match kind with
+  | .f16 =>
+      let lanes := vl / 32
+      let rec goF16 : Nat → Nat → ZReg → ZReg
+        | 0, _, acc => acc
+        | fuel + 1, e, acc =>
+            let a0 := zn.getLane 16 (2 * e) &&& 0xFFFF
+            let a1 := zn.getLane 16 (2 * e + 1) &&& 0xFFFF
+            let s :=
+              if indexed then (e - (e % 4)) + index else e
+            let b0 := zm.getLane 16 (2 * s) &&& 0xFFFF
+            let b1 := zm.getLane 16 (2 * s + 1) &&& 0xFFFF
+            let oldBits := zda.getLane 32 e &&& 0xFFFFFFFF
+            let prod := fpDotF16Lane a0 a1 b0 b1 &&& 0xFFFFFFFF
+            let r := vecFpBinLane .s4 .fadd oldBits prod &&& 0xFFFFFFFF
+            goF16 fuel (e + 1) (acc.setLane 32 e r)
+      goF16 lanes 0 ZReg.zero
+  | .fp8ToFp16 =>
+      let lanes := vl / 16
+      let rec go8H : Nat → Nat → ZReg → ZReg
+        | 0, _, acc => acc
+        | fuel + 1, e, acc =>
+            let s :=
+              if indexed then (e - (e % 8)) + index else e
+            let op1 := zn.getLane 16 e &&& 0xFFFF
+            let op2 := zm.getLane 16 s &&& 0xFFFF
+            let oldBits := zda.getLane 16 e &&& 0xFFFF
+            let r := fp8DotAddLane 16 2 oldBits op1 op2 fpmr &&& 0xFFFF
+            go8H fuel (e + 1) (acc.setLane 16 e r)
+      go8H lanes 0 ZReg.zero
+  | .fp8ToFp32 =>
+      let lanes := vl / 32
+      let rec go8S : Nat → Nat → ZReg → ZReg
+        | 0, _, acc => acc
+        | fuel + 1, e, acc =>
+            let s :=
+              if indexed then (e - (e % 4)) + index else e
+            let op1 := zn.getLane 32 e &&& 0xFFFFFFFF
+            let op2 := zm.getLane 32 s &&& 0xFFFFFFFF
+            let oldBits := zda.getLane 32 e &&& 0xFFFFFFFF
+            let r := fp8DotAddLane 32 4 oldBits op1 op2 fpmr &&& 0xFFFFFFFF
+            go8S fuel (e + 1) (acc.setLane 32 e r)
+      go8S lanes 0 ZReg.zero
+
 def sveFp8FmlallZ (indexed : Bool) (sel index vl : Nat)
     (fpmr : UInt64) (zda zn zm : ZReg) : ZReg :=
   let lanes := vl / 32
@@ -14989,6 +15037,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .smeExt (.sqdmlalIdx subtract top bits zda zn zm index) =>
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveFdot kind indexed index zda zn zm) =>
+                  let z := sveFdotZ kind indexed index.toNat s.sve.vl s.fpmr
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
               | .smeExt (.atomicFp isStore op bits acquire release rs rt rn) =>
                   let addr := s.getReg rn true

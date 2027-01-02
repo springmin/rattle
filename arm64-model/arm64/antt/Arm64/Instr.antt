@@ -229,6 +229,11 @@ pub data VCmpZeroKind : Type 0 where
   cmle : VCmpZeroKind
   cmlt : VCmpZeroKind
 
+pub data SveFdotKind : Type 0 where
+  f16 : SveFdotKind
+  fp8ToFp16 : SveFdotKind
+  fp8ToFp32 : SveFdotKind
+
 pub data FpAtomicOp : Type 0 where
   fadd : FpAtomicOp
   fmax : FpAtomicOp
@@ -689,6 +694,7 @@ pub data Instr : Type 0 where
   sveFp8Fmlall : ℕ → Reg → Reg → Reg → Instr
   sveFp8FmlallIdx : ℕ → Reg → Reg → Reg → ℕ → Instr
   atomicFp : Bool → FpAtomicOp → ℕ → Bool → Bool → Reg → Reg → Reg → Instr
+  sveFdot : SveFdotKind → Bool → ℕ → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7662,3 +7668,25 @@ abbrev pub lsuiSwptal32Encoding : ℕ
 lsuiSwptal32Encoding = 0x19E78506
 abbrev pub lsuiSwptl64Encoding : ℕ
 lsuiSwptl64Encoding = 0x5969856A
+
+-- SVE2 FDOT masks, bases and encodings.
+abbrev pub sveFdotVecMask : ℕ
+sveFdotVecMask = 0xFFA0F800
+abbrev pub sveFdotVecBase : ℕ
+sveFdotVecBase = 0x64208000
+abbrev pub sveFdotIdxMask : ℕ
+sveFdotIdxMask = 0xFFA0F000
+abbrev pub sveFdotIdxBase : ℕ
+sveFdotIdxBase = 0x64204000
+abbrev pub sveFdotF16VecEncoding : ℕ
+sveFdotF16VecEncoding = 0x64228020
+abbrev pub sveFdotF16IdxEncoding : ℕ
+sveFdotF16IdxEncoding = 0x64354083
+abbrev pub sveFdotFp8Fp16VecEncoding : ℕ
+sveFdotFp8Fp16VecEncoding = 0x642884E6
+abbrev pub sveFdotFp8Fp16IdxEncoding : ℕ
+sveFdotFp8Fp16IdxEncoding = 0x64354D49
+abbrev pub sveFdotFp8Fp32VecEncoding : ℕ
+sveFdotFp8Fp32VecEncoding = 0x646E85AC
+abbrev pub sveFdotFp8Fp32IdxEncoding : ℕ
+sveFdotFp8Fp32IdxEncoding = 0x647D460F

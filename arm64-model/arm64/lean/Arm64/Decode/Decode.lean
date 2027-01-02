@@ -787,6 +787,23 @@ def decodeSveFp8FmlallIdx? (w : UInt32) : Option Instr :=
   some (.vFp (.misc (.smeZtOp (.smeExt
     (.sveFp8FmlallIdx sel zda zn zm index)))))
 
+/-- Decode SVE2 FDOT vector forms with an explicit kind. -/
+def decodeSveFdotVec? (w : UInt32) (kind : SveFdotKind) : Option Instr :=
+  let zda := regField w 0
+  let zn := regField w 5
+  let zm := regField w 16
+  some (.vFp (.misc (.smeZtOp (.smeExt
+    (.sveFdot kind false 0 zda zn zm)))))
+
+/-- Decode SVE2 FDOT indexed forms with an explicit kind and index. -/
+def decodeSveFdotIdx? (w : UInt32) (kind : SveFdotKind)
+    (index : UInt32) : Option Instr :=
+  let zda := regField w 0
+  let zn := regField w 5
+  let zm := x (field w 16 3).toNat
+  some (.vFp (.misc (.smeZtOp (.smeExt
+    (.sveFdot kind true index zda zn zm)))))
+
 /-- Decode SME2 multi-vector half-to-single widening FCVT/FCVTL. -/
 def decodeSmeFpCvtWiden? (w : UInt32) (kind : SmeFpCvtWidenKind) : Option Instr :=
   let zn := x (((w >>> 5) &&& (0x1F : UInt32)).toNat)
@@ -5399,6 +5416,19 @@ def decode? (w : UInt32) : Option Instr :=
     decodeSveFp8Widen? w .bf1cvtlt
   else if (w &&& 0xFFFFFC00) = 0x65093C00 then
     decodeSveFp8Widen? w .bf2cvtlt
+  else if (w &&& 0xFFE0F800) = 0x64208000 then
+    if ((w >>> 10) &&& 1) == 0 then decodeSveFdotVec? w .f16
+    else decodeSveFdotVec? w .fp8ToFp16
+  else if (w &&& 0xFFE0FC00) = 0x64608400 then
+    decodeSveFdotVec? w .fp8ToFp32
+  else if (w &&& 0xFFE0FC00) = 0x64204000 then
+    decodeSveFdotIdx? w .f16 (field w 19 2)
+  else if (w &&& 0xFFE0F400) = 0x64204400 then
+    let index : UInt32 :=
+      (field w 19 2 <<< 1) ||| ((w >>> 11) &&& 1)
+    decodeSveFdotIdx? w .fp8ToFp16 index
+  else if (w &&& 0xFFE0FC00) = 0x64604400 then
+    decodeSveFdotIdx? w .fp8ToFp32 (field w 19 2)
   else if (w &&& 0xFFE0CC00) = 0x64208800 then
     decodeSveFp8Fmlall? w
   else if (w &&& 0xFF20F000) = 0x6420C000 then
