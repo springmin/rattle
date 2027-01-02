@@ -2710,6 +2710,24 @@ def decode? (w : UInt32) : Option Instr :=
       let subtract := ((w >>> 10) &&& (1 : UInt32)) != 0
       some (.vFp (.misc (.smeZtOp (.sveSqdmLongBT subtract bits
         (regField w 0) (regField w 5) (regField w 16)))))
+  else if (w &&& 0xFF20F000) = 0x0420F000 then
+    let sz := field w 22 2
+    let bits : UInt32 :=
+      if sz == 0 then 8 else if sz == 1 then 16 else if sz == 2 then 32 else 64
+    let sf64 := ((w >>> 20) &&& (1 : UInt32)) != 0
+    let unsigned := ((w >>> 10) &&& (1 : UInt32)) != 0
+    let isDec := ((w >>> 11) &&& (1 : UInt32)) != 0
+    some (.vFp (.misc (.smeZtOp (.sveSatIncDecScalar unsigned isDec bits
+      sf64 (regField w 0) (field w 16 4) (field w 5 5)))))
+  else if (w &&& 0xFF20F000) = 0x0420C000 then
+    let sz := field w 22 2
+    if sz == 0 then none
+    else
+      let bits : UInt32 := if sz == 1 then 16 else if sz == 2 then 32 else 64
+      let unsigned := ((w >>> 10) &&& (1 : UInt32)) != 0
+      let isDec := ((w >>> 11) &&& (1 : UInt32)) != 0
+      some (.vFp (.misc (.smeZtOp (.sveSatIncDecVec unsigned isDec bits
+        (regField w 0) (field w 16 4) (field w 5 5)))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none

@@ -7869,6 +7869,59 @@ def sveIncDecPVecSatZ (unsigned isDec : Bool) (bits vl : Nat)
         go fuel (i + 1) (acc.setLane bits i (v &&& mask))
   go lanes 0 zd
 
+/-- SVE2 scalar saturating increment/decrement by predicate-constraint
+    element count times immediate multiplier. -/
+def sveSatIncDecScalarVal (unsigned isDec : Bool) (esize : Nat)
+    (sf64 : Bool) (vl : Nat) (old : UInt64) (imm4 pattern : UInt32) : UInt64 :=
+  let lanes := vl / esize
+  let count := svePtrueActive pattern lanes * (imm4.toNat + 1)
+  let ssize := if sf64 then 64 else 32
+  let maskS := laneMaskN ssize
+  let oldM := old &&& maskS
+  let res : UInt64 :=
+    if unsigned then
+      let oldN := oldM.toNat
+      let maxN := maskS.toNat
+      if isDec then
+        if oldN < count then 0 else UInt64.ofNat (oldN - count)
+      else
+        let s := oldN + count
+        UInt64.ofNat (if s > maxN then maxN else s)
+    else
+      let oldI := laneSignedN oldM ssize
+      let d : Int := Int.ofNat count
+      let nv := if isDec then oldI - d else oldI + d
+      signedLaneToBits (sveClampSignedInt nv ssize) ssize &&& maskS
+  if unsigned then res &&& maskS else signExtendN res ssize
+
+/-- SVE2 vector saturating increment/decrement by predicate-constraint
+    element count times immediate multiplier. -/
+def sveSatIncDecVecZ (unsigned isDec : Bool) (bits vl : Nat)
+    (zd : ZReg) (imm4 pattern : UInt32) : ZReg :=
+  let lanes := vl / bits
+  let count := svePtrueActive pattern lanes * (imm4.toNat + 1)
+  let mask := laneMaskN bits
+  let maxN := mask.toNat
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let old := zd.getLane bits i &&& mask
+        let v : UInt64 :=
+          if unsigned then
+            let oldN := old.toNat
+            if isDec then
+              if oldN < count then 0 else UInt64.ofNat (oldN - count)
+            else
+              let s := oldN + count
+              UInt64.ofNat (if s > maxN then maxN else s)
+          else
+            let oldI := laneSignedN old bits
+            let d : Int := Int.ofNat count
+            let nv := if isDec then oldI - d else oldI + d
+            sveClampSigned nv bits
+        go fuel (i + 1) (acc.setLane bits i (v &&& mask))
+  go lanes 0 zd
+
 def sveClastZ (after : Bool) (bits vl : Nat) (pred : PReg)
     (zd zm : ZReg) : ZReg :=
   let lanes := vl / bits
@@ -12454,6 +12507,8 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveShiftLong _ _ _ _ _ _) => true
   | .smeZtOp (.sveFpCvtXnt _ _ _ _) => true
   | .smeZtOp (.sveSqdmLongBT _ _ _ _ _) => true
+  | .smeZtOp (.sveSatIncDecScalar _ _ _ _ _ _ _) => true
+  | .smeZtOp (.sveSatIncDecVec _ _ _ _ _ _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14552,6 +14607,14 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmLongBTZ subtract bits.toNat s.sve.vl
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .sveSatIncDecScalar unsigned isDec bits sf64 rd imm4 pattern =>
+                  let v := sveSatIncDecScalarVal unsigned isDec bits.toNat sf64
+                    s.sve.vl (s.getReg rd) imm4 pattern
+                  .running (next.setReg rd v)
+              | .sveSatIncDecVec unsigned isDec bits zd imm4 pattern =>
+                  let z := sveSatIncDecVecZ unsigned isDec bits.toNat s.sve.vl
+                    (s.sve.getZ zd) imm4 pattern
+                  .running { next with sve := s.sve.setZ zd z }
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)

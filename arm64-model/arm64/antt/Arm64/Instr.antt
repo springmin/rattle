@@ -647,6 +647,8 @@ pub data Instr : Type 0 where
   sveShiftLong : Bool → Bool → ℕ → Reg → Reg → ℕ → Instr
   sveFpCvtXnt : Bool → ℕ → Reg → Reg → Instr
   sveSqdmLongBT : Bool → ℕ → Reg → Reg → Reg → Instr
+  sveSatIncDecScalar : Bool → Bool → ℕ → Bool → Reg → ℕ → ℕ → Instr
+  sveSatIncDecVec : Bool → Bool → ℕ → Reg → ℕ → ℕ → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7312,3 +7314,29 @@ abbrev pub sveSqdmLongBTAddHEncoding : ℕ
 sveSqdmLongBTAddHEncoding = 0x44450883
 abbrev pub sveSqdmLongBTSub31Encoding : ℕ
 sveSqdmLongBTSub31Encoding = 0x44DD0FDF
+
+-- SVE2 saturating predicate-count scalar/vector increment/decrement.
+abbrev pub sveSatIncDecMask : ℕ
+sveSatIncDecMask = 0xFF20F000
+abbrev pub sveSatIncDecScalarBase : ℕ
+sveSatIncDecScalarBase = 0x0420F000
+abbrev pub sveSatIncDecVecBase : ℕ
+sveSatIncDecVecBase = 0x0420C000
+abbrev pub sveSatIncDecSqincbEncoding : ℕ
+sveSatIncDecSqincbEncoding = 0x0432F000
+abbrev pub sveSatIncDecSqdecbEncoding : ℕ
+sveSatIncDecSqdecbEncoding = 0x0432F800
+abbrev pub sveSatIncDecUqincbEncoding : ℕ
+sveSatIncDecUqincbEncoding = 0x0432F400
+abbrev pub sveSatIncDecUqdecdX2Encoding : ℕ
+sveSatIncDecUqdecdX2Encoding = 0x04F3FC02
+abbrev pub sveSatIncDecSqdecb32Encoding : ℕ
+sveSatIncDecSqdecb32Encoding = 0x0422F806
+abbrev pub sveSatIncDecSqincdEncoding : ℕ
+sveSatIncDecSqincdEncoding = 0x04E2C000
+abbrev pub sveSatIncDecUqincdEncoding : ℕ
+sveSatIncDecUqincdEncoding = 0x04E2C400
+abbrev pub sveSatIncDecSqdecdEncoding : ℕ
+sveSatIncDecSqdecdEncoding = 0x04E2C800
+abbrev pub sveSatIncDecUqdecdEncoding : ℕ
+sveSatIncDecUqdecdEncoding = 0x04E2CC00

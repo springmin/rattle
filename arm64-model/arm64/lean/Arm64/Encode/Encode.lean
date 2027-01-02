@@ -4331,6 +4331,24 @@ def encode (i : Instr) : UInt32 :=
                     (zm.val.toUInt32 <<< 16) |||
                     ((if subtract then (1 : UInt32) else 0) <<< 10) |||
                     (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .sveSatIncDecScalar unsigned isDec bits sf64 rd imm4 pattern =>
+                  let sz : UInt32 :=
+                    if bits == 8 then 0 else if bits == 16 then 1
+                    else if bits == 32 then 2 else 3
+                  (0x0420F000 : UInt32) ||| (sz <<< 22) |||
+                    ((if sf64 then (1 : UInt32) else 0) <<< 20) |||
+                    ((imm4 &&& 15) <<< 16) |||
+                    ((if isDec then (1 : UInt32) else 0) <<< 11) |||
+                    ((if unsigned then (1 : UInt32) else 0) <<< 10) |||
+                    ((pattern &&& 31) <<< 5) ||| rd.val.toUInt32
+              | .sveSatIncDecVec unsigned isDec bits zd imm4 pattern =>
+                  let sz : UInt32 :=
+                    if bits == 16 then 1 else if bits == 32 then 2 else 3
+                  (0x0420C000 : UInt32) ||| (sz <<< 22) |||
+                    ((imm4 &&& 15) <<< 16) |||
+                    ((if isDec then (1 : UInt32) else 0) <<< 11) |||
+                    ((if unsigned then (1 : UInt32) else 0) <<< 10) |||
+                    ((pattern &&& 31) <<< 5) ||| zd.val.toUInt32
               | .sveShiftLong unsigned top bits zd zn amount =>
                   let combined := bits + amount
                   let tsize := combined >>> 3
