@@ -1331,6 +1331,7 @@ def accessTrapOfMisc? (m : MachineState) (op : MiscOp) : Option AccessTrap :=
       | .smeExt (.drps) =>
           some { kind := .undefinedInstruction,
                  target := undefinedInstructionTrapTarget m }
+      | .smeExt (.apas _) => none
       | .smeExt _ => checkSveEnabledTarget m
       | .sveCdot _ _ _ _ _ => checkSveEnabledTarget m
       | .sveCdotIdx _ _ _ _ _ _ => checkSveEnabledTarget m

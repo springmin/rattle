@@ -4729,6 +4729,9 @@ def encode (i : Instr) : UInt32 :=
                     (0xD4A00000 : UInt32) |||
                       ((imm16 &&& 0xFFFF) <<< 5) ||| (level &&& 3)
               | .smeExt (.drps) => 0xD6BF03E0
+              | .smeExt (.apas rt) =>
+                  if rt.val >= 32 then 0
+                  else (0xD50E7000 : UInt32) ||| rt.val.toUInt32
               | .smeExt (.sveCtermne bits rn rm) =>
                   if (bits != 32 && bits != 64) ||
                       rn.val >= 32 || rm.val >= 32 then 0

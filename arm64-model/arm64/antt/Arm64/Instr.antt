@@ -721,6 +721,7 @@ pub data Instr : Type 0 where
   udf : ℕ → Instr
   dcps : ℕ → ℕ → Instr
   drps : Instr
+  apas : Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7940,3 +7941,13 @@ abbrev pub dcps3Encoding : ℕ
 dcps3Encoding = 0xD4A00003
 abbrev pub drpsEncoding : ℕ
 drpsEncoding = 0xD6BF03E0
+
+-- FEAT_RME_GPC3 APAS alias mask, base and encodings.
+abbrev pub apasMask : ℕ
+apasMask = 0xFFFFFFE0
+abbrev pub apasBase : ℕ
+apasBase = 0xD50E7000
+abbrev pub apasX0Encoding : ℕ
+apasX0Encoding = 0xD50E7000
+abbrev pub apasX31Encoding : ℕ
+apasX31Encoding = 0xD50E701F

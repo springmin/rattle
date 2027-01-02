@@ -629,6 +629,7 @@ inductive SmeZtExtOp where
   | udf (imm16 : UInt32)
   | dcps (level : UInt32) (imm16 : UInt32)
   | drps
+  | apas (rt : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

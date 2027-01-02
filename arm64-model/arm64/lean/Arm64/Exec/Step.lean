@@ -13170,6 +13170,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.smeExt (.udf _)) => false
   | .smeZtOp (.smeExt (.dcps _ _)) => false
   | .smeZtOp (.smeExt (.drps)) => false
+  | .smeZtOp (.smeExt (.apas _)) => false
   | .smeZtOp (.smeExt _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
@@ -15331,6 +15332,8 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   .fault s!"DCPS{level} #{imm16} undefined in non-debug state"
               | .smeExt (.drps) =>
                   .fault "DRPS undefined in non-debug state"
+              | .smeExt (.apas _) =>
+                  .running next
               | .smeExt (.sveCtermne bits rn rm) =>
                   let mask := laneMaskN bits.toNat
                   let neq := (s.getReg rn &&& mask) != (s.getReg rm &&& mask)

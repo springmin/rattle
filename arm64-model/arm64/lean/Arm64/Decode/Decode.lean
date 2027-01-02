@@ -2797,6 +2797,8 @@ def decode? (w : UInt32) : Option Instr :=
   else if (w &&& 0xFFE0001C) = 0xD4A00000 && (w &&& 3) != 0 then
     some (.vFp (.misc (.smeZtOp (.smeExt (.dcps (w &&& 3)
       (field w 5 16))))))
+  else if (w &&& 0xFFFFFFE0) = 0xD50E7000 then
+    some (.vFp (.misc (.smeZtOp (.smeExt (.apas (regField w 0))))))
   else if (w &&& 0xFF38C000) = 0x05208000 &&
       (revWithinOpc == 4 || revWithinOpc == 5 || revWithinOpc == 6) then
     let sz := field w 22 2
