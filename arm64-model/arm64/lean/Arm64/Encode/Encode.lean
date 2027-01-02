@@ -160,6 +160,40 @@ private def encodeSveAddSubWide (unsigned subtract top : Bool)
       (if top then (1 : UInt32) <<< 10 else 0) |||
       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
 
+private def encodeAtomicFp (isStore : Bool) (op : FpAtomicOp)
+    (bits : UInt32) (acquire release : Bool)
+    (rs rt rn : Reg) : UInt32 :=
+  let isBf :=
+    match op with
+    | .bfadd | .bfmax | .bfmaxnm | .bfmin | .bfminnm => true
+    | _ => false
+  let opc : UInt32 :=
+    match op with
+    | .fadd | .bfadd => 0
+    | .fmax | .bfmax => 4
+    | .fmin | .bfmin => 5
+    | .fmaxnm | .bfmaxnm => 6
+    | .fminnm | .bfminnm => 7
+  let sz? : Option UInt32 :=
+    if isBf then
+      if bits == 16 then some 0 else none
+    else if bits == 16 then some 1
+    else if bits == 32 then some 2
+    else if bits == 64 then some 3
+    else none
+  match sz? with
+  | none => 0
+  | some sz =>
+      if isStore && (acquire || rt.val != 31) then 0
+      else
+        let top : UInt32 := (((sz &&& 3) <<< 6) ||| 0x3C) <<< 24
+        top ||| ((if acquire then (1 : UInt32) else 0) <<< 23) |||
+          ((if release then (1 : UInt32) else 0) <<< 22) |||
+          ((1 : UInt32) <<< 21) ||| (rs.val.toUInt32 <<< 16) |||
+          ((if isStore then (1 : UInt32) else 0) <<< 15) |||
+          (opc <<< 12) ||| (rn.val.toUInt32 <<< 5) |||
+          (if isStore then (31 : UInt32) else rt.val.toUInt32)
+
 private def encodeSveFp8Fmlall (sel : UInt32)
     (zda zn zm : Reg) : UInt32 :=
   if sel > 3 then 0
@@ -4513,6 +4547,8 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.atomicFp isStore op bits acquire release rs rt rn) =>
+                  encodeAtomicFp isStore op bits acquire release rs rt rn
               | .smeExt (.sveFp8Fmlall sel zda zn zm) =>
                   encodeSveFp8Fmlall sel zda zn zm
               | .smeExt (.sveFp8FmlallIdx sel zda zn zm index) =>

@@ -229,6 +229,18 @@ pub data VCmpZeroKind : Type 0 where
   cmle : VCmpZeroKind
   cmlt : VCmpZeroKind
 
+pub data FpAtomicOp : Type 0 where
+  fadd : FpAtomicOp
+  fmax : FpAtomicOp
+  fmaxnm : FpAtomicOp
+  fmin : FpAtomicOp
+  fminnm : FpAtomicOp
+  bfadd : FpAtomicOp
+  bfmax : FpAtomicOp
+  bfmaxnm : FpAtomicOp
+  bfmin : FpAtomicOp
+  bfminnm : FpAtomicOp
+
 pub data SmeZaDotForm : Type 0 where
   zzv : SmeZaDotForm
   zzw : SmeZaDotForm
@@ -676,6 +688,7 @@ pub data Instr : Type 0 where
   sveAddSubWide : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveFp8Fmlall : ℕ → Reg → Reg → Reg → Instr
   sveFp8FmlallIdx : ℕ → Reg → Reg → Reg → ℕ → Instr
+  atomicFp : Bool → FpAtomicOp → ℕ → Bool → Bool → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7611,3 +7624,25 @@ abbrev pub sveFp8FmlallTbIdxEncoding : ℕ
 sveFp8FmlallTbIdxEncoding = 0x64B5C8E6
 abbrev pub sveFp8FmlallTtIdxEncoding : ℕ
 sveFp8FmlallTtIdxEncoding = 0x64FFCD49
+
+-- FEAT_LSFE atomic floating-point masks, base and encodings.
+abbrev pub fpAtomicBase : ℕ
+fpAtomicBase = 0x3C200000
+abbrev pub fpAtomicMask : ℕ
+fpAtomicMask = 0x3F200C00
+abbrev pub fpAtomicLdfaddHEncoding : ℕ
+fpAtomicLdfaddHEncoding = 0x7C210040
+abbrev pub fpAtomicLdfaddSEncoding : ℕ
+fpAtomicLdfaddSEncoding = 0xBC2400A3
+abbrev pub fpAtomicLdfaddAlDEncoding : ℕ
+fpAtomicLdfaddAlDEncoding = 0xFCE70106
+abbrev pub fpAtomicStfaddHEncoding : ℕ
+fpAtomicStfaddHEncoding = 0x7C20805F
+abbrev pub fpAtomicLdbfaddHEncoding : ℕ
+fpAtomicLdbfaddHEncoding = 0x3C210040
+abbrev pub fpAtomicLdbfaddAlHEncoding : ℕ
+fpAtomicLdbfaddAlHEncoding = 0x3CE10040
+abbrev pub fpAtomicStbfmaxnmHEncoding : ℕ
+fpAtomicStbfmaxnmHEncoding = 0x3C61E05F
+abbrev pub fpAtomicStfminnmDEncoding : ℕ
+fpAtomicStfminnmDEncoding = 0xFC22F0DF

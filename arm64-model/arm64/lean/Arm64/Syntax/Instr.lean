@@ -572,6 +572,11 @@ deriving DecidableEq, Repr, Inhabited
 
 /-- Extended SME/SVE operation constructors (kept in a nested inductive to
     stay within the runtime constructor-tag budget for `SmeZtOp`). -/
+inductive FpAtomicOp where
+  | fadd | fmax | fmaxnm | fmin | fminnm
+  | bfadd | bfmax | bfmaxnm | bfmin | bfminnm
+deriving DecidableEq, Repr, Inhabited
+
 inductive SmeZtExtOp where
   | mlalIdx (unsigned subtract top : Bool) (bits : UInt32)
       (zda zn zm : Reg) (index : UInt32)
@@ -591,6 +596,8 @@ inductive SmeZtExtOp where
       (zd zn zm : Reg)
   | sveFp8Fmlall (sel : UInt32) (zda zn zm : Reg)
   | sveFp8FmlallIdx (sel : UInt32) (zda zn zm : Reg) (index : UInt32)
+  | atomicFp (isStore : Bool) (op : FpAtomicOp) (bits : UInt32)
+      (acquire release : Bool) (rs rt rn : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

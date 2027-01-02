@@ -8368,6 +8368,39 @@ def decode? (w : UInt32) : Option Instr :=
         let release := ((w >>> 22) &&& 1) != 0
         some (.vFp (.misc (.smeZtOp (.unprivAtomicOp bits op acquire release
           (regField w 16) (regField w 0) (regField w 5)))))
+  else if (w &&& 0x3F200C00) = 0x3C200000 then
+    let sz := field w 30 2
+    let isBf := sz == 0
+    let isStore := ((w >>> 15) &&& 1) != 0
+    let opc := field w 12 3
+    let op? : Option FpAtomicOp :=
+      if isBf then
+        if opc == 0 then some .bfadd
+        else if opc == 4 then some .bfmax
+        else if opc == 5 then some .bfmin
+        else if opc == 6 then some .bfmaxnm
+        else if opc == 7 then some .bfminnm
+        else none
+      else
+        if opc == 0 then some .fadd
+        else if opc == 4 then some .fmax
+        else if opc == 5 then some .fmin
+        else if opc == 6 then some .fmaxnm
+        else if opc == 7 then some .fminnm
+        else none
+    let bits : UInt32 :=
+      if isBf then 16 else if sz == 1 then 16
+      else if sz == 2 then 32 else 64
+    let acquire := ((w >>> 23) &&& 1) != 0
+    let release := ((w >>> 22) &&& 1) != 0
+    let rt := regField w 0
+    if isStore && (acquire || rt.val != 31) then none
+    else
+      match op? with
+      | none => none
+      | some op =>
+          some (.vFp (.misc (.smeZtOp (.smeExt (.atomicFp isStore op bits
+            acquire release (regField w 16) rt (regField w 5))))))
   else if (w &&& 0x3F200C00) = 0x38200000 then
     let sz := field w 30 2
     let bits : UInt32 :=

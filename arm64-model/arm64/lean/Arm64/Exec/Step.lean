@@ -9271,6 +9271,29 @@ def bf16OpLane (op : VecFpBinKind) (a b : UInt64) : UInt64 :=
   let r32 := (vecFpBinLane .s4 op fa.toUInt64 fb.toUInt64).toUInt32
   (f32ToBf16Bits r32).toUInt64 &&& 0xFFFF
 
+/-- FEAT_LSFE atomic floating-point operation lane semantics (default-NaN,
+    FPCR-independent): FP16/FP32/FP64 add/min/max or BF16 add/min/max. -/
+def fpAtomicOpLane (op : FpAtomicOp) (bits : Nat) (x y : UInt64) : UInt64 :=
+  let mask := laneMaskN bits
+  let r : UInt64 :=
+    match op with
+    | .fadd =>
+        vecFpBinLane (sveVecSizeOfBits bits) .fadd (x &&& mask) (y &&& mask)
+    | .fmax =>
+        vecFpBinLane (sveVecSizeOfBits bits) .fmax (x &&& mask) (y &&& mask)
+    | .fmin =>
+        vecFpBinLane (sveVecSizeOfBits bits) .fmin (x &&& mask) (y &&& mask)
+    | .fmaxnm =>
+        vecFpBinLane (sveVecSizeOfBits bits) .fmaxnm (x &&& mask) (y &&& mask)
+    | .fminnm =>
+        vecFpBinLane (sveVecSizeOfBits bits) .fminnm (x &&& mask) (y &&& mask)
+    | .bfadd => bf16OpLane .fadd x y
+    | .bfmax => bf16OpLane .fmax x y
+    | .bfmin => bf16OpLane .fmin x y
+    | .bfmaxnm => bf16OpLane .fmaxnm x y
+    | .bfminnm => bf16OpLane .fminnm x y
+  r &&& mask
+
 /-- Element semantics of SME2 multi-vector integer arithmetic instructions. -/
 def smeMultiVecLane (op : SmeMultiVecOp) (bits : Nat)
     (a b : UInt64) : UInt64 :=
@@ -12468,6 +12491,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.sveCpaMul _ _ _ _) => true
   | .smeZtOp (.smeExt (.vCmpZero _ _ _ _)) => true
   | .smeZtOp (.smeExt (.vLdapStl1 _ _ _ _)) => true
+  | .smeZtOp (.smeExt (.atomicFp _ _ _ _ _ _ _ _)) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -14965,6 +14989,24 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.atomicFp isStore op bits acquire release rs rt rn) =>
+                  let addr := s.getReg rn true
+                  let nbytes := (bits / 8).toNat
+                  let mask := laneMaskN bits.toNat
+                  let old := readLeAux s.mem addr nbytes 0
+                  let operand : UInt64 :=
+                    if bits == 16 then (s.fp.getH rs).toUInt64
+                    else if bits == 32 then (s.fp.getS rs).toUInt64
+                    else s.fp.getD rs
+                  let newVal := fpAtomicOpLane op bits.toNat old
+                    (operand &&& mask)
+                  let mem' := writeLeAux s.mem addr newVal nbytes 0
+                  let fp' :=
+                    if isStore then s.fp
+                    else if bits == 16 then s.fp.setH rt old.toUInt32
+                    else if bits == 32 then s.fp.setS rt old.toUInt32
+                    else s.fp.setD rt old
+                  .running { next with fp := fp', mem := mem' }
               | .smeExt (.sveFp8Fmlall sel zda zn zm) =>
                   let z := sveFp8FmlallZ false sel.toNat 0 s.sve.vl s.fpmr
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
