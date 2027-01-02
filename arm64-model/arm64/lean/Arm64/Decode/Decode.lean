@@ -2790,7 +2790,14 @@ private def decodeTlbip? (w : UInt32) : Option Instr :=
 
 def decode? (w : UInt32) : Option Instr :=
   let revWithinOpc := field w 16 3
-  if (w &&& 0xFF38C000) = 0x05208000 &&
+  if (w &&& 0xFFFF0000) = 0 then
+    some (.vFp (.misc (.smeZtOp (.smeExt (.udf (w &&& 0xFFFF))))))
+  else if w = 0xD6BF03E0 then
+    some (.vFp (.misc (.smeZtOp (.smeExt .drps))))
+  else if (w &&& 0xFFE0001C) = 0xD4A00000 && (w &&& 3) != 0 then
+    some (.vFp (.misc (.smeZtOp (.smeExt (.dcps (w &&& 3)
+      (field w 5 16))))))
+  else if (w &&& 0xFF38C000) = 0x05208000 &&
       (revWithinOpc == 4 || revWithinOpc == 5 || revWithinOpc == 6) then
     let sz := field w 22 2
     let opc := revWithinOpc

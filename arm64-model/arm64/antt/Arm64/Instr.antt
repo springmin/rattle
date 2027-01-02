@@ -718,6 +718,9 @@ pub data Instr : Type 0 where
   sveBfPred : SveBfArithKind → ℕ → Reg → Reg → Instr
   sveBfFma : Bool → ℕ → Reg → Reg → Reg → Instr
   sveBfFmaIdx : Bool → ℕ → Reg → Reg → Reg → Instr
+  udf : ℕ → Instr
+  dcps : ℕ → ℕ → Instr
+  drps : Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7915,3 +7918,25 @@ abbrev pub sveBfFmaIdxEncoding : ℕ
 sveBfFmaIdxEncoding = 0x643F0B17
 abbrev pub sveBfFmsIdxEncoding : ℕ
 sveBfFmsIdxEncoding = 0x646F0F59
+
+-- Permanently undefined and debug-state instruction masks, bases and encodings.
+abbrev pub udfMask : ℕ
+udfMask = 0xFFFF0000
+abbrev pub udfBase : ℕ
+udfBase = 0x00000000
+abbrev pub udfEncoding : ℕ
+udfEncoding = 0x00001234
+abbrev pub dcpsMask : ℕ
+dcpsMask = 0xFFE0001C
+abbrev pub dcpsBase : ℕ
+dcpsBase = 0xD4A00000
+abbrev pub dcps1Encoding : ℕ
+dcps1Encoding = 0xD4A00001
+abbrev pub dcps1ImmEncoding : ℕ
+dcps1ImmEncoding = 0xD4A24681
+abbrev pub dcps2Encoding : ℕ
+dcps2Encoding = 0xD4A00002
+abbrev pub dcps3Encoding : ℕ
+dcps3Encoding = 0xD4A00003
+abbrev pub drpsEncoding : ℕ
+drpsEncoding = 0xD6BF03E0

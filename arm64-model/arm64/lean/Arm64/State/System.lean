@@ -2827,6 +2827,13 @@ def effectiveHcrE2H (m : MachineState) : Bool :=
 def effectiveTge (m : MachineState) : Bool :=
   (m.sys.hcrEl2 &&& hcrTgeBit) != 0
 
+/-- Target Exception level for an Undefined Instruction exception taken from
+    the current execution state (EL0 targets EL1, or EL2 under TGE). -/
+def undefinedInstructionTrapTarget (m : MachineState) : ExceptionLevel :=
+  match m.sys.currentEl with
+  | .el0 => if effectiveTge m then .el2 else .el1
+  | el => el
+
 /-- Effective HCR_EL2.BSU field: forced to zero when Effective
     HCR_EL2.{E2H,TGE} == {1,1}. -/
 def hcrBsuEffective (m : MachineState) : UInt64 :=

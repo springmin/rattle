@@ -626,6 +626,9 @@ inductive SmeZtExtOp where
   | sveBfPred (kind : SveBfArithKind) (pg : UInt32) (zdn zm : Reg)
   | sveBfFma (isSub : Bool) (pg : UInt32) (zda zn zm : Reg)
   | sveBfFmaIdx (isSub : Bool) (index : UInt32) (zda zn zm : Reg)
+  | udf (imm16 : UInt32)
+  | dcps (level : UInt32) (imm16 : UInt32)
+  | drps
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

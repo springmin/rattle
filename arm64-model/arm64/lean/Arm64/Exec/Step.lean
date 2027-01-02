@@ -13167,6 +13167,9 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveImmSubr _ _ _ _) => true
   | .smeZtOp (.sveSatSubr _ _ _ _ _) => true
   | .smeZtOp (.sveFirstp _ _ _ _) => true
+  | .smeZtOp (.smeExt (.udf _)) => false
+  | .smeZtOp (.smeExt (.dcps _ _)) => false
+  | .smeZtOp (.smeExt (.drps)) => false
   | .smeZtOp (.smeExt _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
@@ -15322,6 +15325,12 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveBfFmaIdxZ isSub index.toNat s.sve.vl
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.udf imm16) =>
+                  .fault s!"UDF #{imm16} permanently undefined"
+              | .smeExt (.dcps level imm16) =>
+                  .fault s!"DCPS{level} #{imm16} undefined in non-debug state"
+              | .smeExt (.drps) =>
+                  .fault "DRPS undefined in non-debug state"
               | .smeExt (.sveCtermne bits rn rm) =>
                   let mask := laneMaskN bits.toNat
                   let neq := (s.getReg rn &&& mask) != (s.getReg rm &&& mask)

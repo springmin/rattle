@@ -4720,6 +4720,15 @@ def encode (i : Instr) : UInt32 :=
                   encodeSveBfFma isSub pg zda zn zm
               | .smeExt (.sveBfFmaIdx isSub index zda zn zm) =>
                   encodeSveBfFmaIdx isSub index zda zn zm
+              | .smeExt (.udf imm16) =>
+                  if imm16 > 0xFFFF then 0 else imm16
+              | .smeExt (.dcps level imm16) =>
+                  if (level != 1 && level != 2 && level != 3) ||
+                      imm16 > 0xFFFF then 0
+                  else
+                    (0xD4A00000 : UInt32) |||
+                      ((imm16 &&& 0xFFFF) <<< 5) ||| (level &&& 3)
+              | .smeExt (.drps) => 0xD6BF03E0
               | .smeExt (.sveCtermne bits rn rm) =>
                   if (bits != 32 && bits != 64) ||
                       rn.val >= 32 || rm.val >= 32 then 0
