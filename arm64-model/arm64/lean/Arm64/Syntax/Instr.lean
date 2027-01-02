@@ -1488,6 +1488,32 @@ inductive SysRegId where
   | iccSreEl2 | iccCtlrEl3 | iccSreEl3 | iccIgrpen1El3
   | mpuirEl1 | mpuirEl2 | prenrEl1 | prenrEl2
   | prselrEl1 | prselrEl2 | prbarEl1 | prbarEl2 | prlarEl1 | prlarEl2
+  | trcPrgctlr
+  | trcStatr
+  | trcConfigr
+  | trcEventctl0r
+  | trcEventctl1r
+  | trcStallctlr
+  | trcTsctlr
+  | trcSyncpr
+  | trcCcctlr
+  | trcBbctlr
+  | trcTraceidr
+  | trcVictlr
+  | trcIdr0
+  | trcIdr1
+  | trcIdr2
+  | trcIdr3
+  | trcIdr4
+  | trcIdr5
+  | trcIdr6
+  | trcIdr7
+  | trcIdr8
+  | trcIdr9
+  | trcIdr10
+  | trcIdr11
+  | trcIdr12
+  | trcIdr13
 deriving DecidableEq, Repr, Inhabited
 
 def SysRegId.code : SysRegId → UInt32
@@ -2005,6 +2031,32 @@ def SysRegId.code : SysRegId → UInt32
   | .prbarEl2 => 0xD53C6800
   | .prlarEl1 => 0xD5386820
   | .prlarEl2 => 0xD53C6820
+  | .trcPrgctlr => 0xD5310100
+  | .trcStatr => 0xD5310300
+  | .trcConfigr => 0xD5310400
+  | .trcEventctl0r => 0xD5310800
+  | .trcEventctl1r => 0xD5310900
+  | .trcStallctlr => 0xD5310B00
+  | .trcTsctlr => 0xD5310C00
+  | .trcSyncpr => 0xD5310D00
+  | .trcCcctlr => 0xD5310E00
+  | .trcBbctlr => 0xD5310F00
+  | .trcTraceidr => 0xD5310020
+  | .trcVictlr => 0xD5310040
+  | .trcIdr0 => 0xD53108E0
+  | .trcIdr1 => 0xD53109E0
+  | .trcIdr2 => 0xD5310AE0
+  | .trcIdr3 => 0xD5310BE0
+  | .trcIdr4 => 0xD5310CE0
+  | .trcIdr5 => 0xD5310DE0
+  | .trcIdr6 => 0xD5310EE0
+  | .trcIdr7 => 0xD5310FE0
+  | .trcIdr8 => 0xD53100C0
+  | .trcIdr9 => 0xD53101C0
+  | .trcIdr10 => 0xD53102C0
+  | .trcIdr11 => 0xD53103C0
+  | .trcIdr12 => 0xD53104C0
+  | .trcIdr13 => 0xD53105C0
   | .iccIgrpen0El1 => 0xD538CCC0
   | .iccSgi0rEl1 => 0xD538CBE0
   | .iccSgi1rEl1 => 0xD538CBA0

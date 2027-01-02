@@ -8009,3 +8009,158 @@ abbrev pub mpuirEl1Value : ℕ
 mpuirEl1Value = 0x1000
 abbrev pub mpuirEl2Value : ℕ
 mpuirEl2Value = 0x10
+
+-- ETMv4 trace core register codes, field masks and ID constants.
+abbrev pub trcPrgctlrCode : ℕ
+trcPrgctlrCode = 0xD5310100
+
+abbrev pub trcStatrCode : ℕ
+trcStatrCode = 0xD5310300
+
+abbrev pub trcConfigrCode : ℕ
+trcConfigrCode = 0xD5310400
+
+abbrev pub trcEventctl0rCode : ℕ
+trcEventctl0rCode = 0xD5310800
+
+abbrev pub trcEventctl1rCode : ℕ
+trcEventctl1rCode = 0xD5310900
+
+abbrev pub trcStallctlrCode : ℕ
+trcStallctlrCode = 0xD5310B00
+
+abbrev pub trcTsctlrCode : ℕ
+trcTsctlrCode = 0xD5310C00
+
+abbrev pub trcSyncprCode : ℕ
+trcSyncprCode = 0xD5310D00
+
+abbrev pub trcCcctlrCode : ℕ
+trcCcctlrCode = 0xD5310E00
+
+abbrev pub trcBbctlrCode : ℕ
+trcBbctlrCode = 0xD5310F00
+
+abbrev pub trcTraceidrCode : ℕ
+trcTraceidrCode = 0xD5310020
+
+abbrev pub trcVictlrCode : ℕ
+trcVictlrCode = 0xD5310040
+
+abbrev pub trcIdr0Code : ℕ
+trcIdr0Code = 0xD53108E0
+
+abbrev pub trcIdr1Code : ℕ
+trcIdr1Code = 0xD53109E0
+
+abbrev pub trcIdr2Code : ℕ
+trcIdr2Code = 0xD5310AE0
+
+abbrev pub trcIdr3Code : ℕ
+trcIdr3Code = 0xD5310BE0
+
+abbrev pub trcIdr4Code : ℕ
+trcIdr4Code = 0xD5310CE0
+
+abbrev pub trcIdr5Code : ℕ
+trcIdr5Code = 0xD5310DE0
+
+abbrev pub trcIdr6Code : ℕ
+trcIdr6Code = 0xD5310EE0
+
+abbrev pub trcIdr7Code : ℕ
+trcIdr7Code = 0xD5310FE0
+
+abbrev pub trcIdr8Code : ℕ
+trcIdr8Code = 0xD53100C0
+
+abbrev pub trcIdr9Code : ℕ
+trcIdr9Code = 0xD53101C0
+
+abbrev pub trcIdr10Code : ℕ
+trcIdr10Code = 0xD53102C0
+
+abbrev pub trcIdr11Code : ℕ
+trcIdr11Code = 0xD53103C0
+
+abbrev pub trcIdr12Code : ℕ
+trcIdr12Code = 0xD53104C0
+
+abbrev pub trcIdr13Code : ℕ
+trcIdr13Code = 0xD53105C0
+
+abbrev pub trcPrgctlrMask : ℕ
+trcPrgctlrMask = 0x1
+
+abbrev pub trcConfigrMask : ℕ
+trcConfigrMask = 0x3FFFE
+
+abbrev pub trcEventctl0rMask : ℕ
+trcEventctl0rMask = 0xFFFFFFFF
+
+abbrev pub trcEventctl1rMask : ℕ
+trcEventctl1rMask = 0x180F
+
+abbrev pub trcStallctlrMask : ℕ
+trcStallctlrMask = 0x2500
+
+abbrev pub trcTsctlrMask : ℕ
+trcTsctlrMask = 0xFF
+
+abbrev pub trcSyncprMask : ℕ
+trcSyncprMask = 0xFFFFFFFF
+
+abbrev pub trcCcctlrMask : ℕ
+trcCcctlrMask = 0xFFFFFFFF
+
+abbrev pub trcBbctlrMask : ℕ
+trcBbctlrMask = 0x1FF
+
+abbrev pub trcTraceidrMask : ℕ
+trcTraceidrMask = 0x7F
+
+abbrev pub trcVictlrMask : ℕ
+trcVictlrMask = 0x7F0EFF
+
+abbrev pub trcIdr0Value : ℕ
+trcIdr0Value = 0x1F00CEE0
+
+abbrev pub trcIdr1Value : ℕ
+trcIdr1Value = 0x400
+
+abbrev pub trcIdr2Value : ℕ
+trcIdr2Value = 0x0
+
+abbrev pub trcIdr3Value : ℕ
+trcIdr3Value = 0x0
+
+abbrev pub trcIdr4Value : ℕ
+trcIdr4Value = 0x0
+
+abbrev pub trcIdr5Value : ℕ
+trcIdr5Value = 0x0
+
+abbrev pub trcIdr6Value : ℕ
+trcIdr6Value = 0x0
+
+abbrev pub trcIdr7Value : ℕ
+trcIdr7Value = 0x0
+
+abbrev pub trcIdr8Value : ℕ
+trcIdr8Value = 0x0
+
+abbrev pub trcIdr9Value : ℕ
+trcIdr9Value = 0x0
+
+abbrev pub trcIdr10Value : ℕ
+trcIdr10Value = 0x0
+
+abbrev pub trcIdr11Value : ℕ
+trcIdr11Value = 0x0
+
+abbrev pub trcIdr12Value : ℕ
+trcIdr12Value = 0x0
+
+abbrev pub trcIdr13Value : ℕ
+trcIdr13Value = 0x0
+

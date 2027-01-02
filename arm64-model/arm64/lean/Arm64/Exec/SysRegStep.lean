@@ -560,6 +560,32 @@ private def readSysRegRaw (m : MachineState) (id : SysRegId) : UInt64 :=
   | .iccSreEl1 => m.gic.iccSreEl1
   | .mpuirEl1 => mpuirEl1Value
   | .mpuirEl2 => mpuirEl2Value
+  | .trcPrgctlr => m.trc.prgctlr &&& trcPrgctlrMask
+  | .trcStatr => trcStatrValue m.trc.prgctlr
+  | .trcConfigr => m.trc.configr &&& trcConfigrMask
+  | .trcEventctl0r => m.trc.eventctl0r &&& trcEventctl0rMask
+  | .trcEventctl1r => m.trc.eventctl1r &&& trcEventctl1rMask
+  | .trcStallctlr => m.trc.stallctlr &&& trcStallctlrMask
+  | .trcTsctlr => m.trc.tsctlr &&& trcTsctlrMask
+  | .trcSyncpr => m.trc.syncpr &&& trcSyncprMask
+  | .trcCcctlr => m.trc.ccctlr &&& trcCcctlrMask
+  | .trcBbctlr => m.trc.bbctlr &&& trcBbctlrMask
+  | .trcTraceidr => m.trc.traceidr &&& trcTraceidrMask
+  | .trcVictlr => m.trc.victlr &&& trcVictlrMask
+  | .trcIdr0 => trcIdr0Value
+  | .trcIdr1 => trcIdr1Value
+  | .trcIdr2 => trcIdr2Value
+  | .trcIdr3 => trcIdr3Value
+  | .trcIdr4 => trcIdr4Value
+  | .trcIdr5 => trcIdr5Value
+  | .trcIdr6 => trcIdr6Value
+  | .trcIdr7 => trcIdr7Value
+  | .trcIdr8 => trcIdr8Value
+  | .trcIdr9 => trcIdr9Value
+  | .trcIdr10 => trcIdr10Value
+  | .trcIdr11 => trcIdr11Value
+  | .trcIdr12 => trcIdr12Value
+  | .trcIdr13 => trcIdr13Value
   | .prenrEl1 => mpuPrenrValue m.mpu.prlarEl1
   | .prenrEl2 => mpuPrenrValue m.mpu.prlarEl2
   | .prselrEl1 => m.mpu.prselrEl1
@@ -1684,6 +1710,32 @@ private def writeSysRegRaw (m : MachineState) (id : SysRegId) (v : UInt64) : Mac
       { m with gic := m.gic.setPriorityMaskFor (m.sys.security == .secure) v.toUInt8 }
   | .iccSreEl1 => { m with gic := { m.gic with iccSreEl1 := v } }
   | .mpuirEl1 | .mpuirEl2 => m
+  | .trcPrgctlr => { m with trc := { m.trc with prgctlr := v &&& trcPrgctlrMask } }
+  | .trcConfigr => { m with trc := { m.trc with configr := v &&& trcConfigrMask } }
+  | .trcEventctl0r => { m with trc := { m.trc with eventctl0r := v &&& trcEventctl0rMask } }
+  | .trcEventctl1r => { m with trc := { m.trc with eventctl1r := v &&& trcEventctl1rMask } }
+  | .trcStallctlr => { m with trc := { m.trc with stallctlr := v &&& trcStallctlrMask } }
+  | .trcTsctlr => { m with trc := { m.trc with tsctlr := v &&& trcTsctlrMask } }
+  | .trcSyncpr => { m with trc := { m.trc with syncpr := v &&& trcSyncprMask } }
+  | .trcCcctlr => { m with trc := { m.trc with ccctlr := v &&& trcCcctlrMask } }
+  | .trcBbctlr => { m with trc := { m.trc with bbctlr := v &&& trcBbctlrMask } }
+  | .trcTraceidr => { m with trc := { m.trc with traceidr := v &&& trcTraceidrMask } }
+  | .trcVictlr => { m with trc := { m.trc with victlr := v &&& trcVictlrMask } }
+  | .trcIdr0 => m
+  | .trcIdr1 => m
+  | .trcIdr2 => m
+  | .trcIdr3 => m
+  | .trcIdr4 => m
+  | .trcIdr5 => m
+  | .trcIdr6 => m
+  | .trcIdr7 => m
+  | .trcIdr8 => m
+  | .trcIdr9 => m
+  | .trcIdr10 => m
+  | .trcIdr11 => m
+  | .trcIdr12 => m
+  | .trcIdr13 => m
+  | .trcStatr => m
   | .prenrEl1 => { m with mpu := { m.mpu with
       prlarEl1 := mpuSetPrenr m.mpu.prlarEl1 v } }
   | .prenrEl2 => { m with mpu := { m.mpu with

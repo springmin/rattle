@@ -602,6 +602,21 @@ structure SysReg128State where
   parEl1Hi : UInt64 := 0
 deriving DecidableEq, Repr, Inhabited
 
+/-- ETMv4 trace core register storage (control/config fields and TRACEIDR). -/
+structure TrcRegs where
+  prgctlr : UInt64 := 0
+  configr : UInt64 := 0
+  eventctl0r : UInt64 := 0
+  eventctl1r : UInt64 := 0
+  stallctlr : UInt64 := 0
+  tsctlr : UInt64 := 0
+  syncpr : UInt64 := 0
+  ccctlr : UInt64 := 0
+  bbctlr : UInt64 := 0
+  traceidr : UInt64 := 0
+  victlr : UInt64 := 0
+deriving DecidableEq, Repr, Inhabited
+
 /-- A processor core state paired with its EL1 system-register state and local devices. -/
 structure MachineState where
   cpu : State := {}
@@ -647,6 +662,8 @@ structure MachineState where
   sys128 : SysReg128State := {}
   /-- PMSAv8 MPU protection-region register state. -/
   mpu : MpuRegs := {}
+  /-- ETMv4 trace core register state. -/
+  trc : TrcRegs := {}
 deriving Inhabited
 
 /-- Instruction word for the current machine step (translated-fetch override
@@ -1190,6 +1207,35 @@ def mpuSetPrenr (xs : List UInt64) (bits : UInt64) : List UInt64 :=
         let b : UInt64 := if ((bits >>> UInt64.ofNat i) &&& 1) != 0 then 1 else 0
         ((x &&& ~~~(1 : UInt64)) ||| b) :: go (i + 1) rest
   go 0 xs
+
+/-- ETMv4 trace core register field masks and ID constants. -/
+def trcPrgctlrMask : UInt64 := 0x1
+def trcConfigrMask : UInt64 := 0x0003FFFE
+def trcEventctl0rMask : UInt64 := 0xFFFFFFFF
+def trcEventctl1rMask : UInt64 := 0x180F
+def trcStallctlrMask : UInt64 := 0x2500
+def trcTsctlrMask : UInt64 := 0xFF
+def trcSyncprMask : UInt64 := 0xFFFFFFFF
+def trcCcctlrMask : UInt64 := 0xFFFFFFFF
+def trcBbctlrMask : UInt64 := 0x1FF
+def trcTraceidrMask : UInt64 := 0x7F
+def trcVictlrMask : UInt64 := 0x007F0EFF
+def trcStatrValue (prg : UInt64) : UInt64 :=
+  if (prg &&& 1) != 0 then 0 else 3
+def trcIdr0Value : UInt64 := 0x1F00CEE0
+def trcIdr1Value : UInt64 := 0x00000400
+def trcIdr2Value : UInt64 := 0x00000000
+def trcIdr3Value : UInt64 := 0x00000000
+def trcIdr4Value : UInt64 := 0x00000000
+def trcIdr5Value : UInt64 := 0x00000000
+def trcIdr6Value : UInt64 := 0x00000000
+def trcIdr7Value : UInt64 := 0x00000000
+def trcIdr8Value : UInt64 := 0x00000000
+def trcIdr9Value : UInt64 := 0x00000000
+def trcIdr10Value : UInt64 := 0x00000000
+def trcIdr11Value : UInt64 := 0x00000000
+def trcIdr12Value : UInt64 := 0x00000000
+def trcIdr13Value : UInt64 := 0x00000000
 
 /-- FEAT_BRBE constants: BRBIDR0 value, control masks and trap bit positions. -/
 def brbIdr0Value : UInt64 := 0x5040
@@ -5429,6 +5475,7 @@ def sysRegClass : SysRegId → SysRegClass
   | .iccHppir1El1 | .iccDirEl1 | .iccNmiar1El1 | .isrEl1 | .tpidrEl1 | .cntkctlEl1 | .spEl1 | .spEl0 | .currentEl
   | .iccIar0El1 | .iccEoir0El1 | .iccHppir0El1 | .iccBpr0El1 | .iccIgrpen0El1
   | .mpuirEl1 | .prenrEl1 | .prselrEl1 | .prbarEl1 | .prlarEl1
+  | .trcPrgctlr | .trcStatr | .trcConfigr | .trcEventctl0r | .trcEventctl1r | .trcStallctlr | .trcTsctlr | .trcSyncpr | .trcCcctlr | .trcBbctlr | .trcTraceidr | .trcVictlr | .trcIdr0 | .trcIdr1 | .trcIdr2 | .trcIdr3 | .trcIdr4 | .trcIdr5 | .trcIdr6 | .trcIdr7 | .trcIdr8 | .trcIdr9 | .trcIdr10 | .trcIdr11 | .trcIdr12 | .trcIdr13
   | .iccAp0r0El1 | .iccAp0r1El1 | .iccAp0r2El1 | .iccAp0r3El1
   | .iccAp1r0El1 | .iccAp1r1El1 | .iccAp1r2El1 | .iccAp1r3El1
   | .iccSgi0rEl1 | .iccSgi1rEl1 | .iccAsgi1rEl1
