@@ -9845,6 +9845,25 @@ def vFp8FmlallResult (isElem : Bool) (sel index : Nat) (fpmr : UInt64)
     fp8DotAddLane 32 1 ov av bv fpmr &&& 0xFFFFFFFF
   vFromWords32 (lane 0) (lane 1) (lane 2) (lane 3)
 
+def sveFp8FmlallZ (indexed : Bool) (sel index vl : Nat)
+    (fpmr : UInt64) (zda zn zm : ZReg) : ZReg :=
+  let lanes := vl / 32
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let k := 4 * e + sel
+        let av := zn.getLane 8 k &&& 0xFF
+        let bv :=
+          if indexed then
+            let segBase := e - (e % 4)
+            let s := 4 * segBase + index
+            zm.getLane 8 s &&& 0xFF
+          else zm.getLane 8 k &&& 0xFF
+        let ov := zda.getLane 32 e &&& 0xFFFFFFFF
+        let r := fp8DotAddLane 32 1 ov av bv fpmr &&& 0xFFFFFFFF
+        go fuel (e + 1) (acc.setLane 32 e r)
+  go lanes 0 ZReg.zero
+
 def fp8BitsOfFormat (fmt : Fp8Format) : Nat × Int :=
   match fmt with
   | .e4m3 => (3, -6)
@@ -14945,6 +14964,15 @@ def execCore (s : State) (i : Instr) : Outcome :=
               | .smeExt (.sqdmlalIdx subtract top bits zda zn zm index) =>
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveFp8Fmlall sel zda zn zm) =>
+                  let z := sveFp8FmlallZ false sel.toNat 0 s.sve.vl s.fpmr
+                    (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sveFp8FmlallIdx sel zda zn zm index) =>
+                  let z := sveFp8FmlallZ true sel.toNat index.toNat
+                    s.sve.vl s.fpmr (s.sve.getZ zda) (s.sve.getZ zn)
+                    (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
               | .smeExt (.sveAddSubWide unsigned subtract top bits zd zn zm) =>
                   let r := sveAddSubWideZ unsigned subtract top bits.toNat

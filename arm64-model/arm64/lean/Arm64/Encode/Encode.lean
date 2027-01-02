@@ -160,6 +160,24 @@ private def encodeSveAddSubWide (unsigned subtract top : Bool)
       (if top then (1 : UInt32) <<< 10 else 0) |||
       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
 
+private def encodeSveFp8Fmlall (sel : UInt32)
+    (zda zn zm : Reg) : UInt32 :=
+  if sel > 3 then 0
+  else
+    (0x64208800 : UInt32) ||| ((sel &&& 3) <<< 12) |||
+      (zm.val.toUInt32 <<< 16) ||| (zn.val.toUInt32 <<< 5) |||
+      zda.val.toUInt32
+
+private def encodeSveFp8FmlallIdx (sel : UInt32)
+    (zda zn zm : Reg) (index : UInt32) : UInt32 :=
+  if sel > 3 || zm.val >= 8 || index > 15 then 0
+  else
+    (0x6420C000 : UInt32) ||| ((sel &&& 3) <<< 22) |||
+      (((index >>> 2) &&& 3) <<< 19) |||
+      (zm.val.toUInt32 <<< 16) |||
+      ((index &&& 3) <<< 10) ||| (zn.val.toUInt32 <<< 5) |||
+      zda.val.toUInt32
+
 /-- Encode the modelled A64 instruction subset to its 32-bit little-endian machine word. -/
 def encode (i : Instr) : UInt32 :=
   match i with
@@ -4495,6 +4513,10 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.sveFp8Fmlall sel zda zn zm) =>
+                  encodeSveFp8Fmlall sel zda zn zm
+              | .smeExt (.sveFp8FmlallIdx sel zda zn zm index) =>
+                  encodeSveFp8FmlallIdx sel zda zn zm index
               | .smeExt (.sveAddSubWide unsigned subtract top bits zd zn zm) =>
                   encodeSveAddSubWide unsigned subtract top bits zd zn zm
               | .smeExt (.subltb bits zd zn zm) =>

@@ -674,6 +674,8 @@ pub data Instr : Type 0 where
   zaBfmlal : Bool → SmeZaDotForm → ℕ → Reg → ℕ → Reg → Reg → Instr
   zaBfmlalIdx : Bool → ℕ → Reg → ℕ → Reg → Reg → ℕ → Instr
   sveAddSubWide : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
+  sveFp8Fmlall : ℕ → Reg → Reg → Reg → Instr
+  sveFp8FmlallIdx : ℕ → Reg → Reg → Reg → ℕ → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7583,3 +7585,29 @@ abbrev pub sveAddSubWideUsubwbHEncoding : ℕ
 sveAddSubWideUsubwbHEncoding = 0x45545A72
 abbrev pub sveAddSubWideUsubwtSEncoding : ℕ
 sveAddSubWideUsubwtSEncoding = 0x45975ED5
+
+-- SVE2 FP8FMA FMLALL masks, bases and encodings.
+abbrev pub sveFp8FmlallVecMask : ℕ
+sveFp8FmlallVecMask = 0xFFE0CC00
+abbrev pub sveFp8FmlallVecBase : ℕ
+sveFp8FmlallVecBase = 0x64208800
+abbrev pub sveFp8FmlallIdxMask : ℕ
+sveFp8FmlallIdxMask = 0xFF20F000
+abbrev pub sveFp8FmlallIdxBase : ℕ
+sveFp8FmlallIdxBase = 0x6420C000
+abbrev pub sveFp8FmlallBbVecEncoding : ℕ
+sveFp8FmlallBbVecEncoding = 0x64228820
+abbrev pub sveFp8FmlallBtVecEncoding : ℕ
+sveFp8FmlallBtVecEncoding = 0x64259883
+abbrev pub sveFp8FmlallTbVecEncoding : ℕ
+sveFp8FmlallTbVecEncoding = 0x6428A8E6
+abbrev pub sveFp8FmlallTtVecEncoding : ℕ
+sveFp8FmlallTtVecEncoding = 0x642BB949
+abbrev pub sveFp8FmlallBbIdxEncoding : ℕ
+sveFp8FmlallBbIdxEncoding = 0x6422C020
+abbrev pub sveFp8FmlallBtIdxEncoding : ℕ
+sveFp8FmlallBtIdxEncoding = 0x646DC483
+abbrev pub sveFp8FmlallTbIdxEncoding : ℕ
+sveFp8FmlallTbIdxEncoding = 0x64B5C8E6
+abbrev pub sveFp8FmlallTtIdxEncoding : ℕ
+sveFp8FmlallTtIdxEncoding = 0x64FFCD49
