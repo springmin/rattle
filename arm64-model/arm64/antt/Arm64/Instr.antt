@@ -698,6 +698,7 @@ pub data Instr : Type 0 where
   sveFp8Fmlal : Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveFpWideningFmaIdx : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveExpand : ℕ → ℕ → Reg → Reg → Instr
+  vFp8Dot : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7761,3 +7762,29 @@ abbrev pub sveFmmlaFp8F32Encoding : ℕ
 sveFmmlaFp8F32Encoding = 0x6422E020
 abbrev pub sveFmmlaFp8F16Encoding : ℕ
 sveFmmlaFp8F16Encoding = 0x6465E083
+
+-- AdvSIMD FP8DOT2/FP8DOT4 FDOT masks, bases and encodings.
+abbrev pub vFp8DotMask : ℕ
+vFp8DotMask = 0xBFE0FC00
+abbrev pub vFp8DotF16Base : ℕ
+vFp8DotF16Base = 0x0E40FC00
+abbrev pub vFp8DotF32Base : ℕ
+vFp8DotF32Base = 0x0E00FC00
+abbrev pub vFp8DotElemMask : ℕ
+vFp8DotElemMask = 0xBFC0F400
+abbrev pub vFp8DotElemF16Base : ℕ
+vFp8DotElemF16Base = 0x0F400000
+abbrev pub vFp8DotElemF32Base : ℕ
+vFp8DotElemF32Base = 0x0F000000
+abbrev pub vFp8DotF16VecEncoding : ℕ
+vFp8DotF16VecEncoding = 0x4E42FC20
+abbrev pub vFp8DotF16Q0Encoding : ℕ
+vFp8DotF16Q0Encoding = 0x0E45FC83
+abbrev pub vFp8DotF32VecEncoding : ℕ
+vFp8DotF32VecEncoding = 0x4E08FCE6
+abbrev pub vFp8DotF32Q0Encoding : ℕ
+vFp8DotF32Q0Encoding = 0x0E0BFD49
+abbrev pub vFp8DotF16ElemEncoding : ℕ
+vFp8DotF16ElemEncoding = 0x4F720020
+abbrev pub vFp8DotF32ElemEncoding : ℕ
+vFp8DotF32ElemEncoding = 0x4F0908E6

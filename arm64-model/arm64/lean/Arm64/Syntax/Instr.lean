@@ -609,6 +609,8 @@ inductive SmeZtExtOp where
   | sveFpWideningFmaIdx (bf16 sub top : Bool) (index : UInt32)
       (zda zn zm : Reg)
   | sveExpand (bits : UInt32) (pg : UInt32) (zd zn : Reg)
+  | vFp8Dot (is16 isElem q : Bool) (index : UInt32)
+      (vd vn vm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

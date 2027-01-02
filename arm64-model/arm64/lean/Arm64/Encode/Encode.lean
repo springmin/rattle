@@ -160,6 +160,31 @@ private def encodeSveAddSubWide (unsigned subtract top : Bool)
       (if top then (1 : UInt32) <<< 10 else 0) |||
       (zn.val.toUInt32 <<< 5) ||| zd.val.toUInt32
 
+private def encodeVFp8Dot (is16 isElem q : Bool) (index : UInt32)
+    (vd vn vm : Reg) : UInt32 :=
+  if !isElem then
+    let base : UInt32 := if is16 then 0x0E40FC00 else 0x0E00FC00
+    base ||| (if q then (1 : UInt32) <<< 30 else 0) |||
+      (vm.val.toUInt32 <<< 16) ||| (vn.val.toUInt32 <<< 5) |||
+      vd.val.toUInt32
+  else if is16 then
+    if vm.val >= 16 || index > 7 then 0
+    else
+      (0x0F400000 : UInt32) |||
+        (if q then (1 : UInt32) <<< 30 else 0) |||
+        (((index >>> 1) &&& 1) <<< 21) ||| ((index &&& 1) <<< 20) |||
+        (vm.val.toUInt32 <<< 16) |||
+        (((index >>> 2) &&& 1) <<< 11) ||| (vn.val.toUInt32 <<< 5) |||
+        vd.val.toUInt32
+  else
+    if index > 3 then 0
+    else
+      (0x0F000000 : UInt32) |||
+        (if q then (1 : UInt32) <<< 30 else 0) |||
+        ((index &&& 1) <<< 21) ||| (vm.val.toUInt32 <<< 16) |||
+        (((index >>> 1) &&& 1) <<< 11) ||| (vn.val.toUInt32 <<< 5) |||
+        vd.val.toUInt32
+
 private def encodeSveExpand (bits : UInt32) (pg : UInt32)
     (zd zn : Reg) : UInt32 :=
   let sz : UInt32 :=
@@ -4622,6 +4647,8 @@ def encode (i : Instr) : UInt32 :=
                   (0x4520FC00 : UInt32) ||| (zm.val.toUInt32 <<< 16) |||
                     (zn.val.toUInt32 <<< 5) |||
                     (zda.val.toUInt32 &&& 0x1E)
+              | .smeExt (.vFp8Dot is16 isElem q index vd vn vm) =>
+                  encodeVFp8Dot is16 isElem q index vd vn vm
               | .smeExt (.sveExpand bits pg zd zn) =>
                   encodeSveExpand bits pg zd zn
               | .smeExt (.sveFpWideningFmaIdx bf16 sub top index zda zn zm) =>

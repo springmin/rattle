@@ -9879,6 +9879,32 @@ def vFp8FmlallResult (isElem : Bool) (sel index : Nat) (fpmr : UInt64)
     fp8DotAddLane 32 1 ov av bv fpmr &&& 0xFFFFFFFF
   vFromWords32 (lane 0) (lane 1) (lane 2) (lane 3)
 
+/-- AdvSIMD FEAT_FP8DOT2/FP8DOT4 FDOT: 2-way FP8 to FP16 and 4-way FP8 to
+    FP32 vector and by-element forms. -/
+def vFp8DotResult (is16 isElem q : Bool) (index : Nat) (fpmr : UInt64)
+    (vd vn vm : VReg) : VReg :=
+  let zda := vregToZreg vd
+  let zn := vregToZreg vn
+  let zm := vregToZreg vm
+  let bits := if is16 then 16 else 32
+  let lanes :=
+    if is16 then (if q then 8 else 4) else (if q then 4 else 2)
+  let mask := laneMaskN bits
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let oldBits := zda.getLane bits e &&& mask
+        let op1 := zn.getLane bits e &&& mask
+        let op2 :=
+          if isElem then zm.getLane bits index &&& mask
+          else zm.getLane bits e &&& mask
+        let r := fp8DotAddLane bits (if is16 then 2 else 4)
+          oldBits op1 op2 fpmr &&& mask
+        go fuel (e + 1) (acc.setLane bits e r)
+  let res := go lanes 0 ZReg.zero
+  let out := zregToVreg res
+  if q then out else { out with hi := 0 }
+
 /-- SVE2 FP8-to-FP16 widening FMMLA: 64-bit segments, 2x2 matrix of four
     4-way FP8 dot products accumulating into FP16 lanes. -/
 def sveFmmlaFp8F16Z (vl : Nat) (fpmr : UInt64)
@@ -12644,6 +12670,7 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.smeExt (.vCmpZero _ _ _ _)) => true
   | .smeZtOp (.smeExt (.vLdapStl1 _ _ _ _)) => true
   | .smeZtOp (.smeExt (.atomicFp _ _ _ _ _ _ _ _)) => true
+  | .smeZtOp (.smeExt (.vFp8Dot _ _ _ _ _ _ _)) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -15146,6 +15173,10 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.vFp8Dot is16 isElem q index vd vn vm) =>
+                  let out := vFp8DotResult is16 isElem q index.toNat s.fpmr
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
               | .smeExt (.sveExpand bits pg zd zn) =>
                   let pred := s.sve.getP pg.toNat
                   let z := sveExpandZ bits.toNat s.sve.vl pred
