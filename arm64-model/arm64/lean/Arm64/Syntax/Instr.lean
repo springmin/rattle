@@ -1288,6 +1288,7 @@ deriving DecidableEq, Repr, Inhabited
 inductive TrcRegKind where
   | rsel | ssccr | sscsr | sspcicr | seqevr | imspec | cntrldvr | cntctlr | cntvr
   | acvr | acatr | dvcvr | dvcmr | cidcvr | vmidcvr | cidcctlr | vmidcctlr
+  | id | ctl
 deriving DecidableEq, Repr, Inhabited
 
 namespace TrcRegKind
@@ -1310,6 +1311,16 @@ def valid : TrcRegKind → UInt32 → Bool
   | .vmidcvr, n => n <= 7
   | .cidcctlr, n => n <= 1
   | .vmidcctlr, n => n <= 1
+  | .id, n => n <= 17
+  | .ctl, n => n <= 8
+
+def idCode? (n : UInt32) : Option UInt32 :=
+  let codes : List UInt32 := [0xD53172E0, 0xD53173E0, 0xD5317FC0, 0xD5317AC0, 0xD5317BC0, 0xD53178E0, 0xD53179E0, 0xD5317AE0, 0xD5317BE0, 0xD53174E0, 0xD53175E0, 0xD53176E0, 0xD53177E0, 0xD5317CE0, 0xD5317DE0, 0xD5317EE0, 0xD5317FE0, 0xD5317EC0]
+  codes[n.toNat]?
+
+def ctlCode? (n : UInt32) : Option UInt32 :=
+  let codes : List UInt32 := [0xD5317080, 0xD53178C0, 0xD53179C0, 0xD5317CC0, 0xD5317DC0, 0xD5311080, 0xD5311180, 0xD5311480, 0xD5311580]
+  codes[n.toNat]?
 
 def encoding? : TrcRegKind → UInt32 → Option UInt32
   | kind, n =>
@@ -1358,6 +1369,8 @@ def encoding? : TrcRegKind → UInt32 → Option UInt32
           | .vmidcctlr =>
               base ||| ((3 : UInt32) <<< 12) ||| ((2 : UInt32) <<< 5) |||
                 ((2 : UInt32) <<< 8) ||| (n <<< 8)
+          | .id => (idCode? n).getD 0
+          | .ctl => (ctlCode? n).getD 0
         some code
 
 
@@ -1379,6 +1392,8 @@ def slotBase : TrcRegKind → UInt32
   | .vmidcvr => 0x198
   | .cidcctlr => 0x1A0
   | .vmidcctlr => 0x1A2
+  | .id => 0x1B0
+  | .ctl => 0x1D0
 
 def slot (kind : TrcRegKind) (n : UInt32) : UInt32 := kind.slotBase + n
 
@@ -1400,6 +1415,8 @@ def ofSlot? (s : UInt32) : Option (TrcRegKind × UInt32) :=
   else if s >= 0x198 && s <= 0x19F then some (.vmidcvr, s - 0x198)
   else if s >= 0x1A0 && s <= 0x1A1 then some (.cidcctlr, s - 0x1A0)
   else if s >= 0x1A2 && s <= 0x1A3 then some (.vmidcctlr, s - 0x1A2)
+  else if s >= 0x1B0 && s <= 0x1C1 then some (.id, s - 0x1B0)
+  else if s >= 0x1D0 && s <= 0x1D8 then some (.ctl, s - 0x1D0)
   else none
 
 end TrcRegKind

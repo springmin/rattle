@@ -8664,3 +8664,151 @@ trcCidcctlrMask = 0x00000000FFFFFFFF
 abbrev pub trcVmidcctlrMask : ℕ
 trcVmidcctlrMask = 0x00000000FFFFFFFF
 
+-- ETMv4 device/ID, claim, lock and power control registers.
+abbrev pub trcDevidCode : ℕ
+trcDevidCode = 0xD53172E0
+
+abbrev pub trcDevidValue : ℕ
+trcDevidValue = 0x0
+
+abbrev pub trcDevtypeCode : ℕ
+trcDevtypeCode = 0xD53173E0
+
+abbrev pub trcDevtypeValue : ℕ
+trcDevtypeValue = 0x13
+
+abbrev pub trcDevarchCode : ℕ
+trcDevarchCode = 0xD5317FC0
+
+abbrev pub trcDevarchValue : ℕ
+trcDevarchValue = 0x47720400
+
+abbrev pub trcDevaff0Code : ℕ
+trcDevaff0Code = 0xD5317AC0
+
+abbrev pub trcDevaff0Value : ℕ
+trcDevaff0Value = 0x0
+
+abbrev pub trcDevaff1Code : ℕ
+trcDevaff1Code = 0xD5317BC0
+
+abbrev pub trcDevaff1Value : ℕ
+trcDevaff1Value = 0x0
+
+abbrev pub trcPidr0Code : ℕ
+trcPidr0Code = 0xD53178E0
+
+abbrev pub trcPidr0Value : ℕ
+trcPidr0Value = 0x24
+
+abbrev pub trcPidr1Code : ℕ
+trcPidr1Code = 0xD53179E0
+
+abbrev pub trcPidr1Value : ℕ
+trcPidr1Value = 0xB0
+
+abbrev pub trcPidr2Code : ℕ
+trcPidr2Code = 0xD5317AE0
+
+abbrev pub trcPidr2Value : ℕ
+trcPidr2Value = 0xB
+
+abbrev pub trcPidr3Code : ℕ
+trcPidr3Code = 0xD5317BE0
+
+abbrev pub trcPidr3Value : ℕ
+trcPidr3Value = 0x0
+
+abbrev pub trcPidr4Code : ℕ
+trcPidr4Code = 0xD53174E0
+
+abbrev pub trcPidr4Value : ℕ
+trcPidr4Value = 0x0
+
+abbrev pub trcPidr5Code : ℕ
+trcPidr5Code = 0xD53175E0
+
+abbrev pub trcPidr5Value : ℕ
+trcPidr5Value = 0x0
+
+abbrev pub trcPidr6Code : ℕ
+trcPidr6Code = 0xD53176E0
+
+abbrev pub trcPidr6Value : ℕ
+trcPidr6Value = 0x0
+
+abbrev pub trcPidr7Code : ℕ
+trcPidr7Code = 0xD53177E0
+
+abbrev pub trcPidr7Value : ℕ
+trcPidr7Value = 0x0
+
+abbrev pub trcCidr0Code : ℕ
+trcCidr0Code = 0xD5317CE0
+
+abbrev pub trcCidr0Value : ℕ
+trcCidr0Value = 0xD
+
+abbrev pub trcCidr1Code : ℕ
+trcCidr1Code = 0xD5317DE0
+
+abbrev pub trcCidr1Value : ℕ
+trcCidr1Value = 0x90
+
+abbrev pub trcCidr2Code : ℕ
+trcCidr2Code = 0xD5317EE0
+
+abbrev pub trcCidr2Value : ℕ
+trcCidr2Value = 0x5
+
+abbrev pub trcCidr3Code : ℕ
+trcCidr3Code = 0xD5317FE0
+
+abbrev pub trcCidr3Value : ℕ
+trcCidr3Value = 0xB1
+
+abbrev pub trcAuthstatusCode : ℕ
+trcAuthstatusCode = 0xD5317EC0
+
+abbrev pub trcAuthstatusValue : ℕ
+trcAuthstatusValue = 0x0
+
+abbrev pub trcItctrlCode : ℕ
+trcItctrlCode = 0xD5317080
+
+abbrev pub trcClaimsetCode : ℕ
+trcClaimsetCode = 0xD53178C0
+
+abbrev pub trcClaimclrCode : ℕ
+trcClaimclrCode = 0xD53179C0
+
+abbrev pub trcLarCode : ℕ
+trcLarCode = 0xD5317CC0
+
+abbrev pub trcLsrCode : ℕ
+trcLsrCode = 0xD5317DC0
+
+abbrev pub trcOsLarCode : ℕ
+trcOsLarCode = 0xD5311080
+
+abbrev pub trcOsLsrCode : ℕ
+trcOsLsrCode = 0xD5311180
+
+abbrev pub trcPdcrCode : ℕ
+trcPdcrCode = 0xD5311480
+
+abbrev pub trcPdsrCode : ℕ
+trcPdsrCode = 0xD5311580
+
+abbrev pub trcItctrlMask : ℕ
+trcItctrlMask = 0x1
+
+abbrev pub trcClaimMask : ℕ
+trcClaimMask = 0xFF
+
+abbrev pub trcPdcrMask : ℕ
+trcPdcrMask = 0x8
+
+abbrev pub trcLarKey : ℕ
+trcLarKey = 0xC5ACCE55
+

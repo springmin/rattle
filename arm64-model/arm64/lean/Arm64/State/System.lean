@@ -618,7 +618,7 @@ structure TrcRegs where
   seqrstevr : UInt64 := 0
   seqstr : UInt64 := 0
   /-- Numbered resource/counter/sequencer fields, indexed by kind slot. -/
-  regs : List UInt64 := List.replicate 0x1B0 0
+  regs : List UInt64 := List.replicate 0x1E0 0
 deriving DecidableEq, Repr, Inhabited
 
 /-- A processor core state paired with its EL1 system-register state and local devices. -/
@@ -1260,6 +1260,28 @@ def trcCidcvrMask : UInt64 := 0xFFFFFFFF
 def trcVmidcvrMask : UInt64 := 0xFFFFFFFF
 def trcCidcctlrMask : UInt64 := 0xFFFFFFFF
 def trcVmidcctlrMask : UInt64 := 0xFFFFFFFF
+def trcDevidValue : UInt64 := 0x0000000000000000
+def trcDevtypeValue : UInt64 := 0x0000000000000013
+def trcDevarchValue : UInt64 := 0x0000000047720400
+def trcDevaff0Value : UInt64 := 0x0000000000000000
+def trcDevaff1Value : UInt64 := 0x0000000000000000
+def trcPidr0Value : UInt64 := 0x0000000000000024
+def trcPidr1Value : UInt64 := 0x00000000000000B0
+def trcPidr2Value : UInt64 := 0x000000000000000B
+def trcPidr3Value : UInt64 := 0x0000000000000000
+def trcPidr4Value : UInt64 := 0x0000000000000000
+def trcPidr5Value : UInt64 := 0x0000000000000000
+def trcPidr6Value : UInt64 := 0x0000000000000000
+def trcPidr7Value : UInt64 := 0x0000000000000000
+def trcCidr0Value : UInt64 := 0x000000000000000D
+def trcCidr1Value : UInt64 := 0x0000000000000090
+def trcCidr2Value : UInt64 := 0x0000000000000005
+def trcCidr3Value : UInt64 := 0x00000000000000B1
+def trcAuthstatusValue : UInt64 := 0x0000000000000000
+def trcItctrlMask : UInt64 := 0x1
+def trcClaimMask : UInt64 := 0xFF
+def trcPdcrMask : UInt64 := 0x8
+def trcLarKey : UInt64 := 0xC5ACCE55
 
 def trcRegMask : TrcRegKind → UInt64
   | .rsel => trcRsctlrMask
@@ -1279,13 +1301,53 @@ def trcRegMask : TrcRegKind → UInt64
   | .vmidcvr => trcVmidcvrMask
   | .cidcctlr => trcCidcctlrMask
   | .vmidcctlr => trcVmidcctlrMask
+  | .id | .ctl => 0xFFFFFFFFFFFFFFFF
+
+def trcIdValue (n : Nat) : UInt64 :=
+  let vals : List UInt64 := [0x0000000000000000, 0x0000000000000013, 0x0000000047720400, 0x0000000000000000, 0x0000000000000000, 0x0000000000000024, 0x00000000000000B0, 0x000000000000000B, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x000000000000000D, 0x0000000000000090, 0x0000000000000005, 0x00000000000000B1, 0x0000000000000000]
+  vals.getD n 0
 
 def trcRegRead (m : MachineState) (kind : TrcRegKind) (n : Nat) : UInt64 :=
-  m.trc.regs.getD (kind.slot n.toUInt32).toNat 0 &&& trcRegMask kind
+  match kind with
+  | .id => trcIdValue n
+  | .ctl =>
+      match n with
+      | 0 => m.trc.regs.getD 0x1D0 0 &&& trcItctrlMask
+      | 1 => m.trc.regs.getD 0x1D1 0 &&& trcClaimMask
+      | 2 => m.trc.regs.getD 0x1D1 0 &&& trcClaimMask
+      | 3 => 0
+      | 4 => if (m.trc.regs.getD 0x1D3 0 &&& 1) == 0 then 0x3 else 0x1
+      | 5 => 0
+      | 6 => 0x8 ||| (if (m.trc.regs.getD 0x1D5 0 &&& 1) != 0 then 0x2 else 0)
+      | 7 => m.trc.regs.getD 0x1D7 0 &&& trcPdcrMask
+      | 8 => if (m.trc.regs.getD 0x1D7 0 &&& trcPdcrMask) != 0 then 0 else 1
+      | _ => 0
+  | _ => m.trc.regs.getD (kind.slot n.toUInt32).toNat 0 &&& trcRegMask kind
 
 def trcRegWrite (m : MachineState) (kind : TrcRegKind) (n : Nat)
     (v : UInt64) : MachineState :=
-  { m with trc := { m.trc with
+  match kind with
+  | .id => m
+  | .ctl =>
+      match n with
+      | 0 => { m with trc := { m.trc with
+          regs := mpuSetListAt m.trc.regs 0x1D0 (v &&& trcItctrlMask) } }
+      | 1 => { m with trc := { m.trc with
+          regs := mpuSetListAt m.trc.regs 0x1D1
+            ((m.trc.regs.getD 0x1D1 0 &&& trcClaimMask) ||| (v &&& trcClaimMask)) } }
+      | 2 => { m with trc := { m.trc with
+          regs := mpuSetListAt m.trc.regs 0x1D1
+            ((m.trc.regs.getD 0x1D1 0 &&& trcClaimMask) &&& ~~~(v &&& trcClaimMask)) } }
+      | 3 => { m with trc := { m.trc with
+          regs := mpuSetListAt m.trc.regs 0x1D3
+            (if v == trcLarKey then 1 else 0) } }
+      | 4 | 6 | 8 => m
+      | 5 => { m with trc := { m.trc with
+          regs := mpuSetListAt m.trc.regs 0x1D5 (if (v &&& 1) != 0 then 1 else 0) } }
+      | 7 => { m with trc := { m.trc with
+          regs := mpuSetListAt m.trc.regs 0x1D7 (v &&& trcPdcrMask) } }
+      | _ => m
+  | _ => { m with trc := { m.trc with
       regs := mpuSetListAt m.trc.regs (kind.slot n.toUInt32).toNat
         (v &&& trcRegMask kind) } }
 
