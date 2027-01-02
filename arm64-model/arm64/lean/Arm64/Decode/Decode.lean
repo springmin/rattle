@@ -2748,6 +2748,54 @@ def decode? (w : UInt32) : Option Instr :=
     let bits := sveElemBitsOf (field w 22 2)
     some (.vFp (.misc (.smeZtOp (.sveFirstp bits (regField w 0)
       (field w 10 4) (field w 5 4)))))
+  else if (w &&& 0xFFE0C000) = 0x44A08000 then
+    let index := (field w 19 2) <<< 1 ||| ((w >>> 11) &&& 1)
+    let zm : Reg := x (field w 16 3).toNat
+    let subtract := ((w >>> 13) &&& 1) != 0
+    let unsigned := ((w >>> 12) &&& 1) != 0
+    let top := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.mlalIdx unsigned subtract top 32
+      (regField w 0) (regField w 5) zm index)))))
+  else if (w &&& 0xFFE0C000) = 0x44E08000 then
+    let index := (((w >>> 20) &&& 1) <<< 1) ||| ((w >>> 11) &&& 1)
+    let zm : Reg := x (field w 16 4).toNat
+    let subtract := ((w >>> 13) &&& 1) != 0
+    let unsigned := ((w >>> 12) &&& 1) != 0
+    let top := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.mlalIdx unsigned subtract top 64
+      (regField w 0) (regField w 5) zm index)))))
+  else if (w &&& 0xFFE0E000) = 0x44A02000 then
+    let index := (field w 19 2) <<< 1 ||| ((w >>> 11) &&& 1)
+    let zm : Reg := x (field w 16 3).toNat
+    let subtract := ((w >>> 12) &&& 1) != 0
+    let top := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sqdmlalIdx subtract top 32
+      (regField w 0) (regField w 5) zm index)))))
+  else if (w &&& 0xFFE0E000) = 0x44E02000 then
+    let index := (((w >>> 20) &&& 1) <<< 1) ||| ((w >>> 11) &&& 1)
+    let zm : Reg := x (field w 16 4).toNat
+    let subtract := ((w >>> 12) &&& 1) != 0
+    let top := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sqdmlalIdx subtract top 64
+      (regField w 0) (regField w 5) zm index)))))
+  else if (w &&& 0xFFA0F800) = 0x44201000 then
+    let index := (((w >>> 22) &&& 1) <<< 2) ||| (field w 19 2)
+    let zm : Reg := x (field w 16 3).toNat
+    let subtract := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sqrdmlIdx subtract 16
+      (regField w 0) (regField w 5) zm index)))))
+  else if (w &&& 0xFFE0F800) = 0x44A01000 then
+    let index := field w 19 2
+    let zm : Reg := x (field w 16 3).toNat
+    let subtract := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sqrdmlIdx subtract 32
+      (regField w 0) (regField w 5) zm index)))))
+  else if (w &&& 0xFFE0F800) = 0x44E01000 then
+    let index := (w >>> 20) &&& 1
+    let zm : Reg := x (field w 16 4).toNat
+    let subtract := ((w >>> 10) &&& 1) != 0
+    some (.vFp (.misc (.smeZtOp (.smeExt (.sqrdmlIdx subtract 64
+      (regField w 0) (regField w 5) zm index)))))
   else if (w &&& 0xFF20F000) = 0x44001000 then
     let size := field w 22 2
     if size < 2 then none

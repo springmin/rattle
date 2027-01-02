@@ -653,6 +653,9 @@ pub data Instr : Type 0 where
   sveImmSubr : Bool → ℕ → Reg → ℕ → Instr
   sveSatSubr : Bool → ℕ → ℕ → Reg → Reg → Instr
   sveFirstp : ℕ → Reg → ℕ → ℕ → Instr
+  sveMlalIdx : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
+  sveSqdmlalIdx : Bool → Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
+  sveSqrdmlIdx : Bool → ℕ → Reg → Reg → Reg → ℕ → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7386,3 +7389,47 @@ abbrev pub sveFirstpHEncoding : ℕ
 sveFirstpHEncoding = 0x2561A965
 abbrev pub sveFirstpDEncoding : ℕ
 sveFirstpDEncoding = 0x25E1BDDE
+
+-- SVE2 indexed widening multiply-accumulate/subtract and SQRDMLAH/SH.
+abbrev pub sveMlalIdxMask : ℕ
+sveMlalIdxMask = 0xFFE0C000
+abbrev pub sveMlalIdxSBase : ℕ
+sveMlalIdxSBase = 0x44A08000
+abbrev pub sveMlalIdxDBase : ℕ
+sveMlalIdxDBase = 0x44E08000
+abbrev pub sveSqdmlalIdxMask : ℕ
+sveSqdmlalIdxMask = 0xFFE0E000
+abbrev pub sveSqdmlalIdxSBase : ℕ
+sveSqdmlalIdxSBase = 0x44A02000
+abbrev pub sveSqdmlalIdxDBase : ℕ
+sveSqdmlalIdxDBase = 0x44E02000
+abbrev pub sveSqrdmlIdxMask16 : ℕ
+sveSqrdmlIdxMask16 = 0xFFA0F800
+abbrev pub sveSqrdmlIdxBase16 : ℕ
+sveSqrdmlIdxBase16 = 0x44201000
+abbrev pub sveSqrdmlIdxMask : ℕ
+sveSqrdmlIdxMask = 0xFFE0F800
+abbrev pub sveSqrdmlIdxBase32 : ℕ
+sveSqrdmlIdxBase32 = 0x44A01000
+abbrev pub sveSqrdmlIdxBase64 : ℕ
+sveSqrdmlIdxBase64 = 0x44E01000
+abbrev pub sveMlalIdxS3Encoding : ℕ
+sveMlalIdxS3Encoding = 0x44AA8820
+abbrev pub sveMlalIdxD1Encoding : ℕ
+sveMlalIdxD1Encoding = 0x44E28C20
+abbrev pub sveMlalIdxSubEncoding : ℕ
+sveMlalIdxSubEncoding = 0x44AAA820
+abbrev pub sveMlalIdxUEncoding : ℕ
+sveMlalIdxUEncoding = 0x44AA9820
+abbrev pub sveSqdmlalIdxS3Encoding : ℕ
+sveSqdmlalIdxS3Encoding = 0x44AA2820
+abbrev pub sveSqdmlalIdxD1Encoding : ℕ
+sveSqdmlalIdxD1Encoding = 0x44E22C20
+abbrev pub sveSqdmlalIdxSubEncoding : ℕ
+sveSqdmlalIdxSubEncoding = 0x44AA3820
+abbrev pub sveSqrdmlIdxH3Encoding : ℕ
+sveSqrdmlIdxH3Encoding = 0x443A1020
+abbrev pub sveSqrdmlIdxS1Encoding : ℕ
+sveSqrdmlIdxS1Encoding = 0x44AA1020
+abbrev pub sveSqrdmlIdxDSubEncoding : ℕ
+sveSqrdmlIdxDSubEncoding = 0x44F21420

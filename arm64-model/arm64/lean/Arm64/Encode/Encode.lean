@@ -4349,6 +4349,61 @@ def encode (i : Instr) : UInt32 :=
                     ((if isDec then (1 : UInt32) else 0) <<< 11) |||
                     ((if unsigned then (1 : UInt32) else 0) <<< 10) |||
                     ((pattern &&& 31) <<< 5) ||| zd.val.toUInt32
+              | .smeExt (.mlalIdx unsigned subtract top bits zda zn zm index) =>
+                  if bits == 32 then
+                    (0x44A08000 : UInt32) |||
+                      (((index >>> 1) &&& 3) <<< 19) |||
+                      ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                      ((if subtract then (1 : UInt32) else 0) <<< 13) |||
+                      ((if unsigned then (1 : UInt32) else 0) <<< 12) |||
+                      ((index &&& 1) <<< 11) |||
+                      ((if top then (1 : UInt32) else 0) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+                  else
+                    (0x44E08000 : UInt32) |||
+                      (((index >>> 1) &&& 1) <<< 20) |||
+                      ((zm.val.toUInt32 &&& 15) <<< 16) |||
+                      ((if subtract then (1 : UInt32) else 0) <<< 13) |||
+                      ((if unsigned then (1 : UInt32) else 0) <<< 12) |||
+                      ((index &&& 1) <<< 11) |||
+                      ((if top then (1 : UInt32) else 0) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .smeExt (.sqdmlalIdx subtract top bits zda zn zm index) =>
+                  if bits == 32 then
+                    (0x44A02000 : UInt32) |||
+                      (((index >>> 1) &&& 3) <<< 19) |||
+                      ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                      ((if subtract then (1 : UInt32) else 0) <<< 12) |||
+                      ((index &&& 1) <<< 11) |||
+                      ((if top then (1 : UInt32) else 0) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+                  else
+                    (0x44E02000 : UInt32) |||
+                      (((index >>> 1) &&& 1) <<< 20) |||
+                      ((zm.val.toUInt32 &&& 15) <<< 16) |||
+                      ((if subtract then (1 : UInt32) else 0) <<< 12) |||
+                      ((index &&& 1) <<< 11) |||
+                      ((if top then (1 : UInt32) else 0) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+              | .smeExt (.sqrdmlIdx subtract bits zda zn zm index) =>
+                  if bits == 16 then
+                    (0x44201000 : UInt32) |||
+                      (((index >>> 2) &&& 1) <<< 22) |||
+                      ((index &&& 3) <<< 19) |||
+                      ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                      ((if subtract then (1 : UInt32) else 0) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+                  else if bits == 32 then
+                    (0x44A01000 : UInt32) ||| ((index &&& 3) <<< 19) |||
+                      ((zm.val.toUInt32 &&& 7) <<< 16) |||
+                      ((if subtract then (1 : UInt32) else 0) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32
+                  else
+                    (0x44E01000 : UInt32) |||
+                      (((index &&& 1) <<< 20) |||
+                      ((zm.val.toUInt32 &&& 15) <<< 16) |||
+                      ((if subtract then (1 : UInt32) else 0) <<< 10) |||
+                      (zn.val.toUInt32 <<< 5) ||| zda.val.toUInt32)
               | .sveFirstp bits xd pg pn =>
                   let sz : UInt32 :=
                     if bits == 8 then 0 else if bits == 16 then 1

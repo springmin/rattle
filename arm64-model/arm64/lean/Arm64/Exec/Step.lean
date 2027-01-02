@@ -7026,6 +7026,75 @@ def sveSqdmLongBTZ (subtract : Bool) (bits vl : Nat)
         go fuel (i + 1) (acc.setLane bits i (sveClampSigned sum bits))
   go lanes 0 zda
 
+/-- SVE2 indexed multiply long accumulate/subtract forms. -/
+def sveMlalIdxZ (unsigned subtract top : Bool) (bits vl : Nat)
+    (index : UInt32) (zda zn zm : ZReg) : ZReg :=
+  let srcBits := bits / 2
+  let srcMask := laneMaskN srcBits
+  let mask := laneMaskN bits
+  let lanes := vl / bits
+  let seg := 128 / bits
+  let idxN := index.toNat
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let s := i - (i % seg)
+        let idx1 := 2 * i + (if top then 1 else 0)
+        let idx2 := 2 * s + idxN
+        let aRaw := zn.getLane srcBits idx1 &&& srcMask
+        let bRaw := zm.getLane srcBits idx2 &&& srcMask
+        let dRaw := zda.getLane bits i &&& mask
+        let r : UInt64 :=
+          if unsigned then
+            let prod : Int := (aRaw.toNat : Int) * (bRaw.toNat : Int)
+            let d : Int := dRaw.toNat
+            signedLaneToBits (if subtract then d - prod else d + prod) bits
+          else
+            let prod : Int := laneSignedN aRaw srcBits * laneSignedN bRaw srcBits
+            let d := laneSignedN dRaw bits
+            signedLaneToBits (if subtract then d - prod else d + prod) bits
+        go fuel (i + 1) (acc.setLane bits i r)
+  go lanes 0 zda
+
+def sveSqdmlalIdxZ (subtract top : Bool) (bits vl : Nat)
+    (index : UInt32) (zda zn zm : ZReg) : ZReg :=
+  let srcBits := bits / 2
+  let lanes := vl / bits
+  let seg := 128 / bits
+  let idxN := index.toNat
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let s := i - (i % seg)
+        let idx1 := 2 * i + (if top then 1 else 0)
+        let idx2 := 2 * s + idxN
+        let a := laneSignedN (zn.getLane srcBits idx1) srcBits
+        let b := laneSignedN (zm.getLane srcBits idx2) srcBits
+        let prod := sveClampSignedInt (2 * a * b) bits
+        let d := laneSignedN (zda.getLane bits i) bits
+        let sum := if subtract then d - prod else d + prod
+        go fuel (i + 1) (acc.setLane bits i (sveClampSigned sum bits))
+  go lanes 0 zda
+
+def sveSqrdmlIdxZ (subtract : Bool) (bits vl : Nat)
+    (index : UInt32) (zda zn zm : ZReg) : ZReg :=
+  let lanes := vl / bits
+  let seg := 128 / bits
+  let idxN := index.toNat
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        let s := (i - (i % seg)) + idxN
+        let a := zn.getLane bits i
+        let b := zm.getLane bits s
+        let prod : Int := 2 * laneSignedN a bits * laneSignedN b bits
+        let p : Int := if subtract then -prod else prod
+        let r := floorDivIntNat (p + ((2 : Int) ^ (bits - 1))) (2 ^ bits)
+        let d := laneSignedN (zda.getLane bits i) bits
+        go fuel (i + 1)
+          (acc.setLane bits i (sveClampSigned (d + r) bits))
+  go lanes 0 zda
+
 def sveSqdmullZ (top : Bool) (bits vl : Nat) (zn zm : ZReg) : ZReg :=
   let srcBits := bits / 2
   let lanes := vl / bits
@@ -12574,6 +12643,7 @@ def miscUsesStreamingVl : MiscOp → Bool
   | .smeZtOp (.sveImmSubr _ _ _ _) => true
   | .smeZtOp (.sveSatSubr _ _ _ _ _) => true
   | .smeZtOp (.sveFirstp _ _ _ _) => true
+  | .smeZtOp (.smeExt _) => true
   | .smeZtOp (.sveCdot _ _ _ _ _) => true
   | .smeZtOp (.sveCdotIdx _ _ _ _ _ _) => true
   | .smeZtOp _ => true
@@ -14698,6 +14768,19 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let idx := sveFirstpIndex bits.toNat s.sve.vl
                     (s.sve.getP pg.toNat) (s.sve.getP pn.toNat)
                   .running (next.setReg xd (UInt64.ofInt idx))
+              | .smeExt (.mlalIdx unsigned subtract top bits zda zn zm index) =>
+                  let z := sveMlalIdxZ unsigned subtract top bits.toNat
+                    s.sve.vl index (s.sve.getZ zda) (s.sve.getZ zn)
+                    (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sqdmlalIdx subtract top bits zda zn zm index) =>
+                  let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
+                    index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.sqrdmlIdx subtract bits zda zn zm index) =>
+                  let z := sveSqrdmlIdxZ subtract bits.toNat s.sve.vl
+                    index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
+                  .running { next with sve := s.sve.setZ zda z }
               | .sveCdot bits rot zda zn zm =>
                   let z := sveCdotZ bits.toNat s.sve.vl rot
                     (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
