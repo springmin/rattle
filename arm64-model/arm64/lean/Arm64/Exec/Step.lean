@@ -10190,6 +10190,49 @@ def fp8ConvertBFBits (isSrc2 : Bool) (op8 fpmr : UInt64) : UInt64 :=
     let dscale : Int := (raw.toNat : Int)
     bfFmaRoundMag p.sign p.mant (p.exp - dscale) &&& 0xFFFF
 
+def vFp8CvtWResult (bf16 src2 upper : Bool) (fpmr : UInt64)
+    (vn : VReg) : VReg :=
+  let src := if upper then vn.hi else vn.lo
+  let conv (i : Nat) : UInt64 :=
+    let byte := (src >>> UInt64.ofNat (8 * i)) &&& 0xFF
+    if bf16 then fp8ConvertBFBits src2 byte fpmr
+    else fp8ConvertFPBits src2 byte fpmr
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, i, acc =>
+        go fuel (i + 1) (acc.setLane 16 i (conv i))
+  zregToVreg (go 8 0 ZReg.zero)
+
+def vFp8Narrow16Result (q : Bool) (fpmr : UInt64)
+    (vn vm : VReg) : VReg :=
+  let z1 := vregToZreg vn
+  let z2 := vregToZreg vm
+  let elements := if q then 8 else 4
+  let conv (z : ZReg) (e : Nat) : UInt64 :=
+    fp8ConvertFromBits 16 (z.getLane 16 e) fpmr &&& 0xFF
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let acc1 := acc.setLane 8 e (conv z1 e)
+        go fuel (e + 1) (acc1.setLane 8 (elements + e) (conv z2 e))
+  let out := zregToVreg (go elements 0 ZReg.zero)
+  if q then out else { out with hi := 0 }
+
+def vFp8Narrow32Result (q : Bool) (fpmr : UInt64)
+    (vd vn vm : VReg) : VReg :=
+  let z1 := vregToZreg vn
+  let z2 := vregToZreg vm
+  let conv (z : ZReg) (e : Nat) : UInt64 :=
+    fp8ConvertFromBits 32 (z.getLane 32 e) fpmr &&& 0xFF
+  let rec go : Nat → Nat → ZReg → ZReg
+    | 0, _, acc => acc
+    | fuel + 1, e, acc =>
+        let acc1 := acc.setLane 8 e (conv z1 e)
+        go fuel (e + 1) (acc1.setLane 8 (4 + e) (conv z2 e))
+  let packed := (go 4 0 ZReg.zero).getWord 0
+  if q then { vd with hi := packed }
+  else { lo := packed, hi := 0 }
+
 def smeFp8Cvt2State (isBf : Bool) (vl zd zn : Nat)
     (fpmr : UInt64) (sve : SveState) : SveState :=
   let elements := vl / 16
@@ -12672,6 +12715,9 @@ def miscNeedsFa64 : MiscOp → Bool
   | .smeZtOp (.smeExt (.atomicFp _ _ _ _ _ _ _ _)) => true
   | .smeZtOp (.smeExt (.vFp8Dot _ _ _ _ _ _ _)) => true
   | .smeZtOp (.smeExt (.vFp8Fmmla _ _ _ _)) => true
+  | .smeZtOp (.smeExt (.vFp8CvtW _ _ _ _ _)) => true
+  | .smeZtOp (.smeExt (.vFp8Narrow16 _ _ _ _)) => true
+  | .smeZtOp (.smeExt (.vFp8Narrow32 _ _ _ _)) => true
   | _ => false
 
 /-- Full-A64/NEON instructions requiring FA64 when PSTATE.SM=1. -/
@@ -15174,6 +15220,18 @@ def execCore (s : State) (i : Instr) : Outcome :=
                   let z := sveSqdmlalIdxZ subtract top bits.toNat s.sve.vl
                     index (s.sve.getZ zda) (s.sve.getZ zn) (s.sve.getZ zm)
                   .running { next with sve := s.sve.setZ zda z }
+              | .smeExt (.vFp8CvtW bf16 src2 upper vd vn) =>
+                  let out := vFp8CvtWResult bf16 src2 upper s.fpmr
+                    (s.fp.getV vn)
+                  .running { next with fp := s.fp.setV vd out }
+              | .smeExt (.vFp8Narrow16 q vd vn vm) =>
+                  let out := vFp8Narrow16Result q s.fpmr
+                    (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
+              | .smeExt (.vFp8Narrow32 q vd vn vm) =>
+                  let out := vFp8Narrow32Result q s.fpmr
+                    (s.fp.getV vd) (s.fp.getV vn) (s.fp.getV vm)
+                  .running { next with fp := s.fp.setV vd out }
               | .smeExt (.vFp8Fmmla is16 vd vn vm) =>
                   let zda := vregToZreg (s.fp.getV vd)
                   let zn := vregToZreg (s.fp.getV vn)

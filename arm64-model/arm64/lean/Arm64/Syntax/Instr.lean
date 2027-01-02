@@ -612,6 +612,9 @@ inductive SmeZtExtOp where
   | vFp8Dot (is16 isElem q : Bool) (index : UInt32)
       (vd vn vm : Reg)
   | vFp8Fmmla (is16 : Bool) (vd vn vm : Reg)
+  | vFp8CvtW (bf16 src2 upper : Bool) (vd vn : Reg)
+  | vFp8Narrow16 (q : Bool) (vd vn vm : Reg)
+  | vFp8Narrow32 (q : Bool) (vd vn vm : Reg)
 deriving DecidableEq, Repr, Inhabited
 
 inductive SmeZtOp where

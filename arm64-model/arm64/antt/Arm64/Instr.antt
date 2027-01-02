@@ -700,6 +700,9 @@ pub data Instr : Type 0 where
   sveExpand : ℕ → ℕ → Reg → Reg → Instr
   vFp8Dot : Bool → Bool → Bool → ℕ → Reg → Reg → Reg → Instr
   vFp8Fmmla : Bool → Reg → Reg → Reg → Instr
+  vFp8CvtW : Bool → Bool → Bool → Reg → Reg → Instr
+  vFp8Narrow16 : Bool → Reg → Reg → Reg → Instr
+  vFp8Narrow32 : Bool → Reg → Reg → Reg → Instr
   sveCdot : ℕ → ℕ → Reg → Reg → Reg → Instr
   sveCdotIdx : ℕ → ℕ → ℕ → Reg → Reg → Reg → Instr
   svePredPerm : SvePermKind → ℕ → ℕ → ℕ → ℕ → Instr
@@ -7801,3 +7804,33 @@ abbrev pub vFp8FmmlaF32Encoding : ℕ
 vFp8FmmlaF32Encoding = 0x6E82EC20
 abbrev pub vFp8FmmlaF16Encoding : ℕ
 vFp8FmmlaF16Encoding = 0x6E05EC83
+
+-- AdvSIMD FP8 conversion masks, bases and encodings.
+abbrev pub vFp8CvtWMask : ℕ
+vFp8CvtWMask = 0xBF3FFC00
+abbrev pub vFp8CvtWBase : ℕ
+vFp8CvtWBase = 0x2E217800
+abbrev pub vFp8CvtWF1Encoding : ℕ
+vFp8CvtWF1Encoding = 0x2E217820
+abbrev pub vFp8CvtWF1UpperEncoding : ℕ
+vFp8CvtWF1UpperEncoding = 0x6E217862
+abbrev pub vFp8CvtWF2Encoding : ℕ
+vFp8CvtWF2Encoding = 0x2E6178A4
+abbrev pub vFp8CvtWBF1Encoding : ℕ
+vFp8CvtWBF1Encoding = 0x2EA17928
+abbrev pub vFp8CvtWBF2UpperEncoding : ℕ
+vFp8CvtWBF2UpperEncoding = 0x6EE1796A
+abbrev pub vFp8NarrowMask : ℕ
+vFp8NarrowMask = 0xBFE0FC00
+abbrev pub vFp8Narrow16Base : ℕ
+vFp8Narrow16Base = 0x0E40F400
+abbrev pub vFp8Narrow32Base : ℕ
+vFp8Narrow32Base = 0x0E00F400
+abbrev pub vFp8Narrow16Encoding : ℕ
+vFp8Narrow16Encoding = 0x0E4EF5AC
+abbrev pub vFp8Narrow16QEncoding : ℕ
+vFp8Narrow16QEncoding = 0x4E51F60F
+abbrev pub vFp8Narrow32Encoding : ℕ
+vFp8Narrow32Encoding = 0x0E14F672
+abbrev pub vFp8Narrow32QEncoding : ℕ
+vFp8Narrow32QEncoding = 0x4E17F6D5
